@@ -1,5 +1,13 @@
 part of '../calendar_overview_page.dart';
 
+/// The fasting wash alone: the month grid shows no event's wash, so the
+/// fasting provider is the one source and always the winner.
+const CellTintResolver _fastingWash = CellTintResolver(
+  providers: [
+    FastingCellTintProvider(priority: CellTintResolver.winnerPriority),
+  ],
+);
+
 /// From the bloc's events to what the page shows: taking a state, the scan
 /// and its resolve runs, the list's rows in their runs, the picked day, and
 /// the catch-up when the page is uncovered.
@@ -28,6 +36,19 @@ mixin _OverviewData on _OverviewLoading {
         _appearance = loaded.appearance;
         _storeStale = true;
         if (weekStartChanged) _followWeekStart();
+      }
+      // Fasting and holiday settings are one ⋮ away, and the facts are read
+      // from their facades, so a change made there may move no bloc state
+      // this page takes.
+      FastingCalendar.configure(
+        traditions: loaded.fastingTraditions,
+        appearance: loaded.fastingAppearance,
+        orthodoxGreatFasts: loaded.fastingGreatFasts,
+        schedule: loaded.fastingSchedule,
+      );
+      if (_factRevisions !=
+          (PublicHolidays.revision, FastingCalendar.revision)) {
+        _storeStale = true;
       }
     }
     // A page pushed from inside a row's trip returns to the trip: what was
@@ -180,6 +201,7 @@ mixin _OverviewData on _OverviewLoading {
     final l10n = _l10n;
     _filteredMonths.clear();
     _filteredBars.clear();
+    _monthMarks.clear();
     if (events == null || !_settingsLoaded || l10n == null) {
       _resolveGeneration++;
       _store = null;
@@ -204,6 +226,7 @@ mixin _OverviewData on _OverviewLoading {
           );
     if (_storeStale || _store == null) {
       _storeStale = false;
+      _factRevisions = (PublicHolidays.revision, FastingCalendar.revision);
       _eventsById = {for (final event in events) event.id: event};
       // The year scroll lays every year out at once, so there an open-ended
       // series ends the span next year rather than at the calendar's
@@ -240,20 +263,8 @@ mixin _OverviewData on _OverviewLoading {
       );
       widget._onStore?.call(store);
     } else {
-      // The same store under a new query, or with a month forgotten. The
-      // years in and next to the viewport keep their tiles on screen until
-      // their refold replaces them — in [_recompute] when the store holds
-      // them, otherwise by the runs, which take them first — so a keystroke
-      // never blanks a section. Every other year is dropped: a far year
-      // scrolled in later draws the placeholder until its run, never the
-      // tiles of the query before as if they were current.
-      final near = _nearYears();
-      _yearTiles
-        ..removeWhere((year) => !near.contains(year))
-        ..notify();
-      _staleTileYears
-        ..clear()
-        ..addAll(_yearTiles.years);
+      // The same store under a new query, or with a month forgotten.
+      _staleTilesKeepingNear();
     }
     if (mounted) {
       final inYear = _mode == AgendaDayListMode.year;
@@ -404,12 +415,26 @@ mixin _OverviewData on _OverviewLoading {
         _monthBucket = bucket;
         _totals = {};
         _tally(_totals, bucket.entries);
+        _foldMonthMarks(store);
         final selected = _selectedDay;
         if (selected == null) {
           _takePicked(const []);
+          final factsOn = <DateTime, List<AgendaDayListEntry>>{};
+          for (final fact in _monthFacts(_month)) {
+            (factsOn[fact.entry.day] ??= []).add(fact.entry);
+          }
+          // A fact day lists its card with no event on it, so the days walked
+          // are the union, ascending as the bucket's are.
+          final days = factsOn.isEmpty
+              ? bucket.days
+              : ({...bucket.days, ...factsOn.keys}.toList()..sort());
           _rows = buildAgendaDayListRows(
-            bucket.days,
-            (day) => _listed(bucket.entriesOn(day)),
+            days,
+            (day) {
+              final entries = _listed(bucket.entriesOn(day));
+              final dayFacts = factsOn[day];
+              return dayFacts == null ? entries : [...dayFacts, ...entries];
+            },
             groupByDay: true,
             withMonths: false,
             keptCountOf: _options.missedOnly
@@ -417,8 +442,19 @@ mixin _OverviewData on _OverviewLoading {
                 : bucket.keptCountForDay,
           );
         } else {
-          _takePicked(_pickedDayEntries(selected));
-          final listed = _listed(_pickedEntries);
+          _takePicked(
+            _pickedDayEntries(selected),
+            facts: _layersShown
+                ? OverviewDayFacts.onDay(
+                    selected,
+                    holidays: _options.showHolidays,
+                    fasting: _options.showFasting,
+                    l10n: _l10n!,
+                    query: _query,
+                  )
+                : const [],
+          );
+          final listed = [..._pickedFacts, ..._listed(_pickedEntries)];
           final kept = _pickedKept;
           _rows = buildAgendaDayListRows(
             [selected],
@@ -452,9 +488,14 @@ mixin _OverviewData on _OverviewLoading {
     _canStepForward = _steppedPeriod(1) != null;
   }
 
-  /// Holds [entries] as the picked day's and folds its read row's counts.
-  void _takePicked(List<AgendaDayListEntry> entries) {
+  /// Holds [entries] as the picked day's and folds its read row's counts;
+  /// [facts] are held beside them and counted nowhere (D6).
+  void _takePicked(
+    List<AgendaDayListEntry> entries, {
+    List<AgendaDayListEntry> facts = const [],
+  }) {
     _pickedEntries = entries;
+    _pickedFacts = facts;
     var missed = 0;
     for (final entry in entries) {
       if (entry.missed) missed++;
@@ -542,6 +583,7 @@ mixin _OverviewData on _OverviewLoading {
       _rows = const [];
       _rowsBase = null;
       _listedEntries = [];
+      _listedFacts = [];
       _listedKept = 0;
       _listedMissed = 0;
       _totals = {};
@@ -556,13 +598,21 @@ mixin _OverviewData on _OverviewLoading {
     };
     AgendaDayListMonth bucketOf(DateTime day) =>
         buckets[AgendaMonthStore.keyOf(day)]!;
+    final facts = _factsOf(newMonths, span);
+    final factsOn = <DateTime, List<AgendaDayListEntry>>{};
+    for (final fact in facts) {
+      (factsOn[fact.entry.day] ??= []).add(fact.entry);
+    }
     // The store resolves whole months; a span starting on the 15th lists
-    // nothing before it.
-    final days = <DateTime>[
+    // nothing before it. A fact day lists its card with no event on it, so
+    // the days walked are the union, ascending as the buckets are.
+    final days = <DateTime>{
       for (final bucket in buckets.values)
         for (final day in bucket.days)
           if (!day.isBefore(span.start) && !day.isAfter(span.end)) day,
-    ];
+      ...factsOn.keys,
+    }.toList();
+    if (factsOn.isNotEmpty) days.sort();
     final shown = <DateTime>[];
     var total = _listedKept + _listedMissed;
     DateTime? cutDay;
@@ -570,7 +620,11 @@ mixin _OverviewData on _OverviewLoading {
     for (final day in newestFirst ? days.reversed : days) {
       final entries = _listed(bucketOf(day).entriesOn(day));
       CalendarOverviewPage._debugListedEntryVisits += entries.length;
-      if (entries.isEmpty) continue;
+      if (entries.isEmpty) {
+        // The cap counts events only (D6): a fact day costs it nothing.
+        if (factsOn.containsKey(day)) shown.add(day);
+        continue;
+      }
       shown.add(day);
       final room = OverviewListMetrics.maxEntries - total;
       if (entries.length < room) {
@@ -586,6 +640,13 @@ mixin _OverviewData on _OverviewLoading {
     }
     List<AgendaDayListEntry> entriesOf(DateTime day) =>
         day == cutDay ? cut : _listed(bucketOf(day).entriesOn(day));
+    // A day's facts lead its group (D14); the counts read [entriesOf] alone.
+    List<AgendaDayListEntry> rowsOf(DateTime day) {
+      final dayFacts = factsOn[day];
+      if (dayFacts == null) return entriesOf(day);
+      return [...dayFacts, ...entriesOf(day)];
+    }
+
     int keptCountOf(DateTime day) {
       if (_options.missedOnly) return 0;
       if (day == cutDay) return cut.where((entry) => !entry.missed).length;
@@ -603,23 +664,37 @@ mixin _OverviewData on _OverviewLoading {
     _tally(_totals, listed);
     if (perEvent) {
       _listedEntries.addAll(listed);
+      if (facts.isNotEmpty) {
+        // A fact past the cut day is not listed, so it is not folded either.
+        final shownDays = shown.toSet();
+        _listedFacts.addAll(
+          facts.where((fact) => shownDays.contains(fact.entry.day)),
+        );
+      }
       _rowsBase = null;
-      _rows = foldAgendaDayListRowsByEvent(
-        _listedEntries,
-        categoryLabels: {
-          for (final category in CalendarCategories.all)
-            category.id: CalendarCategories.labelOf(category, _l10n!),
-        },
-        categoryOrder: [
-          for (final category in CalendarCategories.all) category.id,
-        ],
-        newestFirst: newestFirst,
-        categoryOf: _categoryOf,
-      );
+      _rows = [
+        ...foldAgendaDayListRowsByEvent(
+          _listedEntries,
+          categoryLabels: {
+            for (final category in CalendarCategories.all)
+              category.id: CalendarCategories.labelOf(category, _l10n!),
+          },
+          categoryOrder: [
+            for (final category in CalendarCategories.all) category.id,
+          ],
+          newestFirst: newestFirst,
+          categoryOf: _categoryOf,
+        ),
+        ...OverviewDayFacts.foldRows(
+          _listedFacts,
+          newestFirst: newestFirst,
+          l10n: _l10n!,
+        ),
+      ];
     } else {
       final added = buildAgendaDayListRows(
         shown,
-        entriesOf,
+        rowsOf,
         groupByDay: true,
         withMonths: true,
         alwaysMonths: true,
@@ -638,6 +713,118 @@ mixin _OverviewData on _OverviewLoading {
     // The rows moved under an offset that did not: the pinned label
     // follows once they are laid out.
     WidgetsBinding.instance.addPostFrameCallback((_) => _updatePinned());
+  }
+
+  /// The day facts of [months] — the months a run newly lists, never one
+  /// listed before (review 16) — each month's window cut to [span], so a
+  /// fast already running as the period opens is listed on its first marked
+  /// day. Missed only hides them (D9): a holiday cannot be missed.
+  List<OverviewDayFact> _factsOf(List<DateTime> months, DateRange span) {
+    final holidays = _options.showHolidays && !_options.missedOnly;
+    final fasting = _options.showFasting && !_options.missedOnly;
+    if (!holidays && !fasting) return const [];
+    final facts = <OverviewDayFact>[];
+    for (final month in months) {
+      final monthEnd = DateTime.utc(month.year, month.month + 1, 0);
+      final from = month.isBefore(span.start) ? span.start : month;
+      final to = monthEnd.isAfter(span.end) ? span.end : monthEnd;
+      if (from.isAfter(to)) continue;
+      facts.addAll(
+        OverviewDayFacts.inRange(
+          from: from,
+          to: to,
+          periodStart: span.start,
+          holidays: holidays,
+          fasting: fasting,
+          l10n: _l10n!,
+          query: _query,
+        ),
+      );
+    }
+    return facts;
+  }
+
+  /// Whether a day-fact layer is live: Missed only hides both (D9).
+  bool get _layersShown =>
+      !_options.missedOnly && (_options.showHolidays || _options.showFasting);
+
+  /// Month mode's facts for [month], the month its own period (§4.6): a fast
+  /// already running as it opens is listed on its first marked day.
+  List<OverviewDayFact> _monthFacts(DateTime month) {
+    if (!_layersShown) return const [];
+    return OverviewDayFacts.inRange(
+      from: month,
+      to: DateTime.utc(month.year, month.month + 1, 0),
+      periodStart: month,
+      holidays: _options.showHolidays,
+      fasting: _options.showFasting,
+      l10n: _l10n!,
+      query: _query,
+    );
+  }
+
+  /// Folds the shown month's [_MonthMarks] unless they are held over the
+  /// events' bars the grid draws now. A marked day's bars are the holiday's
+  /// first — so it is never the one cut — then the events', then a "bar"
+  /// tradition's, cut at the grid's slots with no "+N" (D11). A fast day's
+  /// wash and number colour are resolved here with its mask and kept with
+  /// it: they read the day and the fasting facade alone, as the mask does.
+  @override
+  void _foldMonthMarks(AgendaMonthStore store) {
+    final key = AgendaMonthStore.keyOf(_month);
+    if (!_layersShown) {
+      _monthMarks.remove(key);
+      return;
+    }
+    final events = _matcher == null
+        ? store.barsFor(_month)
+        : _filteredBars[key];
+    final held = _monthMarks[key];
+    if (held != null && identical(held.events, events)) return;
+    final l10n = _l10n!;
+    final masks = held == null
+        ? OverviewDayFacts.masksOf(
+            _month,
+            holidays: _options.showHolidays,
+            fasting: _options.showFasting,
+            l10n: l10n,
+            query: _query,
+          )
+        : (holidays: held.holidays, fasting: held.fasting);
+    final marked = masks.holidays | masks.fasting;
+    final holidayBars = PublicHolidayDayBarProvider(l10n);
+    final fastingBars = FastingDayBarProvider(l10n);
+    final bars = <int, List<DayBar>>{};
+    final tints = held?.tints ?? <int, DayCellTint>{};
+    final numberColors = held?.numberColors ?? <int, Color>{};
+    final length = DateTime.utc(_month.year, _month.month + 1, 0).day;
+    for (var date = 1; date <= length; date++) {
+      final bit = 1 << (date - 1);
+      if (marked & bit == 0) continue;
+      final day = DateTime.utc(_month.year, _month.month, date);
+      if (held == null && masks.fasting & bit != 0) {
+        tints[date] = _fastingWash.resolve(day, const []);
+        if (FastingCalendar.cellStyleFor(day).numberColor case final color?) {
+          numberColors[date] = color;
+        }
+      }
+      final composed = [
+        if (masks.holidays & bit != 0) ...holidayBars.barsFor(day, const []),
+        ...?events?[date],
+        if (masks.fasting & bit != 0) ...fastingBars.barsFor(day, const []),
+      ];
+      bars[date] = composed.length > store.maxBars
+          ? composed.sublist(0, store.maxBars)
+          : composed;
+    }
+    _monthMarks[key] = _MonthMarks(
+      holidays: masks.holidays,
+      fasting: masks.fasting,
+      events: events,
+      bars: bars,
+      tints: tints,
+      numberColors: numberColors,
+    );
   }
 
   /// Every month [span] touches, in order.

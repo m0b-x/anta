@@ -252,6 +252,18 @@ class SettingsKeys {
   /// [defaultCalendarOverviewRows].
   static const String calendarOverviewRows = 'calendar_overview_rows';
 
+  /// Whether the overview lists public holidays beside the events
+  /// (`'true'` / `'false'`). The overview's own switch, never the grid's
+  /// filters.
+  static const String calendarOverviewShowHolidays =
+      'calendar_overview_show_holidays';
+
+  /// Whether the overview lists the configured fasts beside the events
+  /// (`'true'` / `'false'`). The overview's own switch, never the grid's
+  /// filters.
+  static const String calendarOverviewShowFasting =
+      'calendar_overview_show_fasting';
+
   /// The calendar report's period, in `OverviewPeriod.encode`'s grammar:
   /// `thisWeek`, `thisMonth`, `thisYear` or `preset:<name>`. Absent — the
   /// default — is this month; a stepped or custom span is never stored, so
@@ -795,6 +807,14 @@ class SettingsKeys {
 
   /// Default overview-list rows: every occurrence (see `OverviewRows`).
   static const String defaultCalendarOverviewRows = 'everyOccurrence';
+
+  /// Default overview holidays layer: on — a handful of rows a year, and
+  /// they are days off.
+  static const bool defaultCalendarOverviewShowHolidays = true;
+
+  /// Default overview fasting layer: off — fasting is long and personal, so
+  /// it is asked for.
+  static const bool defaultCalendarOverviewShowFasting = false;
 
   // ── Event alerts (v40) ──────────────────────────────────────────────
 

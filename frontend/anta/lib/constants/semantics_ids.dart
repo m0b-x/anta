@@ -1364,6 +1364,18 @@ abstract final class SemanticsIds {
 
   static String overviewEventRow(String eventId) => 'overview-event-$eventId';
 
+  /// The day facts beside the events (`docs/calendar-overview-layers-roadmap.md`
+  /// §4.9): the options sheet's two switches, a fact row on its day and a
+  /// folded fact row under One per event. A fact has no event id, so its row
+  /// is named by its key — the `:` of `fasting:<tradition>` written `-` so
+  /// the id stays kebab-case — and the day a flow can spell.
+  static const String overviewShowHolidays = 'overview-show-holidays';
+  static const String overviewShowFasting = 'overview-show-fasting';
+  static String overviewFactRow(String key, DateTime day) =>
+      'overview-fact-${key.replaceAll(':', '-')}-${_isoDate(day)}';
+  static String overviewFactEventRow(String key, DateTime first) =>
+      'overview-fact-event-${key.replaceAll(':', '-')}-${_isoDate(first)}';
+
   /// Year mode's continuous scroll (§3.14): the scroll view, and one header
   /// per year section, the node that names the year and its count, so a
   /// flow can wait on a year having scrolled into view.

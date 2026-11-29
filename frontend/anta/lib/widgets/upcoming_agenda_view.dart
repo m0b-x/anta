@@ -22,6 +22,7 @@ import '../models/upcoming_agenda_filters.dart';
 import '../services/agenda_search_text.dart';
 import '../utils/calendar_filter_summary.dart';
 import '../utils/category_allowlist.dart';
+import '../utils/day_fact_search.dart';
 import '../utils/event_agenda.dart';
 import '../utils/event_search_query.dart';
 import '../utils/fuzzy_rank.dart';
@@ -677,19 +678,10 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
   ) {
     final days = EventAgenda.holidayDaysInRange(from: from, to: to);
     if (query.isEmpty) return days;
-    // Chrome every holiday surface renders but no holiday is named after: the
-    // row's own "Public holiday" subtitle, and the summary card's "Holidays"
-    // title. Folded once for the whole scan rather than once per day.
-    final chrome =
-        query.maskOf(l10n.dayBarPublicHoliday) |
-        query.maskOf(l10n.upcomingShowHolidays);
+    final chrome = DayFactSearch.holidayChrome(l10n, query);
     return [
       for (final day in days)
-        if (query.satisfied(
-          chrome | query.maskOf(_holidayLabel(day, l10n)),
-          day,
-        ))
-          day,
+        if (DayFactSearch.holidayMatches(day, l10n, query, chrome: chrome)) day,
     ];
   }
 
@@ -709,17 +701,12 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
       to: to,
       dayFilter: query.isEmpty
           ? null
-          : (day) => _fastingMatches(day, l10n, query),
+          : (day) => DayFactSearch.fastingMatches(day, l10n, query),
     );
     for (final summary in summaries) {
       if (summary.tradition == tradition) return summary.days;
     }
     return const [];
-  }
-
-  String _holidayLabel(DateTime day, AppLocalizations l10n) {
-    final info = PublicHolidays.holidayOn(day);
-    return info == null ? '' : PublicHolidays.labelOf(info, l10n);
   }
 
   /// Fasting interleave, mirroring [_recomputeHolidays]. Inert unless the
@@ -742,7 +729,7 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
     bool Function(DateTime day)? dayFilter;
     if (_query.isNotEmpty) {
       final l10n = AppLocalizations.of(context)!;
-      dayFilter = (day) => _fastingMatches(day, l10n, _query);
+      dayFilter = (day) => DayFactSearch.fastingMatches(day, l10n, _query);
     }
 
     switch (widget.filters.fastingDisplay) {
@@ -776,44 +763,6 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
                   if (dayFilter(day)) day,
               ];
     }
-  }
-
-  /// Whether [day]'s fasting entries (across configured traditions) satisfy
-  /// [query] — its terms against the displayed title (custom override or
-  /// period name) and the regime subtitle, its date terms against the day
-  /// itself. The masks accumulate across entries, so a two-term query can be
-  /// answered by two different traditions on the same day.
-  bool _fastingMatches(
-    DateTime day,
-    AppLocalizations l10n,
-    EventSearchQuery query,
-  ) {
-    var mask = 0;
-    for (final info in FastingCalendar.on(day)) {
-      final style = FastingCalendar.styleOf(info.tradition);
-      // The override **and** the computed name, never `??`. Mirroring the
-      // display's fallback here is what made a period stop being searchable
-      // the moment a user renamed it — the row is still that period.
-      mask |= query.maskOf(style.titleOverride);
-      mask |= query.maskOf(FastingCalendar.periodNameOf(info.period, l10n));
-      mask |= query.maskOf(FastingCalendar.regimeNameOf(info.regime, l10n));
-      // The summary card is titled with the tradition whenever the window
-      // holds no single named period, so "Orthodox" is on screen and has to
-      // be findable — it was folded nowhere before.
-      mask |= query.maskOf(
-        FastingCalendar.traditionNameOf(info.tradition, l10n),
-      );
-      // Rendered under every fasting row.
-      mask |= query.maskOf(style.description);
-      // Matched but never rendered: the other languages' names for the same
-      // period, so "lent" finds Postul Paștelui and "orthodox" finds Ortodox.
-      mask |= query.maskOf(FastingCalendar.searchKeywordsOf(info.period, l10n));
-      mask |= query.maskOf(
-        FastingCalendar.traditionKeywordsOf(info.tradition, l10n),
-      );
-      if (query.satisfied(mask, day)) return true;
-    }
-    return query.satisfied(mask, day);
   }
 
   /// Corrections offered when a non-empty query matched nothing, memoized on
@@ -883,7 +832,7 @@ class _UpcomingAgendaViewState extends State<UpcomingAgendaView> {
         from: _resolved.$1,
         to: _resolved.$2,
       )) {
-        final label = _holidayLabel(day, l10n);
+        final label = DayFactSearch.holidayLabelOf(day, l10n);
         if (label.isNotEmpty) catalog.add(label);
       }
     }

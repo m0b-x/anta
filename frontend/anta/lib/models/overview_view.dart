@@ -22,7 +22,8 @@ class OverviewView extends Equatable {
 
   final OverviewPeriod period;
 
-  /// Order, Rows and Missed only.
+  /// Order, Rows, Missed only and the holidays and fasting layers: a view is
+  /// a look, so it remembers the layers as it remembers Order.
   final OverviewListOptions options;
 
   /// The overview's allowlist: empty means every category.
@@ -112,6 +113,8 @@ class OverviewView extends Equatable {
         this.options.order == options.order &&
         this.options.rows == options.rows &&
         this.options.missedOnly == options.missedOnly &&
+        this.options.showHolidays == options.showHolidays &&
+        this.options.showFasting == options.showFasting &&
         setEquals(this.categoryIds, categoryIds);
   }
 
@@ -133,6 +136,8 @@ class OverviewView extends Equatable {
   static const String _order = 'order';
   static const String _rows = 'rows';
   static const String _missedOnly = 'missedOnly';
+  static const String _holidays = 'holidays';
+  static const String _fasting = 'fasting';
   static const String _categories = 'categories';
 
   /// The stored blob: what is listed, not who the view is — the id, the name
@@ -178,6 +183,8 @@ class OverviewView extends Equatable {
     _order: options.order.name,
     _rows: options.rows.name,
     _missedOnly: options.missedOnly,
+    _holidays: options.showHolidays,
+    _fasting: options.showFasting,
     _categories: categoryIds.toList()..sort(),
   };
 
@@ -187,7 +194,8 @@ class OverviewView extends Equatable {
   /// read — an unknown kind, a preset a newer build added, a malformed date —
   /// is this year too; an absent or unknown option is its default; an
   /// unknown key is ignored. Never throws, so one bad blob cannot hide the
-  /// other views.
+  /// other views. A view saved before the layers existed reads as their
+  /// defaults: holidays on, fasting off.
   static OverviewView fromJson(
     Object? json, {
     required String id,
@@ -198,6 +206,8 @@ class OverviewView extends Equatable {
   }) {
     final map = json is Map ? json : const {};
     final missedOnly = map[_missedOnly];
+    final holidays = map[_holidays];
+    final fasting = map[_fasting];
     final categories = map[_categories];
     return OverviewView(
       id: id,
@@ -207,6 +217,12 @@ class OverviewView extends Equatable {
         order: OverviewOrder.fromName(_string(map[_order])),
         rows: OverviewRows.fromName(_string(map[_rows])),
         missedOnly: missedOnly is bool && missedOnly,
+        showHolidays: holidays is bool
+            ? holidays
+            : OverviewListOptions.defaults.showHolidays,
+        showFasting: fasting is bool
+            ? fasting
+            : OverviewListOptions.defaults.showFasting,
       ),
       categoryIds: {
         if (categories is List)

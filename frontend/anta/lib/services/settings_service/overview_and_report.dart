@@ -7,6 +7,14 @@ const List<String> _calendarOverviewKeys = [
   SettingsKeys.calendarOverviewPeriod,
   SettingsKeys.calendarOverviewOrder,
   SettingsKeys.calendarOverviewRows,
+  SettingsKeys.calendarOverviewShowHolidays,
+  SettingsKeys.calendarOverviewShowFasting,
+  SettingsKeys.calendarFastingTraditions,
+  SettingsKeys.calendarFastingAppearance,
+  SettingsKeys.calendarFastingStyle,
+  SettingsKeys.calendarFastingOrthodoxGreatFasts,
+  SettingsKeys.calendarFastingSchedule,
+  SettingsKeys.calendarFastingWeekdays,
   SettingsKeys.hapticFeedback,
   SettingsKeys.markdownCustomColors,
   SettingsKeys.shareEventLook,
@@ -61,8 +69,11 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// statement — the appearance through the same decoder the calendar page
   /// uses, the page's own settings, the haptic switch its jumps obey, the
   /// palette its detail sheets render descriptions in, and how a partner's
-  /// events are drawn. [today] (date-only, defaulting to the wall clock's)
-  /// is what a stored `thisYear` means.
+  /// events are drawn. The fasting settings come through the calendar
+  /// page's decoders because the overview configures `FastingCalendar`
+  /// itself: opened at launch or from a digest, it may run before the
+  /// calendar page ever has. [today] (date-only, defaulting to the wall
+  /// clock's) is what a stored `thisYear` means.
   Future<
     ({
       CalendarAppearance appearance,
@@ -73,6 +84,10 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       OverviewListOptions listOptions,
       bool hapticFeedback,
       ShareLook share,
+      Set<FastingTradition> fastingTraditions,
+      FastingAppearance fastingAppearance,
+      bool fastingGreatFasts,
+      FastingSchedule fastingSchedule,
     })
   >
   getCalendarOverviewSettings({DateTime? today}) async {
@@ -106,12 +121,35 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
           values[SettingsKeys.calendarOverviewRows] ??
               SettingsKeys.defaultCalendarOverviewRows,
         ),
+        showHolidays: _decodeBool(
+          values[SettingsKeys.calendarOverviewShowHolidays],
+          SettingsKeys.defaultCalendarOverviewShowHolidays,
+        ),
+        showFasting: _decodeBool(
+          values[SettingsKeys.calendarOverviewShowFasting],
+          SettingsKeys.defaultCalendarOverviewShowFasting,
+        ),
       ),
       hapticFeedback: _decodeBool(
         values[SettingsKeys.hapticFeedback],
         SettingsKeys.defaultHapticFeedback,
       ),
       share: _decodeShareLook(values),
+      fastingTraditions: _decodeFastingTraditions(
+        values[SettingsKeys.calendarFastingTraditions],
+      ),
+      fastingAppearance: _decodeFastingAppearance(
+        values[SettingsKeys.calendarFastingAppearance],
+        values[SettingsKeys.calendarFastingStyle],
+      ),
+      fastingGreatFasts: _decodeBool(
+        values[SettingsKeys.calendarFastingOrthodoxGreatFasts],
+        true,
+      ),
+      fastingSchedule: _decodeFastingSchedule(
+        values[SettingsKeys.calendarFastingSchedule],
+        values[SettingsKeys.calendarFastingWeekdays],
+      ),
     );
   }
 
@@ -234,14 +272,17 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     }
   }
 
-  /// Stores the order and the rows in one batch; Missed only is never
-  /// persisted.
+  /// Stores the order, the rows and the two layers in one batch; Missed only
+  /// is never persisted.
   Future<void> setCalendarOverviewListOptions(
     OverviewListOptions options,
   ) async {
     await _db.userSettingsDao.setValues({
       SettingsKeys.calendarOverviewOrder: options.order.name,
       SettingsKeys.calendarOverviewRows: options.rows.name,
+      SettingsKeys.calendarOverviewShowHolidays: options.showHolidays
+          .toString(),
+      SettingsKeys.calendarOverviewShowFasting: options.showFasting.toString(),
     });
   }
 

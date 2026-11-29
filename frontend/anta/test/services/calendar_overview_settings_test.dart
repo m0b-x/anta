@@ -5,6 +5,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/share_settings.dart';
@@ -246,6 +247,72 @@ void main() {
     final loaded = await settings.getCalendarOverviewSettings(today: today);
     expect(loaded.share.eventLook, ShareEventLook.plain);
     expect(loaded.share.markMine, isFalse);
+  });
+
+  test(
+    'the two layers read as holidays on, fasting off until written',
+    () async {
+      final fresh = await settings.getCalendarOverviewSettings(today: today);
+      expect(
+        fresh.listOptions.showHolidays,
+        SettingsKeys.defaultCalendarOverviewShowHolidays,
+      );
+      expect(
+        fresh.listOptions.showFasting,
+        SettingsKeys.defaultCalendarOverviewShowFasting,
+      );
+      expect(fresh.listOptions.showHolidays, isTrue);
+      expect(fresh.listOptions.showFasting, isFalse);
+
+      await settings.setCalendarOverviewListOptions(
+        const OverviewListOptions(
+          rows: OverviewRows.perEvent,
+          showHolidays: false,
+          showFasting: true,
+        ),
+      );
+
+      expect(
+        await db.userSettingsDao.getValue(
+          SettingsKeys.calendarOverviewShowHolidays,
+        ),
+        'false',
+      );
+      expect(
+        await db.userSettingsDao.getValue(
+          SettingsKeys.calendarOverviewShowFasting,
+        ),
+        'true',
+      );
+      final loaded = await settings.getCalendarOverviewSettings(today: today);
+      expect(
+        loaded.listOptions,
+        const OverviewListOptions(
+          rows: OverviewRows.perEvent,
+          showHolidays: false,
+          showFasting: true,
+        ),
+      );
+    },
+  );
+
+  test('the fasting settings ride the same read, decoded as the calendar '
+      'page decodes them', () async {
+    final fresh = await settings.getCalendarOverviewSettings(today: today);
+    expect(fresh.fastingTraditions, isEmpty);
+    expect(fresh.fastingGreatFasts, isTrue);
+
+    await settings.setFastingTraditions({FastingTradition.orthodox});
+    await settings.setFastingOrthodoxGreatFasts(false);
+
+    final loaded = await settings.getCalendarOverviewSettings(today: today);
+    final page = await settings.getCalendarPageSettings();
+    expect(loaded.fastingTraditions, {FastingTradition.orthodox});
+    expect(loaded.fastingGreatFasts, isFalse);
+    expect(loaded.fastingTraditions, page.fastingTraditions);
+    expect(loaded.fastingAppearance, page.fastingAppearance);
+    expect(loaded.fastingGreatFasts, page.fastingGreatFasts);
+    expect(loaded.fastingSchedule, page.fastingSchedule);
   });
 
   test('the default keys name real values', () {

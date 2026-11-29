@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
@@ -80,6 +81,11 @@ void main() {
     db = await openTestDatabase();
     final settings = SettingsService.forTesting(db);
     await settings.setCalendarOverviewMode(AgendaDayListMode.list);
+    // Holidays default on; the masters were drawn before the layer existed.
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarOverviewShowHolidays,
+      'false',
+    );
     // The bar's saved views button resolves the service as the page opens;
     // bound here so it never reaches for the file database.
     OverviewViewService.reset();

@@ -8,6 +8,7 @@ import 'package:anta/constants/app_colors.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/day_bar.dart';
+import 'package:anta/models/day_cell_tint.dart';
 import 'package:anta/utils/calendar_days_of_week.dart';
 import 'package:anta/widgets/agenda_month_grid.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
@@ -29,6 +30,8 @@ void main() {
     bool Function(DateTime day)? hasEntry,
     ValueChanged<DateTime>? onDaySelected,
     List<DayBar>? Function(DateTime day)? barsFor,
+    DayCellTint Function(DateTime day)? tintFor,
+    Color? Function(DateTime day)? fastingNumberColorFor,
   }) async {
     if (size != null) {
       addTearDown(tester.view.reset);
@@ -61,6 +64,8 @@ void main() {
                   barsFor: barsFor ?? (_) => null,
                   onDaySelected: onDaySelected ?? (_) {},
                   onPageChanged: (_) {},
+                  tintFor: tintFor,
+                  fastingNumberColorFor: fastingNumberColorFor,
                 ),
               ],
             ),
@@ -116,6 +121,68 @@ void main() {
 
     expect(stripOf('Night shift, From Maria').ground, pageGround);
     expect(stripOf('Leg day').ground, isNull);
+  });
+
+  testWidgets('without the fasting readers every cell is built as it was: no '
+      'wash, no number colour, the default cell style', (tester) async {
+    await pumpGrid(
+      tester,
+      appearance: const CalendarAppearance(
+        cellStyleLight: CalendarCellStyle.outline,
+      ),
+    );
+
+    final cells = tester.widgetList<CalendarDayCell>(
+      find.byType(CalendarDayCell),
+    );
+    expect(cells, isNotEmpty);
+    for (final cell in cells) {
+      expect(cell.tint, DayCellTint.empty);
+      expect(cell.fastingNumberColor, isNull);
+      expect(cell.cellStyle, CalendarCellStyle.solid);
+    }
+  });
+
+  testWidgets("with the fasting readers a day's cell wears its wash, its "
+      "number colour and the theme's cell style, and a hollow marker over "
+      'the wash takes the washed ground', (tester) async {
+    const wash = Color(0x337E57C2);
+    const number = Color(0xFF7E57C2);
+    const theirs = DayBar(
+      key: 'agendaDayList:0',
+      color: Color(0xFFE53935),
+      priority: 0,
+      semanticLabel: 'Night shift, From Maria',
+      hollow: true,
+    );
+    await pumpGrid(
+      tester,
+      appearance: const CalendarAppearance(
+        cellStyleLight: CalendarCellStyle.outline,
+      ),
+      tintFor: (day) =>
+          day.day == 7 ? const DayCellTint(wash: wash) : DayCellTint.empty,
+      fastingNumberColorFor: (day) => day.day == 7 ? number : null,
+      barsFor: (day) => day.day == 7 ? const [theirs] : null,
+    );
+
+    final fast = tester.widget<CalendarDayCell>(cellOf(7));
+    expect(fast.tint, const DayCellTint(wash: wash));
+    expect(fast.fastingNumberColor, number);
+    expect(fast.cellStyle, CalendarCellStyle.outline);
+    final plain = tester.widget<CalendarDayCell>(cellOf(8));
+    expect(plain.tint, DayCellTint.empty);
+    expect(plain.fastingNumberColor, isNull);
+
+    final pageGround = Theme.of(
+      tester.element(find.byType(AgendaMonthGrid)),
+    ).colorScheme.pageGround;
+    final strip = tester.widget<CalendarDayBars>(find.byType(CalendarDayBars));
+    expect(
+      strip.ground,
+      CalendarDayBars.groundOn(pageGround, wash, CalendarCellStyle.outline),
+    );
+    expect(strip.ground, isNot(pageGround));
   });
 
   testWidgets('at 200 % German on a narrow phone a two-digit day number '

@@ -18,7 +18,7 @@ import 'package:anta/widgets/overview_options_sheet.dart';
 ///
 /// The finders are the sheet's ids: the ✕, the Categories row and the
 /// picker it opens, the Order and Rows menu rows and their items, the Missed
-/// only switch.
+/// only switch, and the Holidays and Fasting switches under "Also show".
 class OverviewOptionsRobot {
   const OverviewOptionsRobot(this.tester);
 
@@ -242,6 +242,53 @@ class OverviewOptionsRobot {
   }
 
   bool get missedOnly => _switchRow(SemanticsIds.overviewMissedOnly).value;
+
+  // --- Also show: the day facts ----------------------------------------------
+
+  Future<void> toggleHolidays() async {
+    await tester.ensureVisible(_byId(SemanticsIds.overviewShowHolidays));
+    await _tap(_byId(SemanticsIds.overviewShowHolidays));
+  }
+
+  Future<void> toggleFasting() async {
+    await tester.ensureVisible(_byId(SemanticsIds.overviewShowFasting));
+    await _tap(_byId(SemanticsIds.overviewShowFasting));
+  }
+
+  bool get showHolidays => _switchRow(SemanticsIds.overviewShowHolidays).value;
+
+  bool get showFasting => _switchRow(SemanticsIds.overviewShowFasting).value;
+
+  /// The ids of the sheet's switch rows, top to bottom.
+  List<String?> get switchIds => [
+    for (final row in tester.widgetList<FormSwitchRow>(
+      find.descendant(of: _sheet, matching: find.byType(FormSwitchRow)),
+    ))
+      row.identifier,
+  ];
+
+  /// Whether the "Also show" section label is drawn above the two layers.
+  bool get alsoShowLabelAboveLayers {
+    final label = find.descendant(
+      of: _sheet,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is FormSectionLabel &&
+            widget.text == l10n.calendarFilterSectionAlsoShow,
+      ),
+    );
+    if (label.evaluate().isEmpty) return false;
+    return tester.getRect(label).bottom <=
+            tester.getRect(_byId(SemanticsIds.overviewShowHolidays)).top &&
+        tester.getRect(label).top >=
+            tester.getRect(_byId(SemanticsIds.overviewMissedOnly)).bottom;
+  }
+
+  /// Scrolls the control carrying [id] into view.
+  Future<void> reveal(String id) async {
+    await tester.ensureVisible(_byId(id));
+    await tester.pumpAndSettle();
+  }
 
   /// Whether the control carrying [id] is enabled, as a screen reader hears
   /// it: a picker row marks only its disabled state, a switch both.

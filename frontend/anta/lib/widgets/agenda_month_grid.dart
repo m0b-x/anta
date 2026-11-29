@@ -7,6 +7,7 @@ import '../constants/form_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/day_bar.dart';
+import '../models/day_cell_tint.dart';
 import '../utils/calendar_days_of_week.dart';
 import '../utils/calendar_week_start.dart';
 import 'calendar_day_bars.dart';
@@ -36,6 +37,14 @@ class AgendaMonthGrid extends StatelessWidget {
   final bool Function(DateTime day) hasEntry;
   final List<DayBar>? Function(DateTime day) barsFor;
 
+  /// A day's wash and its "strong" fasting number, cache-only like
+  /// [barsFor]: the overview's month mode wears the calendar grid's fasting
+  /// look on its fast days. Null paints neither, under the default cell
+  /// style, so the day list sheet's and the Dates sheet's grids draw what
+  /// they always drew.
+  final DayCellTint Function(DateTime day)? tintFor;
+  final Color? Function(DateTime day)? fastingNumberColorFor;
+
   /// Receives a date-only UTC day.
   final ValueChanged<DateTime> onDaySelected;
 
@@ -54,6 +63,8 @@ class AgendaMonthGrid extends StatelessWidget {
     required this.barsFor,
     required this.onDaySelected,
     required this.onPageChanged,
+    this.tintFor,
+    this.fastingNumberColorFor,
   });
 
   static int maxBarsFor(CalendarAppearance appearance) =>
@@ -74,6 +85,11 @@ class AgendaMonthGrid extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final accent = appearance.accentOr(theme.colorScheme.primary);
+    // The calendar page's per-theme rule, resolved once per build; only a
+    // grid that paints a wash has a style to paint it in.
+    final cellStyle = tintFor == null
+        ? CalendarCellStyle.solid
+        : appearance.cellStyleFor(theme.brightness);
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: FormMetrics.miniGridSidePadding,
@@ -106,12 +122,12 @@ class AgendaMonthGrid extends StatelessWidget {
           markersMaxCount: 0,
         ),
         calendarBuilders: CalendarBuilders<void>(
-          defaultBuilder: (context, day, _) => _cell(day, accent),
-          todayBuilder: (context, day, _) => _cell(day, accent),
-          selectedBuilder: (context, day, _) => _cell(day, accent),
-          disabledBuilder: (context, day, _) => _cell(day, accent),
+          defaultBuilder: (context, day, _) => _cell(day, accent, cellStyle),
+          todayBuilder: (context, day, _) => _cell(day, accent, cellStyle),
+          selectedBuilder: (context, day, _) => _cell(day, accent, cellStyle),
+          disabledBuilder: (context, day, _) => _cell(day, accent, cellStyle),
           markerBuilder: (context, day, _) =>
-              _marker(day, theme.colorScheme.pageGround),
+              _marker(day, theme.colorScheme.pageGround, cellStyle),
         ),
         onDaySelected: (selected, _) => onDaySelected(
           DateTime.utc(selected.year, selected.month, selected.day),
@@ -125,7 +141,7 @@ class AgendaMonthGrid extends StatelessWidget {
   /// A day with nothing on it is drawn through the faded out-of-month path:
   /// it is inert, and a full-strength number reads as tappable. Today keeps
   /// its own styling either way.
-  Widget _cell(DateTime day, Color accent) {
+  Widget _cell(DateTime day, Color accent, CalendarCellStyle cellStyle) {
     final isToday = isSameDay(day, today);
     return CalendarDayCell(
       day: day,
@@ -136,13 +152,17 @@ class AgendaMonthGrid extends StatelessWidget {
       todayStyle: appearance.todayStyle,
       highlightWeekends: appearance.highlightWeekends,
       accent: accent,
+      tint: tintFor?.call(day) ?? DayCellTint.empty,
+      cellStyle: cellStyle,
+      fastingNumberColor: fastingNumberColorFor?.call(day),
     );
   }
 
   /// [pageGround] is what a hollow marker sits on: every host lays the mini
-  /// grid on the page ground, and its cells paint no wash, so
-  /// `CalendarDayBars.groundOn` would answer the ground unchanged.
-  Widget _marker(DateTime day, Color pageGround) {
+  /// grid on the page ground. A cell [tintFor] washes moves that ground, so
+  /// it is taken through `CalendarDayBars.groundOn` as the calendar page
+  /// takes it; with no wash that answers the page ground unchanged.
+  Widget _marker(DateTime day, Color pageGround, CalendarCellStyle cellStyle) {
     final bars = barsFor(day);
     if (bars == null || bars.isEmpty) return const SizedBox.shrink();
     return Align(
@@ -153,7 +173,13 @@ class AgendaMonthGrid extends StatelessWidget {
           bars: bars,
           maxBars: maxBarsFor(appearance),
           style: appearance.markerStyle,
-          ground: bars.any((bar) => bar.hollow) ? pageGround : null,
+          ground: bars.any((bar) => bar.hollow)
+              ? CalendarDayBars.groundOn(
+                  pageGround,
+                  tintFor?.call(day).wash,
+                  cellStyle,
+                )
+              : null,
         ),
       ),
     );

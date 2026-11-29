@@ -84,13 +84,19 @@ mixin _OverviewRowActions on _OverviewYears {
       monthCounts: true,
       headerSlots: headers,
       singleLineTitles: true,
-      rowIdentifier: (entry) => switch (entry.eventId) {
-        final id? => SemanticsIds.overviewRow(id, entry.day),
-        null => null,
+      // A day fact has no event id: it is named by its key (layers §4.9).
+      rowIdentifier: (entry) => switch ((entry.eventId, entry.dayFactKey)) {
+        (final id?, _) => SemanticsIds.overviewRow(id, entry.day),
+        (null, final key?) => SemanticsIds.overviewFactRow(key, entry.day),
+        (null, null) => null,
       },
-      eventRowIdentifier: (row) => switch (row.entry.eventId) {
-        final id? => SemanticsIds.overviewEventRow(id),
-        null => null,
+      eventRowIdentifier: (row) => switch ((
+        row.entry.eventId,
+        row.entry.dayFactKey,
+      )) {
+        (final id?, _) => SemanticsIds.overviewEventRow(id),
+        (null, final key?) => SemanticsIds.overviewFactEventRow(key, row.first),
+        (null, null) => null,
       },
       partnerLook: _partnerLook,
     );

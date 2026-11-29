@@ -32,6 +32,11 @@ class AgendaYearTile {
   /// grid's one colour.
   final List<Color?>? dayColors;
 
+  /// The public holidays marked on the tile ([withHolidays]), which its
+  /// spoken label names: an amber dot alone is colour-only information
+  /// (D18 of the layers record). Never part of [count].
+  final int holidayCount;
+
   const AgendaYearTile({
     required this.month,
     required this.daysInMonth,
@@ -41,7 +46,41 @@ class AgendaYearTile {
     required this.missedMask,
     required this.windowMask,
     this.dayColors,
+    this.holidayCount = 0,
   });
+
+  /// This tile with the days of [mask] marked in [color] — over an event's
+  /// colour too, and never faded as missed, since the year view is where
+  /// days off are scanned (D5) — while [count] and [missedCount] keep
+  /// counting events alone (D6). The tally's [dayColors] are copied, never
+  /// written: the store hands the same list to every tile folded from it.
+  AgendaYearTile withHolidays(int mask, Color color) {
+    if (mask == 0) return this;
+    final source = dayColors;
+    List<Color?>? colors;
+    if (source != null) {
+      colors = List<Color?>.of(source);
+      for (var index = 0; index < daysInMonth; index++) {
+        if (mask & (1 << index) == 0) continue;
+        if (index < colors.length) colors[index] = color;
+      }
+    }
+    var holidays = 0;
+    for (var bits = mask; bits != 0; bits &= bits - 1) {
+      holidays++;
+    }
+    return AgendaYearTile(
+      month: month,
+      daysInMonth: daysInMonth,
+      count: count,
+      missedCount: missedCount,
+      markedMask: markedMask | mask,
+      missedMask: missedMask & ~mask,
+      windowMask: windowMask,
+      dayColors: colors,
+      holidayCount: holidays,
+    );
+  }
 
   /// A month of the agenda window, read from the window index: days outside
   /// the window fade.
@@ -265,6 +304,15 @@ class AgendaYearTileBuilder {
     );
   }
 
+  /// The month, its count and, when it has any, its holidays (D18).
+  String _spokenLabel(String label, AgendaYearTile tile) {
+    final counted =
+        '$label, '
+        '${agendaDayListCountLabel(l10n, tile.count, tile.missedCount)}';
+    if (tile.holidayCount == 0) return counted;
+    return '$counted, ${l10n.upcomingHolidayCount(tile.holidayCount)}';
+  }
+
   /// [tile]'s [YearMonthTile]. A [placeholder] stands in for a month not
   /// resolved yet: its count is blank in a box of the same height, and a
   /// screen reader hears the month alone rather than a count it cannot know.
@@ -275,10 +323,7 @@ class AgendaYearTileBuilder {
       label: label,
       count: placeholder ? '' : '${tile.count}',
       countColor: tile.count > 0 ? color : colorScheme.onSurfaceVariant,
-      semanticsLabel: placeholder
-          ? label
-          : '$label, '
-                '${agendaDayListCountLabel(l10n, tile.count, tile.missedCount)}',
+      semanticsLabel: placeholder ? label : _spokenLabel(label, tile),
       background: background,
       onTap: () => onOpenMonth(month),
       matrix: MonthDotMatrix(

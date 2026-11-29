@@ -43,10 +43,15 @@ class AgendaDayListCategoryRow extends AgendaDayListRow {
   final String label;
   final int eventCount;
 
+  /// The section's trailing text in place of "N events", for a section whose
+  /// rows are not events — the day facts' "3 holidays", "2 fasts".
+  final String? countLabel;
+
   const AgendaDayListCategoryRow({
     required this.categoryId,
     required this.label,
     required this.eventCount,
+    this.countLabel,
   });
 }
 
@@ -126,10 +131,16 @@ class AgendaDayListDayRow extends AgendaDayListRow {
 
   final int missed;
 
+  /// Whether the read row prints its count. False for a day whose only rows
+  /// are day facts: "0 entries" over a holiday reads as an error, an empty
+  /// slot does not, and the row keeps its height either way.
+  final bool showCount;
+
   const AgendaDayListDayRow({
     required this.day,
     required this.count,
     required this.missed,
+    this.showCount = true,
   });
 }
 
@@ -149,6 +160,11 @@ class AgendaDayListEntryRow extends AgendaDayListRow {
 /// must not come and go as its period narrows to one month. [showYear] names
 /// the year by the caller's period instead of by the days that happen to
 /// carry entries, so a span across New Year reads the same however it fills.
+///
+/// A day fact ([AgendaDayListEntry.isDayFact]) lists its day like any entry
+/// but enters no count: the month's and the day's missed are taken over the
+/// counted entries alone, and a day with nothing but facts heads its group
+/// with no count ([AgendaDayListDayRow.showCount]).
 List<AgendaDayListRow> buildAgendaDayListRows(
   List<DateTime> days,
   List<AgendaDayListEntry> Function(DateTime day) entriesOf, {
@@ -187,6 +203,10 @@ List<AgendaDayListRow> buildAgendaDayListRows(
     final entries = entriesOf(day);
     if (entries.isEmpty) continue;
     final kept = groupByDay || showMonths ? keptCountOf(day) : 0;
+    var counted = 0;
+    for (final entry in entries) {
+      if (!entry.isDayFact) counted++;
+    }
     if (showMonths) {
       final key = day.year * 12 + day.month;
       if (key != currentMonth) {
@@ -203,14 +223,15 @@ List<AgendaDayListRow> buildAgendaDayListRows(
         );
       }
       monthKept += kept;
-      monthMissed += entries.length - kept;
+      monthMissed += counted - kept;
     }
     if (groupByDay) {
       rows.add(
         AgendaDayListDayRow(
           day: day,
           count: kept,
-          missed: entries.length - kept,
+          missed: counted - kept,
+          showCount: counted > 0,
         ),
       );
     }
@@ -237,6 +258,9 @@ List<AgendaDayListRow> foldAgendaDayListRowsByEvent(
 }) {
   final folds = <String, _EventFold>{};
   for (final entry in entries) {
+    // Day facts fold in their own sections (`OverviewDayFacts.foldRows`);
+    // under a category they would count as events.
+    if (entry.isDayFact) continue;
     (folds[entry.eventId ?? entry.title] ??= _EventFold(
       entry,
       categoryOf(entry),
@@ -457,15 +481,33 @@ class AgendaDayListRowBuilder {
           AgendaListView.monthLabel(l10n.localeName, month, withYear: showYear),
           monthCounts ? agendaDayListCountLabel(l10n, kept, missed) : null,
         );
-      case AgendaDayListCategoryRow(:final label, :final eventCount):
-        return _section(label, l10n.overviewEventCount(eventCount));
-      case AgendaDayListDayRow(:final day, :final count, :final missed):
+      case AgendaDayListCategoryRow(
+        :final label,
+        :final eventCount,
+        :final countLabel,
+      ):
+        return _section(
+          label,
+          countLabel ?? l10n.overviewEventCount(eventCount),
+        );
+      case AgendaDayListDayRow(
+        :final day,
+        :final count,
+        :final missed,
+        :final showCount,
+      ):
         // A day row is never a group's last: the builder emits one only
         // above the day's entries.
         return FormRowShell(
           first: true,
           last: false,
-          child: readRow(context, day: day, kept: count, missed: missed),
+          child: readRow(
+            context,
+            day: day,
+            kept: count,
+            missed: missed,
+            showCount: showCount,
+          ),
         );
       case AgendaDayListEntryRow(:final entry):
         return FormRowShell(
@@ -515,13 +557,15 @@ class AgendaDayListRowBuilder {
   /// drawn and inert, never dimmed, since there is nothing a tap could do.
   /// [trailingButton] is the picked day's "Whole month" in a month body.
   /// In a slot of [headerSlots] the row takes the slot's height, its text
-  /// centred in it.
+  /// centred in it. [showCount] false leaves the value empty — a day listed
+  /// for its day facts alone — in the same row at the same height.
   Widget readRow(
     BuildContext context, {
     required DateTime day,
     required int kept,
     required int missed,
     FormTrailingButton? trailingButton,
+    bool showCount = true,
   }) {
     final l10n = AppLocalizations.of(context)!;
     final row = FormPickerRow(
@@ -531,7 +575,7 @@ class AgendaDayListRowBuilder {
         today,
         withYear: dayHeaderWithYear,
       ),
-      value: agendaDayListCountLabel(l10n, kept, missed),
+      value: showCount ? agendaDayListCountLabel(l10n, kept, missed) : null,
       onTap: null,
       showChevron: false,
       dividerIndent: FormMetrics.dividerIndentPlain,
@@ -553,13 +597,19 @@ class AgendaDayListRowBuilder {
   ///
   /// Public and unshelled for a surface that draws an entry inside a group
   /// of its own — the report's category groups — and wraps it in its shell.
+  ///
+  /// A day fact is a read row: no tap and no trailing button, whatever the
+  /// surface offers its events, since a property of the day has nothing to
+  /// open, edit or mark.
   Widget entryRow(BuildContext context, AgendaDayListEntry entry) {
     final l10n = AppLocalizations.of(context)!;
     final onEdit = onEntryEdit;
     final onPresence = onEntryPresence;
-    final onTap = onEntryTap;
+    final onTap = entry.isDayFact ? null : onEntryTap;
     final FormTrailingButton? trailing;
-    if (onEdit != null && entry.editable) {
+    if (entry.isDayFact) {
+      trailing = null;
+    } else if (onEdit != null && entry.editable) {
       // On a partner's event the pencil stays, disabled (decision m), and
       // dims through `disabledColor`, which its own colour would beat.
       trailing = FormTrailingButton(
@@ -605,11 +655,12 @@ class AgendaDayListRowBuilder {
   /// An event folded over the period: its look and title, how often it
   /// occurred as the value, its first and last day and the missed ones as
   /// the caption. One line beside its count whatever the surface: a count
-  /// dropped under a long title would read as the caption's.
+  /// dropped under a long title would read as the caption's. A folded day
+  /// fact is inert, as its entry row is.
   Widget _eventRow(AppLocalizations l10n, AgendaDayListEventRow row) {
     final entry = row.entry;
     final span = _eventSpan(l10n, row.first, row.last);
-    final tap = onEventTap;
+    final tap = entry.isDayFact ? null : onEventTap;
     return FormPickerRow(
       leading: _avatar(l10n, entry),
       label: entry.title,

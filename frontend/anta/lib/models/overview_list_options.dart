@@ -30,18 +30,26 @@ enum OverviewRows {
   }
 }
 
-/// The overview list's options sheet. [order] and [rows] are persisted;
-/// [missedOnly] is session-only by decision — a list opening on a narrowed
-/// view nobody remembers asking for reads as missing entries.
+/// The overview list's options sheet. [order], [rows], [showHolidays] and
+/// [showFasting] are persisted; [missedOnly] is session-only by decision — a
+/// list opening on a narrowed view nobody remembers asking for reads as
+/// missing entries.
+///
+/// The two layers default apart: holidays are a handful of days off a year,
+/// so they are on; fasting is long and personal, so it is asked for.
 class OverviewListOptions extends Equatable {
   final OverviewOrder order;
   final OverviewRows rows;
   final bool missedOnly;
+  final bool showHolidays;
+  final bool showFasting;
 
   const OverviewListOptions({
     this.order = OverviewOrder.oldestFirst,
     this.rows = OverviewRows.everyOccurrence,
     this.missedOnly = false,
+    this.showHolidays = true,
+    this.showFasting = false,
   });
 
   static const OverviewListOptions defaults = OverviewListOptions();
@@ -50,14 +58,24 @@ class OverviewListOptions extends Equatable {
     OverviewOrder? order,
     OverviewRows? rows,
     bool? missedOnly,
+    bool? showHolidays,
+    bool? showFasting,
   }) {
     return OverviewListOptions(
       order: order ?? this.order,
       rows: rows ?? this.rows,
       missedOnly: missedOnly ?? this.missedOnly,
+      showHolidays: showHolidays ?? this.showHolidays,
+      showFasting: showFasting ?? this.showFasting,
     );
   }
 
   @override
-  List<Object?> get props => [order, rows, missedOnly];
+  List<Object?> get props => [
+    order,
+    rows,
+    missedOnly,
+    showHolidays,
+    showFasting,
+  ];
 }

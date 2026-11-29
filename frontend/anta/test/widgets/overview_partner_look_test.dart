@@ -8,6 +8,7 @@ import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
@@ -99,6 +100,11 @@ void main() {
     SettingsService.reset();
     db = await openTestDatabase();
     SettingsService.forTesting(db);
+    // Holidays default on; these cases pin what the page drew without them.
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarOverviewShowHolidays,
+      'false',
+    );
     OverviewViewService.reset();
     await OverviewViewService.forTesting(db);
     final notes = NoteRepository(database: db);
@@ -215,6 +221,40 @@ void main() {
     expect(theirs.semanticLabel, 'Night shift, From your partner');
     expect(stripOn(tester, 10).ground, isNull);
     expect(barTitled(stripOn(tester, 10), 'Leg day').semanticLabel, 'Leg day');
+  });
+
+  testWidgets('a look picked on a page above keeps a holiday\'s bar first '
+      'over a partner\'s event', (tester) async {
+    final christmas = DateTime.utc(2025, 12, 25);
+    emit([
+      CalendarEvent(
+        id: 'p3',
+        title: 'Night shift',
+        categoryId: 'health',
+        startDate: christmas,
+        rule: const OneTimeRecurrence(),
+        fromPartner: true,
+      ),
+    ]);
+    await tester.runAsync(
+      () => db.userSettingsDao.setValue(
+        SettingsKeys.calendarOverviewShowHolidays,
+        'true',
+      ),
+    );
+    final robot = await openMonth(tester);
+    await robot.pageMonthTo(DateTime.utc(2025, 12));
+    expect(robot.gridBarKeys(christmas), ['holiday', 'agendaDayList:0']);
+
+    await robot.cover();
+    await tester.runAsync(() async {
+      final settings = await SettingsService.getInstance();
+      await settings.setShareEventLook(ShareEventLook.avatar);
+    });
+    await robot.uncover();
+    await robot.finishResolving();
+
+    expect(robot.gridBarKeys(christmas), ['holiday', 'agendaDayList:0']);
   });
 
   testWidgets('Years mode counts and marks my days alone: a day only a '

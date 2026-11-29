@@ -129,6 +129,21 @@ mixin _OverviewListScroll on _OverviewRowActions {
           final row = next.categoryRowOf(categoryId);
           return row == null ? pixels : next.offsetOfRow(row) + depth;
         };
+      case AgendaDayListEventRow(:final entry) when entry.isDayFact:
+        // A folded fact has no event id to be found by: held by its
+        // section's label (`fact:holiday`, `fact:fasting`), at its depth.
+        var section = index;
+        while (section > 0 &&
+            layout.rows[section] is! AgendaDayListCategoryRow) {
+          section--;
+        }
+        final label = layout.rows[section];
+        if (label is! AgendaDayListCategoryRow) return null;
+        final sectionDepth = pixels - layout.offsetOfRow(section);
+        return (next) {
+          final row = next.categoryRowOf(label.categoryId);
+          return row == null ? pixels : next.offsetOfRow(row) + sectionDepth;
+        };
       case AgendaDayListEventRow(:final entry):
         return (next) {
           final row = next.eventRowOf(entry.eventId);

@@ -54,6 +54,19 @@ void main() {
       expect(roundTrip(view), view);
     });
 
+    test('the two layers, both away from their defaults', () {
+      const view = OverviewView(
+        id: 'l',
+        name: 'Fasts only',
+        period: OverviewYearPeriod(2026),
+        options: OverviewListOptions(showHolidays: false, showFasting: true),
+      );
+      final json = view.toJson(today: today);
+      expect(json['holidays'], isFalse);
+      expect(json['fasting'], isTrue);
+      expect(roundTrip(view), view);
+    });
+
     /// D29: a whole group is two more strings of the same sorted list — the
     /// synced payload keeps its shape, and an old list reads as it did.
     test('an allowlist holding a group\'s entry', () {
@@ -287,6 +300,28 @@ void main() {
       expect(view.categoryIds, isEmpty);
     });
 
+    /// D8: a view saved before the layers existed reads as D2's defaults.
+    test('absent layers read as holidays on, fasting off', () {
+      final view = read({
+        'period': {'kind': 'year', 'year': 2024},
+        'rows': 'perEvent',
+      });
+      expect(view.options.showHolidays, isTrue);
+      expect(view.options.showFasting, isFalse);
+    });
+
+    test('a layer that is not a bool is its default', () {
+      for (final junk in <Object?>['true', 1, null, const <Object?>[]]) {
+        final view = read({
+          'period': {'kind': 'year', 'year': 2024},
+          'holidays': junk,
+          'fasting': junk,
+        });
+        expect(view.options.showHolidays, isTrue, reason: '$junk');
+        expect(view.options.showFasting, isFalse, reason: '$junk');
+      }
+    });
+
     test('an extra key is ignored', () {
       final view = read({
         'period': {'kind': 'year', 'year': 2024, 'extra': true},
@@ -360,6 +395,27 @@ void main() {
         isFalse,
       );
       expect(matches(view, view.period, view.options, const {}), isFalse);
+    });
+
+    test('another holidays or fasting layer does not', () {
+      expect(
+        matches(
+          view,
+          view.period,
+          view.options.copyWith(showHolidays: false),
+          view.categoryIds,
+        ),
+        isFalse,
+      );
+      expect(
+        matches(
+          view,
+          view.period,
+          view.options.copyWith(showFasting: true),
+          view.categoryIds,
+        ),
+        isFalse,
+      );
     });
 
     test('a rolling view matches the list of the day it is read on', () {

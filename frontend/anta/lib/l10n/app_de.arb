@@ -2877,6 +2877,14 @@
       }
     }
   },
+  "overviewFastCount": "{count, plural, one {1 Fastenzeit} other {{count} Fastenzeiten}}",
+  "@overviewFastCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "overviewEventSpan": "{first} – {last}",
   "@overviewEventSpan": {
     "placeholders": {

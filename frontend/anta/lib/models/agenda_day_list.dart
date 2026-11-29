@@ -66,6 +66,15 @@ class AgendaDayListEntry {
   /// same reason.
   final bool sharedByMe;
 
+  /// The day fact this row is, when a surface lists it **beside** its events:
+  /// `'holiday'` or `'fasting:<tradition.name>'`, the `DaySummaryEntry` keys.
+  /// A day fact is counted nowhere and opens nothing — a property of the day,
+  /// not an occurrence — so the renderer draws it inert and every count skips
+  /// it. Marked here rather than inferred from a null [eventId]: the
+  /// drill-down lists leave it null, because there a holiday is the listed
+  /// subject and its tap focuses the day.
+  final String? dayFactKey;
+
   const AgendaDayListEntry({
     required this.day,
     required this.icon,
@@ -79,7 +88,10 @@ class AgendaDayListEntry {
     this.categoryId,
     this.fromPartner = false,
     this.sharedByMe = false,
+    this.dayFactKey,
   });
+
+  bool get isDayFact => dayFactKey != null;
 }
 
 /// One occurrence reduced to what a year tile paints: its day, its colour and

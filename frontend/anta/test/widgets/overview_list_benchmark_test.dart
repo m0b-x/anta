@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/fasting_calendar.dart';
 import 'package:anta/constants/overview_list_metrics.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -17,6 +18,8 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/fasting_appearance.dart';
+import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/repositories/folder_repository.dart';
@@ -28,6 +31,7 @@ import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/agenda_month_store.dart';
 import 'package:anta/utils/event_agenda.dart';
+import 'package:anta/utils/overview_day_facts.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 import '../database/support/db_test_support.dart';
@@ -317,6 +321,84 @@ void main() {
       expect(months.every((month) => store!.cached(month) != null), isTrue);
       await robot.scrollListTo(robot.listMaxOffset);
       expect(robot.shows(en.overviewLoading), isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
+    'All time over eight years with Holidays and Fasting on: what the day '
+    'facts add to a relist',
+    (tester) async {
+      addTearDown(FastingCalendar.resetConfiguration);
+      final settings = await SettingsService.getInstance();
+      await settings.setFastingTraditions({FastingTradition.orthodox});
+      final robot = OverviewRobot(tester);
+      emitEvents(const []);
+      await robot.open(
+        bloc: bloc,
+        importExport: importExport,
+        mode: AgendaDayListMode.list,
+        period: const OverviewRollingPeriod(OverviewRollingPreset.allTime),
+        options: const OverviewListOptions(showFasting: true),
+        surface: const Size(412, 915),
+      );
+      emitEvents(_oneOffEvents(year, years: 8));
+      await robot.finishResolving();
+      final first = DateTime.utc(year - 7, 1, 1);
+      final months = [
+        for (
+          var month = first;
+          !month.isAfter(today);
+          month = DateTime.utc(month.year, month.month + 1, 1)
+        )
+          month,
+      ];
+
+      // Every month is resolved, so an Order flip relists the whole period
+      // in one call with no scan: what differs between the two flips below
+      // is the facts and their rows.
+      Future<int> relist(OverviewOrder order) async {
+        final watch = Stopwatch()..start();
+        await robot.setOrder(order);
+        watch.stop();
+        return watch.elapsedMilliseconds;
+      }
+
+      await relist(OverviewOrder.newestFirst);
+      await relist(OverviewOrder.oldestFirst);
+      final on = await relist(OverviewOrder.newestFirst);
+
+      // `_factsOf`'s own work: one window per listed month, the calls it
+      // makes, over the facades the page configured and warmed.
+      final factsWatch = Stopwatch()..start();
+      var facts = 0;
+      for (final month in months) {
+        facts += OverviewDayFacts.inRange(
+          from: month,
+          to: DateTime.utc(month.year, month.month + 1, 0),
+          periodStart: first,
+          holidays: true,
+          fasting: true,
+          l10n: en,
+        ).length;
+      }
+      factsWatch.stop();
+
+      await robot.setHolidays(false);
+      await robot.setFasting(false);
+      await relist(OverviewOrder.oldestFirst);
+      final off = await relist(OverviewOrder.newestFirst);
+
+      debugPrint(
+        '\n=== Overview list mode, All time over 8 years, day facts ===',
+      );
+      debugPrint('  relist, Holidays and Fasting on: $on ms');
+      debugPrint('  relist, both off:                $off ms');
+      debugPrint(
+        '  the facts alone: ${factsWatch.elapsedMilliseconds} ms for '
+        '${months.length} windows, $facts facts',
+      );
+      expect(facts, greaterThan(0));
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );

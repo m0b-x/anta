@@ -226,25 +226,46 @@ mixin _OverviewControls on _OverviewNavigation {
   }
 
   /// The options sheet's live writes. Order and Rows re-present the list and
-  /// land it anew (D7); Missed only narrows the rows shown and keeps the list
-  /// on its row. Order and Rows are kept for the next visit; Missed only is
-  /// not.
+  /// land it anew (D7); Missed only and the two day-fact layers narrow or
+  /// widen the rows shown and keep the list on its row — a fact re-presents
+  /// nothing (layers record §4.8). Order, Rows and the layers are kept for
+  /// the next visit; Missed only is not.
   void _setOptions(OverviewListOptions next) {
     if (!mounted) return;
     final previous = _options;
     final represented =
         next.order != previous.order || next.rows != previous.rows;
+    final layered =
+        next.showHolidays != previous.showHolidays ||
+        next.showFasting != previous.showFasting;
     final anchor = represented ? null : _anchorOfList();
     setState(() {
       _options = next;
+      _layersMoved(previous, next);
       _recompute();
     });
     if (represented) {
       _land();
-      unawaited(_persistOptions(next));
     } else if (anchor != null) {
       _aimList(anchor);
     }
+    if (represented || layered) unawaited(_persistOptions(next));
+  }
+
+  /// Drops what was folded under [previous]'s layers once [next] holds
+  /// others — every way the options change, a switch or a saved view, so no
+  /// mode draws marks of the switches before. The month grid's marks read
+  /// both layers and Missed only (D9). The year tiles read Holidays alone,
+  /// and go stale as under a new query whatever the mode shown, or a later
+  /// switch to Year would draw tiles folded before the flip.
+  void _layersMoved(OverviewListOptions previous, OverviewListOptions next) {
+    final holidaysMoved = next.showHolidays != previous.showHolidays;
+    if (holidaysMoved ||
+        next.showFasting != previous.showFasting ||
+        next.missedOnly != previous.missedOnly) {
+      _monthMarks.clear();
+    }
+    if (holidaysMoved) _staleTilesKeepingNear();
   }
 
   Future<void> _persistOptions(OverviewListOptions options) async {
@@ -354,6 +375,7 @@ mixin _OverviewControls on _OverviewNavigation {
       _setQuery('');
     }
     final categoriesChanged = !setEquals(categoryIds, _categoryIds);
+    final previous = _options;
     setState(() {
       _mode = AgendaDayListMode.list;
       _cameFromYear = false;
@@ -361,6 +383,7 @@ mixin _OverviewControls on _OverviewNavigation {
       _year = _firstYearOf(period);
       _selectedDay = null;
       _options = next;
+      _layersMoved(previous, next);
       if (categoriesChanged) {
         _categoryIds = categoryIds;
         _categoryRevision = null;

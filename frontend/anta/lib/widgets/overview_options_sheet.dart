@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
+import '../constants/fasting_calendar.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
@@ -17,8 +18,9 @@ import 'category_picker_sheet.dart';
 import 'form_rows.dart';
 
 /// The overview list's options behind the bar's tune button: the categories,
-/// the order, the rows and Missed only — a live-apply sub-sheet of the UI
-/// language.
+/// the order, the rows and Missed only, then the day facts shown beside the
+/// events — holidays and fasting (`docs/calendar-overview-layers-roadmap.md`
+/// §4.8) — a live-apply sub-sheet of the UI language.
 ///
 /// Every control writes at once through [onChanged] (the categories through
 /// [onCategoriesChanged]), and the page persists
@@ -202,6 +204,8 @@ class _OverviewOptionsSheetState extends State<OverviewOptionsSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final listMode = widget.mode == AgendaDayListMode.list;
+    final layersMuted =
+        _options.missedOnly && widget.mode != AgendaDayListMode.year;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body (`sheet_bottom_clearance_test.dart`).
     final clearance = math.max(
@@ -233,71 +237,112 @@ class _OverviewOptionsSheetState extends State<OverviewOptionsSheet> {
                 RowMetrics.groupInset,
                 FormMetrics.bodyBottom + clearance,
               ),
-              child: FormRowGroup(
-                trailingGap: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  FormPickerRow(
-                    glyph: Icons.category_rounded,
-                    label: l10n.overviewCategories,
-                    value: _categoriesValue(l10n),
-                    identifier: SemanticsIds.overviewCategories,
-                    onTap: _pickCategories,
-                  ),
-                  FormMenuRow<OverviewOrder>(
-                    glyph: Icons.swap_vert_rounded,
-                    label: l10n.overviewOrder,
-                    value: _orderLabel(l10n, _options.order),
-                    selected: _options.order,
-                    menuWidth: FormMetrics.menuWidth,
-                    identifier: SemanticsIds.overviewOrder,
-                    items: [
-                      FormMenuItem(
-                        value: OverviewOrder.oldestFirst,
-                        label: _orderLabel(l10n, OverviewOrder.oldestFirst),
-                        identifier: SemanticsIds.overviewOrderOldest,
+                  FormRowGroup(
+                    children: [
+                      FormPickerRow(
+                        glyph: Icons.category_rounded,
+                        label: l10n.overviewCategories,
+                        value: _categoriesValue(l10n),
+                        identifier: SemanticsIds.overviewCategories,
+                        onTap: _pickCategories,
                       ),
-                      FormMenuItem(
-                        value: OverviewOrder.newestFirst,
-                        label: _orderLabel(l10n, OverviewOrder.newestFirst),
-                        identifier: SemanticsIds.overviewOrderNewest,
+                      FormMenuRow<OverviewOrder>(
+                        glyph: Icons.swap_vert_rounded,
+                        label: l10n.overviewOrder,
+                        value: _orderLabel(l10n, _options.order),
+                        selected: _options.order,
+                        menuWidth: FormMetrics.menuWidth,
+                        identifier: SemanticsIds.overviewOrder,
+                        items: [
+                          FormMenuItem(
+                            value: OverviewOrder.oldestFirst,
+                            label: _orderLabel(l10n, OverviewOrder.oldestFirst),
+                            identifier: SemanticsIds.overviewOrderOldest,
+                          ),
+                          FormMenuItem(
+                            value: OverviewOrder.newestFirst,
+                            label: _orderLabel(l10n, OverviewOrder.newestFirst),
+                            identifier: SemanticsIds.overviewOrderNewest,
+                          ),
+                        ],
+                        onSelected: listMode
+                            ? (order) => _apply(_options.copyWith(order: order))
+                            : null,
+                      ),
+                      FormMenuRow<OverviewRows>(
+                        glyph: Icons.view_list_rounded,
+                        label: l10n.overviewRows,
+                        value: _rowsLabel(l10n, _options.rows),
+                        selected: _options.rows,
+                        menuWidth: FormMetrics.menuWidth,
+                        identifier: SemanticsIds.overviewRows,
+                        items: [
+                          FormMenuItem(
+                            value: OverviewRows.everyOccurrence,
+                            label: _rowsLabel(
+                              l10n,
+                              OverviewRows.everyOccurrence,
+                            ),
+                            identifier: SemanticsIds.overviewRowsEvery,
+                          ),
+                          FormMenuItem(
+                            value: OverviewRows.perEvent,
+                            label: _rowsLabel(l10n, OverviewRows.perEvent),
+                            identifier: SemanticsIds.overviewRowsPerEvent,
+                          ),
+                        ],
+                        onSelected: listMode
+                            ? (rows) => _apply(_options.copyWith(rows: rows))
+                            : null,
+                      ),
+                      FormSwitchRow(
+                        glyph: Icons.do_not_disturb_on_outlined,
+                        label: l10n.overviewMissedOnly,
+                        value: _options.missedOnly,
+                        identifier: SemanticsIds.overviewMissedOnly,
+                        onChanged: widget.mode == AgendaDayListMode.year
+                            ? null
+                            : (value) =>
+                                  _apply(_options.copyWith(missedOnly: value)),
                       ),
                     ],
-                    onSelected: listMode
-                        ? (order) => _apply(_options.copyWith(order: order))
-                        : null,
                   ),
-                  FormMenuRow<OverviewRows>(
-                    glyph: Icons.view_list_rounded,
-                    label: l10n.overviewRows,
-                    value: _rowsLabel(l10n, _options.rows),
-                    selected: _options.rows,
-                    menuWidth: FormMetrics.menuWidth,
-                    identifier: SemanticsIds.overviewRows,
-                    items: [
-                      FormMenuItem(
-                        value: OverviewRows.everyOccurrence,
-                        label: _rowsLabel(l10n, OverviewRows.everyOccurrence),
-                        identifier: SemanticsIds.overviewRowsEvery,
+                  // The day facts beside the events — they hide nothing, so
+                  // they are not restrictions. Missed only hides both outside
+                  // Year mode (D9), so they dim there in place rather than
+                  // read on and do nothing; Fasting is inert until a
+                  // tradition is configured, disabled with its stored value
+                  // rather than omitted: a row that appears between two
+                  // openings moves everything under it (D15).
+                  FormSectionLabel(text: l10n.calendarFilterSectionAlsoShow),
+                  FormRowGroup(
+                    trailingGap: false,
+                    children: [
+                      FormSwitchRow(
+                        glyph: CalendarFilterSummary.holidayIcon,
+                        label: l10n.upcomingShowHolidays,
+                        value: _options.showHolidays,
+                        identifier: SemanticsIds.overviewShowHolidays,
+                        onChanged: layersMuted
+                            ? null
+                            : (value) => _apply(
+                                _options.copyWith(showHolidays: value),
+                              ),
                       ),
-                      FormMenuItem(
-                        value: OverviewRows.perEvent,
-                        label: _rowsLabel(l10n, OverviewRows.perEvent),
-                        identifier: SemanticsIds.overviewRowsPerEvent,
+                      FormSwitchRow(
+                        glyph: CalendarFilterSummary.fastingIcon,
+                        label: l10n.upcomingShowFasting,
+                        value: _options.showFasting,
+                        identifier: SemanticsIds.overviewShowFasting,
+                        onChanged: layersMuted || !FastingCalendar.isEnabled
+                            ? null
+                            : (value) =>
+                                  _apply(_options.copyWith(showFasting: value)),
                       ),
                     ],
-                    onSelected: listMode
-                        ? (rows) => _apply(_options.copyWith(rows: rows))
-                        : null,
-                  ),
-                  FormSwitchRow(
-                    glyph: Icons.do_not_disturb_on_outlined,
-                    label: l10n.overviewMissedOnly,
-                    value: _options.missedOnly,
-                    identifier: SemanticsIds.overviewMissedOnly,
-                    onChanged: widget.mode == AgendaDayListMode.year
-                        ? null
-                        : (value) =>
-                              _apply(_options.copyWith(missedOnly: value)),
                   ),
                 ],
               ),

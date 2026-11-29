@@ -228,12 +228,26 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// Every entry listed so far, kept under One per event only: a run folds
   /// them all again.
   List<AgendaDayListEntry> _listedEntries = [];
+
+  /// Every day fact listed so far, kept under One per event only: a run
+  /// folds them again into the trailing Holidays and Fasting sections.
+  List<OverviewDayFact> _listedFacts = [];
+
+  /// The `PublicHolidays` and `FastingCalendar` revisions the store was last
+  /// built under. The facts are read from those facades, not from the bloc,
+  /// so a change made on a page above this one — Calendar settings, Fasting
+  /// settings — reaches the list only when [_resumeUncovered] sees the pair
+  /// move.
+  (int, int)? _factRevisions;
   AgendaDayListMonth? _monthBucket;
 
   /// The picked day's entries before Missed only narrows them
   /// ([_pickedDayEntries]), and its read row's counts folded from them —
-  /// kept 0 under Missed only — so the frame counts nothing.
+  /// kept 0 under Missed only — so the frame counts nothing. Events only:
+  /// the day's facts are [_pickedFacts], listed before them and counted
+  /// nowhere (D6).
   List<AgendaDayListEntry> _pickedEntries = const [];
+  List<AgendaDayListEntry> _pickedFacts = const [];
   int _pickedKept = 0;
   int _pickedMissed = 0;
   int _yearKept = 0;
@@ -259,6 +273,16 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// day lists nothing in the bucket, yet it is still a day to pick and
   /// mark. Folded as [_resolve] scans, so it lives as long as [_store].
   final Map<int, int> _occurrenceMask = {};
+
+  /// Month mode's day facts per month key (layers record §4.6), the grid's
+  /// cache-only readers' source: folded in [_recompute] for the shown month
+  /// and kept across paging, since a mid-swipe frame draws the month being
+  /// left as well as the one entered. Its inputs are the facades, the query,
+  /// the locale and the options, so it goes with [_filteredMonths] in
+  /// [_rebuild] and with a layer or Missed only flip in [_layersMoved]; a
+  /// refold of the events' bars refolds the shown month's and drops the
+  /// rest ([_refoldBars]).
+  final Map<int, _MonthMarks> _monthMarks = {};
 
   /// The navs' title templates and the locale and year they were built for
   /// ([_titleTemplates]).
@@ -328,7 +352,49 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   void _adopt(CalendarPageState state);
   void _rebuild();
   void _recompute();
+  void _foldMonthMarks(AgendaMonthStore store);
   void _foldNav();
   void _scheduleYearRun();
   void _onYearScrolled(int year);
+}
+
+/// One month's day facts as the month grid draws them: a bit per day,
+/// `day - 1`, the bars of the marked days composed in front of and behind
+/// the events' own, and each fast day's wash and number colour — resolved
+/// when the marks are folded, so the grid's readers probe nothing in a
+/// frame.
+class _MonthMarks {
+  final int holidays;
+  final int fasting;
+
+  /// The events' bars [bars] were composed over — the store's month, or the
+  /// month narrowed to the query. A month resolved again (a presence mark)
+  /// carries a new map, so a reader that finds another one draws the events'
+  /// bars alone rather than a composition of events that are gone, until
+  /// the next navigation's [_recompute] folds the month anew. A refold of
+  /// every month's bars under a new partner look folds the shown month anew
+  /// in its own turn ([_refoldBars]).
+  final Map<int, List<DayBar>>? events;
+
+  /// The composed bars of the days in either mask, by day of month.
+  final Map<int, List<DayBar>> bars;
+
+  /// The fast days' wash and their number colour under a "strong"
+  /// tradition, by day of month; a day absent from [numberColors] keeps the
+  /// grid's own.
+  final Map<int, DayCellTint> tints;
+  final Map<int, Color> numberColors;
+
+  const _MonthMarks({
+    required this.holidays,
+    required this.fasting,
+    required this.events,
+    required this.bars,
+    required this.tints,
+    required this.numberColors,
+  });
+
+  bool marks(DateTime day) => (holidays | fasting) & (1 << (day.day - 1)) != 0;
+
+  bool fasts(DateTime day) => fasting & (1 << (day.day - 1)) != 0;
 }

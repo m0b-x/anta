@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/fasting_calendar.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/partner_look.dart';
 import 'package:anta/utils/category_allowlist.dart';
@@ -170,7 +172,10 @@ void main() {
       SemanticsIds.overviewOrder,
       SemanticsIds.overviewRows,
       SemanticsIds.overviewMissedOnly,
+      SemanticsIds.overviewShowHolidays,
+      SemanticsIds.overviewShowFasting,
     ]) {
+      await robot.reveal(id);
       expect(robot.controlLabelWhole(id), isTrue, reason: id);
     }
   });
@@ -585,6 +590,130 @@ void main() {
         );
         expect(robot.categoriesValue, robot.l10n.calendarFilterNoCategories);
       });
+    });
+  });
+
+  // `docs/calendar-overview-layers-roadmap.md` §4.8, D9, D15.
+  group('Also show: holidays and fasting', () {
+    tearDown(FastingCalendar.resetConfiguration);
+
+    testWidgets('a second group under the first, which keeps its rows and '
+        'their order; Holidays on and Fasting off by default', (tester) async {
+      final robot = OverviewOptionsRobot(tester);
+      await robot.show(onChanged: writes.add);
+
+      expect(robot.switchIds, [
+        SemanticsIds.overviewMissedOnly,
+        SemanticsIds.overviewShowHolidays,
+        SemanticsIds.overviewShowFasting,
+      ]);
+      expect(robot.alsoShowLabelAboveLayers, isTrue);
+      expect(robot.showHolidays, isTrue);
+      expect(robot.showFasting, isFalse);
+      for (final id in [
+        SemanticsIds.overviewCategories,
+        SemanticsIds.overviewOrder,
+        SemanticsIds.overviewRows,
+        SemanticsIds.overviewMissedOnly,
+        SemanticsIds.overviewShowHolidays,
+      ]) {
+        expect(robot.enabled(id), isTrue, reason: id);
+      }
+    });
+
+    testWidgets('each switch writes at once through onChanged', (tester) async {
+      FastingCalendar.configure(traditions: const {FastingTradition.orthodox});
+      final robot = OverviewOptionsRobot(tester);
+      await robot.show(onChanged: writes.add);
+
+      await robot.toggleHolidays();
+      expect(writes, [const OverviewListOptions(showHolidays: false)]);
+      expect(robot.showHolidays, isFalse);
+
+      await robot.toggleFasting();
+      expect(
+        writes.last,
+        const OverviewListOptions(showHolidays: false, showFasting: true),
+      );
+      expect(robot.showFasting, isTrue);
+      expect(writes, hasLength(2));
+      expect(robot.isOpen, isTrue);
+    });
+
+    for (final mode in [AgendaDayListMode.list, AgendaDayListMode.month]) {
+      testWidgets('under Missed only in ${mode.name} both are disabled in '
+          'place with their values, and live again once it is off', (
+        tester,
+      ) async {
+        FastingCalendar.configure(
+          traditions: const {FastingTradition.orthodox},
+        );
+        final robot = OverviewOptionsRobot(tester);
+        await robot.show(
+          mode: mode,
+          initial: const OverviewListOptions(
+            missedOnly: true,
+            showFasting: true,
+          ),
+          onChanged: writes.add,
+        );
+
+        expect(robot.enabled(SemanticsIds.overviewShowHolidays), isFalse);
+        expect(robot.enabled(SemanticsIds.overviewShowFasting), isFalse);
+        expect(robot.showHolidays, isTrue);
+        expect(robot.showFasting, isTrue);
+        await robot.tapRow(SemanticsIds.overviewShowHolidays);
+        await robot.tapRow(SemanticsIds.overviewShowFasting);
+        expect(writes, isEmpty);
+
+        await robot.toggleMissedOnly();
+        expect(robot.enabled(SemanticsIds.overviewShowHolidays), isTrue);
+        expect(robot.enabled(SemanticsIds.overviewShowFasting), isTrue);
+      });
+    }
+
+    testWidgets('in Year mode Missed only is inert, so the layers stay live', (
+      tester,
+    ) async {
+      FastingCalendar.configure(traditions: const {FastingTradition.orthodox});
+      final robot = OverviewOptionsRobot(tester);
+      await robot.show(
+        mode: AgendaDayListMode.year,
+        initial: const OverviewListOptions(missedOnly: true),
+        onChanged: writes.add,
+      );
+
+      expect(robot.enabled(SemanticsIds.overviewShowHolidays), isTrue);
+      expect(robot.enabled(SemanticsIds.overviewShowFasting), isTrue);
+      await robot.toggleHolidays();
+      expect(writes, [
+        const OverviewListOptions(missedOnly: true, showHolidays: false),
+      ]);
+    });
+
+    testWidgets('Fasting is disabled with its stored value while no tradition '
+        'is on, and live once one is (D15)', (tester) async {
+      final robot = OverviewOptionsRobot(tester);
+      await robot.show(
+        initial: const OverviewListOptions(showFasting: true),
+        onChanged: writes.add,
+      );
+
+      expect(FastingCalendar.isEnabled, isFalse);
+      expect(robot.enabled(SemanticsIds.overviewShowFasting), isFalse);
+      expect(robot.showFasting, isTrue);
+      await robot.tapRow(SemanticsIds.overviewShowFasting);
+      expect(writes, isEmpty);
+      await robot.close();
+
+      FastingCalendar.configure(traditions: const {FastingTradition.catholic});
+      await robot.show(
+        initial: const OverviewListOptions(showFasting: true),
+        onChanged: writes.add,
+      );
+      expect(robot.enabled(SemanticsIds.overviewShowFasting), isTrue);
+      await robot.toggleFasting();
+      expect(writes, [const OverviewListOptions()]);
     });
   });
 }

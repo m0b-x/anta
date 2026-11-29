@@ -276,10 +276,8 @@ Iterable<DaySummaryEntry> _fastingEntries(
   final entries = provider
       .summaryFor(day, dayEvents)
       .where((entry) => entry.key == key);
-  if (run.dayCount <= 1) return entries;
-  final span =
-      '${AgendaListView.rangeLabel(l10n.localeName, run.start, run.end)}'
-      ' · ${l10n.upcomingFastingSpanDays(run.dayCount)}';
+  final span = AgendaListView.fastingRunCaption(l10n, run);
+  if (span == null) return entries;
   return [
     for (final entry in entries)
       DaySummaryEntry(
@@ -591,6 +589,16 @@ class AgendaListView extends StatelessWidget {
       localeName,
     );
     return '${format.format(start)} – ${format.format(end)}';
+  }
+
+  /// A fasting run's caption in place of the day's regime: "Nov 15 – Dec 24
+  /// · 40 days", the run's true extent. Null for a run of one marked day,
+  /// which keeps the regime — "Nov 15 – Nov 15 · 1 day" says less than "Fish
+  /// allowed". The one rule for the Upcoming panel's runs and the overview's.
+  static String? fastingRunCaption(AppLocalizations l10n, FastingRun run) {
+    if (run.dayCount <= 1) return null;
+    return '${rangeLabel(l10n.localeName, run.start, run.end)}'
+        ' · ${l10n.upcomingFastingSpanDays(run.dayCount)}';
   }
 
   /// "Aug 25" — one end of a range, for the header's anchor chip.

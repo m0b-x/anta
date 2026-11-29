@@ -1,0 +1,72 @@
+# The day facts beside the events (docs/calendar-overview-layers-roadmap.md
+# §4.4–§4.8): the Overview through the view menu, List on the ninety days
+# after today, the seed's custom holiday listed on its day, the options
+# sheet's "Also show" group, Holidays off and on again, Fasting on, then
+# Month (the grid's holiday bars and fasting wash) and Year (the amber
+# dots), and back to the calendar through the view menu.
+# - The seed has a custom holiday, "Club anniversary", at today + 20, and the
+#   orthodox tradition on: Holidays is on by default (D2), Fasting off and
+#   enabled, since a tradition is on (D15).
+# - The period is Last 90 days stepped once with ►: the ninety days after
+#   today, which always hold today + 20. All time ends at today — the device
+#   pass of 2026-11-29 found this flow's first version red on it — and This
+#   year loses today + 20 from mid-December on. ► lands at the stepped
+#   period's top, so the holiday's row is reached with a `scroll-to` before
+#   it is expected. On 31 December ► is disabled (the year bounds end), as
+#   in 23_overview_list.
+# - The options sheet is modal: the list leaves the semantics tree while it
+#   is up, so the holiday's row is waited on after the sheet has closed — a
+#   flip keeps the list on its row (§4.8), so the row goes and comes back in
+#   view with no scroll.
+# - The switches write at once (a live-apply sheet); the close is waited on
+#   `--gone`, the sheet's slide-out, before the row is.
+# - Month and Year are shot for the board: Month draws no list
+#   (`overview-list --gone`), Year its scroll (`overview-years`). Their marks
+#   live in a grid cell's label and a tile's matrix, which a flow cannot
+#   name; the widget suites pin them.
+tap id:calendar-view-menu
+wait id:calendar-overview-open
+tap id:calendar-overview-open
+wait id:overview-nav-title
+tap id:overview-view-list
+wait id:overview-list
+tap id:overview-nav-title
+wait id:overview-period-last-90-days
+tap id:overview-period-last-90-days
+wait id:overview-period-last-90-days --gone
+tap id:overview-nav-next
+scroll-to id:overview-fact-holiday-{{day+20}} --in id:overview-list --max 40
+expect "Club anniversary" id:overview-fact-holiday-{{day+20}}
+shot 35_overview_layers_holiday
+tap id:overview-options-open
+wait id:overview-options-close
+expect id:overview-show-holidays id:overview-show-fasting
+shot 35_overview_layers_options
+tap id:overview-show-holidays
+tap id:overview-options-close
+wait id:overview-options-close --gone
+wait id:overview-fact-holiday-{{day+20}} --gone
+tap id:overview-options-open
+wait id:overview-options-close
+tap id:overview-show-holidays
+tap id:overview-options-close
+wait id:overview-options-close --gone
+wait id:overview-fact-holiday-{{day+20}}
+tap id:overview-options-open
+wait id:overview-options-close
+tap id:overview-show-fasting
+tap id:overview-options-close
+wait id:overview-options-close --gone
+expect id:overview-list id:overview-fact-holiday-{{day+20}}
+shot 35_overview_layers_fasting
+tap id:overview-view-month
+wait id:overview-list --gone
+shot 35_overview_layers_month
+tap id:overview-view-year
+wait id:overview-years
+shot 35_overview_layers_year
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

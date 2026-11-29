@@ -116,13 +116,18 @@ mixin _OverviewQueries on _OverviewState {
     return mask & (1 << (day.day - 1)) != 0;
   }
 
-  /// Whether [day] is one to pick in month mode (D32): one with an entry,
-  /// or under the hidden display one whose occurrences were all dropped as
-  /// missed — the picked day lists them ([_pickedDayEntries]). A live query
-  /// keeps every other day to [_hasEntry]: a dropped occurrence was never
-  /// matched against it. Cache-only, for the grid's builder.
+  /// Whether [day] is one to pick in month mode (D32): one with an entry, a
+  /// holiday or a fast day while its layer shows — picking it is how the
+  /// day's rule is read (D12) — or under the hidden display one whose
+  /// occurrences were all dropped as missed, which the picked day lists
+  /// ([_pickedDayEntries]). A live query keeps that last kind to
+  /// [_hasEntry]: a dropped occurrence was never matched against it.
+  /// Cache-only, for the grid's builder.
   bool _hasOccurrence(DateTime day) {
     if (_hasEntry(day)) return true;
+    if (_monthMarks[AgendaMonthStore.keyOf(day)]?.marks(day) ?? false) {
+      return true;
+    }
     // The picked cell agrees with its rows, which a query matches faded.
     if (day == _selectedDay && _pickedEntries.isNotEmpty) return true;
     if (_matcher != null || !_missedHidden) return false;
@@ -130,13 +135,29 @@ mixin _OverviewQueries on _OverviewState {
     return mask & (1 << (day.day - 1)) != 0;
   }
 
-  /// The day's bars as [_hasEntry] reads its marks. Cache-only.
+  /// The day's bars as [_hasEntry] reads its marks, a marked day's composed
+  /// with its facts' ([_MonthMarks.bars], D11). Cache-only.
   List<DayBar>? _barsFor(DateTime day) {
-    final bars = _matcher == null
-        ? _store?.barsFor(day)
-        : _filteredBars[AgendaMonthStore.keyOf(day)];
+    final key = AgendaMonthStore.keyOf(day);
+    final bars = _matcher == null ? _store?.barsFor(day) : _filteredBars[key];
+    final marks = _monthMarks[key];
+    if (marks != null && identical(marks.events, bars)) {
+      final composed = marks.bars[day.day];
+      if (composed != null) return composed;
+    }
     return bars?[day.day];
   }
+
+  /// A fast day's wash, exactly the calendar grid's fasting provider's,
+  /// resolved as the month's marks were folded. Cache-only.
+  DayCellTint _tintFor(DateTime day) =>
+      _monthMarks[AgendaMonthStore.keyOf(day)]?.tints[day.day] ??
+      DayCellTint.empty;
+
+  /// A fast day's number under a "strong" tradition, the calendar grid's
+  /// own source, resolved as the month's marks were folded. Cache-only.
+  Color? _fastingNumberColorFor(DateTime day) =>
+      _monthMarks[AgendaMonthStore.keyOf(day)]?.numberColors[day.day];
 
   /// A day's entries as the rows list them: only the missed ones under
   /// Missed only.

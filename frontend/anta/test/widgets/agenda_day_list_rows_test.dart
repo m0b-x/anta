@@ -830,5 +830,249 @@ void main() {
     test('no entries, no rows', () {
       expect(fold(const []), isEmpty);
     });
+
+    test('a day fact handed in is skipped, never folded as an event', () {
+      final rows = fold(
+        [_entry(jan5, 'Squat'), _fact(jan5, 'New Year')],
+        categories: const {'Squat': 'gym', 'New Year': 'gym'},
+      );
+      expect(describe(rows), ['category Gym 1', 'event Squat 1 missed 0']);
+    });
   });
+
+  /// Day facts listed beside the events
+  /// (`docs/calendar-overview-layers-roadmap.md` §4.2): counted nowhere,
+  /// opening nothing, and absent they change nothing.
+  group('day facts', () {
+    final today = DateTime.utc(2026, 10, 11);
+    final factPool = <DateTime, List<AgendaDayListEntry>>{
+      jan5: [
+        _fact(jan5, 'Holiday'),
+        _entry(jan5, 'Squat'),
+        _entry(jan5, 'Row', missed: true),
+      ],
+      jan6: [_fact(jan6, 'Fast')],
+    };
+    List<AgendaDayListEntry> factsOf(DateTime day) => factPool[day] ?? const [];
+    int keptOf(DateTime day) =>
+        factsOf(day).where((entry) => !entry.missed && !entry.isDayFact).length;
+    List<AgendaDayListRow> buildFacts(List<DateTime> days) =>
+        buildAgendaDayListRows(
+          days,
+          factsOf,
+          groupByDay: true,
+          withMonths: true,
+          alwaysMonths: true,
+          keptCountOf: keptOf,
+        );
+
+    Future<void> pump(WidgetTester tester, AgendaDayListRowBuilder builder) {
+      return tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          home: Scaffold(
+            body: ListView.builder(
+              itemCount: builder.rows.length,
+              itemBuilder: builder.build,
+            ),
+          ),
+        ),
+      );
+    }
+
+    test('a fact lists its day but enters no count: the month\'s, the '
+        'day\'s', () {
+      final rows = buildFacts([jan5, jan6]);
+      final month = rows.whereType<AgendaDayListMonthRow>().single;
+      expect((month.kept, month.missed), (1, 1));
+      final days = rows.whereType<AgendaDayListDayRow>().toList();
+      expect(
+        [for (final d in days) (d.day, d.count, d.missed, d.showCount)],
+        [(jan5, 1, 1, true), (jan6, 0, 0, false)],
+      );
+      expect(rows.whereType<AgendaDayListEntryRow>(), hasLength(4));
+    });
+
+    test('a list with no fact builds the rows it always built', () {
+      final rows = build([dec24, jan5, mar9]);
+      expect(
+        rows.whereType<AgendaDayListDayRow>().every((d) => d.showCount),
+        isTrue,
+      );
+      expect(rowsOf([dec24, jan5, mar9]), [
+        'month 2025-12 with year',
+        'day 12/24 kept 1 missed 0',
+        'entry Eve',
+        'month 2026-1 with year',
+        'day 1/5 kept 1 missed 1',
+        'entry Squat',
+        'entry Row',
+        'month 2026-3 with year',
+        'day 3/9 kept 1 missed 0',
+        'entry Stretch',
+      ]);
+      expect(
+        [
+          for (final m in rows.whereType<AgendaDayListMonthRow>())
+            (m.kept, m.missed),
+        ],
+        [(1, 0), (1, 1), (1, 0)],
+      );
+    });
+
+    testWidgets('a day with facts alone draws its read row with no count, at '
+        'the height of a counted one', (tester) async {
+      await pump(
+        tester,
+        AgendaDayListRowBuilder(rows: buildFacts([jan5, jan6]), today: today),
+      );
+      final readRows = tester
+          .widgetList<FormPickerRow>(find.byType(FormPickerRow))
+          .where((row) => row.onTap == null && row.leading == null)
+          .toList();
+      expect(
+        [for (final row in readRows) row.value],
+        ['1 entry · 1 missed', isNull],
+      );
+      expect(find.textContaining('0 entries'), findsNothing);
+      final heights = [
+        for (final row in readRows) tester.getSize(find.byWidget(row)).height,
+      ];
+      expect(heights.first, heights.last);
+    });
+
+    testWidgets('a fact row has no tap and no trailing button, while the '
+        'event beside it keeps both', (tester) async {
+      final tapped = <String>[];
+      final edited = <String>[];
+      final rows = [
+        AgendaDayListEntryRow(
+          entry: AgendaDayListEntry(
+            day: jan5,
+            icon: Icons.celebration_rounded,
+            color: CalendarColors.publicHoliday,
+            title: 'Holiday',
+            subtitle: 'Public holiday',
+            // Set to prove the fact wins over every button the row could
+            // otherwise offer.
+            editable: true,
+            presenceTracked: true,
+            dayFactKey: 'holiday',
+          ),
+        ),
+        AgendaDayListEntryRow(
+          entry: AgendaDayListEntry(
+            day: jan5,
+            icon: Icons.fitness_center,
+            color: const Color(0xFF1E88E5),
+            title: 'Squat',
+            eventId: 'Squat',
+            editable: true,
+          ),
+        ),
+      ];
+      await pump(
+        tester,
+        AgendaDayListRowBuilder(
+          rows: rows,
+          today: today,
+          onEntryTap: (entry) => tapped.add(entry.title),
+          onEntryEdit: (entry) => edited.add(entry.title),
+          onEntryPresence: (entry, _) {},
+        ),
+      );
+
+      FormPickerRow rowOf(String title) => tester.widget<FormPickerRow>(
+        find.ancestor(
+          of: find.text(title),
+          matching: find.byType(FormPickerRow),
+        ),
+      );
+      expect(rowOf('Holiday').onTap, isNull);
+      expect(rowOf('Holiday').trailingButton, isNull);
+      expect(rowOf('Squat').onTap, isNotNull);
+      expect(rowOf('Squat').trailingButton, isNotNull);
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.event_busy_rounded), findsNothing);
+
+      await tester.tap(find.text('Holiday'));
+      await tester.tap(find.text('Squat'));
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      expect(tapped, ['Squat']);
+      expect(edited, ['Squat']);
+    });
+
+    testWidgets('a folded fact is inert, and countLabel replaces the '
+        'section\'s "N events"', (tester) async {
+      final tapped = <AgendaDayListEventRow>[];
+      final rows = <AgendaDayListRow>[
+        const AgendaDayListCategoryRow(
+          categoryId: 'fact:holiday',
+          label: 'Holidays',
+          eventCount: 1,
+          countLabel: '1 holiday',
+        ),
+        AgendaDayListEventRow(
+          entry: _fact(jan5, 'Holiday'),
+          count: 1,
+          missed: 0,
+          first: jan5,
+          last: jan5,
+        ),
+        const AgendaDayListCategoryRow(
+          categoryId: 'gym',
+          label: 'Gym',
+          eventCount: 1,
+        ),
+        AgendaDayListEventRow(
+          entry: _entry(jan6, 'Squat'),
+          count: 1,
+          missed: 0,
+          first: jan6,
+          last: jan6,
+        ),
+      ];
+      await pump(
+        tester,
+        AgendaDayListRowBuilder(
+          rows: rows,
+          today: today,
+          onEventTap: tapped.add,
+        ),
+      );
+      expect(
+        [
+          for (final label in tester.widgetList<FormSectionLabel>(
+            find.byType(FormSectionLabel),
+          ))
+            (label.text, label.trailing),
+        ],
+        [('Holidays', '1 holiday'), ('Gym', '1 event')],
+      );
+      FormPickerRow rowOf(String title) => tester.widget<FormPickerRow>(
+        find.ancestor(
+          of: find.text(title),
+          matching: find.byType(FormPickerRow),
+        ),
+      );
+      expect(rowOf('Holiday').onTap, isNull);
+      expect(rowOf('Squat').onTap, isNotNull);
+      await tester.tap(find.text('Holiday'));
+      await tester.tap(find.text('Squat'));
+      expect([for (final row in tapped) row.entry.title], ['Squat']);
+    });
+  });
+}
+
+AgendaDayListEntry _fact(DateTime day, String title) {
+  return AgendaDayListEntry(
+    day: day,
+    icon: Icons.celebration_rounded,
+    color: CalendarColors.publicHoliday,
+    title: title,
+    subtitle: 'Public holiday',
+    dayFactKey: 'holiday',
+  );
 }

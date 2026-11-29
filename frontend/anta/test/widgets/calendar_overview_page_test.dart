@@ -21,8 +21,10 @@ import 'package:anta/constants/calendar_bounds.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_colors.dart';
 import 'package:anta/constants/event_presence.dart';
+import 'package:anta/constants/fasting_calendar.dart';
 import 'package:anta/constants/occurrence_descriptions.dart';
 import 'package:anta/constants/overview_list_metrics.dart';
+import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
@@ -33,6 +35,9 @@ import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/day_cell_tint.dart';
+import 'package:anta/models/fasting_appearance.dart';
+import 'package:anta/models/fasting_schedule.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
@@ -45,6 +50,7 @@ import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/alert_keep_notice.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/cell_tint_resolver.dart';
 import 'package:anta/services/event_presence_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
@@ -57,6 +63,7 @@ import 'package:anta/utils/agenda_month_store.dart';
 import 'package:anta/utils/category_allowlist.dart';
 import 'package:anta/utils/date_span_label.dart';
 import 'package:anta/utils/event_agenda.dart';
+import 'package:anta/utils/overview_day_facts.dart';
 import 'package:anta/widgets/agenda_list_view.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
 import 'package:anta/widgets/agenda_year_scroll.dart';
@@ -138,6 +145,12 @@ void main() {
     SettingsService.reset();
     db = await openTestDatabase();
     SettingsService.forTesting(db);
+    // Holidays default on; the cases before the day facts pin what the page
+    // drew without them (the "day facts in the list" group turns them on).
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarOverviewShowHolidays,
+      'false',
+    );
     // The bar's saved views button resolves the service as the page opens;
     // bound here so it never reaches for the file database.
     OverviewViewService.reset();
@@ -3451,6 +3464,37 @@ void main() {
         expect(stored.listOptions.order, OverviewOrder.newestFirst);
       });
 
+      testWidgets('keeps both day-fact switches as they were and writes '
+          'neither key', (tester) async {
+        final robot = OverviewRobot(tester);
+        await openList(
+          robot,
+          options: const OverviewListOptions(showFasting: true),
+        );
+        // Absent from here on: a look that wrote either would leave it set.
+        await db.userSettingsDao.deleteValue(
+          SettingsKeys.calendarOverviewShowHolidays,
+        );
+        await db.userSettingsDao.deleteValue(
+          SettingsKeys.calendarOverviewShowFasting,
+        );
+
+        publishMarch();
+        await tester.pumpAndSettle();
+
+        expect(robot.currentMode, AgendaDayListMode.list);
+        await robot.openOptions();
+        expect(robot.options.showHolidays, isTrue);
+        expect(robot.options.showFasting, isTrue);
+        await robot.options.close();
+        for (final key in [
+          SettingsKeys.calendarOverviewShowHolidays,
+          SettingsKeys.calendarOverviewShowFasting,
+        ]) {
+          expect(await db.userSettingsDao.getValue(key), isNull, reason: key);
+        }
+      });
+
       testWidgets('published before the settings load, it wins over them', (
         tester,
       ) async {
@@ -3549,6 +3593,15 @@ void main() {
       );
       const last12Months = OverviewRollingPeriod(
         OverviewRollingPreset.last12Months,
+      );
+
+      // A view saved on the defaults carries Holidays on, so the page matches
+      // it only on the defaults: the harness's seed is lifted here.
+      setUp(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewShowHolidays,
+          'true',
+        ),
       );
 
       Future<String> seedView({
@@ -5526,6 +5579,1181 @@ void main() {
         await tester.pumpAndSettle();
         expect(wholeMonth, findsNothing);
         expect(find.text(dayLabel(january)), findsOneWidget);
+      });
+    });
+
+    /// Holidays and fasts beside the events
+    /// (`docs/calendar-overview-layers-roadmap.md` §4.4, §4.5, §5.3), on fixed
+    /// dates of 2025. The holidays are the nine fixed ones `PublicHolidays`
+    /// answers while unconfigured; December lists four of them.
+    group('day facts in the list', () {
+      const tall = Size(412, 2400);
+      final dec10 = DateTime.utc(2025, 12, 10);
+      final dec24 = DateTime.utc(2025, 12, 24);
+      final dec25 = DateTime.utc(2025, 12, 25);
+      final dec26 = DateTime.utc(2025, 12, 26);
+      final dec31 = DateTime.utc(2025, 12, 31);
+      final december = OverviewCustomPeriod(DateTime.utc(2025, 12, 1), dec31);
+      final gym = CalendarEvent(
+        id: 'f1',
+        title: 'Gym',
+        categoryId: 'gym',
+        startDate: dec10,
+        rule: const OneTimeRecurrence(),
+      );
+      final dentist = CalendarEvent(
+        id: 'f2',
+        title: 'Dentist',
+        categoryId: 'other',
+        startDate: dec25,
+        rule: const OneTimeRecurrence(),
+      );
+
+      String holiday(DateTime day) =>
+          PublicHolidays.labelOf(PublicHolidays.holidayOn(day)!, en);
+
+      String holidayRow(DateTime day) =>
+          SemanticsIds.overviewFactRow('holiday', day);
+
+      /// The list on the months [first] to [last] of 2025 — a custom span is
+      /// never persisted, so it is picked as a user picks it.
+      Future<void> openOn(
+        OverviewRobot robot, {
+        int first = 12,
+        int last = 12,
+        OverviewListOptions? options,
+        Size surface = tall,
+      }) async {
+        await openList(robot, options: options, surface: surface);
+        await robot.pickCustomMonths(
+          DateTime.utc(2025, first),
+          DateTime.utc(2025, last),
+        );
+        await robot.finishResolving();
+      }
+
+      setUp(() async {
+        PublicHolidays.resetCache();
+        FastingCalendar.resetConfiguration();
+        // The harness turns Holidays off for the cases before this group.
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewShowHolidays,
+          'true',
+        );
+        emitEvents([gym, dentist]);
+      });
+
+      tearDown(() {
+        FastingCalendar.resetConfiguration();
+        PublicHolidays.resetCache();
+      });
+
+      testWidgets('a holiday is listed on its day, before the day\'s events, '
+          'captioned "Public holiday"; a holiday-only day has a card with no '
+          'count', (tester) async {
+        final robot = OverviewRobot(tester);
+        await openOn(robot);
+
+        final texts = robot.listTexts;
+        expect(
+          texts,
+          containsAllInOrder([
+            'December',
+            count(2),
+            dayLabel(dec10),
+            count(1),
+            'Gym',
+            dayLabel(dec24),
+            holiday(dec24),
+            en.dayBarPublicHoliday,
+            dayLabel(dec25),
+            count(1),
+            holiday(dec25),
+            en.dayBarPublicHoliday,
+            'Dentist',
+            dayLabel(dec26),
+            holiday(dec26),
+            dayLabel(dec31),
+            holiday(dec31),
+          ]),
+        );
+        // No count slot text between a holiday-only day and its holiday.
+        expect(texts[texts.indexOf(dayLabel(dec24)) + 1], holiday(dec24));
+        expect(texts[texts.indexOf(dayLabel(dec31)) + 1], holiday(dec31));
+        expect(robot.factRowIds, [
+          holidayRow(dec24),
+          holidayRow(dec25),
+          holidayRow(dec26),
+          holidayRow(dec31),
+        ]);
+        expect(robot.navCount, count(2));
+      });
+
+      testWidgets('the counts are events only: the nav, the totals, the month '
+          'label and the day do not move when the switch flips', (
+        tester,
+      ) async {
+        final robot = OverviewRobot(tester);
+        await openOn(robot);
+        final nav = robot.navCount;
+        final totals = robot.totals;
+        void expectCounts() {
+          expect(robot.navCount, nav);
+          expect(robot.totals, totals);
+          expect(
+            robot.listTexts,
+            containsAllInOrder([
+              'December',
+              count(2),
+              dayLabel(dec25),
+              count(1),
+            ]),
+          );
+        }
+
+        expect(nav, count(2));
+        expectCounts();
+
+        await robot.setHolidays(false);
+        expectCounts();
+        expect(robot.factRowIds, isEmpty);
+        expect(robot.shows(dayLabel(dec24)), isFalse);
+
+        await robot.setHolidays(true);
+        expectCounts();
+        expect(robot.factRowIds, hasLength(4));
+      });
+
+      testWidgets('a fact row has no tap target and opens nothing', (
+        tester,
+      ) async {
+        final robot = OverviewRobot(tester);
+        await openOn(robot);
+        final events = recordBlocEvents();
+
+        expect(robot.rowTappable(holidayRow(dec25)), isFalse);
+        expect(
+          robot.rowTappable(SemanticsIds.overviewRow('f2', dec25)),
+          isTrue,
+        );
+        await robot.tapRowId(holidayRow(dec25));
+
+        expect(robot.detailSheet, isNull);
+        expect(events.events, isEmpty);
+      });
+
+      testWidgets('Missed only hides the facts and gives them back', (
+        tester,
+      ) async {
+        final robot = OverviewRobot(tester);
+        await openOn(robot);
+
+        await robot.setMissedOnly(true);
+        expect(robot.factRowIds, isEmpty);
+
+        await robot.setMissedOnly(false);
+        expect(robot.factRowIds, hasLength(4));
+      });
+
+      testWidgets('a search narrows the facts: "holiday" keeps them all, a '
+          'holiday\'s own name only it, an event\'s title none', (
+        tester,
+      ) async {
+        final robot = OverviewRobot(tester);
+        await openOn(robot);
+
+        await robot.typeQuery('holiday');
+        expect(robot.factRowIds, hasLength(4));
+        expect(robot.shows('Gym'), isFalse);
+
+        await robot.typeQuery(holiday(dec24));
+        expect(robot.factRowIds, [holidayRow(dec24)]);
+
+        await robot.typeQuery('Dentist');
+        expect(robot.factRowIds, isEmpty);
+        expect(robot.shows('Dentist'), isTrue);
+      });
+
+      group('with a fasting tradition stored', () {
+        setUp(() async {
+          final settings = await SettingsService.getInstance();
+          await settings.setFastingTraditions({FastingTradition.orthodox});
+        });
+
+        testWidgets('the page configures FastingCalendar from the stored '
+            'settings with no calendar page ever built (D16)', (tester) async {
+          expect(FastingCalendar.isEnabled, isFalse);
+          final robot = OverviewRobot(tester);
+          await openOn(robot);
+
+          expect(FastingCalendar.isEnabled, isTrue);
+          expect(FastingCalendar.traditions, {FastingTradition.orthodox});
+        });
+
+        testWidgets('Fasting on lists one row per fast and never the weekly '
+            'rule', (tester) async {
+          final from = DateTime.utc(2025, 10, 1);
+          final robot = OverviewRobot(tester);
+          await openOn(
+            robot,
+            first: 10,
+            options: const OverviewListOptions(
+              showHolidays: false,
+              showFasting: true,
+            ),
+          );
+
+          expect(
+            EventAgenda.fastingRunsInRange(
+              from: from,
+              to: dec31,
+            ).where((run) => run.period.isWeeklyRule),
+            isNotEmpty,
+            reason: 'the weekly rule marks days of the period',
+          );
+          // Read off the Orthodox calendar for 2025 once and written down, so
+          // a fast listed again in a later month's window shows: the Nativity
+          // fast, 15 November to 24 December, once where it begins.
+          expect(robot.factRowIds, [
+            SemanticsIds.overviewFactRow(
+              'fasting:orthodox',
+              DateTime.utc(2025, 11, 15),
+            ),
+          ]);
+        });
+
+        testWidgets('a fast across three listed months has one row', (
+          tester,
+        ) async {
+          final robot = OverviewRobot(tester);
+          await openList(
+            robot,
+            surface: tall,
+            options: const OverviewListOptions(
+              showHolidays: false,
+              showFasting: true,
+            ),
+          );
+          await robot.pickCustomMonths(
+            DateTime.utc(2026, 1),
+            DateTime.utc(2026, 5),
+          );
+          await robot.finishResolving();
+
+          // Great Lent 2026 runs from 23 February into April; read off the
+          // calendar once, the Theophany eve and Cheesefare week before it.
+          String fast(int month, int day) => SemanticsIds.overviewFactRow(
+            'fasting:orthodox',
+            DateTime.utc(2026, month, day),
+          );
+          expect(robot.factRowIds, [fast(1, 5), fast(2, 18), fast(2, 23)]);
+        });
+
+        testWidgets('a fast already running when the period starts is listed '
+            'on the period\'s first marked day', (tester) async {
+          final robot = OverviewRobot(tester);
+          await openOn(
+            robot,
+            options: const OverviewListOptions(
+              showHolidays: false,
+              showFasting: true,
+            ),
+          );
+
+          final first = DateTime.utc(2025, 12, 1);
+          final runs = EventAgenda.fastingRunsInRange(
+            from: first,
+            to: dec31,
+          ).where((run) => !run.period.isWeeklyRule).toList();
+          expect(runs.first.start.isBefore(first), isTrue);
+          expect(robot.factRowIds.first, startsWith('overview-fact-fasting'));
+          expect(
+            robot.factRowIds.first,
+            SemanticsIds.overviewFactRow('fasting:orthodox', runs.first.day),
+          );
+          expect(FastingCalendar.isFastingDay(runs.first.day), isTrue);
+          expect(robot.navCount, count(2));
+        });
+
+        testWidgets('One per event ends with the Holidays and Fasting '
+            'sections, each with its count, their rows inert', (tester) async {
+          final robot = OverviewRobot(tester);
+          await openOn(
+            robot,
+            options: const OverviewListOptions(
+              rows: OverviewRows.perEvent,
+              showFasting: true,
+            ),
+          );
+
+          String label(String id) =>
+              CalendarCategories.labelOf(CalendarCategories.resolve(id), en);
+          expect(
+            robot.listTexts,
+            containsAllInOrder([
+              label('gym'),
+              'Gym',
+              label('other'),
+              'Dentist',
+              en.upcomingShowHolidays,
+              en.upcomingHolidayCount(4),
+              holiday(dec24),
+              holiday(dec25),
+              holiday(dec26),
+              holiday(dec31),
+              en.upcomingShowFasting,
+              en.overviewFastCount(1),
+            ]),
+          );
+          final folded = SemanticsIds.overviewFactEventRow('holiday', dec24);
+          expect(robot.factRowIds, contains(folded));
+          expect(robot.rowTappable(folded), isFalse);
+          expect(robot.navCount, count(2));
+        });
+      });
+
+      testWidgets('a flip persists and keeps the list on its row', (
+        tester,
+      ) async {
+        final walk = CalendarEvent(
+          id: 'f3',
+          title: 'Walk',
+          categoryId: 'mobility',
+          startDate: DateTime.utc(2025, 1, 1),
+          endDate: dec31,
+          rule: const DailyRecurrence(),
+        );
+        emitEvents([walk]);
+        final robot = OverviewRobot(tester);
+        await openOn(robot, first: 1, surface: const Size(412, 915));
+        await robot.scrollListTo(3000);
+        // The first day header in view goes to the list's top edge.
+        DateTime? held;
+        for (
+          var day = DateTime.utc(2025, 1, 1);
+          held == null && day.month < 4;
+          day = DateTime.utc(day.year, day.month, day.day + 1)
+        ) {
+          final top = robot.rowTopInView(dayLabel(day));
+          if (top != null && top >= 0) {
+            held = day;
+            await robot.scrollListTo(robot.listOffset + top);
+          }
+        }
+        expect(held, isNotNull);
+        final before = robot.listOffset;
+
+        await robot.setHolidays(false);
+
+        expect(
+          robot.rowTopInView(dayLabel(held!)),
+          moreOrLessEquals(0, epsilon: 0.01),
+        );
+        expect(robot.listOffset, lessThan(before));
+        expect(
+          await db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewShowHolidays,
+          ),
+          'false',
+        );
+      });
+
+      testWidgets('applying a saved view takes its two switches', (
+        tester,
+      ) async {
+        final service = await OverviewViewService.getInstance();
+        final view = await service.create(
+          name: 'No holidays',
+          period: december,
+          options: const OverviewListOptions(showHolidays: false),
+          categoryIds: const {},
+        );
+        final robot = OverviewRobot(tester);
+        await openOn(robot);
+        expect(robot.factRowIds, hasLength(4));
+
+        await robot.applyView(view!.id);
+
+        expect(robot.factRowIds, isEmpty);
+        expect(robot.shows('Dentist'), isTrue);
+        expect(
+          await db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewShowHolidays,
+          ),
+          'false',
+        );
+      });
+
+      testWidgets('Newest first reverses the days; a day\'s facts still lead '
+          'its events', (tester) async {
+        final robot = OverviewRobot(tester);
+        await openOn(
+          robot,
+          options: const OverviewListOptions(order: OverviewOrder.newestFirst),
+        );
+
+        expect(robot.factRowIds, [
+          holidayRow(dec31),
+          holidayRow(dec26),
+          holidayRow(dec25),
+          holidayRow(dec24),
+        ]);
+        expect(
+          robot.listTexts,
+          containsAllInOrder([
+            dayLabel(dec31),
+            holiday(dec31),
+            dayLabel(dec26),
+            holiday(dec26),
+            dayLabel(dec25),
+            count(1),
+            holiday(dec25),
+            'Dentist',
+            dayLabel(dec24),
+            holiday(dec24),
+            dayLabel(dec10),
+            'Gym',
+          ]),
+        );
+      });
+
+      testWidgets('at the cap a fact-only day before the cut is listed and '
+          'nothing after the cut day', (tester) async {
+        // 56 daily series to 23 December list 19 992 entries; Christmas Eve
+        // has a holiday and no event; Christmas holds ten one-offs, of which
+        // the cap keeps eight.
+        const cap = OverviewListMetrics.maxEntries;
+        emitEvents([
+          for (var i = 0; i < 56; i++)
+            CalendarEvent(
+              id: 'c$i',
+              title: 'Series $i',
+              categoryId: 'gym',
+              startDate: DateTime.utc(2025, 1, 1),
+              endDate: DateTime.utc(2025, 12, 23),
+              rule: const DailyRecurrence(),
+            ),
+          for (var i = 0; i < 10; i++)
+            CalendarEvent(
+              id: 'x$i',
+              title: 'Carol $i',
+              categoryId: 'other',
+              startDate: dec25,
+              rule: const OneTimeRecurrence(),
+            ),
+        ]);
+        final robot = OverviewRobot(tester);
+        await openOn(robot, first: 1);
+
+        expect(robot.navCount, count(cap));
+        await robot.scrollListTo(robot.listMaxOffset);
+        expect(robot.listTexts.last, en.overviewCapReached(cap));
+        expect(
+          robot.factRowIds,
+          containsAll([holidayRow(dec24), holidayRow(dec25)]),
+        );
+        expect(robot.factRowIds, isNot(contains(holidayRow(dec26))));
+        expect(robot.factRowIds, isNot(contains(holidayRow(dec31))));
+        expect(robot.shows(dayLabel(dec26)), isFalse);
+      });
+
+      testWidgets('a month with holidays and no event shows its label with '
+          'no entries', (tester) async {
+        final jan1 = DateTime.utc(2025, 1, 1);
+        final robot = OverviewRobot(tester);
+        await openOn(robot, first: 1);
+
+        expect(
+          robot.listTexts,
+          containsAllInOrder([
+            'January',
+            count(0),
+            dayLabel(jan1),
+            holiday(jan1),
+          ]),
+        );
+        expect(robot.navCount, count(2));
+      });
+
+      testWidgets('a fasting tradition stored on a page above lists its fast '
+          'on the way back', (tester) async {
+        final robot = OverviewRobot(tester);
+        await openOn(
+          robot,
+          options: const OverviewListOptions(
+            showHolidays: false,
+            showFasting: true,
+          ),
+        );
+        expect(robot.factRowIds, isEmpty);
+
+        await robot.cover();
+        final settings = await SettingsService.getInstance();
+        await settings.setFastingTraditions({FastingTradition.orthodox});
+        await robot.uncover();
+        await robot.finishResolving();
+
+        expect(
+          robot.factRowIds,
+          contains(
+            SemanticsIds.overviewFactRow(
+              'fasting:orthodox',
+              DateTime.utc(2025, 12, 1),
+            ),
+          ),
+        );
+        expect(robot.navCount, count(2));
+      });
+
+      testWidgets('a period opening on a day a thinned fast does not mark '
+          'lists the running fast once, on its first marked day', (
+        tester,
+      ) async {
+        // Catholic Lent 2026 kept on Fridays only marks 20 Feb to 27 Mar; the
+        // period opens on Saturday 28 Feb, so February's window marks none
+        // of it and March's lists it (layers record §4.3).
+        final settings = await SettingsService.getInstance();
+        await settings.setFastingTraditions({FastingTradition.catholic});
+        await settings.setFastingSchedule(
+          const FastingSchedule(
+            weekdays: {DateTime.friday},
+            weekdayScope: FastingWeekdayScope.allFasts,
+          ),
+        );
+        final service = await OverviewViewService.getInstance();
+        final view = await service.create(
+          name: 'Lent',
+          period: OverviewCustomPeriod(
+            DateTime.utc(2026, 2, 28),
+            DateTime.utc(2026, 3, 31),
+          ),
+          options: const OverviewListOptions(
+            showHolidays: false,
+            showFasting: true,
+          ),
+          categoryIds: const {},
+        );
+        final robot = OverviewRobot(tester);
+        await openList(robot, surface: tall);
+        await robot.applyView(view!.id);
+        await robot.finishResolving();
+
+        expect(robot.factRowIds, [
+          SemanticsIds.overviewFactRow(
+            'fasting:catholic',
+            DateTime.utc(2026, 3, 6),
+          ),
+        ]);
+      });
+    });
+
+    /// Layers record §4.6: the mini grid marks a holiday with its bar first
+    /// and wears the calendar grid's fasting look; a fact day is a day to
+    /// pick, and the picked day lists its facts before its events.
+    group('day facts in Month', () {
+      const tall = Size(412, 2400);
+      final december = DateTime.utc(2025, 12, 1);
+      final dec10 = DateTime.utc(2025, 12, 10);
+      final dec11 = DateTime.utc(2025, 12, 11);
+      final dec24 = DateTime.utc(2025, 12, 24);
+      final dec25 = DateTime.utc(2025, 12, 25);
+      final dec26 = DateTime.utc(2025, 12, 26);
+      final dec31 = DateTime.utc(2025, 12, 31);
+      CalendarEvent oneOff(String id, String title, DateTime day) =>
+          CalendarEvent(
+            id: id,
+            title: title,
+            categoryId: id == 'm1' ? 'gym' : 'other',
+            startDate: day,
+            rule: const OneTimeRecurrence(),
+          );
+      final gym = oneOff('m1', 'Gym', dec10);
+      final dentist = oneOff('m2', 'Dentist', dec25);
+
+      String holiday(DateTime day) =>
+          PublicHolidays.labelOf(PublicHolidays.holidayOn(day)!, en);
+
+      String holidayRow(DateTime day) =>
+          SemanticsIds.overviewFactRow('holiday', day);
+
+      Future<OverviewRobot> openMonth(
+        WidgetTester tester, {
+        DateTime? month,
+        OverviewListOptions? options,
+      }) async {
+        final robot = OverviewRobot(tester);
+        await robot.open(
+          bloc: bloc,
+          importExport: importExport,
+          mode: AgendaDayListMode.month,
+          options: options,
+          surface: tall,
+        );
+        await robot.pageMonthTo(month ?? december);
+        return robot;
+      }
+
+      setUp(() async {
+        PublicHolidays.resetCache();
+        FastingCalendar.resetConfiguration();
+        // The harness turns Holidays off for the cases before the facts.
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewShowHolidays,
+          'true',
+        );
+        emitEvents([gym, dentist]);
+      });
+
+      tearDown(() {
+        FastingCalendar.resetConfiguration();
+        PublicHolidays.resetCache();
+      });
+
+      testWidgets('a holiday carries its bar first, before the events\', and '
+          'a holiday with no event is a day to pick', (tester) async {
+        final robot = await openMonth(tester);
+
+        expect(robot.gridBarKeys(dec25), ['holiday', 'agendaDayList:0']);
+        expect(robot.gridBarKeys(dec24), ['holiday']);
+        expect(robot.gridBarKeys(dec10), ['agendaDayList:0']);
+        expect(robot.gridDayPickable(dec24), isTrue);
+        expect(robot.gridDayPickable(dec31), isTrue);
+        expect(robot.gridDayPickable(dec11), isFalse);
+        // No fasting tradition is on: no cell is washed.
+        expect(robot.gridDayTint(dec24), DayCellTint.empty);
+      });
+
+      testWidgets('with every slot taken the holiday\'s bar stays and the '
+          'events are the ones cut', (tester) async {
+        emitEvents([
+          gym,
+          dentist,
+          oneOff('m3', 'Call home', dec25),
+          oneOff('m4', 'Carols', dec25),
+        ]);
+        final robot = await openMonth(tester);
+
+        expect(robot.gridBarKeys(dec25), [
+          'holiday',
+          'agendaDayList:0',
+          'agendaDayList:1',
+        ]);
+      });
+
+      testWidgets('the whole month lists each holiday on its day before the '
+          'day\'s events, a holiday-only day with an empty count slot', (
+        tester,
+      ) async {
+        final robot = await openMonth(tester);
+
+        final texts = robot.monthTexts;
+        expect(
+          texts,
+          containsAllInOrder([
+            dayLabel(dec10),
+            count(1),
+            'Gym',
+            dayLabel(dec24),
+            holiday(dec24),
+            en.dayBarPublicHoliday,
+            dayLabel(dec25),
+            count(1),
+            holiday(dec25),
+            en.dayBarPublicHoliday,
+            'Dentist',
+            dayLabel(dec26),
+            holiday(dec26),
+            dayLabel(dec31),
+            holiday(dec31),
+          ]),
+        );
+        expect(texts[texts.indexOf(dayLabel(dec24)) + 1], holiday(dec24));
+        expect(robot.monthFactRowIds, [
+          holidayRow(dec24),
+          holidayRow(dec25),
+          holidayRow(dec26),
+          holidayRow(dec31),
+        ]);
+        expect(robot.navCount, count(2));
+      });
+
+      testWidgets('the picked day lists its holiday, then its events, under '
+          'a read row counting the events; a holiday-only day has none', (
+        tester,
+      ) async {
+        final robot = await openMonth(tester);
+
+        await robot.tapGridDay(dec25);
+        expect(robot.dayPicked, isTrue);
+        expect(robot.monthTexts.take(5), [
+          dayLabel(dec25),
+          count(1),
+          holiday(dec25),
+          en.dayBarPublicHoliday,
+          'Dentist',
+        ]);
+        expect(robot.monthFactRowIds, [holidayRow(dec25)]);
+
+        await robot.tapGridDay(dec24);
+        expect(robot.dayPicked, isTrue);
+        expect(robot.monthTexts, [
+          dayLabel(dec24),
+          holiday(dec24),
+          en.dayBarPublicHoliday,
+        ]);
+        expect(robot.navCount, count(2));
+      });
+
+      testWidgets('Missed only takes the rows, the bars and the pickable days '
+          'away and gives them back', (tester) async {
+        final robot = await openMonth(tester);
+
+        await robot.setMissedOnly(true);
+        expect(robot.monthFactRowIds, isEmpty);
+        expect(robot.gridBarKeys(dec25), ['agendaDayList:0']);
+        expect(robot.gridBarKeys(dec24), isEmpty);
+        expect(robot.gridDayPickable(dec24), isFalse);
+
+        await robot.setMissedOnly(false);
+        expect(robot.monthFactRowIds, hasLength(4));
+        expect(robot.gridBarKeys(dec25), ['holiday', 'agendaDayList:0']);
+        expect(robot.gridDayPickable(dec24), isTrue);
+      });
+
+      testWidgets('a search narrows the rows, the bars and the pickable days '
+          'to the matching holidays', (tester) async {
+        final robot = await openMonth(tester);
+
+        await robot.typeQuery(holiday(dec24));
+
+        expect(robot.monthFactRowIds, [holidayRow(dec24)]);
+        expect(robot.gridBarKeys(dec24), ['holiday']);
+        expect(robot.gridBarKeys(dec26), isEmpty);
+        expect(robot.gridDayPickable(dec24), isTrue);
+        expect(robot.gridDayPickable(dec26), isFalse);
+      });
+
+      testWidgets('the nav\'s count and the totals do not move when the '
+          'switch flips', (tester) async {
+        final robot = await openMonth(tester);
+        final nav = robot.navCount;
+        final totals = robot.totals;
+
+        await robot.setHolidays(false);
+        expect(robot.navCount, nav);
+        expect(robot.totals, totals);
+        expect(robot.monthFactRowIds, isEmpty);
+        expect(robot.gridBarKeys(dec25), ['agendaDayList:0']);
+        expect(robot.gridDayPickable(dec24), isFalse);
+
+        await robot.setHolidays(true);
+        expect(robot.navCount, nav);
+        expect(robot.totals, totals);
+        expect(robot.monthFactRowIds, hasLength(4));
+        expect(robot.gridDayPickable(dec24), isTrue);
+      });
+
+      group('with a fasting tradition stored', () {
+        const fastingOnly = OverviewListOptions(
+          showHolidays: false,
+          showFasting: true,
+        );
+
+        Future<void> storeStyle(FastingDisplayStyle style) async {
+          final settings = await SettingsService.getInstance();
+          await settings.setFastingAppearance(
+            const FastingAppearance().withStyle(
+              FastingTradition.orthodox,
+              FastingTraditionStyle(style: style),
+            ),
+          );
+        }
+
+        /// [month]'s fast days with no event on them, once the page has
+        /// configured the facade.
+        List<DateTime> fastDaysOf(DateTime month) => [
+          for (
+            var day = month;
+            day.month == month.month;
+            day = DateTime.utc(day.year, day.month, day.day + 1)
+          )
+            if (FastingCalendar.isFastingDay(day) &&
+                day != dec10 &&
+                day != dec25)
+              day,
+        ];
+
+        setUp(() async {
+          final settings = await SettingsService.getInstance();
+          await settings.setFastingTraditions({FastingTradition.orthodox});
+        });
+
+        testWidgets('a fast day wears the calendar grid\'s wash, is a day to '
+            'pick, and the picked day reads its regime with no count', (
+          tester,
+        ) async {
+          final robot = await openMonth(tester, options: fastingOnly);
+          final fast = fastDaysOf(december).first;
+          final wash = const FastingCellTintProvider(
+            priority: CellTintResolver.winnerPriority,
+          ).tintFor(fast, const [])!.wash;
+
+          expect(robot.gridDayTint(fast), DayCellTint(wash: wash));
+          expect(robot.gridDayNumberColor(fast), isNull);
+          expect(robot.gridDayPickable(fast), isTrue);
+          expect(robot.gridBarKeys(fast), isEmpty);
+
+          await robot.tapGridDay(fast);
+          final rows = OverviewDayFacts.onDay(
+            fast,
+            holidays: false,
+            fasting: true,
+            l10n: en,
+          );
+          expect(rows, isNotEmpty);
+          final texts = robot.monthTexts;
+          expect(texts.take(2), [dayLabel(fast), rows.first.title]);
+          expect(robot.monthFactRowIds, [
+            SemanticsIds.overviewFactRow('fasting:orthodox', fast),
+          ]);
+          expect(robot.navCount, count(2));
+        });
+
+        testWidgets('the whole month lists a running fast on its first marked '
+            'day, never the weekly rule', (tester) async {
+          final robot = await openMonth(tester, options: fastingOnly);
+
+          final runs = EventAgenda.fastingRunsInRange(
+            from: december,
+            to: dec31,
+          ).where((run) => !run.period.isWeeklyRule).toList();
+          expect(runs, isNotEmpty);
+          expect(runs.first.start.isBefore(december), isTrue);
+          expect(robot.monthFactRowIds, [
+            for (final run in runs)
+              SemanticsIds.overviewFactRow('fasting:orthodox', run.day),
+          ]);
+        });
+
+        testWidgets('a weekly-rule day is washed and a day to pick, its rule '
+            'read on the picked day, and no whole-month row', (tester) async {
+          final october = DateTime.utc(2025, 10, 1);
+          final robot = await openMonth(
+            tester,
+            month: october,
+            options: fastingOnly,
+          );
+          final runs = EventAgenda.fastingRunsInRange(
+            from: october,
+            to: DateTime.utc(2025, 10, 31),
+          );
+          expect(runs, isNotEmpty);
+          expect(runs.every((run) => run.period.isWeeklyRule), isTrue);
+          final weekly = runs.first.day;
+
+          expect(robot.monthFactRowIds, isEmpty);
+          expect(robot.gridDayTint(weekly).wash, isNotNull);
+          expect(robot.gridDayPickable(weekly), isTrue);
+
+          await robot.tapGridDay(weekly);
+          final rows = OverviewDayFacts.onDay(
+            weekly,
+            holidays: false,
+            fasting: true,
+            l10n: en,
+          );
+          expect(robot.monthTexts.take(2), [
+            dayLabel(weekly),
+            rows.first.title,
+          ]);
+        });
+
+        testWidgets('a "strong" tradition colours the day number and washes '
+            'nothing', (tester) async {
+          await storeStyle(FastingDisplayStyle.strong);
+          final robot = await openMonth(tester, options: fastingOnly);
+          final fast = fastDaysOf(december).first;
+
+          expect(
+            robot.gridDayNumberColor(fast),
+            FastingCalendar.cellStyleFor(fast).numberColor,
+          );
+          expect(robot.gridDayNumberColor(fast), isNotNull);
+          expect(robot.gridDayTint(fast), DayCellTint.empty);
+        });
+
+        testWidgets('a "bar" tradition draws its bar after the events and '
+            'washes nothing', (tester) async {
+          await storeStyle(FastingDisplayStyle.bar);
+          final robot = await openMonth(
+            tester,
+            options: const OverviewListOptions(showFasting: true),
+          );
+          final fast = fastDaysOf(
+            december,
+          ).firstWhere((day) => !PublicHolidays.isHoliday(day));
+          expect(robot.gridDayTint(fast), DayCellTint.empty);
+          expect(robot.gridDayNumberColor(fast), isNull);
+          expect(robot.gridBarKeys(fast), ['fasting:orthodox']);
+
+          // The days are known once the page has configured the facade.
+          emitEvents([gym, dentist, oneOff('m3', 'Call home', fast)]);
+          await tester.pumpAndSettle();
+          expect(robot.gridBarKeys(fast), [
+            'agendaDayList:0',
+            'fasting:orthodox',
+          ]);
+        });
+
+        testWidgets('Missed only takes the wash and the fast days away and '
+            'gives them back', (tester) async {
+          final robot = await openMonth(
+            tester,
+            options: const OverviewListOptions(showFasting: true),
+          );
+          final fast = fastDaysOf(
+            december,
+          ).firstWhere((day) => !PublicHolidays.isHoliday(day));
+          expect(robot.gridDayTint(fast).wash, isNotNull);
+
+          await robot.setMissedOnly(true);
+          expect(robot.gridDayTint(fast), DayCellTint.empty);
+          expect(robot.gridDayPickable(fast), isFalse);
+          expect(robot.monthFactRowIds, isEmpty);
+
+          await robot.setMissedOnly(false);
+          expect(robot.gridDayTint(fast).wash, isNotNull);
+          expect(robot.gridDayPickable(fast), isTrue);
+          expect(robot.monthFactRowIds, isNotEmpty);
+        });
+
+        testWidgets('a day two traditions fast lists both rule rows in '
+            'tradition order', (tester) async {
+          final settings = await SettingsService.getInstance();
+          await settings.setFastingTraditions({
+            FastingTradition.catholic,
+            FastingTradition.orthodox,
+          });
+          final robot = await openMonth(tester, options: fastingOnly);
+          // A Friday of the Nativity fast: the Catholic Friday abstinence too.
+          final friday = DateTime.utc(2025, 12, 12);
+
+          await robot.tapGridDay(friday);
+
+          expect(robot.monthFactRowIds, [
+            SemanticsIds.overviewFactRow('fasting:orthodox', friday),
+            SemanticsIds.overviewFactRow('fasting:catholic', friday),
+          ]);
+        });
+      });
+    });
+
+    /// Layers record §4.7: a holiday turns its day's dot amber — over an
+    /// event and a missed day too — and the tile names its holidays to a
+    /// screen reader; the numbers stay the events'. Fasting draws nothing.
+    group('day facts in Year', () {
+      const tall = Size(412, 2400);
+      final january = DateTime.utc(year, 1, 1);
+      final december = DateTime.utc(year, 12, 1);
+      final dec24 = DateTime.utc(year, 12, 24);
+      final dec25 = DateTime.utc(year, 12, 25);
+      final dec26 = DateTime.utc(year, 12, 26);
+      final dentist = CalendarEvent(
+        id: 'y1',
+        title: 'Dentist',
+        categoryId: 'other',
+        startDate: dec25,
+        rule: const OneTimeRecurrence(),
+      );
+      final checkIn = CalendarEvent(
+        id: 'y2',
+        title: 'Check-in',
+        categoryId: 'gym',
+        startDate: dec26,
+        rule: const OneTimeRecurrence(),
+        tracksPresence: true,
+      );
+
+      /// [day]'s dot in its month's tile: whether it is marked, missed, and
+      /// its colour.
+      ({bool marked, bool missed, Color? color}) dotOf(
+        OverviewRobot robot,
+        DateTime day,
+      ) {
+        final matrix = robot.yearMatrices(day.year)[day.month - 1];
+        final bit = 1 << (day.day - 1);
+        return (
+          marked: matrix.markedMask & bit != 0,
+          missed: matrix.missedMask & bit != 0,
+          color: matrix.dayColors?[day.day - 1],
+        );
+      }
+
+      Future<OverviewRobot> openYear(WidgetTester tester) async {
+        final robot = OverviewRobot(tester);
+        await robot.open(
+          bloc: bloc,
+          importExport: importExport,
+          mode: AgendaDayListMode.year,
+          surface: tall,
+        );
+        await robot.finishResolving();
+        return robot;
+      }
+
+      setUp(() async {
+        PublicHolidays.resetCache();
+        FastingCalendar.resetConfiguration();
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewShowHolidays,
+          'true',
+        );
+        EventPresence.updateCache(
+          byEvent: {
+            'y2': {dec26: PresenceStatus.missed},
+          },
+        );
+        emitEvents([dentist, checkIn]);
+      });
+
+      tearDown(() {
+        EventPresence.resetCache();
+        FastingCalendar.resetConfiguration();
+        PublicHolidays.resetCache();
+      });
+
+      testWidgets('a holiday\'s dot is amber, on a free day, over an event and '
+          'over a missed day; the tile\'s number and the year\'s count stay '
+          'the events\'', (tester) async {
+        final robot = await openYear(tester);
+        const holiday = (
+          marked: true,
+          missed: false,
+          color: CalendarColors.publicHoliday,
+        );
+
+        expect(dotOf(robot, dec24), holiday);
+        expect(dotOf(robot, dec25), holiday);
+        expect(dotOf(robot, dec26), holiday);
+        expect(robot.yearTileCount(december), '1');
+        expect(robot.navCount, count(1, missed: 1));
+        expect(
+          robot.yearTileLabel(december),
+          '${tileLabel(december)}, ${count(1, missed: 1)}, '
+          '${en.upcomingHolidayCount(4)}',
+        );
+        expect(
+          robot.yearTileLabel(january),
+          '${tileLabel(january)}, ${count(0)}, ${en.upcomingHolidayCount(2)}',
+        );
+      });
+
+      testWidgets('a flip refolds the tiles; the numbers do not move', (
+        tester,
+      ) async {
+        final robot = await openYear(tester);
+        final nav = robot.navCount;
+        final totals = robot.totals;
+
+        await robot.setHolidays(false);
+        await robot.finishResolving();
+        expect(dotOf(robot, dec24).marked, isFalse);
+        expect(dotOf(robot, dec26).missed, isTrue);
+        expect(dotOf(robot, dec26).color, isNot(CalendarColors.publicHoliday));
+        expect(
+          robot.yearTileLabel(december),
+          '${tileLabel(december)}, ${count(1, missed: 1)}',
+        );
+        expect(robot.yearTileCount(december), '1');
+        expect(robot.navCount, nav);
+        expect(robot.totals, totals);
+
+        await robot.setHolidays(true);
+        await robot.finishResolving();
+        expect(dotOf(robot, dec24).color, CalendarColors.publicHoliday);
+        expect(robot.yearTileCount(december), '1');
+        expect(robot.navCount, nav);
+      });
+
+      testWidgets('a saved view applied with other switches reaches the month '
+          'grid and the tiles folded before it', (tester) async {
+        final settings = await SettingsService.getInstance();
+        await settings.setFastingTraditions({FastingTradition.orthodox});
+        final service = await OverviewViewService.getInstance();
+        // The same allowlist and no query: nothing resolves the store again.
+        final view = await service.create(
+          name: 'Fasting',
+          period: OverviewCustomPeriod(december, DateTime.utc(year, 12, 31)),
+          options: const OverviewListOptions(
+            showHolidays: false,
+            showFasting: true,
+          ),
+          categoryIds: const {},
+        );
+        // A day of the Nativity fast with no event and no holiday.
+        final dec2 = DateTime.utc(year, 12, 2);
+        final robot = await openYear(tester);
+        expect(dotOf(robot, dec24).color, CalendarColors.publicHoliday);
+        await robot.tapYearTile(december);
+        expect(robot.gridBarKeys(dec24), ['holiday']);
+        expect(robot.gridDayTint(dec2), DayCellTint.empty);
+
+        await robot.selectMode(AgendaDayListMode.list);
+        await robot.applyView(view!.id);
+        await robot.selectMode(AgendaDayListMode.month);
+        await robot.pageMonthTo(december);
+
+        expect(robot.gridBarKeys(dec24), isEmpty);
+        expect(robot.gridDayTint(dec2).wash, isNotNull);
+        expect(robot.gridDayPickable(dec2), isTrue);
+
+        await robot.selectMode(AgendaDayListMode.year);
+        await robot.finishResolving();
+
+        expect(dotOf(robot, dec24).marked, isFalse);
+        expect(dotOf(robot, dec26).missed, isTrue);
+        expect(
+          robot.yearTileLabel(december),
+          '${tileLabel(december)}, ${count(1, missed: 1)}',
+        );
+      });
+
+      testWidgets('fasting draws nothing in the tiles', (tester) async {
+        final settings = await SettingsService.getInstance();
+        await settings.setFastingTraditions({FastingTradition.orthodox});
+        final robot = await openYear(tester);
+        final before = [
+          for (final matrix in robot.yearMatrices(year))
+            (matrix.markedMask, matrix.missedMask, matrix.dayColors),
+        ];
+
+        await robot.setFasting(true);
+        await robot.finishResolving();
+
+        expect(FastingCalendar.isEnabled, isTrue);
+        expect([
+          for (final matrix in robot.yearMatrices(year))
+            (matrix.markedMask, matrix.missedMask, matrix.dayColors),
+        ], before);
+      });
+
+      testWidgets('a search keeps only the matching holidays\' dots', (
+        tester,
+      ) async {
+        final robot = await openYear(tester);
+
+        await robot.typeQuery(
+          PublicHolidays.labelOf(PublicHolidays.holidayOn(dec24)!, en),
+        );
+        await robot.finishResolving();
+
+        expect(dotOf(robot, dec24).color, CalendarColors.publicHoliday);
+        expect(dotOf(robot, DateTime.utc(year, 12, 31)).marked, isFalse);
+        expect(
+          robot.yearTileLabel(december),
+          '${tileLabel(december)}, ${count(0)}, '
+          '${en.upcomingHolidayCount(1)}',
+        );
       });
     });
 

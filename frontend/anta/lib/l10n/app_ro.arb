@@ -1752,6 +1752,14 @@
       }
     }
   },
+  "overviewFastCount": "{count, plural, one {1 post} few {{count} posturi} other {{count} de posturi}}",
+  "@overviewFastCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "overviewEventSpan": "{first} – {last}",
   "@overviewEventSpan": {
     "placeholders": {

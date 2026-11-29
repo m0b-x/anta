@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderSliverMultiBoxAdaptor;
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +13,7 @@ import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
+import 'package:anta/models/day_cell_tint.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
@@ -814,6 +816,17 @@ class OverviewRobot {
     await _applyRange();
   }
 
+  /// Custom range… from the first of [first] to the end of [last], months
+  /// of one year, on the sheet's year view: two tiles, then Apply.
+  Future<void> pickCustomMonths(DateTime first, DateTime last) async {
+    await pickPeriod(OverviewPeriodChoice.custom);
+    await _showRangeView(_l10n.dayListModeYear);
+    await _pageRangeYearTo(first.year);
+    await _tap(_rangeTile(DateTime.utc(first.year, first.month, 1)));
+    await _tap(_rangeTile(DateTime.utc(last.year, last.month, 1)));
+    await _applyRange();
+  }
+
   /// ✕ on the open range sheet: nothing changes.
   Future<void> cancelRange() => _tap(_byId(SemanticsIds.datePickerCancel));
 
@@ -841,6 +854,18 @@ class OverviewRobot {
   Future<void> setMissedOnly(bool value) async {
     await openOptions();
     if (options.missedOnly != value) await options.toggleMissedOnly();
+    await options.close();
+  }
+
+  Future<void> setHolidays(bool value) async {
+    await openOptions();
+    if (options.showHolidays != value) await options.toggleHolidays();
+    await options.close();
+  }
+
+  Future<void> setFasting(bool value) async {
+    await openOptions();
+    if (options.showFasting != value) await options.toggleFasting();
     await options.close();
   }
 
@@ -1240,6 +1265,116 @@ class OverviewRobot {
     await tester.ensureVisible(row.first);
     await tester.pumpAndSettle();
     await _tap(row.first, settle: settle);
+  }
+
+  // --- Day facts (layers record §4.4–§4.5) -----------------------------------
+
+  /// The ids of the built day-fact rows, in row order —
+  /// `SemanticsIds.overviewFactRow` and `overviewFactEventRow`.
+  List<String> get factRowIds => [
+    for (final widget in tester.widgetList<Semantics>(
+      find.descendant(
+        of: _list,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              (widget.properties.identifier?.startsWith('overview-fact-') ??
+                  false),
+        ),
+      ),
+    ))
+      widget.properties.identifier!,
+  ];
+
+  // --- Day facts in Month and Year (layers record §4.6–§4.7) -----------------
+
+  /// Month mode's body: the nav, the totals, the grid and the day's rows.
+  Finder get _monthBody => find.ancestor(
+    of: find.byType(AgendaMonthGrid),
+    matching: find.byType(CustomScrollView),
+  );
+
+  /// Every text month mode's rows carry, in row order — [listTexts]' rule
+  /// over the month body, the picked day's read row first; the totals
+  /// caption under the nav is not a row, the empty state's caption is.
+  List<String> get monthTexts {
+    final rows = find.descendant(
+      of: _monthBody,
+      matching: find.byWidgetPredicate(
+        (w) => w is FormSectionLabel || w is FormPickerRow || w is FormCaption,
+      ),
+    );
+    return [
+      for (final element in rows.evaluate())
+        if (element.widget is! FormCaption ||
+            (!_inPickerRow(element) && !_inTotals(element)))
+          ..._textsOf(element.widget),
+    ];
+  }
+
+  static bool _inTotals(Element element) {
+    var inside = false;
+    element.visitAncestorElements((ancestor) {
+      if (ancestor.widget is FormCaptionSlot) inside = true;
+      return !inside && ancestor.widget is! Scrollable;
+    });
+    return inside;
+  }
+
+  /// The ids of month mode's built day-fact rows, in row order.
+  List<String> get monthFactRowIds => [
+    for (final widget in tester.widgetList<Semantics>(
+      find.descendant(
+        of: _monthBody,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              (widget.properties.identifier?.startsWith('overview-fact-') ??
+                  false),
+        ),
+      ),
+    ))
+      widget.properties.identifier!,
+  ];
+
+  /// The keys of the bars month mode's grid draws under [day], in stack
+  /// order — `holiday`, `agendaDayList:<i>` for an event, `fasting:<name>`.
+  List<String> gridBarKeys(DateTime day) => [
+    for (final bar in _grid.barsFor(day) ?? const []) bar.key,
+  ];
+
+  /// [day]'s cell wash in month mode's grid.
+  DayCellTint gridDayTint(DateTime day) =>
+      tester.widget<CalendarDayCell>(_gridCell(day)).tint;
+
+  /// [day]'s day number colour under a "strong" fasting tradition, or null.
+  Color? gridDayNumberColor(DateTime day) =>
+      tester.widget<CalendarDayCell>(_gridCell(day)).fastingNumberColor;
+
+  YearMonthTile _yearTile(DateTime month) => tester
+      .widgetList<YearMonthTile>(yearTiles(month.year))
+      .elementAt(month.month - 1);
+
+  /// What a screen reader hears on [month]'s year tile.
+  String yearTileLabel(DateTime month) => _yearTile(month).semanticsLabel;
+
+  /// The number [month]'s year tile prints.
+  String yearTileCount(DateTime month) => _yearTile(month).count;
+
+  /// Whether the built row carrying [id] offers a tap, as a screen reader
+  /// hears it.
+  bool rowTappable(String id) => tester
+      .getSemantics(_byId(id))
+      .getSemanticsData()
+      .hasAction(SemanticsAction.tap);
+
+  /// Brings the row carrying [id] into view and taps it, though it may take
+  /// no tap.
+  Future<void> tapRowId(String id) async {
+    await tester.ensureVisible(_byId(id));
+    await tester.pumpAndSettle();
+    await tester.tap(_byId(id), warnIfMissed: false);
+    await tester.pumpAndSettle();
   }
 
   /// The presence button carrying [id] (`SemanticsIds.overviewRowPresence`)

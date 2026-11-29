@@ -11,6 +11,7 @@ import 'package:anta/constants/overview_list_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/widgets/agenda_day_list_rows.dart';
 import 'package:anta/widgets/agenda_year_grid.dart';
 import 'package:anta/widgets/agenda_year_scroll.dart';
 import 'package:anta/widgets/list_scrubber.dart';
@@ -753,6 +754,99 @@ void main() {
       find.descendant(of: header(2026), matching: find.text('2026')),
     );
     expect(year.style?.color, AppTheme.dark().colorScheme.onSurface);
+  });
+
+  group("a tile's holidays (layers record §4.7)", () {
+    const amber = Color(0xFFFFB300);
+    const blue = Color(0xFF1E88E5);
+
+    /// October 2026: an entry on the 3rd, a missed one on the 5th, nothing
+    /// on the 26th.
+    AgendaYearTile october() => AgendaYearTile(
+      month: DateTime.utc(2026, 10, 1),
+      daysInMonth: 31,
+      count: 1,
+      missedCount: 1,
+      markedMask: (1 << 2) | (1 << 4),
+      missedMask: 1 << 4,
+      windowMask: (1 << 31) - 1,
+      dayColors: List<Color?>.unmodifiable([
+        for (var index = 0; index < 31; index++)
+          index == 2 || index == 4 ? blue : null,
+      ]),
+    );
+
+    test('the masked days are marked in the colour, over an event and a '
+        'missed day too, never faded; the counts and the source stay', () {
+      final source = october();
+      final mask = (1 << 2) | (1 << 4) | (1 << 25);
+      final tile = source.withHolidays(mask, amber);
+
+      expect(tile.markedMask, (1 << 2) | (1 << 4) | (1 << 25));
+      expect(tile.missedMask, 0);
+      expect(tile.dayColors![2], amber);
+      expect(tile.dayColors![4], amber);
+      expect(tile.dayColors![25], amber);
+      expect(tile.dayColors![3], isNull);
+      expect(tile.count, 1);
+      expect(tile.missedCount, 1);
+      expect(tile.holidayCount, 3);
+      expect(tile.windowMask, source.windowMask);
+      // The tally's list is shared by every tile folded from it.
+      expect(source.dayColors![2], blue);
+      expect(source.dayColors![25], isNull);
+      expect(source.holidayCount, 0);
+    });
+
+    test('a tile in the grid\'s one colour stays so, and still marks', () {
+      final tile = AgendaYearTile(
+        month: DateTime.utc(2026, 10, 1),
+        daysInMonth: 31,
+        count: 0,
+        missedCount: 0,
+        markedMask: 0,
+        missedMask: 0,
+        windowMask: (1 << 31) - 1,
+      ).withHolidays(1 << 25, amber);
+
+      expect(tile.dayColors, isNull);
+      expect(tile.markedMask, 1 << 25);
+      expect(tile.holidayCount, 1);
+    });
+
+    testWidgets('the spoken label names the holidays; a tile without any, '
+        'and a placeholder, read as before', (tester) async {
+      late AgendaYearTileBuilder builder;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              builder = AgendaYearTileBuilder.of(
+                context,
+                color: blue,
+                appearance: const CalendarAppearance(),
+                today: today,
+                onOpenMonth: (_) {},
+                background: Colors.white,
+              );
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      String labelOf(Widget widget) => (widget as YearMonthTile).semanticsLabel;
+
+      final plain = october();
+      final holidays = plain.withHolidays((1 << 2) | (1 << 25), amber);
+      final counted =
+          'Oct 2026, ${agendaDayListCountLabel(builder.l10n, 1, 1)}';
+      expect(labelOf(builder.build(plain)), counted);
+      expect(labelOf(builder.build(holidays)), '$counted, 2 holidays');
+      expect(labelOf(builder.build(holidays, placeholder: true)), 'Oct 2026');
+    });
   });
 }
 

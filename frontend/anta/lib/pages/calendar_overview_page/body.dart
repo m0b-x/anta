@@ -327,6 +327,8 @@ mixin _OverviewBody on _OverviewChrome {
                 appearance: _appearance,
                 hasEntry: _hasOccurrence,
                 barsFor: _barsFor,
+                tintFor: _tintFor,
+                fastingNumberColorFor: _fastingNumberColorFor,
                 onDaySelected: _toggleSelectedDay,
                 onPageChanged: _goToMonth,
               ),
@@ -377,7 +379,9 @@ mixin _OverviewBody on _OverviewChrome {
   }
 
   /// The picked day's head in month mode: its read row with "Whole month" as
-  /// the second target, above its entries — the day list's own (D3).
+  /// the second target, above its entries — the day list's own (D3). A day
+  /// picked for its facts alone leaves the count slot empty (D14); one with
+  /// nothing listed at all keeps its "0 entries".
   Widget _buildPickedDayRow(
     BuildContext context,
     AppLocalizations l10n,
@@ -393,6 +397,7 @@ mixin _OverviewBody on _OverviewChrome {
         day: day,
         kept: _pickedKept,
         missed: _pickedMissed,
+        showCount: _pickedEntries.isNotEmpty || _pickedFacts.isEmpty,
         trailingButton: FormTrailingButton(
           icon: Icons.close_rounded,
           tooltip: l10n.dayListWholeMonth,

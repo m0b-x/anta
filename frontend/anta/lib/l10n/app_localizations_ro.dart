@@ -5787,6 +5787,18 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String overviewFastCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de posturi',
+      few: '$count posturi',
+      one: '1 post',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String overviewEventSpan(String first, String last) {
     return '$first – $last';
   }

@@ -11,6 +11,24 @@ mixin _OverviewYears on _OverviewQueries {
     _staleTileYears.clear();
   }
 
+  /// The held tiles after an input of their fold moved over the same store —
+  /// a new query, a Holidays flip. The years in and next to the viewport
+  /// keep their tiles on screen, stale, until their refold replaces them —
+  /// in [_recompute] when the store holds them, otherwise by the runs, which
+  /// take them first — so neither a keystroke nor a switch blanks a section.
+  /// Every other year is dropped: a far year scrolled in later draws the
+  /// placeholder until its run, never tiles folded under the inputs before
+  /// as if they were current.
+  void _staleTilesKeepingNear() {
+    final near = _nearYears();
+    _yearTiles
+      ..removeWhere((year) => !near.contains(year))
+      ..notify();
+    _staleTileYears
+      ..clear()
+      ..addAll(_yearTiles.years);
+  }
+
   /// Whether [year]'s tiles are folded from the store and query as they are
   /// now — not stale, not missing.
   bool _tilesCurrent(int year) =>
@@ -57,20 +75,43 @@ mixin _OverviewYears on _OverviewQueries {
       store.ensure(months);
       _yearTiles.put(year, [
         for (final month in months)
-          AgendaYearTile.ofTally(
-            AgendaMonthTally.ofOwnEntries(_bucketOf(month)),
-            perDayColors: true,
+          _withHolidays(
+            AgendaYearTile.ofTally(
+              AgendaMonthTally.ofOwnEntries(_bucketOf(month)),
+              perDayColors: true,
+            ),
           ),
       ]);
     } else {
       store.ensureTallies(months);
       _yearTiles.put(year, [
         for (final month in months)
-          AgendaYearTile.ofTally(store.cachedTally(month)!, perDayColors: true),
+          _withHolidays(
+            AgendaYearTile.ofTally(
+              store.cachedTally(month)!,
+              perDayColors: true,
+            ),
+          ),
       ]);
     }
     _staleTileYears.remove(year);
     _yearTiles.notify();
+  }
+
+  /// [tile] with its month's holidays in amber while the Holidays layer is
+  /// on — the query's matching ones under a search. Missed only is inert in
+  /// Year mode (D9), and fasting draws nothing here: it would turn about
+  /// half the year's dots and bury the events (D4).
+  AgendaYearTile _withHolidays(AgendaYearTile tile) {
+    if (!_options.showHolidays) return tile;
+    final mask = OverviewDayFacts.masksOf(
+      tile.month,
+      holidays: true,
+      fasting: false,
+      l10n: _l10n!,
+      query: _query,
+    ).holidays;
+    return tile.withHolidays(mask, CalendarColors.publicHoliday);
   }
 
   /// Holds year runs back until the frame that draws a scan's result is

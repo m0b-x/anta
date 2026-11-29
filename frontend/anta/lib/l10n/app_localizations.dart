@@ -9370,6 +9370,12 @@ abstract class AppLocalizations {
   /// **'{count, plural, one {1 event} other {{count} events}}'**
   String overviewEventCount(int count);
 
+  /// How many fasts the overview list's Fasting section holds, folded one row per fast
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one {1 fast} other {{count} fasts}}'**
+  String overviewFastCount(int count);
+
   /// The first and last day an event occurs on within the overview list's period
   ///
   /// In en, this message translates to:

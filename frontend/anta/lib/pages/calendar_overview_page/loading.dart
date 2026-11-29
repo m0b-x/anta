@@ -25,6 +25,15 @@ mixin _OverviewLoading on _OverviewControls {
     final settings = await SettingsService.getInstance();
     final loaded = await settings.getCalendarOverviewSettings(today: _today);
     if (!mounted) return;
+    // D16: an overview restored at launch or opened by a digest's tap may be
+    // the process's first calendar surface, and would list no fast until a
+    // calendar page had been built. A no-op when unchanged.
+    FastingCalendar.configure(
+      traditions: loaded.fastingTraditions,
+      appearance: loaded.fastingAppearance,
+      orthodoxGreatFasts: loaded.fastingGreatFasts,
+      schedule: loaded.fastingSchedule,
+    );
     _takeShareLook(loaded.share);
     _appearance = loaded.appearance;
     _palette = loaded.palette;
@@ -86,7 +95,11 @@ mixin _OverviewLoading on _OverviewControls {
   );
 
   /// Refolds the month grid's bars under a new partner look — the store's
-  /// and a search's alike — with no month resolved again.
+  /// and a search's alike — with no month resolved again. The day facts'
+  /// marks were composed over the maps replaced here, and a reader finding
+  /// another map draws the events' bars alone: the shown month's marks are
+  /// folded anew in this same turn, its masks kept, and every other month's
+  /// are dropped — a navigation folds them again.
   void _refoldBars() {
     final store = _store;
     final l10n = _l10n;
@@ -104,6 +117,11 @@ mixin _OverviewLoading on _OverviewControls {
         rule: rule,
       );
     }
+    final shown = _mode == AgendaDayListMode.month
+        ? AgendaMonthStore.keyOf(_month)
+        : null;
+    _monthMarks.removeWhere((key, _) => key != shown);
+    if (shown != null) _foldMonthMarks(store);
   }
 
   /// Reads who the partner is, once per settings trip and only while the
