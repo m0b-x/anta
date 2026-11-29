@@ -7777,3 +7777,74 @@ model, read by the page, the digest and the share.
   `32_report_cards`, `33_report_year` and `34_report_cards` join the
   calendar suite (S9 runs them; the two design reviews' device buckets are
   in the record's S5 and S6 notes).
+
+## Addendum (2026-11-29): holidays and fasting in the Overview
+
+The Overview listed events and nothing else: 1 January was an empty, inert
+day in Month mode and a grey dot in Year, while the calendar page marked it
+and the Upcoming panel listed it. The owner asked for the holidays, fasting
+"and other calendar features" there — "holidays are extremely useful to me"
+— approved one mock (<https://claude.ai/artifact/Qq7eNwxca1CeVRhVdu6KZE>) and
+delegated every open decision. The record is
+`docs/calendar-overview-layers-roadmap.md` (D1–D20, the option not taken
+beside each; §5.3 walks every case; §7.1 is what was built).
+
+- **The option.** The options sheet gains a second group, "Also show":
+  Holidays (on by default) and Fasting (off by default; disabled with its
+  stored value while no tradition is on, as the calendar's filter sheet
+  does). They are `OverviewListOptions.showHolidays` / `showFasting`, stored
+  under `calendar_overview_show_holidays` / `calendar_overview_show_fasting`
+  and in a saved view's JSON as `holidays` / `fasting` (absent reads as the
+  defaults). No table, no migration, no backup version. The tune button's
+  badge does not count them: it counts what is hidden.
+- **Day facts.** A holiday or a fast listed beside the events is a *day
+  fact*: an `AgendaDayListEntry` whose `dayFactKey` is `'holiday'` or
+  `'fasting:<tradition>'`, **counted nowhere and opening nothing**. The flag
+  is explicit because the drill-down sheets list holidays as their subject,
+  with a tap that focuses the day — a missing event id says nothing.
+  `lib/utils/overview_day_facts.dart` builds the facts from the static
+  probes alone (`PublicHolidays`, `FastingCalendar`,
+  `EventAgenda.fastingRunsInRange`); `AgendaMonthStore` stays the events'
+  store and no count anywhere moved.
+- **List.** A holiday is a row in its day's card ("Public holiday" as its
+  caption), facts before events; a day with only facts gets a card whose
+  count slot is empty. A fast is **one row per run** — the weekly
+  Wednesday/Friday rule is never listed (about a hundred rows a year) — on
+  its first marked day inside the period: where it begins, or the period's
+  first marked day when it was already running, captioned with its true
+  span and length. Under One per event the facts are two trailing sections,
+  "Holidays" and "Fasting", one row per holiday name and per fast, with how
+  often it falls in the period and its first–last span.
+- **Month.** The mini grid marks the days the way the calendar page does:
+  the holiday's bar first in the stack (never the one cut at `maxBars`),
+  then the events', then a fasting bar for a tradition whose look is "bar";
+  a fast day wears the calendar grid's own fasting look — the wash or the
+  bold number of `FastingCalendar.cellStyleForUtcDay`. A holiday or a fast
+  day is a day to pick, and the picked day lists the day panel's rows: the
+  holiday, the day's rule per tradition (the weekly rule included), then
+  the events.
+- **Year.** A holiday's dot is amber, also over an event's colour and never
+  faded as missed; the tile's number is still the events', and its spoken
+  label names the holidays ("Jan 2026, 9 entries, 4 holidays"). Fasting is
+  not drawn there: with a tradition on, about half the year would turn
+  violet.
+- **Missed only and search.** Missed only hides both layers in List and
+  Month — rows, bars, wash, pickable days — and dims the two switches in
+  place; in Year, where it is inert, the dots follow the switch. A search
+  narrows the facts through the Upcoming panel's own grammar, whose two
+  matchers moved to `lib/utils/day_fact_search.dart` for both surfaces.
+- **`FastingCalendar.configure` from the Overview.** Only the calendar page
+  called it, so an Overview restored at launch or opened by a digest's tap
+  would have listed no fast until the calendar page had been built once.
+  The Overview now makes the same call from its own settings read, in
+  `_loadSettings` and in `_resumeUncovered` (where a settings trip ends).
+- **Tests.** `PublicHolidays` answers nine fixed holidays while
+  unconfigured, and Holidays is on by default: a suite that pumps the page
+  stores the switch off in its harness unless the layers are its subject.
+  The tests configure fasting through stored settings — the page's own
+  `configure` would overwrite a test-side one on open.
+- **Device pass**: flow `35_overview_layers` joins the calendar suite.
+- **Not built**: a third switch for religious feasts (it joins the group
+  with the feasts layer — the record's §9 and
+  `docs/religious-calendar-roadmap.md` §4.5); a "Fasting rows" choice;
+  fasting in the year tiles.

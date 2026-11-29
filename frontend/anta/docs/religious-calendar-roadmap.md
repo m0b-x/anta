@@ -490,6 +490,15 @@ tokens before S4 (§1); what follows is the structure.
   (§9.1); the practice calendar and the fasting card pass `showFeasts: false`
   or a `FeastLookup` over `ReligiousFeasts.computeYear` — never
   `ReligiousFeasts.configure` — so the no-write guarantee holds unchanged.
+- **Overview (added 2026-11-29).** The Overview lists day facts beside its
+  events behind an "Also show" group in its options sheet — Holidays and
+  Fasting (`docs/calendar-overview-layers-roadmap.md`). The feasts join it
+  as a third switch after Fasting; that record's §9 has the shape:
+  `OverviewListOptions.showFeasts` and its key, fact rows with key `'feast'`
+  through `OverviewDayFacts` (the feast's name, the rank as its caption), a
+  bar at priority 155 in the month grid, a dot of
+  `CalendarColors.religiousFeast` in the year tiles after the holiday's. It
+  is S4's, with the rest of this list.
 - **Search, export, backup, alerts, report, presence.** Untouched: feasts are
   computed, live in no table, enter no ICS, count in no report, move no alarm
   and skip no day. The only persisted change is the settings key of D11,
