@@ -22,6 +22,13 @@ notification with no routine in scope, and decisions M–X. Architecture and
 performance: §4.7.
 Session memory: `calendar-report-proposal-2026-10-30`.
 
+**Amended 2026-11-30 by `docs/calendar-report-details-roadmap.md`**: a
+column is still no target (Q), but the Over time card and the Totals tiles
+are now buttons that open a detail page (its D14, D19); the dropped
+semantics frame of D44 (§9) was reproduced, explained and fixed there — the
+page read `ModalRoute.of` in its State and rebuilt whole on every push
+(its §9.1; `lib/widgets/route_subscription.dart`).
+
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the
 three shapes of event, §4.2 the page, §4.3 the cards, §4.4 three worked
 periods, §4.5 report digests, §4.6 copy, §4.7 architecture and performance,

@@ -2,7 +2,8 @@
 # s6-design-spec.md §2.1–§2.3, §2.6–§2.7): the view menu's third entry, the
 # band's Period menu to This year, then Last year and back, the Records
 # card's busiest month, the Strength strip of the Months card tapped onto
-# its Categories group, then back to the calendar through the view menu.
+# the category's Over time page and back, then back to the calendar through
+# the view menu.
 # - The seed's earliest event is the Old checkup at {{today-40}}, so until
 #   about 9 February the calendar's first year is last year and Last year
 #   folds it; the rest of the year the first year is this one and Last year
@@ -16,9 +17,12 @@
 #   only a year's fold draws; the Totals tiles stand before the pick lands.
 # - Records is never expanded: the seed folds at most six records, so the
 #   card draws no disclosure.
-# - A strip row's id carries the seed's category id; its tap opens the
-#   group and scrolls its header to the top (S4 G), and the shot shows it
-#   there.
+# - A strip row's id carries the seed's category id; its tap pushes the
+#   category's Over time page by month (the details record's D14). The page
+#   draws every month of the year as a row, empty ones too (D6), so
+#   January's row ({{year}}-01-01, near the page's top) is there on any day
+#   of the year and marks the page as built; system back returns to the
+#   report, the strip still in view.
 tap id:calendar-view-menu
 wait id:calendar-report-open
 tap id:calendar-report-open
@@ -46,8 +50,12 @@ expect id:report-year-record-busiest-month
 shot 33_report_records
 scroll-to id:report-year-months-qa-cal-strength --in id:report-body --max 30
 tap id:report-year-months-qa-cal-strength
-wait id:report-group-categories-qa-cal-strength
-shot 33_report_strip_to_group
+wait id:report-detail-title
+wait id:report-detail-period-{{year}}-01-01
+shot 33_report_strip_to_detail
+key back
+wait id:report-detail-title --gone
+wait id:report-year-months-qa-cal-strength
 tap id:calendar-view-menu
 wait id:calendar-view-calendar
 tap id:calendar-view-calendar

@@ -131,8 +131,11 @@ void main() {
     final theirCard = find.byKey(const ValueKey('event:theirs'));
 
     for (final look in ShareEventLook.values) {
-      testWidgets('${look.name}: meets the target, label and contrast '
-          'guidelines', (tester) => expectGuidelines(tester, panel(look)));
+      testWidgets(
+        '${look.name}: meets the target, label and contrast '
+        'guidelines',
+        (tester) => expectGuidelines(tester, panel(look)),
+      );
     }
 
     for (final look in ShareEventLook.values) {
@@ -239,8 +242,11 @@ void main() {
     final cards = find.byType(Card);
 
     for (final look in ShareEventLook.values) {
-      testWidgets('${look.name}: meets the target, label and contrast '
-          'guidelines', (tester) => expectGuidelines(tester, agenda(look)));
+      testWidgets(
+        '${look.name}: meets the target, label and contrast '
+        'guidelines',
+        (tester) => expectGuidelines(tester, agenda(look)),
+      );
     }
 
     for (final look in ShareEventLook.values) {
@@ -466,8 +472,11 @@ void main() {
     final rows = find.byType(FormPickerRow);
 
     for (final look in ShareEventLook.values) {
-      testWidgets('${look.name}: meets the target, label and contrast '
-          'guidelines', (tester) => expectGuidelines(tester, list(look)));
+      testWidgets(
+        '${look.name}: meets the target, label and contrast '
+        'guidelines',
+        (tester) => expectGuidelines(tester, list(look)),
+      );
     }
 
     for (final look in ShareEventLook.values) {
@@ -603,11 +612,8 @@ void main() {
     setUp(() => CalendarCategories.updateCache(const [trips]));
     tearDown(() => CalendarCategories.updateCache(const []));
 
-    PartnerLook lookWith({required bool markMine}) => PartnerLook(
-      partner: maria,
-      name: 'Maria',
-      markMine: markMine,
-    );
+    PartnerLook lookWith({required bool markMine}) =>
+        PartnerLook(partner: maria, name: 'Maria', markMine: markMine);
 
     void expectMine(WidgetTester tester, Finder row, {required bool sign}) {
       final avatar = tester.widget<EventAvatar>(avatarIn(row));
@@ -632,7 +638,11 @@ void main() {
           tester,
           DaySummaryPanel(
             day: day,
-            entries: [summaryOf(mine), summaryOf(byMark), summaryOf(byCategory)],
+            entries: [
+              summaryOf(mine),
+              summaryOf(byMark),
+              summaryOf(byCategory),
+            ],
             onEventTap: (_) {},
             partnerLook: lookWith(markMine: markMine),
           ),
@@ -740,11 +750,7 @@ void main() {
     testWidgets('with no partner the marks left behind draw no sign and say '
         'nothing, on every surface', (tester) async {
       final handle = tester.ensureSemantics();
-      final alone = PartnerLook(
-        partner: maria,
-        name: 'Maria',
-        unpaired: true,
-      );
+      final alone = PartnerLook(partner: maria, name: 'Maria', unpaired: true);
       final shared = [byMark, byCategory];
 
       await pump(

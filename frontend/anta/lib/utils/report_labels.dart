@@ -869,6 +869,18 @@ class ReportLabels {
     _ => count(value),
   };
 
+  /// One goal period's progress as the card writes it — "2 of 3", "31 h of
+  /// 40", "€240 of 1,200" — public so a goal's page words each period row
+  /// with the card's own value and target, every number bound to its words
+  /// (W).
+  String goalProgress(ReportMeasure measure, int value, int target) =>
+      _bindNumbers(
+        l10n.reportOfTotal(
+          _goalValue(measure, value),
+          _goalFigure(measure, target),
+        ),
+      );
+
   /// "one more by Sunday", "2 h more by Nov 30", "one more today".
   String _goalMore(
     ReportMeasure measure,
@@ -1824,7 +1836,7 @@ class ReportLabels {
 
   /// A Records row's words (S6 §2.2): "June · 31 events" and "Busiest
   /// month: June, 31 events". The week is named by its two days
-  /// ([_weekSpan]) and spoken in full ("from June 16 to June 22"), a trip
+  /// ([weekSpan]) and spoken in full ("from June 16 to June 22"), a trip
   /// and a streak by their event's title (the id while the report holds no
   /// such event), a gap by its category. The value is bound whole and the
   /// week's days by their numbers (W): a title is the user's text.
@@ -1844,7 +1856,7 @@ class ReportLabels {
       ReportRecordKind.socialMonth ||
       ReportRecordKind.moneyMonth => _monthName.format(start),
       ReportRecordKind.busiestWeek =>
-        spoken ? yearSpanSpoken(start, weekEnd) : _weekSpan(start, weekEnd),
+        spoken ? yearSpanSpoken(start, weekEnd) : weekSpan(start, weekEnd),
       ReportRecordKind.longestTrip || ReportRecordKind.longestStreak => title(),
       ReportRecordKind.longestGap => CalendarCategories.labelOf(
         CalendarCategories.resolve(record.categoryId ?? ''),
@@ -1931,8 +1943,10 @@ class ReportLabels {
   /// title it leaves the year out: the page is that year's, and the
   /// caption has the one line the row keeps below text scale 1.6 (S6
   /// §2.2). The month is the date symbols' format form, as the group rows'
-  /// is: German writes "Juni" in a date, never "Jun".
-  String _weekSpan(DateTime first, DateTime last) {
+  /// is: German writes "Juni" in a date, never "Jun". Public for a report
+  /// detail's week rows, whose label is one line where a span with the year
+  /// on both ends wrapped every German 2.0 week.
+  String weekSpan(DateTime first, DateTime last) {
     if (_sameDay(first, last) ||
         first.year != last.year ||
         first.month != last.month) {

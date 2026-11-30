@@ -7957,10 +7957,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String reportAheadCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count anstehend',
+      other: '$countString anstehend',
       one: '1 anstehend',
     );
     return '$_temp0';
@@ -7983,10 +7987,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String reportPlannedCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count geplant',
+      other: '$countString geplant',
       one: '1 geplant',
     );
     return '$_temp0';
@@ -9633,6 +9641,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get reportSectionMonths => 'Monate';
+
+  @override
+  String get reportDetailOpensHint => 'Öffnet Details';
+
+  @override
+  String reportDetailOverTimeOf(String name) {
+    return '$name im Zeitverlauf';
+  }
 
   @override
   String get calendarSettingsReportTitle => 'Berichtskarten';
@@ -12513,4 +12529,188 @@ class AppLocalizationsDe extends AppLocalizations {
   String shareMarkPartnerLabel(String name) {
     return 'Von $name';
   }
+
+  @override
+  String get reportDetailShow => 'Anzeigen';
+
+  @override
+  String get reportDetailBy => 'Nach';
+
+  @override
+  String get reportDetailMeasureAttendance => 'Anwesenheit';
+
+  @override
+  String get reportDetailMeasureMoney => 'Geld';
+
+  @override
+  String get reportDetailUnitDay => 'Tag';
+
+  @override
+  String get reportDetailUnitWeek => 'Woche';
+
+  @override
+  String get reportDetailUnitMonth => 'Monat';
+
+  @override
+  String get reportDetailDays => 'Tage';
+
+  @override
+  String get reportDetailWeeks => 'Wochen';
+
+  @override
+  String get reportDetailMonths => 'Monate';
+
+  @override
+  String get reportDetailTotal => 'Gesamt';
+
+  @override
+  String get reportDetailAverage => 'Durchschnitt';
+
+  @override
+  String reportDetailPerDay(String value) {
+    return '$value pro Tag';
+  }
+
+  @override
+  String reportDetailPerWeek(String value) {
+    return '$value pro Woche';
+  }
+
+  @override
+  String reportDetailPerMonth(String value) {
+    return '$value pro Monat';
+  }
+
+  @override
+  String reportDetailMissed(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString verpasst',
+      one: '1 verpasst',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String reportDetailAttended(String part) {
+    return '$part anwesend';
+  }
+
+  @override
+  String reportDetailTasksTotal(String done, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Aufgaben',
+      one: '1 Aufgabe',
+    );
+    return '$done von $_temp0';
+  }
+
+  @override
+  String reportDetailSpent(String amount) {
+    return '$amount ausgegeben';
+  }
+
+  @override
+  String reportDetailReceived(String amount) {
+    return '$amount erhalten';
+  }
+
+  @override
+  String get reportDetailNothing => 'Nichts';
+
+  @override
+  String get reportDetailNotTracked => 'Nicht erfasst';
+
+  @override
+  String reportDetailEmpty(String subject) {
+    return '$subject hat in diesem Zeitraum nichts.';
+  }
+
+  @override
+  String reportDetailPeriodSpoken(String period, String facts) {
+    return '$period: $facts';
+  }
+
+  @override
+  String get reportDetailGoal => 'Ziel';
+
+  @override
+  String get reportDetailYearTally => 'Dieses Jahr';
+
+  @override
+  String get reportDetailGapLastLabel => 'Zuletzt';
+
+  @override
+  String reportDetailGapLast(String date, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'vor $countString Tagen',
+      one: 'vor 1 Tag',
+      zero: 'heute',
+    );
+    return '$date · $_temp0';
+  }
+
+  @override
+  String get reportDetailGapOverYear => 'vor über einem Jahr';
+
+  @override
+  String get reportDetailGapLongestLabel => 'Längste Lücke';
+
+  @override
+  String reportDetailGapLongest(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Tage',
+      one: '1 Tag',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get reportDetailByWeekday => 'Nach Wochentag';
+
+  @override
+  String get reportDetailByHour => 'Nach Uhrzeit';
+
+  @override
+  String get reportDetailUnderOnePercent => '< 1 %';
+
+  @override
+  String get reportDetailYear => 'Jahr';
+
+  @override
+  String reportDetailEventsAhead(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Termine anstehend',
+      one: '1 Termin anstehend',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get reportDetailEmptyNameless => 'In diesem Zeitraum nichts.';
 }

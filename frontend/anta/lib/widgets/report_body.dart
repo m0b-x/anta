@@ -13,6 +13,8 @@ import 'package:flutter/rendering.dart'
 
 import '../constants/alert_constants.dart';
 import '../constants/analytics_metrics.dart';
+import '../constants/category_kinds.dart' show CategoryKind;
+import '../constants/category_profiles.dart';
 import '../constants/event_digests.dart';
 import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
@@ -23,7 +25,9 @@ import '../models/calendar_appearance.dart';
 import '../models/calendar_report.dart';
 import '../models/overview_period.dart';
 import '../models/overview_view.dart';
+import '../models/report_breakdown.dart';
 import '../models/report_cards.dart';
+import '../models/report_detail.dart';
 import '../models/report_period_choice.dart';
 import '../utils/date_span_label.dart';
 import '../utils/report_insight_filter.dart';
@@ -237,8 +241,8 @@ class _ReportBandState extends State<ReportBand> {
 ///
 /// Every callback is what leaves the body; null leaves its control inert —
 /// a row with no tap, a footer action disabled at 38 % — while the folds
-/// stay live, since they are the body's own; [onCompare] is the one
-/// exception. Before the first report it draws the Totals frame with
+/// stay live, since they are the body's own; [onCompare] and [onDetail] are
+/// the exceptions. Before the first report it draws the Totals frame with
 /// dashes, so a page never opens on a spinner.
 class ReportBody extends StatefulWidget {
   const ReportBody({
@@ -270,6 +274,7 @@ class ReportBody extends StatefulWidget {
     this.foldedCompareView,
     this.views = const [],
     this.onCompare,
+    this.onDetail,
     this.cards = ReportCards.defaults,
   });
 
@@ -330,7 +335,7 @@ class ReportBody extends StatefulWidget {
   /// A Due soon row's tap (M); the surface picks the day it opens on.
   final void Function(ReportDueRow row)? onDueTap;
 
-  /// Called when a goal's or an insight's tap moves the body to one of its
+  /// Called when an insight's tap moves the body to one of its
   /// own cards — a group opened and scrolled to, the Due soon card scrolled
   /// to — so the surface can click. Null leaves those rows with no tap, as
   /// the guide's stage draws them; a tap that leaves the body reads
@@ -341,7 +346,8 @@ class ReportBody extends StatefulWidget {
   /// no button.
   final void Function(ReportDatedRow row, bool missed)? onPresence;
 
-  /// A group's or the footer's Show as list.
+  /// A group's or the footer's Show as list, and a Records row's tap — the
+  /// record's days (D14).
   final ReportShowAsList? onShowAsList;
 
   /// "n more categories", handed the report, the card's [largest] group's
@@ -399,6 +405,14 @@ class ReportBody extends StatefulWidget {
   /// teach a dead control.
   final void Function(ReportCompare compare, OverviewView? view)? onCompare;
 
+  /// A card's way to the numbers behind it, handed the subject to open
+  /// (`docs/calendar-report-details-roadmap.md` §5.1). Null leaves every
+  /// detail target inert and cue-less — the family of controls here that a
+  /// null callback hides rather than disables, as [onCompare] is, for the
+  /// same reason (D15): the guide's stage has no page to open, so a chevron
+  /// there would only teach a dead control.
+  final void Function(ReportDetailSubject subject)? onDetail;
+
   /// The categories [report]'s Months card draws a strip for — a group with
   /// both a year of months and a kept span — which the page's slack rule
   /// compares too: a strip set that changes moves Categories.
@@ -434,8 +448,8 @@ class _ReportBodyState extends State<ReportBody> {
   ScrollController get _scroll =>
       widget.scroll ?? (_ownScroll ??= ScrollController());
 
-  /// The Categories card's stack, which a goal's or an insight's tap opens
-  /// a group of and scrolls to (G).
+  /// The Categories card's stack, which an insight's tap opens a group of
+  /// and scrolls to (G); a goal's opens its Goal page (D14).
   final GlobalKey<ReportGroupStackState> _categories = GlobalKey();
 
   /// The By tag card's stack, which an insight about a tag opens the tag of
@@ -755,12 +769,30 @@ class _ReportBodyState extends State<ReportBody> {
     final bare = report == null || compared == null
         ? null
         : _bareTiles(report, compared);
+    final onDetail = widget.onDetail;
     final card = ReportTotalsCard(
       tiles: bare?.shown ?? report?.tiles ?? _placeholderTiles,
       labels: labels,
       against: against,
       muted: report?.isEmpty ?? false,
       nominalMinutes: report?.nominalMinutes ?? 0,
+      // The dashes and an empty period have no numbers behind them (D14).
+      onTileTap: onDetail == null || report == null || report.isEmpty
+          ? null
+          : (tile) => onDetail(
+              ReportTimeDetail(
+                const ReportScopeAll(),
+                measure: ReportTimeDetail.measureOfTile(tile),
+              ),
+            ),
+      // A tile opens only where its page's measure has something to show.
+      opensTile: switch (report?.totals) {
+        final totals? => (tile) => ReportBreakdownCell(
+          totals: totals,
+          ahead: report!.aheadCount,
+        ).hasData(ReportTimeDetail.measureOfTile(tile)),
+        null => null,
+      },
     );
     final captionSliver = caption == null
         ? null
@@ -778,7 +810,8 @@ class _ReportBodyState extends State<ReportBody> {
       ];
     }
     // A compared fold has no categories, so it always reads as empty: the
-    // view's card is never muted.
+    // view's card is never muted. Its tiles never open (D14): the detail
+    // pages count the page's report, not the view beside it.
     final viewCard = ReportTotalsCard(
       tiles: bare!.compared,
       labels: labels,
@@ -875,6 +908,12 @@ class _ReportBodyState extends State<ReportBody> {
               labels: labels,
               weekStart: widget.weekStart,
               span: report.span,
+              onTap: switch (widget.onDetail) {
+                final onDetail? => () => onDetail(
+                  const ReportTimeDetail(ReportScopeAll()),
+                ),
+                null => null,
+              },
             ),
           ),
       ],
@@ -889,6 +928,10 @@ class _ReportBodyState extends State<ReportBody> {
               when: hours,
               labels: labels,
               weekStart: widget.weekStart,
+              onTap: switch (widget.onDetail) {
+                final onDetail? => () => onDetail(const ReportWhenDetail()),
+                null => null,
+              },
             ),
           ),
       ],
@@ -899,7 +942,19 @@ class _ReportBodyState extends State<ReportBody> {
           ..._labelled(
             #balance,
             l10n.reportSectionBalance,
-            ReportBalanceCard(report: report, labels: labels),
+            ReportBalanceCard(
+              report: report,
+              labels: labels,
+              onAreaTap: switch (widget.onDetail) {
+                final onDetail? => (area) => onDetail(
+                  ReportTimeDetail(
+                    ReportScopeArea(area),
+                    measure: ReportBreakdownMeasure.hours,
+                  ),
+                ),
+                null => null,
+              },
+            ),
           ),
       ],
       // A plan has no Missed and no Ahead (T): the builder leaves both
@@ -932,13 +987,16 @@ class _ReportBodyState extends State<ReportBody> {
 
   /// The year in review's Records (S6 §2.1), absent when it would draw
   /// nothing. The model folds no year for a month, a week or a plan (A):
-  /// they insert nothing.
+  /// they insert nothing. A record's tap lists its days (D14) — over its
+  /// category, else the page's allowlist — through [ReportBody.onShowAsList];
+  /// with none wired, as on the guide's stage, the rows are read rows.
   List<Widget> _recordsCard(
     AppLocalizations l10n,
     ReportLabels labels,
     CalendarReport report,
   ) {
     if (!(report.year?.records.isNotEmpty ?? false)) return const [];
+    final onShowAsList = widget.onShowAsList;
     return _labelled(
       #records,
       l10n.reportSectionRecords,
@@ -948,21 +1006,44 @@ class _ReportBodyState extends State<ReportBody> {
         folds: widget.folds,
         onShrink: widget.onShrink,
         scroll: _scroll,
+        onRecordTap: onShowAsList == null
+            ? null
+            : (record) => onShowAsList(
+                start: record.start,
+                end: record.end ?? record.start,
+                categoryIds: switch (record) {
+                  ReportRecord(:final categoryId?) => {categoryId},
+                  ReportRecord(kind: ReportRecordKind.socialMonth) =>
+                    _socialCategoryIds(report) ?? widget.categoryIds,
+                  _ => widget.categoryIds,
+                },
+              ),
       ),
     );
   }
 
+  /// The report's categories the builder counts as Social for the most
+  /// social month — its year tally's test, the category's effective kind —
+  /// so that record's list holds the meetings it counted; null when none
+  /// is, and the list falls back to the page's allowlist.
+  static Set<String>? _socialCategoryIds(CalendarReport report) {
+    final ids = {
+      for (final id in report.measures.keys)
+        if (CategoryProfiles.effectiveFor(id).kind == CategoryKind.social) id,
+    };
+    return ids.isEmpty ? null : ids;
+  }
+
   /// The year in review's Months (S6 §2.1), absent with no strip — the
-  /// card's own rule. A strip's tap lands on its Categories group (G); with
-  /// no way there wired, as on the guide's stage, the strips are read rows.
+  /// card's own rule. A strip's tap opens its category's Over time page by
+  /// month, on the category's primary (D14); with no [ReportBody.onDetail],
+  /// as on the guide's stage, the strips are read rows.
   List<Widget> _monthsCard(
     AppLocalizations l10n,
     ReportLabels labels,
     CalendarReport report,
   ) {
     if (ReportBody.stripIds(report).isEmpty) return const [];
-    final reachable =
-        widget.onReveal != null || widget.onMoreCategories != null;
     return _labelled(
       #months,
       l10n.reportSectionMonths,
@@ -972,10 +1053,16 @@ class _ReportBodyState extends State<ReportBody> {
         folds: widget.folds,
         onShrink: widget.onShrink,
         scroll: _scroll,
-        onCategoryTap: reachable
-            ? (categoryId) => _toGroup(report, categoryId)?.call()
-            : null,
-        canTap: (categoryId) => _toGroup(report, categoryId) != null,
+        onCategoryTap: switch (widget.onDetail) {
+          final onDetail? => (categoryId) => onDetail(
+            ReportTimeDetail.ofCategory(
+              categoryId,
+              report.measures,
+              unit: ReportTrendUnit.month,
+            ),
+          ),
+          null => null,
+        },
       ),
     );
   }
@@ -1014,6 +1101,13 @@ class _ReportBodyState extends State<ReportBody> {
                 end: span.end,
                 categoryIds: tags[group.categoryId]!.categoryIds.toSet(),
               ),
+        // A tag's page counts its events (the details record §5.1).
+        onDetail: switch (widget.onDetail) {
+          final onDetail? => (group) => onDetail(
+            ReportTimeDetail(ReportScopeTag(group.categoryId)),
+          ),
+          null => null,
+        },
         today: widget.today,
         spansMonths: _spansMonths(report),
         use24Hour: widget.use24Hour,
@@ -1023,7 +1117,9 @@ class _ReportBodyState extends State<ReportBody> {
   }
 
   /// Goals (S4 §2.1), absent with nothing to show (H), so an unprofiled
-  /// report inserts no sliver and opens on Totals as it always has.
+  /// report inserts no sliver and opens on Totals as it always has. A
+  /// goal's tap opens its Goal page (D14); with no [ReportBody.onDetail],
+  /// as on the guide's stage, the rows are read rows.
   List<Widget> _goalsCard(
     AppLocalizations l10n,
     ReportLabels labels,
@@ -1036,8 +1132,12 @@ class _ReportBodyState extends State<ReportBody> {
       ReportGoalsCard(
         report: report,
         labels: labels,
-        canTap: (goal) => _toGroup(report, goal.categoryId) != null,
-        onGoalTap: (goal) => _toGroup(report, goal.categoryId)?.call(),
+        onGoalTap: switch (widget.onDetail) {
+          final onDetail? => (goal) => onDetail(
+            ReportGoalDetail(goal.categoryId),
+          ),
+          null => null,
+        },
       ),
     );
   }
@@ -1228,6 +1328,15 @@ class _ReportBodyState extends State<ReportBody> {
                 end: span.end,
                 categoryIds: {group.categoryId},
               ),
+        // Categories alone: a Missed or Ahead group's category opens from
+        // its Categories group.
+        onDetail: switch (widget.onDetail) {
+          final onDetail? when card == ReportCard.categories =>
+            (group) => onDetail(
+              ReportTimeDetail.ofCategory(group.categoryId, report.measures),
+            ),
+          _ => null,
+        },
         today: widget.today,
         spansMonths: spansMonths,
         use24Hour: widget.use24Hour,

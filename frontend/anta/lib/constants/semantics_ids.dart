@@ -1751,6 +1751,17 @@ abstract final class SemanticsIds {
   /// The Months card's "n more" row, past its seventh category.
   static const String reportYearMonthsMore = 'report-year-months-more';
 
+  /// An open group's "Over time" row, which opens its category's detail
+  /// page; by card as [reportGroup] is, since the page and the "n more
+  /// categories" sheet draw the same category under one card.
+  static String reportDetailGroupOpen(String card, String categoryId) =>
+      'report-detail-open-$card-$categoryId';
+
+  /// An open By tag group's "Over time" row, by the tag's key, the
+  /// [reportTagList] shape.
+  static String reportDetailTagOpen(String key) =>
+      'report-detail-open-tag-$key';
+
   /// The footer's Compare with row and its menu items; a saved view's item
   /// by the view's id, and the one disabled item shown with no saved view.
   static const String reportCompare = 'report-compare';
@@ -1763,6 +1774,61 @@ abstract final class SemanticsIds {
   /// A tile of the compared view's Totals card, by its `ReportTile` name:
   /// its own prefix, so the page's [reportTile] ids stay unique.
   static String reportViewTile(String tile) => 'report-view-tile-$tile';
+
+  /// A Report detail page's bar title, the page's heading.
+  static const String reportDetailTitle = 'report-detail-title';
+
+  /// The detail page's band, handed `previous`, `next`, `today` or `title`:
+  /// its own prefix, so the report's `report-nav-*` underneath stay unique.
+  static String reportDetailNav(String control) => 'report-detail-nav-$control';
+
+  /// The detail page's scroll.
+  static const String reportDetailBody = 'report-detail-body';
+
+  /// The Show row and its menu's items, by `ReportBreakdownMeasure` name.
+  static const String reportDetailShow = 'report-detail-show';
+  static String reportDetailShowItem(String measure) =>
+      'report-detail-show-$measure';
+
+  /// The By row and its menu's items, by `ReportTrendUnit` name.
+  static const String reportDetailBy = 'report-detail-by';
+  static String reportDetailByItem(String unit) => 'report-detail-by-$unit';
+
+  /// The summary group's rows.
+  static const String reportDetailTotal = 'report-detail-total';
+  static const String reportDetailAverage = 'report-detail-average';
+
+  /// A period row, by its first day.
+  static String reportDetailPeriod(DateTime start) =>
+      'report-detail-period-${_isoDate(start)}';
+
+  /// A part row, by its category's or its event's id.
+  static String reportDetailPart(String id) => 'report-detail-part-$id';
+
+  /// The footer's Show as list.
+  static const String reportDetailShowList = 'report-detail-show-list';
+
+  /// The empty page's caption.
+  static const String reportDetailEmpty = 'report-detail-empty';
+
+  /// A goal page's Now row (the Goals card's own row, read) and its read
+  /// rows: the target and the year's tally.
+  static const String reportDetailGoalNow = 'report-detail-goal-now';
+  static const String reportDetailGoalTarget = 'report-detail-goal-target';
+  static const String reportDetailGoalYear = 'report-detail-goal-year';
+
+  /// A max gap goal's read rows: the last kept day, the longest gap.
+  static const String reportDetailGapLast = 'report-detail-gap-last';
+  static const String reportDetailGapLongest = 'report-detail-gap-longest';
+
+  /// A When page's weekday row by its position from the week start, 1–7,
+  /// and its hour row by the hour, 0–23.
+  static String reportDetailWeekday(int position) =>
+      'report-detail-weekday-$position';
+  static String reportDetailHour(int hour) => 'report-detail-hour-$hour';
+
+  /// A goal page's footer row that opens the category's Over time page.
+  static const String reportDetailOverTime = 'report-detail-over-time';
 
   static const String permissionsPromptContinue = 'permissions-prompt-continue';
   static const String permissionsPromptNotNow = 'permissions-prompt-not-now';

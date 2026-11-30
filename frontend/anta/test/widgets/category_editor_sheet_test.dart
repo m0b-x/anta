@@ -2483,9 +2483,7 @@ void main() {
     });
 
     testWidgets('sharing stopped meanwhile: on the return the switch reads '
-        'what is stored now, clean, and a flip on is a change', (
-      tester,
-    ) async {
+        'what is stored now, clean, and a flip on is a change', (tester) async {
       final robot = CategoryEditorRobot(tester);
       final travel = await category('Travel', shared: true);
       final outcome = await robot.show(

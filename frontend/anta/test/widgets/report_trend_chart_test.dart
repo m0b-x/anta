@@ -15,6 +15,7 @@ import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_report.dart';
 import 'package:anta/models/date_range.dart';
 import 'package:anta/utils/report_labels.dart';
+import 'package:anta/widgets/form_rows.dart' show FormChevron;
 import 'package:anta/widgets/report_trend_chart.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -127,6 +128,8 @@ void main() {
     double devicePixelRatio = 1.0,
     bool boldText = false,
     TextScaler? scaler,
+    bool use24Hour = true,
+    VoidCallback? onTap,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = devicePixelRatio;
@@ -142,7 +145,7 @@ void main() {
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: scaler ?? TextScaler.linear(textScale),
-            alwaysUse24HourFormat: true,
+            alwaysUse24HourFormat: use24Hour,
             boldText: boldText,
           ),
           child: child!,
@@ -160,6 +163,7 @@ void main() {
                   labels: ReportLabels(AppLocalizations.of(context)!),
                   weekStart: weekStart,
                   span: span,
+                  onTap: onTap,
                 ),
               ),
             ],
@@ -608,6 +612,151 @@ void main() {
         'În timp. Maxim 3 în '
         '${DateFormat.yMMMM('ro').format(DateTime.utc(2026, 10, 1))}',
       );
+    });
+  });
+
+  // The details' tap (D14, D15, the details spec §3 and L).
+  group('onTap', () {
+    Finder inCard(Type type) =>
+        find.descendant(of: card(), matching: find.byType(type));
+
+    testWidgets('wired: one target, the callback, a button that still reads '
+        'its summary', (tester) async {
+      final handle = tester.ensureSemantics();
+      var taps = 0;
+      await pump(tester, monthTrend(), october, onTap: () => taps++);
+      expect(inCard(InkWell), findsOneWidget);
+      expect(tester.getRect(inCard(InkWell)), tester.getRect(card()));
+      await tester.tap(card());
+      expect(taps, 1);
+      final node = tester.getSemantics(
+        find.bySemanticsIdentifier(SemanticsIds.reportTrend),
+      );
+      expect(
+        node,
+        isSemantics(
+          label: 'Over time. Most on Monday, usually 18:00 – 19:30',
+          isButton: true,
+          hasTapAction: true,
+          hint: 'Opens details',
+        ),
+      );
+      expect(node.childrenCount, 0, reason: 'a column is no target');
+      handle.dispose();
+    });
+
+    testWidgets('wired: the chevron ends the top row, centred on the peak\'s '
+        'line after the cue gap; the caption line is the unwired one', (
+      tester,
+    ) async {
+      await pump(tester, monthTrend(), october);
+      final unwiredCaption = tester.getRect(
+        find.text(
+          'Most on Monday${ReportLabels.separator}usually 18:00 – 19:30',
+        ),
+      );
+      await pump(tester, monthTrend(), october, onTap: () {});
+      expect(inCard(FormChevron), findsOneWidget);
+      final chevron = tester.getRect(inCard(FormChevron));
+      final peak = tester.getRect(
+        find.descendant(of: card(), matching: find.text('2')).first,
+      );
+      expect(chevron.center.dy, closeTo(peak.center.dy, 0.01));
+      expect(chevron.left - peak.right, closeTo(ReportMetrics.cueGap, 0.01));
+      expect(
+        chevron.right,
+        closeTo(
+          tester.getRect(card()).right - ReportMetrics.chartPaddingHorizontal,
+          0.01,
+        ),
+      );
+      expect(
+        tester.getRect(
+          find.text(
+            'Most on Monday${ReportLabels.separator}usually 18:00 – 19:30',
+          ),
+        ),
+        unwiredCaption,
+      );
+      expect(tester.getSize(card()).height, closeTo(178, 1));
+    });
+
+    testWidgets('a caption-less card gains no line', (tester) async {
+      await pump(tester, weekTrend, week);
+      final unwired = tester.getSize(card()).height;
+      await pump(tester, weekTrend, week, onTap: () {});
+      expect(inCard(FormChevron), findsOneWidget);
+      expect(tester.getSize(card()).height, unwired);
+    });
+
+    // The common caption on a 12-hour phone fills a 360 line (D19).
+    for (final locale in ['en', 'de', 'ro']) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        testWidgets('wired and unwired are one height, $locale at $scale, '
+            'the long caption and none', (tester) async {
+          for (final (trend, span) in [
+            (
+              monthTrend(
+                busiestWeekday: DateTime.thursday,
+                end: 19 * 60,
+                withMissed: false,
+              ),
+              october,
+            ),
+            (weekTrend, week),
+          ]) {
+            Future<double> height({VoidCallback? onTap}) async {
+              await pump(
+                tester,
+                trend,
+                span,
+                locale: Locale(locale),
+                textScale: scale,
+                use24Hour: false,
+                onTap: onTap,
+              );
+              return tester.getSize(card()).height;
+            }
+
+            expect(await height(onTap: () {}), await height());
+          }
+        });
+      }
+    }
+
+    testWidgets('unwired: no chevron, no ink, no button', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final (trend, span) in [
+        (monthTrend(), october),
+        (weekTrend, week),
+      ]) {
+        await pump(tester, trend, span);
+        expect(inCard(FormChevron), findsNothing);
+        expect(inCard(InkWell), findsNothing);
+        expect(
+          tester.getSemantics(
+            find.bySemanticsIdentifier(SemanticsIds.reportTrend),
+          ),
+          isSemantics(isButton: false, hasTapAction: false),
+        );
+      }
+      handle.dispose();
+    });
+
+    testWidgets('German at 2.0 on 360, wired, lays out at the unwired height', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        monthTrend(),
+        october,
+        locale: const Locale('de'),
+        textScale: 2.0,
+        onTap: () {},
+      );
+      expect(tester.takeException(), isNull);
+      expect(inCard(FormChevron), findsOneWidget);
+      expect(tester.getSize(card()).height, closeTo(342, 1));
     });
   });
 

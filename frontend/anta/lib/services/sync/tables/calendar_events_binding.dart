@@ -158,10 +158,9 @@ final class CalendarEventsBinding extends SyncTableBinding<CalendarEventRow> {
 
   @override
   Future<MergeOutcome> mergeShared(AppDatabase db, SyncEnvelope envelope) {
-    final remote = decode(envelope).copyWith(
-      sharedPair: const Value(null),
-      sharedStamp: const Value(null),
-    );
+    final remote = decode(
+      envelope,
+    ).copyWith(sharedPair: const Value(null), sharedStamp: const Value(null));
     return db.transaction(() async {
       await SharedRowRefused.unlessFree(db, table, remote.id, remote.ownerId!);
       return db.calendarEventDao.mergeRemoteEvent(remote, shared: true);

@@ -29,6 +29,7 @@ import '../models/event_digest.dart';
 import '../models/export_format.dart';
 import '../models/overview_period.dart';
 import '../models/report_cards.dart';
+import '../models/report_detail.dart';
 import '../models/report_look.dart';
 import '../models/report_period_choice.dart';
 import '../services/alert_keep_notice.dart';
@@ -52,6 +53,8 @@ import '../widgets/form_rows.dart';
 import '../widgets/report_body.dart';
 import '../widgets/report_group_stack.dart';
 import '../widgets/report_more_categories_sheet.dart';
+import '../widgets/report_refold_dim.dart';
+import '../widgets/route_subscription.dart';
 
 /// The calendar's third view (A): what happened and what is planned over a
 /// period, folded from the app-wide calendar into one `CalendarReport` by the
@@ -122,7 +125,10 @@ class _ReportViewState extends State<_ReportView>
   /// The ⋮ menu's `.ics` export, answered only when this page started it.
   final CalendarExportController _export = CalendarExportController();
 
-  PageRoute<dynamic>? _route;
+  /// The route this page sits in, from [RouteSubscription]: never read
+  /// through `ModalRoute.of` here, which would rebuild the whole page on
+  /// every push above it.
+  ModalRoute<dynamic>? _route;
   bool _pickerOpen = false;
 
   /// Whether a page covers this one: a resume underneath asks nothing, and
@@ -210,23 +216,12 @@ class _ReportViewState extends State<_ReportView>
     if (!mounted) return;
     final look = AppNavigator.pendingReportLook.value;
     if (look == null) return;
-    final route = ModalRoute.of(context);
+    final route = _route;
     if (route != null && !AppNavigator.servesReportLook(route)) return;
     // Cleared before it is acted on, so a page mounting later cannot replay
     // a trip already made.
     AppNavigator.pendingReportLook.value = null;
     context.read<CalendarReportBloc>().add(ReportLookArrived(look));
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final route = ModalRoute.of(context);
-    if (route is PageRoute && !identical(route, _route)) {
-      if (_route != null) AppNavigator.routeObserver.unsubscribe(this);
-      _route = route;
-      AppNavigator.routeObserver.subscribe(this, route);
-    }
   }
 
   /// The larger of the keyboard and the system inset, which the body pads
@@ -241,7 +236,6 @@ class _ReportViewState extends State<_ReportView>
     WidgetsBinding.instance.removeObserver(this);
     AlertKeepNotice.instance.removeListener(_serveKeepNotice);
     AppNavigator.pendingReportLook.removeListener(_serveReportLook);
-    if (_route != null) AppNavigator.routeObserver.unsubscribe(this);
     _scroll.dispose();
     _slack.dispose();
     super.dispose();
@@ -279,19 +273,8 @@ class _ReportViewState extends State<_ReportView>
     _askAgain();
   }
 
-  /// Back in front: a new day moves the periods holding today and asks the
-  /// rest too; otherwise the report asks again for what changes with no
-  /// calendar event (D32).
-  void _askAgain() {
-    final bloc = context.read<CalendarReportBloc>();
-    final today = EventAgenda.dateOnly(widget.clock());
-    final state = bloc.state;
-    if (state is ReportShown && state.today != today) {
-      bloc.add(ReportDayChanged(today));
-    } else {
-      bloc.add(const ReportResumed());
-    }
-  }
+  /// Back in front ([CalendarReportBloc.askAgain]).
+  void _askAgain() => context.read<CalendarReportBloc>().askAgain();
 
   void _blur() => FocusManager.instance.primaryFocus?.unfocus();
 
@@ -642,44 +625,48 @@ class _ReportViewState extends State<_ReportView>
         _ => false,
       },
     );
-    return MultiBlocListener(
-      listeners: [
-        BlocListener<ImportExportBloc, ImportExportState>(
-          listener: _export.onState,
-        ),
-        BlocListener<CalendarReportBloc, ReportState>(
-          listener: (_, state) => _heard(state),
-        ),
-      ],
-      child: BlocBuilder<CalendarReportBloc, ReportState>(
-        builder: (context, state) {
-          final shown = state is ReportShown ? state : null;
-          // Per state: the currency arrives with the settings the bloc read.
-          final labels = ReportLabels(
-            l10n,
-            currencySymbol: shown?.currencySymbol ?? '',
-            currencySuffix: shown?.currencySuffix ?? false,
-          );
-          return Scaffold(
-            backgroundColor: colorScheme.pageGround,
-            // The body pads itself by the larger of the keyboard and the
-            // system inset, so it must see the keyboard's.
-            resizeToAvoidBottomInset: false,
-            appBar: _buildBar(l10n, colorScheme, shown, hasEvents),
-            body: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildBand(labels, state),
-                Expanded(
-                  child: _RefoldDim(
-                    folding: state is ReportFolding && state.previous != null,
-                    child: _buildBody(labels, state),
+    return RouteSubscription(
+      observer: this,
+      onRoute: (route) => _route = route,
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<ImportExportBloc, ImportExportState>(
+            listener: _export.onState,
+          ),
+          BlocListener<CalendarReportBloc, ReportState>(
+            listener: (_, state) => _heard(state),
+          ),
+        ],
+        child: BlocBuilder<CalendarReportBloc, ReportState>(
+          builder: (context, state) {
+            final shown = state is ReportShown ? state : null;
+            // Per state: the currency arrives with the settings the bloc read.
+            final labels = ReportLabels(
+              l10n,
+              currencySymbol: shown?.currencySymbol ?? '',
+              currencySuffix: shown?.currencySuffix ?? false,
+            );
+            return Scaffold(
+              backgroundColor: colorScheme.pageGround,
+              // The body pads itself by the larger of the keyboard and the
+              // system inset, so it must see the keyboard's.
+              resizeToAvoidBottomInset: false,
+              appBar: _buildBar(l10n, colorScheme, shown, hasEvents),
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildBand(labels, state),
+                  Expanded(
+                    child: ReportRefoldDim(
+                      folding: state is ReportFolding && state.previous != null,
+                      child: _buildBody(labels, state),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -840,6 +827,20 @@ class _ReportViewState extends State<_ReportView>
               ReportComparePicked(compare, view: view),
             ),
       cards: shown?.cards ?? ReportCards.defaults,
+      onDetail: shown == null ? null : _openDetail,
+    );
+  }
+
+  /// A card's tap (D1): the subject's detail page over this one, reading
+  /// this page's bloc, so a mark made under it refolds both.
+  void _openDetail(ReportDetailSubject subject) {
+    _blur();
+    unawaited(
+      AppNavigator.toCalendarReportDetail(
+        context,
+        bloc: context.read<CalendarReportBloc>(),
+        subject: subject,
+      ),
     );
   }
 
@@ -848,10 +849,11 @@ class _ReportViewState extends State<_ReportView>
   /// here, in place, on the pop's future — while the sheet is still
   /// animating out, as the upcoming agenda opens its own; a group's Show as
   /// list hands the overview the folded span and that one category, as on
-  /// the page. The meters read against the card's largest group, which
-  /// leads the card, so a bar in the sheet compares with one on the page,
-  /// and the folds are the page's, so a group closed there stays closed for
-  /// the visit (X).
+  /// the page; a group's Over time pushes its category's detail page over
+  /// this one, on the same future. The meters read against the card's
+  /// largest group, which leads the card, so a bar in the sheet compares
+  /// with one on the page, and the folds are the page's, so a group closed
+  /// there stays closed for the visit (X).
   Future<void> _openMoreCategories(
     ReportLabels labels,
     CalendarReport report,
@@ -873,6 +875,7 @@ class _ReportViewState extends State<_ReportView>
         largest: largest,
         folds: _folds,
         measures: report.measures,
+        showOverTime: true,
       ),
     );
     if (!mounted) return;
@@ -887,6 +890,8 @@ class _ReportViewState extends State<_ReportView>
             categoryIds: {categoryId},
           ),
         );
+      case ReportSheetDetail(:final subject):
+        _openDetail(subject);
       case null:
         break;
     }
@@ -1049,66 +1054,5 @@ class _ReportViewState extends State<_ReportView>
       // to post, which only a save can ask for in context.
       if (digest.enabled) unawaited(AlertPermissionCheck.afterSave(context));
     }
-  }
-}
-
-/// The refold (§4.2, R): while a fold runs over a report already shown,
-/// the body keeps it and dims after [ReportMetrics.refoldDimDelay] — a
-/// quick fold lands before that and never flickers — absorbing taps while
-/// dim, and un-dims at once. The bar and the band are not inside it.
-class _RefoldDim extends StatefulWidget {
-  const _RefoldDim({required this.folding, required this.child});
-
-  final bool folding;
-  final Widget child;
-
-  @override
-  State<_RefoldDim> createState() => _RefoldDimState();
-}
-
-class _RefoldDimState extends State<_RefoldDim> {
-  Timer? _timer;
-  bool _dim = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.folding) _arm();
-  }
-
-  @override
-  void didUpdateWidget(_RefoldDim oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.folding && !oldWidget.folding) {
-      _arm();
-    } else if (!widget.folding) {
-      _timer?.cancel();
-      _timer = null;
-      _dim = false;
-    }
-  }
-
-  void _arm() {
-    _timer?.cancel();
-    _timer = Timer(ReportMetrics.refoldDimDelay, () {
-      if (mounted) setState(() => _dim = true);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AbsorbPointer(
-      absorbing: _dim,
-      child: Opacity(
-        opacity: _dim ? ReportMetrics.refoldOpacity : 1,
-        child: widget.child,
-      ),
-    );
   }
 }

@@ -1,0 +1,98 @@
+# The Report's details (docs/calendar-report-details-roadmap.md §5.1, §5.2):
+# the view menu's third entry, the band's Period menu to This year, the Over
+# time card tapped onto the whole report's Over time page, December's period
+# row onto the overview's list and back, the page's By menu moved to Week,
+# back to the report; the Hours tile onto the page on its measure and back;
+# the Strength group's "Over time" row onto the category's page, its Lifting
+# part onto the event's page, back twice to the report, then back to the
+# calendar through the view menu.
+# - This year is picked so the page has periods to list on any day: the year
+#   block's busiest month marks the year's fold as landed, as in
+#   33_report_year. The Over time card, the Strength group and the tiles sit
+#   on and below the first screen; each is reached with a scroll-to (the
+#   tiles upwards, after the card) before it is tapped.
+# - A detail page is pushed over the report, so its title is waited on after
+#   each tap, and `--gone` after each system back that leaves it. The title
+#   alone cannot tell two detail pages apart: the event's page is told from
+#   the category's by its part row going (an event has no parts, D8) and
+#   coming back.
+# - The Over time page is shot once more dark, German and at text scale 2.0
+#   (06_matrix's verbs and values), then each is set back to the platform.
+# - The whole report's page opens on the chart's unit, Month for a year, and
+#   lists every month, empty ones too (D6). A period row opens the list when
+#   it holds an event, ahead ones included; December always does — the
+#   seed's daily Morning walk and workday Standup run on with no end date —
+#   so its row ({{year}}-12-01) is the one tapped. A week row's id is its
+#   first day, which no placeholder names on every weekday, so the period
+#   row is tapped before the By pick, not after it.
+# - The list is the overview pushed over the page (no overview is open
+#   beneath it), so system back returns to the page.
+# - Strength is the seed's own category (qa-cal-strength); its one event is
+#   the Lifting session (qa-cal-lift), kept since 28 days ago, so its group
+#   stands under Categories and is open (a Categories group opens open), and
+#   its page lists Lifting as its part.
+tap id:calendar-view-menu
+wait id:calendar-report-open
+tap id:calendar-report-open
+wait id:report-body
+wait id:report-nav-title
+tap id:report-nav-title
+wait id:report-period-this-year
+tap id:report-period-this-year
+wait id:report-period-this-year --gone
+wait id:report-year-record-busiest-month
+scroll-to id:report-trend --in id:report-body --max 30
+tap id:report-trend
+wait id:report-detail-title
+expect id:report-detail-show id:report-detail-by id:report-detail-total
+shot 36_report_details_over_time
+set theme=dark
+set locale=de
+set text-scale=2.0
+shot 36_report_details_de_dark_scale2
+set text-scale=off
+set locale=system
+set theme=system
+scroll-to id:report-detail-period-{{year}}-12-01 --in id:report-detail-body --max 10
+tap id:report-detail-period-{{year}}-12-01
+wait id:overview-list
+shot 36_report_details_period_list
+key back
+wait id:overview-list --gone
+wait id:report-detail-title
+tap id:report-detail-by
+wait id:report-detail-by-week
+tap id:report-detail-by-week
+wait id:report-detail-by-week --gone
+expect id:report-detail-title id:report-detail-by
+shot 36_report_details_by_week
+key back
+wait id:report-detail-title --gone
+wait id:report-body
+scroll-to id:report-tile-hours --in id:report-body --up --max 30
+tap id:report-tile-hours
+wait id:report-detail-title
+expect id:report-detail-show id:report-detail-total
+shot 36_report_details_hours
+key back
+wait id:report-detail-title --gone
+wait id:report-tile-hours
+scroll-to id:report-detail-open-categories-qa-cal-strength --in id:report-body --max 30
+tap id:report-detail-open-categories-qa-cal-strength
+wait id:report-detail-title
+scroll-to id:report-detail-part-qa-cal-lift --in id:report-detail-body --max 10
+shot 36_report_details_category
+tap id:report-detail-part-qa-cal-lift
+wait id:report-detail-part-qa-cal-lift --gone
+expect id:report-detail-title id:report-detail-total
+shot 36_report_details_event
+key back
+wait id:report-detail-part-qa-cal-lift
+key back
+wait id:report-detail-title --gone
+wait id:report-body
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

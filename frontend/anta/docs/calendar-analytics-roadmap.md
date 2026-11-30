@@ -27,6 +27,13 @@ bullets.
 This record extends `docs/calendar-report-roadmap.md` (the Report, COMMITTED
 2026-10-31) and never replaces it: one page, one pure builder, one model.
 
+**Amended 2026-11-30 by `docs/calendar-report-details-roadmap.md`** (its
+D14, D19): a goal's and a Months strip's tap open a page instead of
+revealing the Categories group (S4 G, which an insight's tap keeps);
+Records and Balance rows answer a tap (S6 I and S5's read rows); the When
+card is a button, its cells still no target (S5 M); the Goals card's row
+is the public `ReportGoalRow`.
+
 Contents: 1 How to run this · 2 Why · 3 What the big apps do · 4 The
 owner's answers · 5 Decisions A–Z · 6 The model (6.1 vocabulary · 6.2 kinds
 · 6.3 measures · 6.4 dimensions · 6.5 one mark for every shape · 6.6

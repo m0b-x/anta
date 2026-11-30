@@ -14475,6 +14475,18 @@ abstract class AppLocalizations {
   /// **'Months'**
   String get reportSectionMonths;
 
+  /// Spoken hint (Android) on a report card or tile that opens a page with the numbers behind it
+  ///
+  /// In en, this message translates to:
+  /// **'Opens details'**
+  String get reportDetailOpensHint;
+
+  /// Spoken label of the Over time row that ends an open report group: opens the period-by-period page of that category or tag
+  ///
+  /// In en, this message translates to:
+  /// **'{name} over time'**
+  String reportDetailOverTimeOf(String name);
+
   /// Calendar settings row, and the title of the page it opens: which cards the calendar report shows and in which order
   ///
   /// In en, this message translates to:
@@ -18604,6 +18616,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'From {name}'**
   String shareMarkPartnerLabel(String name);
+
+  /// Report detail page: the row whose menu picks the measure the periods show (Events, Attendance, Hours, Tasks, Money)
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get reportDetailShow;
+
+  /// Report detail page: the row whose menu picks the period unit of the rows (Day, Week, Month)
+  ///
+  /// In en, this message translates to:
+  /// **'By'**
+  String get reportDetailBy;
+
+  /// Report detail page: the measure that shows how many tracked occurrences were attended
+  ///
+  /// In en, this message translates to:
+  /// **'Attendance'**
+  String get reportDetailMeasureAttendance;
+
+  /// Report detail page: the measure that shows the money spent and received by the events' notes
+  ///
+  /// In en, this message translates to:
+  /// **'Money'**
+  String get reportDetailMeasureMoney;
+
+  /// Report detail page: the By row's value, one row per day
+  ///
+  /// In en, this message translates to:
+  /// **'Day'**
+  String get reportDetailUnitDay;
+
+  /// Report detail page: the By row's value, one row per week
+  ///
+  /// In en, this message translates to:
+  /// **'Week'**
+  String get reportDetailUnitWeek;
+
+  /// Report detail page: the By row's value, one row per month
+  ///
+  /// In en, this message translates to:
+  /// **'Month'**
+  String get reportDetailUnitMonth;
+
+  /// Report detail page: the section label above one row per day
+  ///
+  /// In en, this message translates to:
+  /// **'Days'**
+  String get reportDetailDays;
+
+  /// Report detail page: the section label above one row per week
+  ///
+  /// In en, this message translates to:
+  /// **'Weeks'**
+  String get reportDetailWeeks;
+
+  /// Report detail page: the section label above one row per month
+  ///
+  /// In en, this message translates to:
+  /// **'Months'**
+  String get reportDetailMonths;
+
+  /// Report detail page: the summary row holding the whole period's figure
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get reportDetailTotal;
+
+  /// Report detail page: the summary row holding the figure per day, week or month
+  ///
+  /// In en, this message translates to:
+  /// **'Average'**
+  String get reportDetailAverage;
+
+  /// Report detail page: the Average row's value, e.g. 2.5 a day or 3.5 h a day; value is already formatted
+  ///
+  /// In en, this message translates to:
+  /// **'{value} a day'**
+  String reportDetailPerDay(String value);
+
+  /// Report detail page: the Average row's value, e.g. 2.5 a week; value is already formatted
+  ///
+  /// In en, this message translates to:
+  /// **'{value} a week'**
+  String reportDetailPerWeek(String value);
+
+  /// Report detail page: the Average row's value, e.g. €240 a month; value is already formatted
+  ///
+  /// In en, this message translates to:
+  /// **'{value} a month'**
+  String reportDetailPerMonth(String value);
+
+  /// Report detail page: a figure in a period's numbers, the occurrences missed in it, e.g. 18 · 1 missed
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one {1 missed} other {{count} missed}}'**
+  String reportDetailMissed(int count);
+
+  /// Report detail page: the Total row's attendance, e.g. 9 of 12 attended; part is the already worded 9 of 12
+  ///
+  /// In en, this message translates to:
+  /// **'{part} attended'**
+  String reportDetailAttended(String part);
+
+  /// Report detail page: the Total row's tasks, ticked of all, e.g. 9 of 12 tasks; done is already formatted
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {count, plural, one {1 task} other {{count} tasks}}'**
+  String reportDetailTasksTotal(String done, int count);
+
+  /// Report detail page: money spent in a period, e.g. €240 spent; amount is already formatted with the currency
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} spent'**
+  String reportDetailSpent(String amount);
+
+  /// Report detail page: money received in a period, e.g. €80 received; amount is already formatted with the currency
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} received'**
+  String reportDetailReceived(String amount);
+
+  /// Report detail page: a period or part with nothing to show under the measure picked
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing'**
+  String get reportDetailNothing;
+
+  /// Report detail page, Attendance: a period that has events, none of them tracked for presence
+  ///
+  /// In en, this message translates to:
+  /// **'Not tracked'**
+  String get reportDetailNotTracked;
+
+  /// Report detail page: the caption when the page's subject (a category, an area, a tag, an event) holds nothing in the period shown
+  ///
+  /// In en, this message translates to:
+  /// **'{subject} has nothing in this period.'**
+  String reportDetailEmpty(String subject);
+
+  /// Screen reader words of a report detail period row, e.g. October: 18 events, 1 missed
+  ///
+  /// In en, this message translates to:
+  /// **'{period}: {facts}'**
+  String reportDetailPeriodSpoken(String period, String facts);
+
+  /// Report goal page: the read row naming the category's target in the category editor's words
+  ///
+  /// In en, this message translates to:
+  /// **'Goal'**
+  String get reportDetailGoal;
+
+  /// Report goal page: the read row holding the whole year's tally of periods met
+  ///
+  /// In en, this message translates to:
+  /// **'This year'**
+  String get reportDetailYearTally;
+
+  /// Report goal page, max gap goal: the read row holding the last kept day
+  ///
+  /// In en, this message translates to:
+  /// **'Last time'**
+  String get reportDetailGapLastLabel;
+
+  /// Report goal page, max gap goal: the Last time row's value, the last kept day and how long ago, e.g. Oct 5 · 23 days ago
+  ///
+  /// In en, this message translates to:
+  /// **'{date} · {count, plural, =0 {today} one {1 day ago} other {{count} days ago}}'**
+  String reportDetailGapLast(String date, int count);
+
+  /// Report goal page, max gap goal: the Last time row's value when the last kept day lies more than a year back
+  ///
+  /// In en, this message translates to:
+  /// **'over a year ago'**
+  String get reportDetailGapOverYear;
+
+  /// Report goal page, max gap goal: the read row holding the longest gap between two kept days in the period
+  ///
+  /// In en, this message translates to:
+  /// **'Longest gap'**
+  String get reportDetailGapLongestLabel;
+
+  /// Report goal page, max gap goal: the Longest gap row's value
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one {1 day} other {{count} days}}'**
+  String reportDetailGapLongest(int count);
+
+  /// Report When page: the section label above the seven weekday rows (drawn uppercase)
+  ///
+  /// In en, this message translates to:
+  /// **'By weekday'**
+  String get reportDetailByWeekday;
+
+  /// Report When page: the section label above the hour rows (drawn uppercase)
+  ///
+  /// In en, this message translates to:
+  /// **'By hour'**
+  String get reportDetailByHour;
+
+  /// Report When page: the share of a weekday or an hour that holds time but rounds to 0 percent
+  ///
+  /// In en, this message translates to:
+  /// **'< 1 %'**
+  String get reportDetailUnderOnePercent;
+
+  /// Report goal page: the section label above a yearly goal's period rows (drawn uppercase)
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get reportDetailYear;
+
+  /// Report Over time page: a period row's spoken figures when all it holds is ahead of today; the drawn caption stays the bare '34 ahead'
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one {1 event ahead} other {{count} events ahead}}'**
+  String reportDetailEventsAhead(int count);
+
+  /// Report detail page: the empty page's caption when the page has no subject to name — the whole report's Over time, When, or a category or an event that no longer exists
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in this period.'**
+  String get reportDetailEmptyNameless;
 }
 
 class _AppLocalizationsDelegate

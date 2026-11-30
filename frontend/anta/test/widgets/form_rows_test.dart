@@ -5207,6 +5207,97 @@ void main() {
       });
     }
 
+    FormMeterRow plainRow({Color? labelColor}) => FormMeterRow(
+      label: 'October',
+      caption: '18 · 1 missed',
+      fraction: 0.5,
+      meterColor: fill,
+      labelColor: labelColor,
+      onTap: null,
+    );
+
+    for (final (scale, height) in [(1.0, 66.0), (1.3, 77.4), (2.0, 104.0)]) {
+      testWidgets('a row with no leading is as high as one with it at '
+          '$scale', (tester) async {
+        await pump(tester, plainRow(), textScale: scale);
+        expect(
+          tester.getSize(find.byType(FormMeterRow)).height,
+          closeTo(height, 1),
+        );
+      });
+    }
+
+    testWidgets('a row with no leading starts its label at the group inset '
+        'and indents its hairline as a plain row', (tester) async {
+      await pump(tester, plainRow());
+      final row = tester.getRect(find.byType(FormMeterRow));
+      expect(
+        tester.getRect(find.text('October')).left - row.left,
+        closeTo(RowMetrics.groupInset, 0.01),
+      );
+      final element = tester.element(find.byType(FormMeterRow));
+      final widget = tester.widget<FormMeterRow>(find.byType(FormMeterRow));
+      expect(widget.dividerIndent, RowMetrics.dividerIndentPlain);
+      expect(widget.dividerIndentIn(element), RowMetrics.dividerIndentPlain);
+
+      // A row with its leading keeps the title row's text start and indent.
+      await pump(tester, meterRow());
+      final led = tester.getRect(find.byType(FormMeterRow));
+      expect(
+        tester.getRect(find.text('Gym')).left - led.left,
+        closeTo(
+          RowMetrics.groupInset + FormMetrics.rowLeadingSize + FormMetrics.gap,
+          0.01,
+        ),
+      );
+      expect(
+        tester.widget<FormMeterRow>(find.byType(FormMeterRow)).dividerIndent,
+        FormMetrics.dividerIndentTitle,
+      );
+    });
+
+    testWidgets('the label colour paints the label; none paints onSurface', (
+      tester,
+    ) async {
+      const today = Color(0xFF1565C0);
+      await pump(tester, plainRow(labelColor: today));
+      expect(tester.widget<Text>(find.text('October')).style?.color, today);
+
+      await pump(tester, plainRow());
+      final onSurface = Theme.of(
+        tester.element(find.byType(FormMeterRow)),
+      ).colorScheme.onSurface;
+      expect(tester.widget<Text>(find.text('October')).style?.color, onSurface);
+    });
+
+    testWidgets('the hint rides the row\'s one node', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        FormMeterRow(
+          label: 'October',
+          onTap: () {},
+          semanticsHint: 'Opens details',
+          identifier: 'meter-row',
+        ),
+      );
+      final node = tester.getSemantics(find.bySemanticsIdentifier('meter-row'));
+      expect(node.childrenCount, 0);
+      expect(node.getSemanticsData().hint, 'Opens details');
+      handle.dispose();
+    });
+
+    test('a compact leading with no leading asserts', () {
+      expect(
+        () => FormMeterRow(
+          label: 'October',
+          compactLeading: const SizedBox(),
+          onTap: null,
+        ),
+        throwsAssertionError,
+      );
+    });
+
     testWidgets('without a meter the row is the two-line minimum at 1.0', (
       tester,
     ) async {

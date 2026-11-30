@@ -21,6 +21,7 @@ import '../models/category_profile.dart';
 import '../models/date_range.dart';
 import '../models/overview_period.dart';
 import '../models/overview_view.dart';
+import '../models/report_breakdown.dart';
 import '../utils/calendar_report_builder.dart';
 import '../utils/category_allowlist.dart';
 import '../utils/event_agenda.dart';
@@ -146,6 +147,18 @@ class CalendarReportService {
 
   final LruCache<_ReportKey, CalendarReport> _reports;
 
+  /// The input each main report [report] returned was folded from, by the
+  /// report's identity (the details record's D10): a breakdown counts the
+  /// very days its report counted, however the revisions have moved since,
+  /// and the input lives exactly as long as someone holds the report.
+  Expando<ReportInput> _inputs = Expando();
+
+  /// Each report's breakdowns, a detail's Show and By picks and a part
+  /// opened again folding once; they die with their report.
+  Expando<LruCache<(ReportScope, ReportTrendUnit), ReportBreakdown>>
+  _breakdowns = Expando();
+  int _breakdownCount = 0;
+
   /// The lookbacks and the lookaheads, one LRU: each key names its window.
   final LruCache<_LookbackKey, List<ReportSample>> _lookbacks = LruCache(
     maxSize: AnalyticsMetrics.lastSeenCacheSize,
@@ -164,16 +177,23 @@ class CalendarReportService {
   /// window scan nothing.
   int get scanCount => _scanCount;
 
+  /// Breakdown folds so far — the seam that proves a detail's second ask
+  /// serves the memo.
+  int get breakdownCount => _breakdownCount;
+
   /// Walks of the scoped events that group them by category, across every
   /// service — the cost seam that proves the lookbacks group once per scope
   /// however many categories read one. Counted in debug builds only.
   @visibleForTesting
   static int debugCategoryGroupings = 0;
 
-  /// Drops the memo and the lookbacks; [foldCount] and [scanCount] keep
-  /// counting.
+  /// Drops the memo, the kept inputs, the breakdowns and the lookbacks, so a
+  /// report from before the clear breaks down to nothing; [foldCount],
+  /// [scanCount] and [breakdownCount] keep counting.
   void clear() {
     _reports.clear();
+    _inputs = Expando();
+    _breakdowns = Expando();
     _lookbacks.clear();
   }
 
@@ -215,26 +235,63 @@ class CalendarReportService {
         !window.plan &&
         (window.compare != ReportCompare.previous ||
             scoped.profiles.values.any((p) => !p.isUnprofiled));
+    final ReportInput input;
     final CalendarReport report;
     if (compares && view != null) {
-      final main = _fold(_input(request, window, owner: this, scoped: scoped));
+      input = _input(request, window, owner: this, scoped: scoped);
+      final main = _fold(input);
       report = main.withCompared(_viewFold(request, view, main));
     } else if (compares && previousCounted != null) {
       final compared = _comparedFold(request, scoped, window, previousCounted);
-      report = _fold(
-        _input(
-          request,
-          window,
-          owner: this,
-          scoped: scoped,
-          compared: compared,
-        ),
+      input = _input(
+        request,
+        window,
+        owner: this,
+        scoped: scoped,
+        compared: compared,
       );
+      report = _fold(input);
     } else {
-      report = _fold(_input(request, window, owner: this, scoped: scoped));
+      input = _input(request, window, owner: this, scoped: scoped);
+      report = _fold(input);
     }
     _reports.put(key, report);
+    _inputs[report] = input;
     return report;
+  }
+
+  /// [report]'s numbers under [scope] per period (the details record's
+  /// §5.5), folded from the input [report] itself was folded from — so
+  /// nothing is scanned or refolded, and a revision that moved since cannot
+  /// make a detail count other days than the report on screen (D9). A [unit]
+  /// the span does not offer, or none, reads the chart's own (D5). Null for
+  /// a report this service did not return, or one from before [clear].
+  ReportBreakdown? breakdown(
+    CalendarReport report, {
+    required ReportScope scope,
+    ReportTrendUnit? unit,
+  }) {
+    final input = _inputs[report];
+    if (input == null) return null;
+    final resolved =
+        unit != null &&
+            CalendarReportBuilder.breakdownUnits(report.span).contains(unit)
+        ? unit
+        : CalendarReportBuilder.trendUnitOf(report.span);
+    final memo = _breakdowns[report] ??= LruCache(
+      maxSize: ReportMetrics.memoBreakdowns,
+    );
+    final key = (scope, resolved);
+    final cached = memo.get(key);
+    if (cached != null) return cached;
+    _breakdownCount++;
+    final breakdown = CalendarReportBuilder.foldBreakdown(
+      input,
+      scope: scope,
+      unit: resolved,
+    );
+    memo.put(key, breakdown);
+    return breakdown;
   }
 
   CalendarReport _fold(ReportInput input) {
@@ -485,8 +542,7 @@ class CalendarReportService {
     if (ledger == null) return const {};
     return {
       for (final event in scoped.byId.values)
-        if (ledger.ledgerForEvent(event) case final entry?)
-          event.id: entry.net,
+        if (ledger.ledgerForEvent(event) case final entry?) event.id: entry.net,
     };
   }
 

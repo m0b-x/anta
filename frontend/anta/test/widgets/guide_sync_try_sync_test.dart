@@ -181,9 +181,7 @@ void main() {
       tester.getRect(words).left,
       greaterThan(
         tester
-            .getRect(
-              find.descendant(of: row, matching: find.byType(Checkbox)),
-            )
+            .getRect(find.descendant(of: row, matching: find.byType(Checkbox)))
             .right,
       ),
     );

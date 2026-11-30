@@ -13,6 +13,7 @@ import '../../models/calendar_report.dart';
 import '../../models/date_range.dart';
 import '../../models/overview_period.dart';
 import '../../models/overview_view.dart';
+import '../../models/report_breakdown.dart';
 import '../../models/report_cards.dart';
 import '../../models/report_look.dart';
 import '../../models/report_period_choice.dart';
@@ -133,6 +134,45 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
   /// build.
   @visibleForTesting
   CalendarReportService get service => _service;
+
+  /// The numbers of the report on screen under [scope] per [unit] period —
+  /// a query, as `CalendarBloc.eventsForDay` is, so a detail page reads the
+  /// report it was opened over and the page's state never sees a detail. A
+  /// fold that throws leaves the last good report on screen, and this
+  /// answers from it. Null before the first fold, and when the breakdown
+  /// itself throws. A [unit] the span does not offer, or none, reads the
+  /// chart's own (D5).
+  ReportBreakdown? breakdown({
+    required ReportScope scope,
+    ReportTrendUnit? unit,
+  }) {
+    final report = _lastReport;
+    if (report == null) return null;
+    try {
+      return _service.breakdown(report, scope: scope, unit: unit);
+    } catch (e, st) {
+      debugPrint('[CalendarReportBloc] breakdown failed: $e\n$st');
+      return null;
+    }
+  }
+
+  /// What a page over this bloc asks when it is back in front — the app
+  /// resumed while it is the top route, or a route above it popped: a new
+  /// day moves the periods holding today and asks the rest too; otherwise
+  /// the report asks again for what changes with no calendar event (D32).
+  /// One function for the report page and its detail pages, since a detail
+  /// covers the report and the report underneath then asks nothing.
+  void askAgain() {
+    // A page's resume or pop can land after the report's route closed it.
+    if (isClosed) return;
+    final today = _dayOf(_clock());
+    final shown = state;
+    if (shown is ReportShown && shown.today != today) {
+      add(ReportDayChanged(today));
+    } else {
+      add(const ReportResumed());
+    }
+  }
 
   static Stream<ReportEvent> _oneAtATime(
     Stream<ReportEvent> events,

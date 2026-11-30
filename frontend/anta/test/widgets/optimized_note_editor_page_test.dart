@@ -1177,8 +1177,7 @@ void main() {
       await db.folderDao.hardDeleteFolder(tagFolder.id);
     });
 
-    Finder bar() =>
-        find.byType(VocabularySuggestionBar, skipOffstage: false);
+    Finder bar() => find.byType(VocabularySuggestionBar, skipOffstage: false);
 
     List<String> offered(WidgetTester tester) => [
       for (final candidate
@@ -5052,7 +5051,12 @@ void main() {
       type(controller, 'mine ');
       await tester.pump();
 
-      await mergeFromElsewhere(tester, synced.id, delete: true, announce: false);
+      await mergeFromElsewhere(
+        tester,
+        synced.id,
+        delete: true,
+        announce: false,
+      );
       // Taken once the merged delete freed it, before the page hears of it.
       await tester.runAsync(
         () => storageService.createNote(
@@ -5075,10 +5079,9 @@ void main() {
         () => db.noteDao.getNotesByFolder(syncFolder.id),
       ))!;
 
-      expect(
-        [for (final note in live) note.title],
-        containsAll([long, '${'x' * (room - 1)} (2)']),
-      );
+      expect([
+        for (final note in live) note.title,
+      ], containsAll([long, '${'x' * (room - 1)} (2)']));
       await teardownPage(tester);
     });
 

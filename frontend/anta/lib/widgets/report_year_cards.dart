@@ -24,14 +24,15 @@ import '../utils/report_labels.dart';
 import 'event_avatar.dart';
 import 'form_rows.dart';
 import 'report_category_group.dart';
+import 'report_detail_cues.dart';
 import 'report_group_stack.dart';
 import 'report_when_chart.dart';
 
-/// The Records card (§2.2): one read [FormMeterRow] per record of
+/// The Records card (§2.2): one [FormMeterRow] per record of
 /// [ReportYear.records], in the model's order — the kind's glyph, its name,
-/// "June · 31 events" and no meter. Past [ReportMetrics.yearRecordRows] a
-/// disclosure row expands the card in place and folds it back, as Due soon
-/// does.
+/// "June · 31 events" and no meter; a row opens the record's days when
+/// [onRecordTap] is wired. Past [ReportMetrics.yearRecordRows] a disclosure
+/// row expands the card in place and folds it back, as Due soon does.
 ///
 /// A row reserves the caption lines its kind's template wraps to at the
 /// caption's width (S4 D) — the widest month, the value in 8s at the
@@ -49,7 +50,13 @@ class ReportRecordsCard extends StatefulWidget {
     required this.folds,
     this.onShrink,
     this.scroll,
+    this.onRecordTap,
   });
+
+  /// A row's tap, with its record: the surface opens the overview's list on
+  /// the record's days (the details record's D14). Null draws read rows
+  /// with no chevron, as the guide's stage does (D15).
+  final ValueChanged<ReportRecord>? onRecordTap;
 
   /// The report whose [CalendarReport.year] records the card draws.
   final CalendarReport report;
@@ -285,15 +292,18 @@ class _ReportRecordsCardState extends State<ReportRecordsCard> {
       icon: _recordIcon(record.kind),
       color: scheme.onSurfaceVariant,
     );
+    final onRecordTap = widget.onRecordTap;
     return FormMeterRow(
       key: key,
       leading: glyph,
       compactLeading: glyph,
       label: labels.recordName(record.kind),
+      labelTrailing: reportLabelEnd(opens: onRecordTap != null),
       caption: words.caption,
       captionLines: captionLines,
-      onTap: null,
+      onTap: onRecordTap == null ? null : () => onRecordTap(record),
       semanticsLabel: words.spoken,
+      semanticsHint: reportDetailHint(labels, opens: onRecordTap != null),
       identifier: _recordId(record),
     );
   }
@@ -357,7 +367,6 @@ class ReportMonthsCard extends StatefulWidget {
     this.onShrink,
     this.scroll,
     this.onCategoryTap,
-    this.canTap,
   });
 
   /// The report whose [CalendarReport.year] months the card draws.
@@ -377,14 +386,11 @@ class ReportMonthsCard extends StatefulWidget {
   /// that leave (S); null moves nothing.
   final ScrollController? scroll;
 
-  /// A strip's tap, with its category id: the page opens that category's
-  /// Categories group (S4 G). Null draws read rows.
+  /// A strip's tap, with its category id: the surface opens that category's
+  /// Over time page by month (the details record's D14). Every strip answers
+  /// it, whether or not its category has a group. Null draws read rows with
+  /// no chevron, as the guide's stage does (D15).
   final ValueChanged<String>? onCategoryTap;
-
-  /// Whether a strip answers [onCategoryTap]: false for a category with no
-  /// group to open, which then reads as a read row — no tap and no button
-  /// in its semantics, as the Goals card's. Null taps every strip.
-  final bool Function(String categoryId)? canTap;
 
   static int _axisMeasurements = 0;
 
@@ -519,18 +525,18 @@ class _ReportMonthsCardState extends State<ReportMonthsCard> {
     final category = CalendarCategories.resolve(categoryId);
     final name = CalendarCategories.labelOf(category, labels.l10n);
     final icon = CalendarIcons.forKey(category.iconKey) ?? Icons.event_rounded;
-    final onCategoryTap = widget.canTap?.call(categoryId) ?? true
-        ? widget.onCategoryTap
-        : null;
+    final onCategoryTap = widget.onCategoryTap;
     return FormMeterRow(
       key: key,
       leading: EventAvatar(icon: icon, color: category.color),
       compactLeading: FormGlyph(icon: icon, color: category.color),
       label: name,
+      labelTrailing: reportLabelEnd(opens: onCategoryTap != null),
       caption: labels.yearSpan(span.first, span.last),
       captionLines: captionLines,
       chart: strip,
       onTap: onCategoryTap == null ? null : () => onCategoryTap(categoryId),
+      semanticsHint: reportDetailHint(labels, opens: onCategoryTap != null),
       semanticsLabel: labels.yearMonthsSpoken(
         category: name,
         span: labels.yearSpanSpoken(span.first, span.last),

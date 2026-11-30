@@ -10,6 +10,8 @@ import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_report.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/report_breakdown.dart';
+import 'package:anta/models/report_detail.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/report_more_categories_sheet.dart';
@@ -135,6 +137,7 @@ void main() {
     Locale locale = const Locale('en'),
     double? textScale,
     Brightness brightness = Brightness.light,
+    bool showOverTime = false,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -171,6 +174,7 @@ void main() {
                   use24Hour: true,
                   largest: largest,
                   measures: measures,
+                  showOverTime: showOverTime,
                 );
                 outcome.returned = true;
               },
@@ -429,6 +433,112 @@ void main() {
     await tester.pumpAndSettle();
     expect(outcome.returned, isTrue);
     expect(outcome.result, isNull);
+  });
+
+  Finder overTime(String categoryId) =>
+      byId(SemanticsIds.reportDetailGroupOpen('categories', categoryId));
+  const hours = ReportMeasures(
+    categoryId: 'birthday',
+    primary: ReportMeasure.hours,
+    profiled: true,
+    minutes: 31 * 60,
+  );
+
+  testWidgets('without the flag no group ends in "Over time"', (tester) async {
+    await openSheet(tester, measures: {'birthday': hours});
+    expect(overTime('birthday'), findsNothing);
+    await tester.scrollUntilVisible(
+      byId(SemanticsIds.reportRoutine(routine.id)),
+      300,
+    );
+    expect(overTime('other'), findsNothing);
+    expect(find.text('Over time'), findsNothing);
+  });
+
+  testWidgets('with it each open group ends in the row, after its "n '
+      'more"; a tap answers the category on its primary\'s measure', (
+    tester,
+  ) async {
+    var outcome = await openSheet(
+      tester,
+      measures: {'birthday': hours},
+      showOverTime: true,
+    );
+    final birthdayRow = find.ancestor(
+      of: find.descendant(
+        of: overTime('birthday'),
+        matching: find.byType(Text),
+      ),
+      matching: find.byType(FormActionRow),
+    );
+    expect(
+      tester.getRect(birthdayRow).top,
+      greaterThanOrEqualTo(tester.getRect(disclosure('26 more')).bottom),
+    );
+    await tester.tap(overTime('birthday'));
+    await tester.pumpAndSettle();
+    expect(outcome.returned, isTrue);
+    expect(
+      outcome.result,
+      const ReportSheetDetail(
+        ReportTimeDetail(
+          ReportScopeCategory('birthday'),
+          measure: ReportBreakdownMeasure.hours,
+        ),
+      ),
+    );
+    expect(find.byType(ReportMoreCategoriesSheet), findsNothing);
+
+    outcome = await openSheet(
+      tester,
+      measures: {'birthday': hours},
+      showOverTime: true,
+    );
+    await tester.scrollUntilVisible(overTime('other'), 300);
+    await tester.tap(overTime('other'));
+    await tester.pumpAndSettle();
+    expect(
+      outcome.result,
+      const ReportSheetDetail(ReportTimeDetail(ReportScopeCategory('other'))),
+      reason: 'an unprofiled category counts its events',
+    );
+  });
+
+  testWidgets('a closed group has none; a second activation in the same '
+      'frame is dropped', (tester) async {
+    final outcome = await openSheet(tester, showOverTime: true);
+    await tester.tap(header('birthday'));
+    await tester.pump();
+    expect(overTime('birthday'), findsNothing);
+    await tester.tap(header('birthday'));
+    await tester.pump();
+
+    // Both callbacks run before a frame: a popping route stops pointers
+    // at once, so only a double activation inside one frame reaches the
+    // guard.
+    final detail = tester
+        .widget<FormActionRow>(
+          find.ancestor(
+            of: overTime('birthday'),
+            matching: find.byType(FormActionRow),
+          ),
+        )
+        .onTap!;
+    final close = tester
+        .widget<FormSheetHeader>(find.byType(FormSheetHeader))
+        .onLeading!;
+    detail();
+    detail();
+    close();
+    await tester.pumpAndSettle();
+    expect(
+      outcome.result,
+      const ReportSheetDetail(
+        ReportTimeDetail(ReportScopeCategory('birthday')),
+      ),
+    );
+    expect(find.text('open'), findsOneWidget, reason: 'the page stays');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('German at 2.0 on 360 × 780 lays out with no exception; the '

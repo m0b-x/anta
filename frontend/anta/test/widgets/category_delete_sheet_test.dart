@@ -733,7 +733,11 @@ void main() {
   });
 
   group('the share sentence', () {
-    const maria = ShareAudience(id: 'pair-1', displayName: 'Maria', members: []);
+    const maria = ShareAudience(
+      id: 'pair-1',
+      displayName: 'Maria',
+      members: [],
+    );
     const ready = ShareReady(maria);
     const views =
         'Saved views, digests and reports that pick only Work show nothing '
@@ -865,7 +869,10 @@ void main() {
       expect(robot.consequences, startsWith('Maximilian-Alexander sieht'));
       await robot.openPicker();
       await robot.pick('Travel');
-      expect(robot.consequences, startsWith('Sie bleiben über Travel geteilt.'));
+      expect(
+        robot.consequences,
+        startsWith('Sie bleiben über Travel geteilt.'),
+      );
       expect(robot.consequencesHeight, height);
       await robot.tapClose();
     });

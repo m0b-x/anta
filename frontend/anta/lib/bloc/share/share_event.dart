@@ -107,11 +107,7 @@ final class ShareStopAllRequested extends ShareActEvent {
 final class ShareUndoRequested extends ShareActEvent {
   final ShareChange change;
 
-  const ShareUndoRequested(
-    this.change, {
-    super.asker,
-    super.failedPastBloc,
-  });
+  const ShareUndoRequested(this.change, {super.asker, super.failedPastBloc});
 
   @override
   List<Object?> get props => [change];

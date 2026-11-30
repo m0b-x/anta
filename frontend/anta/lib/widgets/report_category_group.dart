@@ -22,7 +22,8 @@ import 'form_rows.dart';
 /// X): a [FormMeterRow] header with a fold glyph and, while [open], the
 /// group's rows inset to the header's text — the first
 /// [ReportMetrics.groupPreviewRows], then "n more" to show the rest in place
-/// and "Show less" to fold back.
+/// and "Show less" to fold back; a wired Categories or By tag group ends in
+/// "Over time", the way to its detail page.
 ///
 /// A row builder, not a widget, in [AgendaDayListRowBuilder]'s shape:
 /// `ReportGroupStack` lays each group into the group's own `SliverList`
@@ -88,6 +89,12 @@ class ReportGroupRows {
   /// [ReportMetrics.maxListRows] (V); null draws it disabled.
   final VoidCallback? onShowAsList;
 
+  /// The "Over time" row's tap, which opens the group's category or tag on
+  /// its detail page. Null draws no row at all, never a disabled one (the
+  /// details record's D15), and the guide's stage keeps exactly today's
+  /// rows. Read on the Categories and By tag cards only.
+  final VoidCallback? onDetail;
+
   /// Date-only UTC today, which the [AgendaDayListRowBuilder] a dated row
   /// is drawn by requires; the row's own day label does not read it.
   final DateTime today;
@@ -135,6 +142,7 @@ class ReportGroupRows {
     this.onRoutineTap,
     this.onPresence,
     this.onShowAsList,
+    this.onDetail,
     required this.today,
     required this.spansMonths,
     required this.use24Hour,
@@ -178,11 +186,23 @@ class ReportGroupRows {
 
   bool get _capped => expanded && group.rows.length > ReportMetrics.maxListRows;
 
+  /// Whether the open group ends in "Over time": a Categories or By tag
+  /// group that is wired. A Missed or Ahead group never does, wired or not —
+  /// its category's page is the Categories group's.
+  bool get _opens =>
+      onDetail != null &&
+      (card == ReportCard.categories || card == ReportCard.tags);
+
   /// The header, then while [open] the shown rows, "Show as list" when the
-  /// expansion is capped, and the disclosure row.
+  /// expansion is capped, the disclosure row and "Over time". "Over time"
+  /// comes last (the details spec's K), so "n more" grows the group above
+  /// it and "Show less" takes away only rows above the finger.
   late final int rowCount = open
-      ? 1 + _shown + (_capped ? 1 : 0) + (_discloses ? 1 : 0)
+      ? 1 + _shown + (_capped ? 1 : 0) + (_discloses ? 1 : 0) + (_opens ? 1 : 0)
       : 1;
+
+  /// Whether the row at [index] is "Over time": the open group's last row.
+  bool _isDetail(int index) => open && _opens && index == rowCount - 1;
 
   /// The key of the row at [index], unique across every card's groups: the
   /// group's own `SliverList` maps rows across an open or a fold through
@@ -193,6 +213,7 @@ class ReportGroupRows {
 
   String _slotOf(int index) {
     if (index == 0) return 'h';
+    if (_isDetail(index)) return 'detail';
     final at = index - 1;
     if (at < _shown) {
       return switch (group.rows[at]) {
@@ -243,6 +264,7 @@ class ReportGroupRows {
   /// nothing in its place rather than a row with no words.
   Widget _row(BuildContext context, int index) {
     if (index == 0) return _header(context);
+    if (_isDetail(index)) return _overTime();
     final at = index - 1;
     if (at < _shown) {
       final row = group.rows[at];
@@ -408,6 +430,22 @@ class ReportGroupRows {
         null => SemanticsIds.reportRow(row.eventId, row.day),
       },
     ).entryRow(context, entry);
+  }
+
+  /// "Over time ›", the group's own "Show as list" shape: a row that opens
+  /// a page, spoken with the group's name ("Yoga over time").
+  Widget _overTime() {
+    final l10n = labels.l10n;
+    return FormActionRow.disclosure(
+      glyph: Icons.chevron_right_rounded,
+      label: l10n.reportSectionOverTime,
+      onTap: onDetail,
+      semanticsLabel: l10n.reportDetailOverTimeOf(_spokenName),
+      identifier: switch (tag) {
+        final tag? => SemanticsIds.reportDetailTagOpen(tag.key),
+        null => SemanticsIds.reportDetailGroupOpen(card.name, group.categoryId),
+      },
+    );
   }
 
   /// "n more ▾" under the preview, "Show less ▴" under the expansion — one

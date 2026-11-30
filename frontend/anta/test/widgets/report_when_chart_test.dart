@@ -1,12 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderCustomPaint;
+import 'package:flutter/rendering.dart' show RenderCustomPaint, RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/report_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -15,6 +16,9 @@ import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_report.dart';
 import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/utils/report_labels.dart';
+import 'package:anta/widgets/form_rows.dart' show FormChevron;
+import 'package:anta/widgets/report_detail_cues.dart'
+    show reportChartCaptionLine;
 import 'package:anta/widgets/report_when_chart.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -56,6 +60,7 @@ void main() {
     CalendarWeekStart weekStart = CalendarWeekStart.monday,
     double width = 360,
     bool use24Hour = true,
+    VoidCallback? onTap,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -87,6 +92,7 @@ void main() {
                   when: when,
                   labels: ReportLabels(AppLocalizations.of(context)!),
                   weekStart: weekStart,
+                  onTap: onTap,
                 ),
               ),
             ],
@@ -428,6 +434,263 @@ void main() {
         'When',
       );
       handle.dispose();
+    });
+  });
+
+  // The details' tap (D14, D15, the details spec §3 and L).
+  group('onTap', () {
+    Finder inCard(Type type) =>
+        find.descendant(of: card(), matching: find.byType(type));
+
+    // Late: the date formats load with the first test.
+    late final words = ReportLabels(lookupAppLocalizations(const Locale('en')))
+        .whenWords(
+          peakWhen,
+          weekStart: CalendarWeekStart.monday,
+          use24Hour: true,
+        )!;
+
+    testWidgets('wired: one target, the callback, a button that still reads '
+        'its summary', (tester) async {
+      final handle = tester.ensureSemantics();
+      var taps = 0;
+      await pump(tester, peakWhen, onTap: () => taps++);
+      expect(inCard(InkWell), findsOneWidget);
+      expect(tester.getRect(inCard(InkWell)), tester.getRect(card()));
+      await tester.tap(card());
+      expect(taps, 1);
+      final node = tester.getSemantics(
+        find.bySemanticsIdentifier(SemanticsIds.reportWhen),
+      );
+      expect(
+        node,
+        isSemantics(
+          label: words.spoken,
+          isButton: true,
+          hasTapAction: true,
+          hint: 'Opens details',
+        ),
+      );
+      expect(node.childrenCount, 0, reason: 'a cell is no target');
+      handle.dispose();
+    });
+
+    testWidgets('wired: the chevron ends the caption line, the card keeps its '
+        'height', (tester) async {
+      await pump(tester, peakWhen);
+      final unwired = tester.getSize(card()).height;
+      await pump(tester, peakWhen, onTap: () {});
+      expect(inCard(FormChevron), findsOneWidget);
+      final chevron = tester.getRect(inCard(FormChevron));
+      final caption = tester.getRect(find.text(words.caption));
+      expect(chevron.bottom, closeTo(caption.bottom, 0.01));
+      expect(
+        chevron.right,
+        closeTo(
+          tester.getRect(card()).right - ReportMetrics.chartPaddingHorizontal,
+          0.01,
+        ),
+      );
+      expect(tester.getSize(card()).height, closeTo(unwired, 0.01));
+    });
+
+    testWidgets('no words: the chevron line alone', (tester) async {
+      await pump(tester, quietWhen);
+      final unwired = tester.getSize(card()).height;
+      await pump(tester, quietWhen, onTap: () {});
+      expect(inCard(FormChevron), findsOneWidget);
+      expect(
+        tester.getSize(card()).height,
+        closeTo(
+          unwired +
+              ReportMetrics.chartCaptionGap +
+              FormMetrics.captionLineHeight,
+          0.01,
+        ),
+      );
+      expect(
+        tester.getRect(inCard(FormChevron)).right,
+        closeTo(
+          tester.getRect(card()).right - ReportMetrics.chartPaddingHorizontal,
+          0.01,
+        ),
+      );
+    });
+
+    testWidgets('unwired: no chevron, no ink, no button', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final when in [peakWhen, quietWhen]) {
+        await pump(tester, when);
+        expect(inCard(FormChevron), findsNothing);
+        expect(inCard(InkWell), findsNothing);
+        expect(
+          tester.getSemantics(
+            find.bySemanticsIdentifier(SemanticsIds.reportWhen),
+          ),
+          isSemantics(isButton: false, hasTapAction: false),
+        );
+      }
+      // Today's height: the geometry group's 202 at en 1.0.
+      await pump(tester, peakWhen);
+      expect(tester.getSize(card()).height, closeTo(202, 1));
+      handle.dispose();
+    });
+
+    testWidgets('a caption whose one line leaves under the chevron\'s room: '
+        'the caption at its full width, the chevron alone under it', (
+      tester,
+    ) async {
+      // The card's text width that leaves the caption's line 10 dp of room.
+      await pump(tester, peakWhen, width: 1000);
+      final line = tester
+          .renderObject<RenderParagraph>(find.text(words.caption))
+          .getMaxIntrinsicWidth(double.infinity);
+      final width =
+          (line +
+                  10 +
+                  2 * RowMetrics.groupInset +
+                  2 * ReportMetrics.chartPaddingHorizontal)
+              .ceilToDouble();
+      await pump(tester, peakWhen, width: width);
+      final unwired = tester.getSize(card()).height;
+      final unwiredCaption = tester.getRect(find.text(words.caption));
+      await pump(tester, peakWhen, width: width, onTap: () {});
+      expect(tester.getRect(find.text(words.caption)), unwiredCaption);
+      expect(
+        tester.getSize(card()).height,
+        closeTo(unwired + FormMetrics.captionLineHeight, 0.01),
+      );
+      final chevron = tester.getRect(inCard(FormChevron));
+      expect(chevron.top, greaterThanOrEqualTo(unwiredCaption.bottom));
+      expect(
+        chevron.right,
+        closeTo(
+          tester.getRect(card()).right - ReportMetrics.chartPaddingHorizontal,
+          0.01,
+        ),
+      );
+    });
+
+    group('the caption cue', () {
+      const caption = 'Most on Thursday · usually 6:00 PM – 7:00 PM';
+      const style = TextStyle(
+        fontSize: FormMetrics.captionSize,
+        height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
+      );
+
+      Future<void> pumpCue(
+        WidgetTester tester,
+        double width, {
+        TextDirection direction = TextDirection.ltr,
+        bool boldText = false,
+      }) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(boldText: boldText),
+              child: Directionality(textDirection: direction, child: child!),
+            ),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: reportChartCaptionLine(
+                      caption,
+                      style,
+                      TextScaler.noScaling,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      Future<double> lineWidth(WidgetTester tester, {bool bold = false}) async {
+        await pumpCue(tester, 1000, boldText: bold);
+        return tester
+            .renderObject<RenderParagraph>(find.text(caption))
+            .textSize
+            .width;
+      }
+
+      testWidgets('room on the last line: the chevron ends it, no height '
+          'added', (tester) async {
+        final line = await lineWidth(tester);
+        await pumpCue(tester, line + 40);
+        final text = tester.getRect(find.text(caption));
+        final chevron = tester.getRect(find.byType(FormChevron));
+        expect(chevron.center.dy, closeTo(text.center.dy, 0.01));
+        expect(chevron.right, closeTo(line + 40, 0.01));
+        expect(
+          tester.getSize(find.byType(Column).last).height,
+          closeTo(
+            ReportMetrics.chartCaptionGap + FormMetrics.captionLineHeight,
+            0.01,
+          ),
+        );
+      });
+
+      testWidgets('a full last line: the chevron alone on the line under '
+          'the caption, which keeps its full width', (tester) async {
+        final line = await lineWidth(tester);
+        await pumpCue(tester, line + 10);
+        final text = tester.getRect(find.text(caption));
+        final chevron = tester.getRect(find.byType(FormChevron));
+        expect(text.height, closeTo(FormMetrics.captionLineHeight, 0.01));
+        expect(chevron.top, greaterThanOrEqualTo(text.bottom));
+        expect(chevron.right, closeTo(line + 10, 0.01));
+      });
+
+      testWidgets('right to left: the chevron at the line\'s end, the left', (
+        tester,
+      ) async {
+        final line = await lineWidth(tester);
+        await pumpCue(tester, line + 40, direction: TextDirection.rtl);
+        final chevron = tester.getRect(find.byType(FormChevron));
+        expect(chevron.left, closeTo(0, 0.01));
+        expect(
+          chevron.center.dy,
+          closeTo(tester.getRect(find.text(caption)).center.dy, 0.01),
+        );
+      });
+
+      testWidgets('bold text is measured bold', (tester) async {
+        final regular = await lineWidth(tester);
+        final bold = await lineWidth(tester, bold: true);
+        // Room for the chevron beside the regular line, not the bold one.
+        final room = ReportMetrics.cueGap + FormMetrics.chevronSize + 2;
+        expect(bold - regular, greaterThan(2));
+        await pumpCue(tester, regular + room, boldText: true);
+        expect(
+          tester.getRect(find.byType(FormChevron)).top,
+          greaterThanOrEqualTo(tester.getRect(find.text(caption)).bottom),
+        );
+      });
+    });
+
+    testWidgets('German at 2.0 on 360, wired, lays out at the unwired height', (
+      tester,
+    ) async {
+      await pump(tester, peakWhen, locale: const Locale('de'), textScale: 2.0);
+      final unwired = tester.getSize(card()).height;
+      await pump(
+        tester,
+        peakWhen,
+        locale: const Locale('de'),
+        textScale: 2.0,
+        onTap: () {},
+      );
+      expect(tester.takeException(), isNull);
+      expect(inCard(FormChevron), findsOneWidget);
+      expect(tester.getSize(card()).height, closeTo(unwired, 0.01));
     });
   });
 

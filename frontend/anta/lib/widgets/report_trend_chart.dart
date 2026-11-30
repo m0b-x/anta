@@ -12,6 +12,7 @@ import '../models/calendar_appearance.dart';
 import '../models/calendar_report.dart';
 import '../models/date_range.dart';
 import '../utils/report_labels.dart';
+import 'report_detail_cues.dart' show ReportLineChevron, reportDetailHint;
 
 /// The report's Over time card (§4.8): one series of columns — the
 /// occurrences that happened in `primary`, the routines' missed part stacked
@@ -19,9 +20,10 @@ import '../utils/report_labels.dart';
 /// zero so a month so far still reads as a month. Under Compare with last
 /// year each column gains a tick at last year's count (S5 K).
 ///
-/// Read-only on purpose (Q): no column is a target, and a screen reader
-/// hears one summary; the group headers are the chart's table twin. Every
-/// label is laid out here in `build`, so the painter only draws rectangles.
+/// No column is a target (Q), and a screen reader hears one summary; the
+/// group headers are the chart's table twin. The card as a whole may be one
+/// ([onTap], D14). Every label is laid out here in `build`, so the painter
+/// only draws rectangles.
 class ReportTrendChart extends StatelessWidget {
   const ReportTrendChart({
     super.key,
@@ -29,6 +31,7 @@ class ReportTrendChart extends StatelessWidget {
     required this.labels,
     required this.weekStart,
     required this.span,
+    this.onTap,
   });
 
   final ReportTrend trend;
@@ -40,6 +43,12 @@ class ReportTrendChart extends StatelessWidget {
   /// The span the buckets cover, so the last week column knows where it
   /// ends.
   final DateRange span;
+
+  /// The card's tap, which opens the report's Over time page (D14). Wired,
+  /// the card inks as one button and its top row ends in a chevron after
+  /// the peak (D19), so wired and unwired cards are one height; null draws
+  /// the card exactly as a read surface (D15).
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -107,67 +116,84 @@ class ReportTrendChart extends StatelessWidget {
         ),
         const SizedBox(width: FormMetrics.gap),
         Text('$peak', style: captionStyle, textAlign: TextAlign.end),
+        // The cue rides the peak's line and adds no height (D19): the
+        // caption line has no room — "Most on Thursday · usually 6:00 PM –
+        // 7:00 PM" fills it at 360 — and a caption that changes on a refold
+        // would move the chevron, and the page, under the finger.
+        if (onTap != null) ...[
+          const SizedBox(width: ReportMetrics.cueGap),
+          ReportLineChevron(
+            lineHeight: scaler.scale(FormMetrics.captionLineHeight),
+          ),
+        ],
       ],
+    );
+
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ReportMetrics.chartPaddingHorizontal,
+        vertical: ReportMetrics.chartPaddingVertical,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          topRow,
+          const SizedBox(height: ReportMetrics.chartTopGap),
+          SizedBox(
+            height: ReportMetrics.chartPlotHeight,
+            child: CustomPaint(
+              painter: _TrendPainter(
+                buckets: buckets,
+                lastYear: lastYear,
+                peak: peak,
+                happenedColor: colorScheme.primary,
+                missedColor: colorScheme.outlineVariant,
+                lineColor: colorScheme.rowDivider,
+                tickColor: colorScheme.onSurfaceVariant,
+                ringColor: colorScheme.rowGroup,
+                devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              ),
+            ),
+          ),
+          const SizedBox(height: ReportMetrics.axisGap),
+          SizedBox(
+            height: scaler.scale(FormMetrics.captionLineHeight),
+            child: LayoutBuilder(
+              builder: (context, constraints) => _axis(
+                context,
+                constraints.maxWidth,
+                axis,
+                axisStyle,
+                captionStyle,
+                scaler,
+              ),
+            ),
+          ),
+          if (caption != null) ...[
+            const SizedBox(height: ReportMetrics.chartCaptionGap),
+            Text(caption, style: captionStyle),
+          ],
+        ],
+      ),
     );
 
     return Semantics(
       container: true,
       identifier: SemanticsIds.reportTrend,
       label: words.spoken,
+      button: onTap == null ? null : true,
+      hint: reportDetailHint(labels, opens: onTap != null),
+      onTap: onTap,
       child: ExcludeSemantics(
         child: Material(
           type: MaterialType.card,
           clipBehavior: Clip.antiAlias,
           color: colorScheme.rowGroup,
           borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: ReportMetrics.chartPaddingHorizontal,
-              vertical: ReportMetrics.chartPaddingVertical,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                topRow,
-                const SizedBox(height: ReportMetrics.chartTopGap),
-                SizedBox(
-                  height: ReportMetrics.chartPlotHeight,
-                  child: CustomPaint(
-                    painter: _TrendPainter(
-                      buckets: buckets,
-                      lastYear: lastYear,
-                      peak: peak,
-                      happenedColor: colorScheme.primary,
-                      missedColor: colorScheme.outlineVariant,
-                      lineColor: colorScheme.rowDivider,
-                      tickColor: colorScheme.onSurfaceVariant,
-                      ringColor: colorScheme.rowGroup,
-                      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: ReportMetrics.axisGap),
-                SizedBox(
-                  height: scaler.scale(FormMetrics.captionLineHeight),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => _axis(
-                      context,
-                      constraints.maxWidth,
-                      axis,
-                      axisStyle,
-                      captionStyle,
-                      scaler,
-                    ),
-                  ),
-                ),
-                if (caption != null) ...[
-                  const SizedBox(height: ReportMetrics.chartCaptionGap),
-                  Text(caption, style: captionStyle),
-                ],
-              ],
-            ),
-          ),
+          child: onTap == null
+              ? content
+              : InkWell(onTap: onTap, child: content),
         ),
       ),
     );

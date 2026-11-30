@@ -326,6 +326,7 @@ void main() {
       double width = 360,
       bool boldText = false,
       ScrollController? scroll,
+      ValueChanged<ReportRecord>? onRecordTap,
     }) => pump(
       tester,
       (labels) => ReportRecordsCard(
@@ -334,6 +335,7 @@ void main() {
         folds: folds,
         onShrink: () => shrinks.add(folds.isRecordsExpanded),
         scroll: scroll,
+        onRecordTap: onRecordTap,
       ),
       locale: locale,
       textScale: textScale,
@@ -503,6 +505,84 @@ void main() {
         'report-year-record-money-month',
         reason: 'the kebab id',
       );
+      for (final record in records) {
+        expect(
+          find.descendant(
+            of: rowWithId(idOf(record)),
+            matching: find.byType(FormChevron),
+          ),
+          findsNothing,
+        );
+        expect(
+          tester
+              .getSemantics(find.bySemanticsIdentifier(idOf(record)))
+              .getSemanticsData()
+              .hint,
+          isEmpty,
+        );
+      }
+      handle.dispose();
+    });
+
+    testWidgets('wired, a row opens its record\'s days (D14): the chevron '
+        'ends its name, a button with the hint, the tap hands back the '
+        'record; the caption lines are the read row\'s, and so is the height '
+        'below 2.0', (tester) async {
+      final handle = tester.ensureSemantics();
+      folds.setRecordsExpanded(true);
+      for (final (locale, scale) in const [
+        ('en', 1.0),
+        ('de', 1.0),
+        ('ro', 1.0),
+        ('en', 1.3),
+        ('de', 1.3),
+        ('ro', 1.3),
+        ('en', 2.0),
+        ('de', 2.0),
+        ('ro', 2.0),
+      ]) {
+        await pumpRecords(tester, textScale: scale, locale: Locale(locale));
+        final read = {
+          for (final record in records)
+            record: (
+              tester.widget<FormMeterRow>(rowWithId(idOf(record))).captionLines,
+              tester.getRect(rowWithId(idOf(record))).height,
+            ),
+        };
+        final tapped = <ReportRecord>[];
+        await pumpRecords(
+          tester,
+          textScale: scale,
+          locale: Locale(locale),
+          onRecordTap: tapped.add,
+        );
+        for (final record in records) {
+          final id = idOf(record);
+          final row = tester.widget<FormMeterRow>(rowWithId(id));
+          expect(row.labelTrailing, isA<FormChevron>(), reason: id);
+          expect(row.captionLines, read[record]!.$1, reason: '$id $scale');
+          // The cue narrows the name line, so at 2.0 on 360 a long record
+          // name wraps a line sooner (the details spec's §12 risk 2); below
+          // it every name keeps its line.
+          if (scale < 2.0) {
+            expect(
+              tester.getRect(rowWithId(id)).height,
+              read[record]!.$2,
+              reason: '$id in $locale at $scale',
+            );
+          }
+          final data = tester
+              .getSemantics(find.bySemanticsIdentifier(id))
+              .getSemanticsData();
+          expect(data.flagsCollection.isButton, isTrue, reason: id);
+          expect(data.hasAction(SemanticsAction.tap), isTrue);
+          expect(data.hint, labelsIn(locale).l10n.reportDetailOpensHint);
+        }
+        if (scale == 1.0 && locale == 'en') {
+          await tester.tap(rowWithId(idOf(records[4])));
+          expect(tapped, [records[4]]);
+        }
+      }
       handle.dispose();
     });
 
@@ -804,7 +884,6 @@ void main() {
       double width = 360,
       bool boldText = false,
       bool tappable = true,
-      bool Function(String categoryId)? canTap,
       ScrollController? scroll,
     }) => pump(
       tester,
@@ -815,7 +894,6 @@ void main() {
         onShrink: () => shrinks.add(folds.isMonthsExpanded),
         scroll: scroll,
         onCategoryTap: tappable ? tapped.add : null,
-        canTap: canTap,
       ),
       locale: locale,
       textScale: textScale,
@@ -1012,20 +1090,89 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('a strip canTap refuses is a read row; the others stay '
-        'buttons', (tester) async {
+    testWidgets('wired, every strip opens its category (D14): the chevron '
+        'ends its name, the hint, the tap; the strip, the row and the axis '
+        'keep the read card\'s geometry; read, no chevron and no hint', (
+      tester,
+    ) async {
       final handle = tester.ensureSemantics();
-      await pumpMonths(tester, canTap: (id) => id != 'gym');
-      expect(tester.widget<FormMeterRow>(strip('gym')).onTap, isNull);
-      final gym = tester
-          .getSemantics(find.bySemanticsIdentifier('report-year-months-gym'))
-          .getSemanticsData();
-      expect(gym.flagsCollection.isButton, isFalse);
-      expect(gym.hasAction(SemanticsAction.tap), isFalse);
-      expect(tester.widget<FormMeterRow>(strip('cardio')).onTap, isNotNull);
-      await tester.tap(strip('gym'), warnIfMissed: false);
-      await tester.tap(strip('cardio'));
-      expect(tapped, ['cardio']);
+      final report = yearReport();
+      final ids = [
+        for (final group in report.categories)
+          if (report.year!.spans.containsKey(group.categoryId))
+            group.categoryId,
+      ];
+      expect(ids, hasLength(greaterThan(1)));
+      Rect chartOf(String id) => tester.getRect(
+        find.descendant(
+          of: strip(id),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is CustomPaint &&
+                widget.painter is ReportYearStripPainter,
+          ),
+        ),
+      );
+      for (final locale in const ['en', 'de', 'ro']) {
+        for (final scale in const [1.0, 1.3, 2.0]) {
+          final at = '$locale $scale';
+          await pumpMonths(
+            tester,
+            locale: Locale(locale),
+            textScale: scale,
+            tappable: false,
+          );
+          final read = {
+            for (final id in ids)
+              id: (chartOf(id), tester.getRect(strip(id)).size),
+          };
+          final axisRect = tester.getRect(axis());
+          for (final id in ids) {
+            final data = tester
+                .getSemantics(
+                  find.bySemanticsIdentifier(SemanticsIds.reportYearMonths(id)),
+                )
+                .getSemanticsData();
+            expect(data.flagsCollection.isButton, isFalse, reason: id);
+            expect(data.hint, isEmpty);
+            expect(
+              find.descendant(
+                of: strip(id),
+                matching: find.byType(FormChevron),
+              ),
+              findsNothing,
+            );
+          }
+
+          await pumpMonths(tester, locale: Locale(locale), textScale: scale);
+          expect(tester.getRect(axis()), axisRect, reason: at);
+          for (final id in ids) {
+            final row = tester.widget<FormMeterRow>(strip(id));
+            expect(row.labelTrailing, isA<FormChevron>(), reason: id);
+            final (chart, size) = read[id]!;
+            expect(
+              (chartOf(id).left, chartOf(id).width),
+              (chart.left, chart.width),
+              reason: 'the strip keeps its width ($id, $at)',
+            );
+            expect(tester.getRect(strip(id)).size, size, reason: '$id, $at');
+            final data = tester
+                .getSemantics(
+                  find.bySemanticsIdentifier(SemanticsIds.reportYearMonths(id)),
+                )
+                .getSemanticsData();
+            expect(data.flagsCollection.isButton, isTrue, reason: id);
+            expect(data.hasAction(SemanticsAction.tap), isTrue);
+            expect(data.hint, labelsIn(locale).l10n.reportDetailOpensHint);
+          }
+        }
+      }
+      tapped.clear();
+      await pumpMonths(tester);
+      for (final id in ids) {
+        await tester.tap(strip(id));
+      }
+      expect(tapped, ids);
       handle.dispose();
     });
 

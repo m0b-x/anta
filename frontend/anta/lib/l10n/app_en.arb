@@ -10228,7 +10228,8 @@
     "description": "Part of the caption under the report's tiles: occurrences still to come in the period",
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -10247,7 +10248,8 @@
     "description": "Report band subtitle of a future period: occurrences planned in it",
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -12267,6 +12269,19 @@
   "reportSectionMonths": "Months",
   "@reportSectionMonths": {
     "description": "Section label of the report's Months card on a whole year: one strip of twelve months per category"
+  },
+  "reportDetailOpensHint": "Opens details",
+  "@reportDetailOpensHint": {
+    "description": "Spoken hint (Android) on a report card or tile that opens a page with the numbers behind it"
+  },
+  "reportDetailOverTimeOf": "{name} over time",
+  "@reportDetailOverTimeOf": {
+    "description": "Spoken label of the Over time row that ends an open report group: opens the period-by-period page of that category or tag",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "calendarSettingsReportTitle": "Report cards",
   "@calendarSettingsReportTitle": {
@@ -15337,5 +15352,231 @@
     "placeholders": {
       "name": { "type": "String", "example": "Maria" }
     }
+  },
+  "reportDetailShow": "Show",
+  "@reportDetailShow": {
+    "description": "Report detail page: the row whose menu picks the measure the periods show (Events, Attendance, Hours, Tasks, Money)"
+  },
+  "reportDetailBy": "By",
+  "@reportDetailBy": {
+    "description": "Report detail page: the row whose menu picks the period unit of the rows (Day, Week, Month)"
+  },
+  "reportDetailMeasureAttendance": "Attendance",
+  "@reportDetailMeasureAttendance": {
+    "description": "Report detail page: the measure that shows how many tracked occurrences were attended"
+  },
+  "reportDetailMeasureMoney": "Money",
+  "@reportDetailMeasureMoney": {
+    "description": "Report detail page: the measure that shows the money spent and received by the events' notes"
+  },
+  "reportDetailUnitDay": "Day",
+  "@reportDetailUnitDay": {
+    "description": "Report detail page: the By row's value, one row per day"
+  },
+  "reportDetailUnitWeek": "Week",
+  "@reportDetailUnitWeek": {
+    "description": "Report detail page: the By row's value, one row per week"
+  },
+  "reportDetailUnitMonth": "Month",
+  "@reportDetailUnitMonth": {
+    "description": "Report detail page: the By row's value, one row per month"
+  },
+  "reportDetailDays": "Days",
+  "@reportDetailDays": {
+    "description": "Report detail page: the section label above one row per day"
+  },
+  "reportDetailWeeks": "Weeks",
+  "@reportDetailWeeks": {
+    "description": "Report detail page: the section label above one row per week"
+  },
+  "reportDetailMonths": "Months",
+  "@reportDetailMonths": {
+    "description": "Report detail page: the section label above one row per month"
+  },
+  "reportDetailTotal": "Total",
+  "@reportDetailTotal": {
+    "description": "Report detail page: the summary row holding the whole period's figure"
+  },
+  "reportDetailAverage": "Average",
+  "@reportDetailAverage": {
+    "description": "Report detail page: the summary row holding the figure per day, week or month"
+  },
+  "reportDetailPerDay": "{value} a day",
+  "@reportDetailPerDay": {
+    "description": "Report detail page: the Average row's value, e.g. 2.5 a day or 3.5 h a day; value is already formatted",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailPerWeek": "{value} a week",
+  "@reportDetailPerWeek": {
+    "description": "Report detail page: the Average row's value, e.g. 2.5 a week; value is already formatted",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailPerMonth": "{value} a month",
+  "@reportDetailPerMonth": {
+    "description": "Report detail page: the Average row's value, e.g. €240 a month; value is already formatted",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailMissed": "{count, plural, one {1 missed} other {{count} missed}}",
+  "@reportDetailMissed": {
+    "description": "Report detail page: a figure in a period's numbers, the occurrences missed in it, e.g. 18 · 1 missed",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "reportDetailAttended": "{part} attended",
+  "@reportDetailAttended": {
+    "description": "Report detail page: the Total row's attendance, e.g. 9 of 12 attended; part is the already worded 9 of 12",
+    "placeholders": {
+      "part": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailTasksTotal": "{done} of {count, plural, one {1 task} other {{count} tasks}}",
+  "@reportDetailTasksTotal": {
+    "description": "Report detail page: the Total row's tasks, ticked of all, e.g. 9 of 12 tasks; done is already formatted",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "reportDetailSpent": "{amount} spent",
+  "@reportDetailSpent": {
+    "description": "Report detail page: money spent in a period, e.g. €240 spent; amount is already formatted with the currency",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailReceived": "{amount} received",
+  "@reportDetailReceived": {
+    "description": "Report detail page: money received in a period, e.g. €80 received; amount is already formatted with the currency",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailNothing": "Nothing",
+  "@reportDetailNothing": {
+    "description": "Report detail page: a period or part with nothing to show under the measure picked"
+  },
+  "reportDetailNotTracked": "Not tracked",
+  "@reportDetailNotTracked": {
+    "description": "Report detail page, Attendance: a period that has events, none of them tracked for presence"
+  },
+  "reportDetailEmpty": "{subject} has nothing in this period.",
+  "@reportDetailEmpty": {
+    "description": "Report detail page: the caption when the page's subject (a category, an area, a tag, an event) holds nothing in the period shown",
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailPeriodSpoken": "{period}: {facts}",
+  "@reportDetailPeriodSpoken": {
+    "description": "Screen reader words of a report detail period row, e.g. October: 18 events, 1 missed",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      },
+      "facts": {
+        "type": "String"
+      }
+    }
+  },
+  "reportDetailGoal": "Goal",
+  "@reportDetailGoal": {
+    "description": "Report goal page: the read row naming the category's target in the category editor's words"
+  },
+  "reportDetailYearTally": "This year",
+  "@reportDetailYearTally": {
+    "description": "Report goal page: the read row holding the whole year's tally of periods met"
+  },
+  "reportDetailGapLastLabel": "Last time",
+  "@reportDetailGapLastLabel": {
+    "description": "Report goal page, max gap goal: the read row holding the last kept day"
+  },
+  "reportDetailGapLast": "{date} · {count, plural, =0 {today} one {1 day ago} other {{count} days ago}}",
+  "@reportDetailGapLast": {
+    "description": "Report goal page, max gap goal: the Last time row's value, the last kept day and how long ago, e.g. Oct 5 · 23 days ago",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "reportDetailGapOverYear": "over a year ago",
+  "@reportDetailGapOverYear": {
+    "description": "Report goal page, max gap goal: the Last time row's value when the last kept day lies more than a year back"
+  },
+  "reportDetailGapLongestLabel": "Longest gap",
+  "@reportDetailGapLongestLabel": {
+    "description": "Report goal page, max gap goal: the read row holding the longest gap between two kept days in the period"
+  },
+  "reportDetailGapLongest": "{count, plural, one {1 day} other {{count} days}}",
+  "@reportDetailGapLongest": {
+    "description": "Report goal page, max gap goal: the Longest gap row's value",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "reportDetailByWeekday": "By weekday",
+  "@reportDetailByWeekday": {
+    "description": "Report When page: the section label above the seven weekday rows (drawn uppercase)"
+  },
+  "reportDetailByHour": "By hour",
+  "@reportDetailByHour": {
+    "description": "Report When page: the section label above the hour rows (drawn uppercase)"
+  },
+  "reportDetailUnderOnePercent": "< 1 %",
+  "@reportDetailUnderOnePercent": {
+    "description": "Report When page: the share of a weekday or an hour that holds time but rounds to 0 percent"
+  },
+  "reportDetailYear": "Year",
+  "@reportDetailYear": {
+    "description": "Report goal page: the section label above a yearly goal's period rows (drawn uppercase)"
+  },
+  "reportDetailEventsAhead": "{count, plural, one {1 event ahead} other {{count} events ahead}}",
+  "@reportDetailEventsAhead": {
+    "description": "Report Over time page: a period row's spoken figures when all it holds is ahead of today; the drawn caption stays the bare '34 ahead'",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reportDetailEmptyNameless": "Nothing in this period.",
+  "@reportDetailEmptyNameless": {
+    "description": "Report detail page: the empty page's caption when the page has no subject to name — the whole report's Over time, When, or a category or an event that no longer exists"
   }
 }

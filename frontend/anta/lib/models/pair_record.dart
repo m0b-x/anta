@@ -39,7 +39,11 @@ class PairPushDevice extends Equatable {
   /// the owner's next device drops it.
   final DateTime at;
 
-  const PairPushDevice({required this.id, required this.kind, required this.at});
+  const PairPushDevice({
+    required this.id,
+    required this.kind,
+    required this.at,
+  });
 
   static const String kindFid = 'fid';
   static const String kindToken = 'token';

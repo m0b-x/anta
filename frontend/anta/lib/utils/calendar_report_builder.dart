@@ -9,10 +9,13 @@ import '../models/calendar_report.dart';
 import '../models/category_profile.dart';
 import '../models/date_range.dart';
 import '../models/recurrence_rule.dart';
+import '../models/report_breakdown.dart';
 import 'report_insights.dart';
 import 'tag_extractor.dart';
 import 'task_count.dart';
 import 'within_day_order.dart';
+
+part 'calendar_report_builder/breakdown.dart';
 
 /// Folds occurrence samples into a [CalendarReport] — the one place a report
 /// number is computed (U), so the page, the digest's words and the share can
@@ -322,6 +325,33 @@ abstract final class CalendarReportBuilder {
       List.unmodifiable(ReportInsights.rank(report, input.profiles)),
     );
   }
+
+  /// The Over time chart's column unit for [span] (D29): a day while a month
+  /// fits the phone's width, a week to half a year, a month beyond.
+  static ReportTrendUnit trendUnitOf(DateRange span) {
+    final days = span.end.difference(span.start).inDays + 1;
+    return days <= ReportMetrics.trendDayUnitMaxDays
+        ? ReportTrendUnit.day
+        : days <= ReportMetrics.trendWeekUnitMaxDays
+        ? ReportTrendUnit.week
+        : ReportTrendUnit.month;
+  }
+
+  /// The units a detail of [span] can list its periods by (D5), in the
+  /// order day · week · month; [trendUnitOf] is always among them, so the
+  /// page can open on the chart's own columns.
+  static Set<ReportTrendUnit> breakdownUnits(DateRange span) =>
+      _breakdownUnits(span);
+
+  /// [input]'s numbers under [scope], per [unit] period and per part (the
+  /// details record's §5.5) — the report's own rules over the report's own
+  /// input, so a detail says what its card says (D9). Pure, and folded only
+  /// when a detail asks (D10).
+  static ReportBreakdown foldBreakdown(
+    ReportInput input, {
+    required ReportScope scope,
+    required ReportTrendUnit unit,
+  }) => _foldBreakdown(input, scope, unit);
 
   /// The eleven measures per category and the tags (H, Y, §6.3), the goals'
   /// period buckets (§8 "Cost") and the When cells, in one walk of the
@@ -1920,23 +1950,14 @@ abstract final class CalendarReportBuilder {
     return byOrder != 0 ? byOrder : a.categoryId.compareTo(b.categoryId);
   }
 
-  /// The Over time series and its caption facts (D29) over the counted
-  /// samples; the columns cover the whole span. A compared fold's trend is
-  /// its columns alone — the outline behind the page's (§6.11) — since no
-  /// caption names its busiest day or usual hours.
-  static ReportTrend _trend(
-    ReportInput input,
-    List<ReportSample> countedSamples,
-  ) {
-    final captions = input.role == ReportFoldRole.main;
+  /// The first day of each [unit] period of the span — the span's start for
+  /// a partial first week or month — and the index of the period a span day
+  /// falls in: the one cut the chart's columns and a breakdown's periods
+  /// share, so a detail's rows can never drift from the columns (D5).
+  static ({List<DateTime> starts, int Function(DateTime day) indexOf})
+  _bucketsOf(ReportInput input, ReportTrendUnit unit) {
     final span = input.span;
     final days = span.end.difference(span.start).inDays + 1;
-    final unit = days <= ReportMetrics.trendDayUnitMaxDays
-        ? ReportTrendUnit.day
-        : days <= ReportMetrics.trendWeekUnitMaxDays
-        ? ReportTrendUnit.week
-        : ReportTrendUnit.month;
-
     final starts = <DateTime>[span.start];
     switch (unit) {
       case ReportTrendUnit.day:
@@ -1956,23 +1977,41 @@ abstract final class CalendarReportBuilder {
           next = DateTime.utc(next.year, next.month + 1, 1);
         }
     }
+    final firstWeek = _weekStartOf(span.start, input);
+    return (
+      starts: starts,
+      indexOf: switch (unit) {
+        ReportTrendUnit.day => (day) => day.difference(span.start).inDays,
+        ReportTrendUnit.week =>
+          (day) => _weekStartOf(day, input).difference(firstWeek).inDays ~/ 7,
+        ReportTrendUnit.month =>
+          (day) =>
+              (day.year - span.start.year) * 12 + day.month - span.start.month,
+      },
+    );
+  }
+
+  /// The Over time series and its caption facts (D29) over the counted
+  /// samples; the columns cover the whole span. A compared fold's trend is
+  /// its columns alone — the outline behind the page's (§6.11) — since no
+  /// caption names its busiest day or usual hours.
+  static ReportTrend _trend(
+    ReportInput input,
+    List<ReportSample> countedSamples,
+  ) {
+    final captions = input.role == ReportFoldRole.main;
+    final unit = trendUnitOf(input.span);
+    final (:starts, :indexOf) = _bucketsOf(input, unit);
     final happened = List<int>.filled(starts.length, 0);
     final missed = List<int>.filled(starts.length, 0);
     final perWeekday = List<int>.filled(8, 0);
     final startMinutes = <int>[];
     final spanStarts = <int>[];
     final spanEnds = <int>[];
-    final firstWeek = _weekStartOf(span.start, input);
     for (final sample in countedSamples) {
       final event = input.events[sample.eventId]!;
       final day = sample.day;
-      final index = switch (unit) {
-        ReportTrendUnit.day => day.difference(span.start).inDays,
-        ReportTrendUnit.week =>
-          _weekStartOf(day, input).difference(firstWeek).inDays ~/ 7,
-        ReportTrendUnit.month =>
-          (day.year - span.start.year) * 12 + day.month - span.start.month,
-      };
+      final index = indexOf(day);
       if (_isMissed(sample, event)) {
         missed[index]++;
         continue;

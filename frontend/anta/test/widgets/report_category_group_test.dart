@@ -33,6 +33,7 @@ class _Log {
   int toggles = 0;
   int mores = 0;
   int showAsList = 0;
+  int details = 0;
   final dated = <ReportDatedRow>[];
   final routines = <ReportRoutineRow>[];
   final presence = <(ReportDatedRow, bool)>[];
@@ -54,6 +55,7 @@ class _GroupHost extends StatefulWidget {
     this.listEnabled = true,
     this.measures,
     this.tag,
+    this.detail = false,
   });
 
   final ReportCard card;
@@ -73,6 +75,9 @@ class _GroupHost extends StatefulWidget {
 
   /// The tag a By tag group stands for.
   final ReportTag? tag;
+
+  /// Whether "Over time" has a tap; without one the group draws no such row.
+  final bool detail;
 
   @override
   State<_GroupHost> createState() => _GroupHostState();
@@ -105,6 +110,7 @@ class _GroupHostState extends State<_GroupHost> {
       onRoutineTap: log.routines.add,
       onPresence: (row, missed) => log.presence.add((row, missed)),
       onShowAsList: widget.listEnabled ? () => log.showAsList++ : null,
+      onDetail: widget.detail ? () => log.details++ : null,
       today: widget.today,
       spansMonths: widget.spansMonths,
       use24Hour: MediaQuery.alwaysUse24HourFormatOf(context),
@@ -318,6 +324,7 @@ void main() {
     ReportMeasures? measures,
     ReportTag? tag,
     bool boldText = false,
+    bool detail = false,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -356,6 +363,7 @@ void main() {
             listEnabled: listEnabled,
             measures: measures,
             tag: tag,
+            detail: detail,
           ),
         ),
       ),
@@ -1138,6 +1146,201 @@ void main() {
     });
   });
 
+  group('Over time', () {
+    final detailId = SemanticsIds.reportDetailGroupOpen(
+      ReportCard.categories.name,
+      'gym',
+    );
+
+    /// The [FormActionRow] whose semantics carry [id].
+    Finder actionRow(String id) => find.ancestor(
+      of: find.descendant(of: byId(id), matching: find.byType(Text)),
+      matching: find.byType(FormActionRow),
+    );
+
+    ReportGroupRows rowsOf(
+      int count, {
+      ReportCard card = ReportCard.categories,
+      bool open = true,
+      bool expanded = false,
+      bool wired = true,
+    }) => ReportGroupRows(
+      card: card,
+      group: groupOf(gymDays(count)),
+      events: events,
+      labels: ReportLabels(lookupAppLocalizations(const Locale('en'))),
+      open: open,
+      expanded: expanded,
+      onToggle: () {},
+      onMore: () {},
+      onShowAsList: () {},
+      onDetail: wired ? () {} : null,
+      today: today,
+      spansMonths: true,
+      use24Hour: true,
+    );
+
+    String slot(ReportGroupRows rows, int index) =>
+        (rows.keyOf(index) as ValueKey<String>).value.split('/').last;
+
+    /// "Over time" starts right under [above], the shell's hairline between.
+    void expectUnder(WidgetTester tester, Finder above, {String? reason}) {
+      final top = tester.getRect(actionRow(detailId)).top;
+      final bottom = tester.getRect(above).bottom;
+      expect(top, greaterThanOrEqualTo(bottom), reason: reason);
+      expect(top, lessThanOrEqualTo(bottom + 1), reason: reason);
+    }
+
+    test('wired and open, every combination gains one row, last, under its '
+        'own stable key; the rows before it keep their keys', () {
+      for (final count in [3, 4, 12, ReportMetrics.maxListRows + 1]) {
+        for (final expanded in [false, true]) {
+          for (final open in [false, true]) {
+            final plain = rowsOf(
+              count,
+              open: open,
+              expanded: expanded,
+              wired: false,
+            );
+            final wired = rowsOf(count, open: open, expanded: expanded);
+            final reason = '$count rows, open $open, expanded $expanded';
+            expect(
+              wired.rowCount,
+              plain.rowCount + (open ? 1 : 0),
+              reason: reason,
+            );
+            for (var i = 0; i < plain.rowCount; i++) {
+              expect(wired.keyOf(i), plain.keyOf(i), reason: '$reason, $i');
+            }
+            final keys = {
+              for (var i = 0; i < wired.rowCount; i++) wired.keyOf(i),
+            };
+            expect(keys, hasLength(wired.rowCount), reason: reason);
+            if (open) {
+              expect(
+                wired.keyOf(wired.rowCount - 1),
+                ValueKey<String>('categories/gym/detail'),
+                reason: reason,
+              );
+            } else {
+              expect(slot(wired, wired.rowCount - 1), 'h', reason: reason);
+            }
+          }
+        }
+      }
+    });
+
+    test('a capped expansion ends Show as list, Show less, Over time', () {
+      final rows = rowsOf(ReportMetrics.maxListRows + 1, expanded: true);
+      expect(rows.rowCount, 1 + ReportMetrics.maxListRows + 3);
+      expect(slot(rows, rows.rowCount - 3), 'list');
+      expect(slot(rows, rows.rowCount - 2), 'more');
+      expect(slot(rows, rows.rowCount - 1), 'detail');
+    });
+
+    test('a Missed or an Ahead group never gains it, wired or not', () {
+      for (final card in [ReportCard.missed, ReportCard.ahead]) {
+        expect(
+          rowsOf(12, card: card).rowCount,
+          rowsOf(12, card: card, wired: false).rowCount,
+          reason: card.name,
+        );
+      }
+    });
+
+    testWidgets('an open wired group ends in "Over time": after "n more", '
+        'and after "Show less" once expanded', (tester) async {
+      await pump(
+        tester,
+        groupOf(gymDays(12)),
+        detail: true,
+        surface: const Size(360, 1600),
+      );
+      final moreId = more(ReportCard.categories, 'gym');
+      expect(byId(detailId), findsOneWidget);
+      expectUnder(tester, actionRow(moreId), reason: 'under "8 more"');
+      await tester.tap(byId(moreId));
+      await tester.pumpAndSettle();
+      expect(find.text('Show less'), findsOneWidget);
+      expectUnder(tester, actionRow(moreId), reason: 'under "Show less"');
+      expect(
+        tester.getRect(actionRow(detailId)).top,
+        greaterThan(tester.getRect(pickerOf(rowId(gym.id, 1, 12))).top),
+        reason: 'under the last row',
+      );
+    });
+
+    testWidgets('a short group with no disclosure ends in it under its last '
+        'row', (tester) async {
+      await pump(tester, groupOf(gymDays(3)), detail: true);
+      expect(byId(more(ReportCard.categories, 'gym')), findsNothing);
+      expectUnder(tester, pickerOf(rowId(gym.id, 1, 3)));
+    });
+
+    testWidgets('absent while closed, while unwired, and on a wired Missed '
+        'or Ahead group', (tester) async {
+      await pump(tester, groupOf(gymDays(12)), detail: true, open: false);
+      expect(byId(detailId), findsNothing);
+      await tester.tap(byId(header(ReportCard.categories, 'gym')));
+      await tester.pumpAndSettle();
+      expect(byId(detailId), findsOneWidget, reason: 'opened');
+
+      await pump(tester, groupOf(gymDays(12)));
+      expect(byId(detailId), findsNothing);
+      expect(find.text('Over time'), findsNothing);
+
+      for (final card in [ReportCard.missed, ReportCard.ahead]) {
+        await pump(
+          tester,
+          groupOf(gymDays(12), missed: 12),
+          card: card,
+          detail: true,
+        );
+        expect(
+          byId(SemanticsIds.reportDetailGroupOpen(card.name, 'gym')),
+          findsNothing,
+          reason: card.name,
+        );
+        expect(find.text('Over time'), findsNothing, reason: card.name);
+      }
+    });
+
+    testWidgets('one button node: "Gym over time", its id, a tap that '
+        'reaches onDetail', (tester) async {
+      final handle = tester.ensureSemantics();
+      final log = await pump(tester, groupOf(gymDays(12)), detail: true);
+      final data = tester.getSemantics(byId(detailId)).getSemanticsData();
+      expect(data.label, 'Gym over time');
+      expect(data.flagsCollection.isButton, isTrue);
+      expect(data.flagsCollection.isEnabled, Tristate.isTrue);
+      expect(find.text('Over time'), findsOneWidget);
+      await tester.tap(byId(detailId));
+      await tester.pumpAndSettle();
+      expect(log.details, 1);
+      expect(log.toggles, 0);
+      expect(log.mores, 0);
+      expect(byId(detailId), findsOneWidget, reason: 'the group stays open');
+      handle.dispose();
+    });
+
+    testWidgets('48 at 1.0; German at 2.0 on 360 reads "Im Zeitverlauf" '
+        'with no overflow, 52 as the other disclosure rows', (tester) async {
+      await pump(tester, groupOf(gymDays(12)), detail: true);
+      expect(tester.getSize(actionRow(detailId)).height, closeTo(48, 0.5));
+
+      await pump(
+        tester,
+        groupOf(gymDays(12)),
+        detail: true,
+        locale: const Locale('de'),
+        textScale: 2.0,
+        surface: const Size(360, 1600),
+      );
+      expect(find.text('Im Zeitverlauf'), findsOneWidget);
+      expect(tester.getSize(actionRow(detailId)).height, closeTo(52, 0.5));
+    });
+  });
+
   group('By tag', () {
     DateTime gymDay(int day) => DateTime.utc(2026, 1, day);
 
@@ -1204,11 +1407,13 @@ void main() {
       Size surface = const Size(360, 780),
       Brightness brightness = Brightness.light,
       bool boldText = false,
+      bool detail = false,
     }) => pump(
       tester,
       groupFor(tag),
       card: ReportCard.tags,
       tag: tag,
+      detail: detail,
       open: open,
       fraction: fraction,
       spansMonths: spansMonths,
@@ -1666,6 +1871,38 @@ void main() {
         closeTo(62, 1),
       );
       expectWholeCaption(tester, 'dark');
+    });
+
+    testWidgets('an open wired tag ends in "Over time": the tag\'s id, '
+        '"tag ana over time", its tap; closed or unwired, none', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final id = SemanticsIds.reportDetailTagOpen('ana');
+      await pumpTag(tester, ana, detail: true);
+      expect(byId(id), findsNothing, reason: 'closed');
+
+      final log = await pumpTag(tester, ana, open: true, detail: true);
+      final data = tester.getSemantics(byId(id)).getSemanticsData();
+      expect(data.label, 'tag ana over time');
+      expect(data.flagsCollection.isButton, isTrue);
+      expect(
+        byId(SemanticsIds.reportDetailGroupOpen(ReportCard.tags.name, 'ana')),
+        findsNothing,
+      );
+      final rows = find.byType(FormRowShell);
+      expect(
+        find.descendant(of: rows.last, matching: byId(id)),
+        findsOneWidget,
+        reason: 'the last row, after "2 more"',
+      );
+      await tester.tap(byId(id));
+      await tester.pumpAndSettle();
+      expect(log.details, 1);
+
+      await pumpTag(tester, ana, open: true);
+      expect(byId(id), findsNothing, reason: 'unwired');
+      handle.dispose();
     });
   });
 }

@@ -13,7 +13,9 @@ import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_report.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/report_detail.dart';
 import 'package:anta/models/report_look.dart';
+import 'package:anta/pages/calendar_report_detail_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_report_service.dart';
@@ -22,6 +24,7 @@ import 'package:anta/widgets/agenda_period_nav.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/report_body.dart';
 import 'package:anta/widgets/report_totals_card.dart';
 
 /// Drives [CalendarReportPage] for its suite: opens it over a loaded
@@ -257,6 +260,39 @@ class ReportRobot {
     final sheet = find.byType(EventDetailSheet);
     if (sheet.evaluate().isEmpty) return null;
     return tester.widget<EventDetailSheet>(sheet);
+  }
+
+  /// The subject of the detail page a card's tap pushed, or null while none
+  /// is up.
+  ReportDetailSubject? get detailSubject {
+    final page = find.byType(CalendarReportDetailPage);
+    if (page.evaluate().isEmpty) return null;
+    return tester.widget<CalendarReportDetailPage>(page).subject;
+  }
+
+  /// How many detail pages are pushed, covered ones included: a second
+  /// activation must push none.
+  int get detailCount => find
+      .byType(CalendarReportDetailPage, skipOffstage: false)
+      .evaluate()
+      .length;
+
+  /// Whether the pushed detail reads the report's own bloc (D1), so a mark
+  /// made under it refolds both; the report is offstage under it.
+  bool get detailReadsReportBloc => identical(
+    tester
+        .element(find.byType(CalendarReportDetailPage))
+        .read<CalendarReportBloc>(),
+    tester
+        .element(find.byType(ReportBody, skipOffstage: false))
+        .read<CalendarReportBloc>(),
+  );
+
+  /// The system back from a detail page — the device flows' `key back` —
+  /// and the route run out.
+  Future<void> backFromDetail() async {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
   }
 
   /// Taps [finder] and runs the sheet it opens in.

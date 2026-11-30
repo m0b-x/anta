@@ -405,12 +405,13 @@ mixin _OverviewData on _OverviewLoading {
       case AgendaDayListMode.month:
         final bucket = _bucketOf(_month);
         if (_matcher != null) {
-          _filteredBars[AgendaMonthStore.keyOf(_month)] ??=
-              AgendaMonthStore.buildBars(
-                bucket,
-                maxBars: store.maxBars,
-                rule: store.barRule,
-              );
+          _filteredBars[AgendaMonthStore.keyOf(
+            _month,
+          )] ??= AgendaMonthStore.buildBars(
+            bucket,
+            maxBars: store.maxBars,
+            rule: store.barRule,
+          );
         }
         _monthBucket = bucket;
         _totals = {};

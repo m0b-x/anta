@@ -61,7 +61,10 @@ class PushPairingGateway implements PairingGateway {
   Stream<PairRecord?> watchPair(String pairId) => _inner.watchPair(pairId);
 
   @override
-  Future<void> endPair({required String pairId, required String endedBy}) async {
+  Future<void> endPair({
+    required String pairId,
+    required String endedBy,
+  }) async {
     await _inner.endPair(pairId: pairId, endedBy: endedBy);
     unawaited(_registry().endedByMe(pairId, endedBy));
   }
@@ -79,8 +82,7 @@ class PushPairingGateway implements PairingGateway {
   Future<void> deletePair(String pairId) => _inner.deletePair(pairId);
 
   @override
-  Future<List<String>> findOwnInvites(String uid) =>
-      _inner.findOwnInvites(uid);
+  Future<List<String>> findOwnInvites(String uid) => _inner.findOwnInvites(uid);
 
   @override
   Future<void> writePushDevice({
@@ -102,11 +104,8 @@ class PushPairingGateway implements PairingGateway {
     required String pairId,
     required String uid,
     required Iterable<String> deviceIds,
-  }) => _inner.removePushDevices(
-    pairId: pairId,
-    uid: uid,
-    deviceIds: deviceIds,
-  );
+  }) =>
+      _inner.removePushDevices(pairId: pairId, uid: uid, deviceIds: deviceIds);
 
   @override
   Future<String?> readPushRelay() => _inner.readPushRelay();

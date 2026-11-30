@@ -7848,3 +7848,86 @@ beside each; §5.3 walks every case; §7.1 is what was built).
   with the feasts layer — the record's §9 and
   `docs/religious-calendar-roadmap.md` §4.5); a "Fasting rows" choice;
   fasting in the year tiles.
+
+## Addendum (2026-11-29 → 30): the Report's detail pages
+
+The Report's cards summarised and stopped: a bar per month with no number,
+a strip of twelve tints, a heatmap, an area's share. The owner asked for
+the level under them — "I'd like to have that section when I click on it
+get me to a page that says how many did I miss and got each month. Same
+with every relevant section" — and delegated every decision. The record is
+`docs/calendar-report-details-roadmap.md` (§3 the audit card by card, D1–D26
+with the option not taken beside each, §6 every case, §9.1 what was built);
+the designer's spec is `docs/calendar-report-details-spec.md`.
+
+- **What opens what.** Nine of the thirteen cards gained a way down; the
+  four that are already lists (Insights, Due soon, Missed, Ahead) did not.
+  A Totals tile, the Over time card, a Balance row, a Months strip and the
+  new "Over time" row that closes an open Categories or By tag group open
+  the **Over time page**; a Goals row opens the **Goal page**; the When
+  card opens the **When page**; a Records row opens the overview's list on
+  the record's days. A goal's and a strip's tap no longer reveal the
+  Categories group (analytics S4 G, superseded for those rows); an
+  insight's still does. One callback carries it all,
+  `ReportBody.onDetail(ReportDetailSubject)`; a surface that passes none —
+  the guide's stage — draws and behaves exactly as before.
+- **The cue.** Whatever opens ends its name line in a chevron — a meter
+  row's label, a tile's label, the When card's caption line — and the Over
+  time card wears it in its top row after the peak figure, where it costs
+  no height in any cell. Never a trailing column: measured, it took a
+  caption line from the Goals rows and shortened every meter.
+- **The Over time page** is a subject's measure per period, then by part.
+  Subjects (`ReportScope`): the whole report, a category, a life area, a
+  tag, an event. Measures (the Show menu): Events · Attendance · Hours ·
+  Tasks · Money, the ones the subject has nothing of disabled in place.
+  Units (the By menu): Day up to 31 days, Week past 7, Month across two
+  calendar months, opening on the chart's own — so its rows are the
+  chart's columns. Every period of the span is a row, oldest first, zero
+  periods included; a period after today reads what is ahead; a row opens
+  the overview's list on its days exactly when its caption shows a figure.
+  Under the periods the subject's parts by the same measure — categories
+  for the whole report and for an area, events for a category or a tag —
+  each opening its own page: the way down to one event's months.
+- **The numbers are the card's.** A period's figures are the report's own
+  totals rule applied to that period's days
+  (`CalendarReportBuilder.foldBreakdown` over `foldTotals`): kept, missed,
+  attended and hours sum to the tiles, and under the chart's unit kept and
+  missed are its columns. Folded on demand and never in the main fold;
+  `CalendarReport`, the fold, the service's memo key and the benchmark's
+  bound are untouched. The service keeps each report's input **by the
+  report object**, so a breakdown counts the report it was asked for and
+  nothing newer, scans nothing, and dies with its report.
+- **The Goal page**: the goal's own row as the Goals card draws it, the
+  target in the category editor's words, the year's tally, and one row per
+  period of the span — its days, value over target, the state's glyph — or
+  for a *max gap* goal the last time and the longest gap. **The When page**:
+  the heatmap, then hours and share per weekday and per hour that holds
+  time.
+- **Nothing moves with the numbers.** Every row's caption lines come from
+  templates, widened to the page's largest figure; the summary rows are a
+  label over such a caption, so a step from October to the year moves
+  nothing. An empty subject's page is one sentence and its footer.
+- **The page.** `CalendarReportDetailPage`, pushed with no destination
+  stamp (never restored at launch) under the report's own bloc, with the
+  report's band — ◄ ► step the shared bloc, so the report underneath is on
+  the same period on the way back. Its own small bloc (`ReportDetailBloc`)
+  holds the Show and By picks and re-asks the breakdown when the report
+  refolds.
+- **A crash older than this work.** Wiring the cards made a rare dropped
+  semantics frame (the report record's D44) deterministic, and bisecting
+  it found the cause: the report page read `ModalRoute.of(context)` in
+  `didChangeDependencies` to subscribe to the route observer, so every
+  push over it rebuilt the whole page in the push frame, which Flutter
+  3.44 turns into a null semantics geometry when the page is scrolled.
+  `lib/widgets/route_subscription.dart` — a leaf that owns that dependency
+  — is the fix for both report pages; seven other pages carry the same
+  pattern (the record's §11).
+- **Tests.** Seven invariants tie the breakdown to the report, each
+  checked against `fold` of the same input; the page suite pins every
+  entry point, that a push rebuilds nothing of the page, and when each
+  page asks again. The whole suite went from 19,513 to 19,884.
+- **Device pass**: flows `36_report_details` and `37_report_goal` join the
+  calendar suite; `33_report_year` follows a strip to its page.
+- **Not built** (the record's §11): last year's marker per period;
+  sharing a breakdown; the event's sheet from its own page; a goal's
+  periods before the span.

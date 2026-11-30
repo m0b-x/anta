@@ -8,6 +8,7 @@ import 'package:anta/constants/analytics_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/category_profiles.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/report_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -21,7 +22,9 @@ import 'package:anta/models/date_range.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/overview_view.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/report_breakdown.dart';
 import 'package:anta/models/report_cards.dart';
+import 'package:anta/models/report_detail.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_report_service.dart';
 import 'package:anta/utils/calendar_report_builder.dart';
@@ -34,6 +37,8 @@ import 'package:anta/widgets/report_analytics_cards.dart';
 import 'package:anta/widgets/report_body.dart';
 import 'package:anta/widgets/report_group_stack.dart';
 import 'package:anta/widgets/report_totals_card.dart';
+import 'package:anta/widgets/report_trend_chart.dart';
+import 'package:anta/widgets/report_when_chart.dart';
 import 'package:anta/widgets/report_year_cards.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -216,6 +221,7 @@ void main() {
       required String? beside,
     })?
     onShare,
+    void Function(ReportDetailSubject subject)? onDetail,
     ReportCards cards = ReportCards.defaults,
   }) async {
     addTearDown(tester.view.reset);
@@ -271,6 +277,7 @@ void main() {
                       onReveal: onReveal,
                       onMoreCategories: onMoreCategories,
                       onShare: onShare,
+                      onDetail: onDetail,
                       cards: cards,
                     ),
                   ),
@@ -1125,19 +1132,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a strip whose category is past the Categories cap opens the '
-        'More categories sheet, handed the report (S4 G)', (tester) async {
+    testWidgets('a strip whose category is past the Categories cap opens its '
+        'Over time page by month, never the More categories sheet (D14)', (
+      tester,
+    ) async {
       final past = wide.categories[ReportMetrics.maxCategoryRows].categoryId;
       expect(ReportBody.stripIds(wide), contains(past));
       // The Months card caps its strips too: open, so the strip is drawn.
       folds.setMonthsExpanded(true);
       final handed = <({CalendarReport report, int largest, bool months})>[];
+      final subjects = <ReportDetailSubject>[];
       await pumpBody(
         tester,
         shown: wide,
         period: year,
         onMoreCategories: (report, {required largest, required spansMonths}) =>
             handed.add((report: report, largest: largest, months: spansMonths)),
+        onDetail: subjects.add,
       );
       final strip = byId(SemanticsIds.reportYearMonths(past));
       await tester.scrollUntilVisible(
@@ -1153,10 +1164,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(strip);
       await tester.pumpAndSettle();
-      expect(handed, hasLength(1));
-      expect(handed.single.report, same(wide));
-      expect(handed.single.largest, wide.categories.first.count);
-      expect(handed.single.months, isTrue);
+      expect(handed, isEmpty);
+      expect(subjects, [
+        ReportTimeDetail(
+          ReportScopeCategory(past),
+          measure: ReportTimeDetail.measureOfPrimary(
+            wide.measures[past]?.primary ?? ReportMeasure.count,
+          ),
+          unit: ReportTrendUnit.month,
+        ),
+      ]);
       expect(pushes.pushes, 0);
       expect(tester.takeException(), isNull);
     });
@@ -1179,8 +1196,8 @@ void main() {
       return (strip, row);
     }
 
-    testWidgets('with only onMoreCategories a strip inside the Categories cap '
-        'is a read row, and one past it still opens the sheet', (tester) async {
+    testWidgets('with only onMoreCategories every strip is a read row, inside '
+        'the Categories cap or past it (D14)', (tester) async {
       final inside = wide.categories.first.categoryId;
       final past = wide.categories[ReportMetrics.maxCategoryRows].categoryId;
       folds.setMonthsExpanded(true);
@@ -1192,23 +1209,20 @@ void main() {
         onMoreCategories: (_, {required largest, required spansMonths}) =>
             sheets++,
       );
-      final (insideStrip, insideRow) = await stripOf(tester, inside);
-      expect(insideRow.onTap, isNull);
-      await tester.tap(insideStrip);
-      await tester.pumpAndSettle();
+      for (final id in [inside, past]) {
+        final (strip, row) = await stripOf(tester, id);
+        expect(row.onTap, isNull, reason: id);
+        expect(row.labelTrailing, isNull, reason: id);
+        await tester.tap(strip);
+        await tester.pumpAndSettle();
+      }
       expect(sheets, 0);
-
-      final (pastStrip, pastRow) = await stripOf(tester, past);
-      expect(pastRow.onTap, isNotNull);
-      await tester.tap(pastStrip);
-      await tester.pumpAndSettle();
-      expect(sheets, 1);
       expect(pushes.pushes, 0);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('with only onReveal a strip inside the Categories cap opens '
-        'its group, and one past it is a read row', (tester) async {
+    testWidgets('with only onReveal every strip is a read row, inside the '
+        'Categories cap or past it (D14)', (tester) async {
       final inside = wide.categories.first.categoryId;
       final past = wide.categories[ReportMetrics.maxCategoryRows].categoryId;
       folds.setMonthsExpanded(true);
@@ -1219,17 +1233,14 @@ void main() {
         period: year,
         onReveal: () => reveals++,
       );
-      final (pastStrip, pastRow) = await stripOf(tester, past);
-      expect(pastRow.onTap, isNull);
-      await tester.tap(pastStrip);
-      await tester.pumpAndSettle();
+      for (final id in [past, inside]) {
+        final (strip, row) = await stripOf(tester, id);
+        expect(row.onTap, isNull, reason: id);
+        expect(row.labelTrailing, isNull, reason: id);
+        await tester.tap(strip);
+        await tester.pumpAndSettle();
+      }
       expect(reveals, 0);
-
-      final (insideStrip, insideRow) = await stripOf(tester, inside);
-      expect(insideRow.onTap, isNotNull);
-      await tester.tap(insideStrip);
-      await tester.pumpAndSettle();
-      expect(reveals, 1);
       expect(pushes.pushes, 0);
       expect(tester.takeException(), isNull);
     });
@@ -1514,33 +1525,202 @@ void main() {
       expect(scrollOf(tester).maxScrollExtent, 574);
     });
 
-    testWidgets('a strip\'s tap opens its Categories group and lands its '
-        'header at the top (S4 G)', (tester) async {
+    testWidgets('a strip\'s tap opens its category\'s Over time page by '
+        'month on the category\'s primary, and opens no group (D14)', (
+      tester,
+    ) async {
       var reveals = 0;
+      final subjects = <ReportDetailSubject>[];
       // Closed by its header on an earlier visit.
       folds.setOpen(ReportCard.categories, 'other', false);
+      final shown = wholeYear();
       await pumpBody(
         tester,
         surface: const Size(360, 520),
         period: year2025,
-        shown: wholeYear(),
+        shown: shown,
         onReveal: () => reveals++,
+        onDetail: subjects.add,
       );
-      final strip = byId(SemanticsIds.reportYearMonths('other'));
-      await tester.scrollUntilVisible(strip, 200, scrollable: bodyScrollable());
-      await tester.pumpAndSettle();
-      await tester.tap(strip);
-      await tester.pumpAndSettle();
-      expect(reveals, 1);
-      expect(folds.isOpen(ReportCard.categories, 'other'), isTrue);
-      expect(
-        tester
-            .getTopLeft(byId(SemanticsIds.reportGroup('categories', 'other')))
-            .dy,
-        closeTo(bodyTop(tester), 1),
-      );
+      for (final id in ['gym', 'other']) {
+        final strip = byId(SemanticsIds.reportYearMonths(id));
+        await tester.scrollUntilVisible(
+          strip,
+          200,
+          scrollable: bodyScrollable(),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(strip);
+        await tester.pumpAndSettle();
+      }
+      expect(subjects, [
+        for (final id in ['gym', 'other'])
+          ReportTimeDetail(
+            ReportScopeCategory(id),
+            measure: ReportTimeDetail.measureOfPrimary(
+              shown.measures[id]?.primary ?? ReportMeasure.count,
+            ),
+            unit: ReportTrendUnit.month,
+          ),
+      ]);
+      expect(reveals, 0);
+      expect(folds.isOpen(ReportCard.categories, 'other'), isFalse);
       expect(pushes.pushes, 0);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Goals row opens its Goal page, a goal whose category has '
+        'no Categories group too (D14)', (tester) async {
+      final subjects = <ReportDetailSubject>[];
+      final shown = wholeYear(goals: [weekly('gym'), weekly('cardio')]);
+      expect(
+        shown.categories.map((group) => group.categoryId),
+        isNot(contains('cardio')),
+      );
+      await pumpBody(
+        tester,
+        period: year2025,
+        shown: shown,
+        onDetail: subjects.add,
+      );
+      for (final id in ['gym', 'cardio']) {
+        await tester.tap(byId(SemanticsIds.reportGoal(id)));
+        await tester.pumpAndSettle();
+      }
+      expect(subjects, const [
+        ReportGoalDetail('gym'),
+        ReportGoalDetail('cardio'),
+      ]);
+      expect(pushes.pushes, 0);
+    });
+
+    testWidgets('a Records row lists its record\'s days: a month record over '
+        'the page\'s allowlist, a gap over its category (D14)', (tester) async {
+      final gap = ReportRecord(
+        kind: ReportRecordKind.longestGap,
+        categoryId: 'gym',
+        value: 20,
+        start: DateTime.utc(2025, 3, 1),
+        end: DateTime.utc(2025, 3, 20),
+      );
+      final listed = <({DateTime start, DateTime end, Set<String> ids})>[];
+      final subjects = <ReportDetailSubject>[];
+      await pumpBody(
+        tester,
+        period: year2025,
+        categoryIds: const {'gym', 'other'},
+        shown: wholeYear(year: yearOf(records: [busiestMonth, gap])),
+        onShowAsList: ({required start, required end, required categoryIds}) =>
+            listed.add((start: start, end: end, ids: categoryIds)),
+        onDetail: subjects.add,
+      );
+      for (final id in [
+        SemanticsIds.reportYearRecord('busiest-month'),
+        SemanticsIds.reportYearRecordGap('gym'),
+      ]) {
+        await tester.scrollUntilVisible(
+          byId(id),
+          200,
+          scrollable: bodyScrollable(),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(byId(id));
+        await tester.pumpAndSettle();
+      }
+      // A set compares by identity inside a record: its contents apart.
+      expect(
+        [for (final (:start, :end, ids: _) in listed) (start, end)],
+        [(busiestMonth.start, busiestMonth.end!), (gap.start, gap.end!)],
+      );
+      expect(listed.first.ids, {'gym', 'other'});
+      expect(listed.last.ids, {'gym'});
+      expect(subjects, isEmpty, reason: 'a record opens the list, no page');
+    });
+
+    testWidgets('the most social month lists the Social categories the '
+        'builder counted; with none, the page\'s allowlist', (tester) async {
+      addTearDown(CategoryProfiles.resetCache);
+      expect(wholeYear().measures.keys, containsAll(['gym', 'other']));
+      final listed = <Set<String>>[];
+      Future<void> tapSocial() async {
+        await pumpBody(
+          tester,
+          period: year2025,
+          categoryIds: const {'gym', 'other'},
+          shown: wholeYear(year: yearOf(records: [socialMonth])),
+          onShowAsList:
+              ({required start, required end, required categoryIds}) =>
+                  listed.add(categoryIds),
+          onDetail: (_) {},
+        );
+        final id = SemanticsIds.reportYearRecord('social-month');
+        await tester.scrollUntilVisible(
+          byId(id),
+          200,
+          scrollable: bodyScrollable(),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(byId(id));
+        await tester.pumpAndSettle();
+      }
+
+      CategoryProfiles.updateCache(const {
+        'other': CategoryProfile(
+          id: 'p-other',
+          categoryId: 'other',
+          kind: CategoryKind.social,
+        ),
+      });
+      await tapSocial();
+      CategoryProfiles.resetCache();
+      await tapSocial();
+      expect(listed, [
+        {'other'},
+        {'gym', 'other'},
+      ]);
+    });
+
+    testWidgets('with onDetail null no Goals row or Months strip has a '
+        'chevron or a tap; with onShowAsList null no Records row has (D15)', (
+      tester,
+    ) async {
+      await pumpBody(
+        tester,
+        period: year2025,
+        shown: wholeYear(),
+        onReveal: () {},
+        onMoreCategories: (_, {required largest, required spansMonths}) {},
+      );
+      final seen = <String>{};
+      await scrollThrough(tester, () {
+        for (final element in find.byType(FormMeterRow).evaluate()) {
+          final row = element.widget as FormMeterRow;
+          final id = row.identifier ?? '';
+          if (!id.startsWith('report-goal-') &&
+              !id.startsWith('report-year-')) {
+            continue;
+          }
+          seen.add(id.startsWith('report-goal-') ? 'goal' : id);
+          expect(row.onTap, isNull, reason: id);
+          expect(
+            find.descendant(
+              of: find.byWidget(row),
+              matching: find.byType(FormChevron),
+            ),
+            findsNothing,
+            reason: id,
+          );
+        }
+      });
+      expect(
+        seen,
+        containsAll([
+          'goal',
+          SemanticsIds.reportYearRecord('busiest-month'),
+          SemanticsIds.reportYearMonths('gym'),
+        ]),
+      );
+      expect(pushes.pushes, 0);
     });
 
     testWidgets('with onReveal null a strip is a read row', (tester) async {
@@ -1706,6 +1886,8 @@ void main() {
       CalendarReport? compared,
       DateRange? previousSpan,
       DateRange? previousCounted,
+      Map<String, ReportMeasures>? measures,
+      List<ReportCategoryGroup>? ahead,
     }) {
       final from = base ?? report;
       return CalendarReport(
@@ -1723,8 +1905,8 @@ void main() {
         categories: from.categories,
         trend: from.trend,
         missed: from.missed,
-        ahead: from.ahead,
-        measures: from.measures,
+        ahead: ahead ?? from.ahead,
+        measures: measures ?? from.measures,
         tags: tags,
         when: when,
         balance: balance,
@@ -2632,6 +2814,408 @@ void main() {
       await scrollThrough(tester, () => expect(tester.takeException(), isNull));
       expect(byId(SemanticsIds.reportCompare), findsOneWidget);
     });
+
+    // The details' taps (D14, D15, the details record §5.1).
+    group('onDetail', () {
+      const sixTiles = [
+        ReportTileValue(tile: ReportTile.events, value: 12),
+        ReportTileValue(tile: ReportTile.planned, value: 4),
+        ReportTileValue(tile: ReportTile.attended, value: 9, of: 10),
+        ReportTileValue(tile: ReportTile.missed, value: 1),
+        ReportTileValue(tile: ReportTile.hours, value: 300),
+        ReportTileValue(tile: ReportTile.tasks, value: 3, of: 4),
+      ];
+
+      Finder within<T extends Widget>(Type type) =>
+          find.descendant(of: find.byType(T), matching: find.byType(type));
+
+      /// No cue and no ink on the three detail cards, wherever they stand.
+      void expectInert() {
+        expect(within<ReportTotalsCard>(FormChevron), findsNothing);
+        expect(within<ReportTotalsCard>(InkWell), findsNothing);
+        expect(within<ReportTrendChart>(FormChevron), findsNothing);
+        expect(within<ReportTrendChart>(InkWell), findsNothing);
+        expect(within<ReportWhenChart>(FormChevron), findsNothing);
+        expect(within<ReportWhenChart>(InkWell), findsNothing);
+      }
+
+      testWidgets('null: no chevron and no tap on Totals, Over time or When', (
+        tester,
+      ) async {
+        await pumpBody(tester, shown: s5(when: when));
+        final seen = <String>{};
+        await scrollThrough(tester, () {
+          expectInert();
+          for (final type in [
+            ReportTotalsCard,
+            ReportTrendChart,
+            ReportWhenChart,
+          ]) {
+            if (find.byType(type).evaluate().isNotEmpty) seen.add('$type');
+          }
+        });
+        expect(seen, hasLength(3));
+        expect(pushes.pushes, 0);
+      });
+
+      testWidgets('each Totals tile opens the whole report on its measure', (
+        tester,
+      ) async {
+        final subjects = <ReportDetailSubject>[];
+        await pumpBody(
+          tester,
+          shown: s5(tiles: sixTiles),
+          onDetail: subjects.add,
+        );
+        expect(
+          within<ReportTotalsCard>(FormChevron),
+          findsNWidgets(sixTiles.length),
+        );
+        for (final value in sixTiles) {
+          await tester.tap(byId(SemanticsIds.reportTile(value.tile.name)));
+        }
+        expect(subjects, const [
+          ReportTimeDetail(ReportScopeAll()),
+          ReportTimeDetail(ReportScopeAll()),
+          ReportTimeDetail(
+            ReportScopeAll(),
+            measure: ReportBreakdownMeasure.attendance,
+          ),
+          ReportTimeDetail(
+            ReportScopeAll(),
+            measure: ReportBreakdownMeasure.attendance,
+          ),
+          ReportTimeDetail(
+            ReportScopeAll(),
+            measure: ReportBreakdownMeasure.hours,
+          ),
+          ReportTimeDetail(
+            ReportScopeAll(),
+            measure: ReportBreakdownMeasure.tasks,
+          ),
+        ]);
+      });
+
+      testWidgets('a tile opens only where its measure has something: Hours '
+          'and Tasks reading nothing are inert beside Events', (tester) async {
+        final base = s5(tiles: sixTiles);
+        final subjects = <ReportDetailSubject>[];
+        await pumpBody(
+          tester,
+          shown: CalendarReport(
+            span: base.span,
+            today: base.today,
+            tense: base.tense,
+            countedTo: base.countedTo,
+            events: base.events,
+            tiles: base.tiles,
+            skippedDays: base.skippedDays,
+            aheadCount: base.aheadCount,
+            categories: base.categories,
+            missed: base.missed,
+            ahead: base.ahead,
+            measures: base.measures,
+            totals: const ReportTotals(
+              occurrences: 12,
+              kept: 11,
+              missed: 1,
+              attended: 9,
+              tracked: 10,
+              minutesKept: 0,
+              minutesAll: 0,
+              tasksTicked: 0,
+              tasksTotal: 0,
+            ),
+          ),
+          onDetail: subjects.add,
+        );
+        for (final tile in [ReportTile.hours, ReportTile.tasks]) {
+          final cell = byId(SemanticsIds.reportTile(tile.name));
+          expect(
+            find.descendant(of: cell, matching: find.byType(FormChevron)),
+            findsNothing,
+            reason: tile.name,
+          );
+          // An inert tile holds no hit target: the tap lands on nothing.
+          await tester.tap(cell, warnIfMissed: false);
+        }
+        expect(subjects, isEmpty);
+        await tester.tap(byId(SemanticsIds.reportTile(ReportTile.events.name)));
+        expect(subjects, const [ReportTimeDetail(ReportScopeAll())]);
+        expect(
+          within<ReportTotalsCard>(FormChevron),
+          findsNWidgets(sixTiles.length - 2),
+        );
+      });
+
+      testWidgets('the Over time card opens the whole report, the When card '
+          'the When page', (tester) async {
+        final subjects = <ReportDetailSubject>[];
+        await pumpBody(
+          tester,
+          shown: s5(when: when),
+          onDetail: subjects.add,
+        );
+        for (final id in [SemanticsIds.reportTrend, SemanticsIds.reportWhen]) {
+          await tester.scrollUntilVisible(
+            byId(id),
+            300,
+            scrollable: bodyScrollable(),
+          );
+          await tester.ensureVisible(byId(id));
+          await tester.pumpAndSettle();
+          await tester.tap(byId(id));
+        }
+        expect(subjects, const [
+          ReportTimeDetail(ReportScopeAll()),
+          ReportWhenDetail(),
+        ]);
+        expect(within<ReportTrendChart>(FormChevron), findsOneWidget);
+        expect(within<ReportWhenChart>(FormChevron), findsOneWidget);
+      });
+
+      testWidgets('a Balance row opens its area\'s hours; with onDetail null '
+          'no Balance row has a chevron or a tap', (tester) async {
+        Finder balance(LifeArea area) =>
+            byId(SemanticsIds.reportBalance(area.name));
+        Future<void> toBalance() async {
+          await tester.scrollUntilVisible(
+            balance(LifeArea.work),
+            300,
+            scrollable: bodyScrollable(),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        final subjects = <ReportDetailSubject>[];
+        await pumpBody(
+          tester,
+          shown: s5(balance: threeAreas),
+          onDetail: subjects.add,
+        );
+        await toBalance();
+        expect(within<ReportBalanceCard>(FormChevron), findsNWidgets(3));
+        await tester.tap(balance(LifeArea.work));
+        await tester.tap(balance(LifeArea.people));
+        expect(subjects, const [
+          ReportTimeDetail(
+            ReportScopeArea(LifeArea.work),
+            measure: ReportBreakdownMeasure.hours,
+          ),
+          ReportTimeDetail(
+            ReportScopeArea(LifeArea.people),
+            measure: ReportBreakdownMeasure.hours,
+          ),
+        ]);
+
+        await pumpBody(tester, shown: s5(balance: threeAreas));
+        await toBalance();
+        expect(within<ReportBalanceCard>(FormChevron), findsNothing);
+        for (final area in threeAreas.keys) {
+          final row = tester.widget<FormMeterRow>(
+            find.ancestor(
+              of: balance(area),
+              matching: find.byType(FormMeterRow),
+            ),
+          );
+          expect(row.onTap, isNull, reason: area.name);
+        }
+      });
+
+      /// Every "Over time" row a scroll through the body passes, by id.
+      Future<Set<String>> overTimeRows(WidgetTester tester) async {
+        final seen = <String>{};
+        tester.state<ScrollableState>(bodyScrollable()).position.jumpTo(0);
+        await tester.pump();
+        await scrollThrough(tester, () {
+          for (final element in find.byType(FormActionRow).evaluate()) {
+            final id = (element.widget as FormActionRow).identifier ?? '';
+            if (id.startsWith('report-detail-open-')) seen.add(id);
+          }
+        });
+        return seen;
+      }
+
+      Future<void> tapRow(WidgetTester tester, String id) async {
+        tester.state<ScrollableState>(bodyScrollable()).position.jumpTo(0);
+        await tester.pump();
+        await tester.scrollUntilVisible(
+          byId(id),
+          300,
+          scrollable: bodyScrollable(),
+        );
+        await tester.ensureVisible(byId(id));
+        await tester.pumpAndSettle();
+        await tester.tap(byId(id));
+        await tester.pumpAndSettle();
+      }
+
+      final tag = eightTags.first;
+
+      testWidgets('an open Categories group\'s Over time hands its category '
+          'on its primary\'s measure; Missed and Ahead never draw one', (
+        tester,
+      ) async {
+        expect(report.missed, isNotEmpty);
+        // October holds nothing after today: Ahead stands on Gym's group.
+        final ahead = [report.categories.first];
+        const hours = ReportMeasures(
+          categoryId: 'gym',
+          primary: ReportMeasure.hours,
+          profiled: true,
+          minutes: 600,
+        );
+        final subjects = <ReportDetailSubject>[];
+        await pumpBody(
+          tester,
+          shown: s5(measures: const {'gym': hours}, ahead: ahead),
+          onDetail: subjects.add,
+        );
+        final seenCards = <ReportCard>{};
+        await scrollThrough(tester, () {
+          for (final card in [ReportCard.missed, ReportCard.ahead]) {
+            final header = byId(SemanticsIds.reportGroup(card.name, 'gym'));
+            if (header.evaluate().isNotEmpty) seenCards.add(card);
+          }
+        });
+        expect(seenCards, {ReportCard.missed, ReportCard.ahead});
+        expect(await overTimeRows(tester), {
+          for (final group in report.categories)
+            SemanticsIds.reportDetailGroupOpen(
+              ReportCard.categories.name,
+              group.categoryId,
+            ),
+        });
+        for (final id in ['gym', 'other']) {
+          await tapRow(
+            tester,
+            SemanticsIds.reportDetailGroupOpen(ReportCard.categories.name, id),
+          );
+        }
+        expect(subjects, const [
+          ReportTimeDetail(
+            ReportScopeCategory('gym'),
+            measure: ReportBreakdownMeasure.hours,
+          ),
+          ReportTimeDetail(ReportScopeCategory('other')),
+        ]);
+        expect(pushes.pushes, 0);
+      });
+
+      testWidgets('an open tag\'s Over time hands the tag on its events; a '
+          'closed tag has none', (tester) async {
+        final subjects = <ReportDetailSubject>[];
+        await pumpBody(
+          tester,
+          shown: s5(tags: [tag, eightTags[1]]),
+          onDetail: subjects.add,
+        );
+        final id = SemanticsIds.reportDetailTagOpen(tag.key);
+        expect(await overTimeRows(tester), isNot(contains(id)));
+        folds.setOpen(ReportCard.tags, tag.key, true);
+        await pumpBody(
+          tester,
+          shown: s5(tags: [tag, eightTags[1]]),
+          onDetail: subjects.add,
+        );
+        final seen = await overTimeRows(tester);
+        expect(seen, contains(id));
+        expect(
+          seen,
+          isNot(contains(SemanticsIds.reportDetailTagOpen(eightTags[1].key))),
+        );
+        await tapRow(tester, id);
+        expect(subjects, [ReportTimeDetail(ReportScopeTag(tag.key))]);
+      });
+
+      testWidgets('null: no group of any card ends in Over time (D15)', (
+        tester,
+      ) async {
+        folds.setOpen(ReportCard.tags, tag.key, true);
+        await pumpBody(tester, shown: s5(tags: [tag]));
+        expect(await overTimeRows(tester), isEmpty);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is FormActionRow &&
+                widget.label == en.reportSectionOverTime,
+          ),
+          findsNothing,
+        );
+      });
+
+      testWidgets('Totals stays inert before the first report and on an '
+          'empty period', (tester) async {
+        final empty = CalendarReportBuilder.fold(
+          CalendarReportService.sampleInput(
+            ReportRequest(
+              span: october.resolve(today: today, yearBounds: years),
+              events: const [],
+              today: today,
+              weekStart: CalendarWeekStart.monday,
+            ),
+          ),
+        );
+        expect(empty.isEmpty, isTrue);
+        for (final (loading, shown) in [(true, null), (false, empty)]) {
+          await pumpBody(
+            tester,
+            loading: loading,
+            shown: shown,
+            onDetail: (_) => fail('a tile opened'),
+          );
+          final card = tester.widget<ReportTotalsCard>(
+            find.byType(ReportTotalsCard),
+          );
+          expect(card.onTileTap, isNull);
+          expect(within<ReportTotalsCard>(FormChevron), findsNothing);
+          expect(within<ReportTotalsCard>(InkWell), findsNothing);
+        }
+      });
+
+      testWidgets('beside a saved view only the page\'s card opens', (
+        tester,
+      ) async {
+        final viewFold = CalendarReport(
+          span: report.span,
+          today: report.today,
+          tense: report.tense,
+          countedTo: report.countedTo,
+          events: const {},
+          tiles: report.tiles,
+          skippedDays: 0,
+          aheadCount: 0,
+          categories: const [],
+          missed: const [],
+          ahead: const [],
+        );
+        await pumpBody(
+          tester,
+          shown: s5(compare: ReportCompare.view, compared: viewFold),
+          compare: ReportCompare.view,
+          compareView: work,
+          views: const [work],
+          onCompare: (_, _) {},
+          onDetail: (_) {},
+        );
+        final cards = tester
+            .widgetList<ReportTotalsCard>(find.byType(ReportTotalsCard))
+            .toList();
+        expect(cards, hasLength(2));
+        expect(cards.first.onTileTap, isNotNull);
+        expect(cards.last.onTileTap, isNull);
+        for (final type in [FormChevron, InkWell]) {
+          expect(
+            find.descendant(
+              of: find.byWidget(cards.last),
+              matching: find.byType(type),
+            ),
+            findsNothing,
+            reason: '$type',
+          );
+        }
+      });
+    });
   });
 
   group('the owner\'s cards (W)', () {
@@ -2940,18 +3524,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('with Categories off a goal\'s and an insight\'s rows have no '
-        'tap: there is no group to land on', (tester) async {
+    testWidgets('with Categories off an insight\'s row has no tap: there is '
+        'no group to land on; a goal\'s still opens its page (D14)', (
+      tester,
+    ) async {
       Future<void> pump(ReportCards cards) => pumpBody(
         tester,
         period: year,
         shown: everything(insights: [seeds.first.id]),
         cards: cards,
         onReveal: () {},
+        onDetail: (_) {},
       );
-      bool goalTaps() => tester
-          .widget<ReportGoalsCard>(find.byType(ReportGoalsCard))
-          .canTap!(goal);
+      bool goalTaps() =>
+          tester
+              .widget<ReportGoalsCard>(find.byType(ReportGoalsCard))
+              .onGoalTap !=
+          null;
       bool insightTaps() => tester
           .widget<ReportInsightsCard>(find.byType(ReportInsightsCard))
           .canTap!(insight(seeds.first.id));
@@ -2963,7 +3552,7 @@ void main() {
       await pump(
         ReportCards.defaults.toggled(ReportCardKind.categories, false),
       );
-      expect(goalTaps(), isFalse);
+      expect(goalTaps(), isTrue);
       expect(insightTaps(), isFalse);
     });
 
@@ -3027,9 +3616,8 @@ void main() {
       expect(card.canTap!(unmarked), isFalse);
     });
 
-    testWidgets('with Categories off a Months strip has no tap', (
-      tester,
-    ) async {
+    testWidgets('with Categories off a Months strip still opens its Over '
+        'time page (D14)', (tester) async {
       Future<bool> stripTaps(ReportCards cards) async {
         await pumpBody(
           tester,
@@ -3037,6 +3625,7 @@ void main() {
           shown: everything(),
           cards: cards,
           onReveal: () {},
+          onDetail: (_) {},
         );
         await tester.scrollUntilVisible(
           sectionLabel('Months'),
@@ -3044,8 +3633,9 @@ void main() {
           scrollable: bodyScrollable(),
         );
         return tester
-            .widget<ReportMonthsCard>(find.byType(ReportMonthsCard))
-            .canTap!(seeds.first.id);
+                .widget<ReportMonthsCard>(find.byType(ReportMonthsCard))
+                .onCategoryTap !=
+            null;
       }
 
       expect(await stripTaps(ReportCards.defaults), isTrue);
@@ -3053,7 +3643,7 @@ void main() {
         await stripTaps(
           ReportCards.defaults.toggled(ReportCardKind.categories, false),
         ),
-        isFalse,
+        isTrue,
       );
     });
 

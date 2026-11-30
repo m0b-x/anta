@@ -593,20 +593,19 @@ class ShareService {
   /// category that changes; one change returned for the one snackbar. The
   /// tick sheet's Done sends [changeCategoriesShared] instead: a whole set
   /// read at the sheet's open would undo a mark set since.
-  Future<ShareChange> setCategoriesShared(Set<String> ids) =>
-      _inTurn(() async {
-        final pairId = await _readyPair();
-        await CategoryService.getInstance();
-        return _act(
-          pairId,
-          categories: {
-            for (final category in CalendarCategories.all)
-              if (!category.fromPartner &&
-                  category.sharedByMe != ids.contains(category.id))
-                category.id: ids.contains(category.id),
-          },
-        );
-      });
+  Future<ShareChange> setCategoriesShared(Set<String> ids) => _inTurn(() async {
+    final pairId = await _readyPair();
+    await CategoryService.getInstance();
+    return _act(
+      pairId,
+      categories: {
+        for (final category in CalendarCategories.all)
+          if (!category.fromPartner &&
+              category.sharedByMe != ids.contains(category.id))
+            category.id: ids.contains(category.id),
+      },
+    );
+  });
 
   /// The tick sheet's Done (§6.3) as the person made it: [shared] ticked
   /// and [unshared] un-ticked against what the sheet opened with, each

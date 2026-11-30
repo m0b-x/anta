@@ -98,6 +98,7 @@ void main() {
     Size surface = const Size(360, 780),
     Key? key,
     Locale locale = const Locale('en'),
+    void Function(ReportCategoryGroup group)? onDetail,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -133,6 +134,7 @@ void main() {
                     preview: card == ReportCard.tags ? preview : null,
                     events: events,
                     labels: ReportLabels(AppLocalizations.of(context)!),
+                    onDetail: onDetail,
                     today: today,
                     spansMonths: false,
                     use24Hour: true,
@@ -404,5 +406,200 @@ void main() {
     stack.currentState!.reveal('nobody');
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  /// A group's "n more" and "Show less" with "Over time" below them (the
+  /// details spec's K): the row is last, so "n more" grows the group above
+  /// it and "Show less", which measures only the rows that leave, still
+  /// lands "n more" under the finger.
+  group('with "Over time" wired', () {
+    /// [count] gym days from 1 January — from 1 June for any group but
+    /// gym's, so no two groups share a row's id.
+    ReportCategoryGroup groupOf(String categoryId, int count) =>
+        ReportCategoryGroup(
+          categoryId: categoryId,
+          count: count,
+          minutes: 0,
+          missed: 0,
+          rows: [
+            for (var i = 0; i < count; i++)
+              ReportDatedRow(
+                eventId: gym.id,
+                day: DateTime.utc(2026, categoryId == 'gym' ? 1 : 6, 1 + i),
+              ),
+          ],
+        );
+
+    late List<String> details;
+    setUp(() => details = []);
+
+    /// [groups] wired, with [room] around them so a scroll can put any row
+    /// anywhere on screen.
+    Future<void> pumpGroups(
+      WidgetTester tester,
+      List<ReportCategoryGroup> groups, {
+      double room = 0,
+    }) => pumpStack(
+      tester,
+      card: ReportCard.categories,
+      groups: groups,
+      room: room,
+      onDetail: (group) => details.add(group.categoryId),
+    );
+
+    Finder disclosure(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byType(FormActionRow),
+    );
+    Finder overTime(String categoryId) => find.ancestor(
+      of: find.descendant(
+        of: byId(
+          SemanticsIds.reportDetailGroupOpen(
+            ReportCard.categories.name,
+            categoryId,
+          ),
+        ),
+        matching: find.byType(Text),
+      ),
+      matching: find.byType(FormActionRow),
+    );
+    Finder row(int day) =>
+        byId(SemanticsIds.reportRow(gym.id, DateTime.utc(2026, 1, day)));
+
+    Future<void> bring(WidgetTester tester, Finder target) => tester
+        .scrollUntilVisible(target, 300, scrollable: find.byType(Scrollable));
+
+    /// [categoryId]'s disclosure row, whichever way it reads.
+    Finder moreOf(String categoryId) => find.ancestor(
+      of: find.descendant(
+        of: byId(
+          SemanticsIds.reportGroupMore(ReportCard.categories.name, categoryId),
+        ),
+        matching: find.byType(Text),
+      ),
+      matching: find.byType(FormActionRow),
+    );
+
+    /// Steps the scroll by [step] until [target] is built, at most twenty
+    /// steps; false when it never was.
+    Future<bool> seek(WidgetTester tester, Finder target, double step) async {
+      for (var i = 0; i < 20 && target.evaluate().isEmpty; i++) {
+        final position = scroll.position;
+        scroll.jumpTo(
+          (position.pixels + step).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          ),
+        );
+        await tester.pump();
+      }
+      return target.evaluate().isNotEmpty;
+    }
+
+    /// Scrolls [target]'s top to [y]. A jump over rows the lists have only
+    /// estimated lays them out for real and moves the target again — either
+    /// way — so it jumps until the target holds still.
+    Future<void> place(WidgetTester tester, Finder target, double y) async {
+      for (var i = 0; i < 8; i++) {
+        if (!await seek(tester, target, 300)) await seek(tester, target, -300);
+        final top = tester.getRect(target).top;
+        if ((top - y).abs() < 0.01) return;
+        scroll.jumpTo(scroll.offset + top - y);
+        await tester.pump();
+      }
+      fail('$target never held still at $y');
+    }
+
+    testWidgets('"n more" moves nothing above the finger: its own place '
+        'takes the fifth row, and the group grows above "Over time"', (
+      tester,
+    ) async {
+      await pumpGroups(tester, [groupOf('gym', 30)]);
+      final more = tester.getRect(disclosure('26 more'));
+      final above = [
+        for (var day = 1; day <= 4; day++) tester.getRect(row(day)),
+      ];
+      expect(overTime('gym'), findsOneWidget);
+      expect(
+        tester.getRect(overTime('gym')).top,
+        closeTo(more.bottom, 1.5),
+        reason: 'under "26 more"',
+      );
+
+      await tester.tapAt(more.center);
+      await tester.pump();
+      expect(scroll.offset, 0, reason: 'expanding never compensates');
+      for (var day = 1; day <= 4; day++) {
+        expect(tester.getRect(row(day)), above[day - 1], reason: 'row $day');
+      }
+      expect(tester.getRect(row(5)).top, closeTo(more.top, 1));
+      expect(details, isEmpty);
+
+      await bring(tester, overTime('gym'));
+      expect(
+        tester.getRect(overTime('gym')).top,
+        closeTo(tester.getRect(disclosure('Show less')).bottom, 1.5),
+        reason: 'under "Show less"',
+      );
+      expect(
+        tester.getRect(overTime('gym')).top,
+        greaterThan(tester.getRect(row(30)).bottom),
+      );
+      await tester.tap(overTime('gym'));
+      await tester.pump();
+      expect(details, ['gym']);
+    });
+
+    testWidgets('"Show less" deep in a long group keeps "n more" under the '
+        'finger in the first frame, "Over time" under it', (tester) async {
+      folds.setExpanded(ReportCard.categories, 'gym', true);
+      await pumpGroups(tester, [
+        groupOf('gym', 30),
+        groupOf('cardio', 6),
+      ], room: 900);
+      const y = 500.0;
+      await place(tester, moreOf('gym'), y);
+      expect(find.text('Show less'), findsOneWidget);
+      final less = tester.getRect(moreOf('gym'));
+      expect(row(5), findsNothing, reason: 'far above the viewport');
+
+      await tester.tapAt(less.center);
+      await tester.pump();
+      expect(find.text('Show less'), findsNothing);
+      expect(tester.getRect(disclosure('26 more')).top, closeTo(y, 1));
+      expect(
+        tester.getRect(overTime('gym')).top,
+        closeTo(tester.getRect(disclosure('26 more')).bottom, 1.5),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(disclosure('26 more')).top, closeTo(y, 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('"Show less" above another long open group keeps "n more" '
+        'under the finger and the next header where it was', (tester) async {
+      folds
+        ..setExpanded(ReportCard.categories, 'gym', true)
+        ..setExpanded(ReportCard.categories, 'cardio', true);
+      await pumpGroups(tester, [
+        groupOf('gym', 30),
+        groupOf('cardio', 28),
+      ], room: 900);
+      const y = 300.0;
+      await place(tester, moreOf('gym'), y);
+      final less = tester.getRect(moreOf('gym'));
+      final cardio = byId(
+        SemanticsIds.reportGroup(ReportCard.categories.name, 'cardio'),
+      );
+      final cardioTop = tester.getRect(cardio).top;
+
+      await tester.tapAt(less.center);
+      await tester.pump();
+      expect(find.text('26 more'), findsOneWidget);
+      expect(tester.getRect(disclosure('26 more')).top, closeTo(y, 1));
+      expect(tester.getRect(cardio).top, closeTo(cardioTop, 1));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(disclosure('26 more')).top, closeTo(y, 1));
+    });
   });
 }

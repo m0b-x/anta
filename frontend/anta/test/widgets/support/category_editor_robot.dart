@@ -571,9 +571,10 @@ class CategoryEditorRobot {
   /// the slot's templates — is whole and inside the sheet.
   bool get shareRowWhole {
     final sheet = sheetRect;
-    for (final element in find
-        .descendant(of: _shareRow, matching: find.byType(Text))
-        .evaluate()) {
+    for (final element
+        in find
+            .descendant(of: _shareRow, matching: find.byType(Text))
+            .evaluate()) {
       final text = element.widget as Text;
       final paragraph = element.findRenderObject()! as RenderParagraph;
       final rect = tester.getRect(find.byWidget(text));

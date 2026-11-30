@@ -282,34 +282,35 @@ void main() {
     );
   });
 
-  testWidgets('the read sheet of a partner\'s event clears the navigation bar', (
-    tester,
-  ) async {
-    sizeSurfaceWithNavBar(tester);
-    final day = DateTime.utc(2026, 8, 25);
-    await openFrom(
-      tester,
-      (context) => SharedEventSheet.show(
-        context,
-        event: CalendarEvent(
-          id: 'p1',
-          title: 'Night shift',
-          categoryId: 'work',
-          startDate: day,
-          rule: const DailyRecurrence(),
-          fromPartner: true,
+  testWidgets(
+    'the read sheet of a partner\'s event clears the navigation bar',
+    (tester) async {
+      sizeSurfaceWithNavBar(tester);
+      final day = DateTime.utc(2026, 8, 25);
+      await openFrom(
+        tester,
+        (context) => SharedEventSheet.show(
+          context,
+          event: CalendarEvent(
+            id: 'p1',
+            title: 'Night shift',
+            categoryId: 'work',
+            startDate: day,
+            rule: const DailyRecurrence(),
+            fromPartner: true,
+          ),
+          day: day,
+          partner: const PartnerLook(name: 'Maria'),
         ),
-        day: day,
-        partner: const PartnerLook(name: 'Maria'),
-      ),
-    );
+      );
 
-    expect(
-      scrollBottomPadding(tester),
-      greaterThanOrEqualTo(navBar),
-      reason: 'the copy row and its caption end the body',
-    );
-  });
+      expect(
+        scrollBottomPadding(tester),
+        greaterThanOrEqualTo(navBar),
+        reason: 'the copy row and its caption end the body',
+      );
+    },
+  );
 
   /// The Sharing page's bloc over a fake, listing one event of each side.
   Future<ShareBloc> shareBlocWithEvents(WidgetTester tester) async {

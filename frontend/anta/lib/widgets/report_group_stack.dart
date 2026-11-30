@@ -118,6 +118,7 @@ class ReportGroupStack extends StatefulWidget {
     this.onRoutineTap,
     this.onPresence,
     this.onShowAsList,
+    this.onDetail,
     required this.today,
     required this.spansMonths,
     required this.use24Hour,
@@ -176,6 +177,11 @@ class ReportGroupStack extends StatefulWidget {
   /// draws it disabled.
   final void Function(ReportCategoryGroup group)? onShowAsList;
 
+  /// An open group's "Over time", handed the group it opens on its detail
+  /// page; null draws no such row (D15). Read on the Categories and By tag
+  /// cards only.
+  final void Function(ReportCategoryGroup group)? onDetail;
+
   final DateTime today;
   final bool spansMonths;
   final bool use24Hour;
@@ -206,8 +212,8 @@ class ReportGroupStack extends StatefulWidget {
 }
 
 /// The stack's state, public so the body can reach [reveal] through a
-/// `GlobalKey`: a goal's or an insight's tap opens a group and scrolls to
-/// it, and only the stack holds the group's list.
+/// `GlobalKey`: an insight's tap opens a group and scrolls to it, and only
+/// the stack holds the group's list.
 class ReportGroupStackState extends State<ReportGroupStack> {
   /// Each group's `SliverList`, by category: it keeps the list's rows with
   /// the group when a refold reorders the groups, and "Show less" measures
@@ -231,6 +237,7 @@ class ReportGroupStackState extends State<ReportGroupStack> {
     final groups = widget.groups;
     final folds = widget.folds;
     final onShowAsList = widget.onShowAsList;
+    final onDetail = widget.onDetail;
     final largest = switch (card) {
       ReportCard.missed || ReportCard.ahead => 0,
       ReportCard.categories || ReportCard.tags =>
@@ -261,6 +268,7 @@ class ReportGroupStackState extends State<ReportGroupStack> {
               onShowAsList: onShowAsList == null
                   ? null
                   : () => onShowAsList(group),
+              onDetail: onDetail == null ? null : () => onDetail(group),
               today: widget.today,
               spansMonths: widget.spansMonths,
               use24Hour: widget.use24Hour,
@@ -410,7 +418,8 @@ class ReportGroupStackState extends State<ReportGroupStack> {
           child != null;
           child = sliver.childAfter(child)
         ) {
-          // The header is 0, the rows 1 to [shown], then "Show as list".
+          // The header is 0, the rows 1 to [shown], then "Show as list";
+          // "Show less" and "Over time" come after it and stay.
           final index = sliver.indexOf(child);
           if (index >= 1 && index <= shown) {
             rowHeight ??= child.size.height;
@@ -427,8 +436,8 @@ class ReportGroupStackState extends State<ReportGroupStack> {
 
   /// Opens [categoryId]'s group — a tag's key on the By tag card, which
   /// expands past its [ReportGroupStack.preview] to reach it — and lands
-  /// its header at the viewport's top (G): a goal's or an insight's tap
-  /// reads the group it names. A group this stack does not draw moves
+  /// its header at the viewport's top (G): an insight's tap reads the
+  /// group it names. A group this stack does not draw moves
   /// nothing.
   void reveal(String categoryId) {
     final groups = widget.groups;
@@ -474,8 +483,8 @@ void foldBackInPlace(
 }
 
 /// Scrolls [scroll] so [target] — a group's list, a card's label — starts
-/// at the viewport's top edge, clamped to the scroll's range: where a goal
-/// or an insight takes the reader. It runs after the frame that lays the
+/// at the viewport's top edge, clamped to the scroll's range: where an
+/// insight takes the reader. It runs after the frame that lays the
 /// target out, since the tap may have just opened it; and once more after
 /// its own jump, because a list above the old viewport, or the target
 /// itself, may have been laid out at an estimated extent the jump then

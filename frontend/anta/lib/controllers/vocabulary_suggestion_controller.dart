@@ -245,8 +245,7 @@ class VocabularySuggestionController
     // anything after it — `.`, `,`, `)` — already closes it.
     final needsSpace = session.isTag
         ? session.end >= text.length
-        : session.end >= text.length ||
-              !_isSpace(text.codeUnitAt(session.end));
+        : session.end >= text.length || !_isSpace(text.codeUnitAt(session.end));
 
     _clearAnchor();
     _leaveTag();

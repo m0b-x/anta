@@ -12,6 +12,7 @@ import '../constants/semantics_ids.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_report.dart';
 import '../utils/report_labels.dart';
+import 'report_detail_cues.dart' show reportChartCaptionLine, reportDetailHint;
 
 /// The report's When card (S5 §2.3): the kept timed minutes as a heatmap of
 /// seven weekday rows from the app's week start by 24 hour columns, under
@@ -20,13 +21,15 @@ import '../utils/report_labels.dart';
 /// The cells are a texture, not a reading (M): no legend and no peak
 /// figure — the caption, the spoken label and the Categories rows carry the
 /// facts. Every label is laid out here in `build`, so the painter only
-/// draws rectangles, as the Over time card does.
+/// draws rectangles, as the Over time card does. No cell is a target; the
+/// card as a whole may be one ([onTap], D14).
 class ReportWhenChart extends StatelessWidget {
   const ReportWhenChart({
     super.key,
     required this.when,
     required this.labels,
     required this.weekStart,
+    this.onTap,
   });
 
   final ReportWhen when;
@@ -35,6 +38,12 @@ class ReportWhenChart extends StatelessWidget {
   /// The app's week start, the weekday of row 0 — the fold's rows count
   /// from it.
   final CalendarWeekStart weekStart;
+
+  /// The card's tap, which opens the When page (D14): wired, the Over time
+  /// card's rule — one ink, a chevron ending the caption line, or a line of
+  /// its own without words (the details spec's L); null draws the card
+  /// exactly as a read surface (D15).
+  final VoidCallback? onTap;
 
   /// A cell's colour at ramp [step]: 0 is an empty cell on the meter's
   /// track, 1–4 the validated linear steps of `primary` over the card (C).
@@ -97,44 +106,53 @@ class ReportWhenChart extends StatelessWidget {
         fillFor(colorScheme, step),
     ];
 
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ReportMetrics.chartPaddingHorizontal,
+        vertical: ReportMetrics.chartPaddingVertical,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) => _grid(
+              context,
+              constraints.maxWidth,
+              rowNames: rowNames,
+              hourLabels: _hourLabels(formats, use24Hour: use24Hour),
+              fills: fills,
+              measured: measuredStyle,
+              drawn: captionStyle,
+              scaler: scaler,
+            ),
+          ),
+          if (onTap != null)
+            ...reportChartCaptionLine(words?.caption, captionStyle, scaler)
+          else if (words != null) ...[
+            const SizedBox(height: ReportMetrics.chartCaptionGap),
+            Text(words.caption, style: captionStyle),
+          ],
+        ],
+      ),
+    );
+
     return Semantics(
       container: true,
       identifier: SemanticsIds.reportWhen,
       label: words?.spoken ?? labels.l10n.reportSectionWhen,
+      button: onTap == null ? null : true,
+      hint: reportDetailHint(labels, opens: onTap != null),
+      onTap: onTap,
       child: ExcludeSemantics(
         child: Material(
           type: MaterialType.card,
           clipBehavior: Clip.antiAlias,
           color: colorScheme.rowGroup,
           borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: ReportMetrics.chartPaddingHorizontal,
-              vertical: ReportMetrics.chartPaddingVertical,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) => _grid(
-                    context,
-                    constraints.maxWidth,
-                    rowNames: rowNames,
-                    hourLabels: _hourLabels(formats, use24Hour: use24Hour),
-                    fills: fills,
-                    measured: measuredStyle,
-                    drawn: captionStyle,
-                    scaler: scaler,
-                  ),
-                ),
-                if (words != null) ...[
-                  const SizedBox(height: ReportMetrics.chartCaptionGap),
-                  Text(words.caption, style: captionStyle),
-                ],
-              ],
-            ),
-          ),
+          child: onTap == null
+              ? content
+              : InkWell(onTap: onTap, child: content),
         ),
       ),
     );

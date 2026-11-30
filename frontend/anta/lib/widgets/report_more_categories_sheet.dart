@@ -9,6 +9,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_event.dart';
 import '../models/calendar_report.dart';
+import '../models/report_detail.dart';
 import '../utils/report_labels.dart';
 import 'form_rows.dart';
 import 'report_group_stack.dart';
@@ -42,6 +43,17 @@ final class ReportSheetShowList extends ReportSheetResult {
   List<Object?> get props => [categoryId];
 }
 
+/// A group's "Over time": the page opens [subject]'s detail page, over the
+/// report the sheet was opened from.
+final class ReportSheetDetail extends ReportSheetResult {
+  const ReportSheetDetail(this.subject);
+
+  final ReportDetailSubject subject;
+
+  @override
+  List<Object?> get props => [subject];
+}
+
 /// The report's Categories past the card's `ReportMetrics.maxCategoryRows`
 /// (V), drawn as the card draws its groups — the same [ReportGroupStack],
 /// the page's folds — in a filler: the form sheet's fixed box, route drag,
@@ -49,8 +61,9 @@ final class ReportSheetShowList extends ReportSheetResult {
 /// a group opened or closed never changes the sheet's height under the
 /// finger.
 ///
-/// It writes nothing: a row or a Show as list closes the sheet with what
-/// was picked, and the page opens it, so a trip never runs under a sheet.
+/// It writes nothing: a row, a Show as list or an Over time closes the
+/// sheet with what was picked, and the page opens it, so a trip never runs
+/// under a sheet.
 /// No presence buttons — the Categories card has none.
 class ReportMoreCategoriesSheet extends StatefulWidget {
   const ReportMoreCategoriesSheet({
@@ -64,6 +77,7 @@ class ReportMoreCategoriesSheet extends StatefulWidget {
     this.largest,
     this.folds,
     this.measures = const {},
+    this.showOverTime = false,
   });
 
   final List<ReportCategoryGroup> groups;
@@ -93,6 +107,11 @@ class ReportMoreCategoriesSheet extends StatefulWidget {
   /// every header's count facts.
   final Map<String, ReportMeasures> measures;
 
+  /// Whether an open group ends in "Over time", answered as a
+  /// [ReportSheetDetail]: only a caller that can open a detail page asks
+  /// for it, so the sheet never draws a row nothing would answer (D15).
+  final bool showOverTime;
+
   /// Resolves to what the viewer picked, or null when dismissed.
   static Future<ReportSheetResult?> show(
     BuildContext context, {
@@ -105,6 +124,7 @@ class ReportMoreCategoriesSheet extends StatefulWidget {
     int? largest,
     ReportGroupFolds? folds,
     Map<String, ReportMeasures> measures = const {},
+    bool showOverTime = false,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<ReportSheetResult>(
@@ -130,6 +150,7 @@ class ReportMoreCategoriesSheet extends StatefulWidget {
           largest: largest,
           folds: folds,
           measures: measures,
+          showOverTime: showOverTime,
         ),
       ),
     );
@@ -216,6 +237,16 @@ class _ReportMoreCategoriesSheetState extends State<ReportMoreCategoriesSheet> {
                         _pick(ReportSheetPick(row.eventId, row.latestDay)),
                     onShowAsList: (group) =>
                         _pick(ReportSheetShowList(group.categoryId)),
+                    onDetail: widget.showOverTime
+                        ? (group) => _pick(
+                            ReportSheetDetail(
+                              ReportTimeDetail.ofCategory(
+                                group.categoryId,
+                                widget.measures,
+                              ),
+                            ),
+                          )
+                        : null,
                     today: widget.today,
                     spansMonths: widget.spansMonths,
                     use24Hour: widget.use24Hour,

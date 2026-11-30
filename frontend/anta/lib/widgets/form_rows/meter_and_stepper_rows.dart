@@ -18,8 +18,15 @@ part of '../form_rows.dart';
 /// folds what is under it.
 class FormMeterRow extends FormDividedRow {
   /// A 40 dp widget — an `EventAvatar` — in the title row's leading box.
-  final Widget leading;
+  /// Null draws no box and no gap: the text starts at the group's inset, as
+  /// a report detail's period rows do, where a glyph per row would name the
+  /// value rather than the field.
+  final Widget? leading;
   final String label;
+
+  /// The label's colour; the scheme's `onSurface` when null. A detail's
+  /// period holding today wears `primary`.
+  final Color? labelColor;
 
   /// The row's numbers, on one line that shrinks rather than cuts.
   final String? caption;
@@ -54,6 +61,10 @@ class FormMeterRow extends FormDividedRow {
   /// What a screen reader hears; [label] when null.
   final String? semanticsLabel;
 
+  /// The node's hint — what a tap does where the button role alone does
+  /// not say it (a report row that opens a detail page).
+  final String? semanticsHint;
+
   /// Whether what the row folds is open; null for a row that folds nothing.
   final bool? expanded;
   final String? identifier;
@@ -84,7 +95,7 @@ class FormMeterRow extends FormDividedRow {
 
   const FormMeterRow({
     super.key,
-    required this.leading,
+    this.leading,
     required this.label,
     this.caption,
     this.fraction,
@@ -99,6 +110,8 @@ class FormMeterRow extends FormDividedRow {
     this.compactLeading,
     this.marker,
     this.chart,
+    this.labelColor,
+    this.semanticsHint,
   }) : assert(
          fraction == null || chart == null,
          'a meter row draws a meter or a chart, not both',
@@ -106,13 +119,21 @@ class FormMeterRow extends FormDividedRow {
        assert(
          marker == null || fraction != null,
          'a marker sits on a meter: it needs a fraction',
+       ),
+       assert(
+         leading != null || compactLeading == null,
+         'a compact leading stands in for a leading: it needs one',
        );
 
   @override
-  double get dividerIndent => FormMetrics.dividerIndentTitle;
+  double get dividerIndent => leading == null
+      ? RowMetrics.dividerIndentPlain
+      : FormMetrics.dividerIndentTitle;
 
   @override
-  double dividerIndentIn(BuildContext context) => _compact(context)
+  double dividerIndentIn(BuildContext context) => leading == null
+      ? RowMetrics.dividerIndentPlain
+      : _compact(context)
       ? RowMetrics.dividerIndentWithGlyph
       : FormMetrics.dividerIndentTitle;
 
@@ -147,7 +168,7 @@ class FormMeterRow extends FormDividedRow {
         fontSize: FormMetrics.labelSize,
         height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
         fontWeight: FontWeight.w500,
-        color: colorScheme.onSurface,
+        color: labelColor ?? colorScheme.onSurface,
       ),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
@@ -253,13 +274,15 @@ class FormMeterRow extends FormDividedRow {
         ),
         child: Row(
           children: [
-            SizedBox.square(
-              dimension: compact
-                  ? RowMetrics.glyphSize
-                  : FormMetrics.rowLeadingSize,
-              child: Center(child: compact ? compactLeading : leading),
-            ),
-            const SizedBox(width: FormMetrics.gap),
+            if (leading != null) ...[
+              SizedBox.square(
+                dimension: compact
+                    ? RowMetrics.glyphSize
+                    : FormMetrics.rowLeadingSize,
+                child: Center(child: compact ? compactLeading : leading),
+              ),
+              const SizedBox(width: FormMetrics.gap),
+            ],
             Expanded(child: text),
             if (trailing case final end?) ...[
               const SizedBox(width: FormMetrics.gap),
@@ -274,6 +297,7 @@ class FormMeterRow extends FormDividedRow {
       button: onTap != null,
       expanded: expanded,
       label: semanticsLabel ?? label,
+      hint: semanticsHint,
       identifier: identifier,
       onTap: onTap,
       child: ExcludeSemantics(

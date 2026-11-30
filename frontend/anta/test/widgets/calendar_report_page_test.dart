@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/semantics.dart' show SemanticsData;
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart' show ReadContext;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -39,7 +40,10 @@ import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/overview_view.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/report_breakdown.dart';
 import 'package:anta/models/report_cards.dart';
+import 'package:anta/models/report_detail.dart';
+import 'package:anta/pages/calendar_report_detail_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
@@ -562,13 +566,9 @@ void main() {
     final busiestMonth = SemanticsIds.reportYearRecord('busiest-month');
     Finder anyYearId() => find.bySemanticsIdentifier(RegExp('^report-year-'));
 
-    double bodyTop(WidgetTester tester, ReportRobot robot) =>
-        tester.getTopLeft(robot.byId(SemanticsIds.reportBody)).dy;
-
-    testWidgets('This year draws Records and Months; a strip\'s tap lands on '
-        'its Categories group; a month pick draws no year card', (
-      tester,
-    ) async {
+    testWidgets('This year draws Records and Months; a strip\'s tap pushes '
+        'its category\'s detail by month, the body unmoved and no group '
+        'opened (D14); a month pick draws no year card', (tester) async {
       final robot = await open(tester);
       expect(anyYearId(), findsNothing);
 
@@ -581,11 +581,29 @@ void main() {
       await robot.reveal(strip);
       expect(strip, findsOneWidget);
 
+      final report = (robot.state as ReportShown).shown!;
+      final folds = tester.widget<ReportBody>(find.byType(ReportBody)).folds;
+      final wasOpen = folds.isOpen(ReportCard.categories, 'gym');
+      final scroll = robot.scroll;
+      final offset = scroll.offset;
       await tester.tap(strip);
       await tester.pumpAndSettle();
-      final header = robot.group(ReportCard.categories, 'gym');
-      expect(tester.getTopLeft(header).dy, closeTo(bodyTop(tester, robot), 1));
+      expect(
+        robot.detailSubject,
+        ReportTimeDetail(
+          const ReportScopeCategory('gym'),
+          measure: ReportTimeDetail.measureOfPrimary(
+            report.measures['gym']!.primary,
+          ),
+          unit: ReportTrendUnit.month,
+        ),
+      );
+      expect(robot.detailReadsReportBloc, isTrue);
+      expect(scroll.offset, offset);
+      expect(folds.isOpen(ReportCard.categories, 'gym'), wasOpen);
       expect(tester.takeException(), isNull);
+      await robot.backFromDetail();
+      expect(robot.scroll.offset, offset);
 
       await robot.openPeriodMenu();
       await robot.pickPeriod(SemanticsIds.reportPeriodThisMonth);
@@ -593,6 +611,20 @@ void main() {
       robot.scroll.jumpTo(0);
       await tester.pumpAndSettle();
       expect(anyYearId(), findsNothing);
+    });
+
+    testWidgets('a Records row hands the overview the record\'s days over the '
+        'page\'s categories: the list is its page (D14)', (tester) async {
+      final robot = await open(tester);
+      await robot.openPeriodMenu();
+      await robot.pickPeriod(SemanticsIds.reportPeriodThisYear);
+      final record = (robot.state as ReportShown).shown!.year!.records
+          .firstWhere((record) => record.kind == ReportRecordKind.busiestMonth);
+      expect(record.categoryId, isNull);
+      final look = await robot.showAsListAndLeave(id: busiestMonth);
+      expect(look?.start, record.start);
+      expect(look?.end, record.end ?? record.start);
+      expect(look?.categoryIds, isEmpty);
     });
 
     testWidgets('Last year draws the block for the year before', (
@@ -2303,6 +2335,118 @@ void main() {
       expect(look?.categoryIds, {'birthday'});
     });
 
+    // A route pushed over the page in the frame after a jump to its end,
+    // semantics on: the page must not rebuild under the barrier as it
+    // starts blocking, or Flutter 3.44's flush can throw on a null geometry
+    // (`RouteSubscription`).
+    for (final push in ['sheet', 'menu', 'detail']) {
+      testWidgets('scrolled to its end, the page drops no semantics frame '
+          'when a $push is pushed over it', (tester) async {
+        seed([
+          for (final id in const [
+            'gym',
+            'cardio',
+            'rest',
+            'holiday',
+            'competition',
+            'measurement',
+            'mobility',
+            'birthday',
+          ])
+            CalendarEvent(
+              id: 'e-$id',
+              title: id,
+              categoryId: id,
+              startDate: DateTime.utc(2026, 1, 1),
+              rule: const DailyRecurrence(),
+            ),
+        ]);
+        final handle = tester.ensureSemantics();
+        final robot = await open(
+          tester,
+          period: OverviewCustomPeriod(
+            DateTime.utc(2026, 1, 1),
+            DateTime.utc(2026, 9, 30),
+          ),
+        );
+        final target = push == 'detail'
+            ? robot.byId(SemanticsIds.reportTrend)
+            : robot.byId(SemanticsIds.reportCategoriesMore);
+        // The reveal ends on a jump to the end; the push lands in the next
+        // frame, the one the crash needed.
+        await robot.reveal(robot.byId(SemanticsIds.reportCategoriesMore));
+        if (push == 'menu') {
+          unawaited(
+            showMenu<void>(
+              context: tester.element(find.byType(ReportBody)),
+              position: const RelativeRect.fromLTRB(16, 400, 16, 0),
+              items: const [PopupMenuItem<void>(child: Text('one'))],
+            ),
+          );
+        } else {
+          await tester.tap(target);
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        if (push == 'detail') {
+          expect(find.byType(CalendarReportDetailPage), findsOneWidget);
+        }
+        handle.dispose();
+      });
+    }
+
+    // The mechanism under the case above, which passes with and without it
+    // at the suite's surface: a route pushed over the page rebuilds only
+    // `RouteSubscription`'s leaf, never the page's Scaffold or its body.
+    for (final push in ['sheet', 'menu', 'detail']) {
+      testWidgets('a $push pushed over the page rebuilds neither its Scaffold '
+          'nor its body', (tester) async {
+        seedNine();
+        final robot = await open(tester);
+        if (push == 'sheet') {
+          await robot.reveal(robot.byId(SemanticsIds.reportCategoriesMore));
+        }
+        final body = tester.element(find.byType(ReportBody));
+        final scaffold = tester.element(
+          find
+              .ancestor(
+                of: find.byType(ReportBody),
+                matching: find.byType(Scaffold),
+              )
+              .first,
+        );
+        var (scaffoldBuilds, bodyBuilds) = (0, 0);
+        final previous = debugOnRebuildDirtyWidget;
+        try {
+          debugOnRebuildDirtyWidget = (element, _) {
+            if (identical(element, scaffold)) scaffoldBuilds++;
+            if (identical(element, body)) bodyBuilds++;
+          };
+          switch (push) {
+            case 'menu':
+              unawaited(
+                showMenu<void>(
+                  context: body,
+                  position: const RelativeRect.fromLTRB(16, 400, 16, 0),
+                  items: const [PopupMenuItem<void>(child: Text('one'))],
+                ),
+              );
+            case 'sheet':
+              await tester.tap(robot.byId(SemanticsIds.reportCategoriesMore));
+            default:
+              await tester.tap(robot.tile(ReportTile.events));
+          }
+          await tester.pumpAndSettle();
+        } finally {
+          debugOnRebuildDirtyWidget = previous;
+        }
+        if (push == 'detail') {
+          expect(find.byType(CalendarReportDetailPage), findsOneWidget);
+        }
+        expect((scaffoldBuilds, bodyBuilds), (0, 0));
+      });
+    }
+
     testWidgets('a second tap on the cap row while the sheet opens opens '
         'nothing', (tester) async {
       seedNine();
@@ -2370,6 +2514,78 @@ void main() {
       expect(find.byType(CalendarReportPage), findsOneWidget);
       expect(robot.detailSheet?.event.id, 'e-birthday');
       await robot.closeSheet();
+      expect(robot.byId(SemanticsIds.reportBody), findsOneWidget);
+    });
+
+    testWidgets('an open group ends in Over time, which pushes its '
+        'category\'s detail on its primary; back lands on the report at the '
+        'same offset', (tester) async {
+      final robot = await open(tester);
+      final overTime = robot.byId(
+        SemanticsIds.reportDetailGroupOpen(ReportCard.categories.name, 'gym'),
+      );
+      await robot.reveal(overTime);
+      final report = (robot.state as ReportReady).report;
+      final offset = robot.scroll.offset;
+      expect(offset, greaterThan(0));
+      await tester.tap(overTime);
+      await tester.pumpAndSettle();
+      expect(
+        robot.detailSubject,
+        ReportTimeDetail(
+          const ReportScopeCategory('gym'),
+          measure: ReportTimeDetail.measureOfPrimary(
+            report.measures['gym']!.primary,
+          ),
+        ),
+      );
+      expect(robot.detailReadsReportBloc, isTrue);
+
+      await robot.backFromDetail();
+      expect(robot.detailCount, 0);
+      expect(robot.scroll.offset, offset);
+      expect(overTime, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a group\'s Over time in the sheet, activated twice in one '
+        'frame, closes the sheet and pushes its category\'s detail once', (
+      tester,
+    ) async {
+      seedNine();
+      final robot = await open(tester);
+      await openMore(tester, robot);
+      final report = (robot.state as ReportReady).report;
+      // Both before a frame, through the row's semantics action: the
+      // sheet's own latch is what drops the second.
+      final row = tester.getSemantics(
+        inSheet(
+          robot.byId(
+            SemanticsIds.reportDetailGroupOpen(
+              ReportCard.categories.name,
+              'birthday',
+            ),
+          ),
+        ),
+      );
+      row.owner!.performAction(row.id, SemanticsAction.tap);
+      row.owner!.performAction(row.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportMoreCategoriesSheet), findsNothing);
+      expect(robot.detailCount, 1);
+      expect(
+        robot.detailSubject,
+        ReportTimeDetail(
+          const ReportScopeCategory('birthday'),
+          measure: ReportTimeDetail.measureOfPrimary(
+            report.measures['birthday']!.primary,
+          ),
+        ),
+      );
+      expect(robot.detailReadsReportBloc, isTrue);
+
+      await robot.backFromDetail();
+      expect(robot.detailCount, 0);
       expect(robot.byId(SemanticsIds.reportBody), findsOneWidget);
     });
 
@@ -3371,6 +3587,7 @@ void main() {
       int publicHolidays = 0,
       Map<String, ReportMeasures>? measures,
       ReportYear? year,
+      Map<LifeArea, int> balance = const {},
     }) => CalendarReport(
       span: folded.span,
       today: folded.today,
@@ -3395,6 +3612,7 @@ void main() {
       workingDays: workingDays,
       publicHolidays: publicHolidays,
       year: year,
+      balance: balance,
     );
 
     /// A goal on [categoryId] whose one period, in March, is [state].
@@ -3637,8 +3855,10 @@ void main() {
           .getSemantics(find.bySemanticsIdentifier(id))
           .getSemanticsData();
 
-      testWidgets('a goal tap opens its closed group and lands its header at '
-          'the body\'s top (G)', (tester) async {
+      testWidgets('a goal tap pushes its Goal page over this bloc; its closed '
+          'group stays closed and the body does not move (D14)', (
+        tester,
+      ) async {
         seed([gym, todo, ...cardio]);
         service = _ShapingReportService(
           (folded) => shaped(folded, goals: [goal('cardio', GoalState.met)]),
@@ -3652,16 +3872,22 @@ void main() {
         robot.scroll.jumpTo(0);
         await tester.pump();
 
+        final folds = tester.widget<ReportBody>(find.byType(ReportBody)).folds;
+        final scroll = robot.scroll;
         await robot.tapId(SemanticsIds.reportGoal('cardio'));
         await tester.pumpAndSettle();
-        expect(robot.scroll.offset, greaterThan(0));
-        expect(tester.getRect(header).top, closeTo(bodyTop(tester), 0.5));
-        expect(robot.row('e-cardio-0', march(1)), findsOneWidget);
+        expect(robot.detailSubject, const ReportGoalDetail('cardio'));
+        expect(robot.detailReadsReportBloc, isTrue);
+        expect(scroll.offset, 0);
+        expect(folds.isOpen(ReportCard.categories, 'cardio'), isFalse);
         expect(tester.takeException(), isNull);
+        await robot.backFromDetail();
+        expect(robot.row('e-cardio-0', march(1)), findsNothing);
       });
 
-      testWidgets('a goal past the cap opens the More categories sheet; a '
-          'goal with no group has no tap and no button', (tester) async {
+      testWidgets('a goal past the cap and a goal with no group are both '
+          'buttons, and each pushes its Goal page; the More categories sheet '
+          'stays shut (D14)', (tester) async {
         final handle = tester.ensureSemantics();
         seed([gym, todo, ...pastTheCap]);
         service = _ShapingReportService(
@@ -3680,19 +3906,22 @@ void main() {
               .map((group) => group.categoryId),
           contains('birthday'),
         );
-        final none = semanticsOf(tester, SemanticsIds.reportGoal('work'));
-        expect(none.flagsCollection.isButton, isFalse);
-        expect(none.hasAction(SemanticsAction.tap), isFalse);
-        final past = semanticsOf(tester, SemanticsIds.reportGoal('birthday'));
-        expect(past.flagsCollection.isButton, isTrue);
+        for (final id in ['work', 'birthday']) {
+          final row = semanticsOf(tester, SemanticsIds.reportGoal(id));
+          expect(row.flagsCollection.isButton, isTrue, reason: id);
+          expect(row.hasAction(SemanticsAction.tap), isTrue, reason: id);
+        }
 
-        await robot.tapId(SemanticsIds.reportGoal('work'));
-        await tester.pumpAndSettle();
+        for (final id in ['work', 'birthday']) {
+          await robot.tapId(SemanticsIds.reportGoal(id));
+          await tester.pumpAndSettle();
+          expect(robot.detailSubject, ReportGoalDetail(id), reason: id);
+          expect(robot.detailReadsReportBloc, isTrue, reason: id);
+          expect(find.byType(ReportMoreCategoriesSheet), findsNothing);
+          await robot.backFromDetail();
+          expect(robot.detailCount, 0, reason: id);
+        }
         expect(robot.byId(SemanticsIds.reportMoreClose), findsNothing);
-        await robot.tapId(SemanticsIds.reportGoal('birthday'));
-        await tester.pumpAndSettle();
-        expect(robot.byId(SemanticsIds.reportMoreClose), findsOneWidget);
-        expect(find.byType(ReportMoreCategoriesSheet), findsOneWidget);
         handle.dispose();
       });
 
@@ -3729,7 +3958,7 @@ void main() {
         ),
       ]) {
         testWidgets('an insight on $name opens it and lands its header at '
-            'the top', (tester) async {
+            'the top, and pushes no detail (D14)', (tester) async {
           seed([gym, todo, ...cardio]);
           service = _ShapingReportService(
             (folded) => shaped(
@@ -3753,6 +3982,7 @@ void main() {
             tester.getRect(robot.byId(header)).top,
             closeTo(bodyTop(tester), 0.5),
           );
+          expect(robot.detailCount, 0);
         });
       }
 
@@ -4205,6 +4435,96 @@ void main() {
       });
     });
 
+    // Each entry point the record's §5.1 names, tapped on the page: the
+    // pushed detail's subject, over the report's own bloc (D1).
+    group('details (D14)', () {
+      for (final (tile, measure) in [
+        (ReportTile.events, ReportBreakdownMeasure.events),
+        (ReportTile.attended, ReportBreakdownMeasure.attendance),
+        (ReportTile.missed, ReportBreakdownMeasure.attendance),
+        (ReportTile.hours, ReportBreakdownMeasure.hours),
+        (ReportTile.tasks, ReportBreakdownMeasure.tasks),
+      ]) {
+        testWidgets('the ${tile.name} tile pushes the whole report\'s detail '
+            'on ${measure.name}', (tester) async {
+          final robot = await open(tester);
+          await robot.reveal(robot.tile(tile));
+          await tester.tap(robot.tile(tile));
+          await tester.pumpAndSettle();
+          expect(
+            robot.detailSubject,
+            ReportTimeDetail(const ReportScopeAll(), measure: measure),
+          );
+          expect(robot.detailReadsReportBloc, isTrue);
+        });
+      }
+
+      testWidgets('a Balance row pushes its life area\'s detail on Hours', (
+        tester,
+      ) async {
+        service = _ShapingReportService(
+          (folded) => shaped(
+            folded,
+            balance: const {LifeArea.health: 600, LifeArea.work: 120},
+          ),
+        );
+        final robot = await open(tester);
+        final row = robot.byId(SemanticsIds.reportBalance(LifeArea.work.name));
+        await robot.reveal(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(
+          robot.detailSubject,
+          const ReportTimeDetail(
+            ReportScopeArea(LifeArea.work),
+            measure: ReportBreakdownMeasure.hours,
+          ),
+        );
+        expect(robot.detailReadsReportBloc, isTrue);
+      });
+
+      testWidgets('an open By tag group ends in Over time, which pushes the '
+          'tag\'s detail on Events; a closed one draws none', (tester) async {
+        service = _ShapingReportService(
+          (folded) => shaped(
+            folded,
+            tags: [
+              ReportTag(
+                key: 'ana',
+                label: 'Ana',
+                events: 1,
+                count: 3,
+                minutes: 0,
+                categoryIds: const ['gym'],
+                rows: [
+                  for (final day in [2, 9, 16])
+                    ReportDatedRow(
+                      eventId: gym.id,
+                      day: DateTime.utc(2026, 3, day),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+        final robot = await open(tester);
+        final header = robot.byId(SemanticsIds.reportTag('ana'));
+        final overTime = robot.byId(SemanticsIds.reportDetailTagOpen('ana'));
+        await robot.reveal(header);
+        expect(overTime, findsNothing);
+        await tester.tap(header);
+        await tester.pumpAndSettle();
+        await robot.reveal(overTime);
+        await tester.tap(overTime);
+        await tester.pumpAndSettle();
+        expect(
+          robot.detailSubject,
+          const ReportTimeDetail(ReportScopeTag('ana')),
+        );
+        expect(robot.detailReadsReportBloc, isTrue);
+      });
+    });
+
     group('the owner\'s cards (W)', () {
       /// The three cards above Totals, each with content.
       CalendarReport three(CalendarReport folded) => shaped(
@@ -4433,5 +4753,37 @@ void main() {
         });
       });
     });
+  });
+
+  testWidgets('the page wires its details: a tap on Over time pushes the '
+      'whole report\'s detail, unstamped, over this bloc', (tester) async {
+    final robot = await open(tester);
+    expect(
+      tester.widget<ReportBody>(find.byType(ReportBody)).onDetail,
+      isNotNull,
+    );
+    await robot.reveal(robot.byId(SemanticsIds.reportTrend));
+    await tester.tap(robot.byId(SemanticsIds.reportTrend));
+    await tester.pumpAndSettle();
+    final page = find.byType(CalendarReportDetailPage);
+    expect(page, findsOneWidget);
+    expect(
+      tester.widget<CalendarReportDetailPage>(page).subject,
+      const ReportTimeDetail(ReportScopeAll()),
+    );
+    expect(ModalRoute.of(tester.element(page))?.settings.arguments, isNull);
+    expect(
+      tester.element(page).read<CalendarReportBloc>(),
+      same(
+        tester
+            .element(
+              find.bySemanticsIdentifier(
+                SemanticsIds.reportBody,
+                skipOffstage: false,
+              ),
+            )
+            .read<CalendarReportBloc>(),
+      ),
+    );
   });
 }

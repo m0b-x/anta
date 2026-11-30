@@ -296,6 +296,13 @@ shortcut` under the package.
 - **A lone flow run with `qa flows <dir>/<flow>` gets no reseed** and the
   prelude only when it is the suite's first flow (or with `--prelude`);
   `qa pass <suite> --only <flow>` is the self-contained way to run one.
+- **A `qa set` before a `qa pass` changes nothing in the pass** (2026-11-30):
+  every flow starts with a fresh reseed, which clears the preferences, so
+  the flows run in the defaults and the "dark / de / 2.0" screenshots are
+  light, English and 1.0 — a green that proves nothing about the stress
+  look. A flow that needs a theme, a locale or a text scale sets it itself
+  and sets it back (`set theme=dark` … `set theme=system`, as
+  `calendar/06_matrix.txt` and `36_report_details.txt` do).
 - **`qa build` is refused while a `qa run` is alive** (`--force` overrides)
   because both write `build/app` and race on `build/native_assets`; never
   run it beside a `flutter test` either.

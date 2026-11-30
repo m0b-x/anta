@@ -1,0 +1,92 @@
+# The Report's Goal page (docs/calendar-report-details-roadmap.md §5.1, §5.3):
+# a goal set on Strength in the category editor, the Report on This year,
+# the Goals row tapped onto the goal's own page, the page again dark, German
+# and at text scale 2.0, its Show as list onto the overview's list and back,
+# the page's Over time row onto the category's Over time page and back, then
+# back to the calendar through the view menu.
+# - The seed holds no category profile, so it folds no goal and draws no
+#   Goals card: the flow sets one first, as 31_category_goal does — the
+#   Workout kind, then "at least … a month" at the sheet's own number. The
+#   suite reseeds before every flow, so nothing is cleaned up.
+# - No period row is tapped: the page lists the months from the one holding
+#   Strength's first event (28 days ago), a period's id is its first day,
+#   and no placeholder writes that month's 1st zero-padded. The footer's
+#   Show as list opens the same overview list on every day.
+# - The stress look is 06_matrix's verbs and values: dark, German, text
+#   scale 2.0 for one shot, then each back to the platform.
+# - The Goals card is the report's first card: its row is on screen as soon
+#   as the year's fold lands, which the row's own id waits for.
+# - The goal page has no Show row and the Over time page has one, so the
+#   Show row's presence tells the two detail pages apart on the way in and
+#   on the way back.
+tap id:calendar-more
+wait id:calendar-settings-open
+tap id:calendar-settings-open
+wait id:calendar-add-event --gone
+tap id:calendar-categories-open
+wait id:category-add
+scroll-to id:category-row-qa-cal-strength
+tap id:category-row-qa-cal-strength
+wait id:category-editor-name
+scroll-to id:category-editor-kind --in id:category-editor-form
+tap id:category-editor-kind
+wait id:category-kind-close
+tap id:category-kind-workout
+wait id:category-kind-close --gone
+scroll-to id:category-editor-goal --in id:category-editor-form
+tap id:category-editor-goal
+wait id:category-goal-close
+tap id:category-goal-type-atLeast
+tap id:category-goal-period-month
+tap id:category-goal-done
+wait id:category-goal-close --gone
+tap id:category-editor-save
+wait id:category-editor-save --gone
+wait id:category-add
+key back
+wait id:calendar-categories-open
+key back
+wait id:calendar-add-event
+tap id:calendar-view-menu
+wait id:calendar-report-open
+tap id:calendar-report-open
+wait id:report-body
+wait id:report-nav-title
+tap id:report-nav-title
+wait id:report-period-this-year
+tap id:report-period-this-year
+wait id:report-period-this-year --gone
+wait id:report-goal-qa-cal-strength
+tap id:report-goal-qa-cal-strength
+wait id:report-detail-goal-now
+expect id:report-detail-title id:report-detail-goal-target
+shot 37_report_goal
+set theme=dark
+set locale=de
+set text-scale=2.0
+shot 37_report_goal_de_dark_scale2
+set text-scale=off
+set locale=system
+set theme=system
+scroll-to id:report-detail-show-list --in id:report-detail-body --max 10
+tap id:report-detail-show-list
+wait id:overview-list
+shot 37_report_goal_list
+key back
+wait id:overview-list --gone
+wait id:report-detail-title
+scroll-to id:report-detail-over-time --in id:report-detail-body --max 10
+tap id:report-detail-over-time
+wait id:report-detail-show
+shot 37_report_goal_over_time
+key back
+wait id:report-detail-show --gone
+wait id:report-detail-title
+key back
+wait id:report-detail-title --gone
+wait id:report-body
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

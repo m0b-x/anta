@@ -228,8 +228,8 @@ void main() {
     double textScale = 1.0,
     Brightness brightness = Brightness.light,
     bool tappable = true,
-    bool Function(ReportGoal goal)? canTap,
     bool boldText = false,
+    ReportGoal? alone,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -257,12 +257,39 @@ void main() {
                 horizontal: RowMetrics.groupInset,
               ),
               children: [
-                ReportGoalsCard(
-                  report: report,
-                  labels: ReportLabels(AppLocalizations.of(context)!),
-                  onGoalTap: tappable ? tapped.add : null,
-                  canTap: canTap,
-                ),
+                if (alone == null)
+                  ReportGoalsCard(
+                    report: report,
+                    labels: ReportLabels(AppLocalizations.of(context)!),
+                    onGoalTap: tappable ? tapped.add : null,
+                  )
+                else
+                  // The goal's page's "Now" row: one read row in a group of
+                  // its own, measured by the row's own entry.
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final labels = ReportLabels(
+                        AppLocalizations.of(context)!,
+                      );
+                      return FormRowGroup(
+                        trailingGap: false,
+                        children: [
+                          ReportGoalRow(
+                            goal: alone,
+                            report: report,
+                            labels: labels,
+                            captionLines: ReportGoalRow.captionLinesAt(
+                              context,
+                              goal: alone,
+                              report: report,
+                              labels: labels,
+                              width: constraints.maxWidth,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
               ],
             ),
           ),
@@ -759,7 +786,7 @@ void main() {
     });
 
     testWidgets('a tap hands the card its goal; without a callback a row '
-        'is no button', (tester) async {
+        'is no button and wears no chevron', (tester) async {
       final handle = tester.ensureSemantics();
       await pump(tester, current);
       await tester.tap(rowOf(over));
@@ -776,14 +803,27 @@ void main() {
             .getSemanticsData();
         expect(data.flagsCollection.isButton, isFalse);
         expect(data.hasAction(SemanticsAction.tap), isFalse);
+        expect(data.hint, isEmpty);
+        expect(
+          rowWidget(tester, goal).labelTrailing,
+          isA<FormTrailingGlyph>(),
+          reason: 'the state glyph alone, as before the details',
+        );
+        expect(
+          find.descendant(of: rowOf(goal), matching: find.byType(FormChevron)),
+          findsNothing,
+        );
       }
+      await tester.tap(rowOf(over), warnIfMissed: false);
+      expect(tapped, isEmpty);
       handle.dispose();
     });
 
-    testWidgets('a goal canTap refuses is a read row — no tap, no button — '
-        'beside rows that keep theirs (G)', (tester) async {
+    testWidgets('every goal row answers the tap, though the report holds no '
+        'Categories group for any of them (D14)', (tester) async {
       final handle = tester.ensureSemantics();
-      await pump(tester, current, canTap: (goal) => goal != over);
+      expect(current.categories, isEmpty);
+      await pump(tester, current);
       for (final goal in current.goals) {
         final data = tester
             .getSemantics(
@@ -792,13 +832,14 @@ void main() {
               ),
             )
             .getSemanticsData();
-        final live = goal != over;
-        expect(data.flagsCollection.isButton, live, reason: goal.categoryId);
-        expect(data.hasAction(SemanticsAction.tap), live);
-        expect(rowWidget(tester, goal).onTap != null, live);
+        expect(data.flagsCollection.isButton, isTrue, reason: goal.categoryId);
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        expect(data.hint, labelsIn('en').l10n.reportDetailOpensHint);
       }
-      await tester.tap(rowOf(over), warnIfMissed: false);
-      expect(tapped, isEmpty);
+      for (final goal in current.goals) {
+        await tester.tap(rowOf(goal));
+      }
+      expect(tapped, current.goals);
       handle.dispose();
     });
 
@@ -819,6 +860,200 @@ void main() {
           await expectLater(tester, meetsGuideline(textContrastGuideline));
         }
         handle.dispose();
+      });
+    }
+  });
+
+  group('opening the goal (the details record\'s D14, D18)', () {
+    final reports = [current, past, fourWeekReport, future, month];
+
+    testWidgets('wired, the chevron stands after the state glyph, cueGap '
+        'apart, centred on the label line', (tester) async {
+      await pump(tester, current);
+      for (final goal in current.goals) {
+        Rect rectOf(Type type) => tester.getRect(
+          find.descendant(of: rowOf(goal), matching: find.byType(type)),
+        );
+        final glyph = rectOf(FormTrailingGlyph);
+        final chevron = rectOf(FormChevron);
+        expect(
+          chevron.left - glyph.right,
+          closeTo(ReportMetrics.cueGap, 0.01),
+          reason: goal.categoryId,
+        );
+        expect(chevron.center.dy, closeTo(glyph.center.dy, 0.5));
+      }
+    });
+
+    for (final scale in const [1.0, 1.3, 2.0]) {
+      testWidgets('at $scale the cue costs no caption line and no height, '
+          'in en, de and ro', (tester) async {
+        for (final locale in const ['en', 'de', 'ro']) {
+          for (final report in reports) {
+            await pump(
+              tester,
+              report,
+              locale: Locale(locale),
+              textScale: scale,
+              tappable: false,
+            );
+            final read = {
+              for (final goal in report.goals)
+                goal: (
+                  rowWidget(tester, goal).captionLines,
+                  tester.getRect(rowOf(goal)).height,
+                ),
+            };
+            await pump(
+              tester,
+              report,
+              locale: Locale(locale),
+              textScale: scale,
+            );
+            for (final goal in report.goals) {
+              expect(
+                (
+                  rowWidget(tester, goal).captionLines,
+                  tester.getRect(rowOf(goal)).height,
+                ),
+                read[goal],
+                reason: '${goal.categoryId} in $locale',
+              );
+            }
+          }
+        }
+      });
+    }
+
+    for (final (locale, scale) in const [('en', 1.0), ('de', 2.0)]) {
+      testWidgets('ReportGoalRow alone draws the card\'s read row — size, '
+          'caption, glyph — with no chevron ($locale $scale)', (tester) async {
+        final handle = tester.ensureSemantics();
+        for (final report in reports) {
+          await pump(
+            tester,
+            report,
+            locale: Locale(locale),
+            textScale: scale,
+            tappable: false,
+          );
+          final card = {
+            for (final goal in report.goals)
+              goal: (
+                size: tester.getRect(rowOf(goal)).size,
+                caption: rowWidget(tester, goal).caption,
+                lines: rowWidget(tester, goal).captionLines,
+                glyph: tester.widget<FormTrailingGlyph>(
+                  find.descendant(
+                    of: rowOf(goal),
+                    matching: find.byType(FormTrailingGlyph),
+                  ),
+                ),
+              ),
+          };
+          for (final goal in report.goals) {
+            await pump(
+              tester,
+              report,
+              locale: Locale(locale),
+              textScale: scale,
+              alone: goal,
+            );
+            expect(find.byType(ReportGoalsCard), findsNothing);
+            expect(find.byType(FormMeterRow), findsOneWidget);
+            final want = card[goal]!;
+            final glyph = tester.widget<FormTrailingGlyph>(
+              find.descendant(
+                of: rowOf(goal),
+                matching: find.byType(FormTrailingGlyph),
+              ),
+            );
+            expect(
+              (
+                size: tester.getRect(rowOf(goal)).size,
+                caption: rowWidget(tester, goal).caption,
+                lines: rowWidget(tester, goal).captionLines,
+                glyph: (glyph.icon, glyph.color),
+              ),
+              (
+                size: want.size,
+                caption: want.caption,
+                lines: want.lines,
+                glyph: (want.glyph.icon, want.glyph.color),
+              ),
+              reason: goal.categoryId,
+            );
+            expect(
+              find.descendant(
+                of: rowOf(goal),
+                matching: find.byType(FormChevron),
+              ),
+              findsNothing,
+            );
+            final data = tester
+                .getSemantics(
+                  find.bySemanticsIdentifier(
+                    SemanticsIds.reportGoal(goal.categoryId),
+                  ),
+                )
+                .getSemanticsData();
+            expect(data.flagsCollection.isButton, isFalse);
+            expect(data.hasAction(SemanticsAction.tap), isFalse);
+          }
+        }
+        handle.dispose();
+      });
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets('ReportGoalStateGlyph wears the card\'s icon and role for '
+          'every state (${brightness.name})', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: brightness == Brightness.light
+                ? AppTheme.light()
+                : AppTheme.dark(),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  for (final state in GoalState.values)
+                    ReportGoalStateGlyph(state, key: ValueKey(state)),
+                ],
+              ),
+            ),
+          ),
+        );
+        final scheme = Theme.of(
+          tester.element(find.byType(Column)),
+        ).colorScheme;
+        final expected = {
+          GoalState.met: (Icons.check_circle_rounded, scheme.primary),
+          GoalState.onPace: (Icons.timelapse_rounded, scheme.onSurfaceVariant),
+          GoalState.behind: (
+            Icons.hourglass_bottom_rounded,
+            scheme.onSurfaceVariant,
+          ),
+          GoalState.over: (Icons.error_outline_rounded, scheme.onSurface),
+          GoalState.missed: (Icons.error_outline_rounded, scheme.onSurface),
+          GoalState.notDue: (
+            Icons.radio_button_unchecked_rounded,
+            scheme.onSurfaceVariant,
+          ),
+          GoalState.future: (
+            Icons.radio_button_unchecked_rounded,
+            scheme.onSurfaceVariant,
+          ),
+        };
+        expect(expected.keys, containsAll(GoalState.values));
+        for (final state in GoalState.values) {
+          final glyph = tester.widget<FormTrailingGlyph>(
+            find.descendant(
+              of: find.byKey(ValueKey(state)),
+              matching: find.byType(FormTrailingGlyph),
+            ),
+          );
+          expect((glyph.icon, glyph.color), expected[state], reason: '$state');
+        }
       });
     }
   });
@@ -2021,11 +2256,13 @@ void main() {
       Brightness brightness = Brightness.light,
       double width = 360,
       bool boldText = false,
+      ValueChanged<LifeArea>? onAreaTap,
     }) => pumpCard(
       tester,
       (labels) => ReportBalanceCard(
         report: analyticsReport(balance: areas, balanceLastYear: lastYear),
         labels: labels,
+        onAreaTap: onAreaTap,
       ),
       locale: locale,
       textScale: textScale,
@@ -2464,6 +2701,87 @@ void main() {
           expect(row.captionLines, isNull);
         }
       });
+    });
+
+    group('opening the area (the details record\'s D14)', () {
+      const hour = 60;
+      const these = {LifeArea.work: 1720 * hour, LifeArea.leisure: 100 * hour};
+      const last = {LifeArea.work: 1800 * hour, LifeArea.home: 600 * hour};
+
+      for (final (variant, areas, lastYear) in const [
+        ('the share', balance, null),
+        ('last year', these, last),
+      ]) {
+        testWidgets('$variant: wired, every row ends its name in the chevron, '
+            'is a button with the hint and hands back its area; the rows keep '
+            'their height and caption lines', (tester) async {
+          final handle = tester.ensureSemantics();
+          final shown = {...areas.keys, ...?lastYear?.keys};
+          final tapped = <LifeArea>[];
+          for (final locale in const ['en', 'de', 'ro']) {
+            for (final scale in const [1.0, 1.3, 2.0]) {
+              final at = '$variant in $locale at $scale';
+              await pumpBalance(
+                tester,
+                areas: areas,
+                lastYear: lastYear,
+                locale: Locale(locale),
+                textScale: scale,
+              );
+              final unwired = {
+                for (final area in shown)
+                  area: (
+                    tester.getRect(rowOf(area)).size,
+                    tester.widget<FormMeterRow>(rowOf(area)).captionLines,
+                  ),
+              };
+              for (final area in shown) {
+                final data = tester
+                    .getSemantics(find.bySemanticsIdentifier(balanceId(area)))
+                    .getSemanticsData();
+                expect(data.flagsCollection.isButton, isFalse, reason: at);
+                expect(data.hint, isEmpty);
+                expect(
+                  find.descendant(
+                    of: rowOf(area),
+                    matching: find.byType(FormChevron),
+                  ),
+                  findsNothing,
+                );
+              }
+
+              await pumpBalance(
+                tester,
+                areas: areas,
+                lastYear: lastYear,
+                locale: Locale(locale),
+                textScale: scale,
+                onAreaTap: tapped.add,
+              );
+              final l10n = labelsIn(locale).l10n;
+              for (final area in shown) {
+                final row = tester.widget<FormMeterRow>(rowOf(area));
+                expect(row.labelTrailing, isA<FormChevron>(), reason: at);
+                expect(
+                  (tester.getRect(rowOf(area)).size, row.captionLines),
+                  unwired[area],
+                  reason: '${area.name} in $locale at $scale',
+                );
+                final data = tester
+                    .getSemantics(find.bySemanticsIdentifier(balanceId(area)))
+                    .getSemanticsData();
+                expect(data.flagsCollection.isButton, isTrue, reason: at);
+                expect(data.hasAction(SemanticsAction.tap), isTrue);
+                expect(data.hint, l10n.reportDetailOpensHint);
+              }
+            }
+          }
+          tapped.clear();
+          await tester.tap(rowOf(LifeArea.work));
+          expect(tapped, [LifeArea.work]);
+          handle.dispose();
+        });
+      }
     });
   });
 }

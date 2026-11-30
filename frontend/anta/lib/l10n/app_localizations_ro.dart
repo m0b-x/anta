@@ -8034,11 +8034,15 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String reportAheadCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count de rămase',
-      few: '$count rămase',
+      other: '$countString de rămase',
+      few: '$countString rămase',
       one: '1 rămas',
     );
     return '$_temp0';
@@ -8062,11 +8066,15 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String reportPlannedCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count de planificate',
-      few: '$count planificate',
+      other: '$countString de planificate',
+      few: '$countString planificate',
       one: '1 planificat',
     );
     return '$_temp0';
@@ -9790,6 +9798,14 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get reportSectionMonths => 'Luni';
+
+  @override
+  String get reportDetailOpensHint => 'Deschide detaliile';
+
+  @override
+  String reportDetailOverTimeOf(String name) {
+    return '$name în timp';
+  }
 
   @override
   String get calendarSettingsReportTitle => 'Cardurile raportului';
@@ -12692,4 +12708,193 @@ class AppLocalizationsRo extends AppLocalizations {
   String shareMarkPartnerLabel(String name) {
     return 'De la $name';
   }
+
+  @override
+  String get reportDetailShow => 'Arată';
+
+  @override
+  String get reportDetailBy => 'Pe';
+
+  @override
+  String get reportDetailMeasureAttendance => 'Prezență';
+
+  @override
+  String get reportDetailMeasureMoney => 'Bani';
+
+  @override
+  String get reportDetailUnitDay => 'Zi';
+
+  @override
+  String get reportDetailUnitWeek => 'Săptămână';
+
+  @override
+  String get reportDetailUnitMonth => 'Lună';
+
+  @override
+  String get reportDetailDays => 'Zile';
+
+  @override
+  String get reportDetailWeeks => 'Săptămâni';
+
+  @override
+  String get reportDetailMonths => 'Luni';
+
+  @override
+  String get reportDetailTotal => 'Total';
+
+  @override
+  String get reportDetailAverage => 'Medie';
+
+  @override
+  String reportDetailPerDay(String value) {
+    return '$value pe zi';
+  }
+
+  @override
+  String reportDetailPerWeek(String value) {
+    return '$value pe săptămână';
+  }
+
+  @override
+  String reportDetailPerMonth(String value) {
+    return '$value pe lună';
+  }
+
+  @override
+  String reportDetailMissed(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de ratate',
+      few: '$countString ratate',
+      one: '1 ratat',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String reportDetailAttended(String part) {
+    return '$part prezențe';
+  }
+
+  @override
+  String reportDetailTasksTotal(String done, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de sarcini',
+      few: '$countString sarcini',
+      one: '1 sarcină',
+    );
+    return '$done din $_temp0';
+  }
+
+  @override
+  String reportDetailSpent(String amount) {
+    return '$amount cheltuiți';
+  }
+
+  @override
+  String reportDetailReceived(String amount) {
+    return '$amount primiți';
+  }
+
+  @override
+  String get reportDetailNothing => 'Nimic';
+
+  @override
+  String get reportDetailNotTracked => 'Neurmărit';
+
+  @override
+  String reportDetailEmpty(String subject) {
+    return '$subject nu are nimic în această perioadă.';
+  }
+
+  @override
+  String reportDetailPeriodSpoken(String period, String facts) {
+    return '$period: $facts';
+  }
+
+  @override
+  String get reportDetailGoal => 'Obiectiv';
+
+  @override
+  String get reportDetailYearTally => 'Anul acesta';
+
+  @override
+  String get reportDetailGapLastLabel => 'Ultima dată';
+
+  @override
+  String reportDetailGapLast(String date, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'acum $countString de zile',
+      few: 'acum $countString zile',
+      one: 'acum 1 zi',
+      zero: 'azi',
+    );
+    return '$date · $_temp0';
+  }
+
+  @override
+  String get reportDetailGapOverYear => 'acum peste un an';
+
+  @override
+  String get reportDetailGapLongestLabel => 'Cea mai lungă pauză';
+
+  @override
+  String reportDetailGapLongest(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de zile',
+      few: '$countString zile',
+      one: '1 zi',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get reportDetailByWeekday => 'După ziua săptămânii';
+
+  @override
+  String get reportDetailByHour => 'După oră';
+
+  @override
+  String get reportDetailUnderOnePercent => '< 1 %';
+
+  @override
+  String get reportDetailYear => 'An';
+
+  @override
+  String reportDetailEventsAhead(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de evenimente rămase',
+      few: '$count evenimente rămase',
+      one: '1 eveniment rămas',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get reportDetailEmptyNameless => 'Nimic în această perioadă.';
 }

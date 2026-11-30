@@ -44,6 +44,12 @@ abstract final class ReportMetrics {
   /// reports, as four did before Compare.
   static const int memoFolds = 8;
 
+  /// Breakdowns the service keeps per report (the details record's D10),
+  /// dying with the report: a detail's Show and By picks and a part opened
+  /// and closed again answer from the memo — a few scopes times the units
+  /// one span offers.
+  static const int memoBreakdowns = 16;
+
   /// Description texts whose task count stays cached (D27): a shared text is
   /// parsed once however many days show it, and the cache stays bounded
   /// however many notes the user keeps.
@@ -193,4 +199,14 @@ abstract final class ReportMetrics {
   /// keep [axisLabelMinGap] between them is drawn, so 2.0 names every other
   /// month.
   static const List<int> yearAxisSteps = [1, 2, 3];
+
+  /// Between a state glyph and the chevron beside it, and between a tile's
+  /// label and its chevron (the details spec §2): the cue reads as part of
+  /// the name line, not as a second control.
+  static const double cueGap = 4;
+
+  /// The amount, in cents, a detail row's money template is written with
+  /// (the details spec §6.3): "8,888.88" is the widest a period's spend
+  /// reaches in practice, so a refold never adds a caption line.
+  static const int detailTemplateCents = 888888;
 }

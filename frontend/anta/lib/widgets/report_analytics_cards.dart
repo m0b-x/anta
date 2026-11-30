@@ -25,6 +25,7 @@ import '../utils/report_labels.dart';
 import 'event_avatar.dart';
 import 'form_rows.dart';
 import 'report_category_group.dart';
+import 'report_detail_cues.dart';
 import 'report_group_stack.dart';
 
 /// The Goals card (§2.2): one [FormMeterRow] per [CalendarReport.goals], in
@@ -42,7 +43,6 @@ class ReportGoalsCard extends StatefulWidget {
     required this.report,
     required this.labels,
     this.onGoalTap,
-    this.canTap,
   });
 
   /// The report whose [CalendarReport.goals] the card draws; its tense,
@@ -53,14 +53,11 @@ class ReportGoalsCard extends StatefulWidget {
   /// templates use the same formatters as the band and the Totals tiles.
   final ReportLabels labels;
 
-  /// A row's tap (G): the page scrolls to the goal's category group and
-  /// opens it. Null draws read rows.
+  /// A row's tap: the surface opens the goal's page (the details record's
+  /// D14). Every row answers it, whether or not its category has a group,
+  /// since a goal's page always has something to show. Null draws read rows
+  /// with no chevron — the guide's stage, which has no page to open (D15).
   final ValueChanged<ReportGoal>? onGoalTap;
-
-  /// Whether a goal's row answers [onGoalTap]: false for a goal whose
-  /// category has no group to open (G), which then reads as a read row —
-  /// no tap and no button in its semantics. Null taps every row.
-  final bool Function(ReportGoal goal)? canTap;
 
   @override
   State<ReportGoalsCard> createState() => _ReportGoalsCardState();
@@ -78,6 +75,16 @@ enum _GoalGlyph {
 
   const _GoalGlyph(this.icon);
 
+  /// The glyph of one period in [state]: the mapping the card's glyph
+  /// applies to the period its caption reads.
+  static _GoalGlyph ofState(GoalState state) => switch (state) {
+    GoalState.met => _GoalGlyph.met,
+    GoalState.onPace => _GoalGlyph.pace,
+    GoalState.behind => _GoalGlyph.behind,
+    GoalState.over || GoalState.missed => _GoalGlyph.alarm,
+    GoalState.notDue || GoalState.future => _GoalGlyph.idle,
+  };
+
   final IconData icon;
 
   Color colorIn(ColorScheme scheme) => switch (this) {
@@ -87,6 +94,26 @@ enum _GoalGlyph {
     _GoalGlyph.behind ||
     _GoalGlyph.idle => scheme.onSurfaceVariant,
   };
+}
+
+/// The state glyph of one goal period in [state] — the icon and the colour
+/// role the Goals card's glyph takes for a period in that state — so a
+/// goal's page marks its period rows with the card's own mapping, never a
+/// copy of it.
+class ReportGoalStateGlyph extends StatelessWidget {
+  const ReportGoalStateGlyph(this.state, {super.key});
+
+  /// The period's state the glyph shows.
+  final GoalState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final glyph = _GoalGlyph.ofState(state);
+    return FormTrailingGlyph(
+      icon: glyph.icon,
+      color: glyph.colorIn(Theme.of(context).colorScheme),
+    );
+  }
 }
 
 class _ReportGoalsCardState extends State<ReportGoalsCard> {
@@ -122,10 +149,18 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final lines = _captionLinesFor(context, constraints.maxWidth);
+        final onGoalTap = widget.onGoalTap;
         return FormRowGroup(
           trailingGap: false,
           children: [
-            for (final goal in goals) _row(context, goal, lines[goal] ?? 1),
+            for (final goal in goals)
+              ReportGoalRow(
+                goal: goal,
+                report: report,
+                labels: labels,
+                captionLines: lines[goal] ?? 1,
+                onTap: onGoalTap == null ? null : () => onGoalTap(goal),
+              ),
           ],
         );
       },
@@ -141,17 +176,7 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
     final style = reportCaptionStyleOf(context);
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
-    // The caption runs from the text column's start to the row's end; the
-    // leading box narrows at a large scale, as the row's own rule says.
-    final leading = FormMeterRow.isCompact(scaler)
-        ? RowMetrics.glyphSize
-        : FormMetrics.rowLeadingSize;
-    final width =
-        cardWidth -
-        RowMetrics.groupInset -
-        leading -
-        FormMetrics.gap -
-        FormMetrics.rowEndPadding;
+    final width = ReportGoalRow.captionWidthOf(cardWidth, scaler);
     final key = (
       width: width,
       scaler: scaler,
@@ -170,8 +195,10 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
       for (final goal in report.goals)
         goal:
             previous[goal] ??
-            reportCaptionLines(
-              _yearWords(goal)?.templates ?? labels.goalTemplates(goal, report),
+            ReportGoalRow._measure(
+              goal,
+              report,
+              labels,
               style: style,
               scaler: scaler,
               direction: direction,
@@ -179,32 +206,167 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
             ),
     };
   }
+}
 
-  Widget _row(BuildContext context, ReportGoal goal, int captionLines) {
+/// One goal's row as the Goals card draws it (§2.2) — the category's avatar
+/// and name, the state glyph at the label line's end, the read-back caption
+/// and a meter in the category's colour — public so a goal's page draws
+/// its "Now" row from this one source (the details spec §7).
+///
+/// [captionLines] comes from [captionLinesAt], the card's own measuring.
+/// A row with [onTap] ends its name line in the chevron after the state
+/// glyph, which takes no caption width, so the count is the same either way.
+class ReportGoalRow extends FormDividedRow {
+  const ReportGoalRow({
+    super.key,
+    required this.goal,
+    required this.report,
+    required this.labels,
+    required this.captionLines,
+    this.onTap,
+    this.showsYearTally = true,
+  });
+
+  /// Whether the whole year's tally may take the caption, as the Goals card
+  /// reads it. The Goal page turns it off on a year still running, where
+  /// its This year row says the tally and this row the current period
+  /// (D24); a row with it off reads the period whatever the report holds.
+  final bool showsYearTally;
+
+  /// The goal the row reads.
+  final ReportGoal goal;
+
+  /// The report [goal] was folded in; its tense, span and today decide
+  /// which period the row reads.
+  final CalendarReport report;
+
+  /// The page's words, built once per build.
+  final ReportLabels labels;
+
+  /// The caption's reserved lines, from [captionLinesAt] at the row's width.
+  final int captionLines;
+
+  /// Opens the goal's page; null draws the read row — the state glyph and
+  /// no chevron, no button in its semantics.
+  final VoidCallback? onTap;
+
+  /// The lines [goal]'s caption reserves in a row [width] wide: the most
+  /// any of its templates wraps to at the caption's width, at [context]'s
+  /// scale, style and direction — what the card measures for each row;
+  /// [showsYearTally] as the row's own.
+  static int captionLinesAt(
+    BuildContext context, {
+    required ReportGoal goal,
+    required CalendarReport report,
+    required ReportLabels labels,
+    required double width,
+    bool showsYearTally = true,
+  }) {
+    final scaler = MediaQuery.textScalerOf(context);
+    return _measure(
+      goal,
+      report,
+      labels,
+      style: reportCaptionStyleOf(context),
+      scaler: scaler,
+      direction: Directionality.of(context),
+      width: captionWidthOf(width, scaler),
+      showsYearTally: showsYearTally,
+    );
+  }
+
+  /// The templates [captionLinesAt] measures for [goal]: the year words'
+  /// while the tally takes the caption, else the period's — public so a
+  /// surface that keeps its own memo (the Goal page) measures the same
+  /// sentences.
+  static List<String> captionTemplatesOf(
+    ReportGoal goal,
+    CalendarReport report,
+    ReportLabels labels, {
+    bool showsYearTally = true,
+  }) {
+    final tally = showsYearTally ? _tallyOf(goal, report) : null;
+    return tally == null
+        ? labels.goalTemplates(goal, report)
+        : labels.goalYearWords(goal, tally, report, name: '').templates;
+  }
+
+  /// The caption's width in a row [rowWidth] wide: from the text column's
+  /// start to the row's end; the leading box narrows at a large scale, as
+  /// the row's own rule says.
+  static double captionWidthOf(double rowWidth, TextScaler scaler) {
+    final leading = FormMeterRow.isCompact(scaler)
+        ? RowMetrics.glyphSize
+        : FormMetrics.rowLeadingSize;
+    return rowWidth -
+        RowMetrics.groupInset -
+        leading -
+        FormMetrics.gap -
+        FormMetrics.rowEndPadding;
+  }
+
+  /// [goal]'s caption lines at the caption's [width].
+  static int _measure(
+    ReportGoal goal,
+    CalendarReport report,
+    ReportLabels labels, {
+    required TextStyle style,
+    required TextScaler scaler,
+    required TextDirection direction,
+    required double width,
+    bool showsYearTally = true,
+  }) {
+    return reportCaptionLines(
+      captionTemplatesOf(goal, report, labels, showsYearTally: showsYearTally),
+      style: style,
+      scaler: scaler,
+      direction: direction,
+      width: width,
+    );
+  }
+
+  /// [goal]'s whole-year tally once one of its periods has closed.
+  static ReportGoalTally? _tallyOf(ReportGoal goal, CalendarReport report) {
+    final tally = report.year?.goalTallies[goal.categoryId];
+    return tally == null || tally.closed == 0 ? null : tally;
+  }
+
+  @override
+  double get dividerIndent => FormMetrics.dividerIndentTitle;
+
+  @override
+  double dividerIndentIn(BuildContext context) =>
+      FormMeterRow.isCompact(MediaQuery.textScalerOf(context))
+      ? RowMetrics.dividerIndentWithGlyph
+      : FormMetrics.dividerIndentTitle;
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final category = CalendarCategories.resolve(goal.categoryId);
     final name = CalendarCategories.labelOf(category, labels.l10n);
     final icon = CalendarIcons.forKey(category.iconKey) ?? Icons.event_rounded;
-    final glyph = _glyphOf(goal);
-    final onGoalTap = widget.canTap?.call(goal) ?? true
-        ? widget.onGoalTap
-        : null;
-    final year = _yearWords(goal, name: name);
+    final glyph = _glyphOf();
+    final year = _yearWords(name: name);
     return FormMeterRow(
       leading: EventAvatar(icon: icon, color: category.color),
       compactLeading: FormGlyph(icon: icon, color: category.color),
       label: name,
-      labelTrailing: FormTrailingGlyph(
-        icon: glyph.icon,
-        color: glyph.colorIn(scheme),
+      labelTrailing: reportLabelEnd(
+        state: FormTrailingGlyph(
+          icon: glyph.icon,
+          color: glyph.colorIn(scheme),
+        ),
+        opens: onTap != null,
       ),
       caption: year?.caption ?? labels.goalCaption(goal, report),
       captionLines: captionLines,
-      fraction: _fractionOf(goal),
+      fraction: _fractionOf(),
       // The category's colour in every state (C): the glyph says the state.
       meterColor: category.color,
-      onTap: onGoalTap == null ? null : () => onGoalTap(goal),
+      onTap: onTap,
       semanticsLabel: year?.spoken ?? labels.goalSpoken(name, goal, report),
+      semanticsHint: reportDetailHint(labels, opens: onTap != null),
       identifier: SemanticsIds.reportGoal(goal.categoryId),
     );
   }
@@ -214,26 +376,23 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
   /// for it: any span but a whole year, a year-period goal, a gap goal —
   /// or none of its periods has closed yet, where "0 of 0 weeks met" would
   /// say nothing and the current period's reading still does.
-  /// The templates do not depend on [name], so the measuring pass omits it.
-  ({String caption, List<String> templates, String spoken})? _yearWords(
-    ReportGoal goal, {
-    String name = '',
+  ({String caption, List<String> templates, String spoken})? _yearWords({
+    required String name,
   }) {
-    final tally = _yearTally(goal);
+    final tally = _yearTally();
     if (tally == null) return null;
     return labels.goalYearWords(goal, tally, report, name: name);
   }
 
-  /// [goal]'s whole-year tally once one of its periods has closed.
-  ReportGoalTally? _yearTally(ReportGoal goal) {
-    final tally = report.year?.goalTallies[goal.categoryId];
-    return tally == null || tally.closed == 0 ? null : tally;
-  }
+  /// [goal]'s whole-year tally once one of its periods has closed, while
+  /// [showsYearTally] lets it take the caption.
+  ReportGoalTally? _yearTally() =>
+      showsYearTally ? _tallyOf(goal, report) : null;
 
   /// The closed periods a past span of several counts met (F), or null
   /// where the caption reads one period — the labels' own condition, so the
   /// glyph and the meter count what "3 of 4 weeks met" counts.
-  List<ReportGoalPeriod>? _periodsMetReading(ReportGoal goal) {
+  List<ReportGoalPeriod>? _periodsMetReading() {
     if (report.tense != ReportTense.past || goal.periods.length < 2) {
       return null;
     }
@@ -246,7 +405,7 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
   /// pace — or, for a past span of several, its closed periods: all met is
   /// met, some is pace (a partial result is not a failure, C), none is the
   /// alarm.
-  _GoalGlyph _glyphOf(ReportGoal goal) {
+  _GoalGlyph _glyphOf() {
     if (goal.target.kind == TargetKind.maxGap) {
       return switch (goal.gap?.state) {
         null => _GoalGlyph.idle,
@@ -255,20 +414,14 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
         GapState.overdue => _GoalGlyph.alarm,
       };
     }
-    if (_periodsMetReading(goal) case final closed?) {
+    if (_periodsMetReading() case final closed?) {
       final met = closed.where((p) => p.state == GoalState.met).length;
       if (met == closed.length) return _GoalGlyph.met;
       return met > 0 ? _GoalGlyph.pace : _GoalGlyph.alarm;
     }
     final period = ReportLabels.goalPeriod(goal, report);
     if (period == null) return _GoalGlyph.idle;
-    return switch (period.state) {
-      GoalState.met => _GoalGlyph.met,
-      GoalState.onPace => _GoalGlyph.pace,
-      GoalState.behind => _GoalGlyph.behind,
-      GoalState.over || GoalState.missed => _GoalGlyph.alarm,
-      GoalState.notDue || GoalState.future => _GoalGlyph.idle,
-    };
+    return _GoalGlyph.ofState(period.state);
   }
 
   /// The meter's share, from the period the caption reads: its value of
@@ -276,17 +429,17 @@ class _ReportGoalsCardState extends State<ReportGoalsCard> {
   /// the closed periods met of those closed, as the caption's "3 of 4 weeks
   /// met" counts them — a period still open is not yet a result; a whole
   /// year's tally, the same share of the year.
-  double _fractionOf(ReportGoal goal) {
+  double _fractionOf() {
     double share(int part, int whole) =>
         whole <= 0 ? 0 : (part / whole).clamp(0.0, 1.0);
-    if (_yearTally(goal) case final tally?) {
+    if (_yearTally() case final tally?) {
       return share(tally.met, tally.closed);
     }
     if (goal.target.kind == TargetKind.maxGap) {
       final gap = goal.gap;
       return gap == null ? 0 : share(gap.daysSince, gap.limit);
     }
-    if (_periodsMetReading(goal) case final closed?) {
+    if (_periodsMetReading() case final closed?) {
       final met = closed.where((p) => p.state == GoalState.met).length;
       return share(met, closed.length);
     }
@@ -563,15 +716,17 @@ class _ReportDueSoonCardState extends State<ReportDueSoonCard> {
 /// [CalendarReport.balance], the most hours first and ties in [LifeArea]'s
 /// order (E) — the area's glyph, its name, "38 h · 67 %" of the hours the
 /// card shows and a meter in `primary` against the largest area, since an
-/// area has no colour of its own. Read rows: an area has no group to open.
-/// Absent under [AnalyticsMetrics.balanceMinAreas] areas, where one area
-/// would only read 100 % of itself. With [CalendarReport.balanceLastYear]
-/// the rows read last year beside this span instead of the share (S6 §2.5).
+/// area has no colour of its own. An area has no group to open; a row opens
+/// the area's Over time page when [onAreaTap] is wired. Absent under
+/// [AnalyticsMetrics.balanceMinAreas] areas, where one area would only read
+/// 100 % of itself. With [CalendarReport.balanceLastYear] the rows read last
+/// year beside this span instead of the share (S6 §2.5).
 class ReportBalanceCard extends StatelessWidget {
   const ReportBalanceCard({
     super.key,
     required this.report,
     required this.labels,
+    this.onAreaTap,
   });
 
   /// The report whose [CalendarReport.balance] the card draws.
@@ -579,6 +734,17 @@ class ReportBalanceCard extends StatelessWidget {
 
   /// The page's words, built once per build.
   final ReportLabels labels;
+
+  /// A row's tap, with its area: the surface opens the area's hours over
+  /// time (the details record's §5.1). Null draws read rows with no
+  /// chevron, as the guide's stage does (D15).
+  final ValueChanged<LifeArea>? onAreaTap;
+
+  /// [area]'s tap, or null on a read card.
+  VoidCallback? _tapOf(LifeArea area) => switch (onAreaTap) {
+    final onAreaTap? => () => onAreaTap(area),
+    null => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -616,10 +782,12 @@ class ReportBalanceCard extends StatelessWidget {
         color: scheme.onSurfaceVariant,
       ),
       label: labels.areaName(area),
+      labelTrailing: reportLabelEnd(opens: onAreaTap != null),
       caption: words.caption,
       fraction: largest > 0 ? minutes / largest : 0,
-      onTap: null,
+      onTap: _tapOf(area),
       semanticsLabel: words.spoken,
+      semanticsHint: reportDetailHint(labels, opens: onAreaTap != null),
       identifier: SemanticsIds.reportBalance(area.name),
     );
   }
@@ -693,14 +861,16 @@ class ReportBalanceCard extends StatelessWidget {
         color: scheme.onSurfaceVariant,
       ),
       label: labels.areaName(area),
+      labelTrailing: reportLabelEnd(opens: onAreaTap != null),
       caption: words.caption,
       captionLines: lines(words.templates),
       fraction: share(minutes),
       // No time last year draws no marker: a tick at the track's start
       // would read as a real "0".
       marker: lastYearMinutes > 0 ? share(lastYearMinutes) : null,
-      onTap: null,
+      onTap: _tapOf(area),
       semanticsLabel: words.spoken,
+      semanticsHint: reportDetailHint(labels, opens: onAreaTap != null),
       identifier: SemanticsIds.reportBalance(area.name),
     );
   }

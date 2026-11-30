@@ -284,9 +284,7 @@ void main() {
       await closeSheet(tester, SharedEventSheet);
     });
 
-    testWidgets('of my own event still opens the detail sheet', (
-      tester,
-    ) async {
+    testWidgets('of my own event still opens the detail sheet', (tester) async {
       tallView(tester);
       await seedPartnerEvent(tester);
       await tester.runAsync(

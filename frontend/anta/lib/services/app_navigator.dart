@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'dart:async';
+import '../bloc/calendar_report/calendar_report_bloc.dart';
 import '../models/alert_payload.dart';
 import '../models/calendar_guide_content.dart';
 import '../models/counter.dart';
@@ -12,6 +14,7 @@ import '../models/guide_content.dart';
 import '../models/nav_destination.dart';
 import '../models/note_metadata.dart';
 import '../models/overview_period.dart';
+import '../models/report_detail.dart';
 import '../models/report_look.dart';
 import '../models/restore_location_mode.dart';
 import '../repositories/note_repository.dart';
@@ -33,6 +36,7 @@ import '../pages/calendar_appearance_page.dart';
 import '../pages/calendar_guide_page.dart';
 import '../pages/calendar_guide_topic_page.dart';
 import '../pages/calendar_overview_page.dart';
+import '../pages/calendar_report_detail_page.dart';
 import '../pages/calendar_report_page.dart';
 import '../pages/calendar_report_settings_page.dart';
 import '../pages/event_templates_page.dart';
@@ -858,6 +862,24 @@ abstract final class AppNavigator {
       context,
       const CalendarReportSettingsPage(),
       destination: const NavDestination(NavDestinationKind.reportSettings),
+    );
+  }
+
+  /// A Report card's detail page over the report (D1): pushed with no
+  /// destination, so it is never stamped and never restored — a detail has
+  /// no meaning without the report it came from — and read under the
+  /// report's own [bloc], so a step or a mark under it refolds both pages.
+  static Future<void> toCalendarReportDetail(
+    BuildContext context, {
+    required CalendarReportBloc bloc,
+    required ReportDetailSubject subject,
+  }) {
+    return push(
+      context,
+      BlocProvider.value(
+        value: bloc,
+        child: CalendarReportDetailPage(subject: subject),
+      ),
     );
   }
 

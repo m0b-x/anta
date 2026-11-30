@@ -157,8 +157,10 @@ abstract class SyncTableBinding<R> {
   /// Throws [SharedRowRefused], writing nothing, when the row would take
   /// the place of, or hang under, a row this device holds that the sharing
   /// account does not own.
-  Future<MergeOutcome> mergeShared(AppDatabase db, SyncEnvelope envelope) async =>
-      throw UnsupportedError('$table is never shared');
+  Future<MergeOutcome> mergeShared(
+    AppDatabase db,
+    SyncEnvelope envelope,
+  ) async => throw UnsupportedError('$table is never shared');
 }
 
 /// A row of the account's own space was not stored yet: the [parent] it

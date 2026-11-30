@@ -1570,14 +1570,15 @@ void main() {
   group('the help in the bar (D49)', () {
     Finder byId(String id) => find.bySemanticsIdentifier(id);
 
-    List<SettingsSectionData> sections(WidgetTester tester) =>
-        tester.widget<SettingsSectionList>(find.byType(SettingsSectionList))
-            .sections;
+    List<SettingsSectionData> sections(WidgetTester tester) => tester
+        .widget<SettingsSectionList>(find.byType(SettingsSectionList))
+        .sections;
 
     /// The ids of the entries of the section titled [title].
     List<String?> idsOf(WidgetTester tester, String title) => [
-      for (final entry
-          in sections(tester).singleWhere((s) => s.title == title).entries)
+      for (final entry in sections(
+        tester,
+      ).singleWhere((s) => s.title == title).entries)
         entry.identifier,
     ];
 
