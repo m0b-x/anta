@@ -18,8 +18,13 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // The app signs in with Google alone, and every rule below rests on
+    // this. Naming the provider keeps it so even if another sign-in method
+    // — anonymous, email — is ever switched on in the console by mistake:
+    // these rules are the only gate this project has.
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null
+          && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
     function uid() {
@@ -112,13 +117,18 @@ service cloud.firestore {
         return invite.pairId == pairId && invite.redeemedBy == uid();
       }
 
+      // The partner's app fetches `photoUrl` as it is, so it may only be a
+      // Google account photo: any other host would learn that phone's IP
+      // address and when it draws the avatar. `googlePhotoUrl` in the app
+      // mirrors this test.
       function validProfile(entry) {
         return entry.keys().hasOnly(['displayName', 'photoUrl'])
             && (entry.displayName == null
                 || (entry.displayName is string
                     && entry.displayName.size() <= 200))
             && (entry.photoUrl == null
-                || (entry.photoUrl is string && entry.photoUrl.size() <= 2000));
+                || (entry.photoUrl is string && entry.photoUrl.size() <= 2000
+                    && entry.photoUrl.matches('https://lh[0-9]+[.]googleusercontent[.]com/.*')));
       }
 
       function validProfiles(profiles, members) {

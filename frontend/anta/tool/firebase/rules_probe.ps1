@@ -46,7 +46,8 @@ $docRoot = "projects/$project/databases/(default)/documents"
 
 # An unsigned ID token for [uid], the form @firebase/rules-unit-testing sends:
 # the emulator reads `sub` as request.auth.uid without checking a signature.
-function New-UserToken([string]$uid) {
+# [provider] is how the account signed in; the rules take Google alone.
+function New-UserToken([string]$uid, [string]$provider = 'google.com') {
     function B64Url([string]$json) {
         [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
     }
@@ -56,7 +57,7 @@ function New-UserToken([string]$uid) {
             iss = "https://securetoken.google.com/$project"; aud = $project
             iat = $now; exp = $now + 3600; auth_time = $now
             sub = $uid; user_id = $uid
-            firebase = @{ sign_in_provider = 'custom'; identities = @{} }
+            firebase = @{ sign_in_provider = $provider; identities = @{} }
         } | ConvertTo-Json -Compress -Depth 5)
     "$header.$payload."
 }
@@ -179,6 +180,7 @@ try {
     Case 'owner reads the space' 'allow' (Invoke-Emulator 'GET' $space $owner $null)
     Case 'a stranger reads the space' 'deny' (Invoke-Emulator 'GET' $space $stranger $null)
     Case 'signed out reads the space' 'deny' (Invoke-Emulator 'GET' $space $null $null)
+    Case 'owner signed in anonymously reads the space' 'deny' (Invoke-Emulator 'GET' $space (New-UserToken 'u1' 'anonymous') $null)
     Case 'owner pushes an upsert, space merged at an equal schema' 'allow' (Commit $owner @((Row 'u1' 's1' 'folders' 'f1'), (SpaceMerge 'u1' 's1' 43)))
     Case 'owner reads the row' 'allow' (Invoke-Emulator 'GET' "$space/folders/f1" $owner $null)
     # One table spot-checked here; the loop over syncTableBindings in

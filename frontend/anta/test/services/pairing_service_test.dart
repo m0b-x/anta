@@ -811,6 +811,86 @@ void main() {
       );
       expect(FirestorePairingGateway.activePairsFrom(const {}), isEmpty);
     });
+
+    group('a profile\'s photo address is only ever a Google-hosted one', () {
+      const google = 'https://lh3.googleusercontent.com/a/abc=s96-c';
+      const elsewhere = 'https://evil.example/x.png';
+
+      test('as it is read from a pair, whatever was stored before the '
+          'rule', () {
+        String? photoOf(Object? photoUrl) =>
+            FirestorePairingGateway.activePairsFrom({
+              'p1': {
+                'members': [userA.uid, userB.uid],
+                'status': 'active',
+                'createdAt': DateTime.utc(2026, 11, 1),
+                'profiles': {
+                  userB.uid: {'displayName': 'B', 'photoUrl': photoUrl},
+                },
+              },
+            }).single.profiles[userB.uid]!.photoUrl;
+
+        expect(photoOf(google), google);
+        expect(photoOf(elsewhere), isNull);
+        expect(photoOf(null), isNull);
+        expect(photoOf(7), isNull);
+      });
+
+      test('as it is written, so a pairing never fails on a photo', () {
+        Map<String, dynamic> written(String? photoUrl) =>
+            FirestorePairingGateway.profileDataOf(
+              PairProfile(uid: userA.uid, displayName: 'A', photoUrl: photoUrl),
+            );
+
+        expect(written(google), {'displayName': 'A', 'photoUrl': google});
+        expect(written(elsewhere), {'displayName': 'A', 'photoUrl': null});
+        expect(written(null), {'displayName': 'A', 'photoUrl': null});
+      });
+
+      test('as it is built from the signed-in account, so a photo the pair '
+          'cannot hold is never a difference to write again', () {
+        String? photoOf(String? photoUrl) => PairProfile.fromUser(
+          AppUser(uid: userA.uid, displayName: 'A', photoUrl: photoUrl),
+        ).photoUrl;
+
+        expect(photoOf(google), google);
+        expect(photoOf(elsewhere), isNull);
+        expect(photoOf(null), isNull);
+      });
+
+      test('an account with a photo from elsewhere publishes its profile '
+          'without one, and a later load finds nothing to rewrite', () async {
+        const odd = AppUser(
+          uid: 'uid-b',
+          displayName: 'Ana',
+          email: 'p@b.c',
+          photoUrl: elsewhere,
+        );
+        final gateway = FakePairingGateway();
+        addTearDown(gateway.dispose);
+        final creator = await _boot(
+          gateway: gateway,
+          auth: FakeAuthService(user: userA),
+        );
+        final code = (await creator.service.generateInvite()).pendingCode!;
+        final redeemer = await _boot(
+          gateway: gateway,
+          auth: FakeAuthService(user: odd),
+        );
+        await redeemer.service.redeem(code);
+
+        final stored = gateway.pairs.values.single.profiles[odd.uid];
+        expect(stored, PairProfile.fromUser(odd));
+        expect(stored!.photoUrl, isNull);
+
+        await redeemer.service.load();
+        expect(
+          identical(gateway.pairs.values.single.profiles[odd.uid], stored),
+          isTrue,
+          reason: 'an equal profile is not written again',
+        );
+      });
+    });
   });
 
   group('reconciliation', () {

@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../utils/google_photo_url.dart';
 import 'app_user.dart';
 
 /// A member's public identity inside a pair. `members` carries uids only, so
@@ -11,10 +12,14 @@ class PairProfile extends Equatable {
 
   const PairProfile({required this.uid, this.displayName, this.photoUrl});
 
+  /// [user] as a pair shows them. The photo is kept only when the rules
+  /// would take it ([googlePhotoUrl]): the pair's document can hold no
+  /// other, so a profile built with one would differ from what is stored
+  /// and be written again at every reconcile.
   factory PairProfile.fromUser(AppUser user) => PairProfile(
     uid: user.uid,
     displayName: user.displayName ?? user.email,
-    photoUrl: user.photoUrl,
+    photoUrl: googlePhotoUrl(user.photoUrl),
   );
 
   /// The partner as an [AppUser] so the Sharing row can reuse `UserAvatar`.

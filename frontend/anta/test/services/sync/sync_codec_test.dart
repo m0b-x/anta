@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/database/chunking/body_cut.dart';
 import 'package:anta/database/chunking/chunk_hasher.dart';
+import 'package:anta/database/chunking/content_chunker.dart';
 import 'package:anta/database/crdt/crdt_write.dart';
 import 'package:anta/database/crdt/hlc.dart';
 import 'package:anta/database/database.dart';
@@ -618,6 +619,104 @@ void main() {
           reason: '$data',
         );
       }
+    });
+
+    /// A chunk document for [text] under its own hash, as a modified client
+    /// could write it: [gz] and [length] default to the honest ones.
+    SyncEnvelope chunkDocument(String text, {Uint8List? gz, int? length}) {
+      final hash = ChunkHasher.hash(text);
+      return SyncEnvelope(
+        table: binding.table,
+        rowKey: hash,
+        hlc: hlc,
+        deviceId: 'dev-a',
+        version: 1,
+        op: OutboxOp.upsert,
+        ownerId: uid,
+        data: {
+          'hash': hash,
+          'gz': gz ?? CompressionUtils.compress(text),
+          'length': length ?? text.length,
+        },
+      );
+    }
+
+    test('the largest chunk the cutter makes, all three-byte characters, '
+        'decodes', () {
+      final text = '€' * ContentChunker.maxCodeUnits;
+      expect(utf8.encode(text).length, ContentChunker.maxCodeUnits * 3);
+
+      expect(ContentChunksBinding.textOf(chunkDocument(text)), text);
+    });
+
+    test('a length past the largest chunk is refused before anything '
+        'inflates', () {
+      final text = 'a' * (ContentChunker.maxCodeUnits + 1);
+      // Not gzip: refused for the length, the gzip would refuse anyway.
+      final notGzip = Uint8List.fromList([1, 2, 3]);
+
+      for (final length in [ContentChunker.maxCodeUnits + 1, -1]) {
+        expect(
+          () => ContentChunksBinding.textOf(
+            chunkDocument(text, gz: notGzip, length: length),
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('"length"'),
+            ),
+          ),
+          reason: '$length',
+        );
+      }
+    });
+
+    test('a gz over the rules\' bound is refused before it inflates', () {
+      final gz = Uint8List(ContentChunksBinding.maxGzBytes + 1);
+
+      expect(
+        () => ContentChunksBinding.textOf(chunkDocument('a', gz: gz)),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('over ${ContentChunksBinding.maxGzBytes} bytes'),
+          ),
+        ),
+      );
+    });
+
+    group('a gz that inflates to a mebibyte is refused', () {
+      final mebibyte = 'a' * (1024 * 1024);
+      final gz = CompressionUtils.compress(mebibyte);
+
+      test('under a small length, while it inflates', () {
+        expect(gz.length, lessThan(ContentChunksBinding.maxGzBytes));
+        expect(
+          () => ContentChunksBinding.textOf(
+            chunkDocument('a', gz: gz, length: 1),
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('inflates past'),
+            ),
+          ),
+        );
+      });
+
+      // The attack: every check after inflating passes.
+      test('under its true length and hash', () {
+        final document = chunkDocument(mebibyte);
+        expect(document.data!['gz'], gz);
+
+        expect(
+          () => ContentChunksBinding.textOf(document),
+          throwsFormatException,
+        );
+      });
     });
   });
 

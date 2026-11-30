@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../models/pair_record.dart';
+import '../utils/google_photo_url.dart';
 import '../utils/pairing_error.dart';
 
 /// The remote half of pairing, kept behind an interface so `cloud_firestore`
@@ -325,8 +326,8 @@ class FirestorePairingGateway implements PairingGateway {
           'createdAt': FieldValue.serverTimestamp(),
           'inviteCode': inviteCode,
           'profiles': {
-            self.uid: _profileData(self),
-            partner.uid: _profileData(partner),
+            self.uid: profileDataOf(self),
+            partner.uid: profileDataOf(partner),
           },
           'permissions': {
             self.uid: {'allowPartnerEdit': false},
@@ -397,7 +398,7 @@ class FirestorePairingGateway implements PairingGateway {
     required PairProfile profile,
   }) => _guard(
     () => _pairs.doc(pairId).update({
-      'profiles.${profile.uid}': _profileData(profile),
+      'profiles.${profile.uid}': profileDataOf(profile),
     }),
   );
 
@@ -483,9 +484,13 @@ class FirestorePairingGateway implements PairingGateway {
     return relay is String ? relay : null;
   });
 
-  Map<String, dynamic> _profileData(PairProfile profile) => {
+  /// A profile as a pair's document holds it. A photo address the rules'
+  /// `validProfile` would refuse is sent as none, so a pairing never fails
+  /// on a photo: the avatar falls back to its icon.
+  @visibleForTesting
+  static Map<String, dynamic> profileDataOf(PairProfile profile) => {
     'displayName': profile.displayName,
-    'photoUrl': profile.photoUrl,
+    'photoUrl': googlePhotoUrl(profile.photoUrl),
   };
 
   InviteRecord? _inviteFrom(String code, Map<String, dynamic>? data) {
@@ -569,7 +574,9 @@ class FirestorePairingGateway implements PairingGateway {
       profiles[key] = PairProfile(
         uid: key,
         displayName: displayName is String ? displayName : null,
-        photoUrl: photoUrl is String ? photoUrl : null,
+        // An address stored before the rules held it to Google is never
+        // handed on.
+        photoUrl: photoUrl is String ? googlePhotoUrl(photoUrl) : null,
       );
     });
     return profiles;

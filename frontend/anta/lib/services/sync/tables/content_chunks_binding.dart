@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 import '../../../database/chunking/chunk_hasher.dart';
+import '../../../database/chunking/content_chunker.dart';
 import '../../../database/daos/content_chunk_dao.dart';
 import '../../../database/database.dart';
 import '../../../utils/compression_utils.dart';
@@ -25,6 +25,15 @@ final class ContentChunksBinding extends SyncTableBinding<ContentChunk> {
   /// chunk the cutter makes, 16,384 code units, is at most 49,152 bytes of
   /// UTF-8 before gzip, which adds a few bytes to text it cannot shrink.
   static const int maxGzBytes = 65536;
+
+  /// The most UTF-8 one UTF-16 code unit can take: three bytes, since a
+  /// surrogate pair is four bytes for two units.
+  static const int maxUtf8BytesPerCodeUnit = 3;
+
+  /// The most a chunk document may inflate to: the largest chunk the cutter
+  /// makes, every code unit at its widest.
+  static const int maxTextBytes =
+      ContentChunker.maxCodeUnits * maxUtf8BytesPerCodeUnit;
 
   /// The data keys of a chunk document, which `firestore.rules` names too:
   /// the hash, the same as the document id; the text gzip'd as UTF-8, a
@@ -86,14 +95,31 @@ final class ContentChunksBinding extends SyncTableBinding<ContentChunk> {
 
   /// The text a chunk document carries, held to its key: a `gz` that is not
   /// bytes, does not inflate, or inflates to another length or hash is a
-  /// [FormatException] — no body is ever assembled from it.
+  /// [FormatException] — no body is ever assembled from it. A partner's
+  /// modified client can write a document whose text is huge and still
+  /// hashes right, so nothing past the cutter's largest chunk is ever
+  /// inflated.
   static String textOf(SyncEnvelope envelope) {
     final f = WireFields(envelope)..expectSame(hashKey, envelope.rowKey);
     final gz = f.field<Uint8List>(gzKey, Uint8List(0));
     final length = f.field<int>(lengthKey, 0);
+    if (gz.length > maxGzBytes) {
+      throw FormatException(
+        'content_chunks: "$gzKey" is over $maxGzBytes bytes',
+        envelope.rowKey,
+      );
+    }
+    if (length < 0 || length > ContentChunker.maxCodeUnits) {
+      throw FormatException(
+        'content_chunks: "$lengthKey" is past the largest chunk',
+        envelope.rowKey,
+      );
+    }
     final String text;
     try {
-      text = utf8.decode(gzip.decode(gz));
+      text = utf8.decode(
+        CompressionUtils.decompressBounded(gz, maxBytes: maxTextBytes),
+      );
     } on Object catch (error) {
       throw FormatException(
         'content_chunks: "$gzKey" does not inflate: $error',

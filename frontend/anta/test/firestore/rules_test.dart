@@ -40,13 +40,14 @@ String _b64url(String raw) =>
 
 /// Unsigned on purpose: the emulator trusts the payload without checking a
 /// signature, which is what makes rules testable with no real credentials.
-String _token(String uid) {
+/// [provider] is how the account signed in; the rules take Google alone.
+String _token(String uid, {String provider = 'google.com'}) {
   const header = '{"alg":"none","typ":"JWT"}';
   final payload =
       '{"iss":"https://securetoken.google.com/$_project","aud":"$_project",'
       '"sub":"$uid","user_id":"$uid","iat":1700000000,"auth_time":1700000000,'
       '"exp":9999999999,'
-      '"firebase":{"identities":{},"sign_in_provider":"custom"}}';
+      '"firebase":{"identities":{},"sign_in_provider":"$provider"}}';
   return '${_b64url(header)}.${_b64url(payload)}.';
 }
 
@@ -57,6 +58,7 @@ Future<({int status, String body})> _call(
   String method,
   String url, {
   String? uid,
+  String provider = 'google.com',
   bool admin = false,
   Object? body,
 }) async {
@@ -64,7 +66,10 @@ Future<({int status, String body})> _call(
   if (admin) {
     request.headers.set('Authorization', 'Bearer owner');
   } else if (uid != null) {
-    request.headers.set('Authorization', 'Bearer ${_token(uid)}');
+    request.headers.set(
+      'Authorization',
+      'Bearer ${_token(uid, provider: provider)}',
+    );
   }
   if (body != null) {
     request.headers.contentType = ContentType.json;
@@ -78,17 +83,23 @@ Future<({int status, String body})> _call(
 Future<int> _commit(
   List<Map<String, Object?>> writes, {
   String? uid,
+  String provider = 'google.com',
   bool admin = false,
 }) async => (await _call(
   'POST',
   '$_base:commit',
   uid: uid,
+  provider: provider,
   admin: admin,
   body: {'writes': writes},
 )).status;
 
-Future<int> _get(String path, {String? uid}) async =>
-    (await _call('GET', '$_base/$path', uid: uid)).status;
+Future<int> _get(
+  String path, {
+  String? uid,
+  String provider = 'google.com',
+}) async =>
+    (await _call('GET', '$_base/$path', uid: uid, provider: provider)).status;
 
 Future<void> _clear() => _call(
   'DELETE',
@@ -605,11 +616,13 @@ Map<String, Object?> _sharedQuery(
 Future<({int status, List<String> keys})> _runShared(
   Map<String, Object?> query, {
   required String? uid,
+  String provider = 'google.com',
 }) async {
   final answer = await _call(
     'POST',
     '$_base:runQuery',
     uid: uid,
+    provider: provider,
     body: {'structuredQuery': query},
   );
   return (
@@ -667,6 +680,68 @@ void main() {
   });
 
   setUp(_clear);
+
+  // The app signs in with Google alone: an account signed in any other way
+  // — were another method ever switched on in the console — passes no rule.
+  group('sign-in provider', () {
+    const others = ['custom', 'password', 'anonymous'];
+
+    test('creating one\'s own space', () async {
+      for (final provider in others) {
+        expect(
+          await _commit(
+            [_createSpace(uidA, 's-$provider')],
+            uid: uidA,
+            provider: provider,
+          ),
+          403,
+          reason: provider,
+        );
+      }
+      expect(await _commit([_createSpace(uidA, 's1')], uid: uidA), 200);
+    });
+
+    test('creating an invite', () async {
+      for (final provider in others) {
+        expect(
+          await _commit(
+            [_createInvite(code, creatorUid: uidA)],
+            uid: uidA,
+            provider: provider,
+          ),
+          403,
+          reason: provider,
+        );
+      }
+      expect(
+        await _commit([_createInvite(code, creatorUid: uidA)], uid: uidA),
+        200,
+      );
+    });
+
+    test('reading where the push relay is', () async {
+      for (final provider in others) {
+        expect(
+          await _get('config/push', uid: uidA, provider: provider),
+          403,
+          reason: provider,
+        );
+      }
+      expect(await _get('config/push', uid: uidA), 404);
+    });
+
+    test('reading a pair that does not exist: denied, never "not '
+        'found"', () async {
+      for (final provider in others) {
+        expect(
+          await _get('pairs/nope', uid: uidA, provider: provider),
+          403,
+          reason: provider,
+        );
+      }
+      expect(await _get('pairs/nope', uid: uidA), 404);
+    });
+  });
 
   group('pairs create — consent proof', () {
     test('a pair citing no existing invite is refused', () async {
@@ -1216,6 +1291,97 @@ void main() {
         200,
       );
       expect(await _commit([_delete('pairs/p1')], uid: uidA), 200);
+    });
+  });
+
+  // The partner's app fetches a profile's photo as it is: any host but
+  // Google's would learn that phone's IP address. The same addresses as
+  // `test/utils/google_photo_url_test.dart`, so the app and the rules judge
+  // alike.
+  group('a profile\'s photo address', () {
+    const google = 'https://lh3.googleusercontent.com/a/abc=s96-c';
+    const host = 'https://lh3.googleusercontent.com/';
+    final accepted = <String?>[
+      google,
+      'https://lh6.googleusercontent.com/-x/photo.jpg',
+      host + 'a' * (2000 - host.length),
+      null,
+    ];
+    final refused = [
+      'https://evil.example/x.png',
+      'http://lh3.googleusercontent.com/a/abc',
+      'https://lh3.googleusercontent.com.evil.example/a',
+      'https://xlh3.googleusercontent.com/a',
+      // What tells a match of the whole address from a search inside it:
+      // a search would find Google's host in each of these two.
+      'https://evil.example/?u=https://lh3.googleusercontent.com/a',
+      ' $google',
+      'https://lh3.googleusercontent.com',
+      'https://lh3.googleusercontentXcom/a',
+      '$google\n',
+      '',
+      host + 'a' * (2001 - host.length),
+    ];
+    Map<String, Object?> photo(String? url) => _profile(
+      name: 'Alex',
+      extra: {'photoUrl': url == null ? _nul : _s(url)},
+    );
+    String short(String? url) =>
+        url == null || url.length < 80 ? '$url' : '${url.length} characters';
+
+    test('a pair is created with a Google-hosted photo or none on either '
+        'side, and with no other', () async {
+      var next = 0;
+      Future<int> create(Map<String, Object?> profiles) async {
+        final invite = 'PHOTO${next++}';
+        await _seedInvite(invite, creatorUid: uidB);
+        return _commit(
+          _redeem(
+            'p1',
+            _pairFields(inviteCode: invite, profiles: profiles),
+            by: uidA,
+            inviteCode: invite,
+          ),
+          uid: uidA,
+        );
+      }
+
+      for (final url in accepted) {
+        expect(
+          await create({uidA: photo(url), uidB: photo(url)}),
+          200,
+          reason: short(url),
+        );
+      }
+      for (final url in refused) {
+        expect(
+          await create({uidA: photo(url), uidB: _profile()}),
+          403,
+          reason: 'own: ${short(url)}',
+        );
+        expect(
+          await create({uidA: _profile(), uidB: photo(url)}),
+          403,
+          reason: 'partner\'s: ${short(url)}',
+        );
+      }
+    });
+
+    test('a member rewrites their own profile with a Google-hosted photo '
+        'or none, and with no other', () async {
+      await _seedPair('p1');
+      Future<int> rewrite(String? url) => _commit([
+        _updatePair('p1', {
+          'profiles': _map({uidA: photo(url), uidB: _profile()}),
+        }),
+      ], uid: uidA);
+
+      for (final url in accepted) {
+        expect(await rewrite(url), 200, reason: short(url));
+      }
+      for (final url in refused) {
+        expect(await rewrite(url), 403, reason: short(url));
+      }
     });
   });
 
@@ -2553,6 +2719,27 @@ void main() {
         expect(await _get(rowPath('notes', 'shared'), uid: uidB), 200);
         expect(await _get(rowPath('notes', 'gone'), uid: uidB), 200);
         expect(await _get(rowPath('notes', 'private'), uid: uidB), 403);
+      });
+
+      test('nothing for a partner signed in any way but Google', () async {
+        await seed();
+        for (final provider in ['custom', 'password', 'anonymous']) {
+          final read = await _runShared(
+            _sharedQuery('notes', pair: 'p1', owner: uidA),
+            uid: uidB,
+            provider: provider,
+          );
+          expect(read.status, 403, reason: provider);
+          expect(
+            await _get(
+              rowPath('content_chunks', 'h1'),
+              uid: uidB,
+              provider: provider,
+            ),
+            403,
+            reason: provider,
+          );
+        }
       });
 
       test('the text of the space that shares into the pair, one chunk by '
