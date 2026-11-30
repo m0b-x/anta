@@ -311,10 +311,11 @@ at run time, its tests on Node's own runner with `fetch` faked.
 
 The relay keeps nothing between requests but those keys, that access
 token and the counts, and logs status codes only. What it can do if it is
-taken over: send content-free messages to the phones of people who used
-it, and see the ID tokens of callers for as long as each lives (an hour)
-— which is why its code is in the repository and its account the owner's
-own. What a member can do with it: wake the other member's phone, up to
+taken over: send messages to the phones of people who used it — its own
+are content-free, but its key signs any message, a visible notification
+included (security review 2026-11-30) — and see the ID tokens of callers
+for as long as each lives (an hour), which is why its code is in the
+repository and its account the owner's own. What a member can do with it: wake the other member's phone, up to
 the limit above, for as long as they are paired — which sharing a calendar
 already lets them do by editing it.
 

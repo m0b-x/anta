@@ -21,7 +21,11 @@ device:
 3. **Firebase App Check.** Rules can authorise but cannot rate-limit, and
    Spark's 50k reads / 20k writes per day have no overflow: one signed-in
    account can otherwise exhaust the project's daily quota and take pairing
-   down for everyone. Also confirm anonymous auth is disabled.
+   down for everyone. Also confirm anonymous auth is disabled. **2026-11-30:**
+   the rules refuse every sign-in method but Google by themselves
+   (`signedIn()`, live since that day), so a method enabled by mistake
+   opens nothing; App Check stays P1 of `cloud-multi-user-roadmap.md`,
+   whose §14 is the security review of that day.
 
 ## Goal
 

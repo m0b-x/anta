@@ -40,6 +40,11 @@ can pair, is what pairing needs too), the phone checks (§5.8, §6.1), and
 and the relay with its `config/push` document
 (`cloud-shared-freshness.md` §9) — the rules that carry the pair's
 `push` field and `config/push` are live since 2026-11-14.
+The security review of 2026-11-30 is §14: three hardening fixes built
+and committed (`cb23801f`) with their rules live since that day, delete
+protection on, and with the owner the sign-up switch
+(`cloud-close-sign-ups.md`) and the yes on a minimum build
+(`cloud-version-floor.md`).
 Every other slice is PLAN: one row of §3,
 with its own design section or record when it starts. The target is the
 owner's (§1).** Written from the
@@ -65,6 +70,7 @@ v27, `is_shared` and chunks keyed by index) and stays as history only.
 11. Decisions for the owner
 12. Must not change
 13. How to run this
+14. Security review (2026-11-30)
 
 ---
 
@@ -1486,7 +1492,10 @@ below are done as that record says; N3 is not started.
 - **P3 — Privacy policy, terms, the Play data-safety form.**
 - **P4 — Console checks.** Whether Google sign-in is open beyond a test
   list; whether the Play signing key's fingerprint is registered (a store
-  install fails sign-in without it).
+  install fails sign-in without it). **Answered 2026-11-30 (§14):** a
+  test list restricts nobody — sign-in is open to every Google account
+  until sign-ups are closed (`cloud-close-sign-ups.md`); the other checks
+  are §14's list.
 - **P5 — End-to-end encryption.** A wire change and a re-upload of every
   space; with sharing, keys must pass between partners. A decision before
   it is a slice.
@@ -1561,3 +1570,103 @@ already installed; a wire change raises `syncSchemaVersion` and the
 - After every slice: the as-built block under its section (the truth over
   the plan), the status line at the top, `sync-and-accounts.md`, the
   master ladder. Commits on the owner's word.
+
+---
+
+## 14. Security review (2026-11-30)
+
+The owner asked whether the app uses Firebase properly and suspected the
+missing minimum version. The lead read `firestore.rules`, the relay
+(`backend/push-relay/`), the sign-in, pairing, push and sync gateways, the
+Android manifest and backup rules, the git history for secrets, and the
+live project through the Firebase CLI, read-only. The rules, the relay's
+token check and the handling of secrets held. Nine issues follow, then the
+owner's console checks, what is accepted, and what was checked and found
+sound. Nothing was urgent on two phones: the API key a stranger would need
+exists only in the installed apps.
+
+### Issues
+
+| # | Issue | Severity | Status |
+| --- | --- | --- | --- |
+| 1 | **Open door.** The rules decide what an account may touch, not who may have one or how much it writes. Any Google account that signs in gets a space with no cap, and one account can use up the free quota every account shares. | Medium now, high at a listing | The owner's switch, after the partner's first sign-in: `cloud-close-sign-ups.md`. At the listing: P1 and P2. |
+| 2 | **`signedIn()` took any sign-in method.** A method switched on by mistake in the console would have let a stranger in with no Google account. | Low | DONE 2026-11-30 (`cb23801f`): `signedIn()` names the Google provider; the rules suite mints Google tokens and has a group for every other provider. Live since that day. |
+| 3 | **No App Check.** Nothing proves a request comes from a build of ours. | Low now, high at a listing | P1, unchanged. |
+| 4 | **No minimum app version.** Only the wire ratchet: per space, and only when the format changes. | Medium, a safety gap | DESIGNED: `cloud-version-floor.md`. Waits for the owner's yes. |
+| 5 | **Delete protection was off** on the live database, which has no backups on the free plan. | Low | DONE 2026-11-30, read back as `DELETE_PROTECTION_ENABLED`. |
+| 6 | **Console settings no session can read** (the list below). | Unknown | The owner's. |
+| 7 | **A partner's photo address was fetched as given.** The rules took any string; a partner could point it at a server of their own and see the other's IP address and when the app drew the face. | Low | DONE 2026-11-30 (`cb23801f`): `validProfile` holds `photoUrl` to Google's photo host, and the app (`googlePhotoUrl`) builds, sends, reads and fetches no other. Live since that day. What stays: that host also serves pictures any Google user uploaded, so a partner can still choose the picture, but the request goes to Google and not to them; and a Google photo served from any other host draws the icon. |
+| 8 | **A chunk from the cloud was inflated without a bound.** 64 KiB of gzip is about 65 MB, and nothing held a chunk's `length` to the cutter's 16,384: a crafted shared note passed every check. | Low | DONE 2026-11-30 (`cb23801f`): `ContentChunksBinding.textOf` refuses a `gz` or a `length` past the cutter's largest chunk and inflates within 49,152 bytes (`CompressionUtils.decompressBounded`). App only: it reaches a phone with the next build. |
+| 9 | **A chunk's hash confirms a guess.** Once any note is shared, the partner may `get` any chunk of that space by its SHA-256. Nothing private can be listed or read, but a guessed short text can be confirmed. | Low | ACCEPTED. Closing it means keyed hashes: a wire change and a re-upload of every space. |
+
+Issues 7 to 9 need a paired partner running a modified app.
+
+**As built (2026-11-30).** One implementer run for issues 2, 7 and 8, each
+new test seen red before its fix; the lead added the one place the run
+missed — `PairProfile.fromUser` drops a photo the rules would refuse, or an
+account with such a photo would write its profile again at every reconcile.
+One independent review: sound to deploy, seven low findings, three of them
+closed in the same change — the rules suite now holds addresses that tell a
+match of the whole address from a search inside it, a test pins that the
+inflate stops at the bound (a stream broken after the bound fails as over
+it, not as bad data), and a sign-in made at the Auth emulator the way the
+QA build makes it was shown to carry `google.com` and to pass the rules.
+The gate after the last edit: the analyzer clean, the whole suite
+`+19908 ~17`, the rules suite 185 of 185 on the emulator. Committed
+`cb23801f` on the owner's word ("you may commit/push as you please"); the
+rules deployed that day and read back — a second deploy found nothing to
+upload. An installed build keeps working under them: every account signs
+in with Google and sends Google's own photo address.
+
+**Left to the owner:** the new build on both phones before they pair — an
+older build sends the account's photo address as it is, which passes for a
+Google account's own photo, and only the new build sends none for anything
+else — then the switch of issue 1, the console checks below, and the yes on
+issue 4.
+
+### The owner's console checks (issue 6)
+
+- **Authentication → Sign-in method:** only Google is enabled.
+- **Authentication → Settings → Authorized domains:** `localhost` removed;
+  there is no web app.
+- **Google Cloud → Credentials:** the Android API key is restricted to the
+  app and to the APIs it calls.
+- **Project settings → the Android app:** three signing fingerprints are
+  registered (two SHA-1, one SHA-256); each should be a keystore still
+  held.
+- **IAM:** the relay's service account holds "Firebase Cloud Messaging API
+  Admin" and nothing else (`cloud-shared-freshness.md` §9), and its
+  downloaded JSON key is gone from disk.
+- **Firestore → Rules:** the live text is the file's — true on 2026-11-30
+  by the deploy's read-back; worth a look after any later deploy.
+- **2-step verification** on the Google account that owns the project and
+  on the Cloudflare account: the console reads every synced note in plain
+  text, and the Worker sees ID tokens.
+
+### Accepted
+
+- The relay sees its callers' ID tokens for as long as each lives, and its
+  FCM key signs any message, a visible notification included
+  (`cloud-shared-freshness.md` §8).
+- No end-to-end encryption (P5): the project's owner and Google can read
+  what is synced. The app says where data lives (R2).
+- Invites are never reaped: the free plan has no TTL deletes.
+- Android's backup carries the whole database and the Firebase session,
+  encrypted by the phone's lock; only the sync device id is left out.
+- A release build prints exception text to the device log, which other
+  apps cannot read.
+
+### Checked and sound
+
+- **Rules:** ownership and shape on every write; pairing consent as one
+  write with the invite's claim; an ended pair cut off at once; a pair id
+  that cannot come round again for the same two people.
+- **A partner's rows** cannot take the place of one's own
+  (`SharedRowRefused`), and reach no report, export or unasked alert.
+- **The relay:** signature, audience, issuer and expiry; the pair read
+  masked to four fields; rate limits; HTTPS only, no redirect followed.
+- **The app:** pairing codes from a secure random source; no Firestore
+  cache on disk; FCM registers only while paired; the QA switches are
+  compile-time; the relay's address must be `https`.
+- **The project:** one Firestore database, in `eur3`; no Realtime Database;
+  no key or config file in the tree or in its history.
