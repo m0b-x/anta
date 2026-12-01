@@ -99,7 +99,7 @@ tap in Settings would); the text scale is a QA-only override
 resolve — that is what they are for.
 
 **Calendar targets** (`lib/constants/semantics_ids.dart`): the editor's rows
-(`event-title`, `event-category`, `event-look`, `event-date`, `event-dates`,
+(`event-title`, `event-category`, the suggestion chip under it `event-category-suggestion` — in the form from the first frame while Calendar settings' `calendar-suggest-category` is on, so read it with `text --match` after a hold, never with a bare `wait` — `event-look`, `event-date`, `event-dates`,
 `event-add-date`, `event-all-day`, `event-starts`, `event-ends`,
 `event-repeat`, `event-priority`, `event-linked-note`, `event-alert-add`, and the description field `event-description`),
 its chrome (`event-close`, `event-save`, `event-save-as-template`,

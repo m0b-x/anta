@@ -7931,3 +7931,179 @@ the designer's spec is `docs/calendar-report-details-spec.md`.
 - **Not built** (the record's §11): last year's marker per period;
   sharing a breakdown; the event's sheet from its own page; a goal's
   periods before the span.
+
+## Addendum (2026-12-01): a title suggests its category
+
+The owner creates many events and found choosing the category every time
+tedious, even with the list in his own order: "when I create a reminder I
+tend to write reminder in the title". He asked for an option, off by
+default, that recommends the category from what he types, shown under the
+Category row, with the algorithm proposed first and built to be
+"performant, scalable and very good". He approved the proposal and three
+decisions in one round (A–C below), then asked that nothing around the
+engine be left unfinished. There is no separate record: this addendum is
+it, the model's contract is in the doc comments of
+`lib/utils/category_suggester.dart`, and every number is in
+`CategorySuggestionMetrics` beside its reason.
+
+- **The option.** Calendar settings → Events → "Suggest a category"
+  (`SettingsKeys.eventCategorySuggestions`, off by default). One
+  `user_settings` key: no table, no migration, no backup version.
+- **The row.** While the option is on, a *new* event's form carries a row
+  directly under Category: "Suggestion" and one chip
+  (`EventCategorySuggestionRow`, id `event-category-suggestion`).
+  - Nothing to suggest, or the model not here yet: the chip reads "None",
+    dimmed.
+  - A category other than the form's: its label and glyph. A tap applies
+    it through the pick's own code — the kind's presence defaults, the
+    birthday pre-fill — flashes the Category row and leaves the keyboard
+    up.
+  - The category the form already has: the chip is filled. If a tap on it
+    put the category there, a second tap puts back the one the form had
+    before the chip was first tapped — also after a second suggestion was
+    applied over the first — and the repeat, when the birthday pre-fill
+    set it and nobody has changed it since. A put-back never pre-fills.
+    Otherwise the chip is disabled.
+
+  An enabled chip always changes something, and the row keeps one height
+  in every state: it is laid out over invisible copies drawn with the
+  placeholder and with the widest labels of the list, measured.
+- **What it never does.** It never sets the category by itself. It is
+  absent for an existing event, in the guide's sandbox and in the template
+  form. With the option off the form asks for nothing, listens to nothing
+  and builds nothing.
+- **The model** is a naive Bayes classifier over the title's words,
+  learned from the person's own events oldest first, with four departures
+  — each for a failure the plain form has on a personal calendar:
+  - *A word remembers its last uses.* Each new use leaves 0.85 of the
+    older ones, so a word's memory is about its last seven uses. A changed
+    habit is followed within eight events; the weight a word can carry is
+    bounded, which keeps the next two rules meaningful on a calendar of
+    any size; and a word typed once a year is not forgotten in between —
+    time fades nothing, only newer uses do.
+  - *A category's name is an example worth eight events* — for a built-in
+    in every language the app speaks ("Geburtstag" on an English phone),
+    for the fallback never ("Other" is not a topic). It takes effect where
+    the category came to be in the replay — a custom one at its creation
+    time (`CalendarCategory.createdAt`, read from the row for this), a
+    built-in before every event — and fades what the word was filed under
+    before to a quarter: titles written before the category existed could
+    not have chosen it. Titles filed elsewhere afterwards wear the name
+    down like any habit, also when nothing was ever filed under the
+    category, and a handful silence it. Two categories that answer to one
+    name stand level until the filings tell them apart.
+  - *A word never seen says nothing.* Its share is shrunk all the way to
+    the prior, so a person's name moves no category.
+  - *Within one title a word speaks as far as its filings agree*, measured
+    against the title's most decisive word: a friend's name filed under
+    four categories no longer votes four ways against "Ziua".
+
+  The same title, filed before, is evidence of its own, so an exact repeat
+  is suggested after one event. A word the model does not know borrows, at
+  a discount, from the nearest one it does: a plural or an inflected form
+  ("reminders", "dentistul"), a word still being typed ("birthd"), or one
+  with a single slip in it — a letter replaced, swapped with its
+  neighbour, dropped or doubled, the first letter kept ("biryhday"). A
+  slip is read only as a category's name or a word the person keeps
+  using: against a word typed twice, a neighbour one letter away is
+  likelier a word of its own. A name of several words is offered while
+  its last word is typed.
+- **When it speaks.** Only when the winner holds 60 % of the vote *and*
+  something stands behind it: its own name in the title, the same title
+  filed under it before, or a word filed under it more than once. Below
+  that the chip says "None" — a wrong chip costs more attention than none.
+- **Where the model comes from.**
+  `CategorySuggestionService.modelFor(events)` builds it in memory from the
+  calendar bloc's events — the person's own, never a partner's, and the
+  unarchived categories only — over the newest 5,000 by creation time,
+  found by counting events per creation day rather than by sorting the
+  calendar. Up to 300 events are learned where they stand; more leave for
+  an isolate (`Isolate.run`, the house way for heavy pure work), so no
+  build costs a frame. The last model is kept while the events list is the
+  identical instance and the catalogue reads the same — compared by what
+  it says, because `CalendarCategories.revision` moves on every republish
+  and a pull that changed no category must not cost a build; a build that
+  failed is not kept. Nothing is stored, exported or synced, and a
+  switched database misses the memo by itself. The form opens nothing:
+  `EventSheetsFlow.editorSheet` hands it `categorySuggester` for a new
+  event, and the form asks only once its settings read the option on — and
+  again when the catalogue moves under it, as when a category is made in
+  its own picker.
+- **Cost, measured** (`category_suggester_benchmark_test.dart`, the
+  owner's desktop, a debug run): a build from 5,000 events over 200
+  categories takes 52 ms and a read 4 µs. A read costs by the words of the
+  title and the categories they were filed under — never by the number of
+  events, nor by the size of the catalogue.
+- **Quality, measured** (`category_suggester_evaluation_test.dart`): a
+  seeded person with nine categories, three languages, names shared across
+  categories, a share of events left on the default out of haste and two
+  pairs of real words one letter apart filed under different categories,
+  replayed in order with the model asked about each title before it learns
+  it. Three figures: of every suggestion, the form's own category
+  included, 97.5 to 99.4 % name the category the person meant; of the
+  chips that offer *another* category, 98.1 to 99.5 %; and 70 to 80 % of
+  the events that belong off the default get the right offer. For a person
+  who leaves one event in five on the default the first figure is 94.6 %
+  — the model learns that such titles stay there, and the misses are
+  filled chips, not offers. With a slip in one title in five: 98 %, 98 %
+  and 77 %; reading slips wins two points of that reach for one more wrong
+  offer in six hundred events. That suite's floors sit just under these
+  numbers, so a constant is changed against it.
+- **Decisions, and the option not taken.**
+  - **A** (owner) The model above — not an on-device embedding or language
+    model (tens of megabytes, slower, and it does not know the person's
+    words), not a vote of the most similar past titles (it loses
+    "reminder ⇒ Reminder" once the title holds another known word), not a
+    curated keyword list per built-in (offered, declined).
+  - **B** (owner) A tap applies — not a category that changes while he
+    types.
+  - **C** (owner) The row keeps its place, dimmed, with nothing to
+    suggest — not a row that comes and goes and moves the form under the
+    keyboard.
+  - **D** New events only — an existing event's category was chosen.
+  - **E** Recency by uses, not by time — a half-life in days forgets the
+    birthdays entered in one sitting two years ago.
+  - **F** Rebuilt, never updated in place — a rebuild is bounded by the
+    cap and exact; a model patched event by event is one more thing that
+    can drift from the events.
+  - **G** The tokenizer is the search's (`searchTokens`) — one-letter
+    words and bare numbers are not read, so "1:1 Ioana" is its name alone.
+  - **H** A second tap undoes the apply, the pre-filled repeat included.
+  - **I** No haptic on the chip — none of the form's rows makes one.
+  - **J** A category counts from its creation time — not from its first
+    event, which left an unused category's name standing for ever against
+    the titles the person kept filing elsewhere.
+  - **K** A slip is read only as a name or a habitual word, and a real
+    word one letter from such a word still borrows its category the first
+    time it is typed ("Shipping" beside a weekly "Shopping") — once, since
+    from then on the model knows it. Not read at all, a mistyped
+    "Biryhday" gets no chip; read against every word, two filings of
+    "Concert" would claim "Concern".
+  - **L** A large build leaves for an isolate — not slices on the UI
+    isolate, where the ordering and the model's own sorting stayed
+    unsliced.
+  - **M** The row arrives with the form's settings, a frame or two after
+    the sheet opens, as a new event's default alert does — not read by
+    the opener before it opens the sheet.
+- **Not found, by design**: a slip in a word's first letter, two slips in
+  one word, and two letters swapped in the very middle of a six-letter
+  word.
+- **Review** (one independent reviewer, sixteen findings and eight gaps in
+  the tests, every one answered): the chip's writes rebuilt on one rule —
+  a put-back returns the form to what it would be had the chip never been
+  tapped, except for what the person changed since; decisions J to L; the
+  memo by the catalogue's content; the chip's put-back said to a screen
+  reader; the row sized by measured width; and the evaluation counting
+  every answer, where it had counted only the offers.
+- **Tests.** The model's rules one case each
+  (`category_suggester_test.dart`), the replay and its floors, the
+  benchmark (tagged, off by default), the service
+  (`category_suggestion_service_test.dart`: the catalogue, the order, the
+  cap, the memo, a category's age, a build past the inline size), the form
+  (`event_editor_category_suggestion_test.dart`: absent with the option
+  off, the chip's four states, two applies and a put-back, a repeat the
+  person changed, the height at 1.0 and 2.0, German at 2.0) and the
+  switch. The whole suite went from 19,889 to 19,999.
+- **Device pass**: flow `38_category_suggestion` joins the calendar suite
+  (39 of 39 green on 2026-12-01): the switch on, "Birthday Ana" typed, the
+  chip read and tapped, the Category row reading Birthday.

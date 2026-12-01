@@ -31,6 +31,7 @@ Read only the `docs/calendar-events-feature.md` section you touch (§1–§13: v
 | Add button, panel ground | 2026-09-14 |
 | Time pad | 2026-09-24 |
 | Event editor redesign, the Dates sheet | 2026-09-25 (+ `docs/event-editor-redesign-roadmap.md`) |
+| The category suggestion — the model, where it comes from, the form's row | 2026-12-01 addendum (decisions A–M; the model's contract is the doc comments of `lib/utils/category_suggester.dart`) |
 | Overview page, year paging, the card's look | 2026-09-26 |
 | The Report page (periods, tiles, groups, the chart, the share) and report digests | 2026-10-31 addendum (+ `docs/calendar-report-roadmap.md`: D1–D44, §4.8 the designer's spec, §7.1 the as-built notes per slice) |
 | The analytics layer — kinds and profiles, one mark for every shape, measures, goals, insights, By tag, When, Balance, Compare with, the year in review, the report cards setting, the digest's judgment lines | 2026-11-05 addendum (+ `docs/calendar-analytics-roadmap.md`: A–CC, §6 the model, §12.2 per slice; the designer's specs in `docs/calendar-analytics-specs/`) |
@@ -200,6 +201,18 @@ Chain: `references/schema-lineage.md`. Rules for every version:
 - Templates: two entry points only; `buildEvent` clears repeat-only flags for one-time (presence kept since analytics S1).
 - Guards: `event_editor_redesign_test.dart, event_repeat_sheet_test.dart, event_look_sheet_test.dart`, six older editor suites, `sheet_bottom_clearance_test.dart`.
 
+## Category suggestions (2026-12-01)
+
+Facts and whys: `references/subsystems.md` "Category suggestions" — read it before changing `category_suggester.dart`, `CategorySuggestionService`, the form's suggestion row or a number in `CategorySuggestionMetrics`.
+
+- **It suggests, it never sets.** The category changes only on a tap of the chip, through the pick's own code (kind defaults, the birthday pre-fill); a second tap returns the form to what it would be had the chip never been tapped, except for what the person changed since — and never pre-fills. Off by default (`SettingsKeys.eventCategorySuggestions`), a new event only, never the sandbox or the template form.
+- **With the option off the form is what it was**: no listener, no model, no call into the opener — pinned in `event_editor_category_suggestion_test.dart`. The form opens nothing either way: the model is handed in (`EventEditorSheet.categorySuggester`, by `EventSheetsFlow.editorSheet` for a new event) and asked for only once the settings read the option on.
+- **The model is derived, never stored**: `CategorySuggestionService.modelFor(events)` rebuilds it from the person's own events and unarchived categories — never a partner's — memoised by the list's identity and by what the catalogue says (never by `CalendarCategories.revision`, which moves on every republish). No table, no backup or sync field, no `DatabaseLifecycle` handler; rebuilt, never patched in place.
+- **A read costs by the title, a build never a frame**: nothing in `suggest` may walk the events or the whole catalogue; past `inlineBuildEvents` a build leaves for an isolate, and nothing sorts the calendar on the way. A widget test hands the form a model and never goes through the service — a real isolate does not finish under the fake clock.
+- **A category counts from when it came to be** (`CalendarCategory.createdAt`; a built-in from before every event): the replay is oldest first and `learn` takes each event's time, so what was filed elsewhere while the category was there wears its name down and what is older does not.
+- **A number in `CategorySuggestionMetrics` is changed against the replay** (`test/utils/category_suggester_evaluation_test.dart`): its floors are measured, and a change that moves one says so there.
+- **The row keeps one height in every state**; an enabled chip always changes something, and one that would change nothing is disabled, never hidden.
+
 ## The alert sheet and the quick alarm
 
 - Sheet suites go through `AlertSheetRobot` / `QuickAlarmRobot`: a widget change edits the robot, never a test body.
@@ -272,6 +285,7 @@ Record: `docs/cloud-share-surfaces-roadmap.md` (§15 is the truth over the plan)
 - DAOs: `category_alert_dao.dart, event_digest_dao.dart`.
 - QA: `tool/qa/fixtures/calendar.json, alerts.json, alerts_pair.json` (`test/qa/calendar_fixture_test.dart` pins the first); `tool/qa/flows/calendar/*.txt, alerts/, alerts_pair/`; the alerts fixture's category alert and digest, flows `alerts/03_category_alerts.txt`, `alerts/04_digests.txt` (names as S5 lands them). Robots: `category_editor_robot.dart`, `digest_sheet_robot.dart`. Update a flow in the slice that changes its screen.
 - Report details: `lib/pages/calendar_report_detail_page.dart`; `lib/bloc/calendar_report/report_detail_bloc.dart` (+ `_event`, `_state`); `lib/models/report_breakdown.dart, report_detail.dart`; `lib/utils/calendar_report_builder/breakdown.dart` (the builder's `part`), `report_detail_labels.dart`; widgets `report_detail_time_body.dart, report_detail_goal_body.dart, report_detail_when_body.dart, report_detail_scroll.dart, report_detail_cues.dart, report_refold_dim.dart, route_subscription.dart`; QA `tool/qa/flows/calendar/36_report_details.txt, 37_report_goal.txt`.
+- Category suggestions: `lib/utils/category_suggester.dart`; `lib/constants/category_suggestion_metrics.dart, title_stop_words.dart`; `lib/services/category_suggestion_service.dart`; `lib/widgets/event_category_suggestion_row.dart`; suites `test/utils/category_suggester_test.dart, category_suggester_evaluation_test.dart, category_suggester_benchmark_test.dart`, `test/services/category_suggestion_service_test.dart`, `test/widgets/event_editor_category_suggestion_test.dart`; QA `tool/qa/flows/calendar/38_category_suggestion.txt`.
 - Sharing: `lib/services/share_service.dart, sync/sync_shared_reader.dart`; `lib/bloc/share/`; `lib/models/share_overview.dart, share_settings.dart, share_notice.dart`; `lib/utils/share_copy.dart`; `lib/pages/sharing_page.dart`; widgets `share_events_sheets.dart, shared_event_sheet.dart, shared_categories_sheet.dart, shared_category_sheet.dart, share_notice_listener.dart`; DAO `shared_row_dao.dart`; QA `tool/qa/flows/share/`.
 
 ## References
