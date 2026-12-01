@@ -16,6 +16,7 @@ import '../constants/event_skips.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/category_profiles.dart';
+import '../constants/category_suggestion_metrics.dart';
 import '../constants/event_alerts.dart';
 import '../constants/event_priorities.dart';
 import '../constants/event_title.dart';
@@ -45,6 +46,7 @@ import '../services/recurrence_formatter.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart'
     show ShareAvailability, ShareNotPaired, ShareReady;
+import '../utils/category_suggester.dart';
 import '../utils/editor_render_context.dart';
 import '../utils/list_aware_paste.dart';
 import '../utils/markdown_color_syntax.dart';
@@ -58,6 +60,7 @@ import 'calendar_date_picker_sheet.dart';
 import 'category_picker_sheet.dart';
 import 'event_alert_rows.dart';
 import 'event_avatar.dart';
+import 'event_category_suggestion_row.dart';
 import 'event_description_sheet.dart';
 import 'event_look_sheet.dart';
 import 'event_repeat_sheet.dart';
@@ -265,6 +268,12 @@ class EventEditorSheet extends StatefulWidget {
   Function()?
   rereadShare;
 
+  /// Asks the opener for the category suggester, as [dayLoad] is handed in:
+  /// the form opens nothing itself. Null keeps the suggestion row away
+  /// whatever the setting says — the guide's sandbox, an existing event.
+  /// Called only when the setting is on, so with it off no model is built.
+  final Future<CategorySuggester> Function()? categorySuggester;
+
   const EventEditorSheet({
     super.key,
     required this.defaultDate,
@@ -279,6 +288,7 @@ class EventEditorSheet extends StatefulWidget {
     this.initialAlerts,
     this.shareAvailability = const ShareNotPaired(),
     this.rereadShare,
+    this.categorySuggester,
   });
 
   static Future<EventEditorResult?> show(
@@ -296,6 +306,7 @@ class EventEditorSheet extends StatefulWidget {
     ShareAvailability shareAvailability = const ShareNotPaired(),
     Future<({ShareAvailability availability, bool markedShared})> Function()?
     rereadShare,
+    Future<CategorySuggester> Function()? categorySuggester,
   }) {
     return showModalBottomSheet<EventEditorResult>(
       context: context,
@@ -319,6 +330,7 @@ class EventEditorSheet extends StatefulWidget {
           initialAlerts: initialAlerts,
           shareAvailability: shareAvailability,
           rereadShare: rereadShare,
+          categorySuggester: categorySuggester,
         ),
       ),
     );
@@ -512,6 +524,8 @@ class _EventEditorSheetState extends _EventEditorState
 
   @override
   void dispose() {
+    _suggestionTimer?.cancel();
+    _suggestedCategoryId.dispose();
     _titleController.dispose();
     _bodyScroll.dispose();
     _hairline.dispose();
@@ -609,13 +623,21 @@ class _EventEditorSheetState extends _EventEditorState
                     FormRowGroup(
                       children: [
                         _buildTitleRow(l10n, icon, accent),
-                        FormPickerRow(
-                          glyph: Icons.category_rounded,
-                          identifier: SemanticsIds.eventCategory,
-                          label: l10n.eventCategory,
-                          value: CalendarCategories.labelOf(category, l10n),
-                          onTap: _pickCategory,
+                        // Flashes for the suggestion chip's writes only: a
+                        // pick of the person's own is the change they made.
+                        // Square: a middle row of its group has no corner.
+                        ValueChangeHighlight(
+                          value: _suggestionWrites,
+                          borderRadius: BorderRadius.zero,
+                          child: FormPickerRow(
+                            glyph: Icons.category_rounded,
+                            identifier: SemanticsIds.eventCategory,
+                            label: l10n.eventCategory,
+                            value: CalendarCategories.labelOf(category, l10n),
+                            onTap: _pickCategory,
+                          ),
                         ),
+                        if (_suggesting) _buildCategorySuggestionRow(),
                         FormPickerRow(
                           glyph: Icons.palette_outlined,
                           identifier: SemanticsIds.eventLook,

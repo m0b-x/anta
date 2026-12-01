@@ -372,6 +372,21 @@ void main() {
       await teardownApp(tester);
     });
 
+    // The category suggestion switch is a row in Calendar settings' Events
+    // section; its title is one of that page's keywords.
+    testWidgets('the suggestion switch\'s title finds Calendar settings', (
+      tester,
+    ) async {
+      DevOptions.instance.developerModeUnlocked = true;
+      await pumpHub(tester);
+
+      await search(tester, 'Suggest a category');
+
+      expect(row('calendarSettings'), findsOneWidget);
+
+      await teardownApp(tester);
+    });
+
     // Snooze is a row on Alert settings, not a section, and it left
     // Calendar settings with the rest of the alerts (D5).
     testWidgets('"snooze" finds Alert settings only', (tester) async {

@@ -1,0 +1,34 @@
+# The event form's category suggestion (2026-12-01): the switch in
+# Calendar settings → Events turns it on; a new event's title suggests a
+# category in the row under Category, and one tap applies it. No history is
+# needed: the built-in Birthday answers to its own name. The draft is left
+# unsaved through the guard, so the seed's events are untouched.
+# - The row arrives with the form's settings, a frame or two after the sheet
+#   opens, and its chip reads "None" until the title suggests something, so
+#   `wait` cannot tell the two apart: the type step holds 1 s (the model of
+#   the seed's events is built at once and the typing pause is 160 ms), then
+#   `text --match` reads the chip.
+# - `text` reads, never polls: it is only ever asked after a hold.
+tap id:calendar-more
+wait id:calendar-settings-open
+tap id:calendar-settings-open
+wait id:calendar-add-event --gone
+scroll-to id:calendar-suggest-category
+tap id:calendar-suggest-category
+shot 38_suggest_switch_on
+key back
+wait id:calendar-add-event
+tap id:calendar-add-event
+wait id:event-title
+type "Birthday Ana" --settle 1000
+wait id:event-category-suggestion
+text id:event-category-suggestion --match "Birthday"
+shot 38_suggestion_offered
+tap id:event-category-suggestion
+text id:event-category --match "Birthday"
+shot 38_suggestion_applied
+tap id:event-close
+wait id:unsaved-discard
+tap id:unsaved-discard
+wait id:calendar-add-event
+errors

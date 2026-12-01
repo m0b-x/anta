@@ -26,6 +26,15 @@ List<CategoryAlert> _categoryAlertsOf(String categoryId) => [
     if (alert.enabled) alert,
 ];
 
+/// The part of the repeat a category's birthday pre-fill writes, as it stood
+/// before the suggestion chip's first write.
+typedef _SuggestionRepeat = ({
+  _RepeatMode mode,
+  RepeatKind kind,
+  bool countOccurrences,
+  OccurrenceCountStyle countStyle,
+});
+
 /// What the event editor holds between builds, and what is read straight
 /// off it. The sheet's State is this class with the mixins of the sibling
 /// files applied in the order [_EventEditorSheetState] lists them, and each
@@ -410,6 +419,46 @@ abstract class _EventEditorState extends State<EventEditorSheet> {
 
   TimedAlertDefault? _timedAlertDefault;
   AllDayAlertDefault? _allDayAlertDefault;
+
+  /// Whether the form offers a category from the title: the setting is on,
+  /// the event is new and the opener handed in a suggester. Settled with the
+  /// sheet's settings; until then, and for good when any of the three is
+  /// missing, the form is the one it was before suggestions.
+  bool _suggesting = false;
+
+  /// The opener's model, once it has arrived.
+  CategorySuggester? _suggester;
+
+  /// `CalendarCategories.revision` as it stood when the model was last
+  /// asked for: a catalogue that moved since means a model that cannot name
+  /// what was added, and the next read asks again.
+  int _suggesterRevision = -1;
+
+  /// One pause after the last keystroke before the suggestion is read again.
+  Timer? _suggestionTimer;
+
+  /// The title text the last notification carried, so a caret or selection
+  /// move — which notifies too — arms no timer.
+  String _suggestionText = '';
+
+  /// The suggested category's id. A notifier so a new suggestion rebuilds
+  /// the suggestion row alone, never the form.
+  final ValueNotifier<String?> _suggestedCategoryId = ValueNotifier<String?>(
+    null,
+  );
+
+  /// What the form held before the chip's first write of a chain, so a
+  /// put-back returns it to that: the category the chip first replaced, the
+  /// repeat as it stood then, and [_repeatFingerprint] as the chip's last
+  /// write left it — a repeat that no longer matches it is the person's,
+  /// and stays. Held from the first apply until a put-back or a pick of the
+  /// person's own ends the chain; a second apply keeps it.
+  ({String categoryId, _SuggestionRepeat repeat, String repeatPrint})?
+  _suggestionBase;
+
+  /// Bumped by the chip's two writes alone (apply and put back), so the
+  /// Category row flashes for them and for nothing else.
+  int _suggestionWrites = 0;
 
   bool get _isEditing => widget.initialEvent != null;
 

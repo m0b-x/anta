@@ -196,6 +196,15 @@ mixin _CalendarAppearanceSettings on _EditorSettings {
     );
   }
 
+  // Calendar - category suggestions in the event form, opt-in.
+  Future<bool> getEventCategorySuggestions() => _getBool(
+    SettingsKeys.eventCategorySuggestions,
+    SettingsKeys.defaultEventCategorySuggestions,
+  );
+
+  Future<void> setEventCategorySuggestions(bool value) =>
+      _setBool(SettingsKeys.eventCategorySuggestions, value);
+
   Future<CalendarTodayStyle> getCalendarTodayStyle() async {
     return _decodeCalendarTodayStyle(
       await _db.userSettingsDao.getValue(SettingsKeys.calendarTodayStyle),

@@ -25,6 +25,7 @@ import '../models/share_settings.dart';
 import '../repositories/note_repository.dart';
 import '../services/app_navigator.dart';
 import '../services/calendar_event_service.dart';
+import '../services/category_suggestion_service.dart';
 import '../services/note_storage_service.dart';
 import '../services/pairing_service.dart';
 import '../services/settings_service.dart';
@@ -698,7 +699,8 @@ class EventSheetsFlow {
     // already busy while the user schedules. The **unfiltered** one: the
     // picker's bar is a "taken" signal, and a filtered event still occurs, so
     // inheriting the grid's lens would show a busy day as free.
-    final eventsForDay = context.read<CalendarBloc>().allEventsForDay;
+    final calendarBloc = context.read<CalendarBloc>();
+    final eventsForDay = calendarBloc.allEventsForDay;
     // The mark the switch starts from and a Save is a flip against: Sync &
     // sharing, opened from the form, can clear it, and the form is told.
     var storedMark = initialEvent?.markedShared ?? false;
@@ -719,6 +721,17 @@ class EventSheetsFlow {
         }
         return (availability: availability, markedShared: storedMark);
       },
+      // A new event only: an existing one already has the category it was
+      // given. The form asks only while the setting is on, and reads the
+      // bloc's list as it is then.
+      categorySuggester: initialEvent != null
+          ? null
+          : () {
+              final state = calendarBloc.state;
+              return CategorySuggestionService.modelFor(
+                state is CalendarPageLoaded ? state.allEvents : const [],
+              );
+            },
     );
     if (result == null || !context.mounted) return result;
     final bloc = context.read<CalendarBloc>();

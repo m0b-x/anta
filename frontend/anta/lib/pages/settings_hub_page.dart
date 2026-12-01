@@ -126,6 +126,7 @@ class _SettingsHubPageState extends State<SettingsHubPage> {
               l10n.calendarShowFilterChips,
               l10n.eventTemplates,
               l10n.eventDescriptionLimit,
+              l10n.calendarSuggestCategory,
               l10n.deleteAllEvents,
             ],
             identifier: SemanticsIds.settingsHubRow('calendarSettings'),

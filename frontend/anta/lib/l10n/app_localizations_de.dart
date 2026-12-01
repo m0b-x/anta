@@ -589,6 +589,13 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get calendarSuggestCategory => 'Kategorie vorschlagen';
+
+  @override
+  String get calendarSuggestCategoryDesc =>
+      'Für ein neues Ereignis eine Kategorie aus dem Titel vorschlagen, gelernt aus deinen eigenen Ereignissen';
+
+  @override
   String eventDescriptionCount(int count, int limit) {
     return '$count / $limit';
   }
@@ -6927,6 +6934,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get eventCategory => 'Kategorie';
+
+  @override
+  String get eventCategorySuggestion => 'Vorschlag';
+
+  @override
+  String get eventCategorySuggestionNone => 'Keiner';
+
+  @override
+  String eventCategorySuggestionPutBackHint(String category) {
+    return 'Stellt $category wieder her';
+  }
 
   @override
   String get eventDateLabel => 'Datum';

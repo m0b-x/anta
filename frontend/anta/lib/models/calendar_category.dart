@@ -56,6 +56,14 @@ class CalendarCategory extends Equatable {
   /// never exported.
   final bool sharedByMe;
 
+  /// When the category's row was first written, or null for a category
+  /// never stored. Storage metadata the calendar never edits: only the
+  /// category suggester reads it, to tell the titles filed elsewhere while
+  /// the category was there to choose from the ones older than it. Not a
+  /// [props] member, as `CalendarEvent.createdAt` is not, so a draft and
+  /// its stored copy still compare equal.
+  final DateTime? createdAt;
+
   const CalendarCategory({
     required this.id,
     required this.name,
@@ -66,6 +74,7 @@ class CalendarCategory extends Equatable {
     this.isHidden = false,
     this.fromPartner = false,
     this.sharedByMe = false,
+    this.createdAt,
   });
 
   Color get color => Color(colorValue);
@@ -87,6 +96,7 @@ class CalendarCategory extends Equatable {
       isHidden: isHidden ?? this.isHidden,
       fromPartner: fromPartner,
       sharedByMe: sharedByMe,
+      createdAt: createdAt,
     );
   }
 

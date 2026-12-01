@@ -75,6 +75,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
   static int _ownEventCount(CalendarEventService? service) =>
       service?.events.where((event) => !event.fromPartner).length ?? 0;
   int _descriptionLimit = SettingsKeys.defaultEventDescriptionLimit;
+  bool _suggestCategory = SettingsKeys.defaultEventCategorySuggestions;
 
   /// What a new event's first alert is seeded with, per shape — read here
   /// only for the Alert settings row's value line. `null` is a value of its
@@ -126,6 +127,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
     final eventService = await CalendarEventService.getInstance();
     final fastingTraditions = await settings.getFastingTraditions();
     final descriptionLimit = await settings.getEventDescriptionLimit();
+    final suggestCategory = await settings.getEventCategorySuggestions();
     final alerts = await settings.getAlertSettings();
     final collapsedSections = await settings
         .getCalendarSettingsCollapsedSections();
@@ -141,6 +143,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
       _eventService = eventService;
       _eventCount = _ownEventCount(eventService);
       _descriptionLimit = descriptionLimit;
+      _suggestCategory = suggestCategory;
       _timedAlertDefault = alerts.timedDefault;
       _allDayAlertDefault = alerts.allDayDefault;
       _fastingTraditions = fastingTraditions;
@@ -550,6 +553,25 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
               _onHapticFeedback();
               setState(() => _descriptionLimit = value);
               await _settings?.setEventDescriptionLimit(value);
+            },
+          ),
+        ),
+        SettingsEntry(
+          title: l10n.calendarSuggestCategory,
+          description: l10n.calendarSuggestCategoryDesc,
+          identifier: SemanticsIds.calendarSuggestCategory,
+          builder: (context, title, description) => SwitchListTile(
+            value: _suggestCategory,
+            secondary: Icon(
+              Icons.auto_awesome_outlined,
+              color: colorScheme.primary,
+            ),
+            title: title,
+            subtitle: description,
+            onChanged: (value) async {
+              _onHapticFeedback();
+              setState(() => _suggestCategory = value);
+              await _settings?.setEventCategorySuggestions(value);
             },
           ),
         ),

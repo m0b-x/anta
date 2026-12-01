@@ -590,6 +590,13 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get calendarSuggestCategory => 'Sugerează o categorie';
+
+  @override
+  String get calendarSuggestCategoryDesc =>
+      'Propune o categorie pentru un eveniment nou pornind de la titlu, învățată din evenimentele tale';
+
+  @override
   String eventDescriptionCount(int count, int limit) {
     return '$count / $limit';
   }
@@ -7002,6 +7009,17 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get eventCategory => 'Categorie';
+
+  @override
+  String get eventCategorySuggestion => 'Sugestie';
+
+  @override
+  String get eventCategorySuggestionNone => 'Niciuna';
+
+  @override
+  String eventCategorySuggestionPutBackHint(String category) {
+    return 'Pune înapoi $category';
+  }
 
   @override
   String get eventDateLabel => 'Dată';

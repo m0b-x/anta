@@ -1,10 +1,20 @@
 part of '../event_editor_sheet.dart';
 
-/// The form's rows: the title, when, the occurrences, the alerts, the
-/// linked note and the share switch.
+/// The form's rows: the title, the category suggestion, when, the
+/// occurrences, the alerts, the linked note and the share switch.
 mixin _EventEditorRows on _EventEditorDescriptionViews {
   static const int _maxInlineDates = 3;
   static const double _dayRailMenuWidth = 180;
+
+  /// Built only while [_suggesting]; the row listens to the suggestion
+  /// itself, so a keystroke's pause rebuilds the row and never the form.
+  Widget _buildCategorySuggestionRow() => EventCategorySuggestionRow(
+    suggestedId: _suggestedCategoryId,
+    categoryId: _categoryId,
+    replacedId: _suggestionBase?.categoryId,
+    onApply: _applySuggestion,
+    onPutBack: _putBackSuggestion,
+  );
 
   Widget _buildTitleRow(AppLocalizations l10n, IconData icon, Color accent) {
     return FormTitleRow(

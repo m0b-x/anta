@@ -105,6 +105,11 @@ class SettingsKeys {
   /// silently dropping the tail.
   static const String eventDescriptionLimit = 'event_description_limit';
 
+  /// Whether the event form offers a category for a new event from its
+  /// title. Read by the form and the settings page only — never part of the
+  /// calendar page's one-statement load, which draws nothing from it.
+  static const String eventCategorySuggestions = 'event_category_suggestions';
+
   // Calendar appearance settings
   static const String calendarTodayStyle = 'calendar_today_style';
   static const String calendarMarkerStyle = 'calendar_marker_style';
@@ -715,6 +720,9 @@ class SettingsKeys {
 
   /// Slider step for [eventDescriptionLimit].
   static const int eventDescriptionLimitStep = 500;
+
+  /// Off: with it off the form is exactly what it was before suggestions.
+  static const bool defaultEventCategorySuggestions = false;
 
   // Default values for calendar appearance (enum names are parsed with a
   // forward-compatible fallback in `calendar_appearance.dart`).

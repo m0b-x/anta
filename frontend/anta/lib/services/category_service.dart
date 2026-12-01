@@ -801,6 +801,7 @@ class CategoryService {
       isHidden: row.isHidden && !fromPartner,
       fromPartner: fromPartner,
       sharedByMe: row.sharedPair != null && !fromPartner,
+      createdAt: row.createdAt,
     );
   }
 }

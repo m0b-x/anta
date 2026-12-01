@@ -1132,6 +1132,18 @@ abstract class AppLocalizations {
   /// **'Allow up to {count} characters in an event description.'**
   String eventDescriptionLimitDesc(int count);
 
+  /// Title of the calendar settings switch that lets the event form suggest a category from the title
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a category'**
+  String get calendarSuggestCategory;
+
+  /// Subtitle of the category suggestion switch in calendar settings
+  ///
+  /// In en, this message translates to:
+  /// **'Offer a category for a new event from its title, learned from your own events'**
+  String get calendarSuggestCategoryDesc;
+
   /// Character counter shown above the event description field
   ///
   /// In en, this message translates to:
@@ -11211,6 +11223,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Category'**
   String get eventCategory;
+
+  /// Label of the event editor's row under Category that offers the category suggested from the title
+  ///
+  /// In en, this message translates to:
+  /// **'Suggestion'**
+  String get eventCategorySuggestion;
+
+  /// The disabled chip of the suggestion row while the title suggests no category
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get eventCategorySuggestionNone;
+
+  /// Screen-reader hint on the applied suggestion chip: a tap returns the event to the category it had before
+  ///
+  /// In en, this message translates to:
+  /// **'Puts back {category}'**
+  String eventCategorySuggestionPutBackHint(String category);
 
   /// Label of the event editor's date row for a one-time event with one date
   ///

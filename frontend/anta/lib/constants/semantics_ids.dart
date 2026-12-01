@@ -771,6 +771,7 @@ abstract final class SemanticsIds {
   static const String calendarHolidayProfile = 'calendar-holiday-profile';
   static const String calendarShowFilterChips = 'calendar-show-filter-chips';
   static const String calendarDescriptionLimit = 'calendar-description-limit';
+  static const String calendarSuggestCategory = 'calendar-suggest-category';
   static const String calendarDeleteAllEvents = 'calendar-delete-all-events';
 
   /// One profile in the holiday set's menu, keyed by `HolidayProfile.name`.
@@ -972,6 +973,10 @@ abstract final class SemanticsIds {
   static const String eventForm = 'event-form';
   static const String eventTitle = 'event-title';
   static const String eventCategory = 'event-category';
+
+  /// The suggested category's chip under the Category row, in every state
+  /// (the placeholder included), only while the form suggests.
+  static const String eventCategorySuggestion = 'event-category-suggestion';
   static const String eventLook = 'event-look';
 
   /// The description cell's editing surface — a container above the

@@ -759,6 +759,14 @@
       }
     }
   },
+  "calendarSuggestCategory": "Suggest a category",
+  "@calendarSuggestCategory": {
+    "description": "Title of the calendar settings switch that lets the event form suggest a category from the title"
+  },
+  "calendarSuggestCategoryDesc": "Offer a category for a new event from its title, learned from your own events",
+  "@calendarSuggestCategoryDesc": {
+    "description": "Subtitle of the category suggestion switch in calendar settings"
+  },
   "eventDescriptionCount": "{count} / {limit}",
   "@eventDescriptionCount": {
     "description": "Character counter shown above the event description field",
@@ -8692,6 +8700,23 @@
   "eventCategory": "Category",
   "@eventCategory": {
     "description": "Label of the event editor's category row"
+  },
+  "eventCategorySuggestion": "Suggestion",
+  "@eventCategorySuggestion": {
+    "description": "Label of the event editor's row under Category that offers the category suggested from the title"
+  },
+  "eventCategorySuggestionNone": "None",
+  "@eventCategorySuggestionNone": {
+    "description": "The disabled chip of the suggestion row while the title suggests no category"
+  },
+  "eventCategorySuggestionPutBackHint": "Puts back {category}",
+  "@eventCategorySuggestionPutBackHint": {
+    "description": "Screen-reader hint on the applied suggestion chip: a tap returns the event to the category it had before",
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
   },
   "eventDateLabel": "Date",
   "@eventDateLabel": {
