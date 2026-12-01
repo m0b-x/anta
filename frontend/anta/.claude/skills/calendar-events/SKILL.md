@@ -211,7 +211,7 @@ Facts and whys: `references/subsystems.md` "Category suggestions" — read it be
 - **A read costs by the title, a build never a frame**: nothing in `suggest` may walk the events or the whole catalogue; past `inlineBuildEvents` a build leaves for an isolate, and nothing sorts the calendar on the way. A widget test hands the form a model and never goes through the service — a real isolate does not finish under the fake clock.
 - **A category counts from when it came to be** (`CalendarCategory.createdAt`; a built-in from before every event): the replay is oldest first and `learn` takes each event's time, so what was filed elsewhere while the category was there wears its name down and what is older does not.
 - **A number in `CategorySuggestionMetrics` is changed against the replay** (`test/utils/category_suggester_evaluation_test.dart`): its floors are measured, and a change that moves one says so there.
-- **The row keeps one height in every state**; an enabled chip always changes something, and one that would change nothing is disabled, never hidden.
+- **The row is one line and keeps one height in every state**: the chip stands beside the label and shortens a name it has no room for (`FormChip.singleLine`); it takes the line under the label only where the label leaves it less than `FormMetrics.chipBesideLabelMinEms` — read off the label, never off what is suggested or the catalogue. Its glyph wears the category's colour (`MarkerContrast.atLeast` against the chip's ground). An enabled chip always changes something, and one that would change nothing is disabled, never hidden.
 
 ## The alert sheet and the quick alarm
 

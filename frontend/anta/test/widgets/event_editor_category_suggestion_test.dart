@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/category_suggestion_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -20,6 +22,7 @@ import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/category_suggester.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/event_category_suggestion_row.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -294,8 +297,8 @@ void main() {
 
       expect(asked, 1);
       expect(rowFinder, findsOneWidget);
-      // Past the invisible copies the row is sized by.
-      expect(find.text('Suggestion').hitTestable(), findsOneWidget);
+      // Once: nothing is laid out beside what is drawn to size the row.
+      expect(find.text('Suggestion'), findsOneWidget);
       expect(chip(tester).label, 'None');
       expect(chip(tester).onTap, isNull);
       // Directly under the Category row.
@@ -341,6 +344,47 @@ void main() {
       expect(saved.event.categoryId, 'gym');
       expect(saved.event.rule, const OneTimeRecurrence());
       expect(saved.event.countOccurrences, isFalse);
+    });
+
+    testWidgets('the chip\'s glyph wears the category\'s colour, kept readable '
+        'on the ground under it; the label keeps its ink', (tester) async {
+      const blue = Color(0xFF1E88E5);
+      Icon glyph() => tester.widget<Icon>(
+        find.descendant(
+          of: chipFinder,
+          matching: find.byIcon(Icons.cake_rounded),
+        ),
+      );
+      double contrast(Color mark, Color ground) => MarkerContrast.contrastRatio(
+        mark.computeLuminance(),
+        ground.computeLuminance(),
+      );
+
+      await open(tester);
+      final scheme = Theme.of(tester.element(rowFinder)).colorScheme;
+      expect(chip(tester).glyph, isNull, reason: 'the placeholder');
+
+      await typeTitle(tester, 'Birthday Ana');
+      expect(glyph().color, MarkerContrast.atLeast(blue, scheme.rowGroup));
+      expect(
+        contrast(glyph().color!, scheme.rowGroup),
+        greaterThanOrEqualTo(MarkerContrast.hollowMinContrastRatio),
+      );
+      expect(
+        tester.widget<Text>(find.text('Birthday')).style!.color,
+        scheme.onSurfaceVariant,
+      );
+
+      // Applied, the chip is filled: the glyph is fit for that ground.
+      await tapChip(tester);
+      expect(
+        glyph().color,
+        MarkerContrast.atLeast(blue, scheme.secondaryContainer),
+      );
+      expect(
+        contrast(glyph().color!, scheme.secondaryContainer),
+        greaterThanOrEqualTo(MarkerContrast.hollowMinContrastRatio),
+      );
     });
 
     testWidgets('an applied birthday saves yearly and counting', (
@@ -430,9 +474,7 @@ void main() {
       final results = await open(tester);
       await tester.tap(find.text('Category'));
       await tester.pumpAndSettle();
-      // The picker's row: the form also holds the label, in the row's
-      // invisible sizing copies.
-      await tester.tap(find.text('Birthday').last);
+      await tester.tap(find.text('Birthday'));
       await tester.pumpAndSettle();
       expect(find.text('Yearly'), findsOneWidget);
       await pickRepeat(tester, 'Does not repeat');
@@ -696,10 +738,13 @@ void main() {
     });
   });
 
-  // The row's sizing copies are the widest labels as drawn, which only a real
-  // font tells apart: the test font draws every letter a full em wide. Last
-  // in the file, so no case above measures in anything but the test font.
+  // Whether the chip stands beside the label or under it is read off the
+  // label's drawn width, which only a real font gives: the test font draws
+  // every letter a full em wide, and at that width the label leaves a chip
+  // no room on a 360-wide phone. Last in the file, so no case above measures
+  // in anything but the test font.
   group('with real fonts', () {
+    /// Few letters, and wider than the chip has room for at any scale.
     const wide = 'WWWWWWWWWWW';
 
     setUpAll(loadGoldenFonts);
@@ -710,40 +755,90 @@ void main() {
         builtIn('gym', 0),
         builtIn('birthday', 1),
         builtIn('other', 2),
-        // Fewer letters than each of the three below, and wider than all:
-        // at 2.0 on a 360-wide phone its chip wraps inside itself.
-        for (final (i, name) in [
-          wide,
-          'iiiiiiiiiiiiii',
-          'iiiiiiiiiiiiij',
-          'iiiiiiiiiiiiil',
-        ].indexed)
-          CalendarCategory(
-            id: 'c$i',
-            name: name,
-            colorValue: 0xFF43A047,
-            iconKey: 'event',
-            sortOrder: 3 + i,
-            isBuiltIn: false,
-          ),
+        const CalendarCategory(
+          id: 'wide',
+          name: wide,
+          colorValue: 0xFF43A047,
+          iconKey: 'event',
+          sortOrder: 3,
+          isBuiltIn: false,
+        ),
       ]);
     });
 
-    testWidgets('a short label of wide letters keeps the row\'s height at '
-        '2.0', (tester) async {
-      await open(
-        tester,
-        scale: 2.0,
-        build: () => CategorySuggesterBuilder([
-          for (final category in CalendarCategories.visible)
-            (id: category.id, names: [category.name]),
-        ]).build(),
-      );
+    CategorySuggester ofCatalogue() => CategorySuggesterBuilder([
+      for (final category in CalendarCategories.visible)
+        (id: category.id, names: [category.name]),
+    ]).build();
+
+    bool shortened(WidgetTester tester, String label) => tester
+        .renderObject<RenderParagraph>(
+          find.descendant(of: chipFinder, matching: find.text(label)),
+        )
+        .didExceedMaxLines;
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('at $scale on a 360-wide phone the row is one line in every '
+          'state: the chip stands beside the label, and a name it has no room '
+          'for is shortened inside it', (tester) async {
+        await open(tester, scale: scale, build: ofCatalogue);
+        final label = find.text('Suggestion');
+        Rect chipBody() => tester.getRect(
+          find.descendant(of: chipFinder, matching: find.byType(InkWell)),
+        );
+        void expectOneLine() {
+          expect(tester.getSize(rowFinder).height, FormMetrics.rowMinHeight);
+          expect(chipBody().left, greaterThan(tester.getRect(label).right));
+          expect(
+            chipBody().center.dy,
+            moreOrLessEquals(tester.getRect(label).center.dy, epsilon: 0.5),
+          );
+        }
+
+        expectOneLine();
+        await typeTitle(tester, 'Birthday Ana');
+        expect(chip(tester).label, 'Birthday');
+        expect(shortened(tester, 'Birthday'), isFalse);
+        expectOneLine();
+        await tapChip(tester);
+        expect(chip(tester).selected, isTrue);
+        expectOneLine();
+
+        await typeTitle(tester, wide);
+        expect(chip(tester).label, wide);
+        expect(shortened(tester, wide), isTrue);
+        expectOneLine();
+        expect(
+          chipBody().right,
+          lessThanOrEqualTo(tester.getRect(rowFinder).right),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('at 2.0 the label leaves the chip no room: it takes the line '
+        'under the label, and the row keeps its height whatever is '
+        'suggested', (tester) async {
+      await open(tester, scale: 2.0, build: ofCatalogue);
+      final label = find.text('Suggestion');
       final none = tester.getSize(rowFinder).height;
+      expect(
+        tester.getRect(chipFinder).top,
+        greaterThanOrEqualTo(tester.getRect(label).bottom),
+      );
+
+      await typeTitle(tester, 'Birthday Ana');
+      expect(shortened(tester, 'Birthday'), isFalse);
+      expect(tester.getSize(rowFinder).height, none);
 
       await typeTitle(tester, wide);
       expect(chip(tester).label, wide);
+      expect(shortened(tester, wide), isTrue);
       expect(tester.getSize(rowFinder).height, none);
+      expect(
+        tester.getRect(chipFinder).left,
+        moreOrLessEquals(tester.getRect(label).left, epsilon: 0.5),
+      );
       expect(tester.takeException(), isNull);
     });
   });

@@ -7954,7 +7954,8 @@ it, the model's contract is in the doc comments of
   (`EventCategorySuggestionRow`, id `event-category-suggestion`).
   - Nothing to suggest, or the model not here yet: the chip reads "None",
     dimmed.
-  - A category other than the form's: its label and glyph. A tap applies
+  - A category other than the form's: its label, and its glyph in the
+    category's colour. A tap applies
     it through the pick's own code — the kind's presence defaults, the
     birthday pre-fill — flashes the Category row and leaves the keyboard
     up.
@@ -7965,9 +7966,10 @@ it, the model's contract is in the doc comments of
     set it and nobody has changed it since. A put-back never pre-fills.
     Otherwise the chip is disabled.
 
-  An enabled chip always changes something, and the row keeps one height
-  in every state: it is laid out over invisible copies drawn with the
-  placeholder and with the widest labels of the list, measured.
+  An enabled chip always changes something. The row is one row tall and
+  keeps one height in every state: the chip stands beside the label and
+  shortens a name it has no room for (the follow-up below; as first built
+  it was laid out over invisible copies of the list's widest labels).
 - **What it never does.** It never sets the category by itself. It is
   absent for an existing event, in the guide's sandbox and in the template
   form. With the option off the form asks for nothing, listens to nothing
@@ -8107,3 +8109,40 @@ it, the model's contract is in the doc comments of
 - **Device pass**: flow `38_category_suggestion` joins the calendar suite
   (39 of 39 green on 2026-12-01): the switch on, "Birthday Ana" typed, the
   chip read and tapped, the Category row reading Birthday.
+- **Follow-up, the same day** (the owner's phone, two complaints).
+  - *The chip's glyph was always white.* It was drawn in the chip's ink.
+    It now wears the category's colour, taken through
+    `MarkerContrast.atLeast` against the ground the chip draws it on (the
+    group under an outlined chip, `secondaryContainer` under a filled
+    one): a category's colour is one value for both themes and a glyph is
+    all stroke, so a navy glyph is lifted on the dark ground and a pale
+    yellow one darkened on the light. The label keeps its ink.
+    `FormChip.glyphColor` carries it.
+  - *The row took too much room.* It was 80 dp with an empty band under
+    the chip: the row was sized over the two widest labels of the list,
+    and one long category name in his list made every state hold a second
+    line. The row is now one row (48 dp) in every state: the chip stands
+    beside the label on one line and shortens a name it has no room for
+    with an ellipsis (`FormChip.singleLine`) — a screen reader hears the
+    name whole, and the Category row shows it whole once applied. Only
+    where the label leaves the chip less than its frame, its glyph and
+    `FormMetrics.chipBesideLabelMinEms` of text — past about 140 % text on
+    a 360 dp phone — does the chip take the line under the label, and
+    that is read off the label (`measureFormText`), so no suggestion and
+    no catalogue changes the row's height.
+  - **N** The glyph alone takes the colour — not the chip's outline or
+    fill (a chip in each category's colour reads as a set of different
+    controls) and not a small `EventAvatar` disc (at 18 dp the wash is a
+    smudge).
+  - **O** A long name is shortened, the row stays one line — not a line
+    held for the longest name (the complaint), not a chip that wraps
+    inside itself (the row would change height with what is suggested),
+    and not the chip moved into the Category row: on a 360 dp phone
+    "Category", a chip and the value do not fit one line even with short
+    names. Decision C stands: the row keeps its place with nothing to
+    suggest.
+  - Tests: the form's suite gains the glyph's colour on both grounds and,
+    with real fonts, the one line at 1.0 and 1.3 with a name too long for
+    the chip, and the chip under the label at 2.0; `form_rows_test.dart`
+    gains the two chip parameters. Rendered with real fonts at 1.0, 1.3
+    and 2.0, light and dark, before the gate.

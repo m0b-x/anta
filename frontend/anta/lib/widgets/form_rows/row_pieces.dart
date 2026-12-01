@@ -5,6 +5,28 @@ part of '../form_rows.dart';
 double _besideGap(double width) =>
     width > FormMetrics.gap ? width - FormMetrics.gap : 0;
 
+/// [text] laid out as its `Text` lays it out under [context] — the ambient
+/// default style and bold-text setting merged in, the text scale, the
+/// direction — so a width read off it is the width the drawn text has: what
+/// a row reads to decide, from its label alone, whether a control stands
+/// beside the label or under it. The caller disposes it.
+TextPainter measureFormText(
+  BuildContext context,
+  String text,
+  TextStyle style,
+) {
+  var effective = DefaultTextStyle.of(context).style.merge(style);
+  if (MediaQuery.boldTextOf(context)) {
+    effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+  }
+  return TextPainter(
+    text: TextSpan(text: text, style: effective),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+  )..layout();
+}
+
 class FormLabelValue extends StatelessWidget {
   final String label;
   final String? value;

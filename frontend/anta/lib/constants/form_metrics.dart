@@ -394,6 +394,13 @@ abstract final class FormMetrics {
   /// Material's chip avatar size and gap.
   static const double chipGlyphSize = 18;
   static const double chipGlyphGap = 8;
+
+  /// The label a one-line chip must have room for before it stands beside
+  /// its row's label rather than under it, in ems of the chip's own text:
+  /// about eight letters, a name such as "Birthday". With less — text past
+  /// 140 % on a 360 dp phone — a chip beside the label would be an ellipsis
+  /// and little else, so it takes the line under it.
+  static const double chipBesideLabelMinEms = 4.5;
   static const EdgeInsets chipRowPadding = EdgeInsets.fromLTRB(
     subRowInset,
     8,

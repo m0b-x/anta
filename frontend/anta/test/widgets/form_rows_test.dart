@@ -1257,6 +1257,75 @@ void main() {
       );
     });
 
+    testWidgets("a chip's glyphColor paints the glyph alone; the label keeps "
+        'its ink', (tester) async {
+      const tint = Color(0xFF1E88E5);
+      await tester.pumpWidget(
+        page(
+          FormChipRow(
+            indented: false,
+            chips: [
+              FormChip(
+                label: 'Birthday',
+                selected: false,
+                glyph: Icons.cake_rounded,
+                glyphColor: tint,
+                onTap: () {},
+              ),
+            ],
+          ),
+        ),
+      );
+      final label = find.text('Birthday');
+      final scheme = Theme.of(tester.element(label)).colorScheme;
+      expect(tester.widget<Icon>(find.byIcon(Icons.cake_rounded)).color, tint);
+      expect(tester.widget<Text>(label).style!.color, scheme.onSurfaceVariant);
+    });
+
+    testWidgets('a singleLine chip shortens its label inside the width it is '
+        'given and stays its height; without it the label wraps and the chip '
+        'grows', (tester) async {
+      const name = 'Quarterly planning and budgeting meeting';
+      Widget boxed({required bool singleLine}) => page(
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: 200,
+            child: FormChip(
+              label: name,
+              selected: false,
+              glyph: Icons.event_rounded,
+              singleLine: singleLine,
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+      RenderParagraph paragraph() =>
+          tester.renderObject<RenderParagraph>(find.text(name));
+      Size body() => tester.getSize(
+        find.descendant(
+          of: find.byType(FormChip),
+          matching: find.byType(InkWell),
+        ),
+      );
+
+      await tester.pumpWidget(boxed(singleLine: true));
+      expect(paragraph().didExceedMaxLines, isTrue);
+      expect(body().width, 200);
+      expect(body().height, FormMetrics.chipHeight);
+      expect(
+        tester.getSemantics(find.text(name)).getSemanticsData().label,
+        name,
+        reason: 'a shortened label is still read whole',
+      );
+
+      await tester.pumpWidget(boxed(singleLine: false));
+      expect(paragraph().didExceedMaxLines, isFalse);
+      expect(body().height, greaterThan(FormMetrics.chipHeight));
+      expect(tester.takeException(), isNull);
+    });
+
     List<Widget> unitChips() => [
       FormChip(label: 'Minuten', selected: true, onTap: () {}),
       FormChip(label: 'Stunden', selected: false, onTap: () {}),

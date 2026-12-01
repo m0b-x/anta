@@ -19,6 +19,18 @@ class FormChip extends StatelessWidget {
   /// than a choice — a guide stage's "Fill it in" with the practice mark.
   final IconData? glyph;
 
+  /// The [glyph]'s colour where the glyph carries one of its own — a
+  /// category's, on the chip that suggests it — rather than the label's ink.
+  /// The caller hands it over already fit for the chip's ground: the group
+  /// under an outlined chip, `secondaryContainer` under a [selected] one.
+  final Color? glyphColor;
+
+  /// Keeps the label on one line, ellipsized where the chip is given less
+  /// than it needs — for a chip whose label is the person's own words (a
+  /// category's name) in a row that keeps one height. False wraps the label
+  /// inside the chip, which grows with it.
+  final bool singleLine;
+
   const FormChip({
     super.key,
     required this.label,
@@ -27,6 +39,8 @@ class FormChip extends StatelessWidget {
     this.tapTarget = FormMetrics.chipTapTarget,
     this.identifier,
     this.glyph,
+    this.glyphColor,
+    this.singleLine = false,
   });
 
   @override
@@ -35,6 +49,8 @@ class FormChip extends StatelessWidget {
     final ink = selected ? colorScheme.onSurface : colorScheme.onSurfaceVariant;
     final Widget text = Text(
       label,
+      maxLines: singleLine ? 1 : null,
+      overflow: singleLine ? TextOverflow.ellipsis : null,
       style: TextStyle(
         fontSize: FormMetrics.chipFontSize,
         fontWeight: FontWeight.w500,
@@ -74,7 +90,7 @@ class FormChip extends StatelessWidget {
                         Icon(
                           leading,
                           size: FormMetrics.chipGlyphSize,
-                          color: ink,
+                          color: glyphColor ?? ink,
                         ),
                         const SizedBox(width: FormMetrics.chipGlyphGap),
                         Flexible(child: text),

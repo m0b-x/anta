@@ -547,27 +547,6 @@ class FormStepperRow extends FormDividedRow {
     return input;
   }
 
-  /// [text] laid out as its `Text` lays it out here — the ambient default
-  /// style and bold-text setting merged in, the text scale, the direction —
-  /// so a width read off it is the width the drawn text has. The caller
-  /// disposes it.
-  static TextPainter _measure(
-    BuildContext context,
-    String text,
-    TextStyle style,
-  ) {
-    var effective = DefaultTextStyle.of(context).style.merge(style);
-    if (MediaQuery.boldTextOf(context)) {
-      effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
-    }
-    return TextPainter(
-      text: TextSpan(text: text, style: effective),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      locale: Localizations.maybeLocaleOf(context),
-    )..layout();
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -580,13 +559,13 @@ class FormStepperRow extends FormDividedRow {
     );
     var widestWidth = 0.0;
     if (widestValue case final widest?) {
-      final painter = _measure(context, widest, valueStyle);
+      final painter = measureFormText(context, widest, valueStyle);
       widestWidth = painter.width;
       painter.dispose();
     }
     // The widest run the label cannot break: its longest word, as the text
     // engine sees it — or the longest of every label the row can carry.
-    final labelPainter = _measure(
+    final labelPainter = measureFormText(
       context,
       widestLabel == null ? label : '$label $widestLabel',
       FormLabelValue.labelStyle(colorScheme.onSurface),
