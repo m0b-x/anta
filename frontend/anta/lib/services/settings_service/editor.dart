@@ -28,6 +28,13 @@ int _decodeVocabularyMaxSuggestions(String? raw) {
       : SettingsKeys.defaultVocabularyMaxSuggestions;
 }
 
+/// A stored name outside [VocabularyEditorMode] reads as the default.
+VocabularyEditorMode _decodeVocabularyEditorMode(String? raw) =>
+    VocabularyEditorMode.values.asNameMap()[raw] ??
+    VocabularyEditorMode.values.byName(
+      SettingsKeys.defaultVocabularyEditorMode,
+    );
+
 /// Every row [getEditorSettings] decodes. Keyed rather than a full-table
 /// read for the same reason the calendar bundle is: `user_settings` also
 /// holds one `note_position_<id>` row per note the user has ever opened.
@@ -206,6 +213,21 @@ mixin _EditorSettings on _GeneralSettings {
 
   Future<void> setVocabularySpaceAfterInsert(bool value) async {
     await _setBool(SettingsKeys.vocabularySpaceAfterInsert, value);
+  }
+
+  /// The view the list editor was last used in. Read by that page alone, so
+  /// it is no part of the editor's keyed bundle.
+  Future<VocabularyEditorMode> getVocabularyEditorMode() async {
+    return _decodeVocabularyEditorMode(
+      await _db.userSettingsDao.getValue(SettingsKeys.vocabularyEditorMode),
+    );
+  }
+
+  Future<void> setVocabularyEditorMode(VocabularyEditorMode value) async {
+    await _db.userSettingsDao.setValue(
+      SettingsKeys.vocabularyEditorMode,
+      value.name,
+    );
   }
 
   // Editor settings - Show preview when keyboard is hidden

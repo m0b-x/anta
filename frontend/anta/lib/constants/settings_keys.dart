@@ -61,6 +61,10 @@ class SettingsKeys {
   static const String vocabularySpaceAfterInsert =
       'vocabulary_space_after_insert';
 
+  /// `list` or `text` — a `VocabularyEditorMode` name: the view the list
+  /// editor was last used in.
+  static const String vocabularyEditorMode = 'vocabulary_editor_mode';
+
   // Money ledger settings
   /// Master switch for the `$`-prefixed money ledger syntax. Off by
   /// default — the toolbar shortcuts still insert their text, but `$`
@@ -676,6 +680,9 @@ class SettingsKeys {
   static const String defaultVocabularyMatching = 'smart';
   static const int defaultVocabularyMaxSuggestions = 8;
   static const bool defaultVocabularySpaceAfterInsert = true;
+
+  /// A first visit opens the rows: they need no syntax to use.
+  static const String defaultVocabularyEditorMode = 'list';
 
   // Default values for money ledger settings
   /// Ledger folds start from this balance (cents); 0 keeps the original

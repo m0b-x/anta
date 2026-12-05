@@ -6,6 +6,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/editor_settings.dart';
 import 'package:anta/models/utility_button_config.dart';
+import 'package:anta/models/vocabulary_editor_mode.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
 
@@ -351,6 +352,29 @@ void main() {
       expect(
         await settings.getVocabularyMaxSuggestions(),
         SettingsKeys.defaultVocabularyMaxSuggestions,
+      );
+    });
+
+    test('the list editor opens on rows until a view is chosen, and a name '
+        'it does not know reads as rows', () async {
+      expect(
+        await settings.getVocabularyEditorMode(),
+        VocabularyEditorMode.list,
+      );
+
+      await settings.setVocabularyEditorMode(VocabularyEditorMode.text);
+      expect(
+        await settings.getVocabularyEditorMode(),
+        VocabularyEditorMode.text,
+      );
+
+      await db.userSettingsDao.setValue(
+        SettingsKeys.vocabularyEditorMode,
+        'grid',
+      );
+      expect(
+        await settings.getVocabularyEditorMode(),
+        VocabularyEditorMode.list,
       );
     });
 
