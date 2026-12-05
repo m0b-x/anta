@@ -4,7 +4,7 @@
 
 Asked for by the owner on 2026-12-05: review the matching algorithm and bring it to the best one for the job, give more options to tune it ("like now we can tune the order and the category of each section"), use the best widgets, and add a GUI mode to configure the lists beside the text ("markdown") mode, both kept current, the person choosing which one to use; easy to use, reactive, performant. This record is the plan, the decisions and the spec. The feature's own record is `vocabulary-autocomplete-feature.md`; its facts are in `.claude/skills/markdown-engine/references/vocabulary-autocomplete.md`.
 
-Contents: 1 How to run this · 2 Why · 3 Decisions · 4 The spec (4.1 matcher · 4.2 line grammar · 4.3 scopes · 4.4 learning · 4.5 options · 4.6 a list offered only by name · 4.7 suggesting without the trigger · 4.8 the settings page · 4.9 the list editor and the lists page) · 5 Behaviour · 6 Facts from the tree · 7 Slices · 8 Definition of done · 9 Deferred
+Contents: 1 How to run this · 2 Why · 3 Decisions · 4 The spec (4.1 matcher · 4.2 line grammar · 4.3 scopes · 4.4 learning · 4.5 options · 4.6 a list offered only by name · 4.7 suggesting without the trigger · 4.8 the settings page · 4.9 the list editor and the lists page) · 5 Behaviour · 6 Facts from the tree · 7 Slices · 8 Definition of done · 9 Deferred · 10 The designer's spec (10.0 the lead's rulings · 10.1 diagnosis · 10.2 the spec: A the list editor, C the settings page, B the lists page, strings, ids, constants · 10.3 what stays · 10.4 risks · 10.5 lettered decisions · 10.6 what to re-render)
 
 ## 1. How to run this
 
@@ -14,7 +14,7 @@ The owner chose "all slices, back to back" (D4): each slice is built by one `imp
 - **Read by section**: a slice reads its part of §4, the whole of §5 and its rows of §6 and §7. Nobody reads this file whole.
 - **The gate** is `verify` §0 on the tree that gets committed: `dart analyze lib test`, the whole suite in the seven chunks of `verify` §3, `flutter gen-l10n` with an empty `untranslated.txt` when an ARB changed, §5's must-not-change list re-read against the diff. The evaluation suite (`test/utils/vocabulary_matcher_evaluation_test.dart`) is part of every engine slice's gate: its figures are quoted in the report, and a floor only ever moves up.
 - **Commits**: on `main`, named paths, one plain line, by the lead after the implementer's report (`delegation`, "Commits"). The status line above carries the last committed slice and its hash.
-- **Visual slices** (S6, S7) are built from the `designer`'s spec in §4.8 and §4.9 and checked after the build by one `design-reviewer`; the designer's lettered defaults stand without a further yes (D4).
+- **Visual slices** (S6, S7) are built from the `designer`'s spec in §10 — its part for the surface, under the rulings of §10.0 — and checked after the build by one `design-reviewer`, which is handed §10.2 and §10.6 and nothing of §10.5; the designer's lettered defaults stand without a further yes (D4).
 - **Trap for every brief** (from the lead's memory, not in the skills' first pages): a `testWidgets` body must not do a real database write outside `runAsync`; blocs and services are built in `setUp`, never closed in tear-down under a fake clock; `dart format` only the files edited, by name; no `flutter test` in the background; a refused command is reported, not reworded.
 
 ## 2. Why
@@ -155,7 +155,7 @@ All of it lives on `VocabularyItem`, parsed once per item (`late final`), the st
 
 - **What is kept**: per folded term text, one number `K`; and up to 300 pairs (folded query → folded term text), most recent last. `K` is the day (as a real number since the epoch) on which the term's decayed use would fall to one: with half-life `h` = 30 days, a pick on day `t` sets `K' = t + h · log2(2^((K − t)/h) + 1)`, and `K' = t` for a first pick. Two terms compare by `K` on any day, so nothing is recomputed while typing. At most 500 terms; the lowest `K` goes first.
 - **Where**: `SettingsKeys.vocabularyLearning`, one JSON value `{"v":1,"terms":{…},"picks":[[q,t],…]}` in the database's user settings through `SettingsService`; written two seconds after the last pick and when the editor page is disposed; a value that does not parse reads as empty. It is not part of `getEditorSettings`' keyed read — the service loads it on its own; a backup carries it as it carries the other settings (the import already takes every key but the pairing and sync-space ones).
-- **Who**: `VocabularyService` loads it with the lists and publishes it into the `Vocabularies` facade (`updateUsage`), which keeps the numbers in an array aligned with `candidates`; `VocabularyService.reset()` clears it with the rest, so the `DatabaseLifecycle` contract holds as it stands.
+- **Who**: `VocabularyService` loads it with the lists and publishes it into the `Vocabularies` facade (`updateUsage`), which keeps the numbers in an array aligned with `candidates`; `VocabularyService.reset()` clears it with the rest, so the `DatabaseLifecycle` contract holds as it stands. A write still waiting at a database switch is dropped, never written into the database that opens next.
 - **When**: `VocabularySuggestionController.accept` reports (query, candidate) for a vocabulary session — never a tag — through an injected callback that defaults to the service; the clock is injected.
 - **Reading it**: only when the order is "most used". "As listed" neither reorders nor promotes; picks are still recorded, so switching the order on has something to show.
 - **Reset** empties the value and the facade.
@@ -193,13 +193,13 @@ All go through `SettingsService`; a stored value outside its set reads as the de
 
 ### 4.8 The settings page (S6)
 
-Structure, in the settings kit (`SettingsSectionList`, `settingsChoiceRow`), a page of its own under `SettingsAppBar`: the switch; the trigger; suggest while typing; matching (three choices); order (two); number of pills (four); a space after inserting; forget what was learned (disabled while nothing is); the lists, with their count; and a **try-it** field whose pills are the real bar over the real matcher with the options as they stand, inserting nothing. The Markdown settings' fold keeps the switch and one entry that opens the page. Exact rows, copy, keys and ids: the designer's spec, appended below when it arrives.
+Structure, in the settings kit (`SettingsSectionList`, `settingsChoiceRow`), a page of its own under `SettingsAppBar`: the switch; the trigger; suggest while typing; matching (three choices); order (two); number of pills (four); a space after inserting; forget what was learned (disabled while nothing is); the lists, with their count; and a **try-it** field whose pills are the real bar over the real trigger rule and the real matcher with the options as they stand: a tap on a pill completes the text in that field and nowhere else, and teaches the learned order nothing. The Markdown settings' fold keeps the switch and one entry that opens the page. Exact rows, copy, keys and ids: §10.2 C, under the rulings of §10.0.
 
 ### 4.9 The list editor and the lists page (S7)
 
 Structure:
 
-- **One draft** (`VocabularyDraftController`, a `ChangeNotifier` under `lib/controllers/`): name, switch, only-by-name, and the lines as typed values (a term with its keywords, a heading with its flag), each with a local key for the reorder; dirty against the list it opened on.
+- **One draft** (`VocabularyDraftController`, a `ChangeNotifier` under `lib/controllers/`): name, switch, only-by-name, and the lines as typed values (a term with its keywords, a heading with its flag), each with a local key for the reorder; dirty against the list it opened on. A line nobody edited keeps the text it was stored with — only an edited line is written in the canonical form (`text ;; keyword, keyword`) — so opening a list in either view and saving it writes nothing (§5, must not change 7).
 - **Text view**: today's one-line-per-entry field, with headings, tails and switched-off sections drawn apart from terms by a `TextEditingController` that overrides `buildTextSpan` (the three ink tiers of `MarkdownConstants`), and the term count behind a listenable so a keystroke rebuilds one `Text`.
 - **List view**: sections as groups — heading row (label, count, a menu: rename, switch off or on, move up, move down, delete the heading or the section) and term rows (drag handle, text, keywords as a caption; a tap edits the text and the keywords), an add-term affordance per section that keeps the keyboard up for the next term, and add-section. Dragging a term across a heading moves it into that section.
 - **Switching views** carries the draft across (D16); the view is remembered.
@@ -207,7 +207,7 @@ Structure:
 - **The lists page** moves to the browser's content rows with `ReorderHandle`, a row's caption carrying its counts and its state (off, only by name), its actions in a menu of `FormMenuChoiceItem`s.
 - A QA fixture and flows for the area (`tool/qa/fixtures/vocabulary.json`, `tool/qa/flows/vocabulary/`), and `SemanticsIds` for every control a flow touches.
 
-Exact anatomy, tokens, copy, states and the mock: the designer's spec, appended below when it arrives.
+Exact anatomy, tokens, copy and states: §10.2 A for the editor and B for the lists page, under the rulings of §10.0.
 
 ## 5. Behaviour
 
@@ -293,3 +293,396 @@ Exact anatomy, tokens, copy, states and the mock: the designer's spec, appended 
 ## 9. Deferred
 
 Nothing yet.
+
+## 10. The designer's spec (2026-12-05)
+
+Written by the `designer` agent from real-font renders of the three surfaces as they are (14) and of this proposal built from the real primitives (20), at 360 × 780, light and dark, text scale 1.0, 1.3 and German at 2.0. Under D4 its lettered defaults (10.5) stand, as amended by 10.0. The renders, their measurements, the scratch test that drew them and the one mock are not in the repository: on the Windows machine they are in `build/session-2026-12-05/vocab-design/` (the names below — `cur_*` the surface as it is, `p_*` the proposal — are files of its `renders` folder). What follows 10.0 is the designer's text, unchanged.
+
+### 10.0 The lead's rulings
+
+1. **The trigger's choices are `VocabularyTrigger.availableTriggers`** as they stand (`@ : ; \ ~`); the characters in the settings render are placeholders.
+2. **The entry to the lists stays enabled while the switch is off** (row 9 of C): a person prepares the lists before switching the suggestions on. Rows 2–8 and the try-it field are disabled in place, as specified.
+3. **A line the composer reads as a heading adds that section** after the one being added to and moves the composer to it — what the same line does in the Text view — unless a section of that name exists, which shows the `vocabularySectionExists` line in the caption slot (decision H).
+4. **Reordering without a drag** inside a section is the Text view, and the screen reader's move up and move down; between sections it is the term sheet's Section row (decision F). No further control is added for it.
+5. **A stored term longer than the sheet's 120 is shown whole and saved whole**; the cap only stops further typing (decision G).
+6. **A key on the retire list goes only when a grep shows no other reader** — the notes guide's page among them.
+7. **Menus are the popup route of `FormMenuChoiceItem`s** the UI language names; where the spec says `showFormMenu` or `FormMenuItem`, read the primitives of `form_menu_item.dart` as they are.
+
+### 10.1 Diagnosis
+
+**Editor, current** (`cur_editor_light_en_1.0`, `cur_editor_dark_de_2.0`, `cur_editor_terms_kbd`)
+- **Off the UI language.** It uses outlined Material fields on `surface`: no groups, no `pageGround`, no row primitives. The bar title is about 22 dp, not `AppBarMetrics` 17/500.
+- **Helper paragraphs under fields** ("A placeholder with this name suggests o…", "Turn off to keep the list…"), which the rule "a label that needs explaining is the wrong label" forbids. At de 2.0 the switch's helper alone takes four lines.
+- **de 2.0 breaks.** "Speichern" overflows its 40 dp FilledButton (the glyphs are cut) and the title ellipsizes to "Liste …". The terms box shrinks to 4 visible lines, and its first line is clipped by the field's top edge.
+- **Hierarchy is flat.** Headings, terms and keyword tails are one ink at one weight (`;; Chest` reads like a term). The term count is `labelMedium` beside a `titleSmall` label, two roles for one line.
+- **Things move.** The details fold and unfold (`AnimatedSize`) when the terms field gains focus, which shifts the field under the finger (`cur_editor_terms_kbd`).
+- **States never drawn.** There is no leave guard, and a failed save leaves Save dead (record §2).
+
+**Lists page, current** (`cur_lists_light_en_1.0`, `cur_lists_dark_de_2.0`)
+- **Off the language.** `Card` (in `surfaceContainer`, nearly invisible on the light ground) + `ListTile` + `CircleAvatar` are not the browser's rows.
+- **Delete is one tap away.** An `error`-coloured delete button sits on every row.
+- **Reorder is invisible.** It works only by a long press that nothing announces.
+- **The caption is thin.** It carries the count only, with no off or by-name state, and the row's state is carried by a switch alone.
+
+**Autocomplete fold, current** (`markdown_settings_page.dart:1247-1392`, read but not rendered)
+- **Hand-rolled chrome.** It has its own 26 px icon, a 17/600 title and a `Transform.scale(0.8)` switch, which shrinks the switch's touch target.
+- **Old-style controls.** An `OutlinedButton` "Edit lists", and descriptions at `onSurface` 0.6 alpha instead of a colour role.
+- **No room.** Eight options and a try-it field do not fit a fold (D17).
+
+### 10.2 Spec
+
+#### A. The list editor (`vocabulary_editor_page.dart`)
+
+**Widget inventory.**
+
+| Element | Primitive |
+| --- | --- |
+| Page | `Scaffold(backgroundColor: pageGround)`, `resizeToAvoidBottomInset` true as today, so the page does no viewInsets arithmetic (the reference doc's rule stands) |
+| Bar | `SettingsAppBar` with Save as a `FilledButton` action |
+| Body | `CustomScrollView` |
+| Details | `FormRowGroup` holding `FormTitleRow`, `FormSwitchRow` ×2 and a labelled `FormChipRow` |
+| Count | `FormSectionLabel(trailing:)` |
+| List view rows | one `SliverReorderableList` of `FormRowShell`s: heading = `FormPickerRow` + `FormTrailingButton` ⋮; term = `FormPickerRow(handle: FormDragHandle)`; add = `FormActionRow` |
+| Add section | `FormRowGroup` + `FormActionRow` |
+| Composer | `FormRowShell` + **`FormEntryRow` (the one new primitive)** |
+| Text view | the description cell's shape: `FormRowGroup` + `FormIndentedRow` + a collapsed multi-line `TextField` over a `TextEditingController` whose `buildTextSpan` draws the ink tiers |
+| Menus | `showFormMenu` + `FormMenuItem` |
+| Prompts | `AppDialogs.textInput`, `AppDialogs.confirm`, `AppDialogs.confirmDiscard` |
+| Errors | `CustomSnackbar.showError` |
+| Term editor | sub-sheet on the sheet chrome: `FormSheetHandle`, `FormSheetHeader` + `FormHeaderTextButton`, `FormTitleRow`, `FormEntryRow`, `FormMenuRow`, `FormActionRow(destructive)` |
+
+**One primitive extended (not new):** `FormPickerRow` gains `labelWeight:` (default `w400`), passed through to `FormLabelValue.labelWeight`, which already exists. The heading row needs it. `form_rows_test` must be extended in the same slice.
+
+**The new primitive, `FormEntryRow`** (`lib/widgets/form_rows/entry_row.dart`, exported by `form_rows.dart`)
+- What it is: the add row's typing twin. `[glyph] one-line collapsed field [trailing slot]`, at least `FormMetrics.rowMinHeight` (48).
+- Insets: group inset 16 (`RowMetrics.groupInset`), then the glyph `FormGlyph` (22), then `FormMetrics.gap` (14). Divider indent is `dividerIndentGlyph` (52).
+- Field: style `FormLabelValue.labelStyle(onSurface)` (15/20), `contentPadding: FormMetrics.searchFieldPadding` so the whole row is the field's target; hint in `onSurfaceVariant`.
+- Trailing: `trailingButton:` (a `FormTrailingButton`, optional). Its 48 dp slot is always reserved, so the field never changes width. Without a trailing button the row ends at `FormMetrics.rowEndPadding`.
+- Keyboard: `textInputAction`, `onSubmitted`, and `keepFocusOnSubmit: true` (an empty `onEditingComplete`, so Enter does not drop the keyboard).
+- Semantics: `identifier` sits on the field node. As in `FormSearchRow`, the hint becomes the node's label while the field holds text.
+- Users: the composer, the term sheet's keywords row, and the try-it field (C).
+
+**Layout and elements, top to bottom.** "1.0 / 1.3 / de 2.0" are the measured heights at those three cells (`measure.txt`). ±1 dp.
+
+| Element | Current | Proposed |
+| --- | --- | --- |
+| Bar | `UnifiedAppBar.settings`, ~22 dp title | `SettingsAppBar(title: createVocabulary / editVocabulary, identifier: vocabularyEditorTitle)`, 48 dp, 17/500 |
+| Save | `FilledButton` in an 8/8 padding; clipped at de 2.0 | Stock `FilledButton` in `Center` + `Padding(end: FormMetrics.headerActionInset)`.<br>Label clamped by `MediaQuery.withClampedTextScaling(maxScaleFactor: AppBarMetrics.actionMaxTextScale)` (new, 1.3).<br>Measured width 79 / 81 / 123 dp; "Speichern" whole, the title ellipsizes "Liste bearb…" (accepted).<br>Enabled while the trimmed name is non-empty and not saving. |
+| Scroll body | `Column` + expanding field | `CustomScrollView`.<br>First sliver padding: `RowMetrics.groupInset` sides, `FormMetrics.bodyTop` (8) top.<br>End of the scroll: §"Switching views" below. |
+| Name | outlined `TextField`, helper and counter | `FormTitleRow`, measured 56 / 57 / 75.<br>`leading: FormGlyph(Icons.format_list_bulleted_rounded)`, `hint: vocabularyName`.<br>`maxLength: kVocabularyNameMaxLength` (40, today's literal); `counterFrom: kVocabularyNameCounterFrom` (30).<br>`autofocus` only for a new list; `TextCapitalization.sentences`.<br>The helper line is dropped. |
+| Use for suggestions | `SwitchListTile` + description | `FormSwitchRow(glyph: Icons.auto_awesome_outlined, label: vocabularyEnabled)`, 48 / 48 / 132 (3 lines in German at 2.0). |
+| Only by name | — | `FormSwitchRow(glyph: Icons.alternate_email_rounded, label: vocabularyByNameOnly)`.<br>`onChanged: null` (38 %, in place, value kept) while Use for suggestions is off. |
+| View switch | — | `FormChipRow(glyph: Icons.view_agenda_outlined, label: vocabularyEditAs, chips: [FormChip List, FormChip Text])`, 48 / 48 / 100 (the chips drop under the label at de 2.0).<br>The last row of the details group, so it sits at the same offset in both views.<br>Selected chip `secondaryContainer`; the other outlined. |
+| Count | `labelMedium` beside a `titleSmall` "Terms" | `FormSectionLabel(text: vocabularyTerms, trailing: '$termCount')`.<br>`termCount` = terms only (headings out), the de-duplicated count.<br>In the Text view it sits behind a `ValueListenableBuilder<int>`, so a keystroke rebuilds one `Text`. |
+
+**List view.** One `SliverReorderableList` (lazy: 5 of 309 term rows built at 360×780 with 300 terms) over a flat list of entries:
+- **Unheaded group:** the terms before any heading, then an add row. It is shown only while such terms exist or the list has no heading at all.
+- **One group per heading:** heading row (`first`), its terms, then an add row (`last`, with `trailingGap`).
+- **Undraggable rows:** headings and add rows carry no drag listener.
+
+| Row | Spec |
+| --- | --- |
+| Heading | `FormPickerRow(glyph: Icons.segment_rounded, label: label, labelWeight: w500, value: '$count', showChevron: false, onTap: rename, trailingButton: FormTrailingButton(Icons.more_vert_rounded, tooltip: vocabularySectionActions))`.<br>Height 48 (+1 hairline) / 48 / 52.<br>Value: the count in tabular `onSurfaceVariant`.<br>**Off:** `labelColor` and glyph colour = `onSurface.withValues(alpha: FormMetrics.switchedOffTextAlpha)` (new, 0.72); value = `vocabularyOff` ("Off"). |
+| Term, no keywords | `FormPickerRow(handle: FormDragHandle(index, label: vocabularyReorderTerm(text), identifier), label: text, showChevron: false, onTap: openTermSheet)`, inside `ReorderableDelayedDragStartListener` (a long press anywhere lifts the row).<br>48 / 48 / 52.<br>**A long term wraps and never ellipsizes:** 52 at two lines (1.0), 132 at de 2.0. |
+| Term with keywords | The same row plus `caption: keywords.join(', ')`, `captionMaxLines: FormMetrics.termCaptionMaxLines` (new, 2), and `checkRowShape: true` (the 62 dp two-line shape). Measured 62 / 69 / 96.<br>Keywords sit in `onSurfaceVariant`.<br>**Off section:** the label takes `switchedOffTextAlpha` via `labelColor`; the caption stays `onSurfaceVariant`; **the handle stays full** (`outline`, still a control, the categories rule). |
+| Add term | `FormActionRow(glyph: Icons.add_rounded, label: vocabularyAddTerm)`, 48 / 48 / 52, `primary`. Opens the composer for its section. |
+| Add section | Its own `FormRowGroup(trailingGap: false)` after the list. `FormActionRow(glyph: Icons.playlist_add_rounded, label: vocabularyAddSection)`.<br>Opens `AppDialogs.textInput`: `title: vocabularyNewSection`, `hint: vocabularySectionName`, `allowEmpty: false`, `warningFor`: `vocabularySectionExists` when the folded label already exists.<br>On save it appends `;; label`, scrolls the new group into view and opens the composer on it. |
+| Drag proxy | `proxyDecorator` = `reorderDragProxy` over `ClipRRect(reorderProxyRadius)`, the palette's `_liftedRow`. `onReorderStart` drops focus and closes the composer (committing any pending text first). |
+| Drop rule | The flat index maps to the nearest heading above:<br>• between an add row and the next heading: the end of the section above<br>• right after a heading: that section's start<br>• above the first heading: unheaded (the group appears)<br>Section counts update; the moved row is never reflowed elsewhere. |
+| Heading menu (⋮) | `showFormMenu(menuWidth: FormMetrics.menuWidth)` with, in order:<br>• Rename `edit_rounded`<br>• Switch off / Switch on (`toggle_off_outlined` / `toggle_on_outlined`)<br>• Move up `arrow_upward_rounded`, disabled for the first section<br>• Move down `arrow_downward_rounded`, disabled for the last<br>• Delete heading only `layers_clear_outlined`: its terms join the section above, or go unheaded; no confirmation<br>• Delete section and terms `delete_outline_rounded`, `color: error`: confirmed through `AppDialogs.confirm(isDestructive: true, content: vocabularyDeleteSectionConfirm)`<br>Move up/down moves the whole section past its neighbour. |
+| Rename | `AppDialogs.textInput(selectAll: true, allowEmpty: false, warningFor: duplicate)`. Keeps an `;; off` flag. |
+
+**Composer (adding terms with the keyboard up).**
+- **Where it sits:** a strip under the scroll view, inside the resized body.
+  - Ground `pageGround`, top hairline `rowDivider` (1 px).
+  - Padding `RowMetrics.groupInset` sides and `FormMetrics.bodyTop` (8) top and bottom, plus `MediaQuery.paddingOf(context).bottom`. Under a resizing Scaffold that totals max(viewInsets.bottom, viewPadding.bottom).
+  - Inside: `FormRowShell(first, last, trailingGap: false)` holding the `FormEntryRow`.
+  - Measured 424–472 with the 300 dp keyboard top at 480, at both 1.0 and de 2.0.
+- **Field:** `FormEntryRow(glyph: add_rounded, hint: vocabularyAddTermTo(section) or vocabularyNewTerm when unheaded, textInputAction: next, keepFocusOnSubmit, trailing: FormTrailingButton(check_rounded, tooltip: vocabularyDone))`.
+- **Enter with text:** parses the line by the grammar (so `x ;; kw` works for someone who knows it), appends it at the section's end, clears the field and keeps focus. Then `Scrollable.ensureVisible(newRow, alignment: 1.0, duration: Duration.zero)`, so the new row sits right above the dock. **The dock never moves; the list jumps without animation.**
+- **Enter on blank, or ✓:** closes the composer and drops the keyboard.
+- **A duplicate (folded):** not added. The field keeps the text, and the row shows a `FormCaption(error: true)` line `vocabularyTermExists` in a `FormCaptionSlot` that is always present, so the dock's height is constant.
+- **Pending text** counts toward dirty. It is committed before a view switch, before the term sheet opens, and on drag start.
+
+**Text view.**
+- **Cell:** a `FormRowGroup(trailingGap: false)` holding a `FormIndentedRow(dividerIndent: plain)` around `Padding(FormMetrics.descriptionCellPadding = 13)`.
+- **Field:** a collapsed `TextField`, `maxLines: null`, `minLines: FormMetrics.textCellMinLines` (new, 8).
+  - Style `descriptionFontSize` 15 / `descriptionLineHeight` 22, `onSurface`.
+  - `keyboardType: multiline`, `TextCapitalization.sentences`, `hint: vocabularyTermsHint`.
+  - The whole cell is the tap target; identifier `vocabularyEditorText`.
+- **Ink tiers** (`buildTextSpan`, one line at a time):
+  - a term: `onSurface`, w400
+  - every `;;`: `onSurface` × `MarkdownConstants.syntaxMarkerAlpha` (0.64)
+  - a heading's label: `onSurface` w500 (weight, not size)
+  - a keyword tail and a heading flag (`off`): × `hintTextAlpha` (0.72)
+  - every line of a switched-off section: × 0.72
+- **Contrast on `rowGroup`:** 0.72 is about 6.3:1 light and 7:1 dark; 0.64 is about 4.9:1 light and 5.8:1 dark.
+- **Blank line** before each heading but the first (D21, from `formatTerms`).
+- **Caret:** the Scaffold resizes, so the scroll view keeps the caret visible.
+
+**Switching views (the switch must not move).**
+- **Normalise:** to Text = `formatTerms(draft)`; to List = `parseTerms(text)` then normalise (D16). The choice is persisted in `SettingsKeys.vocabularyEditorMode`.
+- **Hold the offset.** The scroll view ends in two slivers:
+  - `SliverFillRemaining(hasScrollBody: false)`, carrying the bottom padding `FormMetrics.bodyBottom` (24) + `MediaQuery.paddingOf(context).bottom`;
+  - then a `SizedBox(height: _heldOffset)`, where `_heldOffset` = the scroll offset captured at the switch, reset to 0 when the offset next reaches 0.
+- **Why it works:** the content is always at least a viewport plus the held offset, so the position never clamps and the chip row keeps its screen y.
+
+**Term sheet (tap a term).**
+- **Shape:** a sub-sheet, content-tall under the `sheetHeightFactor` clamp, not autofocused, drops focus first.
+  - `FormSheetHeader`: ✕ (`cancel`), title `vocabularyEditTerm`, trailing `FormHeaderTextButton(vocabularyDone)`, disabled in place while the term is blank or duplicates another term (folded).
+  - It joins `sheet_bottom_clearance_test` and is wrapped in `FormSheetSemanticsRefresh`, because it opens a menu that can change its rows.
+- **Group 1:** `FormTitleRow(leading: FormGlyph(Icons.short_text_rounded), hint: vocabularyTermHint, maxLength: kVocabularyTermMaxLength (120), counterFrom: 100, warning: vocabularyTermExists on duplicate)`.
+- **Group 2:**
+  - `FormEntryRow(glyph: Icons.key_rounded, hint: vocabularyKeywordsHint)`, comma-separated, trimmed, empties and folded duplicates dropped.
+  - `FormMenuRow<int>(glyph: Icons.segment_rounded, label: vocabularySectionLabel, value: the section's label or vocabularyNoSection, items: vocabularyNoSection + every heading, menuWidth: FormMetrics.menuWidth)`. Choosing a section moves the term to its end. This is the reorder path that needs no drag.
+- **Group 3:** `FormActionRow(destructive, glyph: delete_outline_rounded, label: vocabularyDeleteTerm)`. No confirmation: it edits the draft, and the page's leave guard still protects it.
+- **Returns:** Done returns `TermEdit(text, keywords, sectionKey)` or `TermEdit.deleted`; cancel, the barrier and back return `null`.
+
+**Page behaviour.**
+- **Leave guard:** `PopScope(canPop: !dirty)` + `AppDialogs.confirmDiscard` on back, system back and the bar's arrow. Dirty means name, switches, normalised lines or composer text differ from what the page opened on.
+- **Failed save:** `CustomSnackbar.showError(vocabularySaveFailed)`, Save re-enabled, the page stays.
+- **The draft:** `VocabularyDraftController` (record §4.9). The page holds no `parseTerms` call in `build`.
+- **Screen-reader reorder path:** term rows carry `customSemanticsActions` `vocabularyMoveUp` / `vocabularyMoveDown`, the `_CategoryRow` shape.
+
+**States** (each pinned by a render):
+
+| State | How it reads |
+| --- | --- |
+| New, empty list | Title `createVocabulary`, name autofocused, Save disabled, `TERMS 0`, the unheaded group = Add term alone, then Add section (`p_empty_light_en_1.0`) |
+| Empty section | Its heading row + Add term, value `0` |
+| Switched-off section | Heading and term labels at 0.72, value "Off", handles full, keywords in `onSurfaceVariant` (`p_list_*`) |
+| Term with / without keywords | 62 / 48 dp at 1.0 |
+| Long term | Wraps |
+| Drag across a heading | The drop rule above |
+| 300 terms | Lazy |
+| Keyboard up while adding | The composer (`p_composer_*`) |
+| de 2.0 | Every label whole; the switch rows wrap to 2–3 lines; the chips stack under "Bearbeiten als" (`p_list_dark_de_2.0`) |
+
+#### C. The Autocomplete settings page (new, `lib/pages/autocomplete_settings_page.dart`)
+
+**Inventory.** `Scaffold(pageGround)` with `SettingsAppBar(title: vocabularySection "Autocomplete", identifier: autocompleteSettingsTitle)`. The body is a `Column`: `Expanded(SettingsSectionList(query: SettingsQuery.empty))`, then the try-it dock. Rows are `SettingsEntry` builders: `SwitchListTile` with `secondary: Icon(color: primary)` as the kit's pages do, `settingsChoiceRow`, and `ListTile` for actions. **No descriptions on any row.**
+
+| # | Section / row | Control | Copy (key) | Values (choice labels) | id |
+| --- | --- | --- | --- | --- | --- |
+| — | SUGGESTIONS | header | `vocabularySectionSuggestions` | | |
+| 1 | Suggest terms | `SwitchListTile`, `auto_awesome_outlined` | `vocabularySuggestTerms` | on/off | `autocomplete-enabled` |
+| 2 | Trigger character | `settingsChoiceRow` | `vocabularyTriggerLabel` (reused) | `@ # / \ +` (`VocabularyTrigger.availableTriggers`) | `autocomplete-trigger` (+ `identifiers:` per segment `autocomplete-trigger-<n>`) |
+| 3 | Suggest without @ | `SwitchListTile`, `short_text_rounded` | `vocabularySuggestWithoutTrigger(trigger)` (the live trigger) | default off | `autocomplete-without-trigger` |
+| 4 | Suggestions shown | `settingsChoiceRow` | `vocabularyShownCount` | 4 · 6 · 8 · 12 (digits, not l10n) | `autocomplete-count` |
+| 5 | Space after a term | `SwitchListTile`, `space_bar_rounded` | `vocabularySpaceAfter` | default on | `autocomplete-space` |
+| — | RANKING | header | `vocabularySectionRanking` | | |
+| 6 | Matching | `settingsChoiceRow` | `vocabularyMatching` | Word starts · Smart · Loose | `autocomplete-matching` |
+| 7 | Order | `settingsChoiceRow` | `vocabularyOrder` | As listed · Most used | `autocomplete-order` |
+| 8 | Forget most used | `ListTile`, `history_toggle_off_rounded`. `enabled: false` (38 %, in place) while nothing is learned. Tap → `AppDialogs.confirm(isDestructive: true)` | `vocabularyForgetUsage`, `vocabularyForgetUsageConfirm` | | `autocomplete-forget` |
+| — | LISTS | header | `vocabularySectionLists` | | |
+| 9 | Word lists | `ListTile`, `format_list_bulleted_rounded`, trailing the count (`onSurfaceVariant`, tabular) + `FormChevron`, opens `VocabulariesPage` | `vocabularies` (reused) | count of lists | `autocomplete-lists` |
+
+- **While row 1 is off:** rows 2–9 are disabled in place (`enabled:`), the try-it field is disabled, and the bar slot stays empty.
+- **German at 2.0** (`p_auto_dark_de_2.0`): rows 6 and 7 stack vertically through `settingsChoiceRow`'s word measure; 2 and 4 stay horizontal. The section header is "Rangfolge", not "Reihenfolge", because "Reihenfolge" collided with row 7's de label.
+
+**The try-it dock.** It sits outside the list, at the bottom of the resizing Scaffold's body, so with the keyboard up it is directly on the keyboard and the options scroll above it. A person types, scrolls, flips an option and watches the pills change, never losing either.
+- **Frame:** a `Container(decoration: AppTheme.editorBarDecoration(cs))` (surface + top hairline, the editor's bar).
+- **Field:** `FormEntryRow(glyph: Icons.keyboard_outlined, hint: vocabularyTryHint(trigger), trailing: FormTrailingButton(close_rounded, tooltip: vocabularyTryClear))`. The ✕ shows only while there is text; its slot is always reserved. Identifier `autocomplete-try-field`.
+- **Bar slot:** under the field, `SizedBox(height: MarkdownBar.rowHeight + 2 × MarkdownBarMetrics.verticalPadding)` (54), always reserved. It holds the real `VocabularySuggestionBar(showBackground: false)` while a session is open.
+- **Bottom:** `MediaQuery.paddingOf(context).bottom`.
+- **Measured:** 103 dp with the keyboard up (377–480), 127 with it down (24 of it the nav padding), 147 at de 2.0. The bar clamps its own text scale; the field does not.
+- **Behaviour:**
+  - The field is one line run through the real trigger, placeholder and while-typing rules and the real matcher, with the options as they stand. An option change re-runs the session at once.
+  - **A pill tap writes the term into the try-it field as the editor would** (trailing space by the option) and **records no use**.
+  - ✕ on the bar dismisses, as in the editor.
+  - Vocabulary only; tags are not tried here.
+
+**The Markdown settings fold** (lines 1247–1392) keeps only:
+- the master switch, labelled `vocabularySuggestTerms`;
+- one entry `OutlinedButton.icon` → `TextButton`… no: a `ListTile`-like row `vocabularyOptions` ("Autocomplete options" + chevron) opening the page.
+
+The trigger row and "Edit lists" leave the fold. Its hand-rolled header stays as the fold page's own chrome: it is not the kit, and the drive-by rule applies.
+
+#### B. The lists page (`vocabularies_page.dart`)
+
+**Inventory.**
+- **Page:** `Scaffold(pageGround)`, `SettingsAppBar(vocabularies, identifier: vocabulariesTitle)`, a `CustomScrollView` with `SliverReorderableList`.
+- **Rows:** `ContentRowShell(position, dividerIndent: RowMetrics.reorderGlyphTextInset)`. It is the `_CategoryRow` anatomy without the avatar.
+- **Add:** a plain FAB, `FloatingActionButton(heroTag: null, tooltip: createVocabulary, child: Icon(add_rounded))`, identifier `vocabulariesAdd` (kept), with a `SliverPadding(bottom: AppSpacing.fabClearance)`.
+
+| Element | Spec |
+| --- | --- |
+| Row | 62 dp minimum (63 with the hairline, measured), `RowMetrics.twoLinePadding`.<br>`Padding(left: RowMetrics.reorderHandleLead)`, then `ReorderHandle(index, label: vocabularyReorderList(name))` wrapped in a tap-swallowing `GestureDetector`, then the glyph `Icon(format_list_bulleted_rounded, size: RowMetrics.glyphSize, color: onSurfaceVariant)`, then `RowMetrics.gap`, then the name over the caption, then `FormTrailingButton(more_vert_rounded, tooltip: vocabularyListActions)`.<br>Long press anywhere lifts the row. Tap opens the editor. |
+| Name | 15/400 `onSurface` on the 20 px line (`_RowTexts`' style). |
+| Caption | 13 on an 18 px line, `onSurfaceVariant`, **wraps unclamped**: at de 2.0 my two-line clamp cut "Nur über den Nam…" (`p_lists_dark_de_2.0`). The categories caption is unclamped too.<br>Parts joined with " · ": `vocabularyTermCount(n)`, then `vocabularySectionCount(k)` when k > 0, then `vocabularyOff` when the list is off, then `vocabularyByNameOnly` when it is only by name. |
+| Off row | Only the glyph dims (`FormMetrics.disabledOpacity`); the text stays full (the categories rule). |
+| ⋮ menu | `showFormMenu`:<br>• Edit `edit_rounded`<br>• Switch off / Switch on<br>• Only by name, a `checked:` item<br>• Move up / Move down, disabled at the ends<br>• Delete list, `color: error`, through the existing `AppDialogs.confirm` with `deleteVocabularyConfirm` |
+| Semantics | One node: name, then caption, then the handle's name. `customSemanticsActions`: move up and move down. The ⋮ is a sibling node. |
+| Empty state | Centred column, `RowMetrics.emptyStatePadding`.<br>A 48 dp glyph (`emptyStateGlyphSize`, `onSurfaceVariant`), then 16, then the `titleMedium` title `vocabulariesEmptyTitle`, then 8, then `bodyMedium` `onSurfaceVariant` `vocabulariesEmpty` (reused).<br>The FAB stays (`p_lists_empty_light_en_1.0`). |
+
+The 16 and 8 dp gaps in the empty state need names: `RowMetrics.emptyStateTitleGap` (16) and `RowMetrics.emptyStateLineGap` (8), unless the folder browser already has names for them, in which case reuse those.
+
+#### (c) l10n — new keys (en / de / ro)
+
+| Key | en | de | ro |
+| --- | --- | --- | --- |
+| vocabularyByNameOnly | Only by name | Nur über den Namen | Doar după nume |
+| vocabularyEditAs | Edit as | Bearbeiten als | Editează ca |
+| vocabularyViewList | List | Liste | Listă |
+| vocabularyViewText | Text | Text | Text |
+| vocabularyAddTerm | Add term | Begriff hinzufügen | Adaugă termen |
+| vocabularyAddTermTo(section) | Add to {section} | Zu {section} hinzufügen | Adaugă la {section} |
+| vocabularyNewTerm | New term | Neuer Begriff | Termen nou |
+| vocabularyTermExists | Already in the list | Schon in der Liste | Există deja în listă |
+| vocabularyAddSection | Add section | Abschnitt hinzufügen | Adaugă secțiune |
+| vocabularyNewSection | New section | Neuer Abschnitt | Secțiune nouă |
+| vocabularySectionName | Section name | Abschnittsname | Numele secțiunii |
+| vocabularySectionExists | A section with this name exists | Ein Abschnitt mit diesem Namen existiert | Există o secțiune cu acest nume |
+| vocabularyRenameSection | Rename section | Abschnitt umbenennen | Redenumește secțiunea |
+| vocabularySectionActions | Section actions | Abschnittsaktionen | Acțiuni pentru secțiune |
+| vocabularyListActions | List actions | Listenaktionen | Acțiuni pentru listă |
+| vocabularyOff | Off | Aus | Oprită |
+| vocabularySwitchOff | Switch off | Ausschalten | Dezactivează |
+| vocabularySwitchOn | Switch on | Einschalten | Activează |
+| vocabularyMoveUp | Move up | Nach oben | Mută mai sus |
+| vocabularyMoveDown | Move down | Nach unten | Mută mai jos |
+| vocabularyDeleteHeading | Delete heading only | Nur Überschrift löschen | Șterge doar titlul |
+| vocabularyDeleteSection | Delete section and terms | Abschnitt und Begriffe löschen | Șterge secțiunea și termenii |
+| vocabularyDeleteSectionConfirm(name, count) | `{count, plural, =1{Delete "{name}" and its term?} other{Delete "{name}" and its {count} terms?}}` | `{count, plural, =1{„{name}“ und seinen Begriff löschen?} other{„{name}“ und seine {count} Begriffe löschen?}}` | `{count, plural, =1{Ștergi „{name}” și termenul său?} few{Ștergi „{name}” și cei {count} termeni ai săi?} other{Ștergi „{name}” și cei {count} de termeni ai săi?}}` |
+| vocabularyEditTerm | Edit term | Begriff bearbeiten | Editează termenul |
+| vocabularyTermHint | Term | Begriff | Termen |
+| vocabularyKeywordsHint | Keywords | Suchwörter | Cuvinte-cheie |
+| vocabularySectionLabel | Section | Abschnitt | Secțiune |
+| vocabularyNoSection | None | Keiner | Niciuna |
+| vocabularyDeleteTerm | Delete term | Begriff löschen | Șterge termenul |
+| vocabularyDone | Done | Fertig | Gata |
+| vocabularyReorderTerm(term) | Reorder {term} | {term} verschieben | Mută {term} |
+| vocabularyReorderList(name) | Reorder {name} | {name} verschieben | Mută {name} |
+| vocabularySectionCount(count) | `{count, plural, =1{1 section} other{{count} sections}}` | `{count, plural, =1{1 Abschnitt} other{{count} Abschnitte}}` | `{count, plural, =1{1 secțiune} few{{count} secțiuni} other{{count} de secțiuni}}` |
+| vocabularySaveFailed | Couldn't save the list | Liste konnte nicht gespeichert werden | Lista nu a putut fi salvată |
+| vocabulariesEmptyTitle | No word lists | Keine Wortlisten | Nicio listă de cuvinte |
+| vocabularySuggestTerms | Suggest terms | Begriffe vorschlagen | Sugerează termeni |
+| vocabularySuggestWithoutTrigger(trigger) | Suggest without {trigger} | Ohne {trigger} vorschlagen | Sugerează fără {trigger} |
+| vocabularyShownCount | Suggestions shown | Angezeigte Vorschläge | Sugestii afișate |
+| vocabularySpaceAfter | Space after a term | Leerzeichen danach | Spațiu după termen |
+| vocabularyMatching | Matching | Abgleich | Potrivire |
+| vocabularyMatchingStarts | Word starts | Wortanfänge | Început de cuvânt |
+| vocabularyMatchingSmart | Smart | Intelligent | Inteligent |
+| vocabularyMatchingLoose | Loose | Locker | Larg |
+| vocabularyOrder | Order | Reihenfolge | Ordine |
+| vocabularyOrderListed | As listed | Wie gelistet | Ca în listă |
+| vocabularyOrderMostUsed | Most used | Meistgenutzt | Cele mai folosite |
+| vocabularyForgetUsage | Forget most used | Meistgenutzte vergessen | Uită cele mai folosite |
+| vocabularyForgetUsageConfirm | Forget which terms you pick most? The order goes back to your lists. | Vergessen, welche Begriffe du am meisten wählst? Die Reihenfolge folgt wieder deinen Listen. | Uiți ce termeni alegi cel mai des? Ordinea revine la cea din liste. |
+| vocabularySectionSuggestions | Suggestions | Vorschläge | Sugestii |
+| vocabularySectionRanking | Ranking | Rangfolge | Clasament |
+| vocabularySectionLists | Lists | Listen | Liste |
+| vocabularyTryHint(trigger) | Try it: type {trigger} and a few letters | Ausprobieren: {trigger} und ein paar Buchstaben | Încearcă: {trigger} și câteva litere |
+| vocabularyTryClear | Clear | Leeren | Golește |
+| vocabularyOptions | Autocomplete options | Optionen der Autovervollständigung | Opțiuni de completare automată |
+
+- **Reused:** `vocabularySection`, `vocabularyTriggerLabel`, `vocabularies`, `createVocabulary`, `editVocabulary`, `vocabularyName`, `vocabularyEnabled`, `vocabularyTerms`, `vocabularyTermsHint`, `vocabularyTermCount`, `deleteVocabulary`, `deleteVocabularyConfirm`, `vocabularyDeleted`, `vocabulariesEmpty`, `vocabularySuggestionsDismiss`.
+- **Retired:** `vocabularySuggestionsLabel`, `vocabularySuggestionsDesc`, `vocabularyTriggerDesc`, `vocabularyNameHelper`, `vocabularyEnabledDesc`, `vocabularyDetails`, `manageVocabularies`.
+- **Not reused, on purpose:** the generic `moveUp` / `moveDown` keys are title case ("Move Up"), and every existing "Done" or "Off" key is scoped to another surface.
+
+#### (d) SemanticsIds (kebab-case; existing ones kept, none renamed)
+
+- **Editor:**
+  - `vocabulary-editor-title`, `-name`, `-enabled`, `-by-name`, `-view-list`, `-view-text`, `-save`, `-text`
+  - `vocabularySection(n)` = `vocabulary-section-$n` (n = position among headings), `vocabularySectionMenu(n)`, `vocabularySectionAdd(n)`; `vocabulary-add-term` (the unheaded group's add row)
+  - `vocabularyTerm(i)`, `vocabularyTermHandle(i)` (i = position among the list's lines)
+  - `vocabulary-add-section`, `vocabulary-composer-field`, `vocabulary-composer-done`
+  - section menu items `vocabulary-section-rename`, `-toggle`, `-up`, `-down`, `-delete-heading`, `-delete-all`
+  - term sheet `vocabulary-term-text`, `-keywords`, `-section`, `-delete`, `-done`, `-cancel`
+- **Settings page:** `autocomplete-settings-title`, `autocomplete-enabled`, `autocomplete-trigger`, `autocomplete-without-trigger`, `autocomplete-count`, `autocomplete-space`, `autocomplete-matching`, `autocomplete-order`, `autocomplete-forget`, `autocomplete-lists`, `autocomplete-try-field`; `markdown-autocomplete-options` (the fold's entry).
+- **Lists page:**
+  - kept: `vocabulariesList`, `vocabularyRow(id)`, `vocabulariesAdd`
+  - new: `vocabularies-title`, `vocabularyRowMenu(id)`, `vocabularyHandle(id)`, and menu items `vocabulary-menu-edit`, `-toggle`, `-by-name`, `-up`, `-down`, `-delete`
+  - `vocabularyEnabled(id)` loses its switch: its flows must move to `vocabulary-menu-toggle` in the same slice.
+
+#### (e) Constants
+
+**New:**
+- `FormMetrics.switchedOffTextAlpha = 0.72`: why not `switchedOffOpacity`: 0.5 measures about 3.3:1 on light `rowGroup`, under AA for an operable row.
+- `FormMetrics.termCaptionMaxLines = 2`
+- `FormMetrics.textCellMinLines = 8`
+- `AppBarMetrics.actionMaxTextScale = 1.3` (a text action in a 48 dp bar)
+- `kVocabularyNameMaxLength = 40` and `kVocabularyNameCounterFrom = 30` (today's literal 40), and `kVocabularyTermMaxLength = 120`, all in `lib/constants/` beside `kSavedListNameMaxLength`
+- `RowMetrics.emptyStateTitleGap = 16` and `RowMetrics.emptyStateLineGap = 8`, unless an existing pair is found
+
+**Reused:** `bodyTop`, `bodyBottom`, `descriptionCellPadding` / `FontSize` / `LineHeight`, `searchFieldPadding`, `menuWidth`, `headerActionInset`, `disabledOpacity`, `dragHandleSlot`, `RowMetrics.*` (group, reorder, two-line), `MarkdownBar.rowHeight`, `MarkdownBarMetrics.verticalPadding`, `MarkdownConstants.hintTextAlpha` / `syntaxMarkerAlpha`.
+
+### 10.3 What stays, and why
+
+- **The page shape.** A page, not a sheet; the Scaffold resizes for the keyboard (reference doc).
+- **Save.** A stock `FilledButton` in the bar.
+- **Data paths.** The diff save and `snapshot: initial.terms`; `parseTerms` / `formatTerms` as the one normaliser (D16).
+- **Defaults.** The name's 40 cap; a new list autofocuses the name.
+- **Ids.** The lists page's ids. The delete confirmation copy.
+- **The bar.** `VocabularySuggestionBar`'s metrics, used unchanged in try-it.
+- **The kit.** Untouched: C only fills it.
+
+### 10.4 Risks
+
+- **Height budgets (measured).**
+  - The details group is 200 dp at 1.0 and about 360 at de 2.0, scrolled away above the terms. This is the cost of having no fold.
+  - The composer leaves 480 − 72 − 65 ≈ 343 dp of list above the keyboard at 1.0.
+  - The try-it dock takes 103–147 dp; with the keyboard up about 280 dp of options stay visible at 1.0.
+- **Text scale.** `FormChipRow` stacks its chips at 2.0 (100 dp). The switch rows reach 132 dp in German. Nothing clips. Save is clamped at 1.3 and the bar title ellipsizes at 2.0 (accepted).
+- **Text view at 300 lines.** It is one paragraph, not lazy. Per-keystroke `buildTextSpan` and layout over about 6,600 dp of text are untested on a device; the List view is lazy.
+- **Dark.** The off tiers measure about 7:1. The try-it dock in dark is `surface` on `surface`, separated by the hairline only (`p_auto_dark_en_1.0`).
+- **Semantics.** The heading row is two nodes (row = rename, ⋮ = menu). The off state is spoken through the value "Off". The drag handle's label is required, never a `Tooltip`.
+- **Keyboard and device-only behaviour.** The `ensureVisible` jump after each Enter and Android's IME keeping focus on `TextInputAction.next` need a device: **ask for `qa screenshot`** of the composer after 3 adds, and of the try-it with the IME up.
+- **Switching views.** The held-offset spacer leaves blank ground below short content until the user scrolls to the top. That is intended.
+
+### 10.5 Lettered decisions taken by default (each reversible; the recommended one is the one taken)
+
+- **A. The view switch is a labelled chip row "Edit as [List] [Text]"**, the last row of the details group, held in place by the offset rule. Not taken: an app-bar toggle icon (unlabelled, and it reads as state and action at once); a pinned strip (costs 48 dp under the keyboard).
+- **B. Adding docks a composer above the keyboard; Enter appends and keeps it up.** Not taken: an inline field at the section's end, which slides 48 dp per term unless the scroll is corrected a frame late.
+- **C. A heading is the first row of its section's group:** glyph, label at weight 500, count, ⋮; a tap renames. Not taken: a `FormSectionLabel` above the group (it is not a target); a switch on each heading; dragging a heading (sections move only through the menu).
+- **D. A switched-off section reads at `onSurface` × 0.72 with the value "Off"; its handles stay full.** Not taken: `switchedOffOpacity` 0.5 (3.3:1); hiding the off section's terms.
+- **E. A long term wraps and keywords clamp at two lines.** Not taken: ellipsizing the term (a person must read what will be inserted).
+- **F. Terms are edited in a sub-sheet; the no-drag reorder path is its Section row plus screen-reader Move up/down.** Not taken: Move up/down rows in the sheet (a longer sheet for a rare need); a ⋮ on every one of 300 rows.
+- **G. The term field is capped at 120 characters** (`FormTitleRow` needs a cap; nothing stored is truncated). Not taken: no cap, which would mean a plain field instead of the title row.
+- **H. The composer accepts the line grammar** (`x ;; kw` gives a term with keywords). Not taken: escaping `;;` in the List view.
+- **I. The term sheet is unguarded; Delete term asks nothing.** The page's leave guard protects the draft. Not taken: a form sheet with `confirmDiscard`.
+- **J. The try-it is a dock at the bottom of the Autocomplete page** (the editor's own arrangement: text, then the bar, then the keyboard). Not taken: a try-it section at the top of the list, which scrolls away while options are changed.
+- **K. A try-it pill tap writes the term into the try-it field as the editor would and records no use.** Not taken: inert pills (the space option could not be seen); learning from try-it picks (playing would reorder the real pills).
+- **L. Sections and copy.** SUGGESTIONS (switch, trigger, without-@, shown, space), RANKING (matching, order, forget), LISTS. Matching is "Word starts / Smart / Loose", order "As listed / Most used", and the without-trigger switch reads "Suggest without {trigger}". No descriptions. Not taken: one flat section; the names "Exact / Fuzzy".
+- **M. Forget most used is enabled while anything is learned, whatever the order.** Not taken: disabling it under "As listed" (picks are still recorded there, §4.4).
+- **N. The lists page uses the categories row:** handle, glyph, name over caption, ⋮, with the on/off and only-by-name actions in the menu and the state in the caption; a plain FAB. Not taken: keeping a per-row switch; the extended FAB.
+- **O. `FormEntryRow` is the one new primitive.** Not taken: generalising `FormSearchRow` (its search action and clear-button semantics are its contract). One existing primitive is extended: `FormPickerRow.labelWeight`.
+
+### 10.6 Renders, measurements, and what the design-reviewer should re-render
+
+**Current:** `cur_editor_{light,dark}_{en_1.0,en_1.3,de_2.0}.png`, `cur_editor_new_kbd.png`, `cur_editor_terms_kbd.png`, `cur_lists_{light,dark}_{en_1.0,en_1.3,de_2.0}.png`.
+
+**Proposal:** `p_list_{light,dark}_{en_1.0,en_1.3,de_2.0}.png`, `p_text_{light,dark}_en_1.0.png`, `p_empty_light_en_1.0.png`, `p_composer_light_{en_1.0,de_2.0}.png`, `p_many_light_en_1.0.png`, `p_auto_{light,dark}_en_1.0.png`, `p_auto_kbd_light_en_1.0.png`, `p_auto_dark_de_2.0.png`, `p_lists_{light,dark}_en_1.0.png`, `p_lists_dark_de_2.0.png`, `p_lists_empty_light_en_1.0.png`.
+
+All of them, plus `measure.txt`, are in the renders folder named at the top.
+
+**Measurements** (1.0 / 1.3 / de 2.0, ±1 dp):
+
+| Element | Height |
+| --- | --- |
+| Title row | 56 / 57 / 75 |
+| First switch row | 48 / 48 / 132 |
+| Chip row | 48 / 48 / 100 |
+| Heading | 48 (+1 hairline) / 48 / 52 |
+| Term | 48 / 48 / 52 |
+| Term + keywords | 62 / 69 / 96 |
+| Two-line term | 52 / 64 / 132 |
+| Add row | 48 / 48 / 52 |
+| Save width | 79 / 81 / 123 |
+
+- **Composer:** 424–472 against a keyboard top at 480 (en 1.0), the row 404–472 at de 2.0.
+- **300 terms:** 5 term rows built.
+- **Try-it dock:** 127 idle, 103 with the keyboard up, 147 at de 2.0.
+- **Lists row:** 63, and 133 at de 2.0, where the caption was clamped; the spec unclamps it.
+
+**Re-render after the build** (light and dark; en 1.0, 1.3, de 2.0; 360×780):
+1. The editor's List view: stored list with an unheaded term, two sections and a switched-off section; new and empty.
+2. The composer with `viewInsets` 300, after three Enters (the dock still at 424–472, the last term right above it).
+3. The Text view with the tiers, and a switch from List to Text while scrolled about 120 dp: the chip row's y must not change.
+4. A drag in progress across a heading (golden mid-drag).
+5. The term sheet with keywords, its Section menu open, and the sheet's clearance with the keyboard up.
+6. The heading ⋮ menu (with `withRobotoMenuLabels`), the Delete section confirmation, and the leave-guard dialog.
+7. The Autocomplete page with the master switch off (everything at 38 %, in place); the try-it with pills, keyboard up, at the "Suggestions shown" 4 vs 12 cells.
+8. The lists page: an off list, a by-name list, the empty state, de 2.0 with the caption wrapping to three lines.
+
+**Device (`qa screenshot`):** the composer's focus kept across Enter on the IME, the try-it with the real keyboard, and the Text view at 300 lines while typing.
