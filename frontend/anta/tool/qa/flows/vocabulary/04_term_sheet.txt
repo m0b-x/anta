@@ -1,11 +1,8 @@
 # A term edited in its sheet: Squat (line 2, under Legs) tapped, its
 # keywords replaced, its section changed to Push, Done, Save; reopened,
 # Squat is the last term of Push with its new keywords.
-# - The Section row's menu lists the list's own headings, which carry no
-#   id: "Push" is picked by its text (the suite's _labels.txt), the last
-#   match in traversal order — the menu's route is the topmost, and the
-#   heading row under the sheet may say "Push" too. Nothing to wait for
-#   names the open menu, so the tap that opens it settles instead.
+# - The Section row's menu lists the list's own headings, each by its
+#   place among them: Push is the second, vocabulary-term-section-choice-1.
 # - Moved to the end of Push, Squat is line 13: Legs loses it, so Push's
 #   five terms move up one place and Squat follows them.
 tap id:nav-menu
@@ -30,8 +27,10 @@ tap id:vocabulary-term-2
 wait id:vocabulary-term-done
 tap id:vocabulary-term-keywords
 type "low bar, ls" --replace
-tap id:vocabulary-term-section --settle 500
-tap "Push" --nth=-1 --wait id:vocabulary-term-done
+tap id:vocabulary-term-section
+wait id:vocabulary-term-section-choice-1
+tap id:vocabulary-term-section-choice-1
+wait id:vocabulary-term-section-choice-1 --gone
 text id:vocabulary-term-section --match "Push"
 shot 04_term_sheet
 tap id:vocabulary-term-done

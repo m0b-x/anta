@@ -326,10 +326,10 @@ abstract final class SemanticsIds {
   /// The add row of the terms that sit under no heading.
   static const String vocabularyAddTerm = 'vocabulary-add-term';
 
-  /// One term row and its drag handle, by the term's position among the
-  /// list's lines.
+  /// One term row, by the term's position among the list's lines. The drag
+  /// handle has no id: the row is one node that carries the handle's name
+  /// and its two moves, as the lists page's row does.
   static String vocabularyTerm(int i) => 'vocabulary-term-$i';
-  static String vocabularyTermHandle(int i) => 'vocabulary-term-handle-$i';
 
   /// The Add section row, and the composer's field and Done.
   static const String vocabularyAddSection = 'vocabulary-add-section';
@@ -353,6 +353,13 @@ abstract final class SemanticsIds {
   static const String vocabularyTermDelete = 'vocabulary-term-delete';
   static const String vocabularyTermDone = 'vocabulary-term-done';
   static const String vocabularyTermCancel = 'vocabulary-term-cancel';
+
+  /// The term sheet's Section menu: no section, and one heading by its
+  /// position among the list's headings, as [vocabularySection] counts.
+  static const String vocabularyTermSectionNone =
+      'vocabulary-term-section-none';
+  static String vocabularyTermSectionChoice(int n) =>
+      'vocabulary-term-section-choice-$n';
 
   /// The markdown settings' entry to the Autocomplete settings page.
   static const String markdownAutocompleteOptions =

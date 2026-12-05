@@ -11,6 +11,3 @@ Scratch
 Squat
 Lunge
 Bogdan
-# A heading of "Exercises", picked in the term sheet's Section menu, whose
-# items are the list's own headings.
-Push

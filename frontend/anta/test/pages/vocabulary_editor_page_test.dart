@@ -1,28 +1,30 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/vocabulary.dart';
+import 'package:anta/models/vocabulary_editor_mode.dart';
 import 'package:anta/pages/vocabulary_editor_page.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/vocabulary_service.dart';
+import 'package:anta/widgets/form_rows.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../widgets/support/layout_errors.dart';
 
-/// The vocabulary editor's smoke suite (D14 of
-/// `docs/settings-rework-roadmap.md`), pinned before a slice of the settings
-/// rework touches it: it opens new and on a stored list, measures at de 2.0
-/// on the small phone, its details fold and its switch flip without a write,
-/// and leaving it unsaved writes nothing.
-///
-/// The page has no dialog of its own today — no discard prompt and no
-/// delete — so the suite pins that leaving with edits typed simply drops
-/// them.
+/// The list editor (record `docs/vocabulary-autocomplete-rework-roadmap.md`
+/// §10.2 A): one draft, a List view and a Text view, the composer, the
+/// heading menu, the term sheet, the leave guard and the save — a diff by
+/// the stored line, so an untouched list writes nothing.
 void main() {
   late AppDatabase db;
+  late VocabularyService service;
   late Vocabulary exercises;
 
   final l10n = AppLocalizationsEn();
@@ -30,7 +32,9 @@ void main() {
   setUp(() async {
     db = await openTestDatabase();
     VocabularyService.reset();
-    final service = await VocabularyService.forTesting(db);
+    SettingsService.reset();
+    SettingsService.forTesting(db);
+    service = await VocabularyService.forTesting(db);
     exercises = await service.createVocabulary(
       name: 'Exercises',
       terms: const [';; Legs', 'Squat', 'Lunge', 'Bench Press'],
@@ -39,10 +43,12 @@ void main() {
 
   tearDown(() async {
     VocabularyService.reset();
+    SettingsService.reset();
     await db.close();
   });
 
-  /// The lists and then their terms, row by row, as the tables hold them.
+  /// The lists and then their terms, row by row, as the tables hold them —
+  /// a write moves a row's version and clock, so equal means none happened.
   Future<List<Object>> stored(WidgetTester tester) async =>
       (await tester.runAsync<List<Object>>(
         () async => [
@@ -51,15 +57,25 @@ void main() {
         ],
       ))!;
 
-  /// Pushes the editor over a host page, the way the vocabularies page opens
-  /// it, and returns a holder for what the route pops with.
+  Future<Vocabulary> listOf(WidgetTester tester, List<String> terms) async =>
+      (await tester.runAsync(
+        () => service.createVocabulary(name: 'Gym', terms: terms),
+      ))!;
+
+  /// Pushes the editor over a host page, the way the lists page opens it,
+  /// in [mode], and returns a holder for what the route pops with.
   Future<List<Vocabulary?>> pumpEditor(
     WidgetTester tester, {
     Vocabulary? initial,
+    VocabularyEditorMode mode = VocabularyEditorMode.list,
     Size size = const Size(412, 915),
     Locale locale = const Locale('en'),
     double textScale = 1.0,
   }) async {
+    await tester.runAsync(
+      () async =>
+          (await SettingsService.getInstance()).setVocabularyEditorMode(mode),
+    );
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -98,145 +114,692 @@ void main() {
     return results;
   }
 
-  Finder field(String label) => find.widgetWithText(TextField, label);
+  Finder byId(String id) => find.bySemanticsIdentifier(id);
 
-  final nameField = field(l10n.vocabularyName);
+  Finder fieldOf(String id) => find.descendant(
+    of: byId(id),
+    matching: find.byType(EditableText),
+    matchRoot: true,
+  );
 
-  /// The last field on the page, whether or not the details are folded.
-  final termsField = find.byType(TextField).last;
+  /// What a node says: its label and its value.
+  String said(WidgetTester tester, String id) {
+    final data = tester.getSemantics(byId(id)).getSemanticsData();
+    return '${data.label} ${data.value}';
+  }
 
-  TextEditingController controllerOf(WidgetTester tester, Finder field) =>
-      tester.widget<TextField>(field).controller!;
+  Future<void> tapId(WidgetTester tester, String id) async {
+    await tester.ensureVisible(byId(id));
+    await tester.pumpAndSettle();
+    await tester.tap(byId(id));
+    await tester.pumpAndSettle();
+  }
 
-  FilledButton saveButton(WidgetTester tester) =>
-      tester.widget<FilledButton>(find.widgetWithText(FilledButton, l10n.save));
+  FilledButton saveButton(WidgetTester tester) => tester.widget<FilledButton>(
+    find.descendant(
+      of: byId(SemanticsIds.vocabularyEditorSave),
+      matching: find.byType(FilledButton),
+    ),
+  );
 
-  testWidgets('new, it opens empty on the name with Save disabled', (
-    tester,
-  ) async {
-    await pumpEditor(tester);
+  String countShown(WidgetTester tester) =>
+      tester.widget<FormSectionLabel>(find.byType(FormSectionLabel)).trailing!;
 
-    expect(find.text(l10n.createVocabulary), findsOneWidget);
-    expect(find.text(l10n.vocabularyTermCount(0)), findsOneWidget);
-    expect(saveButton(tester).onPressed, isNull);
-    final name = tester.widget<TextField>(field(l10n.vocabularyName));
-    expect(name.controller!.text, isEmpty);
-    expect(tester.takeException(), isNull);
+  /// Saves for real: the write runs outside the fake clock, and the test
+  /// waits for the page to leave or to say it failed.
+  Future<void> save(WidgetTester tester, {bool Function()? until}) async {
+    await tester.runAsync(() async {
+      await tester.tap(byId(SemanticsIds.vocabularyEditorSave));
+      for (var i = 0; i < 100; i++) {
+        if (until?.call() ?? false) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await tester.pumpAndSettle();
+  }
 
-    await tester.pumpWidget(const SizedBox.shrink());
+  Future<void> typeInComposer(WidgetTester tester, String text) async {
+    await tester.enterText(fieldOf(SemanticsIds.vocabularyComposerField), text);
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> switchTo(WidgetTester tester, String chipId) async {
+    await tester.tap(byId(chipId));
+    await tester.pumpAndSettle();
+  }
+
+  TextEditingController textField(WidgetTester tester) => tester
+      .widget<EditableText>(fieldOf(SemanticsIds.vocabularyEditorText))
+      .controller;
+
+  group('opening', () {
+    testWidgets('new, it opens empty on the name with Save disabled', (
+      tester,
+    ) async {
+      await pumpEditor(tester);
+
+      expect(find.text(l10n.createVocabulary), findsOneWidget);
+      expect(countShown(tester), '0');
+      expect(saveButton(tester).onPressed, isNull);
+      expect(
+        tester
+            .widget<EditableText>(fieldOf(SemanticsIds.vocabularyEditorName))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      // The unheaded group is its add row alone, then Add section.
+      expect(byId(SemanticsIds.vocabularyAddTerm), findsOneWidget);
+      expect(byId(SemanticsIds.vocabularyAddSection), findsOneWidget);
+      expect(byId(SemanticsIds.vocabularySection(0)), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('stored, it opens on the name, the sections and the count '
+        'without the heading', (tester) async {
+      await pumpEditor(tester, initial: exercises);
+
+      expect(find.text(l10n.editVocabulary), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(fieldOf(SemanticsIds.vocabularyEditorName))
+            .controller
+            .text,
+        'Exercises',
+      );
+      expect(said(tester, SemanticsIds.vocabularySection(0)), contains('Legs'));
+      expect(said(tester, SemanticsIds.vocabularySection(0)), contains('3'));
+      expect(said(tester, SemanticsIds.vocabularyTerm(1)), contains('Squat'));
+      expect(byId(SemanticsIds.vocabularyAddTerm), findsNothing);
+      expect(countShown(tester), '3');
+      expect(saveButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('the view last used opens, and a switch is remembered', (
+      tester,
+    ) async {
+      await pumpEditor(
+        tester,
+        initial: exercises,
+        mode: VocabularyEditorMode.text,
+      );
+      expect(textField(tester).text, ';; Legs\nSquat\nLunge\nBench Press');
+
+      await switchTo(tester, SemanticsIds.vocabularyEditorViewList);
+      final remembered = await tester.runAsync(
+        () async =>
+            (await SettingsService.getInstance()).getVocabularyEditorMode(),
+      );
+      expect(remembered, VocabularyEditorMode.list);
+    });
   });
 
-  testWidgets('stored, it opens on the name, the terms one per line and the '
-      'count without the header', (tester) async {
-    await pumpEditor(tester, initial: exercises);
+  group('saving', () {
+    testWidgets('a new list made through the composer is created', (
+      tester,
+    ) async {
+      final results = await pumpEditor(tester);
 
-    expect(find.text(l10n.editVocabulary), findsOneWidget);
-    expect(controllerOf(tester, nameField).text, 'Exercises');
-    expect(
-      controllerOf(tester, termsField).text,
-      ';; Legs\nSquat\nLunge\nBench Press',
-    );
-    expect(find.text(l10n.vocabularyTermCount(3)), findsOneWidget);
-    expect(saveButton(tester).onPressed, isNotNull);
-    expect(tester.takeException(), isNull);
+      await tester.enterText(
+        fieldOf(SemanticsIds.vocabularyEditorName),
+        'Stretches',
+      );
+      await tapId(tester, SemanticsIds.vocabularyAddTerm);
+      await typeInComposer(tester, 'Hamstring ;; hams');
+      await typeInComposer(tester, 'Calf');
+      await save(tester, until: () => results.isNotEmpty);
 
-    await tester.pumpWidget(const SizedBox.shrink());
+      expect(results.single!.name, 'Stretches');
+      final created = service.vocabularies.singleWhere(
+        (v) => v.name == 'Stretches',
+      );
+      expect(created.terms, ['Hamstring ;; hams', 'Calf']);
+    });
+
+    testWidgets('the Text view saves the lines the old page saved for the '
+        'same text', (tester) async {
+      final results = await pumpEditor(
+        tester,
+        initial: exercises,
+        mode: VocabularyEditorMode.text,
+      );
+      const typed =
+          ';; Legs\nSquat\n\nlunge ;; l\nLunge\n  Deadlift;;dl  \nsquat';
+
+      await tester.enterText(fieldOf(SemanticsIds.vocabularyEditorText), typed);
+      await tester.pumpAndSettle();
+      expect(countShown(tester), '3');
+      await save(tester, until: () => results.isNotEmpty);
+
+      expect(
+        service.vocabularies.single.terms,
+        VocabularyService.parseTerms(typed, stored: exercises.terms),
+      );
+    });
+
+    for (final mode in VocabularyEditorMode.values) {
+      for (final terms in [
+        const ['Squat', 'Lunge', ';; Push', 'Dip'],
+        const ['Squat', 'Squat ;; sq', 'Lunge'],
+        const [';; Legs', 'Squat', ';;Legs', 'Lunge'],
+      ]) {
+        testWidgets('an untouched save in the ${mode.name} view writes '
+            'nothing: $terms', (tester) async {
+          final list = await listOf(tester, terms);
+          final before = await stored(tester);
+          final results = await pumpEditor(tester, initial: list, mode: mode);
+
+          // A round trip through the other view changes nothing either.
+          final other = mode == VocabularyEditorMode.list
+              ? SemanticsIds.vocabularyEditorViewText
+              : SemanticsIds.vocabularyEditorViewList;
+          final back = mode == VocabularyEditorMode.list
+              ? SemanticsIds.vocabularyEditorViewList
+              : SemanticsIds.vocabularyEditorViewText;
+          await switchTo(tester, other);
+          await switchTo(tester, back);
+          await save(tester, until: () => results.isNotEmpty);
+
+          expect(results, [list]);
+          expect(await stored(tester), before);
+        });
+      }
+    }
+
+    testWidgets('twins a merge left open as one term, write nothing '
+        'untouched, and collapse at the first real save', (tester) async {
+      await tester.runAsync(() async {
+        await db.vocabularyDao.importVocabulary(
+          VocabulariesCompanion(
+            id: const Value('v1'),
+            name: const Value('Merged'),
+            createdAt: Value(DateTime.utc(2026, 1, 1)),
+            updatedAt: Value(DateTime.utc(2026, 1, 1)),
+          ),
+        );
+        for (final id in ['i1', 'i2']) {
+          await db.vocabularyDao.importItem(
+            VocabularyItemsCompanion(
+              id: Value(id),
+              vocabularyId: const Value('v1'),
+              term: const Value('Bench Press'),
+              createdAt: Value(DateTime.utc(2026, 1, 1)),
+              updatedAt: Value(DateTime.utc(2026, 1, 1)),
+            ),
+          );
+        }
+        await service.reload();
+      });
+      final merged = service.vocabularies.singleWhere((v) => v.id == 'v1');
+      expect(merged.terms, ['Bench Press', 'Bench Press']);
+      final before = await stored(tester);
+
+      var results = await pumpEditor(tester, initial: merged);
+      expect(byId(SemanticsIds.vocabularyTerm(0)), findsOneWidget);
+      expect(byId(SemanticsIds.vocabularyTerm(1)), findsNothing);
+      expect(countShown(tester), '1');
+      await save(tester, until: () => results.isNotEmpty);
+      expect(await stored(tester), before);
+
+      results = await pumpEditor(tester, initial: merged);
+      await tapId(tester, SemanticsIds.vocabularyAddTerm);
+      await typeInComposer(tester, 'Dip');
+      await save(tester, until: () => results.isNotEmpty);
+
+      final live = [
+        for (final item in (await tester.runAsync(
+          () => db.vocabularyDao.getAllItems(),
+        ))!)
+          if (item.vocabularyId == 'v1' && !item.isDeleted) item.term,
+      ];
+      expect(live, ['Bench Press', 'Dip']);
+    });
+
+    testWidgets('a failed save says so, enables Save again and stays', (
+      tester,
+    ) async {
+      final results = await pumpEditor(tester, initial: exercises);
+      await tester.enterText(fieldOf(SemanticsIds.vocabularyEditorName), 'Gym');
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => db.close());
+
+      await save(
+        tester,
+        until: () => find.text(l10n.vocabularySaveFailed).evaluate().isNotEmpty,
+      );
+      await tester.pump();
+
+      expect(find.text(l10n.vocabularySaveFailed), findsOneWidget);
+      expect(saveButton(tester).onPressed, isNotNull);
+      expect(find.byType(VocabularyEditorPage), findsOneWidget);
+      expect(results, isEmpty);
+      db = await tester.runAsync(openTestDatabase) as AppDatabase;
+    });
   });
 
-  testWidgets('the details fold and reopen, and the switch flips, writing '
-      'nothing', (tester) async {
-    final before = await stored(tester);
-    await pumpEditor(tester, initial: exercises);
+  group('the List view', () {
+    testWidgets('an empty section, a switched-off one, keywords and a long '
+        'term', (tester) async {
+      final list = await listOf(tester, [
+        'Bench Press ;; bp, flat bench',
+        'Dip',
+        'A very long exercise name that keeps going past one line on a phone',
+        ';; Empty',
+        ';; Cardio ;; off',
+        'Row',
+      ]);
+      await pumpEditor(tester, initial: list);
+      final colorScheme = Theme.of(
+        tester.element(find.byType(VocabularyEditorPage)),
+      ).colorScheme;
 
-    await tester.tap(find.byTooltip(l10n.vocabularyDetails));
-    await tester.pumpAndSettle();
-    expect(field(l10n.vocabularyName), findsNothing);
-    expect(find.byType(SwitchListTile), findsNothing);
+      expect(said(tester, SemanticsIds.vocabularySection(0)), contains('0'));
+      expect(byId(SemanticsIds.vocabularySectionAdd(0)), findsOneWidget);
+      expect(
+        said(tester, SemanticsIds.vocabularySection(1)),
+        contains(l10n.vocabularyOff),
+      );
+      for (final label in ['Cardio', 'Row']) {
+        expect(
+          tester.widget<Text>(find.text(label)).style?.color,
+          colorScheme.onSurface.withValues(
+            alpha: FormMetrics.switchedOffTextAlpha,
+          ),
+        );
+      }
+      expect(
+        said(tester, SemanticsIds.vocabularyTerm(0)),
+        contains('bp, flat bench'),
+      );
+      final withKeywords = tester.getSize(byId(SemanticsIds.vocabularyTerm(0)));
+      final plain = tester.getSize(byId(SemanticsIds.vocabularyTerm(1)));
+      expect(withKeywords.height, greaterThan(plain.height));
+      expect(plain.height, FormMetrics.rowMinHeight);
+      final long = tester.getSize(byId(SemanticsIds.vocabularyTerm(2)));
+      expect(long.height, greaterThan(plain.height));
+    });
 
-    await tester.tap(find.byTooltip(l10n.vocabularyDetails));
-    await tester.pumpAndSettle();
-    expect(field(l10n.vocabularyName), findsOneWidget);
+    testWidgets('a nameless heading says so in the hint ink, and Rename '
+        'names it', (tester) async {
+      final list = await listOf(tester, [';;', 'Squat']);
+      await pumpEditor(tester, initial: list);
+      final colorScheme = Theme.of(
+        tester.element(find.byType(VocabularyEditorPage)),
+      ).colorScheme;
 
-    await tester.tap(find.byType(SwitchListTile));
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-      isFalse,
-    );
+      expect(
+        tester.widget<Text>(find.text(l10n.vocabularySectionName)).style?.color,
+        colorScheme.onSurfaceVariant,
+      );
+      expect(
+        said(tester, SemanticsIds.vocabularySection(0)),
+        contains(l10n.vocabularySectionName),
+      );
 
-    expect(await stored(tester), before);
+      await tapId(tester, SemanticsIds.vocabularySectionMenu(0));
+      await tapId(tester, SemanticsIds.vocabularySectionRename);
+      await tester.enterText(find.byType(TextField).last, 'Core');
+      await tapId(tester, SemanticsIds.sheetConfirm);
 
-    await tester.pumpWidget(const SizedBox.shrink());
+      expect(said(tester, SemanticsIds.vocabularySection(0)), contains('Core'));
+    });
+
+    testWidgets('three terms through the composer with the keyboard up: the '
+        'dock stays, each new row sits above it', (tester) async {
+      await pumpEditor(tester, initial: exercises);
+      await tapId(tester, SemanticsIds.vocabularySectionAdd(0));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      final dock = tester.getRect(
+        fieldOf(SemanticsIds.vocabularyComposerField),
+      );
+
+      for (final (i, term) in [
+        'Hip Thrust',
+        'Good Morning',
+        'Step-up',
+      ].indexed) {
+        await typeInComposer(tester, term);
+        expect(
+          tester.getRect(fieldOf(SemanticsIds.vocabularyComposerField)),
+          dock,
+        );
+        final row = tester.getRect(byId(SemanticsIds.vocabularyTerm(4 + i)));
+        expect(
+          said(tester, SemanticsIds.vocabularyTerm(4 + i)),
+          contains(term),
+        );
+        expect(row.bottom, lessThanOrEqualTo(dock.top));
+      }
+      expect(
+        tester
+            .widget<EditableText>(fieldOf(SemanticsIds.vocabularyComposerField))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      expect(countShown(tester), '6');
+
+      await tapId(tester, SemanticsIds.vocabularyComposerDone);
+      expect(byId(SemanticsIds.vocabularyComposerField), findsNothing);
+    });
+
+    testWidgets('a duplicate shows the caption and adds nothing; a nameless '
+        'heading adds nothing', (tester) async {
+      await pumpEditor(tester, initial: exercises);
+      await tapId(tester, SemanticsIds.vocabularySectionAdd(0));
+      // The caption slot holds each line once, unseen, for its height.
+      expect(find.text(l10n.vocabularyTermExists), findsOneWidget);
+
+      await typeInComposer(tester, 'squat');
+      expect(find.text(l10n.vocabularyTermExists), findsNWidgets(2));
+      expect(countShown(tester), '3');
+      expect(
+        tester
+            .widget<EditableText>(fieldOf(SemanticsIds.vocabularyComposerField))
+            .controller
+            .text,
+        'squat',
+      );
+
+      await typeInComposer(tester, ';;');
+      expect(byId(SemanticsIds.vocabularySection(1)), findsNothing);
+
+      await typeInComposer(tester, ';; Push');
+      expect(said(tester, SemanticsIds.vocabularySection(1)), contains('Push'));
+      expect(
+        tester
+            .widget<EditableText>(fieldOf(SemanticsIds.vocabularyComposerField))
+            .controller
+            .text,
+        isEmpty,
+      );
+    });
+
+    testWidgets('the heading menu: rename, switch off, move, delete the '
+        'heading, delete the section', (tester) async {
+      final list = await listOf(tester, [
+        ';; Legs',
+        'Squat',
+        ';; Push',
+        'Dip',
+        ';; Arms',
+        'Curl',
+      ]);
+      await pumpEditor(tester, initial: list);
+
+      Future<void> act(int section, String item) async {
+        await tapId(tester, SemanticsIds.vocabularySectionMenu(section));
+        await tapId(tester, item);
+      }
+
+      await act(0, SemanticsIds.vocabularySectionRename);
+      await tester.enterText(find.byType(TextField).last, 'Lower');
+      await tapId(tester, SemanticsIds.sheetConfirm);
+      expect(
+        said(tester, SemanticsIds.vocabularySection(0)),
+        contains('Lower'),
+      );
+
+      await act(0, SemanticsIds.vocabularySectionToggle);
+      expect(
+        said(tester, SemanticsIds.vocabularySection(0)),
+        contains(l10n.vocabularyOff),
+      );
+
+      await act(2, SemanticsIds.vocabularySectionUp);
+      expect(said(tester, SemanticsIds.vocabularySection(1)), contains('Arms'));
+      expect(said(tester, SemanticsIds.vocabularyTerm(3)), contains('Curl'));
+
+      await act(0, SemanticsIds.vocabularySectionDown);
+      expect(said(tester, SemanticsIds.vocabularySection(0)), contains('Arms'));
+
+      await act(1, SemanticsIds.vocabularySectionDeleteHeading);
+      // Lower's Squat joins Arms, above it.
+      expect(said(tester, SemanticsIds.vocabularySection(0)), contains('2'));
+
+      await act(1, SemanticsIds.vocabularySectionDeleteAll);
+      expect(
+        find.text(l10n.vocabularyDeleteSectionConfirm('Push', 1)),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(l10n.delete));
+      await tester.pumpAndSettle();
+      expect(byId(SemanticsIds.vocabularySection(1)), findsNothing);
+      expect(find.text('Dip'), findsNothing);
+      expect(countShown(tester), '2');
+    });
+
+    testWidgets('a term dragged across a heading moves into that section', (
+      tester,
+    ) async {
+      final list = await listOf(tester, [
+        ';; Legs',
+        'Squat',
+        'Lunge',
+        ';; Push',
+        'Dip',
+      ]);
+      await pumpEditor(tester, initial: list);
+      final handle = find.descendant(
+        of: byId(SemanticsIds.vocabularyTerm(4)),
+        matching: find.byType(FormDragHandle),
+      );
+
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump(kLongPressTimeout);
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, -12));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(said(tester, SemanticsIds.vocabularySection(0)), contains('3'));
+      expect(said(tester, SemanticsIds.vocabularySection(1)), contains('0'));
+    });
+
+    testWidgets('the term sheet edits the row it was opened from', (
+      tester,
+    ) async {
+      await pumpEditor(tester, initial: exercises);
+
+      await tapId(tester, SemanticsIds.vocabularyTerm(1));
+      await tester.enterText(
+        fieldOf(SemanticsIds.vocabularyTermKeywords),
+        'back squat, sq',
+      );
+      await tapId(tester, SemanticsIds.vocabularyTermDone);
+
+      expect(
+        said(tester, SemanticsIds.vocabularyTerm(1)),
+        contains('back squat, sq'),
+      );
+
+      await tapId(tester, SemanticsIds.vocabularyTerm(2));
+      await tapId(tester, SemanticsIds.vocabularyTermDelete);
+      expect(find.text('Lunge'), findsNothing);
+      expect(countShown(tester), '2');
+    });
+
+    testWidgets('300 terms build lazily', (tester) async {
+      final list = await listOf(tester, [
+        for (var s = 0; s < 3; s++) ...[
+          ';; Section $s',
+          for (var t = 0; t < 100; t++) 'Term $s.$t',
+        ],
+      ]);
+      await pumpEditor(tester, initial: list, size: const Size(360, 780));
+
+      expect(countShown(tester), '300');
+      expect(
+        find.byType(ReorderableDelayedDragStartListener).evaluate().length,
+        lessThan(30),
+      );
+    });
   });
 
-  // Today's state: no discard prompt guards typed edits, so system back
-  // leaves at once and drops them.
-  testWidgets('back from a stored list with edits typed pops null and '
-      'writes nothing, with no prompt (known; not scheduled)', (tester) async {
-    final before = await stored(tester);
-    final results = await pumpEditor(tester, initial: exercises);
+  group('switching views', () {
+    testWidgets('both ways lose nothing but blanks and duplicates, and the '
+        'chip row keeps its place', (tester) async {
+      await pumpEditor(tester, initial: exercises, size: const Size(412, 420));
+      final unscrolled = tester.getRect(
+        byId(SemanticsIds.vocabularyEditorViewText),
+      );
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -120));
+      await tester.pumpAndSettle();
+      final chip = tester.getRect(byId(SemanticsIds.vocabularyEditorViewText));
+      final listChip = tester.getRect(
+        byId(SemanticsIds.vocabularyEditorViewList),
+      );
+      expect(chip.top, lessThan(unscrolled.top));
 
-    // The switch first: focusing the terms folds the details away.
-    await tester.tap(find.byType(SwitchListTile));
-    await tester.enterText(nameField, 'Gym');
-    await tester.enterText(termsField, 'Deadlift');
-    await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+      await switchTo(tester, SemanticsIds.vocabularyEditorViewText);
+      expect(tester.getRect(byId(SemanticsIds.vocabularyEditorViewText)), chip);
+      expect(textField(tester).text, ';; Legs\nSquat\nLunge\nBench Press');
 
-    expect(find.byType(VocabularyEditorPage), findsNothing);
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(results, [null]);
-    expect(await stored(tester), before);
-    final service = await VocabularyService.getInstance();
-    expect(service.vocabularies.single.name, 'Exercises');
+      await tester.enterText(
+        fieldOf(SemanticsIds.vocabularyEditorText),
+        ';; Legs\nSquat\n\nLunge\nBench Press\nlunge\nDeadlift',
+      );
+      await tester.pumpAndSettle();
+      await switchTo(tester, SemanticsIds.vocabularyEditorViewList);
+      expect(
+        tester.getRect(byId(SemanticsIds.vocabularyEditorViewList)),
+        listChip,
+      );
+      expect(countShown(tester), '4');
+      expect(
+        said(tester, SemanticsIds.vocabularyTerm(4)),
+        contains('Deadlift'),
+      );
 
-    await tester.pumpWidget(const SizedBox.shrink());
+      await switchTo(tester, SemanticsIds.vocabularyEditorViewText);
+      expect(
+        textField(tester).text,
+        ';; Legs\nSquat\nLunge\nBench Press\nDeadlift',
+      );
+    });
+
+    testWidgets('the Text view draws a heading by weight and tails and '
+        'markers in their tiers', (tester) async {
+      final list = await listOf(tester, [
+        'Bench ;; bp',
+        ';; Chest',
+        ';; Cardio ;; off',
+        'Row',
+      ]);
+      await pumpEditor(tester, initial: list, mode: VocabularyEditorMode.text);
+      const ink = Color(0xFF000000);
+      final span = textField(tester).buildTextSpan(
+        context: tester.element(fieldOf(SemanticsIds.vocabularyEditorText)),
+        style: const TextStyle(color: ink),
+        withComposing: false,
+      );
+      final pieces = [
+        for (final child in span.children!.cast<TextSpan>())
+          (child.text!, child.style!),
+      ];
+      TextStyle styleOf(String text) =>
+          pieces.firstWhere((piece) => piece.$1 == text).$2;
+
+      expect(pieces.map((piece) => piece.$1).join(), textField(tester).text);
+      expect(styleOf(' Chest').fontWeight, FontWeight.w500);
+      expect(styleOf(' bp').color!.a, closeTo(0.72, 0.01));
+      expect(styleOf(';;').color!.a, closeTo(0.64, 0.01));
+      expect(styleOf('Row').color!.a, closeTo(0.72, 0.01));
+    });
   });
 
-  testWidgets('back from a new list with a name typed pops null and creates '
-      'nothing', (tester) async {
-    final before = await stored(tester);
-    final results = await pumpEditor(tester);
+  group('leaving', () {
+    final doors = <(String, Future<void> Function(WidgetTester))>[
+      (
+        'system back',
+        (tester) async {
+          await tester.binding.handlePopRoute();
+        },
+      ),
+      (
+        "the bar's arrow",
+        (tester) async {
+          await tester.tap(find.byType(BackButton));
+        },
+      ),
+      (
+        'a route pop',
+        (tester) async {
+          await Navigator.of(
+            tester.element(find.byType(VocabularyEditorPage)),
+          ).maybePop();
+        },
+      ),
+    ];
 
-    await tester.enterText(field(l10n.vocabularyName), 'Stretches');
-    await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    for (final (door, leave) in doors) {
+      testWidgets('$door asks while dirty: keep stays, discard leaves and '
+          'writes nothing', (tester) async {
+        final before = await stored(tester);
+        final results = await pumpEditor(tester, initial: exercises);
+        await tester.enterText(
+          fieldOf(SemanticsIds.vocabularyEditorName),
+          'Gym',
+        );
+        await tester.pumpAndSettle();
 
-    expect(find.byType(VocabularyEditorPage), findsNothing);
-    expect(results, [null]);
-    expect(await stored(tester), before);
+        await leave(tester);
+        await tester.pumpAndSettle();
+        await tapId(tester, SemanticsIds.unsavedKeepEditing);
+        expect(find.byType(VocabularyEditorPage), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox.shrink());
+        await leave(tester);
+        await tester.pumpAndSettle();
+        await tapId(tester, SemanticsIds.unsavedDiscard);
+        expect(find.byType(VocabularyEditorPage), findsNothing);
+        expect(results, [null]);
+        expect(await stored(tester), before);
+      });
+    }
+
+    testWidgets('a clean page leaves at once', (tester) async {
+      final results = await pumpEditor(tester, initial: exercises);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(VocabularyEditorPage), findsNothing);
+      expect(results, [null]);
+    });
   });
 
-  group('smoke', () {
+  group('large text', () {
     // Measured with Roboto: the test font's square glyphs are about twice as
     // wide, and would report overflows no device shows.
     setUpAll(loadGoldenFonts);
 
-    for (final stored in [false, true]) {
-      final which = stored ? 'stored' : 'new';
-      testWidgets('$which, de 2.0 on 360 × 780 fits with no exception', (
-        tester,
-      ) async {
-        final errors = await layoutErrorsDuring(
-          () => pumpEditor(
-            tester,
-            initial: stored ? exercises : null,
-            size: const Size(360, 780),
-            locale: const Locale('de'),
-            textScale: 2.0,
-          ),
-        );
+    for (final mode in VocabularyEditorMode.values) {
+      for (final isStored in [false, true]) {
+        final which = isStored ? 'stored' : 'new';
+        testWidgets('$which, ${mode.name} view, de 2.0 on 360 × 780 fits', (
+          tester,
+        ) async {
+          final errors = await layoutErrorsDuring(
+            () => pumpEditor(
+              tester,
+              initial: isStored ? exercises : null,
+              mode: mode,
+              size: const Size(360, 780),
+              locale: const Locale('de'),
+              textScale: 2.0,
+            ),
+          );
 
-        expect(errors.map((e) => e.exceptionAsString()), isEmpty);
-        expect(tester.takeException(), isNull);
-        expect(find.byType(VocabularyEditorPage), findsOneWidget);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
+          expect(errors.map((e) => e.exceptionAsString()), isEmpty);
+          expect(tester.takeException(), isNull);
+          expect(find.byType(VocabularyEditorPage), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
     }
   });
 }

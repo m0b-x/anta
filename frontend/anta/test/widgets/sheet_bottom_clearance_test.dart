@@ -82,6 +82,8 @@ import 'package:anta/bloc/sync/sync_bloc.dart' show SyncBindPicking;
 import 'package:anta/services/sync/sync_gateway.dart';
 import 'package:anta/widgets/sync_space_picker_sheet.dart';
 import 'package:anta/widgets/time_pad_sheet.dart';
+import 'package:anta/controllers/vocabulary_draft_controller.dart';
+import 'package:anta/widgets/vocabulary_term_sheet.dart';
 import 'package:anta/models/partner_look.dart';
 import 'package:anta/widgets/shared_event_sheet.dart';
 import 'package:anta/bloc/share/share_bloc.dart';
@@ -1029,6 +1031,24 @@ void main() {
         context,
         draft: const EventLookDraft(),
         category: CalendarCategories.resolve('gym'),
+      ),
+    );
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+  });
+
+  testWidgets('the vocabulary term sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    final draft = VocabularyDraftController(lines: const [';; Legs', 'Squat']);
+    addTearDown(draft.dispose);
+    await openFrom(
+      tester,
+      (context) => VocabularyTermSheet.show(
+        context,
+        draft: draft,
+        termKey: draft.entries.last.key,
       ),
     );
 

@@ -15,7 +15,7 @@
 #   device from the slice that builds it on. A term row is keyed by its
 #   place among the list's lines, a section by its place among the
 #   headings: Plank 0, Legs 1 (section 0), Squat 2 … Push 8 (section 1) …
-#   Cardio 15 (section 2), Bike 19.
+#   Cardio 14 (section 2), Bike 18.
 fixture=tool/qa/fixtures/vocabulary.json
 reseed=flow
 shard=yes

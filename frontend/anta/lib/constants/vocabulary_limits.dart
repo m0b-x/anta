@@ -10,3 +10,6 @@ const int kVocabularyNameCounterFrom = 30;
 /// stops further typing: a longer term already stored is shown and saved
 /// whole.
 const int kVocabularyTermMaxLength = 120;
+
+/// The term length from which the term sheet shows its counter.
+const int kVocabularyTermCounterFrom = 100;
