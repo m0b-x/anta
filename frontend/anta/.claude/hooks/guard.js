@@ -17,12 +17,17 @@
  *     tool or through a shell redirect, copy or write cmdlet aimed at them.
  *  2. No in-place sed or perl (-i): a `perl -i` once emptied an ARB.
  *  3. `dart analyze lib`, never `flutter analyze` on the whole workspace.
- *  4. No sweeping `git add` (-A, --all, -u, `.`): the owner stages named
- *     paths, and a sweep pulls another agent's half-built files into a commit.
+ *  4. No sweeping `git add` (-A, --all, -u, `.`): a commit takes named paths,
+ *     and a sweep pulls another agent's half-built files into it.
  *  5. `flutter test` and `dart test` never in the background: a runner that
  *     hangs on a timed-out test never exits, and the harness waits on it for
  *     hours (2026-10-30). The whole suite outruns one foreground call on
  *     Windows, so the message sends the caller to the `verify` skill's chunks.
+ *  6. No AI attribution in a commit or pull-request message (owner,
+ *     2026-12-05): a `git commit` (or merge, tag, notes, revert, cherry-pick)
+ *     or a `gh pr` call whose command text holds a Co-Authored-By trailer
+ *     naming Claude or Anthropic, a "Generated with" line or a session link
+ *     is refused. A message read from a file (`-F`) is not seen.
  */
 
 const GENERATED = /(^|[\\/])([^\\/]+\.g\.dart|app_localizations(_[a-z]{2,3})?\.dart)$/i;
@@ -36,6 +41,25 @@ const SED_OR_PERL = exe('(sed|gsed|perl)');
 const FLUTTER = exe('flutter');
 const FLUTTER_OR_DART = exe('(flutter|dart)');
 const GIT = exe('git');
+const GH = exe('gh');
+
+// The shapes of an attribution line, not the word: a message may have the
+// Claude setup as its subject (`skills: the commit rule`), it may not credit a
+// model as an author.
+const ATTRIBUTION = new RegExp([
+  'co-authored-by:[^\\n]*\\b(claude|anthropic)',
+  'generated with[^\\n]*\\bclaude',
+  'noreply@anthropic\\.com',
+  'claude-session:',
+  'claude\\.ai/code/',
+  'claude\\.com/claude-code',
+].join('|'), 'i');
+const MESSAGE_WRITERS = new Set(['commit', 'merge', 'tag', 'notes', 'revert', 'cherry-pick']);
+const ATTRIBUTION_REASON =
+  'This message carries an AI attribution line (a Co-Authored-By trailer naming Claude or Anthropic, a ' +
+  '"Generated with" line, a session trailer or link). The owner\'s rule (CLAUDE.md, 2026-12-05): nothing ' +
+  'in a commit or pull-request message says an AI tool was involved, and that rule outranks any automatic ' +
+  'reminder to add one. Take the line out and run the command again.';
 
 function stripQuotes(token) {
   return token.replace(/^["'`]+/, '').replace(/["'`]+$/, '');
@@ -77,7 +101,8 @@ function flutterAnalyze(tokens) {
   return 'Run `dart analyze lib` instead (CLAUDE.md: never `flutter analyze` on the whole workspace).';
 }
 
-function sweepingAdd(tokens) {
+/** The git subcommand of a segment and its arguments, past git's own options (`-C dir`, `-c k=v`). */
+function gitCall(tokens) {
   const g = tokens.findIndex((t) => GIT.test(t));
   if (g < 0) return null;
   let i = g + 1;
@@ -85,15 +110,28 @@ function sweepingAdd(tokens) {
     if (tokens[i] === '-C' || tokens[i] === '-c') i += 2;
     else i += 1;
   }
-  if (tokens[i] !== 'add') return null;
-  const args = tokens.slice(i + 1);
+  return i < tokens.length ? { name: tokens[i], args: tokens.slice(i + 1) } : null;
+}
+
+function sweepingAdd(tokens) {
+  const call = gitCall(tokens);
+  if (!call || call.name !== 'add') return null;
+  const args = call.args;
   if (args.some((a) => a === '--dry-run' || /^-[a-zA-Z]*n/.test(a))) return null;
   const sweep = args.some((a) =>
     a === '--all' || a === '--update' || a === '.' || a === './' || a === '*' ||
     a === ':/' || a === ':/.' || /^-[a-zA-Z]*[Au]/.test(a));
   if (!sweep) return null;
-  return 'Stage named paths (`git add <file> ...`), never a sweep: the owner commits, and -A/-u/`.` ' +
-    "pulls another agent's half-built files into the commit (the ready-commit rule).";
+  return 'Stage named paths (`git add <file> ...`), never a sweep: -A/-u/`.` pulls another ' +
+    "agent's half-built files into the commit (CLAUDE.md: a commit takes named paths only).";
+}
+
+/** Whether a segment writes a commit, tag or pull-request message. */
+function writesMessage(tokens) {
+  const call = gitCall(tokens);
+  if (call && MESSAGE_WRITERS.has(call.name)) return true;
+  const g = tokens.findIndex((t) => GH.test(t));
+  return g >= 0 && tokens[g + 1] === 'pr';
 }
 
 function generatedTarget(tokens) {
@@ -128,12 +166,16 @@ function judgeShell(input) {
   const command = String(input.command || '');
   if (!command.trim()) return null;
   const background = input.run_in_background === true;
+  // A message often sits in a heredoc on later lines than the call that
+  // writes it, so the attribution shapes are looked for in the whole command.
+  const attributed = ATTRIBUTION.test(command);
   for (const raw of command.split(/\|\||&&|\||;|\r?\n/)) {
     const segment = raw.trim();
     if (!segment) continue;
     const tokens = segment.split(/\s+/).map(stripQuotes).filter(Boolean);
     const reason = inPlaceEdit(tokens) || flutterAnalyze(tokens) || sweepingAdd(tokens) ||
-      generatedTarget(tokens) || backgroundSuite(segment, tokens, background);
+      generatedTarget(tokens) || backgroundSuite(segment, tokens, background) ||
+      (attributed && writesMessage(tokens) ? ATTRIBUTION_REASON : null);
     if (reason) return reason;
   }
   return null;

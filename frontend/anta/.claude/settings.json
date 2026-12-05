@@ -3,6 +3,11 @@
     "CLAUDE_CODE_SUBAGENT_MODEL": "opus"
   },
   "workflowSizeGuideline": "small",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
   "hooks": {
     "PreToolUse": [
       {

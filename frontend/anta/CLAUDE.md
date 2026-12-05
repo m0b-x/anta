@@ -36,7 +36,7 @@ Page/Widget -> BLoC -> Service -> Repository -> DAO -> Drift (SQLite)
 - Comments carry the why, never the what: `///` on public members and on decisions a reader could not reconstruct; never narration, never a TODO left behind. No new markdown docs unless requested (a rework's design record counts as requested). Tests are welcome: new services, blocs and sheets ship with focused suites against fakes.
 - Material 3, compact, touch-friendly, stable layouts; light/dark/system; en/de/ro.
 - No new state-management, persistence or navigation patterns without a strong reason.
-- Never commit unless the owner says so; then the gate first, then the commit, then report the hash. The owner commits to `main` — ask before creating a branch.
+- Commit finished work without asking, once its gate is green (owner, 2026-12-05): on `main` — ask before creating a branch — with named paths only, never a file an agent is still editing, and never a push unless the owner says so. The message is one short plain line that says what changed, the way the log reads (`calendar: …`, `docs: …`); nothing in it says an AI tool was involved — no co-author trailer, no generated-with line, no session link. Then report the hash.
 
 ## Commands (from `frontend/anta`)
 
@@ -50,14 +50,14 @@ Page/Widget -> BLoC -> Service -> Repository -> DAO -> Drift (SQLite)
 | Device pass | `qa <verb>` through the wrapper for your OS (`qa-emulator` skill) |
 | Release | `release build --arm64` / `install` / `doctor` / `gen` / `clean` (`verify` skill) |
 
-The gate for any change: analyze clean, whole suite green, gen-l10n when ARBs changed, must-not-change list re-read against the diff.
+The gate for any change: analyze clean, whole suite green, gen-l10n when ARBs changed, must-not-change list re-read against the diff. It runs once on the tree that gets committed, by whoever edited it last (`verify` §0).
 
 ## How work runs here — the budget
 
 - **Model per job.** Fable 5.2 at `high` effort leads: plans, design decisions, records, briefs and the reviews the owner names. Opus 5.5 is the workhorse that builds and reviews: the `implementer`, `reviewer`, `designer` and `design-reviewer` agents, and the session that implements an approved plan with nothing left to decide (the `designer` judges a surface from real-font renders and returns one exact visual spec before the build; the `design-reviewer` checks the built surface against it in a fresh context). Sonnet 5.5 runs only the mechanical work (QA passes, doc placement); Haiku 5.5 explores. Each model has its own allowance — when one runs low, the `delegation` skill says what takes its place. The roster in `.claude/agents/` carries these; load `delegation` before spawning anything.
 - **Read by section, never whole.** Records, references and feature docs have tables of contents — grep to the section the task needs. No file over ~300 lines is read end to end unless the task is to rewrite it.
 - **One of each.** One mock (`ui-mock`); one implementer and one reviewer per slice (`ui-revamp`); no workflow unless the owner says "use a workflow"; `fable-max` only when the owner names it.
-- **Check in at boundaries.** At each slice boundary say how many files are uncommitted and offer a ready commit; when the owner signals low usage, finish the step, write what is left into the record's Deferred section, and stop.
+- **Commit at boundaries.** At each slice boundary, with the gate green, commit the slice and give the hash and a line on what is next; when the owner signals low usage, finish the step, commit it, write what is left into the record's Deferred section, and stop.
 - **Confirm before a large build.** When a request's visible behaviour can be read two ways, state your reading in one line and get a yes before dispatching more than a small change.
 
 ## Skills — rules in `SKILL.md`, facts in `references/`

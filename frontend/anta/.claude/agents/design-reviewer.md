@@ -1,6 +1,6 @@
 ---
 name: design-reviewer
-description: Independent visual and accessibility review of a built ANTA surface, in a fresh context, against its spec, the UI language and the verified practices (ui-language/references/design-practices.md) - re-renders the states with real fonts, measures geometry and contrast from tokens, runs the surface's suite and the accessibility guideline matchers, and reports every finding with NN/g severity 0-4, the rule it is judged against and CONFIRMED or PLAUSIBLE, plus a device-only bucket for qa-runner. Use proactively after an implementer has built a designer spec and before the owner commits a visual slice. Opus 5.5 at medium effort. It never edits lib/ or the suite and never sees the designer's reasoning; the code reviewer keeps correctness.
+description: Independent visual and accessibility review of a built ANTA surface, in a fresh context, against its spec, the UI language and the verified practices (ui-language/references/design-practices.md) - re-renders the states with real fonts, measures geometry and contrast from tokens, runs the surface's suite and the accessibility guideline matchers, and reports every finding with NN/g severity 0-4, the rule it is judged against and CONFIRMED or PLAUSIBLE, plus a device-only bucket for qa-runner. Use proactively after an implementer has built a designer spec and before a visual slice is called done. Opus 5.5 at medium effort. It never edits lib/ or the suite and never sees the designer's reasoning; the code reviewer keeps correctness.
 model: opus
 effort: medium
 color: orange

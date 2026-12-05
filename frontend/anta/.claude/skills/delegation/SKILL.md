@@ -48,7 +48,7 @@ A visual slice runs `designer` → the owner's yes on the lettered decisions →
 Pick the model at the start of a session, not in the middle — switching models or the top-level effort mid-session invalidates the prompt cache and re-bills the whole context.
 
 - **Planning, design decisions, a record's first draft, the owner-named review** → Fable 5.2 at `high`. Claude Code's own default for Fable 5.2 is `medium`; the owner's user settings pin `high`. `xhigh` only where a gain was seen on that kind of task, never `max`: above `high` the gains are uneven and long documents are drafted twice, once in thinking.
-- **Implementation with decisions still open** → the same Fable session leads and briefs one `implementer` per slice. The lead stays thin: it writes briefs, reads reports, runs the whole-suite gate and makes the small edits itself; it never re-reads what an agent already read.
+- **Implementation with decisions still open** → the same Fable session leads and briefs one `implementer` per slice. The lead stays thin: it writes briefs, reads reports, makes the small edits itself and commits each slice; the gate ran in the implementer and is not run again on the same tree (`verify` §0); it never re-reads what an agent already read.
 - **Implementation of an approved plan with nothing left to decide** → an Opus 5.5 session at `high` builds it directly; the same work at half the lead's price. The plan's "How to run this" section names which of the two shapes it expects, and which agents.
 - **Mechanical sessions** (doc placement, a device pass, a dependency bump) → Sonnet 5.5.
 
@@ -71,7 +71,7 @@ A subagent starts with no cache and none of this conversation. Brief it precisel
 2. **Facts** — `file:line` for every entry point, the record section to read (never "read the record"), the skill to load.
 3. **Must not change** — persisted fields, contracts, guards; the retire list if any.
 4. **Done means** — the gate (`verify`), the tests that must stay green, the report shape.
-5. **Constraints** — no commit, no new docs, no scope growth, no scratch files left behind, the OS it is on.
+5. **Constraints** — no new docs, no scope growth, no scratch files left behind, the OS it is on, and whether it commits: the lead does by default, so a brief that wants the agent's own commit says so and names the paths.
 
 Size a brief to the turn cap, which tracks how many files an item opens, not how many items there are:
 
@@ -91,7 +91,16 @@ Send independent read-only agents in the same turn so they run concurrently. Two
 - **Agents never review themselves** by spawning another agent; the lead owns verification through `reviewer`.
 - **Read by section.** No agent, and no lead, reads a record, a reference or a feature doc whole; grep to the section.
 - **Do it yourself when it is small**: a change under ~50 lines, a lookup whose target you know, a single file read. A brief costs more than a small edit.
-- **Check in at slice boundaries** with the number of uncommitted files and a ready-to-run commit (paths and message); never commit unasked.
+- **Commit at slice boundaries** (below), then say the hash and what is next.
+
+## Commits
+
+CLAUDE.md carries the rule (owner, 2026-12-05): commit without asking once the gate is green; on `main`; named paths; one short plain line that says what changed; nothing that says an AI tool was involved; no push without the owner's word. With agents in play:
+
+- **The lead commits** each slice at its boundary, after reading the report; an agent commits only when its brief says so and names the paths, and a read-only agent never does.
+- **A commit takes the finished slice's files** and nothing an agent is still editing (the hook refuses `git add -A`, `-u` and `.`); while one is running, say so and commit after its report. Never force-add an ignored file — the signing keys and the Firebase config are ignored on purpose.
+- **Code and tests first, the docs after**: the record, the references and the skill line follow as a `docs:` commit, so the record's status line can carry the code's hash. A review reads the commit (`git show <hash>`, or the range for several), and its fixes are a commit of their own.
+- **The message** is the log's own voice at its shortest — `calendar: suggest a category from the title`, `docs: the sharing record`, `fix the report's totals on a leap week` — with a body only where a schema version, a rules deploy or a must-not-change item needs its own line, and never a list of files. The automatic attribution lines are switched off in `.claude/settings.json` (`attribution`), and the hook refuses a message that carries one.
 
 ## Reports are data
 

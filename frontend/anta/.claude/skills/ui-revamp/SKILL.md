@@ -17,7 +17,7 @@ Settle the idiom before the layout (`ui-language`, "Which idiom a surface takes"
 
 One file, `docs/<area>-<topic>-roadmap.md`. A design record is an explicitly requested doc. Sections, in this order:
 
-1. **How to run this** — the hand-off prompt for the implementing session: which skills to load, the slices, the gate, "do not commit", and which agents run which slice (`delegation`).
+1. **How to run this** — the hand-off prompt for the implementing session: which skills to load, the slices, the gate, the commit at each slice boundary, and which agents run which slice (`delegation`).
 2. **Why** — the problem in the shipped UI, with evidence (what the owner saw, what the numbers say).
 3. **Decisions** — a table `D1 … Dn`: the decision and its reason, owner-attributed and dated, the mock's URL beside the ones it settled. A later amendment appends (`D9 supersedes D3`); nothing is rewritten.
 4. **The spec** — geometry and tokens, row types, every screen top to bottom, copy and l10n keys. Numbers are named after the constant they will become.
@@ -27,7 +27,7 @@ One file, `docs/<area>-<topic>-roadmap.md`. A design record is an explicitly req
 8. **Definition of done** — the regression checklist (§4), as concrete as "a 120-character title wraps and its counter appears from 100".
 9. **Deferred** — what was cut, with enough detail (files, intended fix) to resume from the record alone, so the next session does not re-argue it.
 
-**The status line under the title is the only place the status lives**, in these words: `PLAN` → `IN PROGRESS` (which slice) → `IMPLEMENTED <date>, uncommitted` → `COMMITTED <hash>`. The agent never commits, so the last step is written by the next session that opens the record: it reads `git log`, corrects a stale line before anything else, and mirrors it into the master record's table.
+**The status line under the title is the only place the status lives**, in these words: `PLAN` → `IN PROGRESS` (which slice, and the hash of the last one committed) → `COMMITTED <hash>`; `IMPLEMENTED <date>, uncommitted` only where the owner asked for no commit. The session that finishes the rework commits the code, then writes the hash into the status line and the master record's table and commits those as `docs:` — a commit cannot name itself. A session that opens a record checks its line against `git log` and corrects a stale one before anything else.
 
 A record is read **by section**, never whole: the slice's spec, its must-not-change list and its facts. "Read the roadmap whole" is no longer an instruction anywhere; if a record needs that, it is too long and gets a table of contents.
 
@@ -45,11 +45,11 @@ Each slice is one buildable, testable increment with its own tests, sized so one
 3. **Delete the old UI** — the record names what goes, constants included; grep for the last reference before deleting.
 4. **Device pass, review, docs** — not optional (§3).
 
-One slice per session is the normal pace; a session that runs several slices keeps the record resumable at every boundary and says, at each one, how many files are uncommitted.
+One slice per session is the normal pace: the record and the commit carry the state, so a fresh session loses nothing and re-sends none of this one's history. A session that runs several slices commits each at its boundary and keeps the record resumable there.
 
 ## 3. The gate, after every slice
 
-The `verify` skill's gate: `dart analyze lib` clean (plus `test` when tests changed); the **whole** `flutter test` green, one run at a time; `flutter gen-l10n` run and `untranslated.txt` empty when an ARB changed; the must-not-change list re-read against the diff.
+The `verify` skill's gate: `dart analyze lib` clean (plus `test` when tests changed); the **whole** `flutter test` green, one run at a time; `flutter gen-l10n` run and `untranslated.txt` empty when an ARB changed; the must-not-change list re-read against the diff. A green gate is the slice's commit point (`delegation`, "Commits").
 
 For the last slice, additionally:
 
@@ -74,4 +74,4 @@ Adapt it to the surface; do not shorten it.
 
 ## 5. Report
 
-What shipped; each deviation from the record and why; every review finding and how it was resolved; what could not be verified; the status line as it now reads; the number of uncommitted files and a ready-to-run commit (paths and message) for the owner. Do not commit — the owner reviews and commits.
+What shipped; each deviation from the record and why; every review finding and how it was resolved; what could not be verified; the status line as it now reads; the commits made (hash and subject), and anything left uncommitted with the reason.

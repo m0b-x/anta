@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent, read-only review of a diff, a slice or a module in the ANTA Flutter app against its brief, its design record or its must-not-change list. Reports every issue it finds, each marked CONFIRMED (reproduced through a tool result) or PLAUSIBLE, most severe first, with file:line and the failing input; never edits the tree, never writes probe tests. Opus 5.5 at high effort. Use for the review step of a rework, after any multi-file change, and before the owner commits. The owner-named highest-stakes reviews go to fable-max instead.
+description: Independent, read-only review of a diff, a slice or a module in the ANTA Flutter app against its brief, its design record or its must-not-change list. Reports every issue it finds, each marked CONFIRMED (reproduced through a tool result) or PLAUSIBLE, most severe first, with file:line and the failing input; never edits the tree, never writes probe tests. Opus 5.5 at high effort. Use for the review step of a rework and after any multi-file change, on a committed slice or on the working tree. The owner-named highest-stakes reviews go to fable-max instead.
 model: opus
 effort: high
 color: red
