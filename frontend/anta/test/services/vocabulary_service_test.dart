@@ -592,6 +592,50 @@ void main() {
       expect(Vocabularies.scopeForPlaceholder(''), isNull);
     });
 
+    test('a placeholder names a section of one list, each side by the exact '
+        'or plural rule', () async {
+      await service.createVocabulary(
+        name: 'Exercises',
+        terms: const [';; Legs', 'Squat', ';; Push', 'Dips'],
+      );
+      await service.createVocabulary(
+        name: 'Meals',
+        terms: const [';; Legs', 'Chicken legs'],
+      );
+      final quads = await service.createVocabulary(
+        name: 'Legs/Quads',
+        terms: const ['Lunge'],
+      );
+
+      expect(
+        Vocabularies.scopeForPlaceholder('exercises/legs'),
+        const VocabularyScope(sectionKeys: {0}),
+      );
+      expect(
+        Vocabularies.scopeForPlaceholder(' Exercise / leg '),
+        const VocabularyScope(sectionKeys: {0}),
+      );
+      // The section is looked for only inside the list the first side names.
+      expect(
+        Vocabularies.scopeForPlaceholder('meals/legs'),
+        const VocabularyScope(sectionKeys: {2}),
+      );
+      expect(Vocabularies.scopeForPlaceholder('meals/push'), isNull);
+      // No prefix on either side, and a side naming nothing names nothing.
+      expect(Vocabularies.scopeForPlaceholder('exer/legs'), isNull);
+      expect(Vocabularies.scopeForPlaceholder('exercises/le'), isNull);
+      expect(Vocabularies.scopeForPlaceholder('nolist/legs'), isNull);
+      expect(Vocabularies.scopeForPlaceholder('exercises/nosuch'), isNull);
+      // An empty side names nothing: the text stays a query.
+      expect(Vocabularies.scopeForPlaceholder('exercises/'), isNull);
+      expect(Vocabularies.scopeForPlaceholder('/legs'), isNull);
+      // Read whole first: a name holding a slash is not split.
+      expect(
+        Vocabularies.scopeForPlaceholder('legs/quads'),
+        VocabularyScope(listIds: {quads.id}),
+      );
+    });
+
     test('a disabled list\'s sections never resolve', () async {
       final created = await service.createVocabulary(
         name: 'Exercises',

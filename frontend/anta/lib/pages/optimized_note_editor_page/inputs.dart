@@ -29,6 +29,7 @@ mixin _NoteEditorInputs on _NoteEditorTyping {
       isFenceLine: _render.lineInFence,
       options: settings.vocabularyMatchOptions,
       spaceAfterInsert: settings.vocabularySpaceAfterInsert,
+      whileTyping: settings.vocabularySuggestWhileTyping,
     );
   }
 

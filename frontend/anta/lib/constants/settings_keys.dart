@@ -64,6 +64,11 @@ class SettingsKeys {
   /// `listed` or `most_used` — a `VocabularyOrder.storedName`.
   static const String vocabularyOrder = 'vocabulary_order';
 
+  /// Whether an ordinary word is completed as it is typed, without the
+  /// trigger character.
+  static const String vocabularySuggestWhileTyping =
+      'vocabulary_suggest_while_typing';
+
   /// The learned use of each term and the remembered picks, one JSON value
   /// (`VocabularyLearning.encode`). Read and written only over the database
   /// the vocabulary service was opened on, never through the editor's keyed
@@ -690,6 +695,10 @@ class SettingsKeys {
   static const int defaultVocabularyMaxSuggestions = 8;
   static const bool defaultVocabularySpaceAfterInsert = true;
   static const String defaultVocabularyOrder = 'most_used';
+
+  /// Off by default: every word of a sentence would otherwise put pills in
+  /// the toolbar's place while the person only meant to write prose.
+  static const bool defaultVocabularySuggestWhileTyping = false;
 
   /// A first visit opens the rows: they need no syntax to use.
   static const String defaultVocabularyEditorMode = 'list';

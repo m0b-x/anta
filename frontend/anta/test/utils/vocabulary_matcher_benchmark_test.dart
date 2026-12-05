@@ -118,13 +118,11 @@ void main() {
     for (var i = 0; i < candidates.length; i += 3) {
       keys[i] = 20000 + random.nextDouble() * 500;
     }
-    final usage = VocabularyUsage(
-      keys: keys,
-      picks: {
-        for (var i = 0; i < 299; i++) long(4 + i % 5): words(),
-        'ben': 'incline bench press',
-      },
-    );
+    final picks = {
+      for (var i = 0; i < 299; i++) long(4 + i % 5): words(),
+      'ben': 'incline bench press',
+    };
+    final usage = VocabularyUsage(keys: keys, picks: picks);
     const mostUsed = VocabularyMatchOptions();
     final learnedQueries = {...queries, 'no query': ''};
     learnedQueries.forEach((name, query) {
@@ -159,6 +157,48 @@ void main() {
       'Incline Bench Press',
     );
 
+    // A word typed without the trigger: prefixes only, "most used", and a
+    // remembered pick that only Smart's scattered letters reach, so that one
+    // candidate is read in every class.
+    final wordUsage = VocabularyUsage(
+      keys: keys,
+      picks: {...picks, 'sqt': 'squat'},
+    );
+    queries.forEach((name, query) {
+      final times = <int>[];
+      var offered = 0;
+      for (var round = 0; round < rounds; round++) {
+        final watch = Stopwatch()..start();
+        offered = VocabularyMatcher.match(
+          candidates,
+          query,
+          options: mostUsed,
+          usage: wordUsage,
+          exceptTerm: query,
+          prefixesOnly: true,
+        ).length;
+        watch.stop();
+        times.add(watch.elapsedMicroseconds);
+      }
+      times.sort();
+      medians['word, $name'] = times[rounds ~/ 2].toDouble();
+      debugPrint(
+        'vocabulary matcher, word, prefixes only, most used, $name: '
+        'median ${times[rounds ~/ 2]} µs over ${candidates.length} '
+        'candidates, $offered offered',
+      );
+    });
+    expect(
+      VocabularyMatcher.match(
+        candidates,
+        'sqt',
+        options: mostUsed,
+        usage: wordUsage,
+        prefixesOnly: true,
+      ).first.term,
+      'Squat',
+    );
+
     for (final matching in VocabularyMatching.values) {
       expect(
         VocabularyMatcher.match(
@@ -182,5 +222,7 @@ void main() {
 /// 0.22 to 1.20 ms in Loose — a slip the slowest, the longest queries among
 /// the fastest. Smart with "most used" over a usage array, the same day:
 /// 0.23 to 1.01 ms, within a few per cent of Smart without one, and 0.014
-/// ms for the bare trigger.
+/// ms for the bare trigger. The word typed without the trigger (prefixes
+/// only, "most used", a pick reached by scattered letters), 2026-12-06:
+/// 0.11 to 0.19 ms.
 const double _ceilingMicroseconds = 1500;

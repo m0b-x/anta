@@ -92,6 +92,7 @@ void main() {
     );
     expect(bundle.vocabularySpaceAfterInsert, isTrue);
     expect(bundle.vocabularyOrder, VocabularyOrder.mostUsed);
+    expect(bundle.vocabularySuggestWhileTyping, isFalse);
     expect(
       bundle.vocabularyMatchOptions,
       const VocabularyMatchOptions(matching: VocabularyMatching.smart),
@@ -130,6 +131,7 @@ void main() {
     await settings.setVocabularyMaxSuggestions(4);
     await settings.setVocabularySpaceAfterInsert(false);
     await settings.setVocabularyOrder(VocabularyOrder.listed);
+    await settings.setVocabularySuggestWhileTyping(true);
     await settings.setEditorFontSize(22);
     await settings.setPreviewFontSize(12);
     await settings.setHapticFeedback(false);
@@ -158,6 +160,7 @@ void main() {
     expect(bundle.vocabularyMaxSuggestions, 4);
     expect(bundle.vocabularySpaceAfterInsert, isFalse);
     expect(bundle.vocabularyOrder, VocabularyOrder.listed);
+    expect(bundle.vocabularySuggestWhileTyping, isTrue);
     expect(
       bundle.vocabularyMatchOptions,
       const VocabularyMatchOptions(
@@ -197,6 +200,7 @@ void main() {
         vocabularyMaxSuggestions: 4,
         vocabularySpaceAfterInsert: false,
         vocabularyOrder: VocabularyOrder.listed,
+        vocabularySuggestWhileTyping: true,
         editorFontSize: 22,
         previewFontSize: 12,
         hapticFeedback: false,
@@ -276,6 +280,10 @@ void main() {
       await settings.getVocabularySpaceAfterInsert(),
     );
     expect(bundle.vocabularyOrder, await settings.getVocabularyOrder());
+    expect(
+      bundle.vocabularySuggestWhileTyping,
+      await settings.getVocabularySuggestWhileTyping(),
+    );
     expect(bundle.editorFontSize, await settings.getEditorFontSize());
     expect(bundle.previewFontSize, await settings.getPreviewFontSize());
     expect(bundle.hapticFeedback, await settings.getHapticFeedback());

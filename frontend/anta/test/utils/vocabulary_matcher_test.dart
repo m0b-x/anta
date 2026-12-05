@@ -936,7 +936,119 @@ void main() {
     });
   });
 
+  // The word typed without the trigger: every other class would read a
+  // slip or an abbreviation into prose.
+  group('prefixes only', () {
+    final lifts = [
+      candidate('Squat', itemSortOrder: 0),
+      candidate('Front Squat', itemSortOrder: 1),
+      candidate('Squat Jump', itemSortOrder: 2),
+      candidate(
+        'Bench Press',
+        itemSortOrder: 3,
+        keywords: ['bp', 'flat bench'],
+      ),
+      candidate('Deadlift', itemSortOrder: 4),
+      candidate('Barbell Row Negative', itemSortOrder: 5),
+    ];
+
+    List<String> prefixed(
+      String query, {
+      VocabularyMatchOptions options = const VocabularyMatchOptions(),
+      VocabularyUsage? usage,
+      String? exceptTerm,
+    }) => terms(
+      VocabularyMatcher.match(
+        lifts,
+        query,
+        options: options,
+        usage: usage,
+        exceptTerm: exceptTerm,
+        prefixesOnly: true,
+      ),
+    );
+
+    test('admits the exact and the prefix classes alone, term or keyword', () {
+      expect(prefixed('squat'), ['Squat', 'Squat Jump']);
+      expect(prefixed('squ'), ['Squat', 'Squat Jump']);
+      expect(prefixed('bp'), ['Bench Press']);
+      expect(prefixed('fla'), ['Bench Press']);
+      expect(prefixed('flat bench'), ['Bench Press']);
+      // Word starts, initials, inside, a slip, scattered letters: all out.
+      for (final query in [
+        'pres',
+        'jump',
+        'fsq',
+        'brn',
+        'quat',
+        'dedl',
+        'bnc',
+      ]) {
+        expect(prefixed(query), isEmpty, reason: query);
+        expect(
+          VocabularyMatcher.match(lifts, query, options: loose),
+          isNotEmpty,
+          reason: '$query reaches something without the restriction',
+        );
+      }
+    });
+
+    test('in every mode, and the class order stands', () {
+      for (final matching in VocabularyMatching.values) {
+        expect(
+          prefixed(
+            'squat',
+            options: VocabularyMatchOptions(matching: matching),
+          ),
+          ['Squat', 'Squat Jump'],
+          reason: matching.name,
+        );
+      }
+    });
+
+    test('leaves a term out as written', () {
+      expect(prefixed('Squat', exceptTerm: 'Squat'), ['Squat Jump']);
+      expect(prefixed('squat', exceptTerm: 'squat'), ['Squat', 'Squat Jump']);
+    });
+
+    test('the remembered pick leads from any class the mode admits', () {
+      final usage = VocabularyUsage(
+        keys: Float64List(lifts.length),
+        picks: const {'sqt': 'squat jump', 'squ': 'front squat'},
+      );
+
+      // Scattered letters, which Smart reads from a word start.
+      expect(prefixed('sqt', usage: usage), ['Squat Jump']);
+      // A word start, ahead of the prefixes.
+      expect(prefixed('squ', usage: usage), [
+        'Front Squat',
+        'Squat',
+        'Squat Jump',
+      ]);
+      // Starts reads no scattered letters: the pick is not reached.
+      expect(prefixed('sqt', options: starts, usage: usage), isEmpty);
+      // "As listed" reads no pick.
+      expect(
+        prefixed(
+          'sqt',
+          options: const VocabularyMatchOptions(order: VocabularyOrder.listed),
+          usage: usage,
+        ),
+        isEmpty,
+      );
+    });
+  });
+
   group('the word rule', () {
+    test('a unit as written is a word unit when its fold is one', () {
+      for (final unit in 'aZ09ăÎ'.codeUnits) {
+        expect(VocabularyMatcher.isWordUnit(unit), isTrue, reason: '$unit');
+      }
+      for (final unit in ' \t-(.@#/ –'.codeUnits) {
+        expect(VocabularyMatcher.isWordUnit(unit), isFalse, reason: '$unit');
+      }
+    });
+
     test('a no-break space separates words as a space does', () {
       final built = candidate('Bench Press');
 

@@ -355,6 +355,13 @@ class VocabularyMatcher {
   /// is no query.
   static String foldQuery(String query) => normalizeForSearch(query).trim();
 
+  /// Whether [unit], a code unit of text as written, belongs to a word by
+  /// this matcher's rule — read before the fold, which among the units the
+  /// rule tells apart only lower-cases the ASCII capitals. The editor finds
+  /// the word it completes with it, so that word is the one matched here.
+  static bool isWordUnit(int unit) =>
+      _isWordChar(unit >= 0x41 && unit <= 0x5A ? unit | 0x20 : unit);
+
   /// Ranks [candidates] against [query].
   ///
   /// An empty [query] — the state right after the trigger character, or a ghost
@@ -385,6 +392,12 @@ class VocabularyMatcher {
   /// class, a near miss included — the person has shown what those letters
   /// mean; and no query offers the scope's terms by use, then its head.
   /// Tags pass none (D18).
+  ///
+  /// [prefixesOnly] admits a candidate only when what was typed is its
+  /// term's or a keyword's whole or start — the session that completes an
+  /// ordinary word, where every other class would read a slip or an
+  /// abbreviation into prose (D15). The remembered pick is still tested in
+  /// every class [options] admit: those letters already meant it once.
   static List<VocabularyCandidate> match(
     List<VocabularyCandidate> candidates,
     String query, {
@@ -392,6 +405,7 @@ class VocabularyMatcher {
     VocabularyMatchOptions options = const VocabularyMatchOptions(),
     String? exceptTerm,
     VocabularyUsage? usage,
+    bool prefixesOnly = false,
   }) {
     final limit = options.limit;
     if (limit <= 0 || candidates.isEmpty) return const [];
@@ -443,7 +457,9 @@ class VocabularyMatcher {
       // Once something starts with what was typed, Smart keeps no near
       // miss; and a full buffer only takes a candidate that beats its last
       // entry. Either way the classes past that are not worth testing.
-      var maxClass = started && smart && !isPick
+      var maxClass = prefixesOnly && !isPick
+          ? _prefix
+          : started && smart && !isPick
           ? _inside
           : _admitted(matching);
       if (count == limit && !isPick) {

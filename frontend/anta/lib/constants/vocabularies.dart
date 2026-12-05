@@ -160,16 +160,37 @@ class Vocabularies {
   /// finds, else every section whose label it names by the same
   /// exact-or-plural rule — never a prefix, since a placeholder is written
   /// out whole. Null when it names neither, so its text becomes the query.
+  ///
+  /// `list/section` (`{{exercises/legs}}`) names one section of one list, as
+  /// a trigger's token does, each side by this same rule. The text is read
+  /// whole first and split at its first `/` only when it names nothing
+  /// whole — a name may hold a slash ("Legs/Quads"); an empty side names
+  /// nothing, so `{{exercises/}}` and `{{/legs}}` stay queries.
   static VocabularyScope? scopeForPlaceholder(String name) {
     final list = byName(name);
     if (list != null) return VocabularyScope(listIds: {list.id});
 
     final folded = normalizeForSearch(name.trim());
     if (folded.isEmpty) return null;
+    final whole = _placeholderSections(folded, null);
+    if (whole != null) return whole;
+
+    final slash = name.indexOf('/');
+    if (slash < 0) return null;
+    final within = byName(name.substring(0, slash));
+    final section = normalizeForSearch(name.substring(slash + 1).trim());
+    if (within == null || section.isEmpty) return null;
+    return _placeholderSections(section, within.id);
+  }
+
+  /// The sections [folded] names by the placeholder's rule, only those of
+  /// [listId] when given; null when it names none.
+  static VocabularyScope? _placeholderSections(String folded, String? listId) {
     final keys = <int>{
       for (final section in _sections)
-        if (_namesMatch(folded, section.foldedLabel) ||
-            _namesMatch(folded, section.bareLabel))
+        if ((listId == null || section.vocabularyId == listId) &&
+            (_namesMatch(folded, section.foldedLabel) ||
+                _namesMatch(folded, section.bareLabel)))
           section.key,
     };
     return keys.isEmpty ? null : VocabularyScope(sectionKeys: keys);

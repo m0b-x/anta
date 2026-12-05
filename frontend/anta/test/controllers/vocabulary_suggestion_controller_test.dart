@@ -12,6 +12,7 @@ import 'package:anta/models/vocabulary.dart';
 import 'package:anta/models/vocabulary_item.dart';
 import 'package:anta/models/vocabulary_learning.dart';
 import 'package:anta/models/vocabulary_usage.dart';
+import 'package:anta/utils/markdown_editor_span_builder.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
 import 'package:anta/utils/vocabulary_trigger.dart';
 
@@ -513,8 +514,16 @@ void main() {
 
       type('@legs:sq');
       expect(offered(), ['Squat', 'Split Squat', 'Sissy Squat']);
-      // Two scopes, one name each: the label stays off, as for two lists.
-      expect(suggestions.value?.scopeNames, ['Legs', 'Legs']);
+      // A list and a section of one name: that name labels the scope.
+      expect(suggestions.value?.scopeNames, ['Legs']);
+    });
+
+    test('a scope of two different names carries both', () {
+      publish();
+
+      type('@chest,legs:');
+      // Lists first, then sections; the section "Legs" adds no second name.
+      expect(suggestions.value?.scopeNames, ['Legs', 'Chest']);
     });
 
     test('a placeholder names a heading when no list carries its name', () {
@@ -618,6 +627,53 @@ void main() {
 
       type('@coaches:');
       expect(offered(), ['Sasha']);
+    });
+
+    test('a list offered only by name is reached through its placeholder, '
+        'and stays reached once it is typed over', () {
+      publish(peopleByNameOnly: true);
+      editor.text = '- {{people}} ran';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 12,
+      );
+      expect(offered(), ['Sam', 'Sasha']);
+      expect(suggestions.value?.scopeNames, ['People']);
+
+      editor.replaceSelection('sas');
+      expect(editor.codeLines[0].text, '- sas ran');
+      expect(offered(), ['Sasha']);
+      expect(suggestions.value?.scopeNames, ['People']);
+    });
+
+    test('a list/section token naming nothing falls back to the raw run, as '
+        'a plain unknown scope does', () {
+      publish();
+
+      for (final run in ['@nolist/legs:sq', '@exercises/nosuch:sq']) {
+        type(run);
+        // The whole run, colon and slash included, is the query, and it
+        // reaches nothing.
+        expect(suggestions.value, isNull, reason: run);
+        expect(editor.codeLines[0].text, run);
+      }
+      type('@nosuch:sq');
+      expect(suggestions.value, isNull);
+    });
+
+    test('a placeholder names a section of one list', () {
+      publish();
+      type('- {{exercises/legs}} 3x8', caret: 8);
+      expect(offered(), ['Squat', 'Split Squat']);
+      expect(suggestions.value?.scopeNames, ['Legs']);
+
+      // An empty side names nothing, so the text stays a query.
+      type('- {{/legs}} 3x8', caret: 6);
+      expect(suggestions.value, isNull);
+      type('- {{exercises/}} 3x8', caret: 6);
+      expect(suggestions.value, isNull);
     });
   });
 
@@ -1512,5 +1568,402 @@ void main() {
       ['Oats', 'Deadlift', 'Bench Press'],
       reason: 'its own list order, with no view laid over it',
     );
+  });
+
+  // Every word of a sentence starts something, and each set of pills takes
+  // the toolbar's place: the word session offers only what the word starts,
+  // and opens only on typing.
+  group('the word session', () {
+    final picked = <(String, String)>[];
+
+    setUp(() {
+      picked.clear();
+      Vocabularies.updateCache([
+        const Vocabulary(
+          id: 'ex',
+          name: 'Exercises',
+          isEnabled: true,
+          sortOrder: 0,
+          items: [
+            VocabularyItem(
+              id: 'e0',
+              vocabularyId: 'ex',
+              term: 'Squat',
+              sortOrder: 0,
+            ),
+            VocabularyItem(
+              id: 'e1',
+              vocabularyId: 'ex',
+              term: 'Squat Jump',
+              sortOrder: 1,
+            ),
+            VocabularyItem(
+              id: 'e2',
+              vocabularyId: 'ex',
+              term: 'Front Squat',
+              sortOrder: 2,
+            ),
+            VocabularyItem(
+              id: 'e3',
+              vocabularyId: 'ex',
+              term: 'Bench Press ;; bp, flat bench',
+              sortOrder: 3,
+            ),
+            VocabularyItem(
+              id: 'e4',
+              vocabularyId: 'ex',
+              term: 'Deadlift',
+              sortOrder: 4,
+            ),
+          ],
+        ),
+        const Vocabulary(
+          id: 'people',
+          name: 'People',
+          isEnabled: true,
+          sortOrder: 1,
+          byNameOnly: true,
+          items: [
+            VocabularyItem(
+              id: 'p0',
+              vocabularyId: 'people',
+              term: 'Squire Tom',
+              sortOrder: 0,
+            ),
+          ],
+        ),
+      ]);
+      suggestions.dispose();
+      suggestions = VocabularySuggestionController(
+        controller: editor,
+        onInsert: (insertion) {
+          editor.replaceSelection(
+            insertion.text,
+            CodeLineSelection(
+              baseIndex: insertion.lineIndex,
+              baseOffset: insertion.start,
+              extentIndex: insertion.lineIndex,
+              extentOffset: insertion.end,
+            ),
+          );
+        },
+        onPick: (query, candidate) => picked.add((query, candidate.term)),
+      )..configure(enabled: true, trigger: '@', whileTyping: true);
+    });
+
+    /// Leaves [text] on line 0 with the caret at [caret] (its end when
+    /// omitted), the character before the caret arriving as a keystroke.
+    void typeKey(String text, {int? caret}) {
+      final at = caret ?? text.length;
+      final before = text.replaceRange(at - 1, at, '');
+      if (editor.text != before) editor.text = before;
+      editor.selection = CodeLineSelection.collapsed(index: 0, offset: at - 1);
+      editor.replaceSelection(text.substring(at - 1, at));
+    }
+
+    /// Types [letters] one key at a time at the caret.
+    void keys(String letters) {
+      for (var i = 0; i < letters.length; i++) {
+        editor.replaceSelection(letters[i]);
+      }
+    }
+
+    test('stays shut while the switch is off', () {
+      suggestions.configure(enabled: true, trigger: '@');
+
+      keys('squ');
+      expect(editor.codeLines[0].text, 'squ');
+      expect(suggestions.value, isNull);
+    });
+
+    test('opens on the third letter typed, unscoped and marked a word', () {
+      keys('s');
+      expect(suggestions.value, isNull);
+      keys('q');
+      expect(suggestions.value, isNull, reason: 'two letters open nothing');
+
+      keys('u');
+      expect(offered(), ['Squat', 'Squat Jump']);
+      final session = suggestions.value!;
+      expect(session.isWord, isTrue);
+      expect(session.isTag, isFalse);
+      expect(session.start, 0);
+      expect(session.end, 3);
+      expect(session.scopeNames, isEmpty);
+      expect(session.query, 'squ');
+      expect(session.atLineStart, isTrue);
+
+      // It follows the word as letters come and go.
+      keys('a');
+      expect(offered(), ['Squat', 'Squat Jump']);
+      editor.deleteBackward();
+      editor.deleteBackward();
+      expect(editor.codeLines[0].text, 'sq');
+      expect(suggestions.value, isNull, reason: 'under three letters');
+      keys('u');
+      expect(offered(), ['Squat', 'Squat Jump']);
+
+      // A space ends the word.
+      keys(' ');
+      expect(suggestions.value, isNull);
+    });
+
+    test('the caret arriving in a word opens nothing, at its end or '
+        'inside it', () {
+      editor.text = 'did squ today';
+      for (final caret in [7, 5, 13]) {
+        editor.selection = CodeLineSelection.collapsed(
+          index: 0,
+          offset: caret,
+        );
+        expect(suggestions.value, isNull, reason: 'caret at $caret');
+      }
+
+      // A letter typed with a word character after the caret is inside
+      // a word.
+      typeKey('squx', caret: 3);
+      expect(suggestions.value, isNull);
+    });
+
+    test('an undo or a redo opens nothing; the next letter typed does', () {
+      keys('squ');
+      expect(suggestions.value, isNotNull);
+      keys('a');
+
+      editor.undo();
+      expect(suggestions.value, isNull, reason: 'undo is not typing');
+      editor.redo();
+      expect(suggestions.value, isNull, reason: 'redo is not typing');
+
+      keys('t');
+      expect(editor.codeLines[0].text, endsWith('t'));
+      expect(suggestions.value?.isWord, isTrue);
+    });
+
+    test('a write the host makes from code opens nothing', () {
+      var fromCode = false;
+      final host = CodeLineEditingController();
+      final watcher = VocabularySuggestionController(
+        controller: host,
+        onInsert: (_) {},
+        isProgrammaticEdit: () => fromCode,
+      )..configure(enabled: true, trigger: '@', whileTyping: true);
+      addTearDown(() {
+        watcher.dispose();
+        host.dispose();
+      });
+
+      host.text = 'x ';
+      host.selection = const CodeLineSelection.collapsed(index: 0, offset: 2);
+      fromCode = true;
+      host.replaceSelection('squ');
+      fromCode = false;
+      expect(watcher.value, isNull);
+
+      host.replaceSelection('a');
+      expect(watcher.value?.isWord, isTrue, reason: 'typed after it, it opens');
+    });
+
+    test('a fence line, a line past the styled length and a composing '
+        'region open nothing', () {
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        whileTyping: true,
+        isFenceLine: (_) => true,
+      );
+      keys('squ');
+      expect(suggestions.value, isNull);
+
+      suggestions.configure(enabled: true, trigger: '@', whileTyping: true);
+      final long = '${'x' * MarkdownEditorSpanBuilder.maxStyledLineLength} squ';
+      typeKey(long);
+      expect(suggestions.value, isNull);
+
+      editor.text = '';
+      ime('s', composing: const TextRange(start: 0, end: 1));
+      ime('sq', composing: const TextRange(start: 0, end: 2));
+      ime('squ', composing: const TextRange(start: 0, end: 3));
+      expect(suggestions.value, isNull);
+      // The commit with the caret at the word is typing.
+      ime('squ');
+      expect(offered(), ['Squat', 'Squat Jump']);
+    });
+
+    test('a word glued to what stands before it opens nothing; after a '
+        'space or a tab it opens', () {
+      for (final text in ['xsqu', '(squ', '5squ', '#squ', 'a.squ']) {
+        typeKey(text);
+        expect(suggestions.value, isNull, reason: text);
+      }
+      for (final text in ['did squ', '-\tsqu', '\tsqu']) {
+        typeKey(text);
+        expect(offered(), ['Squat', 'Squat Jump'], reason: text);
+      }
+      typeKey('did squ');
+      expect(suggestions.value!.atLineStart, isFalse);
+    });
+
+    test('a placeholder, a trigger run, an anchor and a tag still win at '
+        'the same caret', () {
+      typeKey('{{ squ }}', caret: 6);
+      expect(suggestions.value!.isWord, isFalse);
+      expect(suggestions.value!.start, 0);
+
+      typeKey('@front squ');
+      expect(offered(), ['Front Squat']);
+      expect(suggestions.value!.isWord, isFalse);
+      expect(suggestions.value!.start, 0);
+
+      editor.text = '- {{exercise}}';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 14,
+      );
+      editor.replaceSelection('squ');
+      expect(suggestions.value!.isWord, isFalse);
+      expect(suggestions.value!.scopeNames, ['Exercises']);
+
+      TagCatalog.updateCache(const [
+        CatalogTag(tag: 'squats', folded: 'squats', noteCount: 1),
+      ]);
+      addTearDown(TagCatalog.resetCache);
+      typeKey('x #squ');
+      expect(offered(), ['#squats']);
+      expect(suggestions.value!.isTag, isTrue);
+    });
+
+    test('only terms and keywords the word starts are offered', () {
+      // A word start of a later word, and the near misses, are out.
+      for (final word in ['pres', 'jump', 'dedl', 'sqat', 'bnch', 'fsq']) {
+        typeKey('x $word');
+        expect(suggestions.value, isNull, reason: word);
+      }
+      // The trigger still reads them.
+      typeKey('x @dedl');
+      expect(offered(), ['Deadlift']);
+      typeKey('x @pres');
+      expect(offered(), ['Bench Press']);
+
+      typeKey('x ben');
+      expect(offered(), ['Bench Press']);
+      // A keyword's start, and a keyword typed whole and past.
+      typeKey('x fla');
+      expect(offered(), ['Bench Press']);
+      typeKey('x flat');
+      expect(offered(), ['Bench Press']);
+      typeKey('x bpx');
+      expect(suggestions.value, isNull);
+    });
+
+    test('a list offered only by name is out', () {
+      typeKey('x squi');
+      expect(suggestions.value, isNull);
+      typeKey('x @people:squi');
+      expect(offered(), ['Squire Tom']);
+    });
+
+    test('the pick remembered for the word leads, even one the word does '
+        'not start, as far as the matching mode reaches', () {
+      Vocabularies.updateUsage(
+        VocabularyLearning()
+          ..record('sqt', 'squat', DateTime.utc(2026, 1, 1))
+          ..record('squ', 'front squat', DateTime.utc(2026, 1, 2)),
+      );
+
+      typeKey('x squ');
+      expect(offered(), ['Front Squat', 'Squat', 'Squat Jump']);
+
+      typeKey('x sqt');
+      expect(offered(), ['Squat']);
+
+      // Starts never reads scattered letters, so the pick is not reached.
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        whileTyping: true,
+        options: const VocabularyMatchOptions(
+          matching: VocabularyMatching.starts,
+        ),
+      );
+      typeKey('x sqt');
+      expect(suggestions.value, isNull);
+    });
+
+    test('the term exactly as typed is not offered; another case is', () {
+      typeKey('x Squat');
+      expect(offered(), ['Squat Jump']);
+
+      typeKey('x squat');
+      expect(offered(), ['Squat', 'Squat Jump']);
+
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, 'x Squat ');
+    });
+
+    test('accepting replaces exactly the word, one undo step, and reports '
+        'the folded word', () {
+      typeKey('- 3x8 SQU 60kg', caret: 9);
+      suggestions.accept(suggestions.value!.suggestions.first);
+
+      expect(editor.codeLines[0].text, '- 3x8 Squat 60kg');
+      expect(picked, [('squ', 'Squat')]);
+      expect(suggestions.value, isNull);
+
+      editor.undo();
+      expect(editor.codeLines[0].text, '- 3x8 SQU 60kg');
+      expect(suggestions.value, isNull);
+
+      // At the line's end it gains the space, unless the option is off.
+      typeKey('- 3x8 squ');
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, '- 3x8 Squat ');
+
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        whileTyping: true,
+        spaceAfterInsert: false,
+      );
+      typeKey('- 3x8 squ');
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, '- 3x8 Squat');
+      expect(suggestions.value, isNull, reason: 'the completion is no typing');
+    });
+
+    test('a dismissal holds for the word and lets go at the next word, or '
+        'once the word is erased', () {
+      keys('squ');
+      suggestions.dismiss();
+      expect(suggestions.value, isNull);
+
+      keys('a');
+      expect(suggestions.value, isNull, reason: 'more letters, same word');
+
+      keys(' squ');
+      expect(editor.codeLines[0].text, 'squa squ');
+      expect(offered(), ['Squat', 'Squat Jump']);
+
+      suggestions.dismiss();
+      for (var i = 0; i < 3; i++) {
+        editor.deleteBackward();
+      }
+      expect(editor.codeLines[0].text, 'squa ');
+      keys('ben');
+      expect(offered(), ['Bench Press']);
+    });
+
+    test('switching the option off closes its session', () {
+      keys('squ');
+      expect(suggestions.value, isNotNull);
+
+      suggestions.configure(enabled: true, trigger: '@');
+      expect(suggestions.value, isNull);
+
+      suggestions.configure(enabled: true, trigger: '@', whileTyping: true);
+      expect(suggestions.value, isNull, reason: 'switching on is no typing');
+    });
   });
 }

@@ -80,6 +80,8 @@ class EditorSettings extends Equatable {
   /// the stored row is outside its set, like the two above.
   final VocabularyOrder vocabularyOrder;
 
+  final bool vocabularySuggestWhileTyping;
+
   final double editorFontSize;
   final double previewFontSize;
 
@@ -127,6 +129,8 @@ class EditorSettings extends Equatable {
     this.vocabularySpaceAfterInsert =
         SettingsKeys.defaultVocabularySpaceAfterInsert,
     this.vocabularyOrder = VocabularyOrder.mostUsed,
+    this.vocabularySuggestWhileTyping =
+        SettingsKeys.defaultVocabularySuggestWhileTyping,
     this.editorFontSize = FontConstants.defaultFontSize,
     this.previewFontSize = FontConstants.defaultFontSize,
     this.hapticFeedback = SettingsKeys.defaultHapticFeedback,
@@ -177,6 +181,7 @@ class EditorSettings extends Equatable {
     int? vocabularyMaxSuggestions,
     bool? vocabularySpaceAfterInsert,
     VocabularyOrder? vocabularyOrder,
+    bool? vocabularySuggestWhileTyping,
     double? editorFontSize,
     double? previewFontSize,
     bool? hapticFeedback,
@@ -214,6 +219,8 @@ class EditorSettings extends Equatable {
       vocabularySpaceAfterInsert:
           vocabularySpaceAfterInsert ?? this.vocabularySpaceAfterInsert,
       vocabularyOrder: vocabularyOrder ?? this.vocabularyOrder,
+      vocabularySuggestWhileTyping:
+          vocabularySuggestWhileTyping ?? this.vocabularySuggestWhileTyping,
       editorFontSize: editorFontSize ?? this.editorFontSize,
       previewFontSize: previewFontSize ?? this.previewFontSize,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
@@ -247,6 +254,7 @@ class EditorSettings extends Equatable {
     vocabularyMaxSuggestions,
     vocabularySpaceAfterInsert,
     vocabularyOrder,
+    vocabularySuggestWhileTyping,
     editorFontSize,
     previewFontSize,
     hapticFeedback,

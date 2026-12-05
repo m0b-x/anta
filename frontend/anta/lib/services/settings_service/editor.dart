@@ -71,6 +71,7 @@ const List<String> _editorSettingsKeys = [
   SettingsKeys.vocabularyMaxSuggestions,
   SettingsKeys.vocabularySpaceAfterInsert,
   SettingsKeys.vocabularyOrder,
+  SettingsKeys.vocabularySuggestWhileTyping,
   SettingsKeys.editorFontSize,
   SettingsKeys.previewFontSize,
   SettingsKeys.hapticFeedback,
@@ -228,6 +229,18 @@ mixin _EditorSettings on _GeneralSettings {
 
   Future<void> setVocabularySpaceAfterInsert(bool value) async {
     await _setBool(SettingsKeys.vocabularySpaceAfterInsert, value);
+  }
+
+  /// Whether a word is completed as it is typed, without the trigger.
+  Future<bool> getVocabularySuggestWhileTyping() async {
+    return _getBool(
+      SettingsKeys.vocabularySuggestWhileTyping,
+      SettingsKeys.defaultVocabularySuggestWhileTyping,
+    );
+  }
+
+  Future<void> setVocabularySuggestWhileTyping(bool value) async {
+    await _setBool(SettingsKeys.vocabularySuggestWhileTyping, value);
   }
 
   /// Whether what was picked orders the suggestions.
@@ -410,6 +423,10 @@ mixin _EditorSettings on _GeneralSettings {
       ),
       vocabularyOrder: _decodeVocabularyOrder(
         values[SettingsKeys.vocabularyOrder],
+      ),
+      vocabularySuggestWhileTyping: _decodeBool(
+        values[SettingsKeys.vocabularySuggestWhileTyping],
+        SettingsKeys.defaultVocabularySuggestWhileTyping,
       ),
       editorFontSize: _decodeDouble(
         values[SettingsKeys.editorFontSize],

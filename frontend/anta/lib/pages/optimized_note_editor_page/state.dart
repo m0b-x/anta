@@ -6,6 +6,7 @@ typedef _VocabularySettings = ({
   String trigger,
   VocabularyMatchOptions options,
   bool spaceAfterInsert,
+  bool whileTyping,
 });
 
 _VocabularySettings _vocabularySettingsOf(EditorSettings settings) => (
@@ -13,6 +14,7 @@ _VocabularySettings _vocabularySettingsOf(EditorSettings settings) => (
   trigger: settings.vocabularyTriggerChar,
   options: settings.vocabularyMatchOptions,
   spaceAfterInsert: settings.vocabularySpaceAfterInsert,
+  whileTyping: settings.vocabularySuggestWhileTyping,
 );
 
 /// What the editor page holds between builds, and the small things read
