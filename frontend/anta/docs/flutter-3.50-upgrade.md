@@ -1,6 +1,6 @@
 # Flutter 3.50 upgrade — record (2026-12-05)
 
-**Status: DONE on the Windows machine, 2026-12-05.** SDK 3.44.2 → 3.50.2, Dart 3.12.2 → 3.14.2. Two commits: `b63ba20c` (what the new analyzer flags, regenerated files) and `28138976` (Material and Cupertino from their own packages, the calendar bridge). Gate on the committed tree: analyze clean, whole suite `+20010 ~18`, goldens unchanged. Device: the debug QA build (142 s) and `qa pass calendar -d emulator-5556`, 39 of 39 green with no runtime error collected; a release APK builds (`release build --arm64`, 34.7 MB). One independent review of `28138976` found nothing that crashes or moves; its ten findings (test strength, one shared cache, an unused dependency line, two notes) are answered in the commit after this record's and in §5 (suite `+20012 ~18` there). Open items are §5.
+**Status: DONE on the Windows machine, 2026-12-05.** SDK 3.44.2 → 3.50.2, Dart 3.12.2 → 3.14.2. Two commits: `b63ba20c` (what the new analyzer flags, regenerated files) and `28138976` (Material and Cupertino from their own packages, the calendar bridge). Gate on the committed tree: analyze clean, whole suite `+20010 ~18`, goldens unchanged. Device: the debug QA build (142 s) and `qa pass calendar -d emulator-5556`, 39 of 39 green with no runtime error collected; a release APK builds (`release build --arm64`, 34.7 MB). One independent review of `28138976` found nothing that crashes or moves; its ten findings (test strength, one shared cache, an unused dependency line, two notes) are answered in the commit after this record's and in §5 (suite `+20012 ~18` there). The Android build tools followed the same day as a step of its own, `96788767` (§6): Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20, and the alarm fork's eleventh patch; suite `+20015 ~18`, the two alerts suites green on the device. Open items are §5.
 
 Asked for by the owner on 2026-12-05: "can you please upgrade my flutter to the version of the 3.50?" Read as: move the SDK, then bring the app to a green gate on it, the Material package move included. The lettered decisions in §3 were taken by the lead; each names the option not taken.
 
@@ -12,7 +12,7 @@ Asked for by the owner on 2026-12-05: "can you please upgrade my flutter to the 
 | Dart | 3.12.2 | 3.14.2 |
 | Material / Cupertino | the SDK's own libraries | `material_ui` 1.12.0, `cupertino_ui` 1.1.7 |
 | `pubspec.yaml` language floor | `^3.10.4` | unchanged |
-| Android build (AGP 9.1.1, Gradle 9.3.1, Kotlin 2.3.21, compileSdk 37, minSdk 24) | | unchanged; the Gradle plugin's default target SDK is 36 in both releases |
+| Android build (AGP 9.1.1, Gradle 9.3.1, Kotlin 2.3.21, compileSdk 37, minSdk 24) | | unchanged in the SDK step; the Gradle plugin's default target SDK is 36 in both releases. Moved the same day as a step of its own (§6): AGP 9.3.1, Gradle 9.5.0, Kotlin 2.4.20 |
 
 The other machine needs the same step before it can build this tree: `flutter upgrade` in its SDK checkout, then `flutter pub get` in `frontend/anta`, `packages/re_editor` and `packages/alarm`. Two things met on the way here: a modified `pubspec.lock` inside the SDK checkout blocks `flutter upgrade` until it is restored, and `flutter pub get` in `packages/alarm` writes untracked generated files under `packages/alarm/example/` that are not committed.
 
@@ -42,7 +42,7 @@ What was run: `dart fix --apply --code=migrate_design_widgets` (627 import lines
 
 - **A — move now.** Not taken: staying on the SDK's library. It works and has no removal date, but every `dart analyze lib` then prints 289 `deprecated_member_use` notes, and that code cannot be silenced without silencing every other deprecation — a real one would be lost among them, in every session's gate. Reverting `28138976` is that option, whole.
 - **B — `LegacyMaterialScope` for `table_calendar`.** The package (3.2.1 here; 3.3.0, the newest, is the same) draws its header chevrons with the SDK's `InkWell`. After the move that throws "No Material widget found" while building in debug and fails on the first tap in release — found by the suite, not by the analyzer. `lib/widgets/legacy_material_scope.dart` puts the SDK's `Theme` and a transparent SDK `Material` above the grid and hands the app's icon theme, selection style and text style down again below them, so the app's own cells see no difference; it maps what the chevrons read (platform, the four ink colours, the scheme a Cupertino button tints from on macOS and iOS) once per app theme, shared by every grid on screen. It wraps the three grids that show the package's header: the calendar page, the date picker sheet, the guide grid. Not taken: Flutter's `MaterialUiCompatibilityBridge` — it supplies no `Material`, resets the icon theme for the subtree, and builds a `ThemeData` on every build. The scope is retired, with its three uses and its suite, when `table_calendar` moves to `material_ui`.
-- **C — the alarm fork's example app is not migrated.** The app never builds or analyzes it, and the fork carries its ten patches and nothing else.
+- **C — the alarm fork's example app is not migrated.** The app never builds or analyzes it, and the fork carries its patches and nothing else.
 
 Other dependencies that still import the SDK's Material — `scrollable_positioned_list`, `simple_gesture_detector`, `nested`, `google_sign_in` (a web-only button) — draw nothing from it in this app.
 
@@ -53,7 +53,7 @@ Other dependencies that still import the SDK's Material — `scrollable_position
 | Change | Here |
 | --- | --- |
 | 3.50 — Material / Cupertino packages | §3 |
-| 3.50 — minimum Android build tools (AGP 9.1.1) | the app is exactly on the minimum; debug and release both build, and the release build warns that support for these versions "will soon be dropped" (§5) |
+| 3.50 — minimum Android build tools (AGP 9.1.1) | the app was exactly on the minimum; debug and release both built, and the release build warned that support for these versions "will soon be dropped" — answered in §6 |
 | 3.50 — a release build ignores `route` and entrypoint values in an external `Intent` | the Android side reads neither (no hit in `android/app/src` or the alarm fork); a release launch from an alert is still worth one look on the phone (§5) |
 | 3.50 — engine flags restricted in release | none passed |
 | 3.50 — soft hyphens are drawn at a line break | a note that holds U+00AD now shows a hyphen where it wraps; nothing in the code writes one |
@@ -68,7 +68,45 @@ Other dependencies that still import the SDK's Material — `scrollable_position
 - **On the phone** (the owner's): the month chevrons' ripple on the calendar page and in the date picker, light and dark; TalkBack over a page heading; opening the app from an alert's notification in a release build.
 - **`ui-language/references/design-practices.md`** was verified against 3.44's in-SDK Material. Its header says so; the facts — §5 above all, on what Material 3 has and lacks — have not been checked against `material_ui` 1.12.0. Material 3 Expressive widgets the package has gained stay out of specs until the owner says otherwise.
 - **`flutter doctor`** on the Windows machine reports Android licences not accepted and two `adb` binaries; neither stopped anything here.
-- **The Android build tools are the next step, not part of this one.** The release build on 3.50.2 succeeds and prints four advance warnings: Flutter's support "will soon be dropped" for Gradle 9.3.1 (wants 9.5.0), AGP 9.1.1 (wants 9.3.1) and Kotlin (it reports 2.4.10 where `settings.gradle.kts` declares 2.3.21; wants 2.4.20), and a future Flutter will refuse plugins that apply the Kotlin Gradle plugin themselves — here `alarm` (the owned fork) and `workmanager_android`. The first three are version lines in `android/`; the fourth means a patch to the alarm fork, which changes its patch list (`.claude/rules/alarm-fork.md`), and a `workmanager` release that has moved. A step of its own, with a device pass of the alerts suites.
+- **The Android build tools: done as a step of its own, §6.** What is left of it is one warning, about `workmanager_android`, which has no release to move to (§6.3).
 - **One look that did change**: on the guide's "try" screen the grid sits on an opaque `ColoredBox` (`calendar_guide_try_screen.dart`), which used to cover the chevrons' ripple — the ink was drawn on the page's Material, under the box. The scope's own Material is inside the box, so the ripple now shows there as it always has on the calendar page. Kept; part of the phone look above.
 - **At the next SDK upgrade, tap a month chevron on Android.** The SDK's `InkWell` draws its Android splash with a shader the Flutter tool bundles for the SDK's own Material (`flutter_tools` `_getFrameworkShaders`, marked for removal upstream, flutter/flutter#188545). When that bundling ends the chevrons lose their ripple without an error; the answer then is `splashFactory: sdk.InkRipple.splashFactory` in the scope's mapped theme, if `table_calendar` has still not moved.
 - **The calendar's chevrons were drawn on the device but not tapped**: no saved flow targets them (they carry no semantics id). The widget suites tap them; the tap on a device is in the phone check above.
+
+## 6. The Android build tools (2026-12-05, `96788767`)
+
+The owner's go-ahead on §5's item, the same day: "Can you please do that?" Read as: move the three versions Flutter warns about, and take the alarm fork off the list of plugins a later Flutter will refuse.
+
+### 6.1 What moved
+
+| | Before | After | Where |
+| --- | --- | --- | --- |
+| Gradle | 9.3.1 | 9.5.0 | `android/gradle/wrapper/gradle-wrapper.properties` |
+| Android Gradle plugin | 9.1.1 | 9.3.1 | `android/settings.gradle.kts` |
+| Kotlin Gradle plugin | 2.3.21 declared, 2.4.10 in use | 2.4.20 | `android/settings.gradle.kts` |
+| The alarm fork's Gradle script | applies `kotlin-android` behind a condition | applies no Kotlin plugin (Patch 11) | `packages/alarm/android/build.gradle` |
+
+- **The target is what Flutter 3.50.2 writes into a new app** (`flutter_tools`' `gradle_utils.dart`: `templateDefaultGradleVersion`, `templateAndroidGradlePluginVersion`, `templateKotlinGradlePluginVersion`), which is also where its three warnings stop (`DependencyVersionChecker.kt`). Not taken: the newest of each (AGP 9.5.3, Gradle 9.9.3 and Kotlin 2.5.0 existed that day) — this SDK knows AGP up to 9.4, Gradle 9.5.0 and Kotlin 2.4.20 (`maxKnownAndSupported…`), and a pair above that is one it was never built against.
+- **Kotlin's declared version is now the one in use.** Flutter's own Gradle plugin carries Kotlin 2.4.10 on the build's classpath, which outranked the declared 2.3.21 — that is why the warning quoted a version the tree did not name.
+- **The fork's patch** is recorded with the others, `event-alerts-os-integration-roadmap.md` §2 (Patch 11): Flutter finds an `apply plugin: 'kotlin-android'` line by the script's text, so a condition around it hides nothing, and the line is gone. Upstream `alarm` (5.15.0, and its main branch that day) still carries it, so there was nothing to cherry-pick.
+
+### 6.2 What stays, and why
+
+- **`android.builtInKotlin=false` and `android.newDsl=false` in `android/gradle.properties`.** Flutter 3.50.2's template still writes both, and with the first one off Flutter applies the Kotlin plugin to the app and to every plugin module. AGP 9.3.1 prints that both settings are deprecated and go away in AGP 10. Not taken: switching built-in Kotlin on now — the one warning left would stay (it is a text search of `workmanager_android`'s script), and it is a change of how every plugin's Kotlin is compiled that Flutter itself has not made its default. At the next SDK upgrade, read the template's `gradle.properties` again.
+- **`compileSdk` 37, `minSdk` 24, the google-services plugin 4.5.0, the fork's own `buildscript` versions** (they are what a build of the fork alone would use; inside the app the app's versions win).
+
+### 6.3 The one warning left
+
+`workmanager_android` 0.10.9 applies `kotlin-android` behind the same kind of condition the fork had. It is the newest release, `workmanager` 0.10.10 depends on it, and the repository's main branch carried the same line on 2026-12-05 — nothing to upgrade to. Flutter says a later release "will fail to build" with such a plugin; it names no release. When that comes and upstream has not moved: a `dependency_overrides` entry on a patched copy, the two-line change the fork took. Reporting it upstream is the owner's (a public issue under his name).
+
+### 6.4 Checked
+
+- `cd android && ./gradlew --no-daemon :alarm:testDebugUnitTest`, before and after the fork's patch, on the new versions: both compile tasks pass, 73 tests run, and the 17 that fail are the Windows baseline (`AlarmStorageTest` 15, `BootReceiverTest` 2, the DataStore rename). The same fifteen `$$serializer` classes are generated before and after — the serialization plugin still reaches the compile — and the classes are major 61 (Java 17).
+- Flutter's list of plugins that apply the Kotlin plugin went from `alarm, workmanager_android` to `workmanager_android`; the three "will soon be dropped" warnings are gone.
+- `release build --arm64`: a 34.7 MB APK, the size it had; the tool stopped one Gradle daemon still on 9.3.1 first.
+- Gate on the committed tree: analyze clean (`lib test`), whole suite `+20015 ~18` in the seven chunks (three new tests, in `test/android/alarm_fork_test.dart`).
+- Device: the debug QA build on the new tools (49 s) installed on `emulator-5556`; `qa pass alerts`, 5 of 5 green, and `qa pass alerts_pair`, 1 of 1 — real alarms were set, stored and rung, so the fork's storage serializes at runtime. The harness does not print Flutter's build warnings, so the list of plugins is known from the Gradle run and the release build, not from this one.
+
+### 6.5 The other machine
+
+Nothing to install: the first Android build there downloads Gradle 9.5.0 and the new plugins, and `release build` stops a daemon left on 9.3.1 by itself. The fork's Gradle tests are expected green there (the 17 are a Windows file-rename issue).

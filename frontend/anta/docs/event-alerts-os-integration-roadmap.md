@@ -71,9 +71,10 @@ become the phone's "next alarm".
 
 `packages/alarm/` is a copy of the pub package, referenced from `pubspec.yaml`
 as `alarm: {path: packages/alarm}` exactly like `re_editor`. It keeps the
-plugin's own Pigeon-generated bindings untouched: of its ten patches, eight
+plugin's own Pigeon-generated bindings untouched: of its eleven patches, nine
 touch Android — seven inside Kotlin files that generated code never
-references, and one (Patch 5) a single attribute of the library's manifest —
+references, one (Patch 5) a single attribute of the library's manifest and
+one (Patch 11) the module's Gradle script —
 and three touch the plugin's Dart (Patches 7 and 9, and the Dart half of
 Patch 10), in files the bindings do not generate.
 
@@ -230,6 +231,26 @@ a run shows the alarm page from the dead-process path with its
 Silence-after intact. On the Windows machine `AlarmStorageTest` and
 `BootReceiverTest` fail on a DataStore file rename with and without this
 patch; `AlarmPluginTest` and the two compile tasks are the signal there.
+
+**Patch 11 — the Gradle script applies no Kotlin plugin**
+(`android/build.gradle`, 2026-12-05; `flutter-3.50-upgrade.md` §6): upstream
+applies `kotlin-android` behind a condition (AGP below 9, or built-in Kotlin
+switched off). Flutter's Gradle plugin looks for that line in the script's
+text, warns in every Android build and announces that a later release will
+refuse a plugin that carries it. The fork drops the line and the three
+definitions that guarded it: AGP's built-in Kotlin compiles the module where
+the host has it on, and the Flutter Gradle plugin applies the Kotlin plugin
+to every plugin module where it is off or the host is on AGP 8. The JVM
+target moved with it, from `kotlinOptions` inside `android {}` to
+`kotlin.compilerOptions`, set at once when the extension exists and through
+`plugins.withId` when Flutter applies the plugin after the script.
+`kotlinx-serialization` is applied as before. Not taken: applying the plugin
+through `pluginManager.apply`, which the text search does not see — other
+plugins do it, and it hides the line the announced refusal is about without
+removing it. Checked on the Windows machine: the same fifteen `$$serializer`
+classes before and after, class-file major 61, and the Gradle tests at their
+baseline there (73 run, the 17 DataStore renames red). Pinned by the app's
+`test/android/alarm_fork_test.dart`.
 
 **App side of Patch 1.** The show intent is built inside the plugin from
 `packageManager.getLaunchIntentForPackage(packageName)` (explicit component,
