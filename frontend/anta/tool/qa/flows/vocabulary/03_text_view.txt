@@ -1,0 +1,44 @@
+# "Exercises" in the Text view: a line with a keyword tail typed at the
+# end, back to the List view, where the new term's row shows its keywords
+# as its caption, then Save; the lists page counts it.
+# - The caret goes to the text's end by keys: no verb puts it there, and a
+#   tap on the cell lands mid-text. Page down twice reaches the last line
+#   of a field this tall at 1.0 on the fleet's screen, and down on the last
+#   line moves to its end; enter then opens the new line.
+# - The new line is the list's twentieth (index 19 among the lines): it
+#   falls in Cardio, the last section, which is switched off — a term row
+#   there still shows its keywords.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-autocomplete-options --in id:markdown-settings-list
+tap id:markdown-autocomplete-options
+wait id:autocomplete-settings-title
+scroll-to id:autocomplete-lists
+tap id:autocomplete-lists
+wait id:vocabularies-title
+tap id:vocabulary-row-qa-vocab-exercises
+wait id:vocabulary-editor-title
+tap id:vocabulary-editor-view-text
+wait id:vocabulary-editor-text
+tap id:vocabulary-editor-text
+key pagedown
+key pagedown
+key down
+key enter
+type "Hip Thrust ;; glute bridge, ht"
+shot 03_text_view
+tap id:vocabulary-editor-view-list
+wait id:vocabulary-add-section
+scroll-to id:vocabulary-term-19
+text id:vocabulary-term-19 --match "Hip Thrust"
+text id:vocabulary-term-19 --match "glute bridge, ht"
+shot 03_list_view
+tap id:vocabulary-editor-save
+wait id:vocabularies-title
+text id:vocabulary-row-qa-vocab-exercises --match '17 terms.· 3 sections'
+errors

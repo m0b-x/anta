@@ -1,0 +1,105 @@
+{
+  "version": 7,
+  "exportedAt": "2026-01-01T09:00:00.000",
+  "folders": [
+    {
+      "id": "qa-folder-autocomplete",
+      "name": "Autocomplete",
+      "parentId": null,
+      "position": 0,
+      "createdAt": "2026-01-01T09:00:00.000",
+      "updatedAt": "2026-01-01T09:00:00.000",
+      "noteSortOrder": null,
+      "subfolderSortOrder": null,
+      "label": "none"
+    }
+  ],
+  "notes": [
+    {
+      "id": "qa-note-scratch",
+      "folderId": "qa-folder-autocomplete",
+      "title": "Scratch",
+      "content": "",
+      "preview": "",
+      "createdAt": "2026-01-01T09:05:00.000",
+      "updatedAt": "2026-01-01T09:05:00.000",
+      "label": "none"
+    },
+    {
+      "id": "qa-note-workout",
+      "folderId": "qa-folder-autocomplete",
+      "title": "Workout",
+      "content": "# Workout\n\nFirst {{exercise}} for 5 x 5\n",
+      "preview": "# Workout",
+      "createdAt": "2026-01-01T09:06:00.000",
+      "updatedAt": "2026-01-01T09:06:00.000",
+      "label": "none"
+    }
+  ],
+  "settings": {
+    "vocabulary_suggestions_enabled": "true",
+    "vocabulary_trigger_char": "@"
+  },
+  "vocabularies": [
+    {
+      "id": "qa-vocab-exercises",
+      "name": "Exercises",
+      "isEnabled": true,
+      "byNameOnly": false,
+      "sortOrder": 0,
+      "createdAtMs": 1767250800000,
+      "updatedAtMs": 1767250800000,
+      "items": [
+        { "term": "Plank ;; core" },
+        { "term": ";; Legs" },
+        { "term": "Squat ;; back squat, sq" },
+        { "term": "Front Squat" },
+        { "term": "Romanian Deadlift ;; rdl" },
+        { "term": "Leg Press" },
+        { "term": "Lunge" },
+        { "term": "Calf Raise" },
+        { "term": ";; Push" },
+        { "term": "Bench Press ;; bp, flat bench" },
+        { "term": "Incline Bench Press ;; incline" },
+        { "term": "Overhead Press ;; ohp" },
+        { "term": "Dip" },
+        { "term": "Push-up" },
+        { "term": ";; Cardio ;; off" },
+        { "term": "Rowing Machine ;; erg" },
+        { "term": "Treadmill" },
+        { "term": "Stairmaster" },
+        { "term": "Bike" }
+      ]
+    },
+    {
+      "id": "qa-vocab-people",
+      "name": "People",
+      "isEnabled": true,
+      "byNameOnly": true,
+      "sortOrder": 1,
+      "createdAtMs": 1767250800000,
+      "updatedAtMs": 1767250800000,
+      "items": [
+        { "term": "Andrei" },
+        { "term": "Bogdan" },
+        { "term": "Cristina" },
+        { "term": "Daniela" },
+        { "term": "Elena" }
+      ]
+    },
+    {
+      "id": "qa-vocab-meals",
+      "name": "Meals",
+      "isEnabled": false,
+      "byNameOnly": false,
+      "sortOrder": 2,
+      "createdAtMs": 1767250800000,
+      "updatedAtMs": 1767250800000,
+      "items": [
+        { "term": "Oatmeal" },
+        { "term": "Chicken Rice" },
+        { "term": "Greek Yogurt" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+# The vocabulary suite for `qa pass vocabulary` (vocabulary autocomplete
+# rework, S7): the lists page, the list editor's two views and its term
+# sheet, and the suggestions in a note. Every flow starts from a fresh
+# vocabulary.json seed on the folder root — three lists ("Exercises" with
+# three sections, Cardio switched off; "People", only by name; "Meals",
+# switched off) and the folder "Autocomplete" with an empty note and a
+# placeholder note — so it needs no prelude and shards.
+# - A list keeps the id the fixture gives it through the restore, so its
+#   row is `vocabulary-row-qa-vocab-<name>`; a note gets a fresh one, so a
+#   note is tapped by its title (the suite's _labels.txt).
+# - The lists page is reached the way a person reaches it: Settings, Editor
+#   and markdown, Autocomplete options, Lists.
+# - 02, 03 and 04 drive the rebuilt list editor (record §10.2 A), written
+#   from its ids before it landed: they are linted at once and driven on a
+#   device from the slice that builds it on. A term row is keyed by its
+#   place among the list's lines, a section by its place among the
+#   headings: Plank 0, Legs 1 (section 0), Squat 2 … Push 8 (section 1) …
+#   Cardio 15 (section 2), Bike 19.
+fixture=tool/qa/fixtures/vocabulary.json
+reseed=flow
+shard=yes

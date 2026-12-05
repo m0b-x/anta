@@ -1,0 +1,49 @@
+# A term edited in its sheet: Squat (line 2, under Legs) tapped, its
+# keywords replaced, its section changed to Push, Done, Save; reopened,
+# Squat is the last term of Push with its new keywords.
+# - The Section row's menu lists the list's own headings, which carry no
+#   id: "Push" is picked by its text (the suite's _labels.txt), the last
+#   match in traversal order — the menu's route is the topmost, and the
+#   heading row under the sheet may say "Push" too. Nothing to wait for
+#   names the open menu, so the tap that opens it settles instead.
+# - Moved to the end of Push, Squat is line 13: Legs loses it, so Push's
+#   five terms move up one place and Squat follows them.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-autocomplete-options --in id:markdown-settings-list
+tap id:markdown-autocomplete-options
+wait id:autocomplete-settings-title
+scroll-to id:autocomplete-lists
+tap id:autocomplete-lists
+wait id:vocabularies-title
+tap id:vocabulary-row-qa-vocab-exercises
+wait id:vocabulary-editor-title
+tap id:vocabulary-editor-view-list
+wait id:vocabulary-term-2
+text id:vocabulary-term-2 --match "back squat, sq"
+tap id:vocabulary-term-2
+wait id:vocabulary-term-done
+tap id:vocabulary-term-keywords
+type "low bar, ls" --replace
+tap id:vocabulary-term-section --settle 500
+tap "Push" --nth=-1 --wait id:vocabulary-term-done
+text id:vocabulary-term-section --match "Push"
+shot 04_term_sheet
+tap id:vocabulary-term-done
+wait id:vocabulary-term-done --gone
+tap id:vocabulary-editor-save
+wait id:vocabularies-title
+tap id:vocabulary-row-qa-vocab-exercises
+wait id:vocabulary-editor-title
+scroll-to id:vocabulary-term-13
+text id:vocabulary-term-13 --match "Squat"
+text id:vocabulary-term-13 --match "low bar, ls"
+shot 04_reopened
+key back
+wait id:vocabularies-title
+errors

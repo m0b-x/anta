@@ -1,0 +1,43 @@
+# A list moved down through its ⋮ and another deleted: "Exercises" moved
+# below "People", the order read before and after, then "Meals" deleted
+# through its confirmation; the two left keep their order, and the page
+# left and opened again reads them in that order from the service.
+# - The order is asserted with `expect --ordered`, which reads the dump's
+#   traversal order.
+# - The delete asks through the shared confirmation (sheet-confirm).
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-autocomplete-options --in id:markdown-settings-list
+tap id:markdown-autocomplete-options
+wait id:autocomplete-settings-title
+scroll-to id:autocomplete-lists
+tap id:autocomplete-lists
+wait id:vocabularies-title
+expect --ordered id:vocabulary-row-qa-vocab-exercises id:vocabulary-row-qa-vocab-people id:vocabulary-row-qa-vocab-meals
+tap id:vocabulary-row-menu-qa-vocab-exercises
+wait id:vocabulary-menu-down
+tap id:vocabulary-menu-down
+wait id:vocabulary-menu-down --gone
+expect --ordered id:vocabulary-row-qa-vocab-people id:vocabulary-row-qa-vocab-exercises id:vocabulary-row-qa-vocab-meals
+shot 05_moved
+tap id:vocabulary-row-menu-qa-vocab-meals
+wait id:vocabulary-menu-delete
+tap id:vocabulary-menu-delete
+wait id:sheet-confirm
+tap id:sheet-confirm
+wait id:vocabulary-row-qa-vocab-meals --gone
+expect --ordered id:vocabulary-row-qa-vocab-people id:vocabulary-row-qa-vocab-exercises
+shot 05_deleted
+tap id:nav-back
+wait id:autocomplete-settings-title
+scroll-to id:autocomplete-lists
+tap id:autocomplete-lists
+wait id:vocabularies-title
+expect --ordered id:vocabulary-row-qa-vocab-people id:vocabulary-row-qa-vocab-exercises
+expect --absent id:vocabulary-row-qa-vocab-meals
+errors

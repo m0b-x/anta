@@ -284,19 +284,19 @@ abstract final class SemanticsIds {
       'markdown-shortcut-visibility-$id';
   static String markdownShortcutMenu(String id) => 'markdown-shortcut-menu-$id';
 
-  /// The Vocabularies page's list, one vocabulary row and its switch by the
-  /// vocabulary's id, and the create button.
+  /// The Vocabularies page's list, one vocabulary row by the vocabulary's id,
+  /// and the create button.
   static const String vocabulariesList = 'vocabularies-list';
   static String vocabularyRow(String id) => 'vocabulary-row-$id';
-  static String vocabularyEnabled(String id) => 'vocabulary-enabled-$id';
   static const String vocabulariesAdd = 'vocabularies-add';
 
   /// The lists page's bar title.
   static const String vocabulariesTitle = 'vocabularies-title';
 
-  /// One list row's ⋮ and drag handle, by the vocabulary's id.
+  /// One list row's ⋮, by the vocabulary's id. The drag handle has no id:
+  /// the row is one node that carries the handle's name, so a flow moves a
+  /// list through the ⋮.
   static String vocabularyRowMenu(String id) => 'vocabulary-row-menu-$id';
-  static String vocabularyHandle(String id) => 'vocabulary-handle-$id';
 
   /// The items of a list row's ⋮.
   static const String vocabularyMenuEdit = 'vocabulary-menu-edit';

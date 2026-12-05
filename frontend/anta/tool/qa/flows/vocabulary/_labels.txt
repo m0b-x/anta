@@ -1,0 +1,16 @@
+# The labels the vocabulary flows may still target, one per line: seeded
+# content only, never a control's own words — a control gets a SemanticsIds
+# entry instead (test/qa/flows_lint_test.dart). A comment is "# " and its
+# text, so a label may start with "#".
+# vocabulary.json's folder and its two notes: an import gives every folder
+# and note a fresh id, so they are named by their titles.
+Autocomplete
+Scratch
+# Terms the suggestion bar offers as pills, which carry no id: a pill is
+# the term itself.
+Squat
+Lunge
+Bogdan
+# A heading of "Exercises", picked in the term sheet's Section menu, whose
+# items are the list's own headings.
+Push

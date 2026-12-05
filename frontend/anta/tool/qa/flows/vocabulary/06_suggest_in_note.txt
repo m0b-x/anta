@@ -1,0 +1,43 @@
+# The suggestions in a note: the empty note "Scratch" opened, the trigger
+# and two letters typed, the bar's "Squat" tapped into the text; then a
+# section's scope ("@legs:") reaches its terms; a term of the switched-off
+# Cardio section and a name of the only-by-name "People" are not offered
+# for a plain query; "@people:" offers the name.
+# - A pill carries no id: a pill is its term, tapped by its text (the
+#   suite's _labels.txt). The bar has no id either, so a query that must
+#   offer nothing is typed with a settle and then read for the term's
+#   absence.
+# - Each query starts on a new line, after a tapped pill closed the
+#   session or with nothing offered, so the trigger always follows
+#   whitespace.
+wait "Autocomplete"
+tap "Autocomplete"
+wait "Scratch"
+tap "Scratch"
+wait id:editor-body
+tap id:editor-body
+type "@sq"
+wait "Squat"
+shot 06_bar
+tap "Squat"
+text id:editor-body --match "Squat"
+key enter
+type "@legs:lu"
+wait "Lunge"
+tap "Lunge"
+text id:editor-body --match "Lunge"
+key enter
+type "@tread" --settle 1000
+expect --absent "Treadmill"
+key enter
+type "@bogd" --settle 1000
+expect --absent "Bogdan"
+key enter
+type "@people:bog"
+wait "Bogdan"
+tap "Bogdan"
+text id:editor-body --match "Bogdan"
+shot 06_text
+key back
+wait id:editor-body --gone
+errors

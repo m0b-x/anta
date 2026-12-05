@@ -1,0 +1,43 @@
+# The lists page from Settings › Editor › Autocomplete: the three seeded
+# lists read in their order, "Exercises"'s ⋮ opened with all six items,
+# then the list switched off and on again through the menu, the caption
+# saying Off in between.
+# - The menu's toggle replaces the row's old switch (vocabulary-enabled-*,
+#   retired with it).
+# - The caption is read through the row's one node (name, caption and the
+#   handle's name, a line each); the suite runs in English. A dot carries
+#   a no-break space before it, which a `.` in the pattern stands for, and
+#   "3 sections" followed by the line's end says Off has gone again.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-autocomplete-options --in id:markdown-settings-list
+tap id:markdown-autocomplete-options
+wait id:autocomplete-settings-title
+scroll-to id:autocomplete-lists
+tap id:autocomplete-lists
+wait id:vocabularies-title
+expect --ordered id:vocabulary-row-qa-vocab-exercises id:vocabulary-row-qa-vocab-people id:vocabulary-row-qa-vocab-meals
+text id:vocabulary-row-qa-vocab-exercises --match '16 terms.· 3 sections\n'
+text id:vocabulary-row-qa-vocab-people --match "Only by name"
+text id:vocabulary-row-qa-vocab-meals --match "Off"
+shot 01_lists_page
+tap id:vocabulary-row-menu-qa-vocab-exercises
+wait id:vocabulary-menu-toggle
+expect id:vocabulary-menu-edit id:vocabulary-menu-by-name id:vocabulary-menu-up id:vocabulary-menu-down id:vocabulary-menu-delete
+shot 01_row_menu
+tap id:vocabulary-menu-toggle
+wait id:vocabulary-menu-toggle --gone
+text id:vocabulary-row-qa-vocab-exercises --match "Off"
+tap id:vocabulary-row-menu-qa-vocab-exercises
+wait id:vocabulary-menu-toggle
+tap id:vocabulary-menu-toggle
+wait id:vocabulary-menu-toggle --gone
+text id:vocabulary-row-qa-vocab-exercises --match '3 sections\n'
+tap id:nav-back
+wait id:autocomplete-settings-title
+errors

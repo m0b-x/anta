@@ -1,0 +1,72 @@
+# "Exercises" edited in the List view and reopened: two terms added under
+# no heading through the composer, a section added, renamed by its menu,
+# "Legs" switched off, Save, then the list opened again and every change
+# read back.
+# - The List view is picked explicitly: the view is a remembered setting,
+#   and a fresh seed leaves it at its default.
+# - Plank is the one term under no heading, so the unheaded group and its
+#   add row (vocabulary-add-term) exist.
+# - Add section opens the shared name dialog (sheet-confirm) and then the
+#   composer on the new section; the composer is closed by its ✓.
+# - The new section is the fourth heading, section 3; Legs is section 0.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-autocomplete-options --in id:markdown-settings-list
+tap id:markdown-autocomplete-options
+wait id:autocomplete-settings-title
+scroll-to id:autocomplete-lists
+tap id:autocomplete-lists
+wait id:vocabularies-title
+tap id:vocabulary-row-qa-vocab-exercises
+wait id:vocabulary-editor-title
+tap id:vocabulary-editor-view-list
+wait id:vocabulary-add-term
+tap id:vocabulary-add-term
+wait id:vocabulary-composer-field
+type "Hip Thrust" --enter
+type "Good Morning" --enter
+tap id:vocabulary-composer-done
+wait id:vocabulary-composer-field --gone
+expect "Hip Thrust" "Good Morning"
+scroll-to id:vocabulary-add-section
+tap id:vocabulary-add-section
+wait id:sheet-confirm
+type "Pull"
+tap id:sheet-confirm
+wait id:vocabulary-composer-field
+tap id:vocabulary-composer-done
+wait id:vocabulary-composer-field --gone
+scroll-to id:vocabulary-section-menu-3
+tap id:vocabulary-section-menu-3
+wait id:vocabulary-section-rename
+tap id:vocabulary-section-rename
+wait id:sheet-confirm
+type "Pull Day" --replace
+tap id:sheet-confirm
+wait id:sheet-confirm --gone
+text id:vocabulary-section-3 --match "Pull Day"
+scroll-to id:vocabulary-section-menu-0 --up
+tap id:vocabulary-section-menu-0
+wait id:vocabulary-section-toggle
+tap id:vocabulary-section-toggle
+wait id:vocabulary-section-toggle --gone
+text id:vocabulary-section-0 --match "Off"
+shot 02_before_save
+tap id:vocabulary-editor-save
+wait id:vocabularies-title
+tap id:vocabulary-row-qa-vocab-exercises
+wait id:vocabulary-editor-title
+expect "Hip Thrust" "Good Morning"
+text id:vocabulary-section-0 --match "Off"
+scroll-to id:vocabulary-section-3
+text id:vocabulary-section-3 --match "Pull Day"
+shot 02_reopened
+key back
+wait id:vocabularies-title
+text id:vocabulary-row-qa-vocab-exercises --match '18 terms.· 4 sections'
+errors
