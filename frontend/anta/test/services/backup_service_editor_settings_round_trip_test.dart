@@ -218,7 +218,7 @@ void main() {
         learned;
     final json = jsonEncode(exported);
 
-    await vocabulary.forgetLearning();
+    await VocabularyService.forgetLearning();
     expect(Vocabularies.usage, isNull);
 
     final result = await backup.importFromJson(json);

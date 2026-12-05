@@ -30,6 +30,14 @@ class VocabularyLearning {
   /// enough that one stale pair costs nothing.
   static const int maxPicks = 300;
 
+  /// How far ahead of a pick's day picking can put a `K`: fifteen half-lives,
+  /// a decayed count of 32,768, which picking alone reaches only with some
+  /// 750 picks of one term a day, every day. A `K` further ahead was stamped
+  /// by a clock that was wrong ([record]). Ten half-lives would not do: 24
+  /// picks of one term a day, kept up for two months, reach it — a trainer
+  /// logging for clients.
+  static const double maxLeadDays = halfLifeDays * 15;
+
   /// The value's format; any other reads as nothing learned.
   static const int version = 1;
 
@@ -62,11 +70,16 @@ class VocabularyLearning {
 
   /// One pick of [foldedTerm] reached by [foldedQuery] at [now].
   ///
-  /// An empty query (the bare trigger, an untouched placeholder) counts the
-  /// term and remembers no pair: no letters were typed to mean it.
+  /// An empty query (the bare trigger, a placeholder that names a list)
+  /// counts the term and remembers no pair: no letters were typed to mean it.
+  ///
+  /// The day is never below 1: the usage view reads 0 as "never picked", so
+  /// a pick dated at or before the epoch — a clock reset to 1970 — would rank
+  /// under the terms never picked.
   void record(String foldedQuery, String foldedTerm, DateTime now) {
     if (foldedTerm.isEmpty) return;
-    final day = dayOf(now);
+    final day = math.max<double>(dayOf(now), 1);
+    _healWrongClock(day);
     final previous = _terms[foldedTerm];
     _terms[foldedTerm] = previous == null ? day : _accumulate(previous, day);
     if (previous == null && _terms.length > maxTerms) {
@@ -74,6 +87,26 @@ class VocabularyLearning {
     }
     if (foldedQuery.isEmpty) return;
     _remember(foldedQuery, foldedTerm);
+  }
+
+  /// One pick under a clock years ahead gives its term a `K` no honest use
+  /// could pass, heading its class for years with "Forget" the only way out.
+  /// The pick's own day judges it, against the population: terms more than
+  /// [maxLeadDays] ahead of [day] are a wrong clock's artifacts while they
+  /// are fewer than half of the learned terms, and each is read as picked
+  /// once, on [day]. When half or more are that far ahead it is today's
+  /// clock that is behind — a phone that booted in 2000 — and clamping to it
+  /// would flatten every honest `K`: nothing is touched.
+  void _healWrongClock(double day) {
+    final limit = day + maxLeadDays;
+    final ahead = [
+      for (final entry in _terms.entries)
+        if (entry.value > limit) entry.key,
+    ];
+    if (ahead.isEmpty || ahead.length * 2 >= _terms.length) return;
+    for (final term in ahead) {
+      _terms[term] = day;
+    }
   }
 
   /// `K' = t + h · log2(2^((K − t)/h) + 1)`, written from the larger of the
@@ -117,6 +150,8 @@ class VocabularyLearning {
   /// Anything that does not read — not JSON, another version, the wrong
   /// shape — reads as nothing learned; inside a readable value a bad term or
   /// a bad pair costs only itself. The caps hold over a decoded value too.
+  /// A `K` not above 0 is a bad term: the usage view keeps 0 for "never
+  /// picked", and a picked term must not rank under those.
   static VocabularyLearning decode(String? raw) {
     final learning = VocabularyLearning();
     if (raw == null || raw.isEmpty) return learning;
@@ -133,7 +168,7 @@ class VocabularyLearning {
       terms.forEach((term, key) {
         if (term is String && term.isNotEmpty && key is num) {
           final value = key.toDouble();
-          if (value.isFinite) read.add(MapEntry(term, value));
+          if (value.isFinite && value > 0) read.add(MapEntry(term, value));
         }
       });
       if (read.length > maxTerms) {

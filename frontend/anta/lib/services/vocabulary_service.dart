@@ -60,10 +60,26 @@ class VocabularyService {
 
   VocabularyService._();
 
-  static Future<VocabularyService> getInstance() async {
-    if (_instance != null) return _instance!;
-    return _create(await AppDatabase.getInstance());
-  }
+  /// The open in flight, shared by every caller that arrives before it
+  /// finishes: two instances over one database would each hold a learning
+  /// and a write loop, and the second's next pick would write over a pick
+  /// the first had taken.
+  static Future<VocabularyService>? _opening;
+
+  /// Bumped by every [reset]. With [DatabaseLifecycle.generation] it is how
+  /// an open tells, past its awaits, that a switch overtook it: this counter
+  /// covers a switch that reached [reset], the lifecycle's one that landed
+  /// before the first open had registered it.
+  static int _generation = 0;
+
+  /// Where [getInstance] takes the active database from, so a test can hand
+  /// it one database and, after a switch, another.
+  @visibleForTesting
+  static Future<AppDatabase> Function() activeDatabase =
+      AppDatabase.getInstance;
+
+  static Future<VocabularyService> getInstance() =>
+      _openOnce(() => activeDatabase());
 
   /// Binds the singleton to an arbitrary [AppDatabase], bypassing
   /// [AppDatabase.getInstance]'s `path_provider` lookup and device-id file.
@@ -72,31 +88,65 @@ class VocabularyService {
   /// real facade against `NativeDatabase.memory()`. Never use it in app code —
   /// the singleton is what the [DatabaseLifecycle] reset contract is built on.
   @visibleForTesting
-  static Future<VocabularyService> forTesting(AppDatabase db) async {
-    if (_instance != null) return _instance!;
-    return _create(db);
-  }
+  static Future<VocabularyService> forTesting(AppDatabase db) =>
+      _openOnce(() async => db);
 
-  static Future<VocabularyService> _create(AppDatabase db) async {
-    final service = VocabularyService._();
-    service._db = db;
-    service._dao = db.vocabularyDao;
-    await service._load();
-    final learning = await _readLearning(db);
-    _instance = service;
-    service._publishLearning(learning);
-    DatabaseLifecycle.registerResetHandler(reset);
-    // A page still showing the lists of the database before a switch hears
-    // that another instance answers now.
-    _changes.add(null);
-    return service;
+  /// One open at a time, and never one a database switch overtook.
+  ///
+  /// An overtaken open read the database that was just closed: it publishes
+  /// nothing — no lists, no learning, no [changes] event — and registers no
+  /// [reset], then opens again over what [database] answers now. Only the
+  /// open that settles clears [_opening]: a reset during it may already have
+  /// let a newer open take the slot.
+  static Future<VocabularyService> _openOnce(
+    Future<AppDatabase> Function() database,
+  ) {
+    final existing = _instance;
+    if (existing != null) return Future.value(existing);
+    final inFlight = _opening;
+    if (inFlight != null) return inFlight;
+    late final Future<VocabularyService> opening;
+    opening = () async {
+      final generation = _generation;
+      final lifecycle = DatabaseLifecycle.generation;
+      bool overtaken() =>
+          generation != _generation ||
+          lifecycle != DatabaseLifecycle.generation;
+
+      try {
+        final db = await database();
+        if (!overtaken()) {
+          final service = VocabularyService._()
+            .._db = db
+            .._dao = db.vocabularyDao;
+          await service._load();
+          final learning = await _readLearning(db);
+          if (!overtaken()) {
+            _instance = service;
+            Vocabularies.updateCache(service._cache);
+            service._publishLearning(learning);
+            DatabaseLifecycle.registerResetHandler(reset);
+            // A page still showing the lists of the database before a switch
+            // hears that another instance answers now.
+            _changes.add(null);
+            return service;
+          }
+        }
+      } finally {
+        if (identical(_opening, opening)) _opening = null;
+      }
+      return _openOnce(database);
+    }();
+    return _opening = opening;
   }
 
   /// Drops the cached singleton and clears the static facade, so terms from a
   /// closed database cannot leak into the suggestion bar before the next
   /// [getInstance] republishes. Invoked by [DatabaseLifecycle].
   static void reset() {
+    _generation++;
     _instance = null;
+    _opening = null;
     Vocabularies.resetCache();
     _hasLearned.value = false;
   }
@@ -140,15 +190,27 @@ class VocabularyService {
     service._writeLearning();
   }
 
-  /// Empties what was learned: the facade at once, the row once the write
-  /// lands.
-  Future<void> forgetLearning() async {
-    _publishLearning(VocabularyLearning());
-    await _writeLearning();
+  /// Empties what the open instance learned: the facade at once, the row
+  /// once the write lands. Static, as [recordPick] is, so a handle a later
+  /// open replaced cannot delete the row while the open instance keeps the
+  /// value and writes it back at its next pick. A no-op while no instance
+  /// is open.
+  static Future<void> forgetLearning() async {
+    final service = _instance;
+    if (service == null) return;
+    service._publishLearning(VocabularyLearning());
+    await service._writeLearning();
   }
 
   /// Reads the learned value again — after a restore's commit, which may
   /// have written another one. A read that fails keeps what is held.
+  ///
+  /// A learning write in flight carries the value the restore replaced, and
+  /// may land after the read: the value read is then written again behind
+  /// it, so nothing of the replaced one is left to write. A pick taken
+  /// meanwhile may be lost; the restored value is not. The read is not held
+  /// until that write lands: it would read back exactly what the write
+  /// carries.
   Future<void> reloadLearning() async {
     final String? raw;
     try {
@@ -159,6 +221,7 @@ class VocabularyService {
     }
     if (!identical(_instance, this)) return;
     _publishLearning(VocabularyLearning.decode(raw));
+    if (_learningWrite != null) _learningDirty = true;
   }
 
   /// [reloadLearning] on the open instance, if one is: a closed one is read
@@ -323,7 +386,9 @@ class VocabularyService {
     );
     await _dao.saveItems(vocabularyId: id, terms: terms);
     await _load();
-    return Vocabularies.byId(id) ??
+    // Read back from this instance's own lists: the facade holds another
+    // database's once a switch has replaced it.
+    return _cache.where((vocabulary) => vocabulary.id == id).firstOrNull ??
         Vocabulary(
           id: id,
           name: name.trim(),
@@ -397,7 +462,9 @@ class VocabularyService {
   /// next reload — and a republish of what this instance holds would, when
   /// the read failed because the database closed under it at a switch, put
   /// the closed database's lists back into the facade the switch had just
-  /// cleared.
+  /// cleared. For the same reason only the open instance publishes: a reload
+  /// or a mutation finishing on one a switch replaced keeps its lists to
+  /// itself.
   Future<void> _load() async {
     try {
       final rows = await _dao.getAllVocabularies();
@@ -430,7 +497,7 @@ class VocabularyService {
       debugPrint('[VocabularyService] Load error: $e');
       return;
     }
-    Vocabularies.updateCache(_cache);
+    if (identical(_instance, this)) Vocabularies.updateCache(_cache);
   }
 
   // ── Backup export / import ───────────────────────────────────────────

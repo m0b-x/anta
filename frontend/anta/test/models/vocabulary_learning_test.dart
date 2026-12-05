@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/models/vocabulary_learning.dart';
+import 'package:anta/models/vocabulary_usage.dart';
 
 /// The learned value is read by every keystroke's ranking and written whole
 /// on every pick, from a settings row a backup carries between versions. So
@@ -93,6 +94,136 @@ void main() {
       expect(often, closeTo(t0 + 30 * log2(10), 1e-9));
       expect(learning.keyOf('squat')!, greaterThan(often));
       expect(learning.keyOf('lunge')!, lessThan(often));
+    });
+  });
+
+  group('a clock that was wrong', () {
+    VocabularyLearning honest() => VocabularyLearning()
+      ..record('', 'squat', start)
+      ..record('', 'deadlift', start)
+      ..record('', 'row', start);
+
+    test('a term picked under a clock ten years ahead is read as picked '
+        'once, today, at the next pick', () {
+      final learning = honest()
+        ..record('', 'wrong clock', DateTime.utc(2036, 1, 1));
+      expect(learning.keyOf('wrong clock')! - t0, greaterThan(3600));
+
+      learning.record('', 'squat', dayAfter(1));
+
+      expect(learning.keyOf('wrong clock'), t0 + 1);
+      // The honest terms are not touched.
+      expect(learning.keyOf('deadlift'), t0);
+      expect(learning.keyOf('row'), t0);
+    });
+
+    test('an honest term picked daily then leads it', () {
+      final learning = honest()
+        ..record('', 'wrong clock', DateTime.utc(2036, 1, 1));
+      for (var i = 1; i <= 5; i++) {
+        learning.record('', 'squat', dayAfter(i));
+      }
+
+      expect(
+        learning.keyOf('squat')!,
+        greaterThan(learning.keyOf('wrong clock')!),
+      );
+    });
+
+    test('half or more of the terms that far ahead is today\'s clock '
+        'behind: nothing is touched', () {
+      final learning = VocabularyLearning()
+        ..record('', 'squat', start)
+        ..record('', 'deadlift', start);
+      final before = Map.of(learning.terms);
+
+      // A phone that booted in 2000, before it found the network.
+      final booted = DateTime.utc(2000);
+      learning.record('', 'row', booted);
+
+      expect(learning.keyOf('squat'), before['squat']);
+      expect(learning.keyOf('deadlift'), before['deadlift']);
+      expect(learning.keyOf('row'), VocabularyLearning.dayOf(booted));
+    });
+
+    test('a stored K of 1e300 decodes and is healed at the next pick', () {
+      final learning = VocabularyLearning.decode(
+        jsonEncode({
+          'v': 1,
+          'terms': {'squat': t0, 'deadlift': t0, 'row': t0, 'curl': 1e300},
+          'picks': [],
+        }),
+      );
+      expect(learning.keyOf('curl'), 1e300);
+
+      learning.record('', 'squat', start);
+
+      expect(learning.keyOf('curl'), t0);
+      expect(learning.encode(), isNot(contains('e+300')));
+    });
+
+    test('1,000 picks of one term in one day are never touched', () {
+      final learning = honest();
+      for (var i = 0; i < 1000; i++) {
+        learning.record('', 'bench press', start);
+      }
+      learning.record('', 'squat', start);
+
+      expect(
+        learning.keyOf('bench press'),
+        closeTo(t0 + 30 * log2(1000), 1e-6),
+      );
+      expect(
+        learning.keyOf('bench press')! - t0,
+        lessThan(VocabularyLearning.maxLeadDays),
+      );
+    });
+
+    test('a heavy honest user — 40 picks of one term a day for 150 days — '
+        'is never reset, and the term leads', () {
+      final learning = honest();
+      final twin = VocabularyLearning();
+      for (var d = 0; d < 150; d++) {
+        for (var i = 0; i < 40; i++) {
+          final at = dayAfter(d + i / 100);
+          learning.record('', 'bench press', at);
+          twin.record('', 'bench press', at);
+        }
+        if (d % 7 == 0) learning.record('sq', 'squat', dayAfter(d + 0.5));
+        if (d % 11 == 0) learning.record('', 'row', dayAfter(d + 0.5));
+        expect(
+          learning.keyOf('bench press'),
+          twin.keyOf('bench press'),
+          reason: 'day $d',
+        );
+      }
+
+      expect(
+        learning.keyOf('bench press')!,
+        greaterThan(learning.keyOf('squat')!),
+      );
+    });
+  });
+
+  group('the day of a pick', () {
+    test('a pick dated before 1970 has a K of at least 1 and ranks above a '
+        'term never picked', () {
+      final learning = VocabularyLearning()
+        ..record('', 'old', DateTime.utc(1965));
+      final usage = VocabularyUsage.of(['never', 'old'], learning);
+
+      expect(learning.keyOf('old'), greaterThanOrEqualTo(1));
+      expect(usage.keys[0], 0);
+      expect(usage.keys[1], greaterThan(usage.keys[0]));
+      expect(usage.isEmpty, isFalse);
+    });
+
+    test('a pick at the epoch is learned', () {
+      final learning = VocabularyLearning()
+        ..record('', 'epoch', DateTime.utc(1970));
+
+      expect(learning.keyOf('epoch'), 1);
+      expect(VocabularyUsage.of(['epoch'], learning).isEmpty, isFalse);
     });
   });
 
@@ -281,6 +412,15 @@ void main() {
       );
 
       expect(learning.terms, {'squat': 20454.5});
+    });
+
+    test('a K not above 0 costs only itself', () {
+      final learning = VocabularyLearning.decode(
+        '{"v":1,"terms":{"squat":20454,"row":0,"curl":-1826,"lunge":0.5},'
+        '"picks":[]}',
+      );
+
+      expect(learning.terms, {'squat': 20454.0, 'lunge': 0.5});
     });
 
     test('a bad pair costs only itself', () {

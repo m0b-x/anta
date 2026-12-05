@@ -216,7 +216,7 @@ void main() {
       VocabularyService.recordPick('dl', candidateOf('Deadlift'));
       await service.learningWritten;
 
-      await service.forgetLearning();
+      await VocabularyService.forgetLearning();
 
       expect(Vocabularies.usage, isNull);
       expect(VocabularyService.hasLearned.value, isFalse);
@@ -224,6 +224,58 @@ void main() {
         await db.userSettingsDao.getValue(SettingsKeys.vocabularyLearning),
         isNull,
       );
+    });
+
+    test('a pick in flight when forgetting does not bring the old value '
+        'back', () async {
+      VocabularyService.recordPick('dl', candidateOf('Deadlift'));
+      await service.learningWritten;
+
+      VocabularyService.recordPick('bp', candidateOf('Bench Press'));
+      final forgetting = VocabularyService.forgetLearning();
+      VocabularyService.recordPick('sq', candidateOf('Squat'));
+      await forgetting;
+      await service.learningWritten;
+
+      final row = await stored(db);
+      expect(row.pickFor('dl'), isNull);
+      expect(row.pickFor('bp'), isNull);
+      expect(row.pickFor('sq'), 'squat');
+      expect(Vocabularies.usage!.pickFor('dl'), isNull);
+    });
+
+    test('forgetting reaches the open instance, whatever handle the caller '
+        'kept', () async {
+      VocabularyService.recordPick('dl', candidateOf('Deadlift'));
+      await service.learningWritten;
+      // A later open over the same database replaces the caller's handle.
+      VocabularyService.reset();
+      final current = await VocabularyService.forTesting(db);
+      expect(current, isNot(same(service)));
+      expect(Vocabularies.usage!.pickFor('dl'), 'deadlift');
+
+      await VocabularyService.forgetLearning();
+
+      expect(Vocabularies.usage, isNull);
+      expect(VocabularyService.hasLearned.value, isFalse);
+      expect(await SettingsService.vocabularyLearningOf(db), isNull);
+
+      VocabularyService.recordPick('sq', candidateOf('Squat'));
+      await current.learningWritten;
+      final row = await stored(db);
+      expect(row.pickFor('sq'), 'squat');
+      expect(row.pickFor('dl'), isNull);
+      expect(row.keyOf('deadlift'), isNull);
+    });
+
+    test('forgetting while no instance is open does nothing', () async {
+      VocabularyService.recordPick('dl', candidateOf('Deadlift'));
+      await service.learningWritten;
+      VocabularyService.reset();
+
+      await VocabularyService.forgetLearning();
+
+      expect((await stored(db)).pickFor('dl'), 'deadlift');
     });
 
     test('a reload after a pull leaves the learning alone', () async {
@@ -253,6 +305,61 @@ void main() {
 
       expect(Vocabularies.usage!.pickFor('sq'), 'squat');
       expect(Vocabularies.usage!.pickFor('dl'), isNull);
+    });
+
+    test('reloadLearning keeps what the restore wrote over a write in '
+        'flight', () async {
+      VocabularyService.recordPick('dl', candidateOf('Deadlift'));
+      await service.learningWritten;
+      final hold = Completer<void>();
+      var held = false;
+      counter.onStatement = (statement, args) {
+        if (held || !writesLearning(statement, args)) return null;
+        held = true;
+        return hold.future;
+      };
+
+      // A pick whose write, carrying the value the restore replaces, is
+      // still in flight when the restore commits.
+      VocabularyService.recordPick('bp', candidateOf('Bench Press'));
+      await pumpEventQueue();
+      final restored = (VocabularyLearning()..record('sq', 'squat', day))
+          .encode();
+      await SettingsService.setVocabularyLearningOf(db, restored);
+
+      await VocabularyService.reloadOpenLearning();
+
+      expect(Vocabularies.usage!.pickFor('sq'), 'squat');
+      expect(Vocabularies.usage!.pickFor('dl'), isNull);
+      expect(Vocabularies.usage!.pickFor('bp'), isNull);
+
+      hold.complete();
+      await service.learningWritten;
+
+      expect(await SettingsService.vocabularyLearningOf(db), restored);
+      expect(Vocabularies.usage!.pickFor('sq'), 'squat');
+    });
+
+    test('two opens started together are one instance, and a pick taken as '
+        'soon as the first resolves is kept', () async {
+      VocabularyService.reset();
+      final first = VocabularyService.forTesting(db);
+      final second = VocabularyService.forTesting(db);
+      final picked = first.then((opened) {
+        VocabularyService.recordPick('bp', candidateOf('Bench Press'));
+        return opened.learningWritten;
+      });
+
+      await picked;
+      final a = await first;
+      expect(await second, same(a));
+
+      VocabularyService.recordPick('sq', candidateOf('Squat'));
+      await a.learningWritten;
+      final row = await stored(db);
+      expect(row.pickFor('bp'), 'bench press');
+      expect(row.pickFor('sq'), 'squat');
+      expect(Vocabularies.usage!.pickFor('bp'), 'bench press');
     });
 
     test('no pick is taken while no instance is open', () async {
@@ -317,6 +424,83 @@ void main() {
       expect((await stored(other)).pickFor('bp'), 'bench press');
       expect((await stored(other)).pickFor('dl'), isNull);
       expect((await stored(db)).pickFor('bp'), isNull);
+    });
+
+    test('an open the switch overtook publishes nothing of the database it '
+        'read, and the open that follows serves the next one', () async {
+      VocabularyService.recordPick('dl', candidateOf('Deadlift'));
+      await service.learningWritten;
+      VocabularyService.reset();
+
+      // The first open is held on its learning read, past the lists' read.
+      final reading = Completer<void>();
+      final readHeld = Completer<void>();
+      counter.onStatement = (statement, args) {
+        if (reading.isCompleted ||
+            !statement.trimLeft().toUpperCase().startsWith('SELECT') ||
+            !args.contains(SettingsKeys.vocabularyLearning)) {
+          return null;
+        }
+        reading.complete();
+        return readHeld.future;
+      };
+      final switched = Completer<AppDatabase>();
+      final reopened = Completer<void>();
+      var asked = 0;
+      VocabularyService.activeDatabase = () {
+        if (++asked == 1) return Future.value(db);
+        reopened.complete();
+        return switched.future;
+      };
+      addTearDown(
+        () => VocabularyService.activeDatabase = AppDatabase.getInstance,
+      );
+      var changes = 0;
+      final subscription = service.changes.listen((_) => changes++);
+      addTearDown(subscription.cancel);
+
+      final opening = VocabularyService.getInstance();
+      await reading.future;
+      VocabularyService.reset();
+      readHeld.complete();
+      await reopened.future;
+      await pumpEventQueue();
+
+      expect(Vocabularies.candidates, isEmpty);
+      expect(Vocabularies.usage, isNull);
+      expect(VocabularyService.hasLearned.value, isFalse);
+      expect(changes, 0);
+
+      switched.complete(other);
+      final next = await opening;
+      expect(next, isNot(same(service)));
+      expect(await VocabularyService.getInstance(), same(next));
+      expect(next.vocabularies, isEmpty);
+      await pumpEventQueue();
+      expect(changes, 1);
+
+      await addList(next);
+      VocabularyService.recordPick('bp', candidateOf('Bench Press'));
+      await next.learningWritten;
+      expect((await stored(other)).pickFor('bp'), 'bench press');
+      expect((await stored(other)).pickFor('dl'), isNull);
+      expect((await stored(db)).pickFor('bp'), isNull);
+      expect((await stored(db)).pickFor('dl'), 'deadlift');
+    });
+
+    test('a reload or a mutation finishing on a replaced instance '
+        'republishes nothing', () async {
+      VocabularyService.reset();
+      final next = await VocabularyService.forTesting(other);
+      expect(Vocabularies.all, isEmpty);
+
+      await service.reload();
+      expect(Vocabularies.all, isEmpty);
+      expect(Vocabularies.candidates, isEmpty);
+
+      await service.createVocabulary(name: 'Late', terms: const ['Row']);
+      expect(Vocabularies.all, isEmpty);
+      expect(next.vocabularies, isEmpty);
     });
   });
 }
