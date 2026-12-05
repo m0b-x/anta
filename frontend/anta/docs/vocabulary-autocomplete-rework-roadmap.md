@@ -1,6 +1,6 @@
 # Vocabulary autocomplete rework — record (2026-12-05)
 
-**Status: IN PROGRESS — the record is written, no slice committed yet.**
+**Status: IN PROGRESS — S1a (the matcher) committed `4d7827b1`; next is S1b: the refinements D22–D24 and the matcher's three options.**
 
 Asked for by the owner on 2026-12-05: review the matching algorithm and bring it to the best one for the job, give more options to tune it ("like now we can tune the order and the category of each section"), use the best widgets, and add a GUI mode to configure the lists beside the text ("markdown") mode, both kept current, the person choosing which one to use; easy to use, reactive, performant. This record is the plan, the decisions and the spec. The feature's own record is `vocabulary-autocomplete-feature.md`; its facts are in `.claude/skills/markdown-engine/references/vocabulary-autocomplete.md`.
 
@@ -70,6 +70,9 @@ Owner's decisions are his answers of 2026-12-05; the lead's are taken under D4 a
 | D19 | **`FuzzyRank` is not touched.** | The category search, the icon picker and the agenda's chip read its four tiers as numbers. |
 | D20 | The number of pills is an option: 4, 6, 8 or 12, eight by default. | |
 | D21 | `formatTerms` writes **a blank line before each heading** but the first. | The text view reads as sections; a blank line was never stored, so nothing round-trips differently. |
+| D22 | **The initials of a whole term rank right after prefix, before word starts** (amends D6; lead, after S1a's figures). | A complete abbreviation cannot be refined by typing more; a word start can. The person who types `be` for Back Extension has nothing left to type, while the one who wants Incline Bench Press types `n` and has it. Initials that leave words over (`bp` for Bench Press Close Grip) can still be extended and stay below word starts. Not taken: leaving all initials below word starts (measured: first pill 0.674, the term meant eighth for `be`); all initials above them. |
+| D23 | **In Smart a near miss — one slip, scattered letters — is offered only when nothing starts with what was typed** (no candidate in classes 0–4). Loose always lists them last. | While a person types `benc`, "Bent-over Row" and "Paul Becker" are each one edit away and filled the bar behind the Bench terms; `legd` on the way to Legday offered Legpress. A slip is worth assuming when what was typed leads nowhere. Not taken: always listing near misses last (S1a's behaviour, now Loose); hiding them behind any match at all (an unrelated "inside" hit would then hide the term a slip meant). Cost, accepted: a wrong last letter that still starts another term (`squar` with "Square Stance Deadlift" in the list) shows only that term. |
+| D24 | **A slip may also be the first two letters swapped** (amends D7, whose "the first letter right" otherwise stands). | Two thumbs alternate on a phone, and the first pair arrives out of order as often as any other (`ebnch`); every letter typed is still accounted for, and the check is one comparison. Not taken: any other edit on the first letter. |
 
 ## 4. The spec
 
@@ -87,19 +90,22 @@ Owner's decisions are his answers of 2026-12-05; the lead's are taken under D4 a
 | --- | --- | --- | --- |
 | 0 | exact | `T == Q` | `squat` → Squat |
 | 1 | prefix | `T` starts with `Q` | `ben`, `bench p` → Bench Press |
-| 2 | words | every token starts a word, the words in the tokens' order (leftmost assignment); one token: any word | `pres` → Bench Press; `ben pr` → Incline Bench Press |
-| 3 | words, any order | two tokens or more, each starting a different word, any order (longest token first, each taking the first free word it starts: the tokens' word sets are nested or disjoint, so this finds an assignment whenever one exists) | `pr ben` → Bench Press |
-| 4 | initials | one token of two letters or more that can be cut into pieces, each a non-empty start of the next word, from the first word on, at least two words used. Penalty = the term's words after the last one used, capped at 3: the initials of a whole term come first | `bp`, `benp`, `bpr` → Bench Press |
-| 5 | loose initials | the same starting at a later word or skipping words; penalty = first word's index + words skipped | `bp` → Incline Bench Press |
-| 6 | inside | `Q` occurs in `T`, not at a word start | `ench` → Bench Press |
-| 7 | slip | `compact` has four letters or more and: one token within one edit of a stretch of `T` that starts at a word start, first letter equal, the stretch one shorter, equal or one longer than the token; or several tokens assignable to different words where all start their word but one, which is three letters or more, first letter equal, and within one edit of its word's start. Penalty 0 when the stretch starts the term, else 1 | `bnech`, `sqaut`, `bennch p` |
-| 8 | scattered | the letters of `compact` occur in `T` in order. **Smart**: three letters or more, the first at a word start, and matching greedily from that word start spans at most `2 × letters + 2` code units. **Loose**: any ordered occurrence. Penalty = span − letters, capped | `bnch` → Bench Press |
+| 2 | whole initials | one token of two letters or more that can be cut into pieces, each a non-empty start of the next word, from the first word to the last — every word of the term is used (D22) | `bp`, `benp`, `bpr` → Bench Press; `be` → Back Extension |
+| 3 | words | every token starts a word, the words in the tokens' order (leftmost assignment); one token: any word | `pres` → Bench Press; `ben pr` → Incline Bench Press |
+| 4 | words, any order | two tokens or more, each starting a different word, any order (longest token first, each taking the first free word it starts: the tokens' word sets are nested or disjoint, so this finds an assignment whenever one exists) | `pr ben` → Bench Press |
+| 5 | initials | the same cut as class 2 from the first word on, at least two words used and at least one left over. Penalty = the term's words after the last one used, capped at 3 | `bp` → Bench Press Close Grip |
+| 6 | loose initials | the same starting at a later word or skipping words; penalty = first word's index + words skipped | `bp` → Incline Bench Press |
+| 7 | inside | `Q` occurs in `T`, not at a word start | `ench` → Bench Press |
+| 8 | slip | `compact` has four letters or more and: one token within one edit of a stretch that starts at a word start and stays inside that word, the stretch one shorter, equal or one longer than the token; or several tokens assignable to different words where all start their word but one, which is three letters or more and within one edit of its word's start. In both, the first letter is right, or the first two are swapped and nothing else differs (D24). Penalty 0 when the slipped word is the term's first, else 1 | `bnech`, `sqaut`, `bnch`, `ebnch`, `bennch p` |
+| 9 | scattered | the letters of `compact` occur in `T` in order. **Smart**: three letters or more, the first at a word start, and matching greedily from that word start spans at most `2 × letters + 2` code units. **Loose**: any ordered occurrence, its penalty the tightest span from any start. Penalty = span − letters, capped at 255 | `sqt` → Squat, `bnc` → Bench Press |
+
+Classes 0–4 are what **starts with what was typed**; 5–7 match it as typed, more loosely; 8 and 9 are the **near misses**. In the any-order and slip classes only a term's first 62 words can take a token (the assignment is one integer's bits); a query with no word character (`#`) can reach exact, prefix and inside only.
 
 One edit is the optimal-string-alignment distance 1: one substitution, one insertion, one deletion, or one swap of two adjacent letters. It is checked in one pass with no allocation (walk to the first difference, then try the four continuations); a test compares it with a plain dynamic-programming distance over generated strings.
 
 **Keywords.** Each keyword is classified like a term against its own text. The candidate's class is the better of its term's and its keywords'; at equal class a match on the term itself comes first.
 
-**Modes** (`VocabularyMatching`): `starts` admits classes 0–3; `smart` (the default) admits all, class 8 gated; `loose` admits all, class 8 ungated.
+**Modes** (`VocabularyMatching`): `starts` admits exact, prefix, words and words in any order (0, 1, 3, 4) — every token typed starts the term or one of its words, and nothing is read as an abbreviation; `smart` (the default) admits every class, the scattered one gated, and **keeps a near miss only when no candidate in scope landed in classes 0–4** (D23); `loose` admits every class, scattered ungated, the near misses always listed last.
 
 **Order of the result**: class; then term before keyword; then penalty; then — when the order is "most used" (§4.4) — the higher use; then the candidate's place in the published list, which is the lists' order and the lines' order. The remembered pick for `Q` (§4.4), if it matched in any admitted class, is first. The result is the first `limit`.
 
@@ -121,6 +127,8 @@ One edit is the optimal-string-alignment distance 1: one substitution, one inser
 | a word that is no term | at most 0.20 offered something, 0.35 pills a word |
 
 A figure that cannot be reached is reported with the cases that miss, not tuned around.
+
+**Measured on S1a** (`4d7827b1`: nine classes, before D22–D24; seed 7; first pill / first three / offered): later word 0.587 / 0.880 / 1.000 · initials 0.674 / 0.902 / 1.000 · two word starts 0.989 / 1.000 / 1.000 · swapped 0.967 / 1.000 / 1.000 · without vowels 0.853 / 0.989 / 1.000 · one slip 0.849 / 0.910 / 0.910 (offered 0.895–0.921 on the other seeds) · letters 1.61 and 2.69, unchanged · a word that is no term: 0.152 offered something, 0.15 pills a word. The two initials bars were missed: for `be` the term meant, Back Extension, stood eighth behind every "… Bench …" and "… Beans" — D22 is the answer. The slips still lost swap the first two letters (`ebnch`) — D24 — or fall in a later word cut to one or two letters (`leg rp`), which stays out. Benchmark: 0.40–0.46 ms a query over 5,003 candidates (0.14 ms for `bp`), held under 1.5 ms, on the desktop test runner.
 
 **With it, in S1**: the session is replaced only when what it shows changed (same range, same suggestions by identity, same scope names and flags → the instance is kept and nothing is notified); a session carries its folded query; list names are folded once per publish; `accept` adds the space only when the option says so (§4.5); the bar's strip returns to its start when the suggestions change, if S1 confirms it does not.
 
@@ -238,6 +246,7 @@ Exact anatomy, tokens, copy and states: §10.2 A for the editor and B for the li
 5. A heading's label is a scope (D11).
 6. The editor's text shows a blank line before a heading (D21).
 7. The number of pills, the space after an insert and the matching mode are options.
+8. In Smart, near misses are listed only when nothing starts with what was typed (D23); the old matcher always appended its scattered tier.
 
 ## 6. Facts from the tree (2026-12-05, `f310890e`)
 
@@ -267,7 +276,7 @@ Exact anatomy, tokens, copy and states: §10.2 A for the editor and B for the li
 
 | # | Slice | Holds | Status |
 | --- | --- | --- | --- |
-| S1 | The matcher, in two commits | **a** the engine alone: §4.1 to its acceptance table, the benchmark, the evaluation's floors raised, the call sites kept compiling on the defaults. **b** its wiring: the three S1 options of §4.5 (keys, accessors, snapshot fields — no page yet), and the controller, facade and bar repairs of §4.1's last paragraph | |
+| S1 | The matcher, in two commits | **a** the engine alone: §4.1 to its acceptance table, the benchmark, the evaluation's floors raised, the call sites kept compiling on the defaults. **b** the refinements D22–D24, and its wiring: the three S1 options of §4.5 (keys, accessors, snapshot fields — no page yet), and the controller, facade and bar repairs of §4.1's last paragraph | a `4d7827b1` (gate: 20,053 passed, 19 skipped; figures under §4.1's acceptance table) |
 | S2 | Grammar and scopes | §4.2, §4.3 | |
 | S3 | Learning | §4.4; the order option | |
 | S4 | Only by name | §4.6 (schema v58) | |
