@@ -59,6 +59,18 @@ class Vocabularies {
 
   static Vocabulary? byId(String id) => _byId[id];
 
+  /// The bare folded name of the enabled list [id] — the form both
+  /// resolvers also read, folded at publish time ([_bare]) — so a list
+  /// "🏋 Legs" and a section "Legs", one scope to `@legs:`, are told to be
+  /// one name; [VocabularySection.bareLabel] is a section's. Null for a
+  /// list this publish does not offer.
+  static String? bareNameOf(String id) {
+    for (final entry in _enabledNames) {
+      if (entry.vocabulary.id == id) return entry.bare;
+    }
+    return null;
+  }
+
   /// What was learned of the person's picks, laid out over [candidates] for
   /// the matcher; null while nothing is learned or nothing is published.
   /// Rebuilt by [updateUsage] and by every [updateCache], so a republish

@@ -444,11 +444,13 @@ void main() {
         );
 
     /// [core] adds a section ahead of Chest, so every key after it moves;
-    /// [chest] false takes the Chest heading out.
+    /// [chest] false takes the Chest heading out; [legsList] names the list
+    /// that shares its name with the section Legs.
     void publish({
       bool peopleByNameOnly = false,
       bool core = false,
       bool chest = true,
+      String legsList = 'Legs',
     }) {
       Vocabularies.updateCache([
         Vocabulary(
@@ -473,7 +475,7 @@ void main() {
         ),
         Vocabulary(
           id: 'legs',
-          name: 'Legs',
+          name: legsList,
           isEnabled: true,
           sortOrder: 1,
           items: [line('legs', 0, 'Sissy Squat')],
@@ -516,6 +518,20 @@ void main() {
       expect(offered(), ['Squat', 'Split Squat', 'Sissy Squat']);
       // A list and a section of one name: that name labels the scope.
       expect(suggestions.value?.scopeNames, ['Legs']);
+    });
+
+    test('a list whose name only decorates the section\'s is one name with '
+        'it, as the facade resolves them, the first spelling kept', () {
+      publish(legsList: '🏋 Legs');
+
+      type('@legs:sq');
+      expect(offered(), ['Squat', 'Split Squat', 'Sissy Squat']);
+      expect(suggestions.value?.scopeNames, ['🏋 Legs']);
+
+      // Names that differ by more than decoration stay two.
+      publish(legsList: 'Leg Day');
+      type('@leg:sq');
+      expect(suggestions.value?.scopeNames, ['Leg Day', 'Legs']);
     });
 
     test('a scope of two different names carries both', () {
@@ -1295,6 +1311,31 @@ void main() {
 
         expect(suggestions.value, isNull);
       });
+
+      test('a caret the keyboard moves out of the tag while composing '
+          'leaves it: put back, it opens nothing until typed in', () {
+        type('#le xyz', caret: 3);
+        expect(offered(), contains('#legpress'));
+
+        editor.edit(
+          const TextEditingValue(
+            text: '#le xyz',
+            selection: TextSelection.collapsed(offset: 6),
+            composing: TextRange(start: 4, end: 7),
+          ),
+        );
+        expect(suggestions.value, isNull);
+        editor.edit(
+          const TextEditingValue(
+            text: '#le xyz',
+            selection: TextSelection.collapsed(offset: 3),
+          ),
+        );
+        expect(suggestions.value, isNull);
+
+        editor.replaceSelection('g');
+        expect(offered(), contains('#legpress'));
+      });
     });
 
     group('a change nobody typed', () {
@@ -1971,6 +2012,238 @@ void main() {
       expect(editor.codeLines[0].text, 'squa ');
       keys('ben');
       expect(offered(), ['Bench Press']);
+    });
+
+    test('a term just written is not offered again: a Backspace over its '
+        'space opens nothing, and the next change to it is typing', () {
+      keys('squ');
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, 'Squat ');
+      editor.deleteBackward();
+      expect(editor.codeLines[0].text, 'Squat');
+      expect(suggestions.value, isNull);
+
+      // A letter erased from it, then typed again: an ordinary word.
+      editor.deleteBackward();
+      expect(offered(), ['Squat', 'Squat Jump']);
+      keys('t');
+      expect(offered(), ['Squat Jump']);
+    });
+
+    test('the same after the trigger, a placeholder, and a term of several '
+        'words, whose last word starts another term', () {
+      typeKey('x @squ');
+      suggestions.accept(suggestions.value!.suggestions.first);
+      editor.deleteBackward();
+      expect(editor.codeLines[0].text, 'x Squat');
+      expect(suggestions.value, isNull);
+
+      editor.text = '- {{exercise}}';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 14,
+      );
+      suggestions.accept(suggestions.value!.suggestions.first);
+      editor.deleteBackward();
+      expect(editor.codeLines[0].text, '- Squat');
+      expect(suggestions.value, isNull);
+
+      typeKey('x fro');
+      suggestions.accept(suggestions.value!.suggestions.single);
+      editor.deleteBackward();
+      expect(editor.codeLines[0].text, 'x Front Squat');
+      expect(suggestions.value, isNull);
+    });
+
+    test('a typed-over placeholder whose list offers nothing keeps its slot '
+        'from the other lists', () {
+      editor.text = '- {{people}}';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 12,
+      );
+      expect(offered(), ['Squire Tom']);
+      keys('dea');
+      expect(editor.codeLines[0].text, '- dea');
+      expect(suggestions.value, isNull, reason: 'Deadlift is not a person');
+
+      // Past the anchor's run, the next word is an ordinary one again.
+      keys('d  squ');
+      expect(offered(), ['Squat', 'Squat Jump']);
+      expect(suggestions.value!.isWord, isTrue);
+    });
+
+    test('a term gains no space before punctuation that closes onto it, in '
+        'every term session', () {
+      for (final next in const [
+        ',',
+        '.',
+        ';',
+        ':',
+        '!',
+        '?',
+        ')',
+        ']',
+        '}',
+        '"',
+        "'",
+        '…',
+      ]) {
+        typeKey('did squ$next then', caret: 7);
+        suggestions.accept(suggestions.value!.suggestions.first);
+        expect(editor.codeLines[0].text, 'did Squat$next then', reason: next);
+      }
+
+      typeKey('did @squ, then', caret: 8);
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, 'did Squat, then');
+
+      editor.text = '- {{exercise}}, then';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 14,
+      );
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, '- Squat, then');
+
+      editor.text = '- {{exercise}}.';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 14,
+      );
+      editor.replaceSelection('s');
+      expect(suggestions.value!.scopeNames, ['Exercises']);
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, '- Squat.');
+
+      // Any other character still gains the space.
+      typeKey('did squ-x', caret: 7);
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, 'did Squat -x');
+    });
+
+    test('a caret the keyboard moves out of the word while composing '
+        'leaves it: put back, it opens nothing until typed in', () {
+      editor.text = ' xyz';
+      editor.selection = const CodeLineSelection.collapsed(index: 0, offset: 0);
+      keys('squ');
+      expect(offered(), ['Squat', 'Squat Jump']);
+
+      editor.edit(
+        const TextEditingValue(
+          text: 'squ xyz',
+          selection: TextSelection.collapsed(offset: 6),
+          composing: TextRange(start: 4, end: 7),
+        ),
+      );
+      expect(suggestions.value, isNull);
+      editor.edit(
+        const TextEditingValue(
+          text: 'squ xyz',
+          selection: TextSelection.collapsed(offset: 3),
+        ),
+      );
+      expect(suggestions.value, isNull);
+
+      keys('a');
+      expect(offered(), ['Squat', 'Squat Jump']);
+    });
+
+    test('a range selection closes the session; the caret put back at the '
+        'word\'s end opens nothing until the next keystroke', () {
+      keys('squ');
+      expect(suggestions.value, isNotNull);
+
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 1,
+        extentIndex: 0,
+        extentOffset: 3,
+      );
+      expect(suggestions.value, isNull);
+      editor.selection = const CodeLineSelection.collapsed(index: 0, offset: 3);
+      expect(suggestions.value, isNull);
+
+      keys('a');
+      expect(offered(), ['Squat', 'Squat Jump']);
+    });
+
+    test('a word one unit past a trigger\'s longest run opens nothing', () {
+      final long = 'q' * (VocabularyTrigger.maxQueryLength + 6);
+      Vocabularies.updateCache([
+        Vocabulary(
+          id: 'long',
+          name: 'Long',
+          isEnabled: true,
+          sortOrder: 0,
+          items: [
+            VocabularyItem(
+              id: 'l0',
+              vocabularyId: 'long',
+              term: long,
+              sortOrder: 0,
+            ),
+          ],
+        ),
+      ]);
+
+      typeKey('x ${long.substring(0, VocabularyTrigger.maxQueryLength)}');
+      expect(offered(), [long]);
+      typeKey('x ${long.substring(0, VocabularyTrigger.maxQueryLength + 1)}');
+      expect(suggestions.value, isNull);
+    });
+
+    test('a dismissal is for the kind of session dismissed', () {
+      keys('@squ');
+      suggestions.dismiss();
+      for (var i = 0; i < 4; i++) {
+        editor.deleteBackward();
+      }
+      expect(editor.codeLines[0].text, '');
+      keys('squ');
+      expect(offered(), ['Squat', 'Squat Jump']);
+      expect(suggestions.value!.isWord, isTrue);
+
+      // The reverse: a trigger written over a dismissed word.
+      typeKey('x squ');
+      suggestions.dismiss();
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 5,
+      );
+      keys('@');
+      expect(suggestions.value!.isWord, isFalse);
+      expect(suggestions.value!.start, 2);
+    });
+
+    test('a dismissed word is that word: one letter erased and typed again '
+        'stays dismissed, another word written over it is offered', () {
+      keys('x squ');
+      suggestions.dismiss();
+      editor.deleteBackward();
+      keys('u');
+      expect(editor.codeLines[0].text, 'x squ');
+      expect(suggestions.value, isNull);
+
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 5,
+      );
+      keys('fro');
+      expect(editor.codeLines[0].text, 'x fro');
+      expect(offered(), ['Front Squat']);
     });
 
     test('switching the option off closes its session', () {

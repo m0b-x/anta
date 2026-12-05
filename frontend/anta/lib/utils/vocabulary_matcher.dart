@@ -379,6 +379,11 @@ class VocabularyMatcher {
   /// lines' — and that order breaks every tie. The scan never stops early: an
   /// exact match may stand after a full row of prefixes.
   ///
+  /// A term that two lists hold is one pill (D35) — both would write the
+  /// same letters: the better-placed copy stays, on equal keys the one
+  /// scanned first. The scope decides before that, so a scope naming the
+  /// second list alone reaches that list's own copy.
+  ///
   /// [exceptTerm] is left out before it is classified, compared with
   /// [VocabularyCandidate.term] letter for letter: the tag under the caret,
   /// which offering would change nothing. Removed after the scan it would
@@ -429,6 +434,7 @@ class VocabularyMatcher {
       for (final candidate in candidates) {
         if (!_inScope(candidate, scope)) continue;
         if (candidate.term == exceptTerm) continue;
+        if (_holdsTerm(head, candidate)) continue;
         head.add(candidate);
         if (head.length == limit) break;
       }
@@ -475,6 +481,8 @@ class VocabularyMatcher {
             matchClass == _wholeInitials && _startsAWord(candidate, prepared);
       }
       if (isPick) {
+        // No copy of its term is in the buffer: an earlier one that matched
+        // would have been the pick.
         pickedAt = i;
         continue;
       }
@@ -482,6 +490,21 @@ class VocabularyMatcher {
       if (count == limit &&
           !_ahead(key, k, keys[limit - 1], _useAt(use, picks[limit - 1]))) {
         continue;
+      }
+
+      // One pill per term (D35), checked only on the way in. The remembered
+      // pick stands for its term; of two copies the better placed stays —
+      // on equal keys the one scanned first, as twins share their use — and
+      // takes its twin's place, so no other candidate leaves for it.
+      if (pickedAt >= 0 && candidate.foldedTerm == remembered) continue;
+      final twin = _twinIn(candidates, picks, count, candidate);
+      if (twin >= 0) {
+        if (keys[twin] <= key) continue;
+        count--;
+        for (var j = twin; j < count; j++) {
+          keys[j] = keys[j + 1];
+          picks[j] = picks[j + 1];
+        }
       }
 
       var at = count < limit ? count++ : limit - 1;
@@ -538,6 +561,8 @@ class VocabularyMatcher {
       if (candidate.term == exceptTerm) continue;
       final k = use[i];
       if (count == limit && k <= use[picks[limit - 1]]) continue;
+      // Twins share their use: the copy scanned first stays.
+      if (_twinIn(candidates, picks, count, candidate) >= 0) continue;
       var at = count < limit ? count++ : limit - 1;
       while (at > 0 && use[picks[at - 1]] < k) {
         picks[at] = picks[at - 1];
@@ -546,6 +571,31 @@ class VocabularyMatcher {
       picks[at] = i;
     }
     return [for (var i = 0; i < count; i++) candidates[picks[i]]];
+  }
+
+  /// Where in the first [count] of [picks] a candidate of [candidate]'s
+  /// folded term stands, or -1.
+  static int _twinIn(
+    List<VocabularyCandidate> candidates,
+    Int32List picks,
+    int count,
+    VocabularyCandidate candidate,
+  ) {
+    for (var j = 0; j < count; j++) {
+      if (candidates[picks[j]].foldedTerm == candidate.foldedTerm) return j;
+    }
+    return -1;
+  }
+
+  /// Whether [head] already holds a candidate of [candidate]'s folded term.
+  static bool _holdsTerm(
+    List<VocabularyCandidate> head,
+    VocabularyCandidate candidate,
+  ) {
+    for (var j = 0; j < head.length; j++) {
+      if (head[j].foldedTerm == candidate.foldedTerm) return true;
+    }
+    return false;
   }
 
   /// The class [candidate] takes for [query] — the better of its term's and

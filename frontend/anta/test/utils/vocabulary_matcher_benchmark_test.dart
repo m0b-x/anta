@@ -213,6 +213,19 @@ void main() {
     for (final entry in medians.entries) {
       expect(entry.value, lessThan(_ceilingMicroseconds), reason: entry.key);
     }
+
+    // Beside the ceiling, a guard of the restriction itself: a candidate the
+    // word session tests stops at the prefix class. Over the same queries
+    // it measured under a fifth of Smart's cost with "most used"; reading
+    // every class again would bring it to all of it, still under the
+    // ceiling.
+    var restricted = 0.0;
+    var unrestricted = 0.0;
+    for (final name in queries.keys) {
+      restricted += medians['word, $name']!;
+      unrestricted += medians['smart, most used, $name']!;
+    }
+    expect(restricted, lessThan(unrestricted * _restrictedShare));
   }, tags: 'benchmark');
 }
 
@@ -226,3 +239,9 @@ void main() {
 /// only, "most used", a pick reached by scattered letters), 2026-12-06:
 /// 0.11 to 0.19 ms.
 const double _ceilingMicroseconds = 1500;
+
+/// The most the word session's restricted calls may cost, summed over the
+/// queries, against the same calls unrestricted in Smart with "most used"
+/// in the same run: 0.20 measured on 2026-12-06, so a loaded machine
+/// slowing both leaves room, and a lost short-circuit (1.0) does not.
+const double _restrictedShare = 0.6;

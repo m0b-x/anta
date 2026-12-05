@@ -243,9 +243,22 @@ class VocabularySuggestionController
   int _wordStart = -1;
   bool _wordTyped = false;
 
+  /// The term a completion just wrote — its line, where it starts and its
+  /// text — by the tag's rule: a Backspace over the space it gained is
+  /// typing, and the word it leaves at the caret starts that very term, so
+  /// the word session stays shut while the term still stands there whole.
+  int _acceptedTermLine = -1;
+  int _acceptedTermStart = -1;
+  String _acceptedTerm = '';
+
   /// The fewest letters a word needs before it is completed: under three,
   /// nearly every word of a sentence starts some term.
   static const int _wordMinLength = 3;
+
+  /// Punctuation that closes onto the word before it: a term accepted
+  /// before one gains no space (`did Squat, then`, not `Squat ,`), as no
+  /// one types one there.
+  static const String _closesOntoWord = ',.;:!?)]}"\'…';
 
   /// How many times the note's tags were read; the per-session promise is
   /// what tests pin.
@@ -282,6 +295,11 @@ class VocabularySuggestionController
   /// besides once the word is erased: what is typed from its first letter
   /// again is another word.
   bool _dismissedWord = false;
+
+  /// The first [_wordMinLength] units of the dismissed word. The dismissal
+  /// is for that word — more letters, or one erased and typed again — and
+  /// another word written at its start, over a selection, is offered.
+  String _dismissedWordHead = '';
 
   static List<VocabularyCandidate> _defaultCandidates() =>
       Vocabularies.candidates;
@@ -334,7 +352,8 @@ class VocabularySuggestionController
   /// A trailing space is added only when the next character is not already one,
   /// so accepting at the end of a line keeps typing flowing while filling
   /// `{{exercise}} 3x8` leaves the spacing that was already there — and for a
-  /// term only while the space option is on. A tag keeps its own rule.
+  /// term only while the space option is on, and never before punctuation
+  /// that closes onto it ([_closesOntoWord]). A tag keeps its own rule.
   void accept(VocabularyCandidate candidate) {
     final session = value;
     if (session == null) return;
@@ -356,7 +375,8 @@ class VocabularySuggestionController
         ? session.end >= text.length
         : _spaceAfterInsert &&
               (session.end >= text.length ||
-                  !_isSpace(text.codeUnitAt(session.end)));
+                  !_isSpace(text.codeUnitAt(session.end)) &&
+                      !_closesOntoWord.contains(text[session.end]));
 
     _clearAnchor();
     _leaveTag();
@@ -366,6 +386,10 @@ class VocabularySuggestionController
       _acceptedLine = session.lineIndex;
       _acceptedOffset = session.start;
       _acceptedTag = candidate.term;
+    } else {
+      _acceptedTermLine = session.lineIndex;
+      _acceptedTermStart = session.start;
+      _acceptedTerm = candidate.term;
     }
     value = null;
 
@@ -396,6 +420,9 @@ class VocabularySuggestionController
       _dismissedStart = session.start;
       _dismissedTag = session.isTag;
       _dismissedWord = session.isWord;
+      _dismissedWordHead = session.isWord
+          ? _headOf(session.lineIndex, session.start)
+          : '';
     }
     _clearAnchor();
     value = null;
@@ -440,9 +467,7 @@ class VocabularySuggestionController
 
     final session = _detect(previous);
 
-    if (session != null &&
-        session.lineIndex == _dismissedLine &&
-        session.start == _dismissedStart) {
+    if (session != null && _isDismissed(session)) {
       if (value != null) value = null;
       return;
     }
@@ -455,7 +480,35 @@ class VocabularySuggestionController
       return;
     }
     if (session.sameAs(value)) return;
+    _clearAcceptedTerm();
     value = session;
+  }
+
+  /// Whether [session] is the one dismissed: the same place and the same
+  /// kind — a trigger run dismissed there keeps no word typed later shut,
+  /// nor the reverse — and, for a word, still that word.
+  bool _isDismissed(VocabularySuggestionSession session) {
+    if (session.lineIndex != _dismissedLine ||
+        session.start != _dismissedStart ||
+        session.isTag != _dismissedTag ||
+        session.isWord != _dismissedWord) {
+      return false;
+    }
+    return !session.isWord ||
+        _controller.codeLines[session.lineIndex].text.startsWith(
+          _dismissedWordHead,
+          session.start,
+        );
+  }
+
+  /// The first [_wordMinLength] units from [start] on [lineIndex]; empty
+  /// where the line is shorter.
+  String _headOf(int lineIndex, int start) {
+    final lines = _controller.codeLines;
+    if (lineIndex < 0 || lineIndex >= lines.length) return '';
+    final text = lines[lineIndex].text;
+    final end = start + _wordMinLength;
+    return end > text.length ? '' : text.substring(start, end);
   }
 
   VocabularySuggestionSession? _detect(CodeLineEditingValue? previous) {
@@ -463,7 +516,10 @@ class VocabularySuggestionController
     final candidates = _candidateSource();
     final vocabulary = candidates.isNotEmpty;
     if (!vocabulary) _clearAnchor();
-    if (_controller.isComposing) return null;
+    if (_controller.isComposing) {
+      _leaveMovedLatches();
+      return null;
+    }
 
     final selection = _controller.selection;
     final lineIndex = selection.baseIndex;
@@ -573,7 +629,10 @@ class VocabularySuggestionController
       return null;
     }
     final anchored = _anchorSession(candidates, text, lineIndex, selection);
-    if (anchored != null) {
+    // A live anchor holds the caret inside its run, and that run is the
+    // placeholder's slot: a term from outside its list does not belong
+    // there, even when the list offers nothing for it.
+    if (anchored != null || _anchorOffset >= 0 && _anchorLine == lineIndex) {
       _leaveWord();
       return anchored;
     }
@@ -930,6 +989,17 @@ class VocabularySuggestionController
     required CodeLineEditingValue? previous,
   }) {
     final caret = selection.baseOffset;
+    if (_whileTyping && _acceptedTermStart >= 0) {
+      if (_holdsAcceptedTerm(text, lineIndex)) {
+        if (selection.isCollapsed &&
+            caret == _acceptedTermStart + _acceptedTerm.length) {
+          _leaveWord();
+          return null;
+        }
+      } else {
+        _clearAcceptedTerm();
+      }
+    }
     if (!_whileTyping ||
         !selection.isCollapsed ||
         caret > text.length ||
@@ -1009,23 +1079,29 @@ class VocabularySuggestionController
   /// The display names behind a resolved scope, for the bar's label: each
   /// list's name, then each section's label. What the facade no longer knows
   /// is dropped rather than rendered blank — a list can be deleted while a
-  /// session is open. Each name once, folded, the first spelling kept: a
-  /// scope whose members all share one name — a list "Legs" and its section
-  /// "Legs", or a section "Legs" in two lists — is labelled by it.
+  /// session is open. Each name once by its bare folded form — the one the
+  /// facade resolves by (D32) — the first spelling kept: a scope whose
+  /// members all share one name — a list "Legs" and its section "Legs", a
+  /// list "🏋 Legs" and a section "Legs", or a section "Legs" in two lists
+  /// — is labelled by it. A name that is all decoration is told apart by
+  /// its folded form.
   List<String> _scopeNames(VocabularyScope scope) {
     final names = <String>[];
     final seen = <String>{};
-    void add(String? name) {
-      if (name != null && seen.add(VocabularyMatcher.foldQuery(name))) {
-        names.add(name);
-      }
+    void add(String? name, String? bare) {
+      if (name == null) return;
+      final key = bare == null || bare.isEmpty
+          ? VocabularyMatcher.foldQuery(name)
+          : bare;
+      if (seen.add(key)) names.add(name);
     }
 
     for (final id in scope.listIds) {
-      add(Vocabularies.byId(id)?.name);
+      add(Vocabularies.byId(id)?.name, Vocabularies.bareNameOf(id));
     }
     for (final key in scope.sectionKeys) {
-      add(Vocabularies.sectionByKey(key)?.label);
+      final section = Vocabularies.sectionByKey(key);
+      add(section?.label, section?.bareLabel);
     }
     return names;
   }
@@ -1034,6 +1110,7 @@ class VocabularySuggestionController
     _clearAnchor();
     _leaveTag();
     _leaveWord();
+    _clearAcceptedTerm();
     _clearDismissal();
     _noteTags = const [];
     _noteTagsFrom = null;
@@ -1074,10 +1151,76 @@ class VocabularySuggestionController
     _wordTyped = false;
   }
 
+  /// Whether the term a completion wrote still stands whole where it was
+  /// written on [lineIndex]: a letter added to it or erased from it makes
+  /// the word an ordinary one again.
+  bool _holdsAcceptedTerm(String text, int lineIndex) {
+    final end = _acceptedTermStart + _acceptedTerm.length;
+    return lineIndex == _acceptedTermLine &&
+        end <= text.length &&
+        text.startsWith(_acceptedTerm, _acceptedTermStart) &&
+        (end == text.length ||
+            !VocabularyMatcher.isWordUnit(text.codeUnitAt(end)));
+  }
+
+  /// A caret the keyboard moved while composing, which detection waits
+  /// out, must still leave the word or the tag it was latched to: else the
+  /// latch outlives it, and the caret put back opens the bar with nothing
+  /// typed.
+  void _leaveMovedLatches() {
+    if (_wordStart < 0 && _tagOffset < 0) return;
+    final selection = _controller.selection;
+    final lineIndex = selection.baseIndex;
+    final lines = _controller.codeLines;
+    final line =
+        selection.isCollapsed && lineIndex >= 0 && lineIndex < lines.length
+        ? lines[lineIndex].text
+        : null;
+    final text =
+        line != null &&
+            line.length <= MarkdownEditorSpanBuilder.maxStyledLineLength
+        ? line
+        : null;
+    final caret = selection.baseOffset;
+    if (_wordStart >= 0 &&
+        (text == null ||
+            lineIndex != _wordLine ||
+            !_endsWordAt(text, _wordStart, caret))) {
+      _leaveWord();
+    }
+    if (_tagOffset >= 0 &&
+        (text == null ||
+            lineIndex != _tagLine ||
+            TagTrigger.matchAt(text, caret)?.hashOffset != _tagOffset)) {
+      _clearTag();
+    }
+  }
+
+  /// Whether [caret] ends the word that starts at [start] in [text].
+  static bool _endsWordAt(String text, int start, int caret) {
+    if (caret <= start ||
+        caret > text.length ||
+        caret - start > VocabularyTrigger.maxQueryLength ||
+        caret < text.length &&
+            VocabularyMatcher.isWordUnit(text.codeUnitAt(caret))) {
+      return false;
+    }
+    for (var i = start; i < caret; i++) {
+      if (!VocabularyMatcher.isWordUnit(text.codeUnitAt(i))) return false;
+    }
+    return true;
+  }
+
   void _clearAccepted() {
     _acceptedLine = -1;
     _acceptedOffset = -1;
     _acceptedTag = '';
+  }
+
+  void _clearAcceptedTerm() {
+    _acceptedTermLine = -1;
+    _acceptedTermStart = -1;
+    _acceptedTerm = '';
   }
 
   void _clearDismissal() {
@@ -1085,6 +1228,7 @@ class VocabularySuggestionController
     _dismissedStart = -1;
     _dismissedTag = false;
     _dismissedWord = false;
+    _dismissedWordHead = '';
   }
 
   static bool _isSpace(int unit) => unit == 0x20 || unit == 0x09;

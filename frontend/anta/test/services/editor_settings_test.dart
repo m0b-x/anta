@@ -208,6 +208,15 @@ void main() {
     );
   });
 
+  test('two snapshots that differ only in the order are unequal', () {
+    // The page hands the matcher a new snapshot only when this says it
+    // changed: an order left out of `props` would keep the old order.
+    final listed = EditorSettings(vocabularyOrder: VocabularyOrder.listed);
+
+    expect(listed, isNot(EditorSettings()));
+    expect(listed, EditorSettings(vocabularyOrder: VocabularyOrder.listed));
+  });
+
   test('the bundle agrees with every single-row getter', () async {
     await settings.setShowLineNumbers(true);
     await settings.setLiveMarkdownRendering(false);

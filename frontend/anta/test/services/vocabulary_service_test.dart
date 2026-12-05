@@ -636,6 +636,36 @@ void main() {
       );
     });
 
+    test('a placeholder\'s list/section names no switched-off section and '
+        'no disabled list, and reaches a list offered only by name', () async {
+      await service.createVocabulary(
+        name: 'Exercises',
+        terms: const [';; Legs', 'Squat', ';; Cardio ;; off', 'Sprint'],
+      );
+      final meals = await service.createVocabulary(
+        name: 'Meals',
+        terms: const [';; Breakfast', 'Oats'],
+      );
+      final people = await service.createVocabulary(
+        name: 'People',
+        terms: const [';; Coaches', 'Sasha'],
+      );
+      await service.setByNameOnly(people.id, true);
+
+      expect(Vocabularies.scopeForPlaceholder('exercises/cardio'), isNull);
+      final coaches = Vocabularies.sections.singleWhere(
+        (section) => section.label == 'Coaches',
+      );
+      expect(
+        Vocabularies.scopeForPlaceholder('people/coaches'),
+        VocabularyScope(sectionKeys: {coaches.key}),
+      );
+      expect(Vocabularies.scopeForPlaceholder('meals/breakfast'), isNotNull);
+
+      await service.setEnabled(meals.id, false);
+      expect(Vocabularies.scopeForPlaceholder('meals/breakfast'), isNull);
+    });
+
     test('a disabled list\'s sections never resolve', () async {
       final created = await service.createVocabulary(
         name: 'Exercises',

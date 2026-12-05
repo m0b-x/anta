@@ -1168,6 +1168,192 @@ void main() {
     });
   });
 
+  group('one pill per term (D35)', () {
+    VocabularyUsage usageOf(
+      List<VocabularyCandidate> candidates, {
+      Map<String, double> use = const {},
+      Map<String, String> picks = const {},
+    }) => VocabularyUsage(
+      keys: Float64List.fromList([
+        for (final c in candidates) use[c.term] ?? 0,
+      ]),
+      picks: picks,
+    );
+
+    final twins = [
+      candidate('Bench Press', itemSortOrder: 0),
+      candidate('Bench Dips', itemSortOrder: 1),
+      candidate('Bench Press', vocabularyId: 'v2', vocabularySortOrder: 1),
+    ];
+
+    test('a term two lists hold is offered once, the first list\'s copy, in '
+        'each mode', () {
+      for (final matching in VocabularyMatching.values) {
+        final results = VocabularyMatcher.match(
+          twins,
+          'bench',
+          options: VocabularyMatchOptions(matching: matching),
+        );
+        expect(terms(results), [
+          'Bench Press',
+          'Bench Dips',
+        ], reason: '$matching');
+        expect(results.first.vocabularyId, 'v1', reason: '$matching');
+      }
+      final words = VocabularyMatcher.match(twins, 'bench', prefixesOnly: true);
+      expect(terms(words), ['Bench Press', 'Bench Dips']);
+    });
+
+    test('the better-placed copy stays, the later list\'s when its keyword is '
+        'hit, and takes its twin\'s place', () {
+      final candidates = [
+        candidate('Bench Press', itemSortOrder: 0),
+        candidate('Bench Pull', itemSortOrder: 1),
+        candidate(
+          'Bench Press',
+          vocabularyId: 'v2',
+          vocabularySortOrder: 1,
+          keywords: ['bp'],
+        ),
+      ];
+
+      for (final limit in [8, 2]) {
+        final results = VocabularyMatcher.match(
+          candidates,
+          'bp',
+          options: VocabularyMatchOptions(limit: limit),
+        );
+        expect(terms(results), ['Bench Press', 'Bench Pull'], reason: '$limit');
+        expect(results.first.vocabularyId, 'v2', reason: '$limit');
+      }
+    });
+
+    test('the freed place goes to the next candidate', () {
+      final candidates = [
+        candidate('Bench Press', itemSortOrder: 0),
+        candidate('Bench Press', vocabularyId: 'v2', vocabularySortOrder: 1),
+        candidate('Bench Dips', vocabularyId: 'v2', vocabularySortOrder: 1),
+      ];
+      const two = VocabularyMatchOptions(limit: 2);
+
+      expect(
+        terms(VocabularyMatcher.match(candidates, 'bench', options: two)),
+        ['Bench Press', 'Bench Dips'],
+      );
+      expect(terms(VocabularyMatcher.match(candidates, '', options: two)), [
+        'Bench Press',
+        'Bench Dips',
+      ]);
+      expect(
+        terms(
+          VocabularyMatcher.match(
+            candidates,
+            '',
+            options: two,
+            usage: usageOf(candidates, use: {'Bench Press': 20500}),
+          ),
+        ),
+        ['Bench Press', 'Bench Dips'],
+      );
+    });
+
+    test('the remembered pick stands for its term, in front', () {
+      final candidates = [
+        candidate('Bench Press', itemSortOrder: 0),
+        candidate('Bench Pull', itemSortOrder: 1),
+        candidate(
+          'Bench Press',
+          vocabularyId: 'v2',
+          vocabularySortOrder: 1,
+          keywords: ['bp'],
+        ),
+      ];
+      // The first copy that matches is the pick, though its twin would be
+      // better placed.
+      final results = VocabularyMatcher.match(
+        candidates,
+        'bp',
+        usage: usageOf(candidates, picks: {'bp': 'bench press'}),
+      );
+      expect(terms(results), ['Bench Press', 'Bench Pull']);
+      expect(results.first.vocabularyId, 'v1');
+    });
+
+    test('a copy scanned before the pick that does not match leaves the pick '
+        'to its twin', () {
+      final candidates = [
+        candidate('Bench Press', itemSortOrder: 0),
+        candidate('Flat Row', itemSortOrder: 1),
+        candidate(
+          'Bench Press',
+          vocabularyId: 'v2',
+          vocabularySortOrder: 1,
+          keywords: ['flat'],
+        ),
+      ];
+
+      final results = VocabularyMatcher.match(
+        candidates,
+        'flat',
+        usage: usageOf(candidates, picks: {'flat': 'bench press'}),
+      );
+      expect(terms(results), ['Bench Press', 'Flat Row']);
+      expect(results.first.vocabularyId, 'v2');
+    });
+
+    test('no query offers the term once, by use and as listed', () {
+      final candidates = [
+        candidate('Squat', itemSortOrder: 0),
+        candidate('Bench Press', itemSortOrder: 1),
+        candidate('Bench Press', vocabularyId: 'v2', vocabularySortOrder: 1),
+        candidate('Row', vocabularyId: 'v2', vocabularySortOrder: 1),
+      ];
+      final usage = usageOf(candidates, use: {'Bench Press': 20500});
+
+      final byUse = VocabularyMatcher.match(candidates, '', usage: usage);
+      expect(terms(byUse), ['Bench Press', 'Squat', 'Row']);
+      expect(byUse.first.vocabularyId, 'v1');
+
+      final listed = VocabularyMatcher.match(
+        candidates,
+        '',
+        options: const VocabularyMatchOptions(order: VocabularyOrder.listed),
+        usage: usage,
+      );
+      expect(terms(listed), ['Squat', 'Bench Press', 'Row']);
+      expect(listed[1].vocabularyId, 'v1');
+    });
+
+    test('a scope naming the second list alone reaches its own copy', () {
+      const second = VocabularyScope(listIds: {'v2'});
+      for (final query in ['bench', '']) {
+        final results = VocabularyMatcher.match(twins, query, scope: second);
+        expect(terms(results), ['Bench Press'], reason: query);
+        expect(results.single.vocabularyId, 'v2', reason: query);
+      }
+    });
+
+    test('a list of unique terms, as a tag session passes, is unchanged', () {
+      final tags = [
+        candidate('#legday', itemSortOrder: 0),
+        candidate('#legs', itemSortOrder: 1),
+        candidate('#leg-press', itemSortOrder: 2),
+        candidate('#lunges', itemSortOrder: 3),
+      ];
+
+      expect(terms(VocabularyMatcher.match(tags, '#le', exceptTerm: '#legs')), [
+        '#legday',
+        '#leg-press',
+      ]);
+      expect(terms(VocabularyMatcher.match(tags, '')), [
+        '#legday',
+        '#legs',
+        '#leg-press',
+        '#lunges',
+      ]);
+    });
+  });
+
   group('what was learned', () {
     // A view aligned with [candidates]: `K` by term, 0 for the rest, and the
     // remembered picks by folded query → folded term.
@@ -1354,7 +1540,7 @@ void main() {
         final results = VocabularyMatcher.match(candidates, 'b', usage: usage);
 
         expect(results.first.vocabularyId, 'v1');
-        expect(terms(results), ['Bench Press', 'Bench Dips', 'Bench Press']);
+        expect(terms(results), ['Bench Press', 'Bench Dips']);
       });
 
       test('is not promoted out of scope, nor when it does not match', () {
