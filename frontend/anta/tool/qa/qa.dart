@@ -6602,7 +6602,7 @@ class FleetBootCommand extends FleetSubcommand {
         if (nowDevices.any((d) => d.serial == serial) ||
             nowQemus.any((q) => q.avd == name)) {
           releaseBootLock(ctx.paths.bootLock, lock);
-          return _bootOne(
+          return await _bootOne(
             ctx,
             host,
             emulator,

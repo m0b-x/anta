@@ -870,6 +870,9 @@ Future<bool> fireSharedRefresh({
     // answered: a work appended from an engine that is being torn down
     // would only queue one more read behind either.
     if (messagePair == null || trigger.stoppedByPlatform) return false;
+    // The trigger has ended, so `_firing` is given up before the hand-over, not after it:
+    // awaited here, a work fired meanwhile would lose its trigger to this one's `finally`.
+    // ignore: unawaited_return_in_try_block
     return _freshWorkHandedOver(
       messagePair,
       messageScheduler,

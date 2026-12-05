@@ -151,6 +151,9 @@ class BodySearchIndexer {
       final database = await AppDatabase.getInstance();
       if (generation != DatabaseLifecycle.generation) {
         _opening = null;
+        // The open that starts over has its own catch. Awaited here, its failure would
+        // clear the slot a second time and with it an open a later caller had started.
+        // ignore: unawaited_return_in_try_block
         return getInstance();
       }
       final indexer = BodySearchIndexer(database: database);

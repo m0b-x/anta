@@ -778,12 +778,12 @@ class _SharedReader {
       if (next != null) {
         await dao.setValue(SyncDao.keySharedCursor(name), next.value);
       }
-      if (newer != null) {
+      if (newer case final newest?) {
         final known = int.tryParse(
           await dao.getValue(SyncDao.keySharedNewerWire) ?? '',
         );
-        if (known == null || newer > known) {
-          await dao.setValue(SyncDao.keySharedNewerWire, '$newer');
+        if (known == null || newest > known) {
+          await dao.setValue(SyncDao.keySharedNewerWire, '$newest');
         }
       }
     });
