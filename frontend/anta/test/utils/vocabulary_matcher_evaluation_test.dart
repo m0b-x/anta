@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/models/vocabulary_learning.dart';
+import 'package:anta/models/vocabulary_usage.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
 
 /// The matcher judged the way it is used: a person with a few lists reaches
@@ -16,7 +18,7 @@ import 'package:anta/utils/vocabulary_matcher.dart';
 /// kinds of curl), a meals list, a short list of people, and Romanian and
 /// German terms that are typed without their diacritics.
 ///
-/// Two kinds of figure:
+/// Three kinds of figure:
 /// - **per way of reaching** — for each [_Reach], over every term it applies
 ///   to: how often the term meant is the first pill, among the first three
 ///   (what a 360-wide phone shows without scrolling the strip), and offered
@@ -24,7 +26,11 @@ import 'package:anta/utils/vocabulary_matcher.dart';
 /// - **letters to the pill** — typing a term from its start, how many letters
 ///   it takes until that term is among the first three pills, and until it is
 ///   the first. This is the feature's whole value: a completion has to cost
-///   less than the word.
+///   less than the word;
+/// - **the replay** — one person logging sessions, every pick taught to the
+///   editor, and their next picks measured with "most used" against the same
+///   person with nothing learned. The two figures above read no usage, so
+///   they are the "as listed" figures and do not move with it.
 ///
 /// The floors are what was measured rounded down to two decimals, the
 /// ceilings rounded up, and a floor only moves up; so a change to the
@@ -49,6 +55,10 @@ void main() {
       print(_noise(lists));
       // ignore: avoid_print
       print('keyword initials: ${_keywordInitials()}');
+      for (final seed in [7, 1, 2, 3]) {
+        // ignore: avoid_print
+        print('seed $seed, ${_replay(lists, seed: seed)}');
+      }
     });
   }
 
@@ -180,6 +190,54 @@ void main() {
     expect(figures.first, greaterThanOrEqualTo(0.84), reason: reason);
     expect(figures.firstThree, greaterThanOrEqualTo(1.00), reason: reason);
     expect(figures.offered, greaterThanOrEqualTo(1.00), reason: reason);
+  });
+
+  test('a person\'s picks shorten the way to their next terms', () {
+    // Measured 2026-12-05, seed 7: after 60 sessions of eight picks (85
+    // terms learned, 65 pairs), over the next 200 picks — 2.745 letters to
+    // the first pill with nothing learned, 1.495 with "most used"; the bare
+    // trigger offers the next term first 0.005 → 0.285, among the first
+    // three 0.100 → 0.435, on the bar 0.125 → 0.620. Each floor is the
+    // figure rounded down, each ceiling rounded up.
+    final replay = _replay(lists, seed: 7);
+    final reason = '$replay';
+    expect(replay.lettersNone, lessThanOrEqualTo(2.75), reason: reason);
+    expect(replay.lettersLearned, lessThanOrEqualTo(1.50), reason: reason);
+    expect(
+      replay.bareLearned.first,
+      greaterThanOrEqualTo(0.28),
+      reason: reason,
+    );
+    expect(
+      replay.bareLearned.firstThree,
+      greaterThanOrEqualTo(0.43),
+      reason: reason,
+    );
+    expect(
+      replay.bareLearned.offered,
+      greaterThanOrEqualTo(0.62),
+      reason: reason,
+    );
+  });
+
+  test('other people gain as much', () {
+    // Measured: 0.745 to 0.970 letters fewer to the first pill over seeds 1,
+    // 2 and 3, and the bare trigger's first pill the next term 0.205 to
+    // 0.275 of the time.
+    for (final seed in [1, 2, 3]) {
+      final replay = _replay(lists, seed: seed);
+      final reason = 'seed $seed, $replay';
+      expect(
+        replay.lettersNone - replay.lettersLearned,
+        greaterThanOrEqualTo(0.74),
+        reason: reason,
+      );
+      expect(
+        replay.bareLearned.first,
+        greaterThanOrEqualTo(0.20),
+        reason: reason,
+      );
+    }
   });
 
   test('other seeds slip differently and hold a floor', () {
@@ -375,6 +433,144 @@ _Cost _lettersToPill(_Lists lists) {
 
   final terms = lists.candidates.length;
   return _Cost(toFirstThree / terms, toFirst / terms, length / terms, terms);
+}
+
+/// The sessions the replayed person logs before the figures are taken, and
+/// the terms each session logs.
+const int _replaySessions = 60;
+const int _replayPicksPerSession = 8;
+
+/// The picks the figures are taken over, after the sessions.
+const int _replayMeasuredPicks = 200;
+
+/// One person and their next picks, measured with what their sessions taught
+/// the editor and with nothing learned.
+class _Replay {
+  /// Letters typed until the term is the first pill, from the bare trigger
+  /// on (zero when the bare trigger already offers it first).
+  final double lettersLearned;
+  final double lettersNone;
+
+  /// Where the bare trigger offers the next term: first, among the first
+  /// three, on the bar at all.
+  final _Figures bareLearned;
+  final _Figures bareNone;
+
+  final int terms;
+  final int pairs;
+
+  const _Replay({
+    required this.lettersLearned,
+    required this.lettersNone,
+    required this.bareLearned,
+    required this.bareNone,
+    required this.terms,
+    required this.pairs,
+  });
+
+  @override
+  String toString() =>
+      'replay after $_replaySessions sessions of $_replayPicksPerSession '
+      'picks ($terms terms learned, $pairs pairs), over the next '
+      '$_replayMeasuredPicks picks:\n'
+      '  nothing learned: ${lettersNone.toStringAsFixed(3)} letters to the '
+      'first pill; bare trigger $bareNone\n'
+      '  most used:       ${lettersLearned.toStringAsFixed(3)} letters to the '
+      'first pill; bare trigger $bareLearned';
+}
+
+/// Where [candidate] stands among the pills for [query] with [usage], or -1.
+int _rankWith(
+  _Lists lists,
+  String query,
+  VocabularyCandidate candidate,
+  VocabularyUsage? usage,
+) {
+  final offered = VocabularyMatcher.match(
+    lists.candidates,
+    query,
+    usage: usage,
+  );
+  for (var i = 0; i < offered.length; i++) {
+    if (identical(offered[i], candidate)) return i;
+  }
+  return -1;
+}
+
+/// A person who logs a few terms most days and the rest now and then — a
+/// Zipf draw over the lists in an order of their own — replayed through
+/// [_replaySessions] sessions, one day apart. Each pick is recorded with the
+/// letters that reached it: typed from the trigger on until the term stands
+/// among the first three pills, the whole term when it never does.
+_Replay _replay(_Lists lists, {required int seed}) {
+  final random = Random(seed);
+  final candidates = lists.candidates;
+  final habit = [...candidates]..shuffle(random);
+  final weights = [
+    for (var rank = 0; rank < habit.length; rank++) 1 / pow(rank + 1, 1.1),
+  ];
+  final total = weights.fold<double>(0, (sum, w) => sum + w);
+  VocabularyCandidate draw() {
+    var left = random.nextDouble() * total;
+    for (var i = 0; i < habit.length; i++) {
+      left -= weights[i];
+      if (left <= 0) return habit[i];
+    }
+    return habit.last;
+  }
+
+  final folded = [for (final candidate in candidates) candidate.foldedTerm];
+  final learning = VocabularyLearning();
+  var day = DateTime.utc(2026, 1, 1);
+  for (var session = 0; session < _replaySessions; session++) {
+    for (var pick = 0; pick < _replayPicksPerSession; pick++) {
+      // Republished after every pick, as the facade does.
+      final usage = VocabularyUsage.of(folded, learning);
+      final term = draw();
+      final text = term.foldedTerm;
+      var query = text;
+      for (var typed = 0; typed <= text.length; typed++) {
+        final rank = _rankWith(lists, text.substring(0, typed), term, usage);
+        if (rank >= 0 && rank < 3) {
+          query = text.substring(0, typed);
+          break;
+        }
+      }
+      learning.record(VocabularyMatcher.foldQuery(query), text, day);
+    }
+    day = day.add(const Duration(days: 1));
+  }
+
+  final usage = VocabularyUsage.of(folded, learning);
+  int lettersToFirst(VocabularyCandidate term, VocabularyUsage? usage) {
+    final text = term.foldedTerm;
+    for (var typed = 0; typed <= text.length; typed++) {
+      if (_rankWith(lists, text.substring(0, typed), term, usage) == 0) {
+        return typed;
+      }
+    }
+    return text.length + 1;
+  }
+
+  var lettersLearned = 0;
+  var lettersNone = 0;
+  final bareLearned = _Figures();
+  final bareNone = _Figures();
+  for (var i = 0; i < _replayMeasuredPicks; i++) {
+    final term = draw();
+    lettersLearned += lettersToFirst(term, usage);
+    lettersNone += lettersToFirst(term, null);
+    bareLearned.record(_rankWith(lists, '', term, usage));
+    bareNone.record(_rankWith(lists, '', term, null));
+  }
+  return _Replay(
+    lettersLearned: lettersLearned / _replayMeasuredPicks,
+    lettersNone: lettersNone / _replayMeasuredPicks,
+    bareLearned: bareLearned,
+    bareNone: bareNone,
+    terms: learning.terms.length,
+    pairs: learning.picks.length,
+  );
 }
 
 class _Noise {

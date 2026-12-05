@@ -1,4 +1,6 @@
-﻿import 'package:flutter/services.dart';
+﻿import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -8,6 +10,8 @@ import 'package:anta/controllers/vocabulary_suggestion_controller.dart';
 import 'package:anta/models/catalog_tag.dart';
 import 'package:anta/models/vocabulary.dart';
 import 'package:anta/models/vocabulary_item.dart';
+import 'package:anta/models/vocabulary_learning.dart';
+import 'package:anta/models/vocabulary_usage.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
 import 'package:anta/utils/vocabulary_trigger.dart';
 
@@ -1306,5 +1310,207 @@ void main() {
 
     ime('@be');
     expect(offered(), ['Bench Press']);
+  });
+
+  group('what was learned', () {
+    final picked = <(String, String)>[];
+    VocabularyUsage? usage;
+
+    setUp(() {
+      picked.clear();
+      usage = null;
+      suggestions.dispose();
+      suggestions = VocabularySuggestionController(
+        controller: editor,
+        onInsert: (insertion) {
+          editor.replaceSelection(
+            insertion.text,
+            CodeLineSelection(
+              baseIndex: insertion.lineIndex,
+              baseOffset: insertion.start,
+              extentIndex: insertion.lineIndex,
+              extentOffset: insertion.end,
+            ),
+          );
+        },
+        usageSource: () => usage,
+        onPick: (query, candidate) => picked.add((query, candidate.term)),
+      )..configure(enabled: true, trigger: '@');
+    });
+
+    /// What the facade would publish for [learning] over its candidates.
+    VocabularyUsage usageFor(VocabularyLearning learning) => VocabularyUsage.of(
+      [for (final candidate in Vocabularies.candidates) candidate.foldedTerm],
+      learning,
+    );
+
+    test('a trigger session reports the pick with its folded query', () {
+      type('- 3x8 @BÉN');
+      suggestions.accept(suggestions.value!.suggestions.single);
+
+      expect(picked, [('ben', 'Bench Press')]);
+      expect(editor.codeLines[0].text, '- 3x8 Bench Press ');
+    });
+
+    test('the bare trigger reports an empty query', () {
+      type('@');
+      suggestions.accept(
+        suggestions.value!.suggestions.firstWhere((c) => c.term == 'Oats'),
+      );
+
+      expect(picked, [('', 'Oats')]);
+    });
+
+    test('a placeholder and an anchor report what they matched', () {
+      type('- {{dead}} 3x8', caret: 8);
+      suggestions.accept(suggestions.value!.suggestions.single);
+
+      editor.text = '- {{exercise}} 3x8';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 14,
+      );
+      suggestions.accept(suggestions.value!.suggestions.first);
+
+      editor.text = '- {{exercise}} 3x8';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 14,
+      );
+      editor.replaceSelection('ben');
+      suggestions.accept(suggestions.value!.suggestions.single);
+
+      expect(picked, [
+        ('dead', 'Deadlift'),
+        ('', 'Bench Press'),
+        ('ben', 'Bench Press'),
+      ]);
+    });
+
+    test('a dismissed session reports nothing', () {
+      type('@ben');
+      suggestions.dismiss();
+
+      expect(picked, isEmpty);
+    });
+
+    test('the most used term heads the bare trigger, and the order alone '
+        'replaces an open session\'s pills', () {
+      final learning = VocabularyLearning()
+        ..record('', 'oats', DateTime.utc(2026, 1, 1));
+      usage = usageFor(learning);
+
+      type('@');
+      expect(offered(), ['Oats', 'Bench Press', 'Deadlift']);
+
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        options: const VocabularyMatchOptions(order: VocabularyOrder.listed),
+      );
+      expect(offered(), ['Bench Press', 'Deadlift', 'Oats']);
+
+      suggestions.configure(enabled: true, trigger: '@');
+      expect(offered(), ['Oats', 'Bench Press', 'Deadlift']);
+    });
+
+    test('the pick remembered for the letters typed leads', () {
+      Vocabularies.updateCache([
+        const Vocabulary(
+          id: 'v1',
+          name: 'Exercises',
+          isEnabled: true,
+          sortOrder: 0,
+          items: [
+            VocabularyItem(
+              id: 'i1',
+              vocabularyId: 'v1',
+              term: 'Row',
+              sortOrder: 0,
+            ),
+            VocabularyItem(
+              id: 'i2',
+              vocabularyId: 'v1',
+              term: 'Rope Climb',
+              sortOrder: 1,
+            ),
+            VocabularyItem(
+              id: 'i3',
+              vocabularyId: 'v1',
+              term: 'Barbell Row',
+              sortOrder: 2,
+            ),
+          ],
+        ),
+      ]);
+      type('@r');
+      expect(offered(), ['Row', 'Rope Climb', 'Barbell Row']);
+
+      usage = usageFor(
+        VocabularyLearning()
+          ..record('r', 'barbell row', DateTime.utc(2026, 1, 1)),
+      );
+      type('');
+      type('@r');
+
+      expect(offered(), ['Barbell Row', 'Row', 'Rope Climb']);
+    });
+
+    test('a tag session neither reads the usage nor reports its pick', () {
+      TagCatalog.updateCache(const [
+        CatalogTag(tag: 'legpress', folded: 'legpress', noteCount: 7),
+        CatalogTag(tag: 'Legday', folded: 'legday', noteCount: 5),
+        CatalogTag(tag: 'lunge', folded: 'lunge', noteCount: 1),
+      ]);
+      addTearDown(TagCatalog.resetCache);
+      // A view as long as the tag candidates, so only the session's own
+      // refusal keeps it from reordering them.
+      usage = VocabularyUsage(
+        keys: Float64List.fromList([1, 2, 3]),
+        picks: const {'l': '#lunge'},
+      );
+
+      editor.text = '#';
+      editor.selection = const CodeLineSelection.collapsed(index: 0, offset: 1);
+      editor.replaceSelection('l');
+      expect(offered(), ['#legpress', '#Legday', '#lunge']);
+
+      suggestions.accept(suggestions.value!.suggestions.first);
+      expect(editor.codeLines[0].text, '#legpress ');
+      expect(picked, isEmpty);
+    });
+  });
+
+  test('the facade\'s usage is read by default, and never over candidates '
+      'of another source', () {
+    Vocabularies.updateUsage(
+      VocabularyLearning()..record('', 'oats', DateTime.utc(2026, 1, 1)),
+    );
+
+    type('@');
+    expect(offered(), ['Oats', 'Bench Press', 'Deadlift']);
+
+    final other = CodeLineEditingController();
+    final own = VocabularySuggestionController(
+      controller: other,
+      onInsert: (_) {},
+      candidateSource: () => Vocabularies.candidates.reversed.toList(),
+    )..configure(enabled: true, trigger: '@');
+    addTearDown(() {
+      own.dispose();
+      other.dispose();
+    });
+    other.text = '@';
+    other.selection = const CodeLineSelection.collapsed(index: 0, offset: 1);
+
+    expect(
+      [for (final candidate in own.value!.suggestions) candidate.term],
+      ['Oats', 'Deadlift', 'Bench Press'],
+      reason: 'its own list order, with no view laid over it',
+    );
   });
 }

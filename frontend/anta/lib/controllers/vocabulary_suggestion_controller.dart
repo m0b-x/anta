@@ -5,6 +5,7 @@ import 'package:re_editor/re_editor.dart';
 import '../constants/settings_keys.dart';
 import '../constants/tag_catalog.dart';
 import '../constants/vocabularies.dart';
+import '../models/vocabulary_usage.dart';
 import '../utils/ghost_text.dart';
 import '../utils/markdown_editor_span_builder.dart';
 import '../utils/tag_extractor.dart';
@@ -129,10 +130,14 @@ class VocabularySuggestionController
     required this.onInsert,
     List<VocabularyCandidate> Function()? candidateSource,
     List<VocabularyCandidate> Function()? tagSource,
+    VocabularyUsage? Function()? usageSource,
     bool Function()? isProgrammaticEdit,
+    this.onPick,
   }) : _controller = controller,
        _candidateSource = candidateSource ?? _defaultCandidates,
        _tagSource = tagSource ?? _defaultTags,
+       _usageSource =
+           usageSource ?? (candidateSource == null ? _defaultUsage : null),
        _isProgrammaticEdit = isProgrammaticEdit,
        super(null) {
     _seen = _controller.value;
@@ -143,6 +148,21 @@ class VocabularySuggestionController
   final void Function(VocabularyInsertion insertion) onInsert;
   final List<VocabularyCandidate> Function() _candidateSource;
   final List<VocabularyCandidate> Function() _tagSource;
+
+  /// What was learned of the picks, laid out for [_candidateSource]'s
+  /// candidates; asked once per vocabulary match, never for a tag (D18).
+  /// The facade's view by default only while the candidates are the
+  /// facade's too: a view laid over other candidates would rank them by
+  /// the wrong terms. Without one nothing learned orders the pills.
+  final VocabularyUsage? Function()? _usageSource;
+
+  /// Told of every term accepted in a vocabulary session — the trigger, a
+  /// placeholder, an anchor — with the session's folded query, so the
+  /// editor learns what those letters mean. Never told of a tag. A
+  /// controller built without one teaches nothing: the settings page's
+  /// try-it field must not change the order it demonstrates.
+  final void Function(String foldedQuery, VocabularyCandidate candidate)?
+  onPick;
 
   /// Whether the host is writing into the editor from code right now — a
   /// toolbar shortcut, a counter value, a template. Such a write is no
@@ -235,6 +255,8 @@ class VocabularySuggestionController
 
   static List<VocabularyCandidate> _defaultTags() => TagCatalog.candidates;
 
+  static VocabularyUsage? _defaultUsage() => Vocabularies.usage;
+
   /// Applies the user's settings. Cheap to call on every settings return —
   /// re-detects only when something actually changed.
   ///
@@ -321,6 +343,7 @@ class VocabularySuggestionController
     } finally {
       _accepting = false;
     }
+    if (!session.isTag) onPick?.call(session.query, candidate);
   }
 
   /// Closes the bar and keeps it closed for this query. Moving the caret
@@ -464,6 +487,7 @@ class VocabularySuggestionController
           query,
           scope: scoped ? scope : null,
           options: _options,
+          usage: _usageSource?.call(),
         );
         if (suggestions.isNotEmpty) {
           _leaveTag();
@@ -729,6 +753,7 @@ class VocabularySuggestionController
       query,
       scope: scope,
       options: _options,
+      usage: _usageSource?.call(),
     );
     if (suggestions.isEmpty) return null;
 
@@ -792,6 +817,7 @@ class VocabularySuggestionController
       run,
       scope: scope,
       options: _options,
+      usage: _usageSource?.call(),
     );
     if (suggestions.isEmpty) return null;
 

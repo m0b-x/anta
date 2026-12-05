@@ -2,8 +2,8 @@ import 'package:equatable/equatable.dart';
 
 import '../constants/font_constants.dart';
 import '../constants/settings_keys.dart';
-import '../utils/vocabulary_matcher.dart';
 import 'utility_button_config.dart';
+import 'vocabulary_match_options.dart';
 
 /// Value-equal snapshot of every setting the note editor page reads.
 ///
@@ -76,6 +76,10 @@ class EditorSettings extends Equatable {
 
   final bool vocabularySpaceAfterInsert;
 
+  /// Whether what was picked orders the pills; read back to the default when
+  /// the stored row is outside its set, like the two above.
+  final VocabularyOrder vocabularyOrder;
+
   final double editorFontSize;
   final double previewFontSize;
 
@@ -122,6 +126,7 @@ class EditorSettings extends Equatable {
         SettingsKeys.defaultVocabularyMaxSuggestions,
     this.vocabularySpaceAfterInsert =
         SettingsKeys.defaultVocabularySpaceAfterInsert,
+    this.vocabularyOrder = VocabularyOrder.mostUsed,
     this.editorFontSize = FontConstants.defaultFontSize,
     this.previewFontSize = FontConstants.defaultFontSize,
     this.hapticFeedback = SettingsKeys.defaultHapticFeedback,
@@ -142,10 +147,11 @@ class EditorSettings extends Equatable {
   /// the rendered note.
   bool get canPreview => previewModeEnabled || !liveMarkdownRendering;
 
-  /// The two matcher settings as the value the suggestion controller takes.
+  /// The three matcher settings as the value the suggestion controller takes.
   VocabularyMatchOptions get vocabularyMatchOptions => VocabularyMatchOptions(
     matching: vocabularyMatching,
     limit: vocabularyMaxSuggestions,
+    order: vocabularyOrder,
   );
 
   EditorSettings copyWith({
@@ -170,6 +176,7 @@ class EditorSettings extends Equatable {
     VocabularyMatching? vocabularyMatching,
     int? vocabularyMaxSuggestions,
     bool? vocabularySpaceAfterInsert,
+    VocabularyOrder? vocabularyOrder,
     double? editorFontSize,
     double? previewFontSize,
     bool? hapticFeedback,
@@ -206,6 +213,7 @@ class EditorSettings extends Equatable {
           vocabularyMaxSuggestions ?? this.vocabularyMaxSuggestions,
       vocabularySpaceAfterInsert:
           vocabularySpaceAfterInsert ?? this.vocabularySpaceAfterInsert,
+      vocabularyOrder: vocabularyOrder ?? this.vocabularyOrder,
       editorFontSize: editorFontSize ?? this.editorFontSize,
       previewFontSize: previewFontSize ?? this.previewFontSize,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
@@ -238,6 +246,7 @@ class EditorSettings extends Equatable {
     vocabularyMatching,
     vocabularyMaxSuggestions,
     vocabularySpaceAfterInsert,
+    vocabularyOrder,
     editorFontSize,
     previewFontSize,
     hapticFeedback,

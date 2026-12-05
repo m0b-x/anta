@@ -28,6 +28,16 @@ int _decodeVocabularyMaxSuggestions(String? raw) {
       : SettingsKeys.defaultVocabularyMaxSuggestions;
 }
 
+/// A stored value outside [VocabularyOrder] reads as the default.
+VocabularyOrder _decodeVocabularyOrder(String? raw) {
+  for (final order in VocabularyOrder.values) {
+    if (order.storedName == raw) return order;
+  }
+  return VocabularyOrder.values.firstWhere(
+    (order) => order.storedName == SettingsKeys.defaultVocabularyOrder,
+  );
+}
+
 /// A stored name outside [VocabularyEditorMode] reads as the default.
 VocabularyEditorMode _decodeVocabularyEditorMode(String? raw) =>
     VocabularyEditorMode.values.asNameMap()[raw] ??
@@ -60,6 +70,7 @@ const List<String> _editorSettingsKeys = [
   SettingsKeys.vocabularyMatching,
   SettingsKeys.vocabularyMaxSuggestions,
   SettingsKeys.vocabularySpaceAfterInsert,
+  SettingsKeys.vocabularyOrder,
   SettingsKeys.editorFontSize,
   SettingsKeys.previewFontSize,
   SettingsKeys.hapticFeedback,
@@ -217,6 +228,20 @@ mixin _EditorSettings on _GeneralSettings {
 
   Future<void> setVocabularySpaceAfterInsert(bool value) async {
     await _setBool(SettingsKeys.vocabularySpaceAfterInsert, value);
+  }
+
+  /// Whether what was picked orders the suggestions.
+  Future<VocabularyOrder> getVocabularyOrder() async {
+    return _decodeVocabularyOrder(
+      await _db.userSettingsDao.getValue(SettingsKeys.vocabularyOrder),
+    );
+  }
+
+  Future<void> setVocabularyOrder(VocabularyOrder value) async {
+    await _db.userSettingsDao.setValue(
+      SettingsKeys.vocabularyOrder,
+      value.storedName,
+    );
   }
 
   /// The view the list editor was last used in. Read by that page alone, so
@@ -382,6 +407,9 @@ mixin _EditorSettings on _GeneralSettings {
       vocabularySpaceAfterInsert: _decodeBool(
         values[SettingsKeys.vocabularySpaceAfterInsert],
         SettingsKeys.defaultVocabularySpaceAfterInsert,
+      ),
+      vocabularyOrder: _decodeVocabularyOrder(
+        values[SettingsKeys.vocabularyOrder],
       ),
       editorFontSize: _decodeDouble(
         values[SettingsKeys.editorFontSize],

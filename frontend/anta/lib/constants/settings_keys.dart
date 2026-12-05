@@ -61,6 +61,15 @@ class SettingsKeys {
   static const String vocabularySpaceAfterInsert =
       'vocabulary_space_after_insert';
 
+  /// `listed` or `most_used` — a `VocabularyOrder.storedName`.
+  static const String vocabularyOrder = 'vocabulary_order';
+
+  /// The learned use of each term and the remembered picks, one JSON value
+  /// (`VocabularyLearning.encode`). Read and written only over the database
+  /// the vocabulary service was opened on, never through the editor's keyed
+  /// bundle; a backup carries it as it carries every other setting.
+  static const String vocabularyLearning = 'vocabulary_learning';
+
   /// `list` or `text` — a `VocabularyEditorMode` name: the view the list
   /// editor was last used in.
   static const String vocabularyEditorMode = 'vocabulary_editor_mode';
@@ -680,6 +689,7 @@ class SettingsKeys {
   static const String defaultVocabularyMatching = 'smart';
   static const int defaultVocabularyMaxSuggestions = 8;
   static const bool defaultVocabularySpaceAfterInsert = true;
+  static const String defaultVocabularyOrder = 'most_used';
 
   /// A first visit opens the rows: they need no syntax to use.
   static const String defaultVocabularyEditorMode = 'list';

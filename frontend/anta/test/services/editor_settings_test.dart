@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/font_constants.dart';
@@ -90,6 +91,7 @@ void main() {
       SettingsKeys.defaultVocabularyMaxSuggestions,
     );
     expect(bundle.vocabularySpaceAfterInsert, isTrue);
+    expect(bundle.vocabularyOrder, VocabularyOrder.mostUsed);
     expect(
       bundle.vocabularyMatchOptions,
       const VocabularyMatchOptions(matching: VocabularyMatching.smart),
@@ -127,6 +129,7 @@ void main() {
     await settings.setVocabularyMatching(VocabularyMatching.loose);
     await settings.setVocabularyMaxSuggestions(4);
     await settings.setVocabularySpaceAfterInsert(false);
+    await settings.setVocabularyOrder(VocabularyOrder.listed);
     await settings.setEditorFontSize(22);
     await settings.setPreviewFontSize(12);
     await settings.setHapticFeedback(false);
@@ -154,6 +157,15 @@ void main() {
     expect(bundle.vocabularyMatching, VocabularyMatching.loose);
     expect(bundle.vocabularyMaxSuggestions, 4);
     expect(bundle.vocabularySpaceAfterInsert, isFalse);
+    expect(bundle.vocabularyOrder, VocabularyOrder.listed);
+    expect(
+      bundle.vocabularyMatchOptions,
+      const VocabularyMatchOptions(
+        matching: VocabularyMatching.loose,
+        limit: 4,
+        order: VocabularyOrder.listed,
+      ),
+    );
     expect(bundle.editorFontSize, 22.0);
     expect(bundle.previewFontSize, 12.0);
     expect(bundle.hapticFeedback, isFalse);
@@ -184,6 +196,7 @@ void main() {
         vocabularyMatching: VocabularyMatching.loose,
         vocabularyMaxSuggestions: 4,
         vocabularySpaceAfterInsert: false,
+        vocabularyOrder: VocabularyOrder.listed,
         editorFontSize: 22,
         previewFontSize: 12,
         hapticFeedback: false,
@@ -198,6 +211,7 @@ void main() {
     await settings.setVocabularyTriggerChar('~');
     await settings.setVocabularyMatching(VocabularyMatching.starts);
     await settings.setVocabularyMaxSuggestions(12);
+    await settings.setVocabularyOrder(VocabularyOrder.listed);
     await settings.setPreviewLinesPerChunk(30);
     await settings.setEditorFontSize(20);
     await settings.setPreviewFontSize(24);
@@ -261,6 +275,7 @@ void main() {
       bundle.vocabularySpaceAfterInsert,
       await settings.getVocabularySpaceAfterInsert(),
     );
+    expect(bundle.vocabularyOrder, await settings.getVocabularyOrder());
     expect(bundle.editorFontSize, await settings.getEditorFontSize());
     expect(bundle.previewFontSize, await settings.getPreviewFontSize());
     expect(bundle.hapticFeedback, await settings.getHapticFeedback());
@@ -331,9 +346,17 @@ void main() {
         SettingsKeys.vocabularyMaxSuggestions,
         '7',
       );
+      // The enum's own name is not the stored one: `mostUsed` is as foreign
+      // to the row as a word no version wrote.
+      await db.userSettingsDao.setValue(
+        SettingsKeys.vocabularyOrder,
+        'mostUsed',
+      );
 
       final bundle = await settings.getEditorSettings();
 
+      expect(bundle.vocabularyOrder, VocabularyOrder.mostUsed);
+      expect(await settings.getVocabularyOrder(), VocabularyOrder.mostUsed);
       expect(bundle.vocabularyMatching, VocabularyMatching.smart);
       expect(
         bundle.vocabularyMaxSuggestions,
@@ -393,6 +416,21 @@ void main() {
       );
     });
 
+    test('the order is stored by the names the record gives it', () async {
+      await settings.setVocabularyOrder(VocabularyOrder.listed);
+      expect(
+        await db.userSettingsDao.getValue(SettingsKeys.vocabularyOrder),
+        'listed',
+      );
+
+      await settings.setVocabularyOrder(VocabularyOrder.mostUsed);
+      expect(
+        await db.userSettingsDao.getValue(SettingsKeys.vocabularyOrder),
+        'most_used',
+      );
+      expect(await settings.getVocabularyOrder(), VocabularyOrder.mostUsed);
+    });
+
     test('a toolbar config row that is not JSON at all', () async {
       await db.userSettingsDao.setValue(
         SettingsKeys.toolbarUtilityConfig,
@@ -424,6 +462,55 @@ void main() {
       expect(
         await settings.getToolbarUtilityConfig(),
         UtilityButtonConfig.defaults(),
+      );
+    });
+  });
+
+  group('the learned vocabulary value', () {
+    test('is read and written over the database handed in', () async {
+      // Two open databases on purpose: the one not handed in must see none
+      // of the write.
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false,
+      );
+      final other = await openTestDatabase();
+      addTearDown(other.close);
+
+      expect(await SettingsService.vocabularyLearningOf(db), isNull);
+
+      await SettingsService.setVocabularyLearningOf(db, '{"v":1}');
+
+      expect(await SettingsService.vocabularyLearningOf(db), '{"v":1}');
+      expect(await SettingsService.vocabularyLearningOf(other), isNull);
+    });
+
+    test('null or empty deletes the row', () async {
+      for (final cleared in [null, '']) {
+        await SettingsService.setVocabularyLearningOf(db, '{"v":1}');
+        await SettingsService.setVocabularyLearningOf(db, cleared);
+
+        expect(await SettingsService.vocabularyLearningOf(db), isNull);
+        expect(
+          await db.userSettingsDao.getValue(SettingsKeys.vocabularyLearning),
+          isNull,
+        );
+      }
+    });
+
+    test('is no part of the editor bundle', () async {
+      await SettingsService.setVocabularyLearningOf(db, '{"v":1}');
+
+      counter.reset();
+      await settings.getEditorSettings();
+
+      expect(
+        counter.captured.single.args,
+        isNot(contains(SettingsKeys.vocabularyLearning)),
+      );
+      expect(
+        counter.captured.single.args,
+        contains(SettingsKeys.vocabularyOrder),
       );
     });
   });

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/models/vocabulary_usage.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
 
 /// What one keystroke of an open suggestion session costs over far more
@@ -109,6 +110,55 @@ void main() {
       });
     }
 
+    // "Most used" over a full learning: a `K` for one candidate in three,
+    // the most a value holds of remembered picks — one of them for the
+    // prefix query, a term past every other — and the bare trigger, which
+    // under this order reads the whole scope.
+    final keys = Float64List(candidates.length);
+    for (var i = 0; i < candidates.length; i += 3) {
+      keys[i] = 20000 + random.nextDouble() * 500;
+    }
+    final usage = VocabularyUsage(
+      keys: keys,
+      picks: {
+        for (var i = 0; i < 299; i++) long(4 + i % 5): words(),
+        'ben': 'incline bench press',
+      },
+    );
+    const mostUsed = VocabularyMatchOptions();
+    final learnedQueries = {...queries, 'no query': ''};
+    learnedQueries.forEach((name, query) {
+      final times = <int>[];
+      var offered = 0;
+      for (var round = 0; round < rounds; round++) {
+        final watch = Stopwatch()..start();
+        offered = VocabularyMatcher.match(
+          candidates,
+          query,
+          options: mostUsed,
+          usage: usage,
+        ).length;
+        watch.stop();
+        times.add(watch.elapsedMicroseconds);
+      }
+      times.sort();
+      medians['smart, most used, $name'] = times[rounds ~/ 2].toDouble();
+      debugPrint(
+        'vocabulary matcher, smart, most used, $name: '
+        'median ${times[rounds ~/ 2]} µs over ${candidates.length} '
+        'candidates, $offered offered',
+      );
+    });
+    expect(
+      VocabularyMatcher.match(
+        candidates,
+        'ben',
+        options: mostUsed,
+        usage: usage,
+      ).first.term,
+      'Incline Bench Press',
+    );
+
     for (final matching in VocabularyMatching.values) {
       expect(
         VocabularyMatcher.match(
@@ -130,5 +180,7 @@ void main() {
 /// 16.7 ms. Measured on the Windows machine on 2026-12-05 with three keywords
 /// a term: 0.12 to 0.24 ms a query in Starts, 0.23 to 0.97 ms in Smart and
 /// 0.22 to 1.20 ms in Loose — a slip the slowest, the longest queries among
-/// the fastest.
+/// the fastest. Smart with "most used" over a usage array, the same day:
+/// 0.23 to 1.01 ms, within a few per cent of Smart without one, and 0.014
+/// ms for the bare trigger.
 const double _ceilingMicroseconds = 1500;

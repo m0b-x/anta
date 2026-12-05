@@ -297,4 +297,24 @@ class SettingsService extends _SettingsStore
     }
     await db.userSettingsDao.setValue(SettingsKeys.shareFolderSorts, raw);
   }
+
+  /// The learned vocabulary value over [db] itself, raw — the vocabulary
+  /// service decodes it. Over the database the service was opened on, never
+  /// the active one: a pick written after a switch must land where it was
+  /// made, or nowhere (record D27).
+  static Future<String?> vocabularyLearningOf(AppDatabase db) =>
+      db.userSettingsDao.getValue(SettingsKeys.vocabularyLearning);
+
+  /// Stores [value] over [db], deleting the row for null or empty, so a
+  /// forgotten learning leaves no row for a backup to carry.
+  static Future<void> setVocabularyLearningOf(
+    AppDatabase db,
+    String? value,
+  ) async {
+    if (value == null || value.isEmpty) {
+      await db.userSettingsDao.deleteValue(SettingsKeys.vocabularyLearning);
+      return;
+    }
+    await db.userSettingsDao.setValue(SettingsKeys.vocabularyLearning, value);
+  }
 }

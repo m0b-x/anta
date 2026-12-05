@@ -209,6 +209,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
       controller: _contentController,
       onInsert: _applyVocabularyInsertion,
       isProgrammaticEdit: () => edits?.isProcessing ?? false,
+      onPick: VocabularyService.recordPick,
     );
     _historyObserver = TextHistoryObserver(_contentController);
     _contentFocusNode = FocusNode()..addListener(_onContentFocusChanged);

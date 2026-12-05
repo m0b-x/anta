@@ -12,8 +12,9 @@
 /// The result is sorted by class first, never by one blended score
 /// (`docs/vocabulary-autocomplete-rework-roadmap.md` §4.1, D5): a pill's place
 /// has to be one a person can explain to themselves — a prefix is always ahead
-/// of initials, initials ahead of a slip — and the list's own order decides
-/// inside a class.
+/// of initials, initials ahead of a slip — and, past what was learned of the
+/// person's picks when the order is "most used" (§4.4), the list's own order
+/// decides inside a class.
 library;
 
 import 'dart:math' as math;
@@ -21,7 +22,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../constants/settings_keys.dart';
+import '../models/vocabulary_match_options.dart';
+import '../models/vocabulary_usage.dart';
 import '../services/folder_search_service.dart';
+
+// The options live with the models, where the settings snapshot reads them
+// without the engine; every caller of the matcher still finds them here.
+export '../models/vocabulary_match_options.dart';
 
 /// A word of folded text is a maximal run of these: `0-9`, `a-z` and every
 /// code unit above `0x7F` but the no-break space and the general-punctuation
@@ -214,50 +221,6 @@ class VocabularyScope {
   );
 }
 
-/// How forgiving the matcher is.
-enum VocabularyMatching {
-  /// Every token typed starts the term or one of its words; nothing is read
-  /// as an abbreviation or a slip.
-  starts,
-
-  /// Every class, scattered letters only when they read as an abbreviation of
-  /// a word, and a near miss — a slip, scattered letters — only when nothing
-  /// starts with what was typed: the default (D23).
-  smart,
-
-  /// Every class, scattered letters wherever they stand in order, the near
-  /// misses always listed last — the most offered, the most noise.
-  loose,
-}
-
-/// The engine's options, one value the editor's settings snapshot hands over;
-/// value-equal, so an unchanged snapshot changes nothing downstream.
-@immutable
-class VocabularyMatchOptions {
-  final VocabularyMatching matching;
-
-  /// How many pills the bar shows.
-  final int limit;
-
-  /// The pill counts a person can choose (D20): what a 360-wide strip shows
-  /// without scrolling, up to a strip worth scrolling.
-  static const List<int> limitChoices = [4, 6, 8, 12];
-
-  const VocabularyMatchOptions({
-    this.matching = VocabularyMatching.smart,
-    this.limit = VocabularyMatcher.maxResults,
-  });
-
-  @override
-  bool operator ==(Object other) =>
-      other is VocabularyMatchOptions &&
-      other.matching == matching &&
-      other.limit == limit;
-
-  @override
-  int get hashCode => Object.hash(matching, limit);
-}
-
 /// What was typed, prepared once per call: folded and trimmed ([text]), its
 /// words ([tokens]) and those words joined ([compact]).
 class _Query {
@@ -414,19 +377,40 @@ class VocabularyMatcher {
   /// which offering would change nothing. Removed after the scan it would
   /// already have hidden the near misses as an exact match (D23), and
   /// `#legdy` typed beside `#legday` would offer nothing.
+  ///
+  /// [usage] is read only when [VocabularyMatchOptions.order] is "most used"
+  /// and it was built for these [candidates]: the more used of two equal
+  /// keys comes first, never across a class or a penalty; the candidate
+  /// whose term was picked last for exactly this query leads whatever its
+  /// class, a near miss included — the person has shown what those letters
+  /// mean; and no query offers the scope's terms by use, then its head.
+  /// Tags pass none (D18).
   static List<VocabularyCandidate> match(
     List<VocabularyCandidate> candidates,
     String query, {
     VocabularyScope? scope,
     VocabularyMatchOptions options = const VocabularyMatchOptions(),
     String? exceptTerm,
+    VocabularyUsage? usage,
   }) {
     final limit = options.limit;
     if (limit <= 0 || candidates.isEmpty) return const [];
     if (scope != null && scope.isEmpty) return const [];
 
+    final learned =
+        options.order == VocabularyOrder.mostUsed &&
+            usage != null &&
+            !usage.isEmpty &&
+            usage.keys.length == candidates.length
+        ? usage
+        : null;
+    final use = learned?.keys;
+
     final prepared = _Query(query);
     if (prepared.text.isEmpty) {
+      if (use != null) {
+        return _byUse(candidates, use, scope, exceptTerm, limit);
+      }
       final head = <VocabularyCandidate>[];
       for (final candidate in candidates) {
         if (!_inScope(candidate, scope)) continue;
@@ -443,16 +427,26 @@ class VocabularyMatcher {
     final picks = Int32List(limit);
     var count = 0;
     var started = false;
+    final remembered = learned?.pickFor(prepared.text);
+    var pickedAt = -1;
 
     for (var i = 0; i < candidates.length; i++) {
       final candidate = candidates[i];
       if (!_inScope(candidate, scope)) continue;
       if (candidate.term == exceptTerm) continue;
+      // The remembered pick is tested in every class the mode admits: it
+      // leads whatever its class, so neither cut below may refuse it.
+      final isPick =
+          pickedAt < 0 &&
+          remembered != null &&
+          candidate.foldedTerm == remembered;
       // Once something starts with what was typed, Smart keeps no near
       // miss; and a full buffer only takes a candidate that beats its last
       // entry. Either way the classes past that are not worth testing.
-      var maxClass = started && smart ? _inside : _admitted(matching);
-      if (count == limit) {
+      var maxClass = started && smart && !isPick
+          ? _inside
+          : _admitted(matching);
+      if (count == limit && !isPick) {
         final worst = keys[limit - 1] >> 9;
         if (worst < maxClass) maxClass = worst;
       }
@@ -464,10 +458,19 @@ class VocabularyMatcher {
             _startsAsTyped(matchClass) ||
             matchClass == _wholeInitials && _startsAWord(candidate, prepared);
       }
-      if (count == limit && key >= keys[limit - 1]) continue;
+      if (isPick) {
+        pickedAt = i;
+        continue;
+      }
+      final k = use == null ? 0.0 : use[i];
+      if (count == limit &&
+          !_ahead(key, k, keys[limit - 1], _useAt(use, picks[limit - 1]))) {
+        continue;
+      }
 
       var at = count < limit ? count++ : limit - 1;
-      while (at > 0 && keys[at - 1] > key) {
+      while (at > 0 &&
+          _ahead(key, k, keys[at - 1], _useAt(use, picks[at - 1]))) {
         keys[at] = keys[at - 1];
         picks[at] = picks[at - 1];
         at--;
@@ -477,10 +480,54 @@ class VocabularyMatcher {
     }
 
     // Near misses taken before the first start was met sort last; they go.
+    // The remembered pick stands outside the buffer, so it stays.
     if (started && smart) {
       while (count > 0 && keys[count - 1] >> 9 >= _slip) {
         count--;
       }
+    }
+    if (pickedAt < 0) {
+      return [for (var i = 0; i < count; i++) candidates[picks[i]]];
+    }
+    if (count == limit) count--;
+    return [
+      candidates[pickedAt],
+      for (var i = 0; i < count; i++) candidates[picks[i]],
+    ];
+  }
+
+  /// Whether a candidate keyed [key] with use [use] sorts before one keyed
+  /// [otherKey] with [otherUse]. Equal in both, the one scanned first stays
+  /// first: the list's order.
+  static bool _ahead(int key, double use, int otherKey, double otherUse) =>
+      key < otherKey || key == otherKey && use > otherUse;
+
+  static double _useAt(Float64List? use, int index) =>
+      use == null ? 0.0 : use[index];
+
+  /// No query, "most used": the scope's terms by `K`, highest first, then
+  /// the never-picked in list order — one pass and the buffer [match] uses.
+  static List<VocabularyCandidate> _byUse(
+    List<VocabularyCandidate> candidates,
+    Float64List use,
+    VocabularyScope? scope,
+    String? exceptTerm,
+    int limit,
+  ) {
+    final picks = Int32List(limit);
+    var count = 0;
+    for (var i = 0; i < candidates.length; i++) {
+      final candidate = candidates[i];
+      if (!_inScope(candidate, scope)) continue;
+      if (candidate.term == exceptTerm) continue;
+      final k = use[i];
+      if (count == limit && k <= use[picks[limit - 1]]) continue;
+      var at = count < limit ? count++ : limit - 1;
+      while (at > 0 && use[picks[at - 1]] < k) {
+        picks[at] = picks[at - 1];
+        at--;
+      }
+      picks[at] = i;
     }
     return [for (var i = 0; i < count; i++) candidates[picks[i]]];
   }

@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/constants/label_appearance.dart';
 import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/constants/vocabularies.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/label_style.dart';
@@ -20,6 +21,7 @@ import 'package:anta/services/backup_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/label_appearance_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/vocabulary_service.dart';
 
 import 'support/backup_archive.dart';
 
@@ -187,6 +189,46 @@ void main() {
       await settings.getPreviewModeEnabled(),
       isTrue,
       reason: 'an absent key must leave the current value alone, not reset it',
+    );
+  });
+
+  test('the learned vocabulary order travels as a setting, and the bar reads '
+      'the restored one', () async {
+    addTearDown(VocabularyService.reset);
+    final vocabulary = await VocabularyService.getInstance();
+    await vocabulary.createVocabulary(
+      name: 'Exercises',
+      terms: const ['Bench Press', 'Deadlift'],
+    );
+    VocabularyService.recordPick(
+      'dl',
+      Vocabularies.candidates.firstWhere((c) => c.term == 'Deadlift'),
+    );
+    await vocabulary.learningWritten;
+    final db = await AppDatabase.getInstance();
+    final learned = await SettingsService.vocabularyLearningOf(db);
+    expect(learned, isNotNull);
+
+    final backup = await BackupService.getInstance();
+    final exported = await exportBackupArchive();
+    // The archive helper's settings list is the retired exporter's, which
+    // predates the key; an archive holding it is read like any setting.
+    (exported['settings']
+            as Map<String, dynamic>)[SettingsKeys.vocabularyLearning] =
+        learned;
+    final json = jsonEncode(exported);
+
+    await vocabulary.forgetLearning();
+    expect(Vocabularies.usage, isNull);
+
+    final result = await backup.importFromJson(json);
+    expect(result.success, isTrue, reason: 'error: ${result.error}');
+
+    expect(await SettingsService.vocabularyLearningOf(db), learned);
+    expect(
+      Vocabularies.usage?.pickFor('dl'),
+      'deadlift',
+      reason: 'the open service reads the restored value after the commit',
     );
   });
 }

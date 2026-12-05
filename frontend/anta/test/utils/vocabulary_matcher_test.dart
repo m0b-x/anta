@@ -1,7 +1,9 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/models/vocabulary_usage.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
 
 /// Ranking rules for the suggestion bar.
@@ -1051,6 +1053,343 @@ void main() {
         spread(400),
         spread(300),
       ]);
+    });
+  });
+
+  group('what was learned', () {
+    // A view aligned with [candidates]: `K` by term, 0 for the rest, and the
+    // remembered picks by folded query → folded term.
+    VocabularyUsage usageOf(
+      List<VocabularyCandidate> candidates, {
+      Map<String, double> use = const {},
+      Map<String, String> picks = const {},
+    }) => VocabularyUsage(
+      keys: Float64List.fromList([
+        for (final c in candidates) use[c.term] ?? 0,
+      ]),
+      picks: picks,
+    );
+
+    const listed = VocabularyMatchOptions(order: VocabularyOrder.listed);
+
+    final bench = [
+      candidate('Bench Press', itemSortOrder: 0),
+      candidate('Bench Dips', itemSortOrder: 1),
+      candidate('Bench Row', itemSortOrder: 2),
+    ];
+
+    test('use decides between equal keys, the list\'s order after it', () {
+      final usage = usageOf(
+        bench,
+        use: {'Bench Row': 20500, 'Bench Dips': 20400},
+      );
+
+      expect(terms(VocabularyMatcher.match(bench, 'bench', usage: usage)), [
+        'Bench Row',
+        'Bench Dips',
+        'Bench Press',
+      ]);
+      // Two terms as used as each other keep the list's order.
+      final even = usageOf(
+        bench,
+        use: {'Bench Row': 20500, 'Bench Dips': 20500},
+      );
+      expect(terms(VocabularyMatcher.match(bench, 'bench', usage: even)), [
+        'Bench Dips',
+        'Bench Row',
+        'Bench Press',
+      ]);
+    });
+
+    test('use never crosses a class', () {
+      final candidates = [
+        candidate('Incline Bench Press', itemSortOrder: 0),
+        candidate('Bench Press', itemSortOrder: 1),
+      ];
+      final usage = usageOf(candidates, use: {'Incline Bench Press': 30000});
+
+      expect(terms(VocabularyMatcher.match(candidates, 'ben', usage: usage)), [
+        'Bench Press',
+        'Incline Bench Press',
+      ]);
+    });
+
+    test('use never crosses a penalty', () {
+      final candidates = [
+        candidate('Bench Press Machine Grip', itemSortOrder: 0),
+        candidate('Bench Press Machine', itemSortOrder: 1),
+      ];
+      final usage = usageOf(
+        candidates,
+        use: {'Bench Press Machine Grip': 30000},
+      );
+
+      expect(terms(VocabularyMatcher.match(candidates, 'bp', usage: usage)), [
+        'Bench Press Machine',
+        'Bench Press Machine Grip',
+      ]);
+    });
+
+    test('use never puts a keyword before a term', () {
+      final candidates = [
+        candidate('Bench Press', itemSortOrder: 0, keywords: ['flat bench']),
+        candidate('Flat Row', itemSortOrder: 1),
+      ];
+      final usage = usageOf(candidates, use: {'Bench Press': 30000});
+
+      expect(terms(VocabularyMatcher.match(candidates, 'flat', usage: usage)), [
+        'Flat Row',
+        'Bench Press',
+      ]);
+    });
+
+    test('a used term past a full buffer of equal keys still gets in', () {
+      final candidates = [
+        for (var i = 0; i < 12; i++) candidate('Squat $i', itemSortOrder: i),
+      ];
+      final usage = usageOf(candidates, use: {'Squat 11': 20500});
+
+      final results = VocabularyMatcher.match(
+        candidates,
+        'squat',
+        usage: usage,
+      );
+
+      expect(results, hasLength(VocabularyMatcher.maxResults));
+      expect(terms(results).take(3), ['Squat 11', 'Squat 0', 'Squat 1']);
+    });
+
+    group('the remembered pick', () {
+      final mixed = [
+        candidate('Bench Press', itemSortOrder: 0),
+        candidate('Bench Dips', itemSortOrder: 1),
+        candidate('Incline Bench Press', itemSortOrder: 2),
+      ];
+
+      test('comes first whatever its class, in each mode', () {
+        final usage = usageOf(mixed, picks: {'be': 'incline bench press'});
+
+        for (final matching in VocabularyMatching.values) {
+          expect(
+            terms(
+              VocabularyMatcher.match(
+                mixed,
+                'be',
+                options: VocabularyMatchOptions(matching: matching),
+                usage: usage,
+              ),
+            ),
+            ['Incline Bench Press', 'Bench Press', 'Bench Dips'],
+            reason: matching.name,
+          );
+        }
+      });
+
+      test('is read for the folded, trimmed query', () {
+        final usage = usageOf(mixed, picks: {'be': 'incline bench press'});
+
+        expect(
+          VocabularyMatcher.match(mixed, ' BE ', usage: usage).first.term,
+          'Incline Bench Press',
+        );
+      });
+
+      test('outlives Smart\'s near-miss trim', () {
+        final benc = [
+          candidate('Bent-over Row', itemSortOrder: 0),
+          candidate('Paul Becker', itemSortOrder: 1),
+          candidate('Bench Press', itemSortOrder: 2),
+        ];
+        final usage = usageOf(benc, picks: {'benc': 'paul becker'});
+
+        expect(terms(VocabularyMatcher.match(benc, 'benc', usage: usage)), [
+          'Paul Becker',
+          'Bench Press',
+        ]);
+      });
+
+      test('comes first from past a full buffer, and the bar keeps its '
+          'length', () {
+        final candidates = [
+          for (var i = 0; i < 12; i++) candidate('Bench $i', itemSortOrder: i),
+          candidate('Incline Bench', itemSortOrder: 12),
+        ];
+        final usage = usageOf(candidates, picks: {'bench': 'incline bench'});
+
+        final results = VocabularyMatcher.match(
+          candidates,
+          'bench',
+          options: const VocabularyMatchOptions(limit: 4),
+          usage: usage,
+        );
+
+        expect(terms(results), [
+          'Incline Bench',
+          'Bench 0',
+          'Bench 1',
+          'Bench 2',
+        ]);
+      });
+
+      test('of a term two lists hold is the first in list order', () {
+        final candidates = [
+          candidate('Bench Dips', itemSortOrder: 0),
+          candidate('Bench Press', vocabularyId: 'v1', itemSortOrder: 1),
+          candidate('Bench Press', vocabularyId: 'v2', vocabularySortOrder: 1),
+        ];
+        final usage = usageOf(candidates, picks: {'b': 'bench press'});
+
+        final results = VocabularyMatcher.match(candidates, 'b', usage: usage);
+
+        expect(results.first.vocabularyId, 'v1');
+        expect(terms(results), ['Bench Press', 'Bench Dips', 'Bench Press']);
+      });
+
+      test('is not promoted out of scope, nor when it does not match', () {
+        final candidates = [
+          candidate('Bench Press', itemSortOrder: 0),
+          candidate('Bench Dips', vocabularyId: 'v2', vocabularySortOrder: 1),
+          candidate('Squat', itemSortOrder: 1),
+        ];
+
+        final scoped = VocabularyMatcher.match(
+          candidates,
+          'b',
+          scope: const VocabularyScope(listIds: {'v1'}),
+          usage: usageOf(candidates, picks: {'b': 'bench dips'}),
+        );
+        expect(terms(scoped), ['Bench Press']);
+
+        final unmatched = VocabularyMatcher.match(
+          candidates,
+          'ben',
+          usage: usageOf(candidates, picks: {'ben': 'squat'}),
+        );
+        expect(terms(unmatched), ['Bench Press', 'Bench Dips']);
+      });
+
+      test('a term left out is never promoted', () {
+        final usage = usageOf(bench, picks: {'b': 'bench row'});
+
+        expect(
+          terms(
+            VocabularyMatcher.match(
+              bench,
+              'b',
+              usage: usage,
+              exceptTerm: 'Bench Row',
+            ),
+          ),
+          ['Bench Press', 'Bench Dips'],
+        );
+      });
+    });
+
+    group('no query', () {
+      final many = [
+        for (final term in ['A', 'B', 'C', 'D', 'E', 'F'])
+          candidate(term, itemSortOrder: term.codeUnitAt(0)),
+      ];
+
+      test('offers the used terms by use, then the rest in list order', () {
+        final usage = usageOf(many, use: {'D': 20400, 'F': 20500});
+
+        expect(
+          terms(
+            VocabularyMatcher.match(
+              many,
+              '',
+              options: const VocabularyMatchOptions(limit: 4),
+              usage: usage,
+            ),
+          ),
+          ['F', 'D', 'A', 'B'],
+        );
+      });
+
+      test('keeps to the scope', () {
+        final scoped = [
+          ...many,
+          candidate('G', vocabularyId: 'v2', vocabularySortOrder: 1),
+        ];
+        final usage = usageOf(scoped, use: {'G': 30000, 'C': 20000});
+
+        expect(
+          terms(
+            VocabularyMatcher.match(
+              scoped,
+              '',
+              scope: const VocabularyScope(listIds: {'v2'}),
+              usage: usage,
+            ),
+          ),
+          ['G'],
+        );
+        expect(
+          terms(
+            VocabularyMatcher.match(
+              scoped,
+              '',
+              scope: const VocabularyScope(listIds: {'v1'}),
+              usage: usage,
+            ),
+          ).take(2),
+          ['C', 'A'],
+        );
+      });
+    });
+
+    group('"as listed" and no usage', () {
+      test('as listed reads nothing: no reorder, no pick, the head', () {
+        final usage = usageOf(
+          bench,
+          use: {'Bench Row': 20500},
+          picks: {'bench': 'bench dips'},
+        );
+
+        expect(
+          terms(
+            VocabularyMatcher.match(
+              bench,
+              'bench',
+              options: listed,
+              usage: usage,
+            ),
+          ),
+          ['Bench Press', 'Bench Dips', 'Bench Row'],
+        );
+        expect(
+          terms(
+            VocabularyMatcher.match(bench, '', options: listed, usage: usage),
+          ),
+          ['Bench Press', 'Bench Dips', 'Bench Row'],
+        );
+      });
+
+      test('a view built for other candidates is read as none', () {
+        final usage = usageOf(
+          bench.sublist(0, 2),
+          use: {'Bench Dips': 20500},
+          picks: {'bench': 'bench dips'},
+        );
+
+        expect(terms(VocabularyMatcher.match(bench, 'bench', usage: usage)), [
+          'Bench Press',
+          'Bench Dips',
+          'Bench Row',
+        ]);
+      });
+
+      test('an empty view changes nothing', () {
+        final usage = usageOf(bench);
+
+        expect(usage.isEmpty, isTrue);
+        expect(terms(VocabularyMatcher.match(bench, '', usage: usage)), [
+          'Bench Press',
+          'Bench Dips',
+          'Bench Row',
+        ]);
+      });
     });
   });
 }

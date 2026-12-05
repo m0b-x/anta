@@ -1,4 +1,6 @@
 import '../models/vocabulary.dart';
+import '../models/vocabulary_learning.dart';
+import '../models/vocabulary_usage.dart';
 import '../services/folder_search_service.dart';
 import '../utils/vocabulary_matcher.dart';
 
@@ -56,6 +58,30 @@ class Vocabularies {
   static bool get hasCandidates => _candidates.isNotEmpty;
 
   static Vocabulary? byId(String id) => _byId[id];
+
+  /// What was learned of the person's picks, laid out over [candidates] for
+  /// the matcher; null while nothing is learned or nothing is published.
+  /// Rebuilt by [updateUsage] and by every [updateCache], so a republish
+  /// realigns it and no keystroke ever builds it.
+  static VocabularyUsage? get usage => _usage;
+  static VocabularyUsage? _usage;
+  static VocabularyLearning? _learning;
+
+  /// Publishes [learning], the vocabulary service's own: it records each
+  /// pick into it and publishes it again.
+  static void updateUsage(VocabularyLearning learning) {
+    _learning = learning;
+    _alignUsage();
+  }
+
+  static void _alignUsage() {
+    final learning = _learning;
+    _usage = learning == null || learning.isEmpty || _candidates.isEmpty
+        ? null
+        : VocabularyUsage.of([
+            for (final candidate in _candidates) candidate.foldedTerm,
+          ], learning);
+  }
 
   /// Resolves a ghost placeholder's inner text to a vocabulary, so
   /// `{{exercise}}` scopes its suggestions to the "Exercises" list.
@@ -254,10 +280,16 @@ class Vocabularies {
     }
     _candidates = List.unmodifiable(candidates);
     _sections = List.unmodifiable(sections);
+    _alignUsage();
     _publishes++;
   }
 
-  static void resetCache() => updateCache(const []);
+  /// Everything goes, the learning with the lists: a switched-to database's
+  /// bar must not order its terms by another database's picks.
+  static void resetCache() {
+    _learning = null;
+    updateCache(const []);
+  }
 
   /// An empty name matches nothing — a heading with no label, a name that
   /// is all decoration: with `s` and `es` the plural of an empty name, `@s:`

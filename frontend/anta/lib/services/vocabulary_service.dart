@@ -12,8 +12,11 @@ import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/vocabulary.dart';
 import '../models/vocabulary_item.dart';
+import '../models/vocabulary_learning.dart';
 import '../models/vocabulary_line.dart';
+import '../utils/vocabulary_matcher.dart';
 import 'folder_search_service.dart';
+import 'settings_service.dart';
 
 /// Owns `vocabularies` / `vocabulary_items` and publishes them to the
 /// synchronous [Vocabularies] facade.
@@ -31,6 +34,29 @@ class VocabularyService {
 
   late VocabularyDao _dao;
   List<Vocabulary> _cache = const [];
+
+  /// The database this instance was opened on: what is learned is read and
+  /// written over it alone, never over the active one (D27).
+  late AppDatabase _db;
+
+  /// What was learned of this database's picks, published to [Vocabularies]
+  /// after each change; the facade holds this same object.
+  VocabularyLearning _learning = VocabularyLearning();
+
+  /// The write of [_learning] in flight, and whether a pick came after the
+  /// state it is writing: one write at a time, the latest state last.
+  Future<void>? _learningWrite;
+  bool _learningDirty = false;
+
+  /// The clock a pick is stamped with.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  /// Whether anything is learned on the database open now: the settings
+  /// page's "forget" row is disabled while nothing is. Shared by every
+  /// instance, as [changes] is, and false between a reset and the next open.
+  static ValueListenable<bool> get hasLearned => _hasLearned;
+  static final ValueNotifier<bool> _hasLearned = ValueNotifier(false);
 
   VocabularyService._();
 
@@ -53,9 +79,12 @@ class VocabularyService {
 
   static Future<VocabularyService> _create(AppDatabase db) async {
     final service = VocabularyService._();
+    service._db = db;
     service._dao = db.vocabularyDao;
     await service._load();
+    final learning = await _readLearning(db);
     _instance = service;
+    service._publishLearning(learning);
     DatabaseLifecycle.registerResetHandler(reset);
     // A page still showing the lists of the database before a switch hears
     // that another instance answers now.
@@ -69,6 +98,7 @@ class VocabularyService {
   static void reset() {
     _instance = null;
     Vocabularies.resetCache();
+    _hasLearned.value = false;
   }
 
   /// Shared by every instance, so a subscription outlives the singleton a
@@ -87,10 +117,107 @@ class VocabularyService {
   /// event rather than keeping the instance it subscribed through.
   Stream<void> get changes => _changes.stream;
 
+  /// Re-reads the lists only: the learned value is this device's own, and
+  /// reading it again after a pull would put an older value over a pick
+  /// still being written.
   Future<void> reload() async {
     await _load();
     _changes.add(null);
   }
+
+  // ── Learning ─────────────────────────────────────────────────────────
+
+  /// Teaches the open instance that [candidate] was picked for
+  /// [foldedQuery] (`VocabularyMatcher.foldQuery`, empty for nothing typed),
+  /// republishes the usage at once and writes the whole value over the
+  /// instance's own database. A no-op while no instance is open — between a
+  /// database switch and the next open, a pick belongs to no database.
+  static void recordPick(String foldedQuery, VocabularyCandidate candidate) {
+    final service = _instance;
+    if (service == null) return;
+    service._learning.record(foldedQuery, candidate.foldedTerm, clock());
+    service._publishLearning(service._learning);
+    service._writeLearning();
+  }
+
+  /// Empties what was learned: the facade at once, the row once the write
+  /// lands.
+  Future<void> forgetLearning() async {
+    _publishLearning(VocabularyLearning());
+    await _writeLearning();
+  }
+
+  /// Reads the learned value again — after a restore's commit, which may
+  /// have written another one. A read that fails keeps what is held.
+  Future<void> reloadLearning() async {
+    final String? raw;
+    try {
+      raw = await SettingsService.vocabularyLearningOf(_db);
+    } catch (e) {
+      debugPrint('[VocabularyService] Learning read error: $e');
+      return;
+    }
+    if (!identical(_instance, this)) return;
+    _publishLearning(VocabularyLearning.decode(raw));
+  }
+
+  /// [reloadLearning] on the open instance, if one is: a closed one is read
+  /// afresh by the next open anyway.
+  static Future<void> reloadOpenLearning() async {
+    await _instance?.reloadLearning();
+  }
+
+  /// What [db] holds, or nothing learned when the read fails: the lists'
+  /// own load has the same fallback.
+  static Future<VocabularyLearning> _readLearning(AppDatabase db) async {
+    try {
+      return VocabularyLearning.decode(
+        await SettingsService.vocabularyLearningOf(db),
+      );
+    } catch (e) {
+      debugPrint('[VocabularyService] Learning read error: $e');
+      return VocabularyLearning();
+    }
+  }
+
+  /// Holds [learning]; publishes it only from the open instance, so one a
+  /// switch has replaced never puts its database's picks into the facade.
+  void _publishLearning(VocabularyLearning learning) {
+    _learning = learning;
+    if (!identical(_instance, this)) return;
+    Vocabularies.updateUsage(learning);
+    _hasLearned.value = !learning.isEmpty;
+  }
+
+  /// Starts the write loop, or marks the state it is writing as stale.
+  Future<void> _writeLearning() {
+    _learningDirty = true;
+    return _learningWrite ??= _drainLearningWrites();
+  }
+
+  /// Writes the whole value until no pick came during the last write. A
+  /// write that fails — the database closed under it at a switch — is
+  /// dropped: the next pick writes everything again, and only ever over
+  /// [_db].
+  Future<void> _drainLearningWrites() async {
+    try {
+      while (_learningDirty) {
+        _learningDirty = false;
+        final value = _learning.isEmpty ? null : _learning.encode();
+        try {
+          await SettingsService.setVocabularyLearningOf(_db, value);
+        } catch (e) {
+          debugPrint('[VocabularyService] Learning write error: $e');
+        }
+      }
+    } finally {
+      _learningWrite = null;
+    }
+  }
+
+  /// The learning write in flight, done when the latest state is written.
+  @visibleForTesting
+  Future<void> get learningWritten => _learningWrite ?? Future<void>.value();
 
   /// Turns the editor's one-line-per-entry block into a clean list: trimmed,
   /// blank lines dropped, duplicates removed.

@@ -741,6 +741,9 @@ class BackupService {
           LabelAppearanceService.reset();
           return LabelAppearanceService.getInstance();
         },
+        // Restored as a setting; the open service holds the one it read
+        // when it opened, and its next pick would write that one back.
+        'vocabulary learning': VocabularyService.reloadOpenLearning,
         'alert reconcile': () async => (await AlertScheduler.getInstance())
             .reconcileAll(AlertReconcileReason.backupRestored),
       });
