@@ -19,8 +19,10 @@ class Vocabularies {
   static Map<String, Vocabulary> _byId = const {};
 
   /// The **enabled** lists with their names folded, folded once per publish
-  /// because both resolvers run on the typing path.
-  static List<({Vocabulary vocabulary, String name})> _enabledNames = const [];
+  /// because both resolvers run on the typing path: as written, and [_bare]
+  /// — empty when the name is all decoration.
+  static List<({Vocabulary vocabulary, String name, String bare})>
+  _enabledNames = const [];
 
   static List<VocabularySection> _sections = const [];
 
@@ -33,6 +35,8 @@ class Vocabularies {
   /// Every section of every enabled list that is not switched off, in the
   /// published order; a section's key is its index here. A section is a
   /// scope (D11), so a switched-off one is left out: it resolves to nothing.
+  /// A section under a heading with no label is published — its lines
+  /// belong to it, and it can be switched off — but no scope can name it.
   static List<VocabularySection> get sections => _sections;
 
   /// The section a candidate's [VocabularyCandidate.sectionKey] names, or
@@ -58,13 +62,18 @@ class Vocabularies {
   ///
   /// Folded comparison, with singular/plural tolerance in both directions — a
   /// placeholder is written the way it reads in the sentence, not the way the
-  /// list is titled. Disabled vocabularies never resolve.
+  /// list is titled. Disabled vocabularies never resolve. Every list's name
+  /// as written is tried before any list's bare name, so a list named
+  /// exactly what was typed wins over one that only decorates it.
   static Vocabulary? byName(String name) {
     final folded = normalizeForSearch(name.trim());
     if (folded.isEmpty) return null;
 
     for (final entry in _enabledNames) {
       if (_namesMatch(folded, entry.name)) return entry.vocabulary;
+    }
+    for (final entry in _enabledNames) {
+      if (_namesMatch(folded, entry.bare)) return entry.vocabulary;
     }
     return null;
   }
@@ -81,20 +90,25 @@ class Vocabularies {
   /// section only inside those lists. One token matching several lists or
   /// sections is the point — the union is the scope. Disabled lists and
   /// switched-off sections never resolve.
+  ///
+  /// A token is read whole first, and split at its first `/` only when it
+  /// names nothing whole: a name may hold a slash itself ("Legs/Quads",
+  /// `;; Push/Pull`) and must stay reachable in full.
   static VocabularyScope scopeForTokens(List<String> tokens) {
     if (tokens.isEmpty || _enabledNames.isEmpty) return const VocabularyScope();
 
     final ids = <String>{};
     final keys = <int>{};
     for (final token in tokens) {
+      final folded = normalizeForSearch(token.trim());
+      if (folded.isEmpty) continue;
+      // Both run: a list and a section can share the name.
+      final namesList = _addLists(folded, ids);
+      final namesSection = _addSections(folded, null, keys);
+      if (namesList || namesSection) continue;
+
       final slash = token.indexOf('/');
-      if (slash < 0) {
-        final folded = normalizeForSearch(token.trim());
-        if (folded.isEmpty) continue;
-        _addLists(folded, ids);
-        _addSections(folded, null, keys);
-        continue;
-      }
+      if (slash < 0) continue;
 
       // An empty side names nothing on that side: `exercises/` is the list,
       // `/legs` the section in any list.
@@ -128,40 +142,62 @@ class Vocabularies {
     if (folded.isEmpty) return null;
     final keys = <int>{
       for (final section in _sections)
-        if (_namesMatch(folded, section.foldedLabel)) section.key,
+        if (_namesMatch(folded, section.foldedLabel) ||
+            _namesMatch(folded, section.bareLabel))
+          section.key,
     };
     return keys.isEmpty ? null : VocabularyScope(sectionKeys: keys);
   }
 
-  static void _addLists(String folded, Set<String> into) {
+  /// Adds the lists [folded] names; whether it named any.
+  static bool _addLists(String folded, Set<String> into) {
+    var named = false;
     for (final entry in _enabledNames) {
-      final name = entry.name;
-      if (name.startsWith(folded) || _namesMatch(folded, name)) {
+      if (_tokenNames(folded, entry.name) || _tokenNames(folded, entry.bare)) {
         into.add(entry.vocabulary.id);
+        named = true;
       }
     }
+    return named;
   }
 
-  /// Adds the sections [folded] names, only those of [lists] when given.
-  static void _addSections(String folded, Set<String>? lists, Set<int> into) {
+  /// Adds the sections [folded] names, only those of [lists] when given;
+  /// whether it named any.
+  static bool _addSections(String folded, Set<String>? lists, Set<int> into) {
+    var named = false;
     for (final section in _sections) {
       if (lists != null && !lists.contains(section.vocabularyId)) continue;
-      final label = section.foldedLabel;
-      if (label.startsWith(folded) || _namesMatch(folded, label)) {
+      if (_tokenNames(folded, section.foldedLabel) ||
+          _tokenNames(folded, section.bareLabel)) {
         into.add(section.key);
+        named = true;
       }
     }
+    return named;
   }
+
+  /// A trigger token's rule: a folded prefix, or the placeholder's.
+  static bool _tokenNames(String token, String name) =>
+      name.startsWith(token) || _namesMatch(token, name);
+
+  /// Everything before a name's first letter or digit and after its last:
+  /// `;; === Back ===` is reached by `@back:`, "🏋️ Exercises" by `@exer:`.
+  /// Built once; it runs at publish time only, never on the typing path.
+  static final RegExp _decoration = RegExp(
+    r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$',
+    unicode: true,
+  );
+
+  /// A folded name without its [_decoration]; empty when it is nothing else.
+  static String _bare(String folded) => folded.replaceAll(_decoration, '');
 
   static void updateCache(List<Vocabulary> vocabularies) {
     _all = List.unmodifiable(vocabularies);
     _enabledNames = List.unmodifiable([
       for (final vocabulary in vocabularies)
         if (vocabulary.isEnabled)
-          (
-            vocabulary: vocabulary,
-            name: normalizeForSearch(vocabulary.name.trim()),
-          ),
+          if (normalizeForSearch(vocabulary.name.trim()) case final name)
+            (vocabulary: vocabulary, name: name, bare: _bare(name)),
     ]);
     _byId = Map.unmodifiable({
       for (final vocabulary in vocabularies) vocabulary.id: vocabulary,
@@ -174,8 +210,10 @@ class Vocabularies {
       // One folded term is one suggestion. Two rows can hold the same term —
       // a merge adds the term another device added beside the one this device
       // already had (phase record §8) — and the bar would then offer it twice
-      // until the list is next saved (A1b review R35). The first row wins, so
-      // the user's own list order still decides.
+      // until the list is next saved (A1b review R35). The first row offered
+      // wins, so the user's own list order still decides; a row in a
+      // switched-off section claims nothing, so a later copy in a live
+      // section is the one offered.
       final folded = <String>{};
       // [Vocabulary.suggestibleItems]' rule, walked here because each term
       // carries the section it stands in: headings are never offered, and a
@@ -187,11 +225,13 @@ class Vocabularies {
           off = item.isOff;
           if (off) continue;
           final label = item.text;
+          final foldedLabel = normalizeForSearch(label);
           section = VocabularySection(
             key: sections.length,
             vocabularyId: vocabulary.id,
             label: label,
-            foldedLabel: normalizeForSearch(label),
+            foldedLabel: foldedLabel,
+            bareLabel: _bare(foldedLabel),
           );
           sections.add(section);
           continue;
@@ -219,7 +259,11 @@ class Vocabularies {
 
   static void resetCache() => updateCache(const []);
 
+  /// An empty name matches nothing — a heading with no label, a name that
+  /// is all decoration: with `s` and `es` the plural of an empty name, `@s:`
+  /// would reach every one of them and bring a by-name-only list out.
   static bool _namesMatch(String a, String b) {
+    if (a.isEmpty || b.isEmpty) return false;
     if (a == b) return true;
     return _isPluralOf(a, b) || _isPluralOf(b, a);
   }
@@ -231,17 +275,27 @@ class Vocabularies {
 
 /// A heading of an enabled list as a scope can name it, its label folded once
 /// per publish. [key] holds for one publish only: it is what a
-/// [VocabularyCandidate.sectionKey] points to, renumbered by the next.
+/// [VocabularyCandidate.sectionKey] points to, renumbered by the next. A
+/// heading with no label is a section too — its lines belong to it — but no
+/// scope can name it.
 class VocabularySection {
   final int key;
   final String vocabularyId;
+
+  /// The label as typed: what is drawn, decoration and all.
   final String label;
   final String foldedLabel;
+
+  /// [foldedLabel] without what stands before its first letter or digit and
+  /// after its last, so `;; === Back ===` is named by `back`; empty when the
+  /// label is all decoration.
+  final String bareLabel;
 
   const VocabularySection({
     required this.key,
     required this.vocabularyId,
     required this.label,
     required this.foldedLabel,
+    required this.bareLabel,
   });
 }

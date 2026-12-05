@@ -85,7 +85,10 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
     setState(() => _saving = true);
 
     final name = _nameController.text.trim();
-    final terms = VocabularyService.parseTerms(_termsController.text);
+    final terms = VocabularyService.parseTerms(
+      _termsController.text,
+      stored: widget.initial?.terms ?? const [],
+    );
     final service = await VocabularyService.getInstance();
 
     Vocabulary saved;
@@ -119,7 +122,10 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    final lines = VocabularyService.parseTerms(_termsController.text);
+    final lines = VocabularyService.parseTerms(
+      _termsController.text,
+      stored: widget.initial?.terms ?? const [],
+    );
     final termCount = lines
         .where((line) => !VocabularyItem.isCommentText(line))
         .length;

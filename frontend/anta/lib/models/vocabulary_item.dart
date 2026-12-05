@@ -55,10 +55,6 @@ class VocabularyItem extends Equatable {
   /// Whether this heading's section is switched off.
   bool get isOff => line.isOff;
 
-  /// The header's label — marker and flags stripped — for surfaces that show
-  /// the section rather than the raw line.
-  String get commentLabel => line.text;
-
   VocabularyItem copyWith({
     String? id,
     String? vocabularyId,

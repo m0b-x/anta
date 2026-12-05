@@ -107,17 +107,57 @@ class VocabularyService {
   /// suggestion. A kept line is stored trimmed and otherwise as typed: the
   /// save diffs by the stored line, so normalising it here would rewrite
   /// lines nobody edited.
-  static List<String> parseTerms(String raw) {
-    final terms = <String>{};
-    final headings = <String>{};
-    final lines = <String>[];
+  ///
+  /// [stored] is the list the editor opened on, and a line of it is never
+  /// dropped by what it means — only a repeat of a whole line is. A list
+  /// saved by an older build, which de-duplicated by the whole line, or one
+  /// a merge filled, can hold two lines that mean one thing now (`Squat` and
+  /// `Squat ;; sq`, `;; Legs` and `;;Legs`). The save diffs by the stored
+  /// line, so dropping one of them would tombstone its row and move the
+  /// version of every line under it, on every device, for a list that was
+  /// only opened: a list must survive being opened and saved. Only a line
+  /// typed since gives way, to a kept line of the same meaning anywhere in
+  /// the list.
+  static List<String> parseTerms(
+    String raw, {
+    Iterable<String> stored = const [],
+  }) {
+    // The key the stored lines were de-duplicated by when they were saved.
+    final storedKeys = {
+      for (final line in stored) normalizeForSearch(line.trim()),
+    };
+
+    final wholes = <String>{};
+    final kept = <({String line, VocabularyLine parsed, bool stored})>[];
     for (final line in const LineSplitter().convert(raw)) {
       final trimmed = line.trim();
       if (trimmed.isEmpty) continue;
-      final parsed = VocabularyLine.parse(trimmed);
-      final seen = parsed.isHeading ? headings : terms;
-      if (!seen.add(normalizeForSearch(parsed.text))) continue;
-      lines.add(trimmed);
+      final whole = normalizeForSearch(trimmed);
+      if (!wholes.add(whole)) continue;
+      kept.add((
+        line: trimmed,
+        parsed: VocabularyLine.parse(trimmed),
+        stored: storedKeys.contains(whole),
+      ));
+    }
+
+    // A stored line claims its meaning wherever it stands, so a typed line
+    // above it gives way as one below it does.
+    final terms = <String>{};
+    final headings = <String>{};
+    for (final entry in kept) {
+      if (!entry.stored) continue;
+      final seen = entry.parsed.isHeading ? headings : terms;
+      seen.add(normalizeForSearch(entry.parsed.text));
+    }
+
+    final lines = <String>[];
+    for (final entry in kept) {
+      if (!entry.stored) {
+        final seen = entry.parsed.isHeading ? headings : terms;
+        if (!seen.add(normalizeForSearch(entry.parsed.text))) continue;
+      }
+      lines.add(entry.line);
     }
     return lines;
   }

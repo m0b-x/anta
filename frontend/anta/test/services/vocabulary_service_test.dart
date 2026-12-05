@@ -152,6 +152,113 @@ void main() {
     });
   });
 
+  group('parseTerms spares the lines the list already held', () {
+    List<String> reopened(List<String> stored) => VocabularyService.parseTerms(
+      VocabularyService.formatTerms(stored),
+      stored: stored,
+    );
+
+    test('a stored line is kept beside another of the same meaning', () {
+      const terms = ['Squat', 'Squat ;; sq', 'Lunge'];
+      const headings = [
+        ';; Legs',
+        'Squat',
+        ';;Legs',
+        ';; Legs ;; off',
+        'Lunge',
+      ];
+
+      expect(reopened(terms), terms);
+      expect(reopened(headings), headings);
+    });
+
+    test('a typed line gives way to a stored one below it', () {
+      const stored = [';; Legs', 'Squat ;; sq', 'Lunge'];
+
+      expect(
+        VocabularyService.parseTerms(
+          'SQUAT\n;; legs ;; off\n;; Legs\nSquat ;; sq\nLunge',
+          stored: stored,
+        ),
+        stored,
+      );
+    });
+
+    test('a typed line gives way to a stored one above it', () {
+      const stored = [';; Legs', 'Squat ;; sq', 'Lunge'];
+
+      expect(
+        VocabularyService.parseTerms(
+          ';; Legs\nSquat ;; sq\nLunge\nsquat ;; back\n;;LEGS',
+          stored: stored,
+        ),
+        stored,
+      );
+    });
+
+    test('among typed lines the first still wins', () {
+      expect(
+        VocabularyService.parseTerms(
+          'Lunge\nSquat ;; sq\nsquat\nSQUAT ;; back',
+          stored: const ['Lunge'],
+        ),
+        ['Lunge', 'Squat ;; sq'],
+      );
+    });
+
+    test('two identical stored lines still collapse to one', () {
+      expect(reopened(const ['Squat', 'Lunge', 'Squat']), ['Squat', 'Lunge']);
+      expect(reopened(const ['Bench Press', 'bench press']), ['Bench Press']);
+    });
+
+    test('a stored line is matched trimmed and folded', () {
+      // `squat ;; SQ` is the stored line by its key, so it claims the term
+      // and the typed `Squat` above it gives way.
+      expect(
+        VocabularyService.parseTerms(
+          'Squat\nsquat ;; SQ',
+          stored: const ['  Squat ;; sq '],
+        ),
+        ['squat ;; SQ'],
+      );
+    });
+
+    // Lists an older build saved, or a merge filled: opening one and saving
+    // it untouched must not tombstone a row or move a version, anywhere.
+    const lists = [
+      ['Squat', 'Squat ;; sq', 'Lunge', 'Deadlift'],
+      [';; Legs', 'Squat', ';;Legs', 'Lunge'],
+      [';; Cardio ;; off', 'Run', ';; Legs', 'Squat', ';; cardio', 'Bike'],
+      [';;;; Chest ;;;;', 'Bench', ';;;;;; Legs ;;;;;;', 'Squat'],
+    ];
+    for (final lines in lists) {
+      test('opening and saving ${lines.join(' | ')} writes nothing', () async {
+        final created = await service.createVocabulary(
+          name: 'Exercises',
+          terms: lines,
+        );
+        final list = service.vocabularies.single;
+        final items = await db.vocabularyDao.getAllItems();
+        await db.syncOutboxDao.clear();
+
+        await service.updateVocabulary(
+          id: created.id,
+          name: list.name,
+          terms: VocabularyService.parseTerms(
+            VocabularyService.formatTerms(list.terms),
+            stored: list.terms,
+          ),
+          isEnabled: list.isEnabled,
+          snapshot: list.terms,
+        );
+
+        expect(service.vocabularies.single.terms, lines);
+        expect(await db.vocabularyDao.getAllItems(), items);
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+      });
+    }
+  });
+
   group('the published facade', () {
     Set<String> scopeIds(List<String> tokens) =>
         Vocabularies.scopeForTokens(tokens).listIds;
@@ -511,6 +618,153 @@ void main() {
       expect(Vocabularies.sections, isEmpty);
       expect(Vocabularies.sectionByKey(0), isNull);
       expect(Vocabularies.scopeForTokens(['legs']).isEmpty, isTrue);
+    });
+
+    test(
+      'a name holding a slash is read whole before a token is split',
+      () async {
+        final quads = await service.createVocabulary(
+          name: 'Legs/Quads',
+          terms: const ['Squat'],
+        );
+        await service.createVocabulary(
+          name: 'Exercises',
+          terms: const [';; Push/Pull', 'Dips', ';; Legs', 'Lunge'],
+        );
+
+        expect(
+          Vocabularies.scopeForTokens(['legs/quads']),
+          VocabularyScope(listIds: {quads.id}),
+        );
+        expect(
+          Vocabularies.scopeForTokens(['legs/q']),
+          VocabularyScope(listIds: {quads.id}),
+        );
+        expect(
+          Vocabularies.scopeForTokens(['push/pull']),
+          const VocabularyScope(sectionKeys: {0}),
+        );
+        // A token naming nothing whole is still a list and a section.
+        expect(
+          Vocabularies.scopeForTokens(['exercises/legs']),
+          const VocabularyScope(sectionKeys: {1}),
+        );
+      },
+    );
+
+    test('a heading with no label is a section no scope can name', () async {
+      await service.createVocabulary(
+        name: 'People',
+        terms: const [';;', 'Ana', ';; ;; pinned', 'Dan', ';; ;; off', 'Eva'],
+        byNameOnly: true,
+      );
+
+      expect(
+        [for (final s in Vocabularies.sections) (s.key, s.label)],
+        [(0, ''), (1, '')],
+      );
+      expect(
+        [for (final c in Vocabularies.candidates) (c.term, c.sectionKey)],
+        [('Ana', 0), ('Dan', 1)],
+      );
+      for (final token in ['s', 'es', 'S']) {
+        expect(Vocabularies.scopeForTokens([token]).isEmpty, isTrue);
+        expect(Vocabularies.scopeForPlaceholder(token), isNull);
+        expect(Vocabularies.byName(token), isNull);
+      }
+    });
+
+    test('decoration around a name is not part of it', () async {
+      final exercises = await service.createVocabulary(
+        name: '🏋️ Exercises',
+        terms: const [';; === Back ===', 'Row', ';; Legs', 'Squat'],
+      );
+
+      expect(
+        Vocabularies.scopeForTokens(['back']),
+        const VocabularyScope(sectionKeys: {0}),
+      );
+      expect(
+        Vocabularies.scopeForPlaceholder('backs'),
+        const VocabularyScope(sectionKeys: {0}),
+      );
+      expect(scopeIds(['exer']), {exercises.id});
+      expect(Vocabularies.byName('exercise')?.id, exercises.id);
+      // The name as written still names it.
+      expect(
+        Vocabularies.scopeForTokens(['=== back']),
+        const VocabularyScope(sectionKeys: {0}),
+      );
+      // Nothing shown changes.
+      expect(Vocabularies.sections.first.label, '=== Back ===');
+      expect(Vocabularies.candidates.first.sectionLabel, '=== Back ===');
+      expect(Vocabularies.byId(exercises.id)?.name, '🏋️ Exercises');
+    });
+
+    test('a name written exactly wins over one that decorates it', () async {
+      final decorated = await service.createVocabulary(
+        name: '** Legs **',
+        terms: const ['Squat'],
+      );
+      final plain = await service.createVocabulary(
+        name: 'Legs',
+        terms: const ['Lunge'],
+      );
+
+      expect(Vocabularies.byName('legs')?.id, plain.id);
+      expect(Vocabularies.byName('** legs **')?.id, decorated.id);
+      expect(scopeIds(['legs']), {decorated.id, plain.id});
+    });
+
+    test('a list or section that is all decoration has no bare name', () async {
+      final stars = await service.createVocabulary(
+        name: '***',
+        terms: const [';; ---', 'Row', ';; Legs', 'Squat'],
+      );
+
+      expect(Vocabularies.sections.first.bareLabel, isEmpty);
+      for (final token in ['s', 'es']) {
+        expect(Vocabularies.scopeForTokens([token]).isEmpty, isTrue);
+        expect(Vocabularies.scopeForPlaceholder(token), isNull);
+        expect(Vocabularies.byName(token), isNull);
+      }
+      // As written, both are still named.
+      expect(scopeIds(['***']), {stars.id});
+      expect(
+        Vocabularies.scopeForTokens(['---']),
+        const VocabularyScope(sectionKeys: {0}),
+      );
+    });
+
+    test('a heading as the last line and two headings in a row', () async {
+      await service.createVocabulary(
+        name: 'Exercises',
+        terms: const ['Plank', ';; Chest', ';; Legs', 'Squat', ';; Back'],
+      );
+      final list = service.vocabularies.single;
+
+      expect(
+        [for (final s in Vocabularies.sections) (s.key, s.label)],
+        [(0, 'Chest'), (1, 'Legs'), (2, 'Back')],
+      );
+      expect(
+        [for (final c in Vocabularies.candidates) (c.term, c.sectionKey)],
+        [('Plank', -1), ('Squat', 1)],
+      );
+      expect(
+        [for (final i in list.suggestibleItems) i.text],
+        ['Plank', 'Squat'],
+      );
+      expect(list.termCount, 2);
+      // An empty section is still a scope, and offers nothing.
+      expect(
+        Vocabularies.scopeForTokens(['chest']),
+        const VocabularyScope(sectionKeys: {0}),
+      );
+      expect(
+        Vocabularies.scopeForTokens(['back']),
+        const VocabularyScope(sectionKeys: {2}),
+      );
     });
   });
 

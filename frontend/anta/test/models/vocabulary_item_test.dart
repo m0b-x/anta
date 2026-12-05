@@ -37,22 +37,22 @@ void main() {
     });
   });
 
-  group('commentLabel', () {
+  group('a heading\'s text', () {
     VocabularyItem itemFor(String term) =>
         VocabularyItem(id: 'i1', vocabularyId: 'v1', term: term, sortOrder: 0);
 
     test('strips the marker and the space after it', () {
-      expect(itemFor(';; Chest').commentLabel, 'Chest');
-      expect(itemFor(';;Chest').commentLabel, 'Chest');
-      expect(itemFor('  ;;   Chest  ').commentLabel, 'Chest');
+      expect(itemFor(';; Chest').text, 'Chest');
+      expect(itemFor(';;Chest').text, 'Chest');
+      expect(itemFor('  ;;   Chest  ').text, 'Chest');
     });
 
     test('a bare marker labels nothing, rather than throwing', () {
-      expect(itemFor(';;').commentLabel, '');
+      expect(itemFor(';;').text, '');
     });
 
     test('the label leaves the flags out', () {
-      expect(itemFor(';; Cardio ;; off').commentLabel, 'Cardio');
+      expect(itemFor(';; Cardio ;; off').text, 'Cardio');
     });
   });
 
