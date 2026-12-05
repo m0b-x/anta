@@ -12,6 +12,7 @@ import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/vocabulary.dart';
 import '../models/vocabulary_item.dart';
+import '../models/vocabulary_line.dart';
 import 'folder_search_service.dart';
 
 /// Owns `vocabularies` / `vocabulary_items` and publishes them to the
@@ -98,25 +99,43 @@ class VocabularyService {
   /// different capitalisation collapses to the first spelling — the same
   /// store-verbatim / match-folded rule the suggestion bar uses.
   ///
-  /// `;;` section headers survive as ordinary lines (they are non-blank, so
-  /// they need no special case here) and are filtered out of suggestions by the
-  /// facade instead. They de-duplicate like anything else: two identically
-  /// titled headings in one list collapse to the first, which is the same rule
-  /// applied consistently rather than a second one to remember.
+  /// What is de-duplicated is what the line means, not the line
+  /// ([VocabularyLine]): a term by its folded text, a heading by its folded
+  /// label, each kind apart, so "Legs" the term survives beside "Legs" the
+  /// heading. The first line wins with its tail — `Bench Press ;; bp` after
+  /// `Bench Press` is dropped, keywords and all, since one text is one
+  /// suggestion. A kept line is stored trimmed and otherwise as typed: the
+  /// save diffs by the stored line, so normalising it here would rewrite
+  /// lines nobody edited.
   static List<String> parseTerms(String raw) {
-    final seen = <String>{};
-    final terms = <String>[];
+    final terms = <String>{};
+    final headings = <String>{};
+    final lines = <String>[];
     for (final line in const LineSplitter().convert(raw)) {
       final trimmed = line.trim();
       if (trimmed.isEmpty) continue;
-      if (!seen.add(normalizeForSearch(trimmed))) continue;
-      terms.add(trimmed);
+      final parsed = VocabularyLine.parse(trimmed);
+      final seen = parsed.isHeading ? headings : terms;
+      if (!seen.add(normalizeForSearch(parsed.text))) continue;
+      lines.add(trimmed);
     }
-    return terms;
+    return lines;
   }
 
-  /// Renders a term list back into the sheet's editable block.
-  static String formatTerms(List<String> terms) => terms.join('\n');
+  /// Renders a term list back into the sheet's editable block, a blank line
+  /// before each heading but on the first line (D21), so the text reads as
+  /// sections. [parseTerms] drops blank lines, so nothing round-trips
+  /// differently.
+  static String formatTerms(List<String> terms) {
+    final buffer = StringBuffer();
+    for (var i = 0; i < terms.length; i++) {
+      if (i > 0) {
+        buffer.write(VocabularyLine.isHeadingText(terms[i]) ? '\n\n' : '\n');
+      }
+      buffer.write(terms[i]);
+    }
+    return buffer.toString();
+  }
 
   Future<Vocabulary> createVocabulary({
     required String name,

@@ -148,6 +148,26 @@ void main() {
     expect(noise.pills, lessThanOrEqualTo(0.20), reason: reason);
   });
 
+  test('initials written as a keyword reach their term', () {
+    // Measured 2026-12-05 with each term of two words or more given its
+    // initials (`Bench Press ;; bp`): first 0.848 (78 of 92), first three
+    // 1.000, offered 1.000 — against 0.739 for the same initials with no
+    // keyword. A keyword typed whole is an exact match and stands before a
+    // term's prefix; what is left is two terms with the same initials.
+    final keyed = _Lists.build(initialsAsKeywords: true);
+    final figures = _Figures();
+    for (final candidate in keyed.candidates) {
+      if (candidate.keywords.isEmpty) continue;
+      figures.record(
+        _rankOf(keyed, candidate.keywords.single.folded, candidate),
+      );
+    }
+    final reason = 'keyword initials: $figures';
+    expect(figures.first, greaterThanOrEqualTo(0.83), reason: reason);
+    expect(figures.firstThree, greaterThanOrEqualTo(0.97), reason: reason);
+    expect(figures.offered, greaterThanOrEqualTo(0.97), reason: reason);
+  });
+
   test('other seeds slip differently and hold the same floor', () {
     // Measured: offered 0.965 to 0.982 over the six seeds [0.289 to 0.305].
     for (final seed in [1, 2, 3, 5, 8, 13]) {
@@ -386,6 +406,11 @@ const List<String> _strangers = [
 
 final RegExp _separators = RegExp(r'[\s\-]+');
 
+String _initialsOf(String folded) => [
+  for (final word in folded.split(_separators))
+    if (word.isNotEmpty) word[0],
+].join();
+
 String _head(String text, int length) =>
     text.length <= length ? text : text.substring(0, length);
 
@@ -472,10 +497,13 @@ class _Lists {
 
   const _Lists(this.candidates);
 
-  static _Lists build() {
+  /// [initialsAsKeywords]: each term of two words or more carries its
+  /// initials as a keyword, as `Bench Press ;; bp` would.
+  static _Lists build({bool initialsAsKeywords = false}) {
     final candidates = <VocabularyCandidate>[];
     for (final (listIndex, list) in _lists.indexed) {
       for (final (itemIndex, term) in list.terms.indexed) {
+        final initials = _initialsOf(VocabularyMatcher.foldQuery(term));
         candidates.add(
           VocabularyCandidate.of(
             term: term,
@@ -483,6 +511,9 @@ class _Lists {
             vocabularyName: list.name,
             vocabularySortOrder: listIndex,
             itemSortOrder: itemIndex,
+            keywords: initialsAsKeywords && initials.length >= 2
+                ? [initials]
+                : const [],
           ),
         );
       }

@@ -18,8 +18,8 @@ import 'markdown_bar.dart';
 /// hidden normal row, and on its own it is one [MarkdownBar.rowHeight] row
 /// inside [MarkdownBarMetrics.verticalPadding]. Capture speed is the whole
 /// point of the feature; a toolbar that jumps would cost more than the
-/// autocomplete saves. A single-list scope's leading label rides inside that
-/// budget, no taller than the pills beside it.
+/// autocomplete saves. The leading label of a scope that is one list or one
+/// section rides inside that budget, no taller than the pills beside it.
 class VocabularySuggestionBar extends StatelessWidget {
   final VocabularySuggestionSession session;
   final ValueChanged<VocabularyCandidate> onAccept;
@@ -56,9 +56,9 @@ class VocabularySuggestionBar extends StatelessWidget {
     };
     final showSource = vocabularyIds.length > 1;
     // Decided by the typed scope, never by the current matches: a label that
-    // came and went as a multi-list scope's matches narrowed would slide
-    // every pill sideways between keystrokes. A multi-list scope leans on
-    // the pills' second line instead.
+    // came and went as a wider scope's matches narrowed would slide every
+    // pill sideways between keystrokes. One list or one section has a name
+    // to show; a scope of several leans on the pills' second line instead.
     final showScope = session.scopeNames.length == 1;
 
     return Container(
@@ -171,9 +171,9 @@ class _Pills {
   int get hashCode => Object.hashAll(suggestions);
 }
 
-/// A single-list scope's lead: the Lists page's glyph and the list's name
-/// at the pills' own size, so the scope reads as part of the strip rather
-/// than a caption beside it.
+/// A one-list or one-section scope's lead: the Lists page's glyph and the
+/// list's name or the section's label at the pills' own size, so the scope
+/// reads as part of the strip rather than a caption beside it.
 class _ScopeLabel extends StatelessWidget {
   final String name;
   final double maxWidth;

@@ -385,6 +385,143 @@ void main() {
     });
   });
 
+  group('sections, keywords and lists offered only by name', () {
+    VocabularyItem line(String list, int index, String term) =>
+        VocabularyItem(
+          id: '$list-$index',
+          vocabularyId: list,
+          term: term,
+          sortOrder: index,
+        );
+
+    void publish({bool peopleByNameOnly = false}) {
+      Vocabularies.updateCache([
+        Vocabulary(
+          id: 'ex',
+          name: 'Exercises',
+          isEnabled: true,
+          sortOrder: 0,
+          items: [
+            line('ex', 0, 'Plank'),
+            line('ex', 1, ';; Chest'),
+            line('ex', 2, 'Bench Press ;; bp, flat bench'),
+            line('ex', 3, ';; Legs'),
+            line('ex', 4, 'Squat'),
+            line('ex', 5, 'Split Squat'),
+            line('ex', 6, ';; Cardio ;; off'),
+            line('ex', 7, 'Sprint'),
+          ],
+        ),
+        Vocabulary(
+          id: 'legs',
+          name: 'Legs',
+          isEnabled: true,
+          sortOrder: 1,
+          items: [line('legs', 0, 'Sissy Squat')],
+        ),
+        Vocabulary(
+          id: 'people',
+          name: 'People',
+          isEnabled: true,
+          sortOrder: 2,
+          byNameOnly: peopleByNameOnly,
+          items: [
+            line('people', 0, 'Sam'),
+            line('people', 1, ';; Coaches'),
+            line('people', 2, 'Sasha'),
+          ],
+        ),
+      ]);
+    }
+
+    test('a heading is a scope', () {
+      publish();
+
+      type('@chest:');
+      expect(offered(), ['Bench Press']);
+      expect(suggestions.value?.scopeNames, ['Chest']);
+    });
+
+    test('a section is named inside one list', () {
+      publish();
+
+      type('@exercises/legs:sq');
+      expect(offered(), ['Squat', 'Split Squat']);
+      expect(suggestions.value?.scopeNames, ['Legs']);
+    });
+
+    test('a list and a section sharing a name offer their union', () {
+      publish();
+
+      type('@legs:sq');
+      expect(offered(), ['Squat', 'Split Squat', 'Sissy Squat']);
+      // Two scopes, one name each: the label stays off, as for two lists.
+      expect(suggestions.value?.scopeNames, ['Legs', 'Legs']);
+    });
+
+    test('a placeholder names a heading when no list carries its name', () {
+      publish();
+      editor.text = '- {{chest}} 3x8';
+      editor.selection = CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 2,
+        extentIndex: 0,
+        extentOffset: 11,
+      );
+
+      expect(offered(), ['Bench Press']);
+      expect(suggestions.value?.scopeNames, ['Chest']);
+    });
+
+    test('a placeholder naming a list keeps to the list', () {
+      publish();
+      type('- {{legs}} 3x8', caret: 5);
+
+      expect(offered(), ['Sissy Squat']);
+      expect(suggestions.value?.scopeNames, ['Legs']);
+    });
+
+    test('a scope naming only a switched-off section falls back to the raw '
+        'run', () {
+      publish();
+
+      type('@cardio:spr');
+      // "cardio:spr" is the query now, and it reaches nothing.
+      expect(suggestions.value, isNull);
+      expect(editor.codeLines[0].text, '@cardio:spr');
+
+      type('@spr');
+      // Unscoped, the switched-off section is still offered nowhere.
+      expect(suggestions.value, isNull);
+    });
+
+    test('a keyword reaches its term, which is inserted without the tail', () {
+      publish();
+
+      type('- @flat');
+      expect(offered(), ['Bench Press']);
+
+      suggestions.accept(suggestions.value!.suggestions.single);
+      expect(editor.codeLines[0].text, '- Bench Press ');
+    });
+
+    test('a list offered only by name stays out of a plain query', () {
+      publish(peopleByNameOnly: true);
+
+      type('@sa');
+      expect(suggestions.value, isNull);
+
+      type('@');
+      expect(offered(), isNot(contains('Sam')));
+
+      type('@people:sa');
+      expect(offered(), ['Sam', 'Sasha']);
+
+      type('@coaches:');
+      expect(offered(), ['Sasha']);
+    });
+  });
+
   group('the ghost session', () {
     /// The whole-run selection `ModernEditorWrapper` applies when a ghost is
     /// tapped.

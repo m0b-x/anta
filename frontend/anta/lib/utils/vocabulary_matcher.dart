@@ -87,6 +87,19 @@ class VocabularyCandidate {
   final int vocabularySortOrder;
   final int itemSortOrder;
 
+  /// The section the term stands in, a key unique across one publish of the
+  /// facade; [noSection] before a list's first heading.
+  final int sectionKey;
+
+  /// That section's label; empty with no section.
+  final String sectionLabel;
+
+  /// The term's list is offered only when a scope names it or this section.
+  final bool byNameOnly;
+
+  /// [sectionKey] of a term above every heading of its list.
+  static const int noSection = -1;
+
   const VocabularyCandidate._({
     required this.term,
     required this.foldedTerm,
@@ -96,6 +109,9 @@ class VocabularyCandidate {
     required this.vocabularyName,
     required this.vocabularySortOrder,
     required this.itemSortOrder,
+    required this.sectionKey,
+    required this.sectionLabel,
+    required this.byNameOnly,
   });
 
   factory VocabularyCandidate.of({
@@ -105,6 +121,9 @@ class VocabularyCandidate {
     required int vocabularySortOrder,
     required int itemSortOrder,
     Iterable<String> keywords = const [],
+    int sectionKey = noSection,
+    String sectionLabel = '',
+    bool byNameOnly = false,
   }) {
     final folded = normalizeForSearch(term);
     return VocabularyCandidate._(
@@ -120,8 +139,48 @@ class VocabularyCandidate {
       vocabularyName: vocabularyName,
       vocabularySortOrder: vocabularySortOrder,
       itemSortOrder: itemSortOrder,
+      sectionKey: sectionKey,
+      sectionLabel: sectionLabel,
+      byNameOnly: byNameOnly,
     );
   }
+}
+
+/// What a scoped session is confined to: whole lists by id, and sections by
+/// their [VocabularyCandidate.sectionKey] (D11).
+///
+/// A scope is also the only way a list offered only by name is offered: it
+/// holds such a list's terms when it names the list or their section, and
+/// no query outside a scope reaches them (D14).
+@immutable
+class VocabularyScope {
+  final Set<String> listIds;
+  final Set<int> sectionKeys;
+
+  const VocabularyScope({this.listIds = const {}, this.sectionKeys = const {}});
+
+  /// A scope that names nothing, which matches nothing: a caller that
+  /// resolved its scope to nothing decides upstream, where the raw run is
+  /// still at hand, rather than searching everything.
+  bool get isEmpty => listIds.isEmpty && sectionKeys.isEmpty;
+
+  bool contains(VocabularyCandidate candidate) =>
+      listIds.contains(candidate.vocabularyId) ||
+      (candidate.sectionKey != VocabularyCandidate.noSection &&
+          sectionKeys.contains(candidate.sectionKey));
+
+  @override
+  bool operator ==(Object other) =>
+      other is VocabularyScope &&
+      setEquals(other.listIds, listIds) &&
+      setEquals(other.sectionKeys, sectionKeys);
+
+  // Unordered, as the sets compare.
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(listIds),
+    Object.hashAllUnordered(sectionKeys),
+  );
 }
 
 /// How forgiving the matcher is.
@@ -275,11 +334,12 @@ class VocabularyMatcher {
   /// that has just been engaged — returns the head of the list unfiltered, so
   /// the bar always has something to show.
   ///
-  /// [vocabularyIds] scopes the result to those lists — how an engaged
-  /// `{{exercise}}` ghost narrows itself to the Exercises vocabulary, and how a
-  /// `@exercises,meals:oat` trigger narrows itself to the two it names. `null`
-  /// is unscoped; an empty set matches nothing, since a caller that resolved a
-  /// scope to nothing must not silently search everything.
+  /// [scope] confines the result to the lists and sections it names — how an
+  /// engaged `{{exercise}}` ghost narrows itself to the Exercises vocabulary,
+  /// and how `@exercises,meals:oat` or `@exercises/legs:sq` narrow a trigger.
+  /// `null` is unscoped and leaves out every list offered only by name; an
+  /// empty scope matches nothing, since a caller that resolved a scope to
+  /// nothing must not silently search everything.
   ///
   /// [candidates] arrive in the published order — the lists' order, then the
   /// lines' — and that order breaks every tie. The scan never stops early: an
@@ -287,21 +347,18 @@ class VocabularyMatcher {
   static List<VocabularyCandidate> match(
     List<VocabularyCandidate> candidates,
     String query, {
-    Set<String>? vocabularyIds,
+    VocabularyScope? scope,
     VocabularyMatchOptions options = const VocabularyMatchOptions(),
   }) {
     final limit = options.limit;
     if (limit <= 0 || candidates.isEmpty) return const [];
-    if (vocabularyIds != null && vocabularyIds.isEmpty) return const [];
+    if (scope != null && scope.isEmpty) return const [];
 
     final prepared = _Query(query);
     if (prepared.text.isEmpty) {
       final head = <VocabularyCandidate>[];
       for (final candidate in candidates) {
-        if (vocabularyIds != null &&
-            !vocabularyIds.contains(candidate.vocabularyId)) {
-          continue;
-        }
+        if (!_inScope(candidate, scope)) continue;
         head.add(candidate);
         if (head.length == limit) break;
       }
@@ -317,10 +374,7 @@ class VocabularyMatcher {
 
     for (var i = 0; i < candidates.length; i++) {
       final candidate = candidates[i];
-      if (vocabularyIds != null &&
-          !vocabularyIds.contains(candidate.vocabularyId)) {
-        continue;
-      }
+      if (!_inScope(candidate, scope)) continue;
       // Once something starts with what was typed, Smart keeps no near
       // miss; and a full buffer only takes a candidate that beats its last
       // entry. Either way the classes past that are not worth testing.
@@ -422,6 +476,9 @@ class VocabularyMatcher {
         token.codeUnitAt(p + 1) == text.codeUnitAt(at) &&
         _same(token, p + 2, text, at + 2, n - p - 2);
   }
+
+  static bool _inScope(VocabularyCandidate candidate, VocabularyScope? scope) =>
+      scope == null ? !candidate.byNameOnly : scope.contains(candidate);
 
   static int _admitted(VocabularyMatching matching) =>
       matching == VocabularyMatching.starts ? _lastStart : _scattered;

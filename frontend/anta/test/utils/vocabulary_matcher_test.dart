@@ -18,6 +18,8 @@ void main() {
     int vocabularySortOrder = 0,
     int itemSortOrder = 0,
     List<String> keywords = const [],
+    int sectionKey = VocabularyCandidate.noSection,
+    bool byNameOnly = false,
   }) {
     return VocabularyCandidate.of(
       term: term,
@@ -26,6 +28,8 @@ void main() {
       vocabularySortOrder: vocabularySortOrder,
       itemSortOrder: itemSortOrder,
       keywords: keywords,
+      sectionKey: sectionKey,
+      byNameOnly: byNameOnly,
     );
   }
 
@@ -621,7 +625,13 @@ void main() {
       ];
 
       expect(
-        terms(VocabularyMatcher.match(candidates, '', vocabularyIds: {'v2'})),
+        terms(
+          VocabularyMatcher.match(
+            candidates,
+            '',
+            scope: const VocabularyScope(listIds: {'v2'}),
+          ),
+        ),
         ['Oatmeal', 'Rice'],
       );
     });
@@ -686,7 +696,11 @@ void main() {
       ]);
       expect(
         terms(
-          VocabularyMatcher.match(candidates, 'bench', vocabularyIds: {'v2'}),
+          VocabularyMatcher.match(
+            candidates,
+            'bench',
+            scope: const VocabularyScope(listIds: {'v2'}),
+          ),
         ),
         ['Bench Sandwich'],
       );
@@ -712,7 +726,7 @@ void main() {
           VocabularyMatcher.match(
             candidates,
             'bench',
-            vocabularyIds: {'v1', 'v3'},
+            scope: const VocabularyScope(listIds: {'v1', 'v3'}),
           ),
         ),
         ['Bench Press', 'Bench Client'],
@@ -722,21 +736,136 @@ void main() {
     /// A caller that resolved a scope to nothing must not fall through to
     /// searching everything — that decision belongs upstream, where the raw
     /// run is still available.
-    test('an empty id set matches nothing, while null is unscoped', () {
+    test('an empty scope matches nothing, while null is unscoped', () {
       final candidates = [candidate('Bench Press')];
 
       expect(
-        VocabularyMatcher.match(candidates, 'bench', vocabularyIds: const {}),
+        VocabularyMatcher.match(
+          candidates,
+          'bench',
+          scope: const VocabularyScope(),
+        ),
         isEmpty,
       );
       expect(
-        VocabularyMatcher.match(candidates, '', vocabularyIds: const {}),
+        VocabularyMatcher.match(candidates, '', scope: const VocabularyScope()),
         isEmpty,
       );
       expect(
-        VocabularyMatcher.match(candidates, 'bench', vocabularyIds: null),
+        VocabularyMatcher.match(candidates, 'bench', scope: null),
         hasLength(1),
       );
+    });
+
+    test('a section key narrows the result to that section', () {
+      final candidates = [
+        candidate('Bench Press', sectionKey: 0),
+        candidate('Back Squat', sectionKey: 1),
+        candidate('Bulgarian Split Squat', sectionKey: 1),
+        candidate('Burpee'),
+      ];
+
+      expect(
+        terms(
+          VocabularyMatcher.match(
+            candidates,
+            'b',
+            scope: const VocabularyScope(sectionKeys: {1}),
+          ),
+        ),
+        ['Back Squat', 'Bulgarian Split Squat'],
+      );
+      // A term above every heading is in no section a scope can name.
+      expect(
+        terms(
+          VocabularyMatcher.match(
+            candidates,
+            '',
+            scope: const VocabularyScope(
+              sectionKeys: {VocabularyCandidate.noSection},
+            ),
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a list and a section in one scope are their union', () {
+      final candidates = [
+        candidate('Bench Press', sectionKey: 0),
+        candidate('Back Squat', sectionKey: 1),
+        candidate('Bagel', vocabularyId: 'v2', vocabularyName: 'Meals'),
+      ];
+
+      expect(
+        terms(
+          VocabularyMatcher.match(
+            candidates,
+            'b',
+            scope: const VocabularyScope(listIds: {'v2'}, sectionKeys: {1}),
+          ),
+        ),
+        ['Back Squat', 'Bagel'],
+      );
+    });
+
+    /// D14: a list of numbers or people stays out of every plain query and
+    /// is offered whole once a scope names it or one of its sections.
+    test('a list offered only by name is out unscoped and in when named', () {
+      final candidates = [
+        candidate('Ana Pop', vocabularyId: 'p', byNameOnly: true),
+        candidate('Anaerobic Run', sectionKey: 0),
+        candidate(
+          'Andrei Ionescu',
+          vocabularyId: 'p',
+          byNameOnly: true,
+          sectionKey: 1,
+        ),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'an')), [
+        'Anaerobic Run',
+      ]);
+      expect(terms(VocabularyMatcher.match(candidates, '')), ['Anaerobic Run']);
+      expect(
+        terms(
+          VocabularyMatcher.match(
+            candidates,
+            'an',
+            scope: const VocabularyScope(listIds: {'p'}),
+          ),
+        ),
+        ['Ana Pop', 'Andrei Ionescu'],
+      );
+      expect(
+        terms(
+          VocabularyMatcher.match(
+            candidates,
+            '',
+            scope: const VocabularyScope(sectionKeys: {1}),
+          ),
+        ),
+        ['Andrei Ionescu'],
+      );
+    });
+
+    test('scopes are values', () {
+      expect(
+        const VocabularyScope(listIds: {'a', 'b'}, sectionKeys: {1, 2}),
+        VocabularyScope(listIds: {'b', 'a'}, sectionKeys: {2, 1}),
+      );
+      expect(
+        VocabularyScope(listIds: {'b', 'a'}, sectionKeys: {2, 1}).hashCode,
+        const VocabularyScope(
+          listIds: {'a', 'b'},
+          sectionKeys: {1, 2},
+        ).hashCode,
+      );
+      expect(
+        const VocabularyScope(listIds: {'a'}),
+        isNot(const VocabularyScope(sectionKeys: {0})),
+      );
+      expect(const VocabularyScope().isEmpty, isTrue);
     });
 
     test('an empty candidate list or a zero limit yields nothing', () {

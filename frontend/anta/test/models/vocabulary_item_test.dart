@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/models/vocabulary.dart';
 import 'package:anta/models/vocabulary_item.dart';
 
 /// What separates a section header from a term.
@@ -48,6 +49,86 @@ void main() {
 
     test('a bare marker labels nothing, rather than throwing', () {
       expect(itemFor(';;').commentLabel, '');
+    });
+
+    test('the label leaves the flags out', () {
+      expect(itemFor(';; Cardio ;; off').commentLabel, 'Cardio');
+    });
+  });
+
+  group('the parsed line', () {
+    VocabularyItem itemFor(String term) =>
+        VocabularyItem(id: 'i1', vocabularyId: 'v1', term: term, sortOrder: 0);
+
+    test('a term reads its text and keywords, the stored line untouched', () {
+      final item = itemFor('  Bench Press ;; bp, flat bench ');
+
+      expect(item.text, 'Bench Press');
+      expect(item.keywords, ['bp', 'flat bench']);
+      expect(item.isComment, isFalse);
+      expect(item.isOff, isFalse);
+      expect(item.term, '  Bench Press ;; bp, flat bench ');
+    });
+
+    test('a switched-off heading reads as one', () {
+      final item = itemFor(';; Cardio ;; off');
+
+      expect(item.isComment, isTrue);
+      expect(item.isOff, isTrue);
+      expect(item.text, 'Cardio');
+    });
+
+    test('is parsed once per item', () {
+      final item = itemFor('Squat ;; sq');
+
+      expect(identical(item.line, item.line), isTrue);
+    });
+  });
+
+  group('a switched-off section', () {
+    Vocabulary listOf(List<String> lines) => Vocabulary(
+      id: 'v1',
+      name: 'Exercises',
+      isEnabled: true,
+      sortOrder: 0,
+      items: [
+        for (final (i, line) in lines.indexed)
+          VocabularyItem(
+            id: 'i$i',
+            vocabularyId: 'v1',
+            term: line,
+            sortOrder: i,
+          ),
+      ],
+    );
+
+    test('offers none of its lines, up to the next heading', () {
+      final list = listOf([
+        'Plank',
+        ';; Cardio ;; off',
+        'Rowing',
+        'Cycling ;; bike',
+        ';; Legs',
+        'Squat',
+      ]);
+
+      expect(
+        [for (final item in list.suggestibleItems) item.text],
+        ['Plank', 'Squat'],
+      );
+    });
+
+    test('still counts its terms', () {
+      final list = listOf([
+        ';; Cardio ;; off',
+        'Rowing',
+        'Cycling',
+        ';; Legs',
+        'Squat',
+      ]);
+
+      expect(list.termCount, 3);
+      expect(list.terms, hasLength(5));
     });
   });
 

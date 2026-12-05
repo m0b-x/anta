@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/constants/vocabularies.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/services/vocabulary_service.dart';
+import 'package:anta/utils/vocabulary_matcher.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -79,9 +80,82 @@ void main() {
         lines,
       );
     });
+
+    test('a term is a duplicate by its text, the first line with its tail '
+        'winning', () {
+      const raw =
+          'Bench Press\nbench press ;; bp\nDeadlift ;; dl\nDEADLIFT\n'
+          'Squat ;; sq\nSquat ;; back squat';
+
+      expect(VocabularyService.parseTerms(raw), [
+        'Bench Press',
+        'Deadlift ;; dl',
+        'Squat ;; sq',
+      ]);
+    });
+
+    test('a heading is a duplicate by its label, apart from the terms', () {
+      const raw = ';; Legs\nSquat\n;; legs ;; off\nLunge\nLegs';
+
+      expect(VocabularyService.parseTerms(raw), [
+        ';; Legs',
+        'Squat',
+        'Lunge',
+        'Legs',
+      ]);
+    });
+
+    test('keeps a kept line as typed, trimmed only', () {
+      const raw = '  Bench Press;;bp ,FLAT  \n;;Cardio;;OFF';
+
+      expect(VocabularyService.parseTerms(raw), [
+        'Bench Press;;bp ,FLAT',
+        ';;Cardio;;OFF',
+      ]);
+    });
+
+    test('formatTerms puts a blank line before each heading but the first '
+        'line', () {
+      expect(
+        VocabularyService.formatTerms(const [
+          'Plank',
+          ';; Chest',
+          'Bench Press',
+          ';; Legs ;; off',
+          ';; Back',
+          'Row',
+        ]),
+        'Plank\n\n;; Chest\nBench Press\n\n;; Legs ;; off\n\n;; Back\nRow',
+      );
+      expect(
+        VocabularyService.formatTerms(const [';; Chest', 'Bench Press']),
+        ';; Chest\nBench Press',
+      );
+    });
+
+    test('the round trip through the blank lines is stable', () {
+      const lines = [
+        ';; Chest',
+        'Bench Press ;; bp',
+        ';; Cardio ;; off',
+        'Rowing',
+        ';; Legs',
+        'Squat',
+      ];
+      final text = VocabularyService.formatTerms(lines);
+
+      expect(VocabularyService.parseTerms(text), lines);
+      expect(
+        VocabularyService.formatTerms(VocabularyService.parseTerms(text)),
+        text,
+      );
+    });
   });
 
   group('the published facade', () {
+    Set<String> scopeIds(List<String> tokens) =>
+        Vocabularies.scopeForTokens(tokens).listIds;
+
     test('carries enabled terms, pre-folded, in list order', () async {
       await service.createVocabulary(
         name: 'Exercises',
@@ -194,11 +268,11 @@ void main() {
       );
       await service.createVocabulary(name: 'Push Day', terms: const ['Dips']);
 
-      expect(Vocabularies.idsForScopeTokens(['exer']), {exercises.id});
-      expect(Vocabularies.idsForScopeTokens(['EXERCISES']), {exercises.id});
-      expect(Vocabularies.idsForScopeTokens(['  exer  ']), {exercises.id});
+      expect(scopeIds(['exer']), {exercises.id});
+      expect(scopeIds(['EXERCISES']), {exercises.id});
+      expect(scopeIds(['  exer  ']), {exercises.id});
       // A multi-word list is reachable by its first word.
-      expect(Vocabularies.idsForScopeTokens(['push']), hasLength(1));
+      expect(scopeIds(['push']), hasLength(1));
     });
 
     test('a scope token keeps the placeholder plural tolerance', () async {
@@ -207,7 +281,7 @@ void main() {
         terms: const ['Bench Press'],
       );
 
-      expect(Vocabularies.idsForScopeTokens(['exercises']), {created.id});
+      expect(scopeIds(['exercises']), {created.id});
     });
 
     test(
@@ -226,16 +300,10 @@ void main() {
           terms: const ['Ana'],
         );
 
-        expect(Vocabularies.idsForScopeTokens(['exercises', 'meals']), {
-          exercises.id,
-          meals.id,
-        });
+        expect(scopeIds(['exercises', 'meals']), {exercises.id, meals.id});
         // "e" is a prefix of both "Exercises" and "Everyone" — the union is the
         // scope, not an ambiguity to reject.
-        expect(Vocabularies.idsForScopeTokens(['e']), {
-          exercises.id,
-          everyone.id,
-        });
+        expect(scopeIds(['e']), {exercises.id, everyone.id});
       },
     );
 
@@ -248,16 +316,191 @@ void main() {
       await service.setEnabled(created.id, false);
 
       // Disabled lists never resolve, and neither does a token naming none.
-      expect(Vocabularies.idsForScopeTokens(['exercises']), isEmpty);
-      expect(Vocabularies.idsForScopeTokens(['zzz']), isEmpty);
-      expect(Vocabularies.idsForScopeTokens(['   ']), isEmpty);
-      expect(Vocabularies.idsForScopeTokens(const []), isEmpty);
+      expect(scopeIds(['exercises']), isEmpty);
+      expect(scopeIds(['zzz']), isEmpty);
+      expect(scopeIds(['   ']), isEmpty);
+      expect(scopeIds(const []), isEmpty);
+    });
+
+    test('a candidate is the line\'s text and carries its keywords', () async {
+      await service.createVocabulary(
+        name: 'Exercises',
+        terms: const ['Bench Press ;; bp, Flat Bench', 'Deadlift'],
+      );
+
+      final bench = Vocabularies.candidates.first;
+      expect(bench.term, 'Bench Press');
+      expect(bench.foldedTerm, 'bench press');
+      expect([for (final k in bench.keywords) k.folded], ['bp', 'flat bench']);
+      expect(bench.keywords.last.wordStarts, [0, 5]);
+      expect(Vocabularies.candidates.last.keywords, isEmpty);
+    });
+
+    test('sections are published with keys unique across the lists', () async {
+      final exercises = await service.createVocabulary(
+        name: 'Exercises',
+        terms: const ['Plank', ';; Chest', 'Bench Press', ';; Legs', 'Squat'],
+      );
+      final meals = await service.createVocabulary(
+        name: 'Meals',
+        terms: const [';; Breakfast', 'Oats'],
+      );
+
+      expect(
+        [
+          for (final s in Vocabularies.sections)
+            (s.key, s.vocabularyId, s.label, s.foldedLabel),
+        ],
+        [
+          (0, exercises.id, 'Chest', 'chest'),
+          (1, exercises.id, 'Legs', 'legs'),
+          (2, meals.id, 'Breakfast', 'breakfast'),
+        ],
+      );
+      expect(
+        [
+          for (final c in Vocabularies.candidates)
+            (c.term, c.sectionKey, c.sectionLabel),
+        ],
+        [
+          ('Plank', -1, ''),
+          ('Bench Press', 0, 'Chest'),
+          ('Squat', 1, 'Legs'),
+          ('Oats', 2, 'Breakfast'),
+        ],
+      );
+      expect(Vocabularies.sectionByKey(1)?.label, 'Legs');
+      expect(Vocabularies.sectionByKey(3), isNull);
+      expect(Vocabularies.sectionByKey(-1), isNull);
+    });
+
+    test('a switched-off section is in neither the candidates nor the '
+        'scopes', () async {
+      await service.createVocabulary(
+        name: 'Exercises',
+        terms: const [';; Cardio ;; off', 'Rowing', ';; Legs', 'Squat'],
+      );
+
+      expect([for (final c in Vocabularies.candidates) c.term], ['Squat']);
+      expect([for (final s in Vocabularies.sections) s.label], ['Legs']);
+      expect(Vocabularies.scopeForTokens(['cardio']).isEmpty, isTrue);
+      expect(Vocabularies.scopeForPlaceholder('cardio'), isNull);
+      expect(service.vocabularies.single.termCount, 2);
+    });
+
+    test('a list offered only by name flags its candidates', () async {
+      await service.createVocabulary(
+        name: 'People',
+        terms: const ['Ana'],
+        byNameOnly: true,
+      );
+      await service.createVocabulary(name: 'Meals', terms: const ['Oats']);
+
+      expect(
+        [for (final c in Vocabularies.candidates) (c.term, c.byNameOnly)],
+        [('Ana', true), ('Oats', false)],
+      );
+    });
+
+    test(
+      'a scope token names lists and sections by prefix or plural',
+      () async {
+        final exercises = await service.createVocabulary(
+          name: 'Exercises',
+          terms: const [';; Legs', 'Squat', ';; Leg Day Extras', 'Lunge'],
+        );
+        final legs = await service.createVocabulary(
+          name: 'Legs',
+          terms: const ['Calf Raise'],
+        );
+        await service.createVocabulary(
+          name: 'Meals',
+          terms: const [';; Leg of lamb', 'Roast'],
+        );
+
+        // A list and a section sharing a name: the scope is the union.
+        expect(
+          Vocabularies.scopeForTokens(['legs']),
+          VocabularyScope(listIds: {legs.id}, sectionKeys: {0}),
+        );
+        // A prefix reaches every section it starts, in any list.
+        expect(
+          Vocabularies.scopeForTokens(['leg']),
+          VocabularyScope(listIds: {legs.id}, sectionKeys: {0, 1, 2}),
+        );
+        // `list/section`: the section part matched as a token is.
+        expect(
+          Vocabularies.scopeForTokens(['exercises/leg']),
+          VocabularyScope(sectionKeys: {0, 1}),
+        );
+        // The section part is looked for only inside the lists named first.
+        expect(
+          Vocabularies.scopeForTokens(['exer/legs']),
+          const VocabularyScope(sectionKeys: {0}),
+        );
+        expect(Vocabularies.scopeForTokens(['meals/legs']).isEmpty, isTrue);
+        expect(Vocabularies.scopeForTokens(['zzz/legs']).isEmpty, isTrue);
+        // An empty side names nothing on that side.
+        expect(
+          Vocabularies.scopeForTokens(['exercises/']),
+          VocabularyScope(listIds: {exercises.id}),
+        );
+        expect(
+          Vocabularies.scopeForTokens(['/legs']),
+          const VocabularyScope(sectionKeys: {0}),
+        );
+      },
+    );
+
+    test('a placeholder names a list first, else sections by the exact or '
+        'plural rule', () async {
+      final exercises = await service.createVocabulary(
+        name: 'Exercises',
+        terms: const [';; Legs', 'Squat', ';; Push', 'Dips'],
+      );
+      await service.createVocabulary(
+        name: 'Meals',
+        terms: const [';; Legs', 'Chicken legs'],
+      );
+      final push = await service.createVocabulary(
+        name: 'Push',
+        terms: const ['Bench Press'],
+      );
+
+      expect(
+        Vocabularies.scopeForPlaceholder('exercise'),
+        VocabularyScope(listIds: {exercises.id}),
+      );
+      expect(
+        Vocabularies.scopeForPlaceholder('leg'),
+        const VocabularyScope(sectionKeys: {0, 2}),
+      );
+      // A list wins over a section of the same name.
+      expect(
+        Vocabularies.scopeForPlaceholder('push'),
+        VocabularyScope(listIds: {push.id}),
+      );
+      // No prefix: a placeholder is written out whole.
+      expect(Vocabularies.scopeForPlaceholder('le'), isNull);
+      expect(Vocabularies.scopeForPlaceholder(''), isNull);
+    });
+
+    test('a disabled list\'s sections never resolve', () async {
+      final created = await service.createVocabulary(
+        name: 'Exercises',
+        terms: const [';; Legs', 'Squat'],
+      );
+      await service.setEnabled(created.id, false);
+
+      expect(Vocabularies.sections, isEmpty);
+      expect(Vocabularies.scopeForTokens(['legs']).isEmpty, isTrue);
+      expect(Vocabularies.scopeForPlaceholder('legs'), isNull);
     });
 
     test('reset clears the facade so a closed database cannot leak', () async {
       await service.createVocabulary(
         name: 'Exercises',
-        terms: const ['Bench Press'],
+        terms: const [';; Legs', 'Bench Press'],
       );
 
       VocabularyService.reset();
@@ -265,6 +508,9 @@ void main() {
       expect(Vocabularies.candidates, isEmpty);
       expect(Vocabularies.all, isEmpty);
       expect(Vocabularies.hasCandidates, isFalse);
+      expect(Vocabularies.sections, isEmpty);
+      expect(Vocabularies.sectionByKey(0), isNull);
+      expect(Vocabularies.scopeForTokens(['legs']).isEmpty, isTrue);
     });
   });
 

@@ -5,7 +5,6 @@ import 'package:re_editor/re_editor.dart';
 import '../constants/settings_keys.dart';
 import '../constants/tag_catalog.dart';
 import '../constants/vocabularies.dart';
-import '../models/vocabulary.dart';
 import '../utils/ghost_text.dart';
 import '../utils/markdown_editor_span_builder.dart';
 import '../utils/tag_extractor.dart';
@@ -18,10 +17,10 @@ import '../utils/vocabulary_trigger.dart';
 /// `[start, end)` is a range on [lineIndex] — the trigger plus what has been
 /// typed after it, or the whole `{{ … }}` run of an engaged ghost.
 ///
-/// [scopeNames] carries the lists a scoped session is confined to, resolved to
-/// their display names for the bar's label. Empty means unscoped — every
-/// enabled list is in play. These are the user's own list names, so they never
-/// pass through `AppLocalizations`.
+/// [scopeNames] carries the lists and sections a scoped session is confined
+/// to, resolved to their names and labels for the bar's label. Empty means
+/// unscoped — every enabled list not offered only by name is in play. These
+/// are the user's own names, so they never pass through `AppLocalizations`.
 class VocabularySuggestionSession {
   final int lineIndex;
   final int start;
@@ -102,9 +101,10 @@ class VocabularyInsertion {
 ///    on tap, which this reads straight off the selection, so nothing needs to
 ///    couple to the wrapper's tap state.
 ///
-/// Both can scope themselves to particular lists: a ghost whose inner text
-/// names a vocabulary (`{{exercise}}`), and a trigger run carrying a scope
-/// segment (`@exercise:ben`, `@exercises,meals:oat`). Once the user types over
+/// Both can scope themselves to particular lists or sections: a ghost whose
+/// inner text names a vocabulary or a heading (`{{exercise}}`, `{{legs}}`),
+/// and a trigger run carrying a scope segment (`@exercise:ben`,
+/// `@exercises,meals:oat`, `@exercises/legs:sq`). Once the user types over
 /// a ghost run the braces are gone, so the start offset is remembered as an
 /// anchor — along with its scope — and the session keeps filtering from there.
 ///
@@ -214,7 +214,7 @@ class VocabularySuggestionController
 
   int _anchorLine = -1;
   int _anchorOffset = -1;
-  Set<String>? _anchorVocabularyIds;
+  VocabularyScope? _anchorScope;
 
   int _dismissedLine = -1;
   int _dismissedStart = -1;
@@ -444,18 +444,18 @@ class VocabularySuggestionController
       if (match != null) {
         _clearAnchor();
 
-        final ids = match.scopeTokens.isEmpty
+        final scope = match.scopeTokens.isEmpty
             ? null
-            : Vocabularies.idsForScopeTokens(match.scopeTokens);
-        final scoped = ids != null && ids.isNotEmpty;
+            : Vocabularies.scopeForTokens(match.scopeTokens);
+        final scoped = scope != null && !scope.isEmpty;
 
-        final query = ids != null && ids.isEmpty
+        final query = scope != null && scope.isEmpty
             ? text.substring(match.triggerOffset + 1, match.queryEnd)
             : match.query;
         final suggestions = VocabularyMatcher.match(
           candidates,
           query,
-          vocabularyIds: scoped ? ids : null,
+          scope: scoped ? scope : null,
           options: _options,
         );
         if (suggestions.isNotEmpty) {
@@ -465,7 +465,7 @@ class VocabularySuggestionController
             start: match.triggerOffset,
             end: match.queryEnd,
             suggestions: suggestions,
-            scopeNames: scoped ? _scopeNames(ids) : const [],
+            scopeNames: scoped ? _scopeNames(scope) : const [],
             atLineStart: _blankBefore(text, match.triggerOffset),
             query: VocabularyMatcher.foldQuery(query),
           );
@@ -708,17 +708,17 @@ class VocabularySuggestionController
     if (ghost == null) return null;
 
     final inner = text.substring(ghost.innerStart, ghost.innerEnd).trim();
-    final Vocabulary? scope = Vocabularies.byName(inner);
+    final scope = Vocabularies.scopeForPlaceholder(inner);
     final query = scope == null ? inner : '';
 
     _anchorLine = lineIndex;
     _anchorOffset = ghost.start;
-    _anchorVocabularyIds = scope == null ? null : {scope.id};
+    _anchorScope = scope;
 
     final suggestions = VocabularyMatcher.match(
       candidates,
       query,
-      vocabularyIds: _anchorVocabularyIds,
+      scope: scope,
       options: _options,
     );
     if (suggestions.isEmpty) return null;
@@ -728,7 +728,7 @@ class VocabularySuggestionController
       start: ghost.start,
       end: ghost.end,
       suggestions: suggestions,
-      scopeNames: scope == null ? const [] : [scope.name],
+      scopeNames: scope == null ? const [] : _scopeNames(scope),
       atLineStart: _blankBefore(text, ghost.start),
       query: VocabularyMatcher.foldQuery(query),
     );
@@ -767,11 +767,11 @@ class VocabularySuggestionController
       }
     }
 
-    final ids = _anchorVocabularyIds;
+    final scope = _anchorScope;
     final suggestions = VocabularyMatcher.match(
       candidates,
       run,
-      vocabularyIds: ids,
+      scope: scope,
       options: _options,
     );
     if (suggestions.isEmpty) return null;
@@ -781,20 +781,25 @@ class VocabularySuggestionController
       start: _anchorOffset,
       end: caret,
       suggestions: suggestions,
-      scopeNames: ids == null ? const [] : _scopeNames(ids),
+      scopeNames: scope == null ? const [] : _scopeNames(scope),
       atLineStart: _blankBefore(text, _anchorOffset),
       query: VocabularyMatcher.foldQuery(run),
     );
   }
 
-  /// The display names behind a resolved scope, for the bar's label. Ids the
-  /// facade no longer knows are dropped rather than rendered blank — a list can
-  /// be deleted while a session is open.
-  List<String> _scopeNames(Set<String> ids) {
+  /// The display names behind a resolved scope, for the bar's label: each
+  /// list's name, then each section's label. What the facade no longer knows
+  /// is dropped rather than rendered blank — a list can be deleted while a
+  /// session is open.
+  List<String> _scopeNames(VocabularyScope scope) {
     final names = <String>[];
-    for (final id in ids) {
+    for (final id in scope.listIds) {
       final name = Vocabularies.byId(id)?.name;
       if (name != null) names.add(name);
+    }
+    for (final key in scope.sectionKeys) {
+      final label = Vocabularies.sectionByKey(key)?.label;
+      if (label != null) names.add(label);
     }
     return names;
   }
@@ -811,7 +816,7 @@ class VocabularySuggestionController
   void _clearAnchor() {
     _anchorLine = -1;
     _anchorOffset = -1;
-    _anchorVocabularyIds = null;
+    _anchorScope = null;
   }
 
   /// The caret is in no tag: the session ends, a dismissed tag is no longer

@@ -6,11 +6,14 @@ import 'package:re_editor/re_editor.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/markdown_bar_metrics.dart';
 import 'package:anta/constants/tag_catalog.dart';
+import 'package:anta/constants/vocabularies.dart';
 import 'package:anta/controllers/vocabulary_suggestion_controller.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/catalog_tag.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/utility_button_config.dart';
+import 'package:anta/models/vocabulary.dart';
+import 'package:anta/models/vocabulary_item.dart';
 import 'package:anta/utils/markdown_color_syntax.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
 import 'package:anta/widgets/markdown_bar.dart';
@@ -334,6 +337,84 @@ void main() {
     suggestions.value = unscopedSession;
     await tester.pump();
     expect(glyph, findsNothing);
+  });
+
+  testWidgets('a one-section scope leads the strip with its label, and keeps '
+      'it while typing narrows the pills', (tester) async {
+    Vocabularies.updateCache([
+      const Vocabulary(
+        id: 'ex',
+        name: 'Exercises',
+        isEnabled: true,
+        sortOrder: 0,
+        items: [
+          VocabularyItem(
+            id: 'a',
+            vocabularyId: 'ex',
+            term: ';; Chest',
+            sortOrder: 0,
+          ),
+          VocabularyItem(
+            id: 'b',
+            vocabularyId: 'ex',
+            term: 'Bench Press ;; bp',
+            sortOrder: 1,
+          ),
+          VocabularyItem(
+            id: 'c',
+            vocabularyId: 'ex',
+            term: 'Butterfly',
+            sortOrder: 2,
+          ),
+          VocabularyItem(
+            id: 'd',
+            vocabularyId: 'ex',
+            term: ';; Legs',
+            sortOrder: 3,
+          ),
+          VocabularyItem(
+            id: 'e',
+            vocabularyId: 'ex',
+            term: 'Squat',
+            sortOrder: 4,
+          ),
+        ],
+      ),
+    ]);
+    addTearDown(Vocabularies.resetCache);
+    final editor = CodeLineEditingController();
+    addTearDown(editor.dispose);
+    final controller = VocabularySuggestionController(
+      controller: editor,
+      onInsert: (_) {},
+    );
+    addTearDown(controller.dispose);
+    controller.configure(enabled: true, trigger: '@');
+    final glyph = find.byIcon(Icons.format_list_bulleted_rounded);
+
+    void type(String text) {
+      editor.text = text;
+      editor.selection = CodeLineSelection.collapsed(
+        index: 0,
+        offset: text.length,
+      );
+    }
+
+    type('@chest:');
+    await pumpBare(tester, controller.value!);
+    final height = tester.getSize(find.byType(VocabularySuggestionBar)).height;
+    expect(glyph, findsOneWidget);
+    expect(find.text('Chest'), findsOneWidget);
+    expect(find.text('Bench Press'), findsOneWidget);
+    expect(find.text('Butterfly'), findsOneWidget);
+    expect(find.text('Squat'), findsNothing);
+
+    type('@chest:bu');
+    await pumpBare(tester, controller.value!);
+    expect(glyph, findsOneWidget);
+    expect(find.text('Chest'), findsOneWidget);
+    expect(find.text('Bench Press'), findsNothing);
+    expect(tester.getSize(find.byType(VocabularySuggestionBar)).height, height);
   });
 
   testWidgets('a long scope name ellipsizes inside its share of the strip', (

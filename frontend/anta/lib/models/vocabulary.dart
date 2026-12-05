@@ -32,13 +32,24 @@ class Vocabulary extends Equatable {
   /// the editor, so dropping headers here would delete them on the next save.
   List<String> get terms => [for (final item in items) item.term];
 
-  /// The lines that can actually be suggested.
-  Iterable<VocabularyItem> get suggestibleItems =>
-      items.where((item) => !item.isComment);
+  /// The lines that can actually be suggested: no heading, and no line of a
+  /// switched-off section — it runs from its heading to the next one.
+  Iterable<VocabularyItem> get suggestibleItems sync* {
+    var off = false;
+    for (final item in items) {
+      if (item.isComment) {
+        off = item.isOff;
+      } else if (!off) {
+        yield item;
+      }
+    }
+  }
 
   /// What every surface means by "how many terms" — headers are structure, not
-  /// content, so a list of ten exercises under three headings is still ten.
-  int get termCount => suggestibleItems.length;
+  /// content, so a list of ten exercises under three headings is still ten. A
+  /// switched-off section's terms still count: they are in the list, only not
+  /// offered.
+  int get termCount => items.where((item) => !item.isComment).length;
 
   Vocabulary copyWith({
     String? id,
