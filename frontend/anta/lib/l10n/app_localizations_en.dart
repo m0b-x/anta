@@ -10496,9 +10496,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String notesGuideAutoListsBody(
     String settingsRowEditor,
     String vocabularySection,
-    String manageVocabularies,
+    String vocabularyOptions,
+    String vocabularies,
+    String vocabularyEditAs,
+    String vocabularyViewText,
   ) {
-    return '“$settingsRowEditor” › “$vocabularySection” › “$manageVocabularies”: one entry per line. A line starting with ;; is a heading inside the list and is never offered.';
+    return '“$settingsRowEditor” › “$vocabularySection” › “$vocabularyOptions” › “$vocabularies”. Add terms row by row, or set “$vocabularyEditAs” to “$vocabularyViewText” and type one entry per line — both are the same list.';
   }
 
   @override
@@ -10506,30 +10509,72 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String notesGuideAutoTriggerBody(String vocabularyTriggerLabel) {
-    return 'After a space, type the trigger (“$vocabularyTriggerLabel”, @ unless you change it) and the start of a word: @ben offers Bench press. Tap the suggestion and it is typed for you, as plain text.';
+    return 'After a space, type the trigger (“$vocabularyTriggerLabel”, @ unless you change it) and a few letters: @ben offers Bench press — and so do @bp, @pr ben and a slip like @bnech. Tap the suggestion and it is typed for you, as plain text.';
   }
 
   @override
-  String get notesGuideAutoScopeTitle => 'One list only';
+  String get notesGuideAutoKeywordsTitle => 'Other names for a term';
+
+  @override
+  String get notesGuideAutoKeywordsBody =>
+      'After a term, add ;; and the words you would also type for it: Bench press ;; bp, flat bench. They find the term and are never written into your note.';
+
+  @override
+  String get notesGuideAutoSectionsTitle => 'Sections';
+
+  @override
+  String get notesGuideAutoSectionsBody =>
+      'A line starting with ;; is a heading, and the terms under it are its section. Switch a section off and its terms stay in the list but are no longer offered.';
+
+  @override
+  String get notesGuideAutoScopeTitle => 'One list, or one section';
 
   @override
   String get notesGuideAutoScopeBody =>
-      'Name the list before a colon — @exercises:ben — and only that list is searched. Two names with a comma between them search both.';
+      'Name a list before a colon — @exercises:ben — and only that list is searched. A section\'s name works the same way, and @exercises/legs: names a section of one list. Two names with a comma between them search both.';
 
   @override
   String get notesGuideAutoGhostTitle => 'Placeholders know your lists';
 
   @override
   String notesGuideAutoGhostBody(String open, String close) {
-    return 'Tap a placeholder whose name matches one of your lists — $open${open}exercise$close$close for a list called Exercises — and that list is offered. A template fills itself in two taps.';
+    return 'Tap a placeholder whose name matches one of your lists or sections — $open${open}exercise$close$close for a list called Exercises — and it is offered. A template fills itself in two taps.';
+  }
+
+  @override
+  String get notesGuideAutoLearnedTitle => 'What you pick comes first';
+
+  @override
+  String notesGuideAutoLearnedBody(
+    String vocabularyOrder,
+    String vocabularyOrderListed,
+    String vocabularyForgetUsage,
+  ) {
+    return 'ANTA remembers the terms you pick and offers them first; the one you chose for a few letters leads the next time you type those letters. “$vocabularyOrder” set to “$vocabularyOrderListed” keeps your lists\' own order, and “$vocabularyForgetUsage” starts over.';
+  }
+
+  @override
+  String get notesGuideAutoByNameTitle => 'A list only when you ask';
+
+  @override
+  String notesGuideAutoByNameBody(String vocabularyByNameOnly) {
+    return 'Mark a list “$vocabularyByNameOnly” and its terms stay out of the way until you name it: @people: or a placeholder called People.';
+  }
+
+  @override
+  String get notesGuideAutoPlainTitle => 'Without the trigger';
+
+  @override
+  String notesGuideAutoPlainBody(String vocabularySuggestWithoutTrigger) {
+    return '“$vocabularySuggestWithoutTrigger” offers a term as soon as a word starts like it, three letters in. It is off until you switch it on.';
   }
 
   @override
   String get notesGuideAutoIgnoreTitle => 'Ignoring it costs nothing';
 
   @override
-  String notesGuideAutoIgnoreBody(String vocabularySuggestionsLabel) {
-    return 'Keep typing and the suggestions close; what you typed stays exactly as it is. “$vocabularySuggestionsLabel” turns the feature off altogether.';
+  String notesGuideAutoIgnoreBody(String vocabularySuggestTerms) {
+    return 'Keep typing and the suggestions close; what you typed stays exactly as it is. “$vocabularySuggestTerms” turns the feature off altogether.';
   }
 
   @override

@@ -30,6 +30,7 @@ import 'package:anta/models/guide_book.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/pages/alert_settings_page.dart';
 import 'package:anta/pages/alerts_page.dart';
+import 'package:anta/pages/autocomplete_settings_page.dart';
 import 'package:anta/pages/calendar_appearance_page.dart';
 import 'package:anta/pages/calendar_categories_page.dart';
 import 'package:anta/pages/calendar_guide_page.dart';
@@ -1194,8 +1195,8 @@ void main() {
     }
 
     testWidgets('a page opened from the hub records [settingsHub, page], '
-        'Vocabularies records under Markdown shortcuts (S26), and the '
-        'recorded chain restores whole', (tester) async {
+        'Vocabularies records under Autocomplete under Markdown shortcuts '
+        '(S26, D17), and the recorded chain restores whole', (tester) async {
       await pumpApp(tester);
       // Pushed through the calls the pages make, from the navigator's own
       // context and without a frame, so no page is built; a stand-in carries
@@ -1209,12 +1210,14 @@ void main() {
         ),
       );
       unawaited(AppNavigator.toMarkdownSettings(navigator, allShortcuts: []));
+      unawaited(AppNavigator.toAutocompleteSettings(navigator));
       unawaited(AppNavigator.toVocabularies(navigator));
 
       final recorded = history.stack;
       expect(recorded, const [
         NavDestination(NavDestinationKind.settingsHub),
         NavDestination(NavDestinationKind.markdownSettings),
+        NavDestination(NavDestinationKind.autocompleteSettings),
         NavDestination(NavDestinationKind.vocabularies),
       ]);
       await teardownApp(tester);
@@ -1813,6 +1816,7 @@ const _restorable = <NavDestinationKind, Type>{
   NavDestinationKind.notesGuide: GuideBookPage,
   NavDestinationKind.appGuide: GuideBookPage,
   NavDestinationKind.syncGuide: GuideBookPage,
+  NavDestinationKind.autocompleteSettings: AutocompleteSettingsPage,
 };
 
 class _RecordingObserver extends NavigatorObserver {

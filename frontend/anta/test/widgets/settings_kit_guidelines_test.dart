@@ -35,6 +35,7 @@ import 'package:anta/models/notes_guide_content.dart';
 import 'package:anta/models/pair_record.dart';
 import 'package:anta/models/sync_binding.dart';
 import 'package:anta/pages/alert_settings_page.dart';
+import 'package:anta/pages/autocomplete_settings_page.dart';
 import 'package:anta/pages/calendar_settings_page.dart';
 import 'package:anta/pages/database_settings_page.dart';
 import 'package:anta/pages/fasting_settings_page.dart';
@@ -57,6 +58,7 @@ import 'package:anta/services/permission_service.dart';
 import 'package:anta/services/public_holiday_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
+import 'package:anta/services/vocabulary_service.dart';
 import 'package:anta/services/sync/sync_gateway.dart' show SyncSpaceRef;
 import 'package:anta/utils/auth_error.dart';
 import 'package:anta/utils/settings_search.dart';
@@ -77,9 +79,10 @@ import '../support/fake_share_service.dart';
 /// The settings kit against Android's tap-target, labelled-tap and text
 /// contrast guidelines (`docs/settings-rework-roadmap.md` §4.4), on the
 /// pages that use the most of it — App settings, Calendar settings, Alert
-/// settings and Fasting settings — on the settings hub every page is opened
-/// from, on Sharing's action rows, its Sync section's looks and the bind
-/// picker, and on the Databases page, Markdown
+/// settings, Fasting settings and Autocomplete settings with its try-it dock
+/// — on the settings hub every page is opened from, on Sharing's action
+/// rows, its Sync section's looks and the bind picker, and on the Databases
+/// page, Markdown
 /// settings and its two per-note pages, still off the kit, at 1.0 in light
 /// English and at 2.0 in dark German on the small phone, with Roboto loaded
 /// so text is measured as a phone draws it.
@@ -822,6 +825,47 @@ void main() {
         tester,
         list: pageScroll(MarkdownSettingsPage),
         offenders: _markdownOffenders(cell),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      handle.dispose();
+    });
+
+    // On the kit, with the try-it dock under the list judged at every step.
+    testWidgets('Autocomplete settings meets the guidelines, ${cell.label}', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await tester.runAsync(() => VocabularyService.forTesting(db));
+      addTearDown(VocabularyService.reset);
+      setGoldenSurface(tester, cell);
+      await tester.pumpWidget(
+        goldenPushedApp(cell, page: const AutocompleteSettingsPage()),
+      );
+      await settle(tester);
+
+      expect(tester.takeException(), isNull);
+      // The sampler's artefacts are judged by their token instead.
+      final offenders = _autocompleteOffenders(cell);
+      final onSurface = Theme.of(
+        tester.element(find.byType(AutocompleteSettingsPage)),
+      ).colorScheme.onSurface;
+      for (final offender in offenders) {
+        for (final element in offender.finder.evaluate()) {
+          final text = element.widget as Text;
+          expect(
+            DefaultTextStyle.of(element).style.merge(text.style).color,
+            onSurface,
+            reason: offender.name,
+          );
+        }
+      }
+      await meetsAll(
+        tester,
+        offenders: offenders,
+        judged: const [
+          SemanticsIds.autocompleteForget,
+          SemanticsIds.autocompleteLists,
+        ],
       );
       await tester.pumpWidget(const SizedBox.shrink());
       handle.dispose();
@@ -1623,14 +1667,37 @@ class _Offender {
   final bool exact;
 }
 
+/// Autocomplete settings' sampler artefacts, not colours: the stock contrast
+/// guideline takes the most frequent dark pixel in a text's box, and in a
+/// one-glyph segment or the short "Order" title at 1.0 an anti-aliasing step
+/// outnumbers the full-strength pixels — "Order" measures 1.42:1 drawn in
+/// `onSurface` on the page ground, about 16:1. Their test pins the token.
+List<_Offender> _autocompleteOffenders(GoldenCell cell) {
+  if (cell.dark) return const [];
+  final l10n = lookupAppLocalizations(cell.locale);
+  _Offender inRow(String id, String text) => _Offender(
+    _Guideline.contrast,
+    '"$text" in $id',
+    find.descendant(
+      of: find.bySemanticsIdentifier(id),
+      matching: find.text(text),
+    ),
+  );
+  return [
+    inRow(SemanticsIds.autocompleteTrigger, ':'),
+    inRow(SemanticsIds.autocompleteTrigger, '~'),
+    inRow(SemanticsIds.autocompleteCount, '4'),
+    inRow(SemanticsIds.autocompleteOrder, l10n.vocabularyOrder),
+  ];
+}
+
 /// Markdown settings' pre-existing failures, all restyled by §9 of
 /// `docs/settings-rework-roadmap.md` (its cards, menus and FAB): the section
 /// headers' 26 dp strips, the bar profile selector's 32 dp row and the
 /// compact add-bar button under 48 dp; the switches shrunk to 0.8, too short and
 /// unlabelled beside their own text; the add-shortcut FAB, unlabelled, and in
-/// German at 2.0 drawn over the heading at the screen's foot; the vocabulary
-/// trigger's one-glyph segments, whose anti-aliasing reads under 4.5:1; and,
-/// in the light theme, the 60 % descriptions (4.28:1) and the toolbar ratio's
+/// German at 2.0 drawn over the heading at the screen's foot; and, in the
+/// light theme, the 60 % descriptions (4.28:1) and the toolbar ratio's
 /// caption (2.10:1).
 List<_Offender> _markdownOffenders(GoldenCell cell) {
   final l10n = lookupAppLocalizations(cell.locale);
@@ -1639,7 +1706,7 @@ List<_Offender> _markdownOffenders(GoldenCell cell) {
   final switchLabels = {
     l10n.splitToolbar,
     l10n.pinUndoRedo,
-    l10n.vocabularySuggestionsLabel,
+    l10n.vocabularySuggestTerms,
     l10n.moneyLedgerEnabledLabel,
     l10n.moneyCurrencySuffixLabel,
   };
@@ -1707,14 +1774,6 @@ List<_Offender> _markdownOffenders(GoldenCell cell) {
     _Offender(_Guideline.tapTargets, 'the 0.8 switches', shrunkSwitches),
     _Offender(_Guideline.labels, 'the 0.8 switches', shrunkSwitches),
     _Offender(_Guideline.labels, 'the add-shortcut FAB', fab),
-    _Offender(
-      _Guideline.contrast,
-      'the vocabulary trigger segments',
-      find.descendant(
-        of: find.byType(SegmentedButton<String>),
-        matching: find.byType(Text),
-      ),
-    ),
     if (cell.dark)
       _Offender(
         _Guideline.contrast,
@@ -1734,7 +1793,6 @@ List<_Offender> _markdownOffenders(GoldenCell cell) {
     else ...[
       for (final description in [
         l10n.moneyLedgerEnabledDesc,
-        l10n.vocabularySuggestionsDesc,
         l10n.utilityButtonsHint,
       ])
         _Offender(

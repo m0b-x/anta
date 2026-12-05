@@ -4,7 +4,6 @@ import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../config/default_markdown_shortcuts.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
-import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../l10n/app_localizations.dart';
@@ -18,13 +17,13 @@ import '../utils/settings_search.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_loading_bar.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/form_rows.dart' show FormChevron;
 import '../widgets/markdown_bar.dart';
 import '../widgets/settings_reorder.dart';
 import '../widgets/settings_search_field.dart';
 import '../widgets/settings_section_list.dart';
 import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
-import '../utils/vocabulary_trigger.dart';
 
 class MarkdownSettingsPage extends StatefulWidget {
   final List<CustomMarkdownShortcut> allShortcuts;
@@ -67,7 +66,6 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
   bool _moneySuffix = false;
   bool _vocabularyExpanded = true;
   bool _vocabularyEnabled = SettingsKeys.defaultVocabularySuggestionsEnabled;
-  String _vocabularyTrigger = SettingsKeys.defaultVocabularyTriggerChar;
   SettingsService? _settingsService;
 
   List<MarkdownBarProfile> _profiles = [];
@@ -298,7 +296,6 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     final utilityConfigs = await settings.getToolbarUtilityConfig();
     final moneyConfig = await settings.getMoneyConfig();
     final vocabularyEnabled = await settings.getVocabularySuggestionsEnabled();
-    final vocabularyTrigger = await settings.getVocabularyTriggerChar();
     final collapsedSections = await settings.getCollapsedMarkdownSections();
     if (mounted) {
       setState(() {
@@ -311,7 +308,6 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
         _moneySymbol = moneyConfig.symbol;
         _moneySuffix = moneyConfig.suffix;
         _vocabularyEnabled = vocabularyEnabled;
-        _vocabularyTrigger = vocabularyTrigger;
         _applyCollapsedSections(collapsedSections, animated: false);
       });
       // Arming `animate` has to land in its own frame. `_FoldableContent`
@@ -1244,8 +1240,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     );
   }
 
-  /// Entry point for vocabulary autocomplete: the master switch, the trigger
-  /// character, and the door to the list manager.
+  /// Entry point for vocabulary autocomplete: the master switch and the door
+  /// to the Autocomplete page, which holds every other option and the lists
+  /// (D17 — eight rows and a try-it field do not fit a fold).
   ///
   /// Suggestions insert plain text, so turning this off never changes anything
   /// already written — it only stops the bar from appearing.
@@ -1300,22 +1297,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.vocabularySuggestionsLabel,
-                            style: theme.textTheme.bodyLarge,
-                          ),
-                          Text(
-                            l10n.vocabularySuggestionsDesc,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.6,
-                              ),
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        l10n.vocabularySuggestTerms,
+                        style: theme.textTheme.bodyLarge,
                       ),
                     ),
                     Transform.scale(
@@ -1330,57 +1314,18 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                     ),
                   ],
                 ),
-                // The five triggers under the title, not beside it: beside,
-                // they took the row in German at 2.0 (S5). Disabled rather
-                // than dimmed by hand while suggestions are off, so the
-                // trigger the user would get back keeps its selected wash.
-                Semantics(
-                  container: true,
-                  identifier: SemanticsIds.markdownVocabularyTrigger,
-                  child: settingsChoiceRow<String>(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: FormMetrics.settingsRowVerticalPadding,
-                    ),
+                // Enabled while suggestions are off, as the lists row on the
+                // page is: the options can be set before the switch is on.
+                AutomationId(
+                  identifier: SemanticsIds.markdownAutocompleteOptions,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
                     title: Text(
-                      l10n.vocabularyTriggerLabel,
-                      style: _vocabularyEnabled
-                          ? theme.textTheme.bodyLarge
-                          : theme.textTheme.bodyLarge?.copyWith(
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: FormMetrics.disabledOpacity,
-                              ),
-                            ),
+                      l10n.vocabularyOptions,
+                      style: theme.textTheme.bodyLarge,
                     ),
-                    description: Text(
-                      l10n.vocabularyTriggerDesc,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: _vocabularyEnabled
-                              ? 0.6
-                              : FormMetrics.disabledOpacity,
-                        ),
-                      ),
-                    ),
-                    value: _vocabularyTrigger,
-                    labels: {
-                      for (final trigger in VocabularyTrigger.availableTriggers)
-                        trigger: trigger,
-                    },
-                    enabled: _vocabularyEnabled,
-                    onChanged: (value) {
-                      setState(() => _vocabularyTrigger = value);
-                      _saveVocabularyTrigger(value);
-                    },
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: _vocabularyEnabled
-                        ? () => AppNavigator.toVocabularies(context)
-                        : null,
-                    icon: const Icon(Icons.chevron_right, size: 18),
-                    label: Text(l10n.manageVocabularies),
+                    trailing: const FormChevron(),
+                    onTap: _openAutocompleteSettings,
                   ),
                 ),
               ],
@@ -1397,9 +1342,13 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     await settings.setVocabularySuggestionsEnabled(value);
   }
 
-  Future<void> _saveVocabularyTrigger(String value) async {
+  /// The switch is on that page too, so the one here is read again on the
+  /// way back.
+  Future<void> _openAutocompleteSettings() async {
+    await AppNavigator.toAutocompleteSettings(context);
     final settings = await _getSettingsService();
-    await settings.setVocabularyTriggerChar(value);
+    final enabled = await settings.getVocabularySuggestionsEnabled();
+    if (mounted) setState(() => _vocabularyEnabled = enabled);
   }
 
   Widget _buildMoneySection(BuildContext context) {

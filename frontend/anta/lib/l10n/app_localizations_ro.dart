@@ -10742,9 +10742,12 @@ class AppLocalizationsRo extends AppLocalizations {
   String notesGuideAutoListsBody(
     String settingsRowEditor,
     String vocabularySection,
-    String manageVocabularies,
+    String vocabularyOptions,
+    String vocabularies,
+    String vocabularyEditAs,
+    String vocabularyViewText,
   ) {
-    return '„$settingsRowEditor” › „$vocabularySection” › „$manageVocabularies”: un termen pe rând. Un rând care începe cu ;; e un titlu în listă și nu e oferit niciodată.';
+    return '„$settingsRowEditor” › „$vocabularySection” › „$vocabularyOptions” › „$vocabularies”. Adaugă termeni rând cu rând sau pune „$vocabularyEditAs” pe „$vocabularyViewText” și scrie un termen pe rând – e aceeași listă.';
   }
 
   @override
@@ -10752,30 +10755,72 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String notesGuideAutoTriggerBody(String vocabularyTriggerLabel) {
-    return 'După un spațiu, scrie caracterul declanșator („$vocabularyTriggerLabel”, @ dacă nu îl schimbi) și începutul unui cuvânt: @gen oferă Genuflexiuni. Atinge sugestia și e scrisă pentru tine, ca text simplu.';
+    return 'După un spațiu, scrie caracterul declanșator („$vocabularyTriggerLabel”, @ dacă nu îl schimbi) și câteva litere: @gen oferă Genuflexiuni – la fel și @flex și o greșeală de tastare ca @gneu. Atinge sugestia și e scrisă pentru tine, ca text simplu.';
   }
 
   @override
-  String get notesGuideAutoScopeTitle => 'O singură listă';
+  String get notesGuideAutoKeywordsTitle => 'Alte nume pentru un termen';
+
+  @override
+  String get notesGuideAutoKeywordsBody =>
+      'După un termen, adaugă ;; și cuvintele pe care le-ai scrie tot pentru el: Genuflexiuni ;; gf, squat. Ele găsesc termenul și nu sunt scrise niciodată în notiță.';
+
+  @override
+  String get notesGuideAutoSectionsTitle => 'Secțiuni';
+
+  @override
+  String get notesGuideAutoSectionsBody =>
+      'Un rând care începe cu ;; e un titlu, iar termenii de sub el sunt secțiunea lui. Dacă dezactivezi o secțiune, termenii ei rămân în listă, dar nu mai sunt oferiți.';
+
+  @override
+  String get notesGuideAutoScopeTitle => 'O listă sau o secțiune';
 
   @override
   String get notesGuideAutoScopeBody =>
-      'Numește lista înaintea celor două puncte – @exerciții:gen – și se caută doar în ea. Două nume cu virgulă între ele caută în amândouă.';
+      'Numește o listă înaintea celor două puncte – @exerciții:gen – și se caută doar în ea. Numele unei secțiuni merge la fel, iar @exerciții/picioare: numește o secțiune dintr-o singură listă. Două nume cu virgulă între ele caută în amândouă.';
 
   @override
   String get notesGuideAutoGhostTitle => 'Textul fantomă îți știe listele';
 
   @override
   String notesGuideAutoGhostBody(String open, String close) {
-    return 'Atinge un text fantomă al cărui nume se potrivește cu una dintre listele tale – $open${open}exerciții$close$close pentru o listă numită Exerciții – și lista aceea e oferită. Un șablon se completează din două atingeri.';
+    return 'Atinge un text fantomă al cărui nume se potrivește cu una dintre listele sau secțiunile tale – $open${open}exerciții$close$close pentru o listă numită Exerciții – și termenii ei sunt oferiți. Un șablon se completează din două atingeri.';
+  }
+
+  @override
+  String get notesGuideAutoLearnedTitle => 'Ce alegi vine primul';
+
+  @override
+  String notesGuideAutoLearnedBody(
+    String vocabularyOrder,
+    String vocabularyOrderListed,
+    String vocabularyForgetUsage,
+  ) {
+    return 'ANTA ține minte termenii pe care îi alegi și îi oferă primii; cel ales pentru câteva litere vine în față data viitoare când scrii aceleași litere. „$vocabularyOrder” pe „$vocabularyOrderListed” păstrează ordinea listelor tale, iar „$vocabularyForgetUsage” o ia de la capăt.';
+  }
+
+  @override
+  String get notesGuideAutoByNameTitle => 'O listă doar când o ceri';
+
+  @override
+  String notesGuideAutoByNameBody(String vocabularyByNameOnly) {
+    return 'Marchează o listă „$vocabularyByNameOnly” și termenii ei nu te încurcă până nu o numești: @persoane: sau un text fantomă numit Persoane.';
+  }
+
+  @override
+  String get notesGuideAutoPlainTitle => 'Fără caracter declanșator';
+
+  @override
+  String notesGuideAutoPlainBody(String vocabularySuggestWithoutTrigger) {
+    return '„$vocabularySuggestWithoutTrigger” oferă un termen de îndată ce un cuvânt începe ca el, de la trei litere. E oprit până îl pornești.';
   }
 
   @override
   String get notesGuideAutoIgnoreTitle => 'Să le ignori nu costă nimic';
 
   @override
-  String notesGuideAutoIgnoreBody(String vocabularySuggestionsLabel) {
-    return 'Scrie mai departe și sugestiile se închid; ce ai scris rămâne exact așa. „$vocabularySuggestionsLabel” oprește funcția de tot.';
+  String notesGuideAutoIgnoreBody(String vocabularySuggestTerms) {
+    return 'Scrie mai departe și sugestiile se închid; ce ai scris rămâne exact așa. „$vocabularySuggestTerms” oprește funcția de tot.';
   }
 
   @override

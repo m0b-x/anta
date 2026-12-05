@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import '../utils/vocabulary_trigger.dart';
 import 'calendar_guide_content.dart';
 import 'guide_content.dart';
 import 'notes_guide_tries.dart';
@@ -736,7 +737,10 @@ enum NotesGuideTopic implements GuideTopic {
           l10n.notesGuideAutoListsBody(
             l10n.settingsRowEditor,
             l10n.vocabularySection,
-            l10n.manageVocabularies,
+            l10n.vocabularyOptions,
+            l10n.vocabularies,
+            l10n.vocabularyEditAs,
+            l10n.vocabularyViewText,
           ),
         ),
       ),
@@ -746,6 +750,22 @@ enum NotesGuideTopic implements GuideTopic {
           Icons.alternate_email_rounded,
           l10n.notesGuideAutoTriggerTitle,
           l10n.notesGuideAutoTriggerBody(l10n.vocabularyTriggerLabel),
+        ),
+      ),
+      GuideReadEntry(
+        CalendarGuideRow(
+          'auto-keywords',
+          Icons.key_rounded,
+          l10n.notesGuideAutoKeywordsTitle,
+          l10n.notesGuideAutoKeywordsBody,
+        ),
+      ),
+      GuideReadEntry(
+        CalendarGuideRow(
+          'auto-sections',
+          Icons.segment_rounded,
+          l10n.notesGuideAutoSectionsTitle,
+          l10n.notesGuideAutoSectionsBody,
         ),
       ),
       GuideReadEntry(
@@ -766,10 +786,43 @@ enum NotesGuideTopic implements GuideTopic {
       ),
       GuideReadEntry(
         CalendarGuideRow(
+          'auto-learned',
+          Icons.trending_up_rounded,
+          l10n.notesGuideAutoLearnedTitle,
+          l10n.notesGuideAutoLearnedBody(
+            l10n.vocabularyOrder,
+            l10n.vocabularyOrderListed,
+            l10n.vocabularyForgetUsage,
+          ),
+        ),
+      ),
+      GuideReadEntry(
+        CalendarGuideRow(
+          'auto-by-name',
+          Icons.label_outline_rounded,
+          l10n.notesGuideAutoByNameTitle,
+          l10n.notesGuideAutoByNameBody(l10n.vocabularyByNameOnly),
+        ),
+      ),
+      GuideReadEntry(
+        CalendarGuideRow(
+          'auto-plain',
+          Icons.short_text_rounded,
+          l10n.notesGuideAutoPlainTitle,
+          // The default trigger, as the trigger row's copy says it.
+          l10n.notesGuideAutoPlainBody(
+            l10n.vocabularySuggestWithoutTrigger(
+              VocabularyTrigger.defaultTrigger,
+            ),
+          ),
+        ),
+      ),
+      GuideReadEntry(
+        CalendarGuideRow(
           'auto-ignore',
           Icons.do_not_disturb_alt_rounded,
           l10n.notesGuideAutoIgnoreTitle,
-          l10n.notesGuideAutoIgnoreBody(l10n.vocabularySuggestionsLabel),
+          l10n.notesGuideAutoIgnoreBody(l10n.vocabularySuggestTerms),
         ),
       ),
     ],

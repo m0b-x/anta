@@ -13,9 +13,11 @@ import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/utility_button_definition.dart';
+import 'package:anta/pages/autocomplete_settings_page.dart';
 import 'package:anta/pages/markdown_settings_page.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/services/vocabulary_service.dart';
 import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/settings_search_field.dart';
 import 'package:anta/widgets/settings_section_list.dart';
@@ -26,7 +28,7 @@ import '../goldens/support/golden_fonts.dart';
 /// reads that name: a German reader sees and finds "Fett" and is never shown
 /// the English seed the row was stored under, which the search still reads.
 /// Beside it: the toolbar's pin, the money rows yielding their value at
-/// de 2.0 on the small phone, the vocabulary trigger, and every id a flow
+/// de 2.0 on the small phone, the Autocomplete fold, and every id a flow
 /// reaches (S6 of the settings rework).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -281,7 +283,7 @@ void main() {
       SemanticsIds.markdownSettingsList,
       SemanticsIds.markdownBarMenu,
       SemanticsIds.markdownProfileMenu,
-      SemanticsIds.markdownVocabularyTrigger,
+      SemanticsIds.markdownAutocompleteOptions,
       SemanticsIds.markdownMoneyStart,
       SemanticsIds.markdownMoneySymbol,
       SemanticsIds.markdownPerNoteCurrency,
@@ -312,102 +314,101 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('a trigger picked under the vocabulary trigger row is shown '
-      'selected and persists', (tester) async {
-    await pumpPage(tester);
-    final row = find.byWidgetPredicate(
-      (widget) =>
-          widget is Semantics &&
-          widget.properties.identifier ==
-              SemanticsIds.markdownVocabularyTrigger,
+  group('the Autocomplete fold', () {
+    final de = lookupAppLocalizations(const Locale('de'));
+
+    tearDown(VocabularyService.reset);
+
+    /// The fold's master switch, found by the label of the row it sits in.
+    Finder foldSwitch() => find.descendant(
+      of: find.ancestor(
+        of: find.text(de.vocabularySuggestTerms),
+        matching: find.byType(Row),
+      ),
+      matching: find.byType(Switch),
     );
-    final segments = find.descendant(
-      of: row,
-      matching: find.byType(SegmentedButton<String>),
-    );
-    expect(tester.widget<SegmentedButton<String>>(segments).selected, {
-      SettingsKeys.defaultVocabularyTriggerChar,
+
+    testWidgets('keeps the switch, labelled "Suggest terms", and one entry; '
+        'the trigger row and the lists button have left it', (tester) async {
+      await pumpPage(tester);
+      expect(foldSwitch(), findsOneWidget);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.markdownAutocompleteOptions),
+        findsOneWidget,
+      );
+      expect(find.text(de.vocabularyOptions), findsOneWidget);
+      expect(find.text(de.vocabularyTriggerLabel), findsNothing);
+      expect(find.text(de.manageVocabularies), findsNothing);
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    final colon = find.descendant(of: row, matching: find.text(':'));
-    await tester.ensureVisible(colon);
-    await tester.pump();
-    await tester.tap(colon);
-    await settle(tester);
-
-    expect(tester.widget<SegmentedButton<String>>(segments).selected, {':'});
-    final settings = await SettingsService.getInstance();
-    expect(await tester.runAsync(settings.getVocabularyTriggerChar), ':');
-
-    await tester.runAsync(
-      () => settings.setVocabularyTriggerChar(
-        SettingsKeys.defaultVocabularyTriggerChar,
-      ),
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('with suggestions off the trigger row is disabled, a tap '
-      'writes nothing, and the current trigger stays selected', (tester) async {
-    final settings = await SettingsService.getInstance();
-    await tester.runAsync(
-      () => settings.setVocabularySuggestionsEnabled(false),
-    );
-    addTearDown(
-      () => tester.runAsync(
-        () => settings.setVocabularySuggestionsEnabled(
-          SettingsKeys.defaultVocabularySuggestionsEnabled,
+    testWidgets('the switch writes the setting', (tester) async {
+      final settings = await SettingsService.getInstance();
+      addTearDown(
+        () => tester.runAsync(
+          () => settings.setVocabularySuggestionsEnabled(
+            SettingsKeys.defaultVocabularySuggestionsEnabled,
+          ),
         ),
-      ),
-    );
-    await pumpPage(tester);
-    final row = find.byWidgetPredicate(
-      (widget) =>
-          widget is Semantics &&
-          widget.properties.identifier ==
-              SemanticsIds.markdownVocabularyTrigger,
-    );
-    final segments = find.descendant(
-      of: row,
-      matching: find.byType(SegmentedButton<String>),
-    );
-    final button = tester.widget<SegmentedButton<String>>(segments);
-    expect(button.onSelectionChanged, isNull);
-    expect(button.selected, {SettingsKeys.defaultVocabularyTriggerChar});
-    // The kit's disabled state, never a hand-made fade over the row: that
-    // one took the selected segment's wash with it.
-    expect(
-      find.ancestor(
-        of: segments,
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Opacity && widget.opacity < 1,
-        ),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.ancestor(
-        of: segments,
-        matching: find.byWidgetPredicate(
-          (widget) => widget is IgnorePointer && widget.ignoring,
-        ),
-      ),
-      findsNothing,
-    );
+      );
+      await pumpPage(tester);
+      final initial = tester.widget<Switch>(foldSwitch()).value;
 
-    final colon = find.descendant(of: row, matching: find.text(':'));
-    await tester.ensureVisible(colon);
-    await tester.pump();
-    await tester.tap(colon, warnIfMissed: false);
-    await settle(tester);
+      await tester.ensureVisible(foldSwitch());
+      await tester.pump();
+      await tester.tap(foldSwitch());
+      await settle(tester);
 
-    expect(tester.widget<SegmentedButton<String>>(segments).selected, {
-      SettingsKeys.defaultVocabularyTriggerChar,
+      expect(tester.widget<Switch>(foldSwitch()).value, !initial);
+      expect(
+        await tester.runAsync(settings.getVocabularySuggestionsEnabled),
+        !initial,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
     });
-    expect(
-      await tester.runAsync(settings.getVocabularyTriggerChar),
-      SettingsKeys.defaultVocabularyTriggerChar,
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
+
+    testWidgets('the entry opens the Autocomplete page, and back, the switch '
+        'shows what that page stored', (tester) async {
+      final settings = await SettingsService.getInstance();
+      await tester.runAsync(
+        () => settings.setVocabularySuggestionsEnabled(true),
+      );
+      addTearDown(
+        () => tester.runAsync(
+          () => settings.setVocabularySuggestionsEnabled(
+            SettingsKeys.defaultVocabularySuggestionsEnabled,
+          ),
+        ),
+      );
+      await pumpPage(tester);
+      expect(tester.widget<Switch>(foldSwitch()).value, isTrue);
+
+      final entry = find.bySemanticsIdentifier(
+        SemanticsIds.markdownAutocompleteOptions,
+      );
+      await tester.ensureVisible(entry);
+      await tester.pump();
+      await tester.tap(entry);
+      await settle(tester);
+      expect(find.byType(AutocompleteSettingsPage), findsOneWidget);
+
+      final pageSwitch = find.descendant(
+        of: find.byType(AutocompleteSettingsPage),
+        matching: find.byType(Switch),
+      );
+      await tester.tap(pageSwitch.first);
+      await settle(tester);
+      expect(
+        await tester.runAsync(settings.getVocabularySuggestionsEnabled),
+        isFalse,
+      );
+
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(AutocompleteSettingsPage), findsNothing);
+      expect(tester.widget<Switch>(foldSwitch()).value, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 }

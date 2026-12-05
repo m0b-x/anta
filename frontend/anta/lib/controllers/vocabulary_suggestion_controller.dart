@@ -143,6 +143,7 @@ class VocabularySuggestionController
     VocabularyUsage? Function()? usageSource,
     bool Function()? isProgrammaticEdit,
     this.onPick,
+    this.offersTags = true,
   }) : _controller = controller,
        _candidateSource = candidateSource ?? _defaultCandidates,
        _tagSource = tagSource ?? _defaultTags,
@@ -173,6 +174,11 @@ class VocabularySuggestionController
   /// try-it field must not change the order it demonstrates.
   final void Function(String foldedQuery, VocabularyCandidate candidate)?
   onPick;
+
+  /// False, a `#…` opens no tag session: the settings page's try-it field
+  /// demonstrates the word lists only, and its own text would otherwise be
+  /// offered back to it as this note's tags.
+  final bool offersTags;
 
   /// Whether the host is writing into the editor from code right now — a
   /// toolbar shortcut, a counter value, a template. Such a write is no
@@ -595,7 +601,7 @@ class VocabularySuggestionController
     int caret, {
     required CodeLineEditingValue? previous,
   }) {
-    final match = TagTrigger.matchAt(text, caret);
+    final match = offersTags ? TagTrigger.matchAt(text, caret) : null;
     if (match == null) {
       _leaveTag();
       return null;

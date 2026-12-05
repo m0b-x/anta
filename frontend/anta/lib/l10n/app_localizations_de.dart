@@ -10580,9 +10580,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String notesGuideAutoListsBody(
     String settingsRowEditor,
     String vocabularySection,
-    String manageVocabularies,
+    String vocabularyOptions,
+    String vocabularies,
+    String vocabularyEditAs,
+    String vocabularyViewText,
   ) {
-    return '„$settingsRowEditor“ › „$vocabularySection“ › „$manageVocabularies“: ein Eintrag pro Zeile. Eine Zeile, die mit ;; beginnt, ist eine Überschrift in der Liste und wird nie angeboten.';
+    return '„$settingsRowEditor“ › „$vocabularySection“ › „$vocabularyOptions“ › „$vocabularies“. Füge Begriffe Zeile für Zeile hinzu, oder stelle „$vocabularyEditAs“ auf „$vocabularyViewText“ und tippe einen Eintrag pro Zeile – beides ist dieselbe Liste.';
   }
 
   @override
@@ -10590,30 +10593,72 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String notesGuideAutoTriggerBody(String vocabularyTriggerLabel) {
-    return 'Tippe nach einem Leerzeichen das Auslösezeichen („$vocabularyTriggerLabel“, @ solange du es nicht änderst) und den Anfang eines Worts: @ban bietet Bankdrücken an. Tippe auf den Vorschlag, und er wird für dich geschrieben, als normaler Text.';
+    return 'Tippe nach einem Leerzeichen das Auslösezeichen („$vocabularyTriggerLabel“, @ solange du es nicht änderst) und ein paar Buchstaben: @ban bietet Bankdrücken an – ebenso @drück und ein Vertipper wie @bnak. Tippe auf den Vorschlag, und er wird für dich geschrieben, als normaler Text.';
   }
 
   @override
-  String get notesGuideAutoScopeTitle => 'Nur eine Liste';
+  String get notesGuideAutoKeywordsTitle => 'Andere Namen für einen Begriff';
+
+  @override
+  String get notesGuideAutoKeywordsBody =>
+      'Schreib nach einem Begriff ;; und die Wörter, die du dafür auch tippen würdest: Bankdrücken ;; bd, Flachbank. Sie finden den Begriff und werden nie in deine Notiz geschrieben.';
+
+  @override
+  String get notesGuideAutoSectionsTitle => 'Abschnitte';
+
+  @override
+  String get notesGuideAutoSectionsBody =>
+      'Eine Zeile, die mit ;; beginnt, ist eine Überschrift, und die Begriffe darunter sind ihr Abschnitt. Schaltest du einen Abschnitt aus, bleiben seine Begriffe in der Liste, werden aber nicht mehr angeboten.';
+
+  @override
+  String get notesGuideAutoScopeTitle => 'Eine Liste oder ein Abschnitt';
 
   @override
   String get notesGuideAutoScopeBody =>
-      'Nenne die Liste vor einem Doppelpunkt – @übungen:ban – und nur diese Liste wird durchsucht. Zwei Namen mit Komma dazwischen durchsuchen beide.';
+      'Nenne eine Liste vor einem Doppelpunkt – @übungen:ban – und nur diese Liste wird durchsucht. Der Name eines Abschnitts funktioniert genauso, und @übungen/beine: nennt einen Abschnitt einer einzigen Liste. Zwei Namen mit Komma dazwischen durchsuchen beide.';
 
   @override
   String get notesGuideAutoGhostTitle => 'Platzhalter kennen deine Listen';
 
   @override
   String notesGuideAutoGhostBody(String open, String close) {
-    return 'Tippe auf einen Platzhalter, dessen Name zu einer deiner Listen passt – $open$openübungen$close$close für eine Liste namens Übungen –, und diese Liste wird angeboten. Eine Vorlage füllt sich mit zwei Tipps.';
+    return 'Tippe auf einen Platzhalter, dessen Name zu einer deiner Listen oder einem deiner Abschnitte passt – $open$openübungen$close$close für eine Liste namens Übungen –, und ihre Begriffe werden angeboten. Eine Vorlage füllt sich mit zwei Tipps.';
+  }
+
+  @override
+  String get notesGuideAutoLearnedTitle => 'Was du wählst, kommt zuerst';
+
+  @override
+  String notesGuideAutoLearnedBody(
+    String vocabularyOrder,
+    String vocabularyOrderListed,
+    String vocabularyForgetUsage,
+  ) {
+    return 'ANTA merkt sich die Begriffe, die du wählst, und bietet sie zuerst an; der Begriff, den du für ein paar Buchstaben gewählt hast, steht vorn, wenn du diese Buchstaben das nächste Mal tippst. „$vocabularyOrder“ auf „$vocabularyOrderListed“ behält die Reihenfolge deiner Listen, und „$vocabularyForgetUsage“ fängt von vorn an.';
+  }
+
+  @override
+  String get notesGuideAutoByNameTitle => 'Eine Liste nur auf Wunsch';
+
+  @override
+  String notesGuideAutoByNameBody(String vocabularyByNameOnly) {
+    return 'Markiere eine Liste mit „$vocabularyByNameOnly“, und ihre Begriffe bleiben aus dem Weg, bis du sie nennst: @personen: oder ein Platzhalter namens Personen.';
+  }
+
+  @override
+  String get notesGuideAutoPlainTitle => 'Ohne Auslösezeichen';
+
+  @override
+  String notesGuideAutoPlainBody(String vocabularySuggestWithoutTrigger) {
+    return '„$vocabularySuggestWithoutTrigger“ bietet einen Begriff an, sobald ein Wort wie er beginnt, ab drei Buchstaben. Das ist aus, bis du es einschaltest.';
   }
 
   @override
   String get notesGuideAutoIgnoreTitle => 'Ignorieren kostet nichts';
 
   @override
-  String notesGuideAutoIgnoreBody(String vocabularySuggestionsLabel) {
-    return 'Tippe einfach weiter, und die Vorschläge schließen sich; was du getippt hast, bleibt genau so. „$vocabularySuggestionsLabel“ schaltet die Funktion ganz ab.';
+  String notesGuideAutoIgnoreBody(String vocabularySuggestTerms) {
+    return 'Tippe einfach weiter, und die Vorschläge schließen sich; was du getippt hast, bleibt genau so. „$vocabularySuggestTerms“ schaltet die Funktion ganz ab.';
   }
 
   @override

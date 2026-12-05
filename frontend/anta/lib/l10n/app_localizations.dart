@@ -15897,11 +15897,14 @@ abstract class AppLocalizations {
   /// No description provided for @notesGuideAutoListsBody.
   ///
   /// In en, this message translates to:
-  /// **'“{settingsRowEditor}” › “{vocabularySection}” › “{manageVocabularies}”: one entry per line. A line starting with ;; is a heading inside the list and is never offered.'**
+  /// **'“{settingsRowEditor}” › “{vocabularySection}” › “{vocabularyOptions}” › “{vocabularies}”. Add terms row by row, or set “{vocabularyEditAs}” to “{vocabularyViewText}” and type one entry per line — both are the same list.'**
   String notesGuideAutoListsBody(
     String settingsRowEditor,
     String vocabularySection,
-    String manageVocabularies,
+    String vocabularyOptions,
+    String vocabularies,
+    String vocabularyEditAs,
+    String vocabularyViewText,
   );
 
   /// No description provided for @notesGuideAutoTriggerTitle.
@@ -15913,19 +15916,43 @@ abstract class AppLocalizations {
   /// No description provided for @notesGuideAutoTriggerBody.
   ///
   /// In en, this message translates to:
-  /// **'After a space, type the trigger (“{vocabularyTriggerLabel}”, @ unless you change it) and the start of a word: @ben offers Bench press. Tap the suggestion and it is typed for you, as plain text.'**
+  /// **'After a space, type the trigger (“{vocabularyTriggerLabel}”, @ unless you change it) and a few letters: @ben offers Bench press — and so do @bp, @pr ben and a slip like @bnech. Tap the suggestion and it is typed for you, as plain text.'**
   String notesGuideAutoTriggerBody(String vocabularyTriggerLabel);
+
+  /// No description provided for @notesGuideAutoKeywordsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Other names for a term'**
+  String get notesGuideAutoKeywordsTitle;
+
+  /// No description provided for @notesGuideAutoKeywordsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'After a term, add ;; and the words you would also type for it: Bench press ;; bp, flat bench. They find the term and are never written into your note.'**
+  String get notesGuideAutoKeywordsBody;
+
+  /// No description provided for @notesGuideAutoSectionsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sections'**
+  String get notesGuideAutoSectionsTitle;
+
+  /// No description provided for @notesGuideAutoSectionsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A line starting with ;; is a heading, and the terms under it are its section. Switch a section off and its terms stay in the list but are no longer offered.'**
+  String get notesGuideAutoSectionsBody;
 
   /// No description provided for @notesGuideAutoScopeTitle.
   ///
   /// In en, this message translates to:
-  /// **'One list only'**
+  /// **'One list, or one section'**
   String get notesGuideAutoScopeTitle;
 
   /// No description provided for @notesGuideAutoScopeBody.
   ///
   /// In en, this message translates to:
-  /// **'Name the list before a colon — @exercises:ben — and only that list is searched. Two names with a comma between them search both.'**
+  /// **'Name a list before a colon — @exercises:ben — and only that list is searched. A section\'s name works the same way, and @exercises/legs: names a section of one list. Two names with a comma between them search both.'**
   String get notesGuideAutoScopeBody;
 
   /// No description provided for @notesGuideAutoGhostTitle.
@@ -15937,8 +15964,48 @@ abstract class AppLocalizations {
   /// No description provided for @notesGuideAutoGhostBody.
   ///
   /// In en, this message translates to:
-  /// **'Tap a placeholder whose name matches one of your lists — {open}{open}exercise{close}{close} for a list called Exercises — and that list is offered. A template fills itself in two taps.'**
+  /// **'Tap a placeholder whose name matches one of your lists or sections — {open}{open}exercise{close}{close} for a list called Exercises — and it is offered. A template fills itself in two taps.'**
   String notesGuideAutoGhostBody(String open, String close);
+
+  /// No description provided for @notesGuideAutoLearnedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What you pick comes first'**
+  String get notesGuideAutoLearnedTitle;
+
+  /// No description provided for @notesGuideAutoLearnedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'ANTA remembers the terms you pick and offers them first; the one you chose for a few letters leads the next time you type those letters. “{vocabularyOrder}” set to “{vocabularyOrderListed}” keeps your lists\' own order, and “{vocabularyForgetUsage}” starts over.'**
+  String notesGuideAutoLearnedBody(
+    String vocabularyOrder,
+    String vocabularyOrderListed,
+    String vocabularyForgetUsage,
+  );
+
+  /// No description provided for @notesGuideAutoByNameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'A list only when you ask'**
+  String get notesGuideAutoByNameTitle;
+
+  /// No description provided for @notesGuideAutoByNameBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark a list “{vocabularyByNameOnly}” and its terms stay out of the way until you name it: @people: or a placeholder called People.'**
+  String notesGuideAutoByNameBody(String vocabularyByNameOnly);
+
+  /// No description provided for @notesGuideAutoPlainTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Without the trigger'**
+  String get notesGuideAutoPlainTitle;
+
+  /// No description provided for @notesGuideAutoPlainBody.
+  ///
+  /// In en, this message translates to:
+  /// **'“{vocabularySuggestWithoutTrigger}” offers a term as soon as a word starts like it, three letters in. It is off until you switch it on.'**
+  String notesGuideAutoPlainBody(String vocabularySuggestWithoutTrigger);
 
   /// No description provided for @notesGuideAutoIgnoreTitle.
   ///
@@ -15949,8 +16016,8 @@ abstract class AppLocalizations {
   /// No description provided for @notesGuideAutoIgnoreBody.
   ///
   /// In en, this message translates to:
-  /// **'Keep typing and the suggestions close; what you typed stays exactly as it is. “{vocabularySuggestionsLabel}” turns the feature off altogether.'**
-  String notesGuideAutoIgnoreBody(String vocabularySuggestionsLabel);
+  /// **'Keep typing and the suggestions close; what you typed stays exactly as it is. “{vocabularySuggestTerms}” turns the feature off altogether.'**
+  String notesGuideAutoIgnoreBody(String vocabularySuggestTerms);
 
   /// No description provided for @notesGuidePageCounters.
   ///

@@ -29,6 +29,7 @@ import '../pages/settings_page.dart';
 import '../pages/alert_settings_page.dart';
 import '../pages/alerts_page.dart';
 import '../pages/all_notes_page.dart';
+import '../pages/autocomplete_settings_page.dart';
 import '../pages/calendar_page.dart';
 import '../pages/calendar_settings_page.dart';
 import '../pages/calendar_categories_page.dart';
@@ -1350,6 +1351,19 @@ abstract final class AppNavigator {
     );
   }
 
+  static Future<void> toAutocompleteSettings(BuildContext context) {
+    if (_isOnTop(context, NavDestinationKind.autocompleteSettings)) {
+      return Future<void>.value();
+    }
+    return push(
+      context,
+      const AutocompleteSettingsPage(),
+      destination: const NavDestination(
+        NavDestinationKind.autocompleteSettings,
+      ),
+    );
+  }
+
   static Future<void> toVocabularies(BuildContext context) {
     if (_isOnTop(context, NavDestinationKind.vocabularies)) {
       return Future<void>.value();
@@ -1654,6 +1668,8 @@ abstract final class AppNavigator {
       ),
       NavDestinationKind.appGuide => const GuideBookPage(book: GuideBook.app),
       NavDestinationKind.syncGuide => const GuideBookPage(book: GuideBook.sync),
+      NavDestinationKind.autocompleteSettings =>
+        const AutocompleteSettingsPage(),
     };
   }
 }

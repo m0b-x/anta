@@ -2,8 +2,9 @@
 # arrow and then by system back, each landing on the hub and then on the
 # folder root (D2, D3) — the page whose arrow used to raise the drawer again.
 # On the first visit the page's list and its bar ⋮ are read, and the
-# vocabulary trigger row (S6), below the toolbar, colour and money sections
-# at 1.0, is scrolled to inside the page's own list.
+# Autocomplete fold's entry, below the toolbar, colour and money sections
+# at 1.0, is scrolled to inside the page's own list and opens the
+# Autocomplete page, whose arrow leads back to Markdown settings.
 tap id:nav-menu
 wait id:drawer-calendar
 scroll-to id:drawer-settings --in id:drawer-list
@@ -12,8 +13,13 @@ wait id:settings-bar-hub
 tap id:settings-hub-row-markdownSettings
 wait id:settings-bar-markdown
 expect id:markdown-settings-list id:markdown-bar-menu
-scroll-to id:markdown-vocabulary-trigger --in id:markdown-settings-list
-expect id:markdown-vocabulary-trigger
+scroll-to id:markdown-autocomplete-options --in id:markdown-settings-list
+tap id:markdown-autocomplete-options
+wait id:autocomplete-settings-title
+expect id:autocomplete-enabled id:autocomplete-try-field
+tap id:nav-back
+wait id:settings-bar-markdown
+expect --absent id:autocomplete-settings-title
 tap id:nav-back
 wait id:settings-bar-hub
 expect --absent id:settings-bar-markdown

@@ -861,6 +861,24 @@ void main() {
       expect(suggestions.value!.atLineStart, isFalse);
     });
 
+    test('a controller built without tags opens no tag session, neither '
+        "from the catalog nor from the text's own tags, and still offers "
+        'terms', () {
+      suggestions.dispose();
+      suggestions = VocabularySuggestionController(
+        controller: editor,
+        onInsert: (_) {},
+        offersTags: false,
+      )..configure(enabled: true, trigger: '@');
+
+      type('#l');
+      expect(suggestions.value, isNull);
+      type('#legday #leg');
+      expect(suggestions.value, isNull);
+      typeAt('#legday @be', 0);
+      expect(offered(), ['Bench Press']);
+    });
+
     test('closes on a space after the tag', () {
       type('#leg');
       expect(suggestions.value, isNotNull);

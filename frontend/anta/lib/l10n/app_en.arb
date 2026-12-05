@@ -13225,7 +13225,7 @@
   "notesGuidePageAutocompleteCaption": "Your own word lists, offered while you type",
   "notesGuideAutocompleteLead": "Give ANTA your lists — exercises, meals, clients — and it offers them as you type, so a long name is one tap.",
   "notesGuideAutoListsTitle": "Make a list",
-  "notesGuideAutoListsBody": "“{settingsRowEditor}” › “{vocabularySection}” › “{manageVocabularies}”: one entry per line. A line starting with ;; is a heading inside the list and is never offered.",
+  "notesGuideAutoListsBody": "“{settingsRowEditor}” › “{vocabularySection}” › “{vocabularyOptions}” › “{vocabularies}”. Add terms row by row, or set “{vocabularyEditAs}” to “{vocabularyViewText}” and type one entry per line — both are the same list.",
   "@notesGuideAutoListsBody": {
     "placeholders": {
       "settingsRowEditor": {
@@ -13234,13 +13234,22 @@
       "vocabularySection": {
         "type": "String"
       },
-      "manageVocabularies": {
+      "vocabularyOptions": {
+        "type": "String"
+      },
+      "vocabularies": {
+        "type": "String"
+      },
+      "vocabularyEditAs": {
+        "type": "String"
+      },
+      "vocabularyViewText": {
         "type": "String"
       }
     }
   },
   "notesGuideAutoTriggerTitle": "Type @ and a few letters",
-  "notesGuideAutoTriggerBody": "After a space, type the trigger (“{vocabularyTriggerLabel}”, @ unless you change it) and the start of a word: @ben offers Bench press. Tap the suggestion and it is typed for you, as plain text.",
+  "notesGuideAutoTriggerBody": "After a space, type the trigger (“{vocabularyTriggerLabel}”, @ unless you change it) and a few letters: @ben offers Bench press — and so do @bp, @pr ben and a slip like @bnech. Tap the suggestion and it is typed for you, as plain text.",
   "@notesGuideAutoTriggerBody": {
     "placeholders": {
       "vocabularyTriggerLabel": {
@@ -13248,10 +13257,14 @@
       }
     }
   },
-  "notesGuideAutoScopeTitle": "One list only",
-  "notesGuideAutoScopeBody": "Name the list before a colon — @exercises:ben — and only that list is searched. Two names with a comma between them search both.",
+  "notesGuideAutoKeywordsTitle": "Other names for a term",
+  "notesGuideAutoKeywordsBody": "After a term, add ;; and the words you would also type for it: Bench press ;; bp, flat bench. They find the term and are never written into your note.",
+  "notesGuideAutoSectionsTitle": "Sections",
+  "notesGuideAutoSectionsBody": "A line starting with ;; is a heading, and the terms under it are its section. Switch a section off and its terms stay in the list but are no longer offered.",
+  "notesGuideAutoScopeTitle": "One list, or one section",
+  "notesGuideAutoScopeBody": "Name a list before a colon — @exercises:ben — and only that list is searched. A section's name works the same way, and @exercises/legs: names a section of one list. Two names with a comma between them search both.",
   "notesGuideAutoGhostTitle": "Placeholders know your lists",
-  "notesGuideAutoGhostBody": "Tap a placeholder whose name matches one of your lists — {open}{open}exercise{close}{close} for a list called Exercises — and that list is offered. A template fills itself in two taps.",
+  "notesGuideAutoGhostBody": "Tap a placeholder whose name matches one of your lists or sections — {open}{open}exercise{close}{close} for a list called Exercises — and it is offered. A template fills itself in two taps.",
   "@notesGuideAutoGhostBody": {
     "placeholders": {
       "open": {
@@ -13262,11 +13275,44 @@
       }
     }
   },
+  "notesGuideAutoLearnedTitle": "What you pick comes first",
+  "notesGuideAutoLearnedBody": "ANTA remembers the terms you pick and offers them first; the one you chose for a few letters leads the next time you type those letters. “{vocabularyOrder}” set to “{vocabularyOrderListed}” keeps your lists' own order, and “{vocabularyForgetUsage}” starts over.",
+  "@notesGuideAutoLearnedBody": {
+    "placeholders": {
+      "vocabularyOrder": {
+        "type": "String"
+      },
+      "vocabularyOrderListed": {
+        "type": "String"
+      },
+      "vocabularyForgetUsage": {
+        "type": "String"
+      }
+    }
+  },
+  "notesGuideAutoByNameTitle": "A list only when you ask",
+  "notesGuideAutoByNameBody": "Mark a list “{vocabularyByNameOnly}” and its terms stay out of the way until you name it: @people: or a placeholder called People.",
+  "@notesGuideAutoByNameBody": {
+    "placeholders": {
+      "vocabularyByNameOnly": {
+        "type": "String"
+      }
+    }
+  },
+  "notesGuideAutoPlainTitle": "Without the trigger",
+  "notesGuideAutoPlainBody": "“{vocabularySuggestWithoutTrigger}” offers a term as soon as a word starts like it, three letters in. It is off until you switch it on.",
+  "@notesGuideAutoPlainBody": {
+    "placeholders": {
+      "vocabularySuggestWithoutTrigger": {
+        "type": "String"
+      }
+    }
+  },
   "notesGuideAutoIgnoreTitle": "Ignoring it costs nothing",
-  "notesGuideAutoIgnoreBody": "Keep typing and the suggestions close; what you typed stays exactly as it is. “{vocabularySuggestionsLabel}” turns the feature off altogether.",
+  "notesGuideAutoIgnoreBody": "Keep typing and the suggestions close; what you typed stays exactly as it is. “{vocabularySuggestTerms}” turns the feature off altogether.",
   "@notesGuideAutoIgnoreBody": {
     "placeholders": {
-      "vocabularySuggestionsLabel": {
+      "vocabularySuggestTerms": {
         "type": "String"
       }
     }

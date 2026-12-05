@@ -223,6 +223,70 @@ void main() {
     expect(AppGuideTopic.values, hasLength(3));
   });
 
+  test("the autocomplete page's ten rows, in order, name each control by "
+      'its own label in every language', () {
+    for (final l10n in <AppLocalizations>[
+      en,
+      AppLocalizationsDe(),
+      AppLocalizationsRo(),
+    ]) {
+      final rows = [
+        for (final entry in NotesGuideTopic.autocomplete.entries(l10n))
+          (entry as GuideReadEntry).row,
+      ];
+      expect(
+        [for (final row in rows) row.slug],
+        const [
+          'auto-lists',
+          'auto-trigger',
+          'auto-keywords',
+          'auto-sections',
+          'auto-scope',
+          'auto-ghost',
+          'auto-learned',
+          'auto-by-name',
+          'auto-plain',
+          'auto-ignore',
+        ],
+        reason: l10n.localeName,
+      );
+      String body(String slug) =>
+          rows.singleWhere((row) => row.slug == slug).body;
+      final named = {
+        'auto-lists': [
+          l10n.settingsRowEditor,
+          l10n.vocabularySection,
+          l10n.vocabularyOptions,
+          l10n.vocabularies,
+          l10n.vocabularyEditAs,
+          l10n.vocabularyViewText,
+        ],
+        'auto-trigger': [l10n.vocabularyTriggerLabel],
+        'auto-learned': [
+          l10n.vocabularyOrder,
+          l10n.vocabularyOrderListed,
+          l10n.vocabularyForgetUsage,
+        ],
+        'auto-by-name': [l10n.vocabularyByNameOnly],
+        'auto-plain': [l10n.vocabularySuggestWithoutTrigger('@')],
+        'auto-ignore': [l10n.vocabularySuggestTerms],
+      };
+      for (final MapEntry(key: slug, value: labels) in named.entries) {
+        for (final label in labels) {
+          expect(
+            body(slug),
+            contains(label),
+            reason: '$slug ${l10n.localeName}',
+          );
+        }
+      }
+      for (final row in rows) {
+        expect(row.title, isNotEmpty, reason: row.slug);
+        expect(row.body, isNotEmpty, reason: row.slug);
+      }
+    }
+  });
+
   for (final book in _books) {
     testWidgets('${book.slug}: every page row sits in its card, by id', (
       tester,

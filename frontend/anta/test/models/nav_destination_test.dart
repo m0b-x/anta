@@ -278,6 +278,7 @@ void main() {
           'notesGuide',
           'appGuide',
           'syncGuide',
+          'autocompleteSettings',
         ]);
       },
     );
