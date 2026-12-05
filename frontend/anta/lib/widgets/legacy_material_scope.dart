@@ -18,33 +18,31 @@ import 'package:material_ui/material_ui.dart';
 /// `material_ui`.
 ///
 /// The app's own widgets under [child] must not notice the scope. The SDK's
-/// `Theme` and `Material` each reset inherited defaults for their subtree —
-/// the icon theme, the selection style, the text style — so the ones in force
-/// above the scope are handed down again below it.
+/// `Theme` and `Material` reset inherited defaults for their subtree — the
+/// icon theme, the text style, the selection style's mouse cursor — so the
+/// ones in force above the scope are handed down again below it.
 ///
 /// Flutter's `MaterialUiCompatibilityBridge` is not used: it gives no
 /// `Material`, resets the icon theme, and builds a whole `ThemeData` on every
 /// build. This maps what the calendar's buttons read — the platform, the four
 /// ink colours, and the scheme a Cupertino button tints itself from on macOS
-/// and iOS — once per theme.
-class LegacyMaterialScope extends StatefulWidget {
+/// and iOS — once per theme. The splash itself stays the SDK's default, which
+/// on Android draws with a shader the Flutter tool still bundles for the
+/// SDK's copy: a ripple gone from the chevrons after an SDK upgrade means
+/// that bundling ended.
+class LegacyMaterialScope extends StatelessWidget {
   const LegacyMaterialScope({super.key, required this.child});
 
   final Widget child;
 
-  @override
-  State<LegacyMaterialScope> createState() => _LegacyMaterialScopeState();
-}
+  /// One mapped theme per app theme, for every scope on screen and for as
+  /// long as the app theme lives. `Theme.of` answers the same instance while
+  /// the theme stands, so identity is the whole key.
+  static final Expando<sdk.ThemeData> _mapped = Expando<sdk.ThemeData>();
 
-class _LegacyMaterialScopeState extends State<LegacyMaterialScope> {
-  ThemeData? _mappedFrom;
-  sdk.ThemeData? _mapped;
-
-  /// `Theme.of` answers the same instance for as long as the app's theme
-  /// stands, so identity is the whole cache key.
-  sdk.ThemeData _sdkThemeOf(ThemeData theme) {
-    final cached = _mapped;
-    if (cached != null && identical(theme, _mappedFrom)) return cached;
+  static sdk.ThemeData _sdkThemeOf(ThemeData theme) {
+    final cached = _mapped[theme];
+    if (cached != null) return cached;
     final scheme = theme.colorScheme;
     final mapped = sdk.ThemeData(
       platform: theme.platform,
@@ -64,8 +62,7 @@ class _LegacyMaterialScopeState extends State<LegacyMaterialScope> {
       hoverColor: theme.hoverColor,
       focusColor: theme.focusColor,
     );
-    _mappedFrom = theme;
-    _mapped = mapped;
+    _mapped[theme] = mapped;
     return mapped;
   }
 
@@ -91,7 +88,7 @@ class _LegacyMaterialScopeState extends State<LegacyMaterialScope> {
               maxLines: text.maxLines,
               textWidthBasis: text.textWidthBasis,
               textHeightBehavior: text.textHeightBehavior,
-              child: widget.child,
+              child: child,
             ),
           ),
         ),

@@ -2146,11 +2146,10 @@ void main() {
       expect(tags, hasLength(1));
       final tag = tags.single;
       expect((tag.key, tag.label, tag.events, tag.count), ('ana', 'Ana', 2, 2));
-      expect(
-        tag.categoryIds,
-        ['other', 'friends'],
-        reason: 'the catalogue\'s order, not the first-seen day\'s',
-      );
+      expect(tag.categoryIds, [
+        'other',
+        'friends',
+      ], reason: 'the catalogue\'s order, not the first-seen day\'s');
     });
 
     test('a day counts a tag once, a missed day never', () {
@@ -6502,16 +6501,14 @@ void main() {
           expect(path, isNot(startsWith(banned)));
         }
         final source = code(path);
-        expect(
-          source,
-          isNot(contains("import 'package:flutter/material.dart'")),
-          reason: path,
-        );
-        expect(
-          source,
-          isNot(contains("import 'package:material_ui/")),
-          reason: path,
-        );
+        for (final widgetLibrary in const [
+          "import 'package:flutter/material.dart'",
+          "import 'package:flutter/cupertino.dart'",
+          "import 'package:material_ui/",
+          "import 'package:cupertino_ui/",
+        ]) {
+          expect(source, isNot(contains(widgetLibrary)), reason: path);
+        }
         expect(source, isNot(contains("import 'package:intl")), reason: path);
       }
     });

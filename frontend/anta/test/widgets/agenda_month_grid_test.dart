@@ -287,6 +287,14 @@ void main() {
           .daysOfWeekHeight,
       CalendarDaysOfWeek.height,
     );
+    // The package's header is its only part built on the SDK's Material; a
+    // grid that showed it would need a `LegacyMaterialScope` around it.
+    expect(
+      tester
+          .widget<TableCalendar<void>>(find.byType(TableCalendar<void>))
+          .headerVisible,
+      isFalse,
+    );
 
     await pumpGrid(
       tester,
