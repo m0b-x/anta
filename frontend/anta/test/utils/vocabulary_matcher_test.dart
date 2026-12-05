@@ -311,6 +311,32 @@ void main() {
       ]);
     });
 
+    test('a term that is both the whole initials and a word start hides '
+        'them', () {
+      // `dodo` is "Do Dodo" cut as do + do and the start of its second
+      // word: the class says initials, the word start still counts.
+      final candidates = [
+        candidate('Dodi Row', itemSortOrder: 0), // a slip of `dodo`
+        candidate('Do Dodo', itemSortOrder: 1),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'dodo')), ['Do Dodo']);
+      expect(
+        terms(VocabularyMatcher.match(candidates, 'dodo', options: loose)),
+        ['Do Dodo', 'Dodi Row'],
+      );
+    });
+
+    test('so does one whose keyword has a word the query starts', () {
+      // "Dark Odor" is `dodo` cut as d + odo; its keyword holds the word.
+      final candidates = [
+        candidate('Dodi Row', itemSortOrder: 0),
+        candidate('Dark Odor', keywords: ['Big Dodo'], itemSortOrder: 1),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'dodo')), ['Dark Odor']);
+    });
+
     test('a full row of near misses gives way to a later start', () {
       final candidates = [
         for (var i = 0; i < 10; i++)
@@ -878,6 +904,153 @@ void main() {
         ),
         isEmpty,
       );
+    });
+  });
+
+  group('a term left out', () {
+    final tags = [
+      candidate('#legdy', itemSortOrder: 0),
+      candidate('#legday', itemSortOrder: 1),
+    ];
+
+    test('is never classified, so it hides no near miss', () {
+      expect(terms(VocabularyMatcher.match(tags, '#legdy')), ['#legdy']);
+      expect(
+        terms(VocabularyMatcher.match(tags, '#legdy', exceptTerm: '#legdy')),
+        ['#legday'],
+      );
+      expect(terms(VocabularyMatcher.match(tags, '', exceptTerm: '#legdy')), [
+        '#legday',
+      ]);
+    });
+
+    test('is the one spelled letter for letter, not its folded twin', () {
+      final cased = [candidate('#Legdy'), ...tags.skip(1)];
+
+      expect(
+        terms(VocabularyMatcher.match(cased, '#legdy', exceptTerm: '#legdy')),
+        ['#Legdy'],
+      );
+    });
+  });
+
+  group('the word rule', () {
+    test('a no-break space separates words as a space does', () {
+      final built = candidate('Bench Press');
+
+      expect(built.wordStarts, [0, 6]);
+      expect(VocabularyMatcher.classOf(built, 'pres'), 3);
+    });
+
+    test('a dash of the punctuation block separates words as a hyphen '
+        'does', () {
+      final built = candidate('Push–pull');
+
+      expect(built.wordStarts, [0, 5]);
+      expect(VocabularyMatcher.classOf(built, 'pull'), 3);
+    });
+
+    test('an accented letter and a surrogate pair stay inside a word', () {
+      final accented = candidate('Жим лёжа');
+      final emoji = candidate('Run\u{1F3C3}fast');
+
+      expect(accented.wordStarts, [0, 4]);
+      expect(VocabularyMatcher.classOf(accented, 'лёж'), 3);
+      expect(emoji.wordStarts, [0]);
+      expect(VocabularyMatcher.classOf(emoji, 'fast'), 7);
+    });
+  });
+
+  group('bounds and odd queries', () {
+    // Words with no `a`, `b`, `e` or `z` in them, to pad a term.
+    List<String> padding(int count) => [for (var i = 1; i <= count; i++) 'w$i'];
+
+    test('only the first 62 words take a token in any order', () {
+      final within = candidate(['aa', ...padding(60), 'zz', 'w99'].join(' '));
+      final past = candidate(['aa', ...padding(61), 'zz'].join(' '));
+
+      expect(within.wordStarts, hasLength(63));
+      expect(VocabularyMatcher.classOf(within, 'zz aa'), 4);
+      expect(VocabularyMatcher.classOf(past, 'zz aa'), isNull);
+    });
+
+    test('only the first 62 words take a slip among several tokens', () {
+      final within = candidate(
+        ['aa', ...padding(60), 'bench', 'w99'].join(' '),
+      );
+      final past = candidate(['aa', ...padding(61), 'bench'].join(' '));
+
+      expect(VocabularyMatcher.classOf(within, 'aa bnech'), 8);
+      expect(VocabularyMatcher.classOf(past, 'aa bnech'), isNull);
+    });
+
+    test('a query of punctuation reaches only exact, prefix and inside', () {
+      final candidates = [
+        candidate('Q&A', itemSortOrder: 0),
+        candidate('Rock & Roll', itemSortOrder: 1),
+        candidate('& More', itemSortOrder: 2),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, '&')), [
+        '& More',
+        'Q&A',
+        'Rock & Roll',
+      ]);
+      expect(terms(VocabularyMatcher.match(candidates, '&', options: starts)), [
+        '& More',
+      ]);
+    });
+
+    test('a query of 64 letters is read in every mode', () {
+      final long = ('bench' * 13).substring(0, 64);
+      final slipped =
+          '${long.substring(0, 30)}${long[31]}${long[30]}${long.substring(32)}';
+      final candidates = [
+        candidate('Bench Press', itemSortOrder: 0),
+        candidate(long, itemSortOrder: 1),
+      ];
+
+      for (final options in [starts, const VocabularyMatchOptions(), loose]) {
+        expect(
+          terms(VocabularyMatcher.match(candidates, long, options: options)),
+          [long],
+          reason: options.matching.name,
+        );
+        expect(
+          terms(VocabularyMatcher.match(candidates, slipped, options: options)),
+          options == starts ? isEmpty : [long],
+          reason: options.matching.name,
+        );
+      }
+    });
+
+    test('the initials\' penalty stops at three words left over', () {
+      final candidates = [
+        candidate('Bench Press a b c d e', itemSortOrder: 0),
+        candidate('Bench Press a b c', itemSortOrder: 1),
+        candidate('Bench Press a b', itemSortOrder: 2),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'bp')), [
+        'Bench Press a b',
+        'Bench Press a b c d e',
+        'Bench Press a b c',
+      ]);
+    });
+
+    test('a penalty stops at 255, where the list\'s order decides', () {
+      String spread(int gap) => 'a${'x' * gap}b';
+      final candidates = [
+        candidate(spread(400), itemSortOrder: 0),
+        candidate(spread(300), itemSortOrder: 1),
+        candidate(spread(254), itemSortOrder: 2),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'ab', options: loose)), [
+        spread(254),
+        spread(400),
+        spread(300),
+      ]);
     });
   });
 }

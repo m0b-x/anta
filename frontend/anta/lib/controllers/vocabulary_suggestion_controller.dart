@@ -216,6 +216,13 @@ class VocabularySuggestionController
   int _anchorOffset = -1;
   VocabularyScope? _anchorScope;
 
+  /// What the anchored placeholder said, kept only when it resolved to a
+  /// scope, and the facade's publish that scope was resolved against: a
+  /// placeholder that named nothing stays a plain query, whatever list of
+  /// its name appears later.
+  String? _anchorName;
+  int _anchorPublish = 0;
+
   int _dismissedLine = -1;
   int _dismissedStart = -1;
 
@@ -553,19 +560,12 @@ class VocabularySuggestionController
       _tagCandidates = _withNoteTags(catalog, _noteTags, _tagOpenedAs);
     }
 
-    final suggestions = <VocabularyCandidate>[];
-    for (final candidate in VocabularyMatcher.match(
+    final suggestions = VocabularyMatcher.match(
       _tagCandidates,
       match.query,
-      options: VocabularyMatchOptions(
-        matching: _options.matching,
-        limit: VocabularyMatcher.maxResults + 1,
-      ),
-    )) {
-      if (candidate.term == written) continue;
-      suggestions.add(candidate);
-      if (suggestions.length == VocabularyMatcher.maxResults) break;
-    }
+      options: VocabularyMatchOptions(matching: _options.matching),
+      exceptTerm: written,
+    );
     if (suggestions.isEmpty) return null;
 
     _clearAnchor();
@@ -707,13 +707,22 @@ class VocabularySuggestionController
     }
     if (ghost == null) return null;
 
+    // A placeholder longer than a trigger's run is prose, not a query: it is
+    // matched on every keystroke and caret move inside it, so it resolves
+    // to nothing before it is folded or looked up by name.
     final inner = text.substring(ghost.innerStart, ghost.innerEnd).trim();
+    if (inner.length > VocabularyTrigger.maxQueryLength) {
+      _clearAnchor();
+      return null;
+    }
     final scope = Vocabularies.scopeForPlaceholder(inner);
     final query = scope == null ? inner : '';
 
     _anchorLine = lineIndex;
     _anchorOffset = ghost.start;
     _anchorScope = scope;
+    _anchorName = scope == null ? null : inner;
+    _anchorPublish = Vocabularies.publishes;
 
     final suggestions = VocabularyMatcher.match(
       candidates,
@@ -767,6 +776,16 @@ class VocabularySuggestionController
       }
     }
 
+    // A section's key holds for one publish: after another — a sync pull, a
+    // list saved elsewhere — the placeholder's words are resolved again, so
+    // the keys still name its sections. One that names nothing now matches
+    // nothing; it never widens to every list.
+    final name = _anchorName;
+    if (name != null && _anchorPublish != Vocabularies.publishes) {
+      _anchorScope =
+          Vocabularies.scopeForPlaceholder(name) ?? const VocabularyScope();
+      _anchorPublish = Vocabularies.publishes;
+    }
     final scope = _anchorScope;
     final suggestions = VocabularyMatcher.match(
       candidates,
@@ -817,6 +836,7 @@ class VocabularySuggestionController
     _anchorLine = -1;
     _anchorOffset = -1;
     _anchorScope = null;
+    _anchorName = null;
   }
 
   /// The caret is in no tag: the session ends, a dismissed tag is no longer

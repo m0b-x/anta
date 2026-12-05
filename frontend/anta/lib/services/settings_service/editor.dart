@@ -199,7 +199,11 @@ mixin _EditorSettings on _GeneralSettings {
     );
   }
 
+  /// A count outside [VocabularyMatchOptions.limitChoices] stores nothing:
+  /// it would read back as the default, and the choice already stored
+  /// would be lost to a number no page offers.
   Future<void> setVocabularyMaxSuggestions(int value) async {
+    if (!VocabularyMatchOptions.limitChoices.contains(value)) return;
     await _setInt(SettingsKeys.vocabularyMaxSuggestions, value);
   }
 

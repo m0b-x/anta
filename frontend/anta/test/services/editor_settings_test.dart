@@ -355,6 +355,21 @@ void main() {
       );
     });
 
+    test('a pill count no page offers is not stored, and the choice already '
+        'stored stands', () async {
+      await settings.setVocabularyMaxSuggestions(6);
+      await settings.setVocabularyMaxSuggestions(7);
+      await settings.setVocabularyMaxSuggestions(0);
+
+      expect(await settings.getVocabularyMaxSuggestions(), 6);
+      expect(
+        await db.userSettingsDao.getValue(
+          SettingsKeys.vocabularyMaxSuggestions,
+        ),
+        '6',
+      );
+    });
+
     test('the list editor opens on rows until a view is chosen, and a name '
         'it does not know reads as rows', () async {
       expect(

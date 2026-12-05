@@ -24,11 +24,16 @@ import '../constants/settings_keys.dart';
 import '../services/folder_search_service.dart';
 
 /// A word of folded text is a maximal run of these: `0-9`, `a-z` and every
-/// code unit above `0x7F`. It is `FuzzyRank`'s rule, written out here because
-/// the matcher no longer calls into `FuzzyRank`, whose tiers other surfaces
-/// read as numbers (D19).
+/// code unit above `0x7F` but the no-break space and the general-punctuation
+/// block (U+2000–U+206F). Those are the typographic twins of a space, a
+/// hyphen or a quote — what a pasted term or a phone keyboard writes — and
+/// [normalizeForSearch] leaves them as they are, so here they separate words
+/// as their plain twins do (D29). `FuzzyRank`'s own rule, from which this
+/// one started, is not this one and is not changed for it (D19).
 bool _isWordChar(int c) =>
-    (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x7A) || c > 0x7F;
+    (c >= 0x30 && c <= 0x39) ||
+    (c >= 0x61 && c <= 0x7A) ||
+    (c > 0x7F && c != 0xA0 && (c < 0x2000 || c > 0x206F));
 
 List<int> _wordStartsOf(String folded) {
   var count = 0;
@@ -49,6 +54,24 @@ List<int> _wordStartsOf(String folded) {
   return starts.asUnmodifiableView();
 }
 
+/// One bit for the first letter of each word of [folded], the letters
+/// folded into 32 buckets (`c & 31`, `a`–`z` each its own). Every class past
+/// the prefix but the inside one and Loose's scattered letters needs a word
+/// that starts
+/// with a given letter, and one test of this mask refuses a text that has
+/// none before any class reads it — most of the texts a keystroke meets. A
+/// bucket two characters share only lets a text through to the full test.
+int _startLettersOf(String folded, List<int> starts) {
+  var mask = 0;
+  for (final at in starts) {
+    mask |= 1 << (folded.codeUnitAt(at) & 31);
+  }
+  return mask;
+}
+
+/// Whether [mask] may hold a word that starts with [c].
+bool _mayStart(int mask, int c) => mask & (1 << (c & 31)) != 0;
+
 /// A search keyword of a term (`Bench Press ;; bp, flat bench`): matched like
 /// the term, never shown and never inserted.
 @immutable
@@ -59,11 +82,14 @@ class VocabularyKeyword {
   /// scans for them.
   final List<int> wordStarts;
 
-  const VocabularyKeyword._(this.folded, this.wordStarts);
+  final int _startLetters;
+
+  const VocabularyKeyword._(this.folded, this.wordStarts, this._startLetters);
 
   factory VocabularyKeyword.of(String text) {
     final folded = normalizeForSearch(text);
-    return VocabularyKeyword._(folded, _wordStartsOf(folded));
+    final starts = _wordStartsOf(folded);
+    return VocabularyKeyword._(folded, starts, _startLettersOf(folded, starts));
   }
 }
 
@@ -97,6 +123,8 @@ class VocabularyCandidate {
   /// The term's list is offered only when a scope names it or this section.
   final bool byNameOnly;
 
+  final int _startLetters;
+
   /// [sectionKey] of a term above every heading of its list.
   static const int noSection = -1;
 
@@ -112,7 +140,8 @@ class VocabularyCandidate {
     required this.sectionKey,
     required this.sectionLabel,
     required this.byNameOnly,
-  });
+    required int startLetters,
+  }) : _startLetters = startLetters;
 
   factory VocabularyCandidate.of({
     required String term,
@@ -126,10 +155,12 @@ class VocabularyCandidate {
     bool byNameOnly = false,
   }) {
     final folded = normalizeForSearch(term);
+    final starts = _wordStartsOf(folded);
     return VocabularyCandidate._(
       term: term,
       foldedTerm: folded,
-      wordStarts: _wordStartsOf(folded),
+      wordStarts: starts,
+      startLetters: _startLettersOf(folded, starts),
       keywords: keywords.isEmpty
           ? const []
           : List.unmodifiable([
@@ -238,6 +269,10 @@ class _Query {
   final List<int> longestFirst;
   final String compact;
 
+  /// The tokens' first letters as [_startLettersOf] buckets them: a text
+  /// whose words start with fewer cannot hold every token at a word start.
+  final int firstLetters;
+
   /// Scratch rows for the initials classes, sized to the one token.
   final Int32List rowA;
   final Int32List rowB;
@@ -247,6 +282,7 @@ class _Query {
     this.tokens,
     this.longestFirst,
     this.compact,
+    this.firstLetters,
     this.rowA,
     this.rowB,
   );
@@ -269,12 +305,17 @@ class _Query {
         final longer = tokens[b].length - tokens[a].length;
         return longer != 0 ? longer : a - b;
       });
+    var firstLetters = 0;
+    for (final token in tokens) {
+      firstLetters |= 1 << (token.codeUnitAt(0) & 31);
+    }
     final row = tokens.length == 1 ? tokens[0].length + 1 : 0;
     return _Query._(
       text,
       tokens,
       longestFirst,
       tokens.join(),
+      firstLetters,
       Int32List(row),
       Int32List(row),
     );
@@ -311,6 +352,25 @@ class VocabularyMatcher {
   static bool _startsAsTyped(int matchClass) =>
       matchClass <= _lastStart && matchClass != _wholeInitials;
 
+  /// Whether a candidate whose class is whole initials also starts with
+  /// what was typed: a word of its term, or a keyword's whole, start or word
+  /// start (`dodo` → "Do Dodo"). Its class names only the better reading,
+  /// and the other still hides the near misses. Asked only while nothing in
+  /// Smart has started, so the scan pays it at most until something does.
+  static bool _startsAWord(VocabularyCandidate candidate, _Query query) {
+    final tokens = query.tokens;
+    if (_inOrder(candidate.foldedTerm, candidate.wordStarts, tokens)) {
+      return true;
+    }
+    for (final keyword in candidate.keywords) {
+      if (_startsAt(keyword.folded, 0, query.text) ||
+          _inOrder(keyword.folded, keyword.wordStarts, tokens)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// The initials of a whole term come first: the words left after the last
   /// one an initial used cost one each, up to this.
   static const int _initialsPenaltyCap = 3;
@@ -321,6 +381,10 @@ class VocabularyMatcher {
   /// Word assignments are tracked in one integer's bits; a term's words past
   /// this many take no part in the classes that assign tokens freely.
   static const int _assignableWords = 62;
+
+  /// The most tokens a query can hold and still be read as a slip with
+  /// several tokens.
+  static const int _slipTokens = 4;
 
   static const int _none = 1 << 30;
 
@@ -344,11 +408,18 @@ class VocabularyMatcher {
   /// [candidates] arrive in the published order — the lists' order, then the
   /// lines' — and that order breaks every tie. The scan never stops early: an
   /// exact match may stand after a full row of prefixes.
+  ///
+  /// [exceptTerm] is left out before it is classified, compared with
+  /// [VocabularyCandidate.term] letter for letter: the tag under the caret,
+  /// which offering would change nothing. Removed after the scan it would
+  /// already have hidden the near misses as an exact match (D23), and
+  /// `#legdy` typed beside `#legday` would offer nothing.
   static List<VocabularyCandidate> match(
     List<VocabularyCandidate> candidates,
     String query, {
     VocabularyScope? scope,
     VocabularyMatchOptions options = const VocabularyMatchOptions(),
+    String? exceptTerm,
   }) {
     final limit = options.limit;
     if (limit <= 0 || candidates.isEmpty) return const [];
@@ -359,6 +430,7 @@ class VocabularyMatcher {
       final head = <VocabularyCandidate>[];
       for (final candidate in candidates) {
         if (!_inScope(candidate, scope)) continue;
+        if (candidate.term == exceptTerm) continue;
         head.add(candidate);
         if (head.length == limit) break;
       }
@@ -375,6 +447,7 @@ class VocabularyMatcher {
     for (var i = 0; i < candidates.length; i++) {
       final candidate = candidates[i];
       if (!_inScope(candidate, scope)) continue;
+      if (candidate.term == exceptTerm) continue;
       // Once something starts with what was typed, Smart keeps no near
       // miss; and a full buffer only takes a candidate that beats its last
       // entry. Either way the classes past that are not worth testing.
@@ -385,7 +458,12 @@ class VocabularyMatcher {
       }
       final key = _keyOf(candidate, prepared, maxClass, matching);
       if (key < 0) continue;
-      if (_startsAsTyped(key >> 9)) started = true;
+      if (smart && !started) {
+        final matchClass = key >> 9;
+        started =
+            _startsAsTyped(matchClass) ||
+            matchClass == _wholeInitials && _startsAWord(candidate, prepared);
+      }
       if (count == limit && key >= keys[limit - 1]) continue;
 
       var at = count < limit ? count++ : limit - 1;
@@ -495,6 +573,7 @@ class VocabularyMatcher {
     final term = _classify(
       candidate.foldedTerm,
       candidate.wordStarts,
+      candidate._startLetters,
       query,
       maxClass,
       matching,
@@ -511,6 +590,7 @@ class VocabularyMatcher {
       final found = _classify(
         keyword.folded,
         keyword.wordStarts,
+        keyword._startLetters,
         query,
         ceiling,
         matching,
@@ -526,34 +606,41 @@ class VocabularyMatcher {
   }
 
   /// The best class of [text] for [query] no worse than [maxClass], packed
-  /// with its penalty as `class << 8 | penalty`, or -1.
+  /// with its penalty as `class << 8 | penalty`, or -1. [letters] is
+  /// [text]'s [_startLettersOf].
   static int _classify(
     String text,
     List<int> starts,
+    int letters,
     _Query query,
     int maxClass,
     VocabularyMatching matching,
   ) {
     final q = query.text;
     // 0 — exact, 1 — prefix: the term as typed.
-    if (text.startsWith(q)) {
+    if (_startsAt(text, 0, q)) {
       return text.length == q.length ? _exact << 8 : _prefix << 8;
     }
     if (maxClass < _wholeInitials) return -1;
 
     final tokens = query.tokens;
     if (tokens.isEmpty) {
-      return maxClass >= _inside && text.contains(q) ? _inside << 8 : -1;
+      return maxClass >= _inside && _contains(text, q) ? _inside << 8 : -1;
     }
 
     // 2 — whole initials: a cut that uses every word, first to last, so
     // there is nothing left to type (D22). The same cut ending short of the
-    // last word is class 5. Starts reads nothing as an abbreviation.
+    // last word is class 5. Starts reads nothing as an abbreviation, and a
+    // token with more letters than the text has — at most its length less
+    // one separator between each two words — is no cut of it.
+    final first = query.compact.codeUnitAt(0);
     final initials =
         matching != VocabularyMatching.starts &&
         tokens.length == 1 &&
         tokens[0].length >= 2 &&
-        starts.length >= 2;
+        starts.length >= 2 &&
+        tokens[0].length <= text.length - starts.length + 1 &&
+        _mayStart(letters, first);
     var last = -1;
     if (initials) {
       last = _initialsOf(text, starts, tokens[0], query, consecutive: true);
@@ -561,14 +648,15 @@ class VocabularyMatcher {
     }
     if (maxClass < _words) return -1;
 
-    // 3 — words: every token starts a word, in the tokens' order.
-    if (_inOrder(text, starts, tokens)) return _words << 8;
-    if (maxClass < _anyOrder) return -1;
-
-    // 4 — words in any order: `pr ben` → Bench Press.
-    if (tokens.length > 1 &&
-        _assign(text, starts, tokens, query.longestFirst, -1, 0)) {
-      return _anyOrder << 8;
+    // 3 — words: every token starts a word, in the tokens' order; 4 — the
+    // same in any order: `pr ben` → Bench Press.
+    if (letters & query.firstLetters == query.firstLetters) {
+      if (_inOrder(text, starts, tokens)) return _words << 8;
+      if (maxClass < _anyOrder) return -1;
+      if (tokens.length > 1 &&
+          _assign(text, starts, tokens, query.longestFirst, -1, 0)) {
+        return _anyOrder << 8;
+      }
     }
     if (maxClass < _initials) return -1;
 
@@ -594,23 +682,20 @@ class VocabularyMatcher {
     if (maxClass < _inside) return -1;
 
     // 7 — inside a word.
-    if (text.contains(q)) return _inside << 8;
+    if (_contains(text, q)) return _inside << 8;
     if (maxClass < _slip) return -1;
 
     // 8 — one slip of the thumb.
     if (query.compact.length >= 4) {
-      final penalty = _slipOf(text, starts, query);
+      final penalty = _slipOf(text, starts, letters, query);
       if (penalty >= 0) return _slip << 8 | penalty;
     }
     if (maxClass < _scattered) return -1;
 
-    // 9 — scattered letters.
-    final penalty = _scatteredOf(
-      text,
-      starts,
-      query.compact,
-      matching == VocabularyMatching.smart,
-    );
+    // 9 — scattered letters; Smart reads them from a word start.
+    final gated = matching == VocabularyMatching.smart;
+    if (gated && !_mayStart(letters, first)) return -1;
+    final penalty = _scatteredOf(text, starts, query.compact, gated);
     return penalty < 0 ? -1 : _scattered << 8 | math.min(penalty, _penaltyCap);
   }
 
@@ -619,7 +704,7 @@ class VocabularyMatcher {
     var word = 0;
     for (var t = 0; t < tokens.length; t++) {
       final token = tokens[t];
-      while (word < starts.length && !text.startsWith(token, starts[word])) {
+      while (word < starts.length && !_startsAt(text, starts[word], token)) {
         word++;
       }
       if (word == starts.length) return false;
@@ -647,7 +732,7 @@ class VocabularyMatcher {
       final token = tokens[t];
       var word = 0;
       while (word < words &&
-          ((taken >> word) & 1 != 0 || !text.startsWith(token, starts[word]))) {
+          ((taken >> word) & 1 != 0 || !_startsAt(text, starts[word], token))) {
         word++;
       }
       if (word == words) return false;
@@ -666,6 +751,11 @@ class VocabularyMatcher {
   ///
   /// A cut into one piece is never read as initials: the whole cut needs a
   /// term of two words, the others are tried after the words class.
+  ///
+  /// Every piece of a cut starts a word, so a cut begins at a word that
+  /// starts with the token's first letter: the loose form refuses a text
+  /// where no word does before paying a row per word, and begins at the
+  /// first that does, the words before it passed at one each.
   static int _initialsOf(
     String text,
     List<int> starts,
@@ -675,18 +765,24 @@ class VocabularyMatcher {
   }) {
     final n = token.length;
     final first = token.codeUnitAt(0);
+    var from = 0;
     if (consecutive) {
       if (starts.isEmpty || text.codeUnitAt(starts[0]) != first) return -1;
+    } else {
+      while (from < starts.length && text.codeUnitAt(starts[from]) != first) {
+        from++;
+      }
+      if (from == starts.length) return -1;
     }
     var row = query.rowA;
     var next = query.rowB;
     for (var i = 0; i <= n; i++) {
       row[i] = _none;
     }
-    row[0] = 0;
+    row[0] = from;
     var best = -1;
 
-    for (var word = 0; word < starts.length; word++) {
+    for (var word = from; word < starts.length; word++) {
       var alive = false;
       for (var i = 0; i <= n; i++) {
         // Passing a word by costs one, the start included; a finished cut
@@ -727,10 +823,18 @@ class VocabularyMatcher {
 
   /// The penalty of a slip — 0 when it is in the term's first word, else 1 —
   /// or -1.
-  static int _slipOf(String text, List<int> starts, _Query query) {
+  ///
+  /// The several-token form reads at most [_slipTokens] tokens: a query of
+  /// more words than that is not assumed to hold a slip, and the form's
+  /// token × word loop with an assignment inside stays bounded on a long
+  /// query.
+  static int _slipOf(String text, List<int> starts, int letters, _Query query) {
+    // One letter may be missing from the text; more than that is no slip.
+    if (query.compact.length - 1 > text.length) return -1;
     final tokens = query.tokens;
     if (tokens.length == 1) {
       final token = tokens[0];
+      if (!_mayslipAny(letters, token)) return -1;
       for (var word = 0; word < starts.length; word++) {
         final at = starts[word];
         if (_mayslip(text, at, token) &&
@@ -741,14 +845,18 @@ class VocabularyMatcher {
       return -1;
     }
 
+    if (tokens.length > _slipTokens) return -1;
     var best = -1;
     final words = math.min(starts.length, _assignableWords);
     for (var t = 0; t < tokens.length; t++) {
       final token = tokens[t];
-      if (token.length < 3) continue;
+      if (token.length < 3 || !_mayslipAny(letters, token)) continue;
       for (var word = 0; word < words; word++) {
         final at = starts[word];
+        // A token that starts its word as typed is the words classes'
+        // reading, tried before this one: no assignment is run for it.
         if (!_mayslip(text, at, token) ||
+            _startsAt(text, at, token) ||
             !slipsFrom(text, at, _wordEnd(text, at), token)) {
           continue;
         }
@@ -768,6 +876,11 @@ class VocabularyMatcher {
     final c = text.codeUnitAt(at);
     return c == token.codeUnitAt(0) || c == token.codeUnitAt(1);
   }
+
+  /// [_mayslip] for any word of a text, from its [_startLettersOf].
+  static bool _mayslipAny(int letters, String token) =>
+      _mayStart(letters, token.codeUnitAt(0)) ||
+      _mayStart(letters, token.codeUnitAt(1));
 
   static int _wordEnd(String text, int at) {
     var end = at + 1;
@@ -791,7 +904,8 @@ class VocabularyMatcher {
     bool gated,
   ) {
     final letters = compact.length;
-    if (letters == 0) return -1;
+    // Every letter is read from the text, one place each.
+    if (letters == 0 || letters > text.length) return -1;
     final first = compact.codeUnitAt(0);
     var best = -1;
     if (gated) {
@@ -800,10 +914,11 @@ class VocabularyMatcher {
       for (var word = 0; word < starts.length; word++) {
         final at = starts[word];
         if (text.codeUnitAt(at) != first) continue;
-        final span = _greedySpan(text, at, compact);
-        // A reading that fails from here fails from every later start.
-        if (span < 0) break;
-        if (span <= bound && (best < 0 || span - letters < best)) {
+        final span = _greedySpan(text, at, compact, bound);
+        // A reading that fails from here fails from every later start; one
+        // that only passed the bound from here may fit from a later one.
+        if (span == _unreadable) break;
+        if (span != _pastBound && (best < 0 || span - letters < best)) {
           best = span - letters;
         }
       }
@@ -811,23 +926,53 @@ class VocabularyMatcher {
     }
     for (var at = 0; at < text.length; at++) {
       if (text.codeUnitAt(at) != first) continue;
-      final span = _greedySpan(text, at, compact);
-      if (span < 0) break;
+      final span = _greedySpan(text, at, compact, text.length);
+      if (span == _unreadable) break;
       if (best < 0 || span - letters < best) best = span - letters;
     }
     return best;
   }
 
+  /// [_greedySpan]'s answer when [compact]'s letters do not all stand in
+  /// the text after the start.
+  static const int _unreadable = -1;
+
+  /// [_greedySpan]'s answer when the span passed its bound before every
+  /// letter was read: unknown whether they all stand further on.
+  static const int _pastBound = -2;
+
   /// How far from [start] the letters of [compact] are all read, each at
-  /// its first place after the last, or -1.
-  static int _greedySpan(String text, int start, String compact) {
+  /// its first place after the last; [_pastBound] once that span would pass
+  /// [bound], or [_unreadable].
+  static int _greedySpan(String text, int start, String compact, int bound) {
     var read = 0;
     var i = start;
     while (i < text.length && read < compact.length) {
+      if (i - start == bound) return _pastBound;
       if (text.codeUnitAt(i) == compact.codeUnitAt(read)) read++;
       i++;
     }
-    return read < compact.length ? -1 : i - start;
+    return read < compact.length ? _unreadable : i - start;
+  }
+
+  /// `text.startsWith(token, at)` and `text.contains(q)` as plain loops: the
+  /// String methods' generic pattern path measured up to twice their cost,
+  /// and `contains` alone was the largest share of a keystroke over five
+  /// thousand terms with their keywords.
+  static bool _startsAt(String text, int at, String token) =>
+      at + token.length <= text.length &&
+      _same(token, 0, text, at, token.length);
+
+  static bool _contains(String text, String q) {
+    final last = text.length - q.length;
+    final first = q.codeUnitAt(0);
+    for (var at = 0; at <= last; at++) {
+      if (text.codeUnitAt(at) == first &&
+          _same(q, 1, text, at + 1, q.length - 1)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static bool _same(String a, int aFrom, String b, int bFrom, int length) {

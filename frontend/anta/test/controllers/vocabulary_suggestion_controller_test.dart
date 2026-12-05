@@ -9,6 +9,7 @@ import 'package:anta/models/catalog_tag.dart';
 import 'package:anta/models/vocabulary.dart';
 import 'package:anta/models/vocabulary_item.dart';
 import 'package:anta/utils/vocabulary_matcher.dart';
+import 'package:anta/utils/vocabulary_trigger.dart';
 
 /// The session lifecycle, driven through a real [CodeLineEditingController].
 ///
@@ -275,6 +276,49 @@ void main() {
       expect(suggestions.value!.query, 'ben');
     });
 
+    test('the space option alone reaches an open session', () {
+      type('- 3x8 @ben');
+      expect(suggestions.value, isNotNull);
+
+      // Nothing else changed: the session is not detected again, and the
+      // accept still reads the option as it stands now.
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        spaceAfterInsert: false,
+      );
+      suggestions.accept(suggestions.value!.suggestions.single);
+      expect(editor.codeLines[0].text, '- 3x8 Bench Press');
+
+      suggestions.configure(enabled: true, trigger: '@');
+      type('- 3x8 @ben');
+      suggestions.accept(suggestions.value!.suggestions.single);
+      expect(editor.codeLines[0].text, '- 3x8 Bench Press ');
+    });
+
+    test('a republish replaces a kept session, its pills the new ones', () {
+      editor.text = '@ben\nnotes';
+      editor.selection = const CodeLineSelection.collapsed(
+        index: 0,
+        offset: 4,
+      );
+      final open = suggestions.value;
+      expect(open, isNotNull);
+
+      Vocabularies.updateCache([...Vocabularies.all]);
+      editor.codeLines = editor.codeLines.replaceLine(
+        1,
+        const CodeLine('notes, more'),
+      );
+
+      expect(suggestions.value, isNot(same(open)));
+      expect(suggestions.value!.sameAs(open), isFalse);
+      expect(
+        suggestions.value!.suggestions.single,
+        same(Vocabularies.candidates.first),
+      );
+    });
+
     test('a notification that changes nothing on the bar keeps the session '
         'and tells no one', () {
       editor.text = '@ben\nnotes';
@@ -394,7 +438,13 @@ void main() {
           sortOrder: index,
         );
 
-    void publish({bool peopleByNameOnly = false}) {
+    /// [core] adds a section ahead of Chest, so every key after it moves;
+    /// [chest] false takes the Chest heading out.
+    void publish({
+      bool peopleByNameOnly = false,
+      bool core = false,
+      bool chest = true,
+    }) {
       Vocabularies.updateCache([
         Vocabulary(
           id: 'ex',
@@ -403,7 +453,11 @@ void main() {
           sortOrder: 0,
           items: [
             line('ex', 0, 'Plank'),
-            line('ex', 1, ';; Chest'),
+            if (core) ...[
+              line('ex', 10, ';; Core'),
+              line('ex', 11, 'Bear Crawl'),
+            ],
+            if (chest) line('ex', 1, ';; Chest'),
             line('ex', 2, 'Bench Press ;; bp, flat bench'),
             line('ex', 3, ';; Legs'),
             line('ex', 4, 'Squat'),
@@ -479,6 +533,47 @@ void main() {
 
       expect(offered(), ['Sissy Squat']);
       expect(suggestions.value?.scopeNames, ['Legs']);
+    });
+
+    test('a typed-over placeholder keeps its section across a republish '
+        'that renumbers the sections', () {
+      publish();
+      editor.text = '{{chest}}';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 0,
+        extentIndex: 0,
+        extentOffset: 9,
+      );
+      editor.replaceSelection('b');
+      expect(offered(), ['Bench Press']);
+
+      // A sync pull, say: Core now holds the key Chest was resolved to.
+      publish(core: true);
+      editor.replaceSelection('e');
+
+      expect(offered(), ['Bench Press']);
+      expect(suggestions.value?.scopeNames, ['Chest']);
+    });
+
+    test('a typed-over placeholder whose section is gone offers nothing of '
+        'another', () {
+      publish();
+      editor.text = '{{chest}}';
+      editor.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 0,
+        extentIndex: 0,
+        extentOffset: 9,
+      );
+      editor.replaceSelection('s');
+      expect(offered(), ['Bench Press']);
+
+      // Legs now holds the key Chest was resolved to, and has a Squat.
+      publish(chest: false);
+      editor.replaceSelection('q');
+
+      expect(suggestions.value, isNull);
     });
 
     test('a scope naming only a switched-off section falls back to the raw '
@@ -567,6 +662,34 @@ void main() {
       type('- {{dead}} 3x8', caret: 8);
 
       expect(offered(), ['Deadlift']);
+    });
+
+    test('a placeholder longer than a trigger\'s run opens nothing', () {
+      final long = 'Deadlift ${'x' * 55}';
+      expect(long, hasLength(VocabularyTrigger.maxQueryLength));
+      Vocabularies.updateCache([
+        Vocabulary(
+          id: 'v1',
+          name: 'Exercises',
+          isEnabled: true,
+          sortOrder: 0,
+          items: [
+            VocabularyItem(
+              id: 'i1',
+              vocabularyId: 'v1',
+              term: long,
+              sortOrder: 0,
+            ),
+          ],
+        ),
+      ]);
+
+      type('{{ $long }}', caret: 5);
+      expect(offered(), [long]);
+
+      // One letter more would still be a slip of the term.
+      type('{{ ${long}x }}', caret: 5);
+      expect(suggestions.value, isNull);
     });
 
     test('typing over an engaged ghost keeps filtering from its anchor', () {
@@ -698,6 +821,24 @@ void main() {
       // The caret inside a finished tag: that tag is no pill to offer.
       type('#Legday sets', caret: 4);
       expect(offered(), ['#legpress', '#legdays']);
+    });
+
+    test('the tag spelled as written hides nothing: a typo in the catalog '
+        'still offers the spelling it missed', () {
+      TagCatalog.updateCache(const [
+        CatalogTag(tag: 'Legday', folded: 'legday', noteCount: 5),
+        CatalogTag(tag: 'legdy', folded: 'legdy', noteCount: 1),
+      ]);
+
+      type('#legdy');
+      expect(offered(), ['#Legday']);
+
+      // Another spelling of the typo is still offered, ahead of the slip.
+      type('#LEGDY');
+      expect(offered(), ['#legdy']);
+
+      type('squats #legdy');
+      expect(offered(), isNot(contains('#legdy')));
     });
 
     test('the same rule for this note\'s own tags', () {

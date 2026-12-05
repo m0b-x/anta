@@ -26,7 +26,8 @@ import 'package:anta/utils/vocabulary_matcher.dart';
 ///   the first. This is the feature's whole value: a completion has to cost
 ///   less than the word.
 ///
-/// The floors sit a little under what was measured, so a change to the
+/// The floors are what was measured rounded down to two decimals, the
+/// ceilings rounded up, and a floor only moves up; so a change to the
 /// ranking fails here with the new figures in the message rather than
 /// passing unnoticed. To measure again after such a change, run this file
 /// with `--dart-define=VOCABULARY_EVALUATION_PRINT=true`: every figure is
@@ -46,6 +47,8 @@ void main() {
       print(_lettersToPill(lists));
       // ignore: avoid_print
       print(_noise(lists));
+      // ignore: avoid_print
+      print('keyword initials: ${_keywordInitials()}');
     });
   }
 
@@ -74,15 +77,16 @@ void main() {
     }
 
     // Measured 2026-12-05 on the ten-class matcher (the rework's §4.1 with
-    // D22–D24, Smart, as listed); the four-tier matcher before it in
-    // brackets.
+    // D22–D25 and the fix pass after its review, Smart, as listed); the
+    // four-tier matcher before it in brackets. Each floor is the figure
+    // rounded down to two decimals.
 
     test('the start of a later word', () {
       // Measured: first 0.576 (53 of 92), first three 0.880, offered 1.000
       // [0.587, 0.880, 1.000]. Several terms share most such words, and the
       // list's order decides among them; `brow` now goes to Barbell Row,
       // whose whole initials it is.
-      floors(_Reach.laterWord, first: 0.56, firstThree: 0.85, offered: 0.97);
+      floors(_Reach.laterWord, first: 0.57, firstThree: 0.88, offered: 1.00);
     });
 
     test('the initials of its words', () {
@@ -91,19 +95,33 @@ void main() {
       // first (`le`, `tr`, `be` → Bench Press), or two terms with the same
       // initials, where the list's order decides (`lp`: Lat Pulldown, Leg
       // Press).
-      floors(_Reach.initials, first: 0.72, firstThree: 0.97, offered: 0.97);
+      floors(_Reach.initials, first: 0.73, firstThree: 0.98, offered: 1.00);
+    });
+
+    test('the initials of its first two words, words left over', () {
+      // Measured: first 0.591 (13 of 22), first three 0.773, offered 0.955.
+      // Two letters are the whole initials of many shorter terms, which
+      // come first (D22).
+      floors(_Reach.initialsHead, first: 0.59, firstThree: 0.77, offered: 0.95);
+    });
+
+    test('the initials of its last two words', () {
+      // Measured: first 0.455 (10 of 22), first three 0.864, offered 1.000.
+      // Loose initials come after every reading that starts at the first
+      // word.
+      floors(_Reach.initialsTail, first: 0.45, firstThree: 0.86, offered: 1.00);
     });
 
     test('the starts of two of its words', () {
-      // Measured: first 0.989 (91 of 92), first three 1.000, offered 1.000
-      // [0.913, 0.957, 0.957].
-      floors(_Reach.twoWords, first: 0.96, firstThree: 0.97, offered: 0.97);
+      // Measured: first 0.988 (83 of 84), first three 1.000, offered 1.000
+      // [0.913, 0.957, 0.957, over 92 with the plain prefixes].
+      floors(_Reach.twoWords, first: 0.98, firstThree: 1.00, offered: 1.00);
     });
 
     test('the same two starts the other way round', () {
       // Measured: first 0.967 (89 of 92), first three 1.000, offered 1.000
       // [nothing reached].
-      floors(_Reach.swapped, first: 0.94, firstThree: 0.97, offered: 0.97);
+      floors(_Reach.swapped, first: 0.96, firstThree: 1.00, offered: 1.00);
     });
 
     test('its first word without the vowels', () {
@@ -113,26 +131,28 @@ void main() {
       // Close-Grip Bench Press), `psh` (Protein Shake beside Push-up), `str`
       // (Ștefan Radu beside Stair Climber). Both readings are offered: an
       // abbreviation hides no near miss (D23), or these three would be lost.
-      floors(_Reach.skeleton, first: 0.83, firstThree: 0.96, offered: 0.97);
+      floors(_Reach.skeleton, first: 0.85, firstThree: 0.98, offered: 1.00);
     });
 
     test('a slip of the thumb in its first letters', () {
-      // Measured: first 0.912 (416 of 456), first three 0.978, offered
-      // 0.978 [0.241, 0.279, 0.283]. What is not offered is outside a
-      // slip by design — a slip in a later word cut to one or two letters
-      // (`leg rp`) — or hidden by a term the slipped letters still start.
-      floors(_Reach.slip, first: 0.89, firstThree: 0.95, offered: 0.95);
+      // Measured: first 0.913 (397 of 435), first three 0.977, offered
+      // 0.977 [0.241, 0.279, 0.283, over 456 with the plain prefixes].
+      // What is not offered is outside a slip by design — a slip in a later
+      // word cut to one or two letters (`leg rp`) — or hidden by a term the
+      // slipped letters still start.
+      floors(_Reach.slip, first: 0.91, firstThree: 0.97, offered: 0.97);
     });
   });
 
   test('letters to the pill, typing a term from its start', () {
-    // Measured 2026-12-05: 1.61 letters until the term is among the first
-    // three pills, 2.69 until it is the first, over 114 terms whose folded
-    // form averages 11.9 letters — the same on both matchers.
+    // Measured 2026-12-05: 1.614 letters until the term is among the first
+    // three pills, 2.693 until it is the first, over 114 terms whose folded
+    // form averages 11.9 letters — the same on both matchers. Each ceiling
+    // is the figure rounded up to two decimals.
     final cost = _lettersToPill(lists);
     final reason = '$cost';
-    expect(cost.toFirstThree, lessThanOrEqualTo(1.75), reason: reason);
-    expect(cost.toFirst, lessThanOrEqualTo(2.85), reason: reason);
+    expect(cost.toFirstThree, lessThanOrEqualTo(1.62), reason: reason);
+    expect(cost.toFirst, lessThanOrEqualTo(2.70), reason: reason);
   });
 
   test('a word that is no term is offered little', () {
@@ -140,12 +160,13 @@ void main() {
     // nothing in the lists should not fill the bar. Measured 2026-12-05 on
     // the ten-class matcher: 0.152 of 46 words offered something, one
     // pill each (six read as a slip — `knee` → Kniebeuge — and `right` as
-    // inside Upright Row), 0.15 pills a word; the four-tier matcher offered
-    // 0.109, 0.11 pills a word. The rework's bar is 0.20 and 0.35.
+    // inside Upright Row), 0.152 pills a word; the four-tier matcher
+    // offered 0.109, 0.11 pills a word. The rework's bar is 0.20 and 0.35;
+    // each ceiling here is the figure rounded up to two decimals.
     final noise = _noise(lists);
     final reason = '$noise';
-    expect(noise.share, lessThanOrEqualTo(0.17), reason: reason);
-    expect(noise.pills, lessThanOrEqualTo(0.20), reason: reason);
+    expect(noise.share, lessThanOrEqualTo(0.16), reason: reason);
+    expect(noise.pills, lessThanOrEqualTo(0.16), reason: reason);
   });
 
   test('initials written as a keyword reach their term', () {
@@ -154,27 +175,21 @@ void main() {
     // 1.000, offered 1.000 — against 0.739 for the same initials with no
     // keyword. A keyword typed whole is an exact match and stands before a
     // term's prefix; what is left is two terms with the same initials.
-    final keyed = _Lists.build(initialsAsKeywords: true);
-    final figures = _Figures();
-    for (final candidate in keyed.candidates) {
-      if (candidate.keywords.isEmpty) continue;
-      figures.record(
-        _rankOf(keyed, candidate.keywords.single.folded, candidate),
-      );
-    }
+    final figures = _keywordInitials();
     final reason = 'keyword initials: $figures';
-    expect(figures.first, greaterThanOrEqualTo(0.83), reason: reason);
-    expect(figures.firstThree, greaterThanOrEqualTo(0.97), reason: reason);
-    expect(figures.offered, greaterThanOrEqualTo(0.97), reason: reason);
+    expect(figures.first, greaterThanOrEqualTo(0.84), reason: reason);
+    expect(figures.firstThree, greaterThanOrEqualTo(1.00), reason: reason);
+    expect(figures.offered, greaterThanOrEqualTo(1.00), reason: reason);
   });
 
-  test('other seeds slip differently and hold the same floor', () {
-    // Measured: offered 0.965 to 0.982 over the six seeds [0.289 to 0.305].
+  test('other seeds slip differently and hold a floor', () {
+    // Measured: offered 0.965 to 0.982 over the six seeds, the plain
+    // prefixes left out [0.289 to 0.305].
     for (final seed in [1, 2, 3, 5, 8, 13]) {
       final figures = _measure(lists, seed: seed)[_Reach.slip]!;
       expect(
         figures.offered,
-        greaterThanOrEqualTo(0.95),
+        greaterThanOrEqualTo(0.96),
         reason: 'seed $seed: $figures',
       );
     }
@@ -190,6 +205,14 @@ enum _Reach {
 
   /// One letter per word: `bp`, `ibp`.
   initials,
+
+  /// The initials of the first two words of a term of three words or more,
+  /// words left over: `aw` for "Ab Wheel Rollout" (class 5).
+  initialsHead,
+
+  /// The initials of its last two words: `wr` for "Ab Wheel Rollout"
+  /// (class 6).
+  initialsTail,
 
   /// Three letters of the first word, a space, two of the second: `ben pr`.
   twoWords,
@@ -240,8 +263,8 @@ class _Cost {
 
   @override
   String toString() =>
-      '${toFirstThree.toStringAsFixed(2)} letters to the first three, '
-      '${toFirst.toStringAsFixed(2)} to the first, over $terms terms of '
+      '${toFirstThree.toStringAsFixed(3)} letters to the first three, '
+      '${toFirst.toStringAsFixed(3)} to the first, over $terms terms of '
       '${length.toStringAsFixed(1)} letters';
 }
 
@@ -274,11 +297,24 @@ Map<_Reach, _Figures> _measure(_Lists lists, {required int seed}) {
       );
       final first = _head(words[0], 3);
       final second = _head(words[1], 2);
-      measured[_Reach.twoWords]!.record(
-        _rankOf(lists, '$first $second', candidate),
-      );
+      // A first word of three letters or less makes the two starts a plain
+      // prefix (`leg pr`), which is the first letters' reach, not this one.
+      final twoWords = '$first $second';
+      if (!candidate.foldedTerm.startsWith(twoWords)) {
+        measured[_Reach.twoWords]!.record(_rankOf(lists, twoWords, candidate));
+      }
       measured[_Reach.swapped]!.record(
         _rankOf(lists, '$second $first', candidate),
+      );
+    }
+
+    if (words.length >= 3) {
+      measured[_Reach.initialsHead]!.record(
+        _rankOf(lists, '${words[0][0]}${words[1][0]}', candidate),
+      );
+      final n = words.length;
+      measured[_Reach.initialsTail]!.record(
+        _rankOf(lists, '${words[n - 2][0]}${words[n - 1][0]}', candidate),
       );
     }
 
@@ -287,17 +323,31 @@ Map<_Reach, _Figures> _measure(_Lists lists, {required int seed}) {
       measured[_Reach.skeleton]!.record(_rankOf(lists, skeleton, candidate));
     }
 
-    // Four slips per term: each kind once, at a place the seed picks.
+    // Four slips per term: each kind once, at a place the seed picks. A
+    // dropped or doubled last letter can leave a plain prefix of the term
+    // (`benc`), which is no slip to reach and is not counted.
     final typed = _head(candidate.foldedTerm, 6);
     if (typed.length >= 4) {
       for (final kind in _Slip.values) {
-        measured[_Reach.slip]!.record(
-          _rankOf(lists, _slip(typed, kind, random), candidate),
-        );
+        final slipped = _slip(typed, kind, random);
+        if (candidate.foldedTerm.startsWith(slipped)) continue;
+        measured[_Reach.slip]!.record(_rankOf(lists, slipped, candidate));
       }
     }
   }
   return measured;
+}
+
+/// Each term of two words or more reached by its initials written as its
+/// keyword.
+_Figures _keywordInitials() {
+  final keyed = _Lists.build(initialsAsKeywords: true);
+  final figures = _Figures();
+  for (final candidate in keyed.candidates) {
+    if (candidate.keywords.isEmpty) continue;
+    figures.record(_rankOf(keyed, candidate.keywords.single.folded, candidate));
+  }
+  return figures;
 }
 
 _Cost _lettersToPill(_Lists lists) {
@@ -339,7 +389,7 @@ class _Noise {
   @override
   String toString() =>
       '${share.toStringAsFixed(3)} of ${_strangers.length} words offered '
-      'something, ${pills.toStringAsFixed(2)} pills a word';
+      'something, ${pills.toStringAsFixed(3)} pills a word';
 }
 
 _Noise _noise(_Lists lists) {

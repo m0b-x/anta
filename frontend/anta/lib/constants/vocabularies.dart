@@ -24,6 +24,12 @@ class Vocabularies {
 
   static List<VocabularySection> _sections = const [];
 
+  /// How many times [updateCache] has run. A section's key holds for one
+  /// publish, so a holder of a resolved scope compares this to know that
+  /// its keys may name other sections now, without comparing the lists.
+  static int get publishes => _publishes;
+  static int _publishes = 0;
+
   /// Every section of every enabled list that is not switched off, in the
   /// published order; a section's key is its index here. A section is a
   /// scope (D11), so a switched-off one is left out: it resolves to nothing.
@@ -208,6 +214,7 @@ class Vocabularies {
     }
     _candidates = List.unmodifiable(candidates);
     _sections = List.unmodifiable(sections);
+    _publishes++;
   }
 
   static void resetCache() => updateCache(const []);
