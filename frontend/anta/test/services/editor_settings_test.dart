@@ -7,6 +7,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/editor_settings.dart';
 import 'package:anta/models/utility_button_config.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/vocabulary_matcher.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -82,6 +83,16 @@ void main() {
     expect(bundle.editorFontSize, FontConstants.defaultFontSize);
     expect(bundle.previewFontSize, FontConstants.defaultFontSize);
     expect(bundle.canPreview, isFalse);
+    expect(bundle.vocabularyMatching, VocabularyMatching.smart);
+    expect(
+      bundle.vocabularyMaxSuggestions,
+      SettingsKeys.defaultVocabularyMaxSuggestions,
+    );
+    expect(bundle.vocabularySpaceAfterInsert, isTrue);
+    expect(
+      bundle.vocabularyMatchOptions,
+      const VocabularyMatchOptions(matching: VocabularyMatching.smart),
+    );
   });
 
   test('every field round-trips through its own setter', () async {
@@ -112,6 +123,9 @@ void main() {
     await settings.setToolbarUtilityConfig(utilities);
     await settings.setVocabularySuggestionsEnabled(false);
     await settings.setVocabularyTriggerChar(';');
+    await settings.setVocabularyMatching(VocabularyMatching.loose);
+    await settings.setVocabularyMaxSuggestions(4);
+    await settings.setVocabularySpaceAfterInsert(false);
     await settings.setEditorFontSize(22);
     await settings.setPreviewFontSize(12);
     await settings.setHapticFeedback(false);
@@ -136,6 +150,9 @@ void main() {
     expect(bundle.toolbarUtilityConfig, utilities);
     expect(bundle.vocabularySuggestionsEnabled, isFalse);
     expect(bundle.vocabularyTriggerChar, ';');
+    expect(bundle.vocabularyMatching, VocabularyMatching.loose);
+    expect(bundle.vocabularyMaxSuggestions, 4);
+    expect(bundle.vocabularySpaceAfterInsert, isFalse);
     expect(bundle.editorFontSize, 22.0);
     expect(bundle.previewFontSize, 12.0);
     expect(bundle.hapticFeedback, isFalse);
@@ -163,6 +180,9 @@ void main() {
         toolbarUtilityConfig: utilities,
         vocabularySuggestionsEnabled: false,
         vocabularyTriggerChar: ';',
+        vocabularyMatching: VocabularyMatching.loose,
+        vocabularyMaxSuggestions: 4,
+        vocabularySpaceAfterInsert: false,
         editorFontSize: 22,
         previewFontSize: 12,
         hapticFeedback: false,
@@ -175,6 +195,8 @@ void main() {
     await settings.setLiveMarkdownRendering(false);
     await settings.setToolbarShortcutRatio(0.6);
     await settings.setVocabularyTriggerChar('~');
+    await settings.setVocabularyMatching(VocabularyMatching.starts);
+    await settings.setVocabularyMaxSuggestions(12);
     await settings.setPreviewLinesPerChunk(30);
     await settings.setEditorFontSize(20);
     await settings.setPreviewFontSize(24);
@@ -228,6 +250,15 @@ void main() {
     expect(
       bundle.vocabularyTriggerChar,
       await settings.getVocabularyTriggerChar(),
+    );
+    expect(bundle.vocabularyMatching, await settings.getVocabularyMatching());
+    expect(
+      bundle.vocabularyMaxSuggestions,
+      await settings.getVocabularyMaxSuggestions(),
+    );
+    expect(
+      bundle.vocabularySpaceAfterInsert,
+      await settings.getVocabularySpaceAfterInsert(),
     );
     expect(bundle.editorFontSize, await settings.getEditorFontSize());
     expect(bundle.previewFontSize, await settings.getPreviewFontSize());
@@ -285,6 +316,41 @@ void main() {
       expect(
         await settings.getVocabularyTriggerChar(),
         SettingsKeys.defaultVocabularyTriggerChar,
+      );
+    });
+
+    test('a vocabulary option outside its set reads as its default', () async {
+      await db.userSettingsDao.setValue(
+        SettingsKeys.vocabularyMatching,
+        'fuzzy',
+      );
+      // A number that parses but is not one of the offered limits is as
+      // foreign as one that does not parse: the page offers no 7.
+      await db.userSettingsDao.setValue(
+        SettingsKeys.vocabularyMaxSuggestions,
+        '7',
+      );
+
+      final bundle = await settings.getEditorSettings();
+
+      expect(bundle.vocabularyMatching, VocabularyMatching.smart);
+      expect(
+        bundle.vocabularyMaxSuggestions,
+        SettingsKeys.defaultVocabularyMaxSuggestions,
+      );
+      expect(await settings.getVocabularyMatching(), VocabularyMatching.smart);
+      expect(
+        await settings.getVocabularyMaxSuggestions(),
+        SettingsKeys.defaultVocabularyMaxSuggestions,
+      );
+
+      await db.userSettingsDao.setValue(
+        SettingsKeys.vocabularyMaxSuggestions,
+        'abc',
+      );
+      expect(
+        await settings.getVocabularyMaxSuggestions(),
+        SettingsKeys.defaultVocabularyMaxSuggestions,
       );
     });
 

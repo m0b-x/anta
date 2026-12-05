@@ -18,6 +18,10 @@ class Vocabularies {
   static List<VocabularyCandidate> _candidates = const [];
   static Map<String, Vocabulary> _byId = const {};
 
+  /// The **enabled** lists with their names folded, folded once per publish
+  /// because both resolvers run on the typing path.
+  static List<({Vocabulary vocabulary, String name})> _enabledNames = const [];
+
   /// Ordered, including disabled ones — the management page shows everything.
   static List<Vocabulary> get all => _all;
 
@@ -41,11 +45,8 @@ class Vocabularies {
     final folded = normalizeForSearch(name.trim());
     if (folded.isEmpty) return null;
 
-    for (final vocabulary in _all) {
-      if (!vocabulary.isEnabled) continue;
-      if (_namesMatch(folded, normalizeForSearch(vocabulary.name.trim()))) {
-        return vocabulary;
-      }
+    for (final entry in _enabledNames) {
+      if (_namesMatch(folded, entry.name)) return entry.vocabulary;
     }
     return null;
   }
@@ -59,18 +60,17 @@ class Vocabularies {
   /// a list titled "Exercise"). One token matching several lists is the point —
   /// the union is the scope. Disabled lists never resolve.
   static Set<String> idsForScopeTokens(List<String> tokens) {
-    if (tokens.isEmpty || _all.isEmpty) return const {};
+    if (tokens.isEmpty || _enabledNames.isEmpty) return const {};
 
     final ids = <String>{};
     for (final token in tokens) {
       final folded = normalizeForSearch(token.trim());
       if (folded.isEmpty) continue;
 
-      for (final vocabulary in _all) {
-        if (!vocabulary.isEnabled) continue;
-        final name = normalizeForSearch(vocabulary.name.trim());
+      for (final entry in _enabledNames) {
+        final name = entry.name;
         if (name.startsWith(folded) || _namesMatch(folded, name)) {
-          ids.add(vocabulary.id);
+          ids.add(entry.vocabulary.id);
         }
       }
     }
@@ -79,6 +79,14 @@ class Vocabularies {
 
   static void updateCache(List<Vocabulary> vocabularies) {
     _all = List.unmodifiable(vocabularies);
+    _enabledNames = List.unmodifiable([
+      for (final vocabulary in vocabularies)
+        if (vocabulary.isEnabled)
+          (
+            vocabulary: vocabulary,
+            name: normalizeForSearch(vocabulary.name.trim()),
+          ),
+    ]);
     _byId = Map.unmodifiable({
       for (final vocabulary in vocabularies) vocabulary.id: vocabulary,
     });

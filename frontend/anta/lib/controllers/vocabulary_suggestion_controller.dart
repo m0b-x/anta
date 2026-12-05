@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:re_editor/re_editor.dart';
 
+import '../constants/settings_keys.dart';
 import '../constants/tag_catalog.dart';
 import '../constants/vocabularies.dart';
 import '../models/vocabulary.dart';
@@ -37,6 +38,10 @@ class VocabularySuggestionSession {
   /// space only at the line's end.
   final bool isTag;
 
+  /// What was matched, as the matcher read it ([VocabularyMatcher.foldQuery]);
+  /// empty for the head of a list.
+  final String query;
+
   const VocabularySuggestionSession({
     required this.lineIndex,
     required this.start,
@@ -45,10 +50,33 @@ class VocabularySuggestionSession {
     this.scopeNames = const [],
     this.atLineStart = false,
     this.isTag = false,
+    this.query = '',
   });
 
   bool sameAnchor(VocabularySuggestionSession? other) =>
       other != null && other.lineIndex == lineIndex && other.start == start;
+
+  /// Whether [other] shows exactly this: the same range and query, the same
+  /// candidates in the same order, the same scope and flags. The controller
+  /// keeps the open session then, so a keystroke or a caret move that
+  /// changes nothing on the bar rebuilds nothing.
+  bool sameAs(VocabularySuggestionSession? other) {
+    if (other == null ||
+        other.lineIndex != lineIndex ||
+        other.start != start ||
+        other.end != end ||
+        other.query != query ||
+        other.atLineStart != atLineStart ||
+        other.isTag != isTag ||
+        other.suggestions.length != suggestions.length ||
+        !listEquals(other.scopeNames, scopeNames)) {
+      return false;
+    }
+    for (var i = 0; i < suggestions.length; i++) {
+      if (!identical(other.suggestions[i], suggestions[i])) return false;
+    }
+    return true;
+  }
 }
 
 /// A replacement the host page should apply to the editor.
@@ -180,6 +208,8 @@ class VocabularySuggestionController
 
   bool _enabled = false;
   String _trigger = VocabularyTrigger.defaultTrigger;
+  VocabularyMatchOptions _options = const VocabularyMatchOptions();
+  bool _spaceAfterInsert = SettingsKeys.defaultVocabularySpaceAfterInsert;
   bool Function(int lineIndex)? _isFenceLine;
 
   int _anchorLine = -1;
@@ -200,18 +230,28 @@ class VocabularySuggestionController
 
   /// Applies the user's settings. Cheap to call on every settings return —
   /// re-detects only when something actually changed.
+  ///
+  /// [options] govern the vocabulary sessions whole; a tag session takes
+  /// their matching mode and keeps its own count of pills.
+  /// [spaceAfterInsert] off, an accepted term never gains a trailing space.
   void configure({
     required bool enabled,
     required String trigger,
     bool Function(int lineIndex)? isFenceLine,
+    VocabularyMatchOptions options = const VocabularyMatchOptions(),
+    bool spaceAfterInsert = SettingsKeys.defaultVocabularySpaceAfterInsert,
   }) {
     final resolved = trigger.isEmpty
         ? VocabularyTrigger.defaultTrigger
         : trigger;
     _isFenceLine = isFenceLine;
-    if (_enabled == enabled && _trigger == resolved) return;
+    _spaceAfterInsert = spaceAfterInsert;
+    if (_enabled == enabled && _trigger == resolved && _options == options) {
+      return;
+    }
     _enabled = enabled;
     _trigger = resolved;
+    _options = options;
     if (!_enabled) {
       _close();
       return;
@@ -224,7 +264,8 @@ class VocabularySuggestionController
   ///
   /// A trailing space is added only when the next character is not already one,
   /// so accepting at the end of a line keeps typing flowing while filling
-  /// `{{exercise}} 3x8` leaves the spacing that was already there.
+  /// `{{exercise}} 3x8` leaves the spacing that was already there — and for a
+  /// term only while the space option is on. A tag keeps its own rule.
   void accept(VocabularyCandidate candidate) {
     final session = value;
     if (session == null) return;
@@ -244,7 +285,9 @@ class VocabularySuggestionController
     // anything after it — `.`, `,`, `)` — already closes it.
     final needsSpace = session.isTag
         ? session.end >= text.length
-        : session.end >= text.length || !_isSpace(text.codeUnitAt(session.end));
+        : _spaceAfterInsert &&
+              (session.end >= text.length ||
+                  !_isSpace(text.codeUnitAt(session.end)));
 
     _clearAnchor();
     _leaveTag();
@@ -339,6 +382,7 @@ class VocabularySuggestionController
       if (value != null) value = null;
       return;
     }
+    if (session.sameAs(value)) return;
     value = session;
   }
 
@@ -405,12 +449,14 @@ class VocabularySuggestionController
             : Vocabularies.idsForScopeTokens(match.scopeTokens);
         final scoped = ids != null && ids.isNotEmpty;
 
+        final query = ids != null && ids.isEmpty
+            ? text.substring(match.triggerOffset + 1, match.queryEnd)
+            : match.query;
         final suggestions = VocabularyMatcher.match(
           candidates,
-          ids != null && ids.isEmpty
-              ? text.substring(match.triggerOffset + 1, match.queryEnd)
-              : match.query,
+          query,
           vocabularyIds: scoped ? ids : null,
+          options: _options,
         );
         if (suggestions.isNotEmpty) {
           _leaveTag();
@@ -421,6 +467,7 @@ class VocabularySuggestionController
             suggestions: suggestions,
             scopeNames: scoped ? _scopeNames(ids) : const [],
             atLineStart: _blankBefore(text, match.triggerOffset),
+            query: VocabularyMatcher.foldQuery(query),
           );
         }
         // A trigger run that offers nothing (`@ben #le`, the run having
@@ -510,7 +557,8 @@ class VocabularySuggestionController
     for (final candidate in VocabularyMatcher.match(
       _tagCandidates,
       match.query,
-      options: const VocabularyMatchOptions(
+      options: VocabularyMatchOptions(
+        matching: _options.matching,
         limit: VocabularyMatcher.maxResults + 1,
       ),
     )) {
@@ -528,6 +576,7 @@ class VocabularySuggestionController
       suggestions: suggestions,
       atLineStart: _blankBefore(text, match.hashOffset),
       isTag: true,
+      query: VocabularyMatcher.foldQuery(match.query),
     );
   }
 
@@ -670,6 +719,7 @@ class VocabularySuggestionController
       candidates,
       query,
       vocabularyIds: _anchorVocabularyIds,
+      options: _options,
     );
     if (suggestions.isEmpty) return null;
 
@@ -680,6 +730,7 @@ class VocabularySuggestionController
       suggestions: suggestions,
       scopeNames: scope == null ? const [] : [scope.name],
       atLineStart: _blankBefore(text, ghost.start),
+      query: VocabularyMatcher.foldQuery(query),
     );
   }
 
@@ -721,6 +772,7 @@ class VocabularySuggestionController
       candidates,
       run,
       vocabularyIds: ids,
+      options: _options,
     );
     if (suggestions.isEmpty) return null;
 
@@ -731,6 +783,7 @@ class VocabularySuggestionController
       suggestions: suggestions,
       scopeNames: ids == null ? const [] : _scopeNames(ids),
       atLineStart: _blankBefore(text, _anchorOffset),
+      query: VocabularyMatcher.foldQuery(run),
     );
   }
 

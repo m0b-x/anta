@@ -52,6 +52,15 @@ class SettingsKeys {
       'vocabulary_suggestions_enabled';
   static const String vocabularyTriggerChar = 'vocabulary_trigger_char';
 
+  /// `starts`, `smart` or `loose` — a `VocabularyMatching` name.
+  static const String vocabularyMatching = 'vocabulary_matching';
+
+  /// How many pills the bar shows: one of
+  /// `VocabularyMatchOptions.limitChoices`.
+  static const String vocabularyMaxSuggestions = 'vocabulary_max_suggestions';
+  static const String vocabularySpaceAfterInsert =
+      'vocabulary_space_after_insert';
+
   // Money ledger settings
   /// Master switch for the `$`-prefixed money ledger syntax. Off by
   /// default — the toolbar shortcuts still insert their text, but `$`
@@ -664,6 +673,9 @@ class SettingsKeys {
   // Default values for vocabulary autocomplete
   static const bool defaultVocabularySuggestionsEnabled = true;
   static const String defaultVocabularyTriggerChar = '@';
+  static const String defaultVocabularyMatching = 'smart';
+  static const int defaultVocabularyMaxSuggestions = 8;
+  static const bool defaultVocabularySpaceAfterInsert = true;
 
   // Default values for money ledger settings
   /// Ledger folds start from this balance (cents); 0 keeps the original

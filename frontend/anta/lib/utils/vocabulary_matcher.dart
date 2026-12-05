@@ -20,6 +20,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../constants/settings_keys.dart';
 import '../services/folder_search_service.dart';
 
 /// A word of folded text is a maximal run of these: `0-9`, `a-z` and every
@@ -125,15 +126,17 @@ class VocabularyCandidate {
 
 /// How forgiving the matcher is.
 enum VocabularyMatching {
-  /// Only the term's start or the starts of its words (classes 0–3).
+  /// Every token typed starts the term or one of its words; nothing is read
+  /// as an abbreviation or a slip.
   starts,
 
   /// Every class, scattered letters only when they read as an abbreviation of
-  /// a word: the default.
+  /// a word, and a near miss — a slip, scattered letters — only when nothing
+  /// starts with what was typed: the default (D23).
   smart,
 
-  /// Every class, scattered letters wherever they stand in order — the most
-  /// offered, the most noise.
+  /// Every class, scattered letters wherever they stand in order, the near
+  /// misses always listed last — the most offered, the most noise.
   loose,
 }
 
@@ -145,6 +148,10 @@ class VocabularyMatchOptions {
 
   /// How many pills the bar shows.
   final int limit;
+
+  /// The pill counts a person can choose (D20): what a 360-wide strip shows
+  /// without scrolling, up to a strip worth scrolling.
+  static const List<int> limitChoices = [4, 6, 8, 12];
 
   const VocabularyMatchOptions({
     this.matching = VocabularyMatching.smart,
@@ -186,7 +193,7 @@ class _Query {
   );
 
   factory _Query(String query) {
-    final text = normalizeForSearch(query).trim();
+    final text = VocabularyMatcher.foldQuery(query);
     final tokens = <String>[];
     var start = -1;
     for (var i = 0; i <= text.length; i++) {
@@ -220,17 +227,30 @@ class VocabularyMatcher {
 
   /// How many pills the bar shows by default. Beyond this the user is better
   /// served by typing another character than by scrolling.
-  static const int maxResults = 8;
+  static const int maxResults = SettingsKeys.defaultVocabularyMaxSuggestions;
 
   static const int _exact = 0;
   static const int _prefix = 1;
-  static const int _words = 2;
-  static const int _anyOrder = 3;
-  static const int _initials = 4;
-  static const int _looseInitials = 5;
-  static const int _inside = 6;
-  static const int _slip = 7;
-  static const int _scattered = 8;
+  static const int _wholeInitials = 2;
+  static const int _words = 3;
+  static const int _anyOrder = 4;
+  static const int _initials = 5;
+  static const int _looseInitials = 6;
+  static const int _inside = 7;
+  static const int _slip = 8;
+  static const int _scattered = 9;
+
+  /// The last class a query can reach by starting the term or its words.
+  static const int _lastStart = _anyOrder;
+
+  /// Whether [matchClass] starts with what was typed — the whole term, its
+  /// start, or the starts of its words. In Smart one such match hides the
+  /// near misses, a slip and scattered letters (D23). The initials of a whole
+  /// term sit among these classes and hide nothing: they read what was typed
+  /// as an abbreviation, and `psh` is Protein Shake's initials and Push-up
+  /// without its vowels alike.
+  static bool _startsAsTyped(int matchClass) =>
+      matchClass <= _lastStart && matchClass != _wholeInitials;
 
   /// The initials of a whole term come first: the words left after the last
   /// one an initial used cost one each, up to this.
@@ -244,6 +264,10 @@ class VocabularyMatcher {
   static const int _assignableWords = 62;
 
   static const int _none = 1 << 30;
+
+  /// [query] as the matcher reads it: folded, then trimmed. An empty result
+  /// is no query.
+  static String foldQuery(String query) => normalizeForSearch(query).trim();
 
   /// Ranks [candidates] against [query].
   ///
@@ -284,11 +308,12 @@ class VocabularyMatcher {
       return head;
     }
 
-    final admitted = _admitted(options.matching);
-    final gated = options.matching == VocabularyMatching.smart;
+    final matching = options.matching;
+    final smart = matching == VocabularyMatching.smart;
     final keys = Int32List(limit);
     final picks = Int32List(limit);
     var count = 0;
+    var started = false;
 
     for (var i = 0; i < candidates.length; i++) {
       final candidate = candidates[i];
@@ -296,15 +321,17 @@ class VocabularyMatcher {
           !vocabularyIds.contains(candidate.vocabularyId)) {
         continue;
       }
-      // A full buffer only takes a candidate that beats its last entry, so
-      // the classes past that entry's are not worth testing.
-      var maxClass = admitted;
+      // Once something starts with what was typed, Smart keeps no near
+      // miss; and a full buffer only takes a candidate that beats its last
+      // entry. Either way the classes past that are not worth testing.
+      var maxClass = started && smart ? _inside : _admitted(matching);
       if (count == limit) {
         final worst = keys[limit - 1] >> 9;
         if (worst < maxClass) maxClass = worst;
       }
-      final key = _keyOf(candidate, prepared, maxClass, gated);
+      final key = _keyOf(candidate, prepared, maxClass, matching);
       if (key < 0) continue;
+      if (_startsAsTyped(key >> 9)) started = true;
       if (count == limit && key >= keys[limit - 1]) continue;
 
       var at = count < limit ? count++ : limit - 1;
@@ -317,11 +344,18 @@ class VocabularyMatcher {
       picks[at] = i;
     }
 
+    // Near misses taken before the first start was met sort last; they go.
+    if (started && smart) {
+      while (count > 0 && keys[count - 1] >> 9 >= _slip) {
+        count--;
+      }
+    }
     return [for (var i = 0; i < count; i++) candidates[picks[i]]];
   }
 
   /// The class [candidate] takes for [query] — the better of its term's and
-  /// its keywords' — or null when it is not offered under [options].
+  /// its keywords' — or null when [options] admit none. Judged alone: Smart
+  /// dropping a near miss depends on the other candidates.
   @visibleForTesting
   static int? classOf(
     VocabularyCandidate candidate,
@@ -330,13 +364,28 @@ class VocabularyMatcher {
   ]) {
     final prepared = _Query(query);
     if (prepared.text.isEmpty) return null;
-    final key = _keyOf(
-      candidate,
-      prepared,
-      _admitted(options.matching),
-      options.matching == VocabularyMatching.smart,
-    );
+    final matching = options.matching;
+    final key = _keyOf(candidate, prepared, _admitted(matching), matching);
     return key < 0 ? null : key >> 9;
+  }
+
+  /// Whether [token] is a slip of the stretch of [text] that starts at
+  /// [start] and ends by [end]: its first letter right and the rest
+  /// [withinOneEdit], or its first two letters swapped and nothing else
+  /// different (D24) — two thumbs alternate, and the first pair arrives out
+  /// of order as often as any other.
+  @visibleForTesting
+  static bool slipsFrom(String text, int start, int end, String token) {
+    if (start >= end) return false;
+    if (text.codeUnitAt(start) == token.codeUnitAt(0)) {
+      return withinOneEdit(text, start, end, token);
+    }
+    final n = token.length;
+    return n >= 2 &&
+        end - start >= n &&
+        token.codeUnitAt(0) == text.codeUnitAt(start + 1) &&
+        token.codeUnitAt(1) == text.codeUnitAt(start) &&
+        _same(token, 2, text, start + 2, n - 2);
   }
 
   /// Whether [token] is within one edit — one other key, one letter too
@@ -375,7 +424,7 @@ class VocabularyMatcher {
   }
 
   static int _admitted(VocabularyMatching matching) =>
-      matching == VocabularyMatching.starts ? _anyOrder : _scattered;
+      matching == VocabularyMatching.starts ? _lastStart : _scattered;
 
   /// The sort key of [candidate]: class, then a match on the term before one
   /// on a keyword, then the penalty — `class << 9 | keyword << 8 | penalty`,
@@ -384,14 +433,14 @@ class VocabularyMatcher {
     VocabularyCandidate candidate,
     _Query query,
     int maxClass,
-    bool gated,
+    VocabularyMatching matching,
   ) {
     final term = _classify(
       candidate.foldedTerm,
       candidate.wordStarts,
       query,
       maxClass,
-      gated,
+      matching,
     );
     var best = term < 0 ? -1 : (term >> 8) << 9 | (term & 0xFF);
     final keywords = candidate.keywords;
@@ -407,7 +456,7 @@ class VocabularyMatcher {
         keyword.wordStarts,
         query,
         ceiling,
-        gated,
+        matching,
       );
       if (found < 0) continue;
       final key = (found >> 8) << 9 | 1 << 8 | (found & 0xFF);
@@ -426,61 +475,85 @@ class VocabularyMatcher {
     List<int> starts,
     _Query query,
     int maxClass,
-    bool gated,
+    VocabularyMatching matching,
   ) {
     final q = query.text;
     // 0 — exact, 1 — prefix: the term as typed.
     if (text.startsWith(q)) {
       return text.length == q.length ? _exact << 8 : _prefix << 8;
     }
-    if (maxClass < _words) return -1;
+    if (maxClass < _wholeInitials) return -1;
 
     final tokens = query.tokens;
     if (tokens.isEmpty) {
       return maxClass >= _inside && text.contains(q) ? _inside << 8 : -1;
     }
 
-    // 2 — words: every token starts a word, in the tokens' order.
+    // 2 — whole initials: a cut that uses every word, first to last, so
+    // there is nothing left to type (D22). The same cut ending short of the
+    // last word is class 5. Starts reads nothing as an abbreviation.
+    final initials =
+        matching != VocabularyMatching.starts &&
+        tokens.length == 1 &&
+        tokens[0].length >= 2 &&
+        starts.length >= 2;
+    var last = -1;
+    if (initials) {
+      last = _initialsOf(text, starts, tokens[0], query, consecutive: true);
+      if (last == starts.length - 1) return _wholeInitials << 8;
+    }
+    if (maxClass < _words) return -1;
+
+    // 3 — words: every token starts a word, in the tokens' order.
     if (_inOrder(text, starts, tokens)) return _words << 8;
     if (maxClass < _anyOrder) return -1;
 
-    // 3 — words in any order: `pr ben` → Bench Press.
+    // 4 — words in any order: `pr ben` → Bench Press.
     if (tokens.length > 1 &&
         _assign(text, starts, tokens, query.longestFirst, -1, 0)) {
       return _anyOrder << 8;
     }
     if (maxClass < _initials) return -1;
 
-    // 4 — initials from the first word on; 5 — from a later word, or
-    // skipping words.
-    if (tokens.length == 1 && tokens[0].length >= 2) {
-      final token = tokens[0];
-      final last = _initialsOf(text, starts, token, query, consecutive: true);
-      if (last >= 0) {
+    // 5 — initials from the first word on, words left over; 6 — from a
+    // later word, or skipping words.
+    if (initials) {
+      if (last >= 1) {
         final penalty = math.min(starts.length - 1 - last, _initialsPenaltyCap);
         return _initials << 8 | penalty;
       }
       if (maxClass < _looseInitials) return -1;
-      final cost = _initialsOf(text, starts, token, query, consecutive: false);
+      final cost = _initialsOf(
+        text,
+        starts,
+        tokens[0],
+        query,
+        consecutive: false,
+      );
       if (cost >= 0) {
         return _looseInitials << 8 | math.min(cost, _penaltyCap);
       }
     }
     if (maxClass < _inside) return -1;
 
-    // 6 — inside a word.
+    // 7 — inside a word.
     if (text.contains(q)) return _inside << 8;
     if (maxClass < _slip) return -1;
 
-    // 7 — one slip of the thumb.
+    // 8 — one slip of the thumb.
     if (query.compact.length >= 4) {
       final penalty = _slipOf(text, starts, query);
       if (penalty >= 0) return _slip << 8 | penalty;
     }
     if (maxClass < _scattered) return -1;
 
-    // 8 — scattered letters.
-    final penalty = _scatteredOf(text, starts, query.compact, gated);
+    // 9 — scattered letters.
+    final penalty = _scatteredOf(
+      text,
+      starts,
+      query.compact,
+      matching == VocabularyMatching.smart,
+    );
     return penalty < 0 ? -1 : _scattered << 8 | math.min(penalty, _penaltyCap);
   }
 
@@ -534,7 +607,8 @@ class VocabularyMatcher {
   /// better), or -1. Otherwise any start and skips — returns the least first
   /// word's index plus words skipped, or -1.
   ///
-  /// A cut into one piece is the words class, settled before this runs.
+  /// A cut into one piece is never read as initials: the whole cut needs a
+  /// term of two words, the others are tried after the words class.
   static int _initialsOf(
     String text,
     List<int> starts,
@@ -600,11 +674,10 @@ class VocabularyMatcher {
     final tokens = query.tokens;
     if (tokens.length == 1) {
       final token = tokens[0];
-      final first = token.codeUnitAt(0);
       for (var word = 0; word < starts.length; word++) {
         final at = starts[word];
-        if (text.codeUnitAt(at) == first &&
-            withinOneEdit(text, at, text.length, token)) {
+        if (_mayslip(text, at, token) &&
+            slipsFrom(text, at, _wordEnd(text, at), token)) {
           return word == 0 ? 0 : 1;
         }
       }
@@ -616,15 +689,12 @@ class VocabularyMatcher {
     for (var t = 0; t < tokens.length; t++) {
       final token = tokens[t];
       if (token.length < 3) continue;
-      final first = token.codeUnitAt(0);
       for (var word = 0; word < words; word++) {
         final at = starts[word];
-        if (text.codeUnitAt(at) != first) continue;
-        var end = at + 1;
-        while (end < text.length && _isWordChar(text.codeUnitAt(end))) {
-          end++;
+        if (!_mayslip(text, at, token) ||
+            !slipsFrom(text, at, _wordEnd(text, at), token)) {
+          continue;
         }
-        if (!withinOneEdit(text, at, end, token)) continue;
         if (!_assign(text, starts, tokens, query.longestFirst, t, 1 << word)) {
           continue;
         }
@@ -635,11 +705,26 @@ class VocabularyMatcher {
     return best;
   }
 
+  /// The one-letter test that rules most words out before [slipsFrom]: the
+  /// word starts with the token's first letter, or with its second.
+  static bool _mayslip(String text, int at, String token) {
+    final c = text.codeUnitAt(at);
+    return c == token.codeUnitAt(0) || c == token.codeUnitAt(1);
+  }
+
+  static int _wordEnd(String text, int at) {
+    var end = at + 1;
+    while (end < text.length && _isWordChar(text.codeUnitAt(end))) {
+      end++;
+    }
+    return end;
+  }
+
   /// The least `span − letters` over the places [compact]'s letters can be
   /// read in order, or -1.
   ///
   /// [gated]: three letters or more, read from a word start, the span at most
-  /// `2 × letters + 2` — an abbreviation of a word (`bnch`), not letters that
+  /// `2 × letters + 2` — an abbreviation of a word (`bnc`), not letters that
   /// happen to stand in order across a term (`ben` in "Barbell Row
   /// Negative").
   static int _scatteredOf(

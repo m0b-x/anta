@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../constants/font_constants.dart';
 import '../constants/settings_keys.dart';
+import '../utils/vocabulary_matcher.dart';
 import 'utility_button_config.dart';
 
 /// Value-equal snapshot of every setting the note editor page reads.
@@ -68,6 +69,13 @@ class EditorSettings extends Equatable {
   /// autocomplete.
   final String vocabularyTriggerChar;
 
+  /// The matcher's mode and the number of pills, each already read back to
+  /// its default when the stored row is outside its set.
+  final VocabularyMatching vocabularyMatching;
+  final int vocabularyMaxSuggestions;
+
+  final bool vocabularySpaceAfterInsert;
+
   final double editorFontSize;
   final double previewFontSize;
 
@@ -109,6 +117,11 @@ class EditorSettings extends Equatable {
     this.vocabularySuggestionsEnabled =
         SettingsKeys.defaultVocabularySuggestionsEnabled,
     this.vocabularyTriggerChar = SettingsKeys.defaultVocabularyTriggerChar,
+    this.vocabularyMatching = VocabularyMatching.smart,
+    this.vocabularyMaxSuggestions =
+        SettingsKeys.defaultVocabularyMaxSuggestions,
+    this.vocabularySpaceAfterInsert =
+        SettingsKeys.defaultVocabularySpaceAfterInsert,
     this.editorFontSize = FontConstants.defaultFontSize,
     this.previewFontSize = FontConstants.defaultFontSize,
     this.hapticFeedback = SettingsKeys.defaultHapticFeedback,
@@ -129,6 +142,12 @@ class EditorSettings extends Equatable {
   /// the rendered note.
   bool get canPreview => previewModeEnabled || !liveMarkdownRendering;
 
+  /// The two matcher settings as the value the suggestion controller takes.
+  VocabularyMatchOptions get vocabularyMatchOptions => VocabularyMatchOptions(
+    matching: vocabularyMatching,
+    limit: vocabularyMaxSuggestions,
+  );
+
   EditorSettings copyWith({
     bool? noteSwipeEnabled,
     bool? showStatsBar,
@@ -148,6 +167,9 @@ class EditorSettings extends Equatable {
     List<UtilityButtonConfig>? toolbarUtilityConfig,
     bool? vocabularySuggestionsEnabled,
     String? vocabularyTriggerChar,
+    VocabularyMatching? vocabularyMatching,
+    int? vocabularyMaxSuggestions,
+    bool? vocabularySpaceAfterInsert,
     double? editorFontSize,
     double? previewFontSize,
     bool? hapticFeedback,
@@ -179,6 +201,11 @@ class EditorSettings extends Equatable {
           vocabularySuggestionsEnabled ?? this.vocabularySuggestionsEnabled,
       vocabularyTriggerChar:
           vocabularyTriggerChar ?? this.vocabularyTriggerChar,
+      vocabularyMatching: vocabularyMatching ?? this.vocabularyMatching,
+      vocabularyMaxSuggestions:
+          vocabularyMaxSuggestions ?? this.vocabularyMaxSuggestions,
+      vocabularySpaceAfterInsert:
+          vocabularySpaceAfterInsert ?? this.vocabularySpaceAfterInsert,
       editorFontSize: editorFontSize ?? this.editorFontSize,
       previewFontSize: previewFontSize ?? this.previewFontSize,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
@@ -208,6 +235,9 @@ class EditorSettings extends Equatable {
     toolbarUtilityConfig,
     vocabularySuggestionsEnabled,
     vocabularyTriggerChar,
+    vocabularyMatching,
+    vocabularyMaxSuggestions,
+    vocabularySpaceAfterInsert,
     editorFontSize,
     previewFontSize,
     hapticFeedback,

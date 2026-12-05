@@ -79,6 +79,10 @@ class VocabularySuggestionBar extends StatelessWidget {
                   builder: (context, constraints) => MarkdownBarEdgeFade(
                     ground: fadeGround,
                     child: SingleChildScrollView(
+                      // A strip scrolled to its end would keep its offset
+                      // over new suggestions and hide the best one: it
+                      // starts over whenever the pills change, and only then.
+                      key: ValueKey(_Pills(session.suggestions)),
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(
                         horizontal: MarkdownBarMetrics.sidePadding,
@@ -140,6 +144,31 @@ class VocabularySuggestionBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The strip's key: equal while it holds the same candidates in the same
+/// order, so a session rebuilt for a longer range keeps the strip where the
+/// thumb left it.
+@immutable
+class _Pills {
+  final List<VocabularyCandidate> suggestions;
+
+  const _Pills(this.suggestions);
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _Pills || other.suggestions.length != suggestions.length) {
+      return false;
+    }
+    for (var i = 0; i < suggestions.length; i++) {
+      if (!identical(other.suggestions[i], suggestions[i])) return false;
+    }
+    return true;
+  }
+
+  // A candidate's hash is its identity, which is what [==] compares.
+  @override
+  int get hashCode => Object.hashAll(suggestions);
 }
 
 /// A single-list scope's lead: the Lists page's glyph and the list's name

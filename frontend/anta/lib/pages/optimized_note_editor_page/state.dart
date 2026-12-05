@@ -1,5 +1,20 @@
 part of '../optimized_note_editor_page.dart';
 
+/// The vocabulary settings the suggestion controller is configured with.
+typedef _VocabularySettings = ({
+  bool enabled,
+  String trigger,
+  VocabularyMatchOptions options,
+  bool spaceAfterInsert,
+});
+
+_VocabularySettings _vocabularySettingsOf(EditorSettings settings) => (
+  enabled: settings.vocabularySuggestionsEnabled,
+  trigger: settings.vocabularyTriggerChar,
+  options: settings.vocabularyMatchOptions,
+  spaceAfterInsert: settings.vocabularySpaceAfterInsert,
+);
+
 /// What the editor page holds between builds, and the small things read
 /// straight off it. The page's State is this class with the mixins of the
 /// sibling files applied in the order [_OptimizedNoteEditorPageState] lists
@@ -27,11 +42,11 @@ abstract class _NoteEditorState extends State<OptimizedNoteEditorPage>
   late ReEditorSearchController _searchController;
   late final VocabularySuggestionController _vocabularySuggestions;
 
-  /// The two vocabulary settings [_refreshVocabularies] last applied, or
-  /// null before the first load. The settings bundle notifies on every
-  /// font-size tap too, and re-running the refresh there would await the
-  /// vocabulary service once per tap — on the typing path's own listener.
-  ({bool enabled, String trigger})? _appliedVocabularySettings;
+  /// The vocabulary settings [_refreshVocabularies] last applied, or null
+  /// before the first load. The settings bundle notifies on every font-size
+  /// tap too, and re-running the refresh there would await the vocabulary
+  /// service once per tap — on the typing path's own listener.
+  _VocabularySettings? _appliedVocabularySettings;
 
   final GlobalKey _editorWrapperKey = GlobalKey();
   final GlobalKey _lineNumbersKey = GlobalKey();

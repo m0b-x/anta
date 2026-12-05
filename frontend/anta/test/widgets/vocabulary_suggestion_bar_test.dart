@@ -583,4 +583,57 @@ void main() {
       );
     });
   }
+
+  group('the strip\'s scroll offset', () {
+    List<VocabularyCandidate> many(String word) => [
+      for (var i = 0; i < 12; i++) candidate('$word number $i', 'Exercises'),
+    ];
+
+    VocabularySuggestionSession at(
+      int end,
+      List<VocabularyCandidate> suggestions,
+    ) => VocabularySuggestionSession(
+      lineIndex: 0,
+      start: 0,
+      end: end,
+      suggestions: suggestions,
+    );
+
+    ScrollPosition strip(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(VocabularySuggestionBar),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+
+    testWidgets('returns to its start when the suggestions change, so the '
+        'best pill is in sight', (tester) async {
+      await pumpBare(tester, at(2, many('Bench')));
+      strip(tester).jumpTo(200);
+      await tester.pump();
+      expect(strip(tester).pixels, 200);
+
+      await pumpBare(tester, at(3, many('Squat')));
+
+      expect(strip(tester).pixels, 0);
+    });
+
+    testWidgets('stays where it is when only the range changed', (
+      tester,
+    ) async {
+      final pills = many('Bench');
+      await pumpBare(tester, at(2, pills));
+      strip(tester).jumpTo(200);
+      await tester.pump();
+
+      // A new list holding the same candidates is the same suggestions.
+      await pumpBare(tester, at(3, [...pills]));
+
+      expect(strip(tester).pixels, 200);
+    });
+  });
 }

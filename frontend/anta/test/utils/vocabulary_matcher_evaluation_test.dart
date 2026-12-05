@@ -73,23 +73,25 @@ void main() {
       expect(figures.offered, greaterThanOrEqualTo(offered), reason: reason);
     }
 
-    // Measured 2026-12-05 on the nine-class matcher (the rework's §4.1,
-    // Smart, as listed); the four-tier matcher before it in brackets.
+    // Measured 2026-12-05 on the ten-class matcher (the rework's §4.1 with
+    // D22–D24, Smart, as listed); the four-tier matcher before it in
+    // brackets.
 
     test('the start of a later word', () {
-      // Measured: first 0.587 (54 of 92), first three 0.880, offered 1.000
-      // [the same]. Several terms share most such words, and the list's
-      // order decides among them.
+      // Measured: first 0.576 (53 of 92), first three 0.880, offered 1.000
+      // [0.587, 0.880, 1.000]. Several terms share most such words, and the
+      // list's order decides among them; `brow` now goes to Barbell Row,
+      // whose whole initials it is.
       floors(_Reach.laterWord, first: 0.56, firstThree: 0.85, offered: 0.97);
     });
 
     test('the initials of its words', () {
-      // Measured: first 0.674 (62 of 92), first three 0.902, offered 1.000
-      // [0.250, 0.424, 0.696]. What still misses is by the classes' order:
-      // two letters that start another term (`le`, `tr`) or one of its
-      // later words (`be` → Incline Bench Press, `gy` → Main Gym), or two
-      // terms with the same initials (`lp`: Lat Pulldown, Leg Press).
-      floors(_Reach.initials, first: 0.65, firstThree: 0.88, offered: 0.97);
+      // Measured: first 0.739 (68 of 92), first three 0.989, offered 1.000
+      // [0.250, 0.424, 0.696]. What still misses is a prefix, which comes
+      // first (`le`, `tr`, `be` → Bench Press), or two terms with the same
+      // initials, where the list's order decides (`lp`: Lat Pulldown, Leg
+      // Press).
+      floors(_Reach.initials, first: 0.72, firstThree: 0.97, offered: 0.97);
     });
 
     test('the starts of two of its words', () {
@@ -106,16 +108,20 @@ void main() {
 
     test('its first word without the vowels', () {
       // Measured: first 0.853 (81 of 95), first three 0.989, offered 1.000
-      // [0.726, 0.926, 1.000].
+      // [0.726, 0.926, 1.000]. A skeleton is a near miss, and three are also
+      // the whole initials of another term — `cls` (Client Site beside
+      // Close-Grip Bench Press), `psh` (Protein Shake beside Push-up), `str`
+      // (Ștefan Radu beside Stair Climber). Both readings are offered: an
+      // abbreviation hides no near miss (D23), or these three would be lost.
       floors(_Reach.skeleton, first: 0.83, firstThree: 0.96, offered: 0.97);
     });
 
     test('a slip of the thumb in its first letters', () {
-      // Measured: first 0.849 (387 of 456), first three 0.910, offered
-      // 0.910 [0.241, 0.279, 0.283]. What is not offered is outside a
-      // slip by design: a swap that moves the first letter (`ebnch`), and a
-      // slip in a later word cut to one or two letters (`leg rp`).
-      floors(_Reach.slip, first: 0.82, firstThree: 0.88, offered: 0.88);
+      // Measured: first 0.912 (416 of 456), first three 0.978, offered
+      // 0.978 [0.241, 0.279, 0.283]. What is not offered is outside a
+      // slip by design — a slip in a later word cut to one or two letters
+      // (`leg rp`) — or hidden by a term the slipped letters still start.
+      floors(_Reach.slip, first: 0.89, firstThree: 0.95, offered: 0.95);
     });
   });
 
@@ -132,7 +138,7 @@ void main() {
   test('a word that is no term is offered little', () {
     // The other side of forgiving a slip: a word of the note that names
     // nothing in the lists should not fill the bar. Measured 2026-12-05 on
-    // the nine-class matcher: 0.152 of 46 words offered something, one
+    // the ten-class matcher: 0.152 of 46 words offered something, one
     // pill each (six read as a slip — `knee` → Kniebeuge — and `right` as
     // inside Upright Row), 0.15 pills a word; the four-tier matcher offered
     // 0.109, 0.11 pills a word. The rework's bar is 0.20 and 0.35.
@@ -143,12 +149,12 @@ void main() {
   });
 
   test('other seeds slip differently and hold the same floor', () {
-    // Measured: offered 0.895 to 0.921 over the six seeds [0.289 to 0.305].
+    // Measured: offered 0.965 to 0.982 over the six seeds [0.289 to 0.305].
     for (final seed in [1, 2, 3, 5, 8, 13]) {
       final figures = _measure(lists, seed: seed)[_Reach.slip]!;
       expect(
         figures.offered,
-        greaterThanOrEqualTo(0.88),
+        greaterThanOrEqualTo(0.95),
         reason: 'seed $seed: $figures',
       );
     }

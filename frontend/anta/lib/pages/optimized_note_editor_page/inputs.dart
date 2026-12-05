@@ -6,7 +6,7 @@ part of '../optimized_note_editor_page.dart';
 mixin _NoteEditorInputs on _NoteEditorTyping {
   /// Loads the user's vocabularies and hands the suggestion controller its
   /// settings. Runs off the settings listener, so it re-applies whenever
-  /// the flag or the trigger character changes.
+  /// one of them changes.
   ///
   /// The service is a lazy singleton, so the first editor open is what pulls
   /// the tables into memory; later opens hit the cache. Failure is silent by
@@ -22,14 +22,13 @@ mixin _NoteEditorInputs on _NoteEditorTyping {
       }
     }
     if (!mounted) return;
-    _appliedVocabularySettings = (
-      enabled: settings.vocabularySuggestionsEnabled,
-      trigger: settings.vocabularyTriggerChar,
-    );
+    _appliedVocabularySettings = _vocabularySettingsOf(settings);
     _vocabularySuggestions.configure(
       enabled: settings.vocabularySuggestionsEnabled,
       trigger: settings.vocabularyTriggerChar,
       isFenceLine: _render.lineInFence,
+      options: settings.vocabularyMatchOptions,
+      spaceAfterInsert: settings.vocabularySpaceAfterInsert,
     );
   }
 

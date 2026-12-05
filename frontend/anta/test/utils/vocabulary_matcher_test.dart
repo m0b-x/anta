@@ -65,64 +65,86 @@ void main() {
       expect(VocabularyMatcher.classOf(bench, 'bench p'), 1);
     });
 
-    test('2 — words, in order', () {
-      expect(VocabularyMatcher.classOf(bench, 'pres'), 2);
+    test('2 — whole initials, every word used', () {
+      for (final query in ['bp', 'benp', 'bpr']) {
+        expect(VocabularyMatcher.classOf(bench, query), 2, reason: query);
+      }
+      expect(VocabularyMatcher.classOf(candidate('Back Extension'), 'be'), 2);
+    });
+
+    test('3 — words, in order', () {
+      expect(VocabularyMatcher.classOf(bench, 'pres'), 3);
       expect(
         VocabularyMatcher.classOf(candidate('Incline Bench Press'), 'ben pr'),
-        2,
+        3,
       );
     });
 
-    test('3 — words in any order', () {
-      expect(VocabularyMatcher.classOf(bench, 'pr ben'), 3);
+    test('4 — words in any order', () {
+      expect(VocabularyMatcher.classOf(bench, 'pr ben'), 4);
     });
 
-    test('4 — initials from the first word', () {
-      for (final query in ['bp', 'benp', 'bpr']) {
-        expect(VocabularyMatcher.classOf(bench, query), 4, reason: query);
-      }
+    test('5 — initials from the first word, words left over', () {
+      expect(
+        VocabularyMatcher.classOf(candidate('Bench Press Close Grip'), 'bp'),
+        5,
+      );
     });
 
-    test('5 — initials from a later word, or skipping one', () {
+    test('6 — initials from a later word, or skipping one', () {
       expect(
         VocabularyMatcher.classOf(candidate('Incline Bench Press'), 'bp'),
-        5,
+        6,
       );
       expect(
         VocabularyMatcher.classOf(candidate('Bench Heavy Press'), 'bp'),
-        5,
+        6,
       );
     });
 
-    test('6 — inside a word', () {
-      expect(VocabularyMatcher.classOf(bench, 'ench'), 6);
+    test('7 — inside a word', () {
+      expect(VocabularyMatcher.classOf(bench, 'ench'), 7);
     });
 
-    test('7 — one slip, the first letter right', () {
-      expect(VocabularyMatcher.classOf(bench, 'bnech'), 7);
-      expect(VocabularyMatcher.classOf(candidate('Squat'), 'sqaut'), 7);
-      expect(VocabularyMatcher.classOf(bench, 'bennch p'), 7);
+    test('8 — one slip, the first letter right', () {
+      expect(VocabularyMatcher.classOf(bench, 'bnech'), 8);
+      expect(VocabularyMatcher.classOf(candidate('Squat'), 'sqaut'), 8);
+      expect(VocabularyMatcher.classOf(bench, 'bennch p'), 8);
       // A dropped letter is a slip too, so the skeleton of a word that
       // lacks one letter reads as one.
-      expect(VocabularyMatcher.classOf(bench, 'bnch'), 7);
+      expect(VocabularyMatcher.classOf(bench, 'bnch'), 8);
     });
 
-    test('7 — not on the first letter, nor under four letters', () {
+    test('8 — or the first two letters swapped, nothing else', () {
+      expect(VocabularyMatcher.classOf(bench, 'ebnch'), 8);
+      expect(VocabularyMatcher.classOf(bench, 'ebnch pr'), 8);
+      expect(VocabularyMatcher.classOf(bench, 'pr ebnc'), 8);
+      expect(VocabularyMatcher.classOf(bench, 'ebnhc'), isNull);
+      expect(VocabularyMatcher.classOf(bench, 'ebench'), isNull);
+    });
+
+    test('8 — not on the first letter, nor under four letters', () {
       expect(VocabularyMatcher.classOf(bench, 'vench'), isNull);
       expect(VocabularyMatcher.classOf(candidate('Squat'), 'suq'), isNull);
     });
 
-    test('7 — several tokens: one slip of three letters or more', () {
+    test('8 — the slipped stretch stays inside its word', () {
+      // `benchxp` is one other key from "bench p", but only across the
+      // space.
+      expect(VocabularyMatcher.classOf(bench, 'benchxp'), isNull);
+    });
+
+    test('8 — several tokens: one slip of three letters or more', () {
       final legCurl = candidate('Leg Curl');
 
-      expect(VocabularyMatcher.classOf(legCurl, 'lge cu'), 7);
-      expect(VocabularyMatcher.classOf(legCurl, 'cu lge'), 7);
+      expect(VocabularyMatcher.classOf(legCurl, 'lge cu'), 8);
+      expect(VocabularyMatcher.classOf(legCurl, 'cu lge'), 8);
       expect(VocabularyMatcher.classOf(legCurl, 'leg cy'), isNull);
     });
 
-    test('8 — scattered letters', () {
-      expect(VocabularyMatcher.classOf(bench, 'bnc'), 8);
-      expect(VocabularyMatcher.classOf(candidate('Squat'), 'sqt'), 8);
+    test('9 — scattered letters', () {
+      expect(VocabularyMatcher.classOf(bench, 'bnc'), 9);
+      expect(VocabularyMatcher.classOf(candidate('Squat'), 'sqt'), 9);
     });
 
     test('nothing for letters the term does not hold in order', () {
@@ -134,24 +156,38 @@ void main() {
       final tag = candidate('#LegDay', vocabularyId: '#');
 
       expect(VocabularyMatcher.classOf(tag, '#le'), 1);
-      expect(VocabularyMatcher.classOf(tag, '#lgday'), 7);
+      expect(VocabularyMatcher.classOf(tag, '#lgday'), 8);
     });
   });
 
   group('the order', () {
     test('the classes come in their order, whatever the list says', () {
       final candidates = [
-        candidate('Biplane', itemSortOrder: 0), // 8
-        candidate('Bench Press Lift', itemSortOrder: 1), // 4
-        candidate('Overbpl', itemSortOrder: 2), // 6
-        candidate('Bpl Row', itemSortOrder: 3), // 1
+        candidate('Overbpl', itemSortOrder: 0), // 7
+        candidate('Bench Press Lift Row', itemSortOrder: 1), // 5
+        candidate('Row Bpl', itemSortOrder: 2), // 3
+        candidate('Bench Press Lift', itemSortOrder: 3), // 2
+        candidate('Bpl Row', itemSortOrder: 4), // 1
       ];
 
       expect(terms(VocabularyMatcher.match(candidates, 'bpl')), [
         'Bpl Row',
         'Bench Press Lift',
+        'Row Bpl',
+        'Bench Press Lift Row',
         'Overbpl',
-        'Biplane',
+      ]);
+    });
+
+    test('be: the whole initials of a term come before a later word', () {
+      final candidates = [
+        candidate('Incline Bench Press', itemSortOrder: 0),
+        candidate('Back Extension', itemSortOrder: 1),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'be')), [
+        'Back Extension',
+        'Incline Bench Press',
       ]);
     });
 
@@ -207,20 +243,99 @@ void main() {
     });
   });
 
-  group('the penalties', () {
-    test('4 — the initials of a whole term come first', () {
+  group('near misses', () {
+    final benc = [
+      candidate('Bent-over Row', itemSortOrder: 0),
+      candidate('Paul Becker', itemSortOrder: 1),
+      candidate('Bench Press', itemSortOrder: 2),
+    ];
+
+    test('Smart offers none while something starts with what was typed', () {
+      expect(terms(VocabularyMatcher.match(benc, 'benc')), ['Bench Press']);
+    });
+
+    test('Loose lists them last', () {
+      expect(terms(VocabularyMatcher.match(benc, 'benc', options: loose)), [
+        'Bench Press',
+        'Bent-over Row',
+        'Paul Becker',
+      ]);
+    });
+
+    test('Smart offers them when nothing starts with it', () {
+      expect(terms(VocabularyMatcher.match(benc, 'bnech')), ['Bench Press']);
+      expect(terms(VocabularyMatcher.match(benc.sublist(0, 2), 'benc')), [
+        'Bent-over Row',
+        'Paul Becker',
+      ]);
+    });
+
+    test('a match inside a word does not hide them', () {
       final candidates = [
-        candidate('Bench Press Machine', itemSortOrder: 0),
-        candidate('Bench Press', itemSortOrder: 1),
+        candidate('Xsqautx', itemSortOrder: 0),
+        candidate('Squat', itemSortOrder: 1),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'sqaut')), [
+        'Xsqautx',
+        'Squat',
+      ]);
+    });
+
+    test('the initials of a whole term do not hide them', () {
+      // `psh` is Protein Shake cut as p + sh and Push-up without its vowels:
+      // an abbreviation is one reading of what was typed, not its start.
+      final candidates = [
+        candidate('Push-up', itemSortOrder: 0),
+        candidate('Protein Shake', itemSortOrder: 1),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'psh')), [
+        'Protein Shake',
+        'Push-up',
+      ]);
+    });
+
+    test('a start reached through a keyword hides them too', () {
+      final candidates = [
+        candidate('Bent-over Row', itemSortOrder: 0),
+        candidate('Flat Press', keywords: ['bench'], itemSortOrder: 1),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'benc')), [
+        'Flat Press',
+      ]);
+    });
+
+    test('a full row of near misses gives way to a later start', () {
+      final candidates = [
+        for (var i = 0; i < 10; i++)
+          candidate('Bent $i', itemSortOrder: i), // a slip of `benc`
+        candidate('Bench Press', itemSortOrder: 10),
+      ];
+
+      expect(terms(VocabularyMatcher.match(candidates, 'benc')), [
+        'Bench Press',
+      ]);
+    });
+  });
+
+  group('the penalties', () {
+    test('5 — the fewer words left over, the earlier', () {
+      final candidates = [
+        candidate('Bench Press Machine Grip', itemSortOrder: 0),
+        candidate('Bench Press Machine', itemSortOrder: 1),
+        candidate('Bench Press', itemSortOrder: 2),
       ];
 
       expect(terms(VocabularyMatcher.match(candidates, 'bp')), [
         'Bench Press',
         'Bench Press Machine',
+        'Bench Press Machine Grip',
       ]);
     });
 
-    test('5 — a later first word or a skipped word costs one each', () {
+    test('6 — a later first word or a skipped word costs one each', () {
       final candidates = [
         candidate('Wide Close Bench Press', itemSortOrder: 0),
         candidate('Bench Heavy Press', itemSortOrder: 1),
@@ -234,7 +349,7 @@ void main() {
       ]);
     });
 
-    test('7 — a slip at the start of the term comes first', () {
+    test('8 — a slip at the start of the term comes first', () {
       final candidates = [
         candidate('Incline Bench', itemSortOrder: 0),
         candidate('Bench Press', itemSortOrder: 1),
@@ -246,7 +361,7 @@ void main() {
       ]);
     });
 
-    test('8 — the tighter scatter comes first', () {
+    test('9 — the tighter scatter comes first', () {
       final candidates = [
         candidate('Barn Couch', itemSortOrder: 0),
         candidate('Bench', itemSortOrder: 1),
@@ -265,13 +380,13 @@ void main() {
       final bench = candidate('Bench');
 
       expect(VocabularyMatcher.classOf(barbell, 'ben'), isNull);
-      expect(VocabularyMatcher.classOf(barbell, 'ben', loose), 8);
+      expect(VocabularyMatcher.classOf(barbell, 'ben', loose), 9);
       // Two letters are too few.
       expect(VocabularyMatcher.classOf(bench, 'bn'), isNull);
-      expect(VocabularyMatcher.classOf(bench, 'bn', loose), 8);
+      expect(VocabularyMatcher.classOf(bench, 'bn', loose), 9);
       // The first letter starts no word.
       expect(VocabularyMatcher.classOf(bench, 'enh'), isNull);
-      expect(VocabularyMatcher.classOf(bench, 'enh', loose), 8);
+      expect(VocabularyMatcher.classOf(bench, 'enh', loose), 9);
     });
 
     test('Starts admits only the term\'s start and its words\' starts', () {
@@ -279,9 +394,9 @@ void main() {
 
       expect(VocabularyMatcher.classOf(bench, 'bench press', starts), 0);
       expect(VocabularyMatcher.classOf(bench, 'ben', starts), 1);
-      expect(VocabularyMatcher.classOf(bench, 'pres', starts), 2);
-      expect(VocabularyMatcher.classOf(bench, 'pr ben', starts), 3);
-      for (final query in ['bp', 'ench', 'bnech', 'bnc']) {
+      expect(VocabularyMatcher.classOf(bench, 'pres', starts), 3);
+      expect(VocabularyMatcher.classOf(bench, 'pr ben', starts), 4);
+      for (final query in ['bp', 'ench', 'bnech', 'ebnch', 'bnc']) {
         expect(
           VocabularyMatcher.classOf(bench, query, starts),
           isNull,
@@ -289,6 +404,22 @@ void main() {
         );
       }
       expect(VocabularyMatcher.match([bench], 'bp', options: starts), isEmpty);
+      expect(
+        VocabularyMatcher.classOf(
+          candidate('Bench Press Close Grip'),
+          'bp',
+          starts,
+        ),
+        isNull,
+      );
+      expect(
+        VocabularyMatcher.classOf(
+          candidate('Incline Bench Press'),
+          'bp',
+          starts,
+        ),
+        isNull,
+      );
     });
   });
 
@@ -392,6 +523,50 @@ void main() {
       }
       // Both answers are exercised.
       expect(within, inInclusiveRange(500, 4500));
+    });
+
+    test('a slip keeps the first letter, or swaps the first two and '
+        'nothing else', () {
+      final random = Random(7);
+      String word(int length) => String.fromCharCodes([
+        for (var i = 0; i < length; i++) 0x61 + random.nextInt(3),
+      ]);
+
+      var slips = 0;
+      var swaps = 0;
+      for (var pair = 0; pair < 5000; pair++) {
+        final text = word(random.nextInt(9));
+        final token = word(1 + random.nextInt(6));
+        final start = random.nextInt(text.length + 1);
+        final end = start + random.nextInt(text.length - start + 1);
+        final n = token.length;
+
+        var expected = false;
+        for (var m = max(1, n - 1); m <= n + 1 && start + m <= end; m++) {
+          final stretch = text.substring(start, start + m);
+          if (osa(token, stretch) > 1) continue;
+          final swapped =
+              m == n &&
+              n >= 2 &&
+              stretch[0] == token[1] &&
+              stretch[1] == token[0] &&
+              stretch.substring(2) == token.substring(2);
+          if (stretch[0] == token[0] || swapped) {
+            expected = true;
+            if (stretch[0] != token[0]) swaps++;
+            break;
+          }
+        }
+        if (expected) slips++;
+
+        expect(
+          VocabularyMatcher.slipsFrom(text, start, end, token),
+          expected,
+          reason: '"$token" against "$text" [$start, $end)',
+        );
+      }
+      expect(slips, inInclusiveRange(200, 4800));
+      expect(swaps, greaterThan(5));
     });
   });
 

@@ -33,13 +33,9 @@ mixin _NoteEditorMount on _NoteEditorInputs {
     if (settings.previewFontSize != _previewBloc.state.fontSize) {
       _previewBloc.add(PreviewFontSizeChanged(settings.previewFontSize));
     }
-    // Only when one of the two settings it consumes actually moved: the
-    // bundle notifies on every font-size tap as well.
-    if (_appliedVocabularySettings !=
-        (
-          enabled: settings.vocabularySuggestionsEnabled,
-          trigger: settings.vocabularyTriggerChar,
-        )) {
+    // Only when one of the settings it consumes actually moved: the bundle
+    // notifies on every font-size tap as well.
+    if (_appliedVocabularySettings != _vocabularySettingsOf(settings)) {
       unawaited(_refreshVocabularies());
     }
     if (settings.showStatsBar) _stats.resume();

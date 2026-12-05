@@ -207,6 +207,101 @@ void main() {
     });
   });
 
+  group('the options', () {
+    test('the number of pills is the configured limit', () {
+      Vocabularies.updateCache([
+        Vocabulary(
+          id: 'v1',
+          name: 'Exercises',
+          isEnabled: true,
+          sortOrder: 0,
+          items: [
+            for (var i = 0; i < 10; i++)
+              VocabularyItem(
+                id: 'i$i',
+                vocabularyId: 'v1',
+                term: 'Row $i',
+                sortOrder: i,
+              ),
+          ],
+        ),
+      ]);
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        options: const VocabularyMatchOptions(limit: 4),
+      );
+
+      type('@');
+      expect(offered(), ['Row 0', 'Row 1', 'Row 2', 'Row 3']);
+
+      type('@row');
+      expect(offered(), hasLength(4));
+    });
+
+    test('Starts reads no initials', () {
+      type('@bp');
+      expect(offered(), ['Bench Press']);
+
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        options: const VocabularyMatchOptions(
+          matching: VocabularyMatching.starts,
+        ),
+      );
+      expect(suggestions.value, isNull, reason: 'the session re-detects');
+
+      type('@pr');
+      expect(offered(), ['Bench Press']);
+    });
+
+    test('with the space option off an accepted term gains no space', () {
+      suggestions.configure(
+        enabled: true,
+        trigger: '@',
+        spaceAfterInsert: false,
+      );
+      type('- 3x8 @ben');
+
+      suggestions.accept(suggestions.value!.suggestions.single);
+
+      expect(editor.codeLines[0].text, '- 3x8 Bench Press');
+    });
+
+    test('the session carries its folded query', () {
+      type('@BÉN');
+
+      expect(suggestions.value!.query, 'ben');
+    });
+
+    test('a notification that changes nothing on the bar keeps the session '
+        'and tells no one', () {
+      editor.text = '@ben\nnotes';
+      editor.selection = const CodeLineSelection.collapsed(
+        index: 0,
+        offset: 4,
+      );
+      final open = suggestions.value;
+      expect(open, isNotNull);
+      var notified = 0;
+      suggestions.addListener(() => notified++);
+
+      editor.codeLines = editor.codeLines.replaceLine(
+        1,
+        const CodeLine('notes, more'),
+      );
+
+      expect(editor.codeLines[1].text, 'notes, more');
+      expect(suggestions.value, same(open));
+      expect(notified, 0);
+
+      editor.replaceSelection('c');
+      expect(suggestions.value, isNot(same(open)));
+      expect(notified, 1);
+    });
+  });
+
   group('the scoped trigger session', () {
     test('a named list before the colon filters inside it alone', () {
       type('@exercise:');
@@ -442,8 +537,7 @@ void main() {
       expect(suggestions.value!.scopeNames, isEmpty);
 
       type('squats #legd');
-      // `#legpress` is one slip away (`legd` for `legp`), behind the prefixes.
-      expect(offered(), ['#Legday', '#legdays', '#legpress']);
+      expect(offered(), ['#Legday', '#legdays']);
       expect(suggestions.value!.atLineStart, isFalse);
     });
 
@@ -597,8 +691,7 @@ void main() {
 
       editor.replaceSelection('s');
       expect(editor.codeLines[0].text, '#Legdays x');
-      // `#Legday` comes back as one slip from what is written now.
-      expect(offered(), ['#legdays', '#Legday']);
+      expect(offered(), ['#legdays']);
     });
 
     test('a completion adds a space only when the tag ends the line', () {
@@ -687,7 +780,7 @@ void main() {
         );
         editor.replaceSelection('s');
         expect(editor.codeLines[0].text, 'squats #Legdays x');
-        expect(offered(), ['#legdays', '#Legday']);
+        expect(offered(), ['#legdays']);
 
         editor.selection = const CodeLineSelection.collapsed(
           index: 0,
@@ -725,7 +818,7 @@ void main() {
         expect(suggestions.value, isNull, reason: 'redo is not typing');
 
         editor.replaceSelection('s');
-        expect(offered(), ['#legdays', '#Legday']);
+        expect(offered(), ['#legdays']);
       });
 
       test('an undo inside an open session shuts it until the next typed '

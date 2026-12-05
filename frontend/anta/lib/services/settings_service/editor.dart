@@ -13,6 +13,21 @@ String _decodeVocabularyTrigger(String? raw) {
   return raw;
 }
 
+/// A stored name outside [VocabularyMatching] reads as the default, so a
+/// corrupted row never turns suggestions off.
+VocabularyMatching _decodeVocabularyMatching(String? raw) =>
+    VocabularyMatching.values.asNameMap()[raw] ??
+    VocabularyMatching.values.byName(SettingsKeys.defaultVocabularyMatching);
+
+/// Only [VocabularyMatchOptions.limitChoices] are offered; anything else
+/// reads as the default.
+int _decodeVocabularyMaxSuggestions(String? raw) {
+  final value = _decodeInt(raw, SettingsKeys.defaultVocabularyMaxSuggestions);
+  return VocabularyMatchOptions.limitChoices.contains(value)
+      ? value
+      : SettingsKeys.defaultVocabularyMaxSuggestions;
+}
+
 /// Every row [getEditorSettings] decodes. Keyed rather than a full-table
 /// read for the same reason the calendar bundle is: `user_settings` also
 /// holds one `note_position_<id>` row per note the user has ever opened.
@@ -35,6 +50,9 @@ const List<String> _editorSettingsKeys = [
   SettingsKeys.toolbarUtilityConfig,
   SettingsKeys.vocabularySuggestionsEnabled,
   SettingsKeys.vocabularyTriggerChar,
+  SettingsKeys.vocabularyMatching,
+  SettingsKeys.vocabularyMaxSuggestions,
+  SettingsKeys.vocabularySpaceAfterInsert,
   SettingsKeys.editorFontSize,
   SettingsKeys.previewFontSize,
   SettingsKeys.hapticFeedback,
@@ -152,6 +170,42 @@ mixin _EditorSettings on _GeneralSettings {
       SettingsKeys.vocabularyTriggerChar,
       value,
     );
+  }
+
+  /// How forgiving the suggestions are.
+  Future<VocabularyMatching> getVocabularyMatching() async {
+    return _decodeVocabularyMatching(
+      await _db.userSettingsDao.getValue(SettingsKeys.vocabularyMatching),
+    );
+  }
+
+  Future<void> setVocabularyMatching(VocabularyMatching value) async {
+    await _db.userSettingsDao.setValue(
+      SettingsKeys.vocabularyMatching,
+      value.name,
+    );
+  }
+
+  Future<int> getVocabularyMaxSuggestions() async {
+    return _decodeVocabularyMaxSuggestions(
+      await _db.userSettingsDao.getValue(SettingsKeys.vocabularyMaxSuggestions),
+    );
+  }
+
+  Future<void> setVocabularyMaxSuggestions(int value) async {
+    await _setInt(SettingsKeys.vocabularyMaxSuggestions, value);
+  }
+
+  /// Whether an accepted term gains a trailing space.
+  Future<bool> getVocabularySpaceAfterInsert() async {
+    return _getBool(
+      SettingsKeys.vocabularySpaceAfterInsert,
+      SettingsKeys.defaultVocabularySpaceAfterInsert,
+    );
+  }
+
+  Future<void> setVocabularySpaceAfterInsert(bool value) async {
+    await _setBool(SettingsKeys.vocabularySpaceAfterInsert, value);
   }
 
   // Editor settings - Show preview when keyboard is hidden
@@ -292,6 +346,16 @@ mixin _EditorSettings on _GeneralSettings {
       ),
       vocabularyTriggerChar: _decodeVocabularyTrigger(
         values[SettingsKeys.vocabularyTriggerChar],
+      ),
+      vocabularyMatching: _decodeVocabularyMatching(
+        values[SettingsKeys.vocabularyMatching],
+      ),
+      vocabularyMaxSuggestions: _decodeVocabularyMaxSuggestions(
+        values[SettingsKeys.vocabularyMaxSuggestions],
+      ),
+      vocabularySpaceAfterInsert: _decodeBool(
+        values[SettingsKeys.vocabularySpaceAfterInsert],
+        SettingsKeys.defaultVocabularySpaceAfterInsert,
       ),
       editorFontSize: _decodeDouble(
         values[SettingsKeys.editorFontSize],
