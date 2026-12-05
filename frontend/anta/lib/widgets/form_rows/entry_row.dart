@@ -19,6 +19,10 @@ class FormEntryRow extends FormDividedRow {
 
   /// Caps what can be typed; no counter is drawn — a row has no line for it.
   final int? maxLength;
+
+  /// For a cap [maxLength] cannot express — the composer counts a line's
+  /// text, not its keywords.
+  final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -50,6 +54,7 @@ class FormEntryRow extends FormDividedRow {
     this.textInputAction,
     this.textCapitalization = TextCapitalization.none,
     this.maxLength,
+    this.inputFormatters,
     this.onChanged,
     this.onSubmitted,
     this.keepFocusOnSubmit = false,
@@ -74,6 +79,7 @@ class FormEntryRow extends FormDividedRow {
       maxLength: maxLength,
       buildCounter:
           (_, {required currentLength, required isFocused, maxLength}) => null,
+      inputFormatters: inputFormatters,
       style: textStyle,
       decoration: InputDecoration(
         isCollapsed: true,

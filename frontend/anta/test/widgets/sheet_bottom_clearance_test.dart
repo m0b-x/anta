@@ -1055,6 +1055,31 @@ void main() {
     expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
   });
 
+  testWidgets('the vocabulary term sheet clears the keyboard and keeps its '
+      'header', (tester) async {
+    // Its two fields raise the keyboard, which covers the navigation bar.
+    sizeSurfaceWithTallKeyboard(tester, inset: 300);
+    final draft = VocabularyDraftController(lines: const [';; Legs', 'Squat']);
+    addTearDown(draft.dispose);
+    await openFrom(
+      tester,
+      (context) => VocabularyTermSheet.show(
+        context,
+        draft: draft,
+        termKey: draft.entries.last.key,
+      ),
+    );
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(300));
+    final cancel = find.bySemanticsIdentifier(
+      SemanticsIds.vocabularyTermCancel,
+    );
+    expect(cancel, findsOneWidget);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(find.byType(VocabularyTermSheet), findsNothing);
+  });
+
   testWidgets('the alert editor sheet clears the navigation bar', (
     tester,
   ) async {

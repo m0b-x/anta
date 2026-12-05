@@ -657,6 +657,50 @@ void main() {
       expect(draft.isDirty.value, isFalse);
     });
 
+    test('a flag stored in capitals, switched on and off again, comes back '
+        'to its stored text', () {
+      const stored = [';; Cardio ;; OFF', 'Row'];
+      final draft = draftOf(stored);
+      final cardio = keyOf(draft, stored.first);
+
+      expect(draft.setSectionOff(cardio, off: false), isTrue);
+      expect(draft.linesForSave(), [';; Cardio', 'Row']);
+      expect(draft.setSectionOff(cardio, off: true), isTrue);
+
+      expect(draft.entryFor(cardio)!.raw, ';; Cardio ;; OFF');
+      expect(draft.linesForSave(), stored);
+      expect(draft.isDirty.value, isFalse);
+    });
+
+    test('an entry comes back to its own stored text, never to the one of '
+        'a line deleted beside it (D30)', () {
+      const stored = [';; Legs', 'Squat', ';;Legs', 'Lunge'];
+      final draft = draftOf(stored);
+      final first = keyOf(draft, ';; Legs');
+      final second = keyOf(draft, ';;Legs');
+
+      draft.deleteHeading(first);
+      draft.setSectionOff(second, off: true);
+      expect(draft.entryFor(second)!.raw, ';; Legs ;; off');
+      draft.setSectionOff(second, off: false);
+
+      expect(draft.entryFor(second)!.raw, ';;Legs');
+      expect(draft.linesForSave(), ['Squat', ';;Legs', 'Lunge']);
+    });
+
+    test('a new line still takes the stored text nobody holds', () {
+      const stored = [';;Legs', 'Squat'];
+      final draft = draftOf(stored);
+      draft.deleteHeading(keyOf(draft, ';;Legs'));
+
+      final added = draft.addSection('Legs');
+
+      expect(draft.entryFor(added!)!.raw, ';;Legs');
+      draft.setSectionOff(added, off: true);
+      draft.setSectionOff(added, off: false);
+      expect(draft.entryFor(added)!.raw, ';;Legs');
+    });
+
     test('move up and down carry the terms; unheaded stays first', () {
       final draft = draftOf(sample);
       final chest = keyOf(draft, ';; Chest');

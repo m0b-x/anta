@@ -297,6 +297,30 @@ void main() {
     expect(draft.linesForSave().take(2), ['Warm-up', 'Lunge']);
   });
 
+  testWidgets('the Section row drops focus before its menu opens, and the '
+      'menu\'s answer raises no keyboard', (tester) async {
+    await openSheet(tester, 'Lunge');
+    final keywords = field(SemanticsIds.vocabularyTermKeywords);
+    FocusNode focusOf() => tester
+        .widget<EditableText>(
+          find.descendant(of: keywords, matching: find.byType(EditableText)),
+        )
+        .focusNode;
+    await tester.tap(keywords);
+    await tester.pumpAndSettle();
+    expect(focusOf().hasFocus, isTrue);
+
+    await tester.tap(byId(SemanticsIds.vocabularyTermSection));
+    await tester.pumpAndSettle();
+    expect(byId(SemanticsIds.vocabularyTermSectionNone), findsOneWidget);
+    expect(focusOf().hasFocus, isFalse);
+
+    await tester.tap(byId(SemanticsIds.vocabularyTermSectionChoice(1)));
+    await tester.pumpAndSettle();
+    expect(focusOf().hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
   testWidgets('a stored term past the cap is shown whole and survives an '
       'edit', (tester) async {
     final long = 'L' * 150;

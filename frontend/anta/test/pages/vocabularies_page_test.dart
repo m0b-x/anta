@@ -482,6 +482,54 @@ void main() {
       expect(storedOrder(), [ids[2]]);
     });
 
+    /// Opens [id]'s menu, lets a pull delete the list under it, then picks
+    /// [label]: nothing is written and nothing throws.
+    Future<void> pickForGone(
+      WidgetTester tester,
+      String id,
+      String label,
+    ) async {
+      await openMenu(tester, id);
+      await tester.runAsync(() async {
+        await service.deleteVocabulary(id);
+        await service.reload();
+      });
+      await tester.pumpAndSettle();
+      final before = await tester.runAsync(db.vocabularyDao.getAllVocabularies);
+
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        await tester.runAsync(db.vocabularyDao.getAllVocabularies),
+        before,
+      );
+    }
+
+    testWidgets('Switch off and Switch on write nothing for a list a pull '
+        'deleted under the open menu', (tester) async {
+      final ids = await threeLists(tester);
+      await tester.runAsync(() => service.setEnabled(ids[2], false));
+      await tester.runAsync(() => service.reload());
+      await pumpPage(tester);
+
+      await pickForGone(tester, ids[1], en.vocabularySwitchOff);
+      await pickForGone(tester, ids[2], en.vocabularySwitchOn);
+
+      expect(storedOrder(), [ids[0]]);
+    });
+
+    testWidgets('Only by name writes nothing for a list a pull deleted under '
+        'the open menu', (tester) async {
+      final ids = await threeLists(tester);
+      await pumpPage(tester);
+
+      await pickForGone(tester, ids[1], en.vocabularyByNameOnly);
+
+      expect(storedOrder(), [ids[0], ids[2]]);
+    });
+
     testWidgets('Delete list asks first: Cancel keeps the list, Delete '
         'removes it', (tester) async {
       final id = await createList(tester, 'Exercises', terms: ['Squat']);
@@ -538,6 +586,32 @@ void main() {
       expect(
         tester.getTopLeft(find.text('B')).dy,
         lessThan(tester.getTopLeft(find.text('A')).dy),
+      );
+    });
+
+    testWidgets('a drop into its own slot writes nothing', (tester) async {
+      final ids = await threeLists(tester);
+      await pumpPage(tester);
+      final before = await tester.runAsync(db.vocabularyDao.getAllVocabularies);
+
+      final handle = find.descendant(
+        of: byId(SemanticsIds.vocabularyRow(ids[1])),
+        matching: find.byType(ReorderHandle),
+      );
+      final from = tester.getCenter(handle);
+      final gesture = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 16));
+      for (final dy in [8.0, 16.0, 8.0, 0.0]) {
+        await gesture.moveTo(from + Offset(0, dy));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(storedOrder(), ids);
+      expect(
+        await tester.runAsync(db.vocabularyDao.getAllVocabularies),
+        before,
       );
     });
 

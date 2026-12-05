@@ -3,6 +3,7 @@ import 'dart:ui' show CheckedState, SemanticsRole, Tristate;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_colors.dart';
@@ -2904,6 +2905,22 @@ void main() {
       await tester.tapAt(Offset(field.center.dx, row.top + 2));
       await tester.pump();
       expect(node(tester).hasFocus, isTrue);
+    });
+
+    testWidgets('its formatters reach the field', (tester) async {
+      await tester.pumpWidget(
+        host(
+          FormEntryRow(
+            glyph: Icons.add_rounded,
+            controller: controller,
+            hint: 'New term',
+            inputFormatters: [FilteringTextInputFormatter.deny('x')],
+          ),
+        ),
+      );
+
+      await tester.enterText(find.byType(TextField), 'axb');
+      expect(controller.text, 'ab');
     });
 
     testWidgets('the trailing slot keeps its width with and without a button', (

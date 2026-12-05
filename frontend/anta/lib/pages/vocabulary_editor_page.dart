@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_bar_metrics.dart';
@@ -73,6 +74,9 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   /// The Text view's field; held only while that view is shown.
   _VocabularyTextController? _text;
   final FocusNode _textFocus = FocusNode();
+
+  /// The Text view's text as the draft last read it.
+  String _textHanded = '';
 
   final TextEditingController _composer = TextEditingController();
   final FocusNode _composerFocus = FocusNode();
@@ -148,20 +152,24 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   // ── Views ────────────────────────────────────────────────────────────
 
   void _openText() {
-    _text = _VocabularyTextController(text: _draft.toText())
+    _textHanded = _draft.toText();
+    _text = _VocabularyTextController(text: _textHanded)
       ..addListener(_onTextEdited);
   }
 
   /// Per keystroke the count and dirty follow the text; the entries follow
-  /// it only when the person leaves the view.
+  /// it only when the person leaves the view. A caret move notifies too, and
+  /// parses nothing.
   void _onTextEdited() {
     final text = _text;
-    if (text != null) _draft.editText(text.text);
+    if (text == null || text.text == _textHanded) return;
+    _textHanded = text.text;
+    _draft.editText(text.text);
   }
 
   void _setMode(VocabularyEditorMode mode) {
     if (mode == _mode || _mode == null) return;
-    _commitComposer();
+    if (!_commitComposer()) return;
     _closeComposer();
     FocusManager.instance.primaryFocus?.unfocus();
     _heldOffset = _scroll.hasClients ? _scroll.offset : 0;
@@ -190,7 +198,10 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   // ── The composer ─────────────────────────────────────────────────────
 
   void _openComposer(int? sectionKey) {
-    if (_composerOpen && _composerSection != sectionKey) _commitComposer();
+    // A refused line moves with the dock, its text kept in the field.
+    if (_composerOpen && _composerSection != sectionKey) {
+      _commitComposer(atDoor: false);
+    }
     setState(() {
       _composerOpen = true;
       _composerSection = sectionKey;
@@ -203,8 +214,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   /// goes with it.
   void _closeComposer() {
     if (!_composerOpen) return;
-    _composer.clear();
-    _draft.setComposerText('');
+    _clearComposerText();
     _composerWarning.value = null;
     _composerFocus.unfocus();
     setState(() {
@@ -214,21 +224,25 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   }
 
   /// Adds the composer's text, if it holds any, to its section: before a
-  /// view switch, the term sheet, a drag and a save, so typed text is never
-  /// left behind. False when a line was refused, its reason in the caption.
-  bool _commitComposer() {
+  /// view switch, the term sheet, New section, a heading's menu, a drag and a
+  /// save — the doors — so typed text is never left behind. False when a
+  /// line was refused: its text stays in the field and its reason in the
+  /// caption, and the door that asked does nothing more, or the line would go
+  /// without a word.
+  ///
+  /// A heading with no label names nothing: Enter and ✓ ([atDoor] false)
+  /// keep it refused, as typed; a door drops it as it would an empty field.
+  bool _commitComposer({bool atDoor = true}) {
     if (!_composerOpen || _composer.text.trim().isEmpty) return true;
     final l10n = AppLocalizations.of(context)!;
     final added = _draft.addLine(_composerSection, _composer.text);
     switch (added.outcome) {
       case VocabularyAddOutcome.term:
-        _composer.clear();
-        _draft.setComposerText('');
+        _clearComposerText();
         _reveal(added.key!);
         return true;
       case VocabularyAddOutcome.section:
-        _composer.clear();
-        _draft.setComposerText('');
+        _clearComposerText();
         // A line that reads as a heading starts the section, and the next
         // terms go under it (§10.0, ruling 3).
         setState(() => _composerSection = added.key);
@@ -241,8 +255,16 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
         _composerWarning.value = l10n.vocabularySectionExists;
         return false;
       case VocabularyAddOutcome.none:
-        return false;
+        if (!atDoor) return false;
+        // Before Save's dirty check, which the text still counts toward.
+        _clearComposerText();
+        return true;
     }
+  }
+
+  void _clearComposerText() {
+    _composer.clear();
+    _draft.setComposerText('');
   }
 
   void _onComposerSubmitted(String text) {
@@ -250,11 +272,11 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
       _closeComposer();
       return;
     }
-    _commitComposer();
+    _commitComposer(atDoor: false);
   }
 
   void _onComposerDone() {
-    if (_commitComposer()) _closeComposer();
+    if (_commitComposer(atDoor: false)) _closeComposer();
   }
 
   void _onComposerChanged(String text) {
@@ -263,14 +285,17 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   }
 
   /// Scrolls the row of entry [key] to just above the dock once it is laid
-  /// out, without animation: the dock never moves, the list jumps.
+  /// out, without animation: the dock never moves, the list jumps. Only in
+  /// the List view: a line committed on the way to the Text view has no row
+  /// there, and the jump to the end would take the chip row from under the
+  /// finger.
   void _reveal(int key) {
     setState(() {
       _revealRowKey = key;
       _revealKey = GlobalKey();
     });
     void align({required bool retry}) {
-      if (!mounted) return;
+      if (!mounted || _mode != VocabularyEditorMode.list) return;
       final target = _revealKey.currentContext;
       if (target != null) {
         Scrollable.ensureVisible(target, alignment: 1.0);
@@ -289,7 +314,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   // ── The List view's verbs ────────────────────────────────────────────
 
   Future<void> _openTerm(int key) async {
-    _commitComposer();
+    if (!_commitComposer()) return;
     _closeComposer();
     final edit = await VocabularyTermSheet.show(
       context,
@@ -315,7 +340,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   }
 
   Future<void> _addSection() async {
-    _commitComposer();
+    if (!_commitComposer()) return;
     _closeComposer();
     final l10n = AppLocalizations.of(context)!;
     final label = await AppDialogs.textInput(
@@ -323,6 +348,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
       title: l10n.vocabularyNewSection,
       hintText: l10n.vocabularySectionName,
       allowEmpty: false,
+      inputFormatters: [_SectionLabelFormatter()],
       warningFor: (text) =>
           _draft.hasHeading(text) ? l10n.vocabularySectionExists : null,
     );
@@ -333,16 +359,18 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
     _reveal(key);
   }
 
-  Future<void> _rename(VocabularyDraftSection section) async {
+  Future<void> _rename(int key) async {
+    final heading = _draft.sectionFor(key)?.heading;
+    if (heading == null) return;
     final l10n = AppLocalizations.of(context)!;
-    final key = section.key!;
     final label = await AppDialogs.textInput(
       context,
       title: l10n.vocabularyRenameSection,
       hintText: l10n.vocabularySectionName,
-      initialValue: section.heading!.line.text,
+      initialValue: heading.line.text,
       selectAll: true,
       allowEmpty: false,
+      inputFormatters: [_SectionLabelFormatter()],
       warningFor: (text) => _draft.hasHeading(text, exceptKey: key)
           ? l10n.vocabularySectionExists
           : null,
@@ -351,7 +379,9 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
     _draft.renameSection(key, label);
   }
 
-  Future<void> _deleteSection(VocabularyDraftSection section) async {
+  Future<void> _deleteSection(int key) async {
+    final section = _draft.sectionFor(key);
+    if (section == null) return;
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await AppDialogs.confirm(
       context,
@@ -365,7 +395,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
       isDestructive: true,
     );
     if (!confirmed || !mounted) return;
-    _draft.deleteSection(section.key!);
+    _draft.deleteSection(key);
     _closeComposerIfGone();
   }
 
@@ -376,12 +406,13 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   }
 
   /// The heading's ⋮. Every item is always listed and disabled in place
-  /// where it would do nothing, so the menu never changes shape.
-  Future<void> _openSectionMenu(
-    BuildContext anchor,
-    VocabularyDraftSection section,
-  ) async {
-    _commitComposer();
+  /// where it would do nothing, so the menu never changes shape. It reads the
+  /// section by [key] after the composer's commit, which can add a term to
+  /// it or a section before it.
+  Future<void> _openSectionMenu(BuildContext anchor, int key) async {
+    if (!_commitComposer()) return;
+    final section = _draft.sectionFor(key);
+    if (section == null) return;
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final index = section.index!;
@@ -436,10 +467,9 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
       menuWidth: FormMetrics.menuWidth,
     );
     if (action == null || !mounted) return;
-    final key = section.key!;
     switch (action) {
       case _SectionAction.rename:
-        unawaited(_rename(section));
+        unawaited(_rename(key));
       case _SectionAction.toggle:
         _draft.setSectionOff(key, off: !section.isOff);
       case _SectionAction.up:
@@ -450,13 +480,14 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
         _draft.deleteHeading(key);
         _closeComposerIfGone();
       case _SectionAction.deleteAll:
-        unawaited(_deleteSection(section));
+        unawaited(_deleteSection(key));
     }
   }
 
+  /// A drag has begun by the time this runs and cannot be refused, so a
+  /// refused line keeps the dock and its text.
   void _onReorderStart(int index) {
-    _commitComposer();
-    _closeComposer();
+    if (_commitComposer()) _closeComposer();
     FocusManager.instance.primaryFocus?.unfocus();
   }
 
@@ -464,8 +495,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
 
   Future<void> _save() async {
     final name = _name.text.trim();
-    if (_saving || name.isEmpty) return;
-    _commitComposer();
+    if (_saving || name.isEmpty || !_commitComposer()) return;
     final initial = widget.initial;
     // Nothing differs from what the page opened on: a save would only
     // rewrite rows — and collapse a merge's twins nobody asked about.
@@ -577,13 +607,15 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
             ),
     );
 
-    // The guard follows dirty alone; the page under it is not rebuilt.
+    // The guard follows dirty alone; the page under it is not rebuilt. While
+    // a save is in flight a pop does nothing: a discard there would leave
+    // the save to write behind it.
     return ValueListenableBuilder<bool>(
       valueListenable: _draft.isDirty,
       builder: (context, dirty, child) => PopScope<Object?>(
-        canPop: _leaving || !dirty,
+        canPop: _leaving || (!dirty && !_saving),
         onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
+          if (didPop || _saving) return;
           unawaited(_confirmLeave());
         },
         child: child!,
@@ -699,8 +731,8 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
             builder: (anchor) => _HeadingRow(
               section: section,
               label: _labelOf(section, l10n),
-              onTap: () => _rename(section),
-              onMenu: () => _openSectionMenu(anchor, section),
+              onTap: () => _rename(section.key!),
+              onMenu: () => _openSectionMenu(anchor, section.key!),
             ),
           ),
         );
@@ -778,10 +810,6 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
 
   Widget _composerDock(AppLocalizations l10n) {
     final colorScheme = Theme.of(context).colorScheme;
-    final section = _draft.sectionFor(_composerSection);
-    final hint = section?.heading == null
-        ? l10n.vocabularyNewTerm
-        : l10n.vocabularyAddTermTo(_labelOf(section!, l10n));
     const captionPadding = EdgeInsets.only(
       left: FormMetrics.dividerIndentGlyph,
       right: FormMetrics.rowEndPadding,
@@ -807,24 +835,34 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FormEntryRow(
-                glyph: Icons.add_rounded,
-                controller: _composer,
-                focusNode: _composerFocus,
-                hint: hint,
-                textInputAction: TextInputAction.next,
-                textCapitalization: TextCapitalization.sentences,
-                maxLength: kVocabularyTermMaxLength,
-                keepFocusOnSubmit: true,
-                onChanged: _onComposerChanged,
-                onSubmitted: _onComposerSubmitted,
-                identifier: SemanticsIds.vocabularyComposerField,
-                trailingButton: FormTrailingButton(
-                  icon: Icons.check_rounded,
-                  tooltip: l10n.vocabularyDone,
-                  identifier: SemanticsIds.vocabularyComposerDone,
-                  onPressed: _onComposerDone,
-                ),
+              // The hint names the section, so it follows a rename; the draft
+              // tells only when lines change, never per keystroke.
+              ListenableBuilder(
+                listenable: _draft,
+                builder: (context, _) {
+                  final section = _draft.sectionFor(_composerSection);
+                  return FormEntryRow(
+                    glyph: Icons.add_rounded,
+                    controller: _composer,
+                    focusNode: _composerFocus,
+                    hint: section?.heading == null
+                        ? l10n.vocabularyNewTerm
+                        : l10n.vocabularyAddTermTo(_labelOf(section!, l10n)),
+                    textInputAction: TextInputAction.next,
+                    textCapitalization: TextCapitalization.sentences,
+                    inputFormatters: const [_ComposerCapFormatter()],
+                    keepFocusOnSubmit: true,
+                    onChanged: _onComposerChanged,
+                    onSubmitted: _onComposerSubmitted,
+                    identifier: SemanticsIds.vocabularyComposerField,
+                    trailingButton: FormTrailingButton(
+                      icon: Icons.check_rounded,
+                      tooltip: l10n.vocabularyDone,
+                      identifier: SemanticsIds.vocabularyComposerDone,
+                      onPressed: _onComposerDone,
+                    ),
+                  );
+                },
               ),
               // Always there, as tall as its longest line, so the dock keeps
               // its height when a line is refused.
@@ -1205,5 +1243,70 @@ class _VocabularyTextController extends TextEditingController {
       lineStart = lineEnd + 1;
     }
     return TextSpan(style: base, children: spans);
+  }
+}
+
+/// A section's name is a label, never a line: a run of semicolons is
+/// written as one, so the marker can be neither typed nor pasted into it and
+/// the dialog's warning judges what the draft stores — `Legs ;; off` would
+/// warn about nothing and add nothing. The caret keeps its place among the
+/// characters that stay.
+class _SectionLabelFormatter extends TextInputFormatter {
+  const _SectionLabelFormatter();
+
+  static const int _semicolon = 0x3B;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (!text.contains(VocabularyLine.marker)) return newValue;
+    final kept = StringBuffer();
+    // How many characters before each offset were dropped.
+    final dropped = List<int>.filled(text.length + 1, 0);
+    var count = 0;
+    for (var i = 0; i < text.length; i++) {
+      dropped[i] = count;
+      final unit = text.codeUnitAt(i);
+      if (unit == _semicolon && i > 0 && text.codeUnitAt(i - 1) == _semicolon) {
+        count++;
+      } else {
+        kept.writeCharCode(unit);
+      }
+    }
+    dropped[text.length] = count;
+    int at(int offset) =>
+        offset < 0 || offset > text.length ? offset : offset - dropped[offset];
+    final selection = newValue.selection;
+    return TextEditingValue(
+      text: kept.toString(),
+      selection: selection.copyWith(
+        baseOffset: at(selection.baseOffset),
+        extentOffset: at(selection.extentOffset),
+      ),
+    );
+  }
+}
+
+/// The composer's cap counts what the term sheet caps — the line's text, a
+/// term or a heading's label as [VocabularyLine.parse] reads it — never its
+/// keywords. An edit that would leave the text longer than
+/// [kVocabularyTermMaxLength] and longer than it was is refused whole, so a
+/// paste is never cut silently, keywords first.
+class _ComposerCapFormatter extends TextInputFormatter {
+  const _ComposerCapFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final length = VocabularyLine.parse(newValue.text).text.length;
+    if (length <= kVocabularyTermMaxLength) return newValue;
+    return length > VocabularyLine.parse(oldValue.text).text.length
+        ? oldValue
+        : newValue;
   }
 }

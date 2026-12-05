@@ -14,14 +14,21 @@ class VocabularyDraftEntry {
 
   final VocabularyLine line;
 
-  /// The text a save writes. A line that reads as one the list was stored
-  /// with keeps that stored text, however it is spelled; only a line nobody
+  /// The text a save writes. A line that reads as its row's [stored] text
+  /// keeps that text, however it is spelled; only a line nobody
   /// stored is written in the canonical form — the save diffs by this text,
   /// so rewriting an untouched line would move its row's version on every
   /// device.
   final String raw;
 
-  const VocabularyDraftEntry._(this.key, this.line, this.raw);
+  /// The stored text whose row this entry holds — the one it opened with, or
+  /// the free one a new line took — kept while the line is edited away from
+  /// it, so the entry comes back to its own row and never to another's: a
+  /// save that swapped two rows' texts would tombstone one and rewrite the
+  /// other. Null for a line no row holds.
+  final String? stored;
+
+  const VocabularyDraftEntry._(this.key, this.line, this.raw, this.stored);
 
   bool get isHeading => line.isHeading;
 }
@@ -150,11 +157,13 @@ class VocabularyDraftController extends ChangeNotifier {
        _byNameOnly = ValueNotifier(byNameOnly) {
     _openedLines = List.unmodifiable(_normalise(_storedLines.join('\n')));
     for (final raw in _openedLines) {
-      _openedRaws.putIfAbsent(VocabularyLine.parse(raw), () => []).add(raw);
+      _openedRaws
+          .putIfAbsent(_lookupKey(VocabularyLine.parse(raw)), () => [])
+          .add(raw);
     }
     _entries = List.unmodifiable([
       for (final raw in _openedLines)
-        VocabularyDraftEntry._(_nextKey++, VocabularyLine.parse(raw), raw),
+        VocabularyDraftEntry._(_nextKey++, VocabularyLine.parse(raw), raw, raw),
     ]);
     _rebuild();
     _termCount = ValueNotifier(_countTerms(_entries.map((e) => e.line)));
@@ -176,8 +185,9 @@ class VocabularyDraftController extends ChangeNotifier {
   final bool _openedByNameOnly;
   late final List<String> _openedLines;
 
-  /// The opened lines by what they mean, so a line edited back to one of
-  /// them takes its stored text again instead of the canonical form.
+  /// The opened lines by what they mean ([_lookupKey]), so a new line that reads
+  /// as one nobody holds takes its stored text, and its row, again instead of
+  /// the canonical form.
   final Map<VocabularyLine, List<String>> _openedRaws = {};
 
   final ValueNotifier<String> _name;
@@ -370,7 +380,7 @@ class VocabularyDraftController extends ChangeNotifier {
 
     final edited = line == entry.line
         ? entry
-        : VocabularyDraftEntry._(key, line, _rawFor(line, replacing: entry));
+        : _withLine(key, line, entry.stored);
     final next = [..._entries];
     if (sectionKey == _sectionKeyOf[key]) {
       next[index] = edited;
@@ -525,10 +535,16 @@ class VocabularyDraftController extends ChangeNotifier {
   bool applyText(String text) {
     _textLines = null;
     final held = {for (final entry in _entries) entry.raw: entry};
+    final opened = _openedLines.toSet();
     final next = [
       for (final raw in _normalise(text))
         held[raw] ??
-            VocabularyDraftEntry._(_nextKey++, VocabularyLine.parse(raw), raw),
+            VocabularyDraftEntry._(
+              _nextKey++,
+              VocabularyLine.parse(raw),
+              raw,
+              opened.contains(raw) ? raw : null,
+            ),
     ];
     final changed = _commit(next);
     if (!changed) _refresh();
@@ -569,32 +585,55 @@ class VocabularyDraftController extends ChangeNotifier {
       false;
 
   VocabularyDraftEntry _newEntry(VocabularyLine line) =>
-      VocabularyDraftEntry._(_nextKey++, line, _rawFor(line));
+      _withLine(_nextKey++, line, null);
 
-  /// The stored text of an opened line that reads as [line] and that no
-  /// other entry holds, else the canonical form.
-  String _rawFor(VocabularyLine line, {VocabularyDraftEntry? replacing}) {
-    final candidates = _openedRaws[line];
+  /// The entry [key] reading as [line]. One that holds a stored text ([own])
+  /// takes it back whenever the line reads as it again, and is written in the
+  /// canonical form otherwise; only one that holds none takes the stored text
+  /// of an opened line nobody holds — how a re-added line gets its row back.
+  VocabularyDraftEntry _withLine(int key, VocabularyLine line, String? own) {
+    if (own != null) {
+      final stored = VocabularyLine.parse(own);
+      return _lookupKey(stored) == _lookupKey(line)
+          ? VocabularyDraftEntry._(key, stored, own, own)
+          : VocabularyDraftEntry._(key, line, line.format(), own);
+    }
+    final candidates = _openedRaws[_lookupKey(line)];
     if (candidates != null) {
       final taken = {
         for (final entry in _entries)
-          if (!identical(entry, replacing)) entry.raw,
+          if (entry.key != key) entry.raw,
       };
       for (final raw in candidates) {
-        if (!taken.contains(raw)) return raw;
+        if (!taken.contains(raw)) {
+          return VocabularyDraftEntry._(key, line, raw, raw);
+        }
       }
     }
-    return line.format();
+    return VocabularyDraftEntry._(key, line, line.format(), null);
+  }
+
+  /// What a line is found by among the opened ones: itself, but a heading's
+  /// flags in lower case, the way [VocabularyLine.parse] reads them —
+  /// [VocabularyLine.switched] appends `off` in lower case, so `;; Cardio ;;
+  /// OFF` switched on and off again must find its stored text. The line's own
+  /// equality compares flags as typed, and the term parser and the save's
+  /// diff rely on it, so the case is folded here and nowhere else.
+  static VocabularyLine _lookupKey(VocabularyLine line) {
+    if (!line.isHeading ||
+        line.flags.every((flag) => flag == flag.toLowerCase())) {
+      return line;
+    }
+    return VocabularyLine.heading(
+      line.text,
+      flags: [for (final flag in line.flags) flag.toLowerCase()],
+    );
   }
 
   bool _replace(int index, VocabularyLine line) {
     final entry = _entries[index];
     final next = [..._entries];
-    next[index] = VocabularyDraftEntry._(
-      entry.key,
-      line,
-      _rawFor(line, replacing: entry),
-    );
+    next[index] = _withLine(entry.key, line, entry.stored);
     return _commit(next);
   }
 
