@@ -14744,6 +14744,21 @@ class $VocabulariesTable extends Vocabularies
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _byNameOnlyMeta = const VerificationMeta(
+    'byNameOnly',
+  );
+  @override
+  late final GeneratedColumn<bool> byNameOnly = GeneratedColumn<bool>(
+    'by_name_only',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("by_name_only" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -14758,6 +14773,7 @@ class $VocabulariesTable extends Vocabularies
     isDeleted,
     deletedAt,
     ownerId,
+    byNameOnly,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -14855,6 +14871,15 @@ class $VocabulariesTable extends Vocabularies
         ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
       );
     }
+    if (data.containsKey('by_name_only')) {
+      context.handle(
+        _byNameOnlyMeta,
+        byNameOnly.isAcceptableOrUnknown(
+          data['by_name_only']!,
+          _byNameOnlyMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -14912,6 +14937,10 @@ class $VocabulariesTable extends Vocabularies
         DriftSqlType.string,
         data['${effectivePrefix}owner_id'],
       ),
+      byNameOnly: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}by_name_only'],
+      )!,
     );
   }
 
@@ -14936,6 +14965,12 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
 
   /// The owning account once sync binds one (**v43**); NULL until then.
   final String? ownerId;
+
+  /// A list offered only when a placeholder or a scope names it (**v58**),
+  /// so a list of numbers or people stays out of every plain query's pills.
+  /// A property of the list like [isEnabled], so it syncs and is backed up
+  /// with it; false on every row the step found, which is how they behaved.
+  final bool byNameOnly;
   const VocabularyRow({
     required this.id,
     required this.name,
@@ -14949,6 +14984,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
     required this.isDeleted,
     this.deletedAt,
     this.ownerId,
+    required this.byNameOnly,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -14969,6 +15005,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
     if (!nullToAbsent || ownerId != null) {
       map['owner_id'] = Variable<String>(ownerId);
     }
+    map['by_name_only'] = Variable<bool>(byNameOnly);
     return map;
   }
 
@@ -14990,6 +15027,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
       ownerId: ownerId == null && nullToAbsent
           ? const Value.absent()
           : Value(ownerId),
+      byNameOnly: Value(byNameOnly),
     );
   }
 
@@ -15011,6 +15049,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
       ownerId: serializer.fromJson<String?>(json['ownerId']),
+      byNameOnly: serializer.fromJson<bool>(json['byNameOnly']),
     );
   }
   @override
@@ -15029,6 +15068,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
       'isDeleted': serializer.toJson<bool>(isDeleted),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
       'ownerId': serializer.toJson<String?>(ownerId),
+      'byNameOnly': serializer.toJson<bool>(byNameOnly),
     };
   }
 
@@ -15045,6 +15085,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
     bool? isDeleted,
     Value<DateTime?> deletedAt = const Value.absent(),
     Value<String?> ownerId = const Value.absent(),
+    bool? byNameOnly,
   }) => VocabularyRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -15058,6 +15099,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
     isDeleted: isDeleted ?? this.isDeleted,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     ownerId: ownerId.present ? ownerId.value : this.ownerId,
+    byNameOnly: byNameOnly ?? this.byNameOnly,
   );
   VocabularyRow copyWithCompanion(VocabulariesCompanion data) {
     return VocabularyRow(
@@ -15075,6 +15117,9 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
+      byNameOnly: data.byNameOnly.present
+          ? data.byNameOnly.value
+          : this.byNameOnly,
     );
   }
 
@@ -15092,7 +15137,8 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
           ..write('version: $version, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('deletedAt: $deletedAt, ')
-          ..write('ownerId: $ownerId')
+          ..write('ownerId: $ownerId, ')
+          ..write('byNameOnly: $byNameOnly')
           ..write(')'))
         .toString();
   }
@@ -15111,6 +15157,7 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
     isDeleted,
     deletedAt,
     ownerId,
+    byNameOnly,
   );
   @override
   bool operator ==(Object other) =>
@@ -15127,7 +15174,8 @@ class VocabularyRow extends DataClass implements Insertable<VocabularyRow> {
           other.version == this.version &&
           other.isDeleted == this.isDeleted &&
           other.deletedAt == this.deletedAt &&
-          other.ownerId == this.ownerId);
+          other.ownerId == this.ownerId &&
+          other.byNameOnly == this.byNameOnly);
 }
 
 class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
@@ -15143,6 +15191,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
   final Value<bool> isDeleted;
   final Value<DateTime?> deletedAt;
   final Value<String?> ownerId;
+  final Value<bool> byNameOnly;
   final Value<int> rowid;
   const VocabulariesCompanion({
     this.id = const Value.absent(),
@@ -15157,6 +15206,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
     this.isDeleted = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.ownerId = const Value.absent(),
+    this.byNameOnly = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   VocabulariesCompanion.insert({
@@ -15172,6 +15222,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
     this.isDeleted = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.ownerId = const Value.absent(),
+    this.byNameOnly = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -15192,6 +15243,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
     Expression<bool>? isDeleted,
     Expression<DateTime>? deletedAt,
     Expression<String>? ownerId,
+    Expression<bool>? byNameOnly,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -15207,6 +15259,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
       if (isDeleted != null) 'is_deleted': isDeleted,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (ownerId != null) 'owner_id': ownerId,
+      if (byNameOnly != null) 'by_name_only': byNameOnly,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -15224,6 +15277,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
     Value<bool>? isDeleted,
     Value<DateTime?>? deletedAt,
     Value<String?>? ownerId,
+    Value<bool>? byNameOnly,
     Value<int>? rowid,
   }) {
     return VocabulariesCompanion(
@@ -15239,6 +15293,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
       isDeleted: isDeleted ?? this.isDeleted,
       deletedAt: deletedAt ?? this.deletedAt,
       ownerId: ownerId ?? this.ownerId,
+      byNameOnly: byNameOnly ?? this.byNameOnly,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -15282,6 +15337,9 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
     if (ownerId.present) {
       map['owner_id'] = Variable<String>(ownerId.value);
     }
+    if (byNameOnly.present) {
+      map['by_name_only'] = Variable<bool>(byNameOnly.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -15303,6 +15361,7 @@ class VocabulariesCompanion extends UpdateCompanion<VocabularyRow> {
           ..write('isDeleted: $isDeleted, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('ownerId: $ownerId, ')
+          ..write('byNameOnly: $byNameOnly, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -26424,6 +26483,7 @@ typedef $$VocabulariesTableCreateCompanionBuilder =
       Value<bool> isDeleted,
       Value<DateTime?> deletedAt,
       Value<String?> ownerId,
+      Value<bool> byNameOnly,
       Value<int> rowid,
     });
 typedef $$VocabulariesTableUpdateCompanionBuilder =
@@ -26440,6 +26500,7 @@ typedef $$VocabulariesTableUpdateCompanionBuilder =
       Value<bool> isDeleted,
       Value<DateTime?> deletedAt,
       Value<String?> ownerId,
+      Value<bool> byNameOnly,
       Value<int> rowid,
     });
 
@@ -26509,6 +26570,11 @@ class $$VocabulariesTableFilterComposer
 
   ColumnFilters<String> get ownerId => $composableBuilder(
     column: $table.ownerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get byNameOnly => $composableBuilder(
+    column: $table.byNameOnly,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -26581,6 +26647,11 @@ class $$VocabulariesTableOrderingComposer
     column: $table.ownerId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get byNameOnly => $composableBuilder(
+    column: $table.byNameOnly,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$VocabulariesTableAnnotationComposer
@@ -26629,6 +26700,11 @@ class $$VocabulariesTableAnnotationComposer
 
   GeneratedColumn<String> get ownerId =>
       $composableBuilder(column: $table.ownerId, builder: (column) => column);
+
+  GeneratedColumn<bool> get byNameOnly => $composableBuilder(
+    column: $table.byNameOnly,
+    builder: (column) => column,
+  );
 }
 
 class $$VocabulariesTableTableManager
@@ -26674,6 +26750,7 @@ class $$VocabulariesTableTableManager
                 Value<bool> isDeleted = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<String?> ownerId = const Value.absent(),
+                Value<bool> byNameOnly = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => VocabulariesCompanion(
                 id: id,
@@ -26688,6 +26765,7 @@ class $$VocabulariesTableTableManager
                 isDeleted: isDeleted,
                 deletedAt: deletedAt,
                 ownerId: ownerId,
+                byNameOnly: byNameOnly,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -26704,6 +26782,7 @@ class $$VocabulariesTableTableManager
                 Value<bool> isDeleted = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<String?> ownerId = const Value.absent(),
+                Value<bool> byNameOnly = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => VocabulariesCompanion.insert(
                 id: id,
@@ -26718,6 +26797,7 @@ class $$VocabulariesTableTableManager
                 isDeleted: isDeleted,
                 deletedAt: deletedAt,
                 ownerId: ownerId,
+                byNameOnly: byNameOnly,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

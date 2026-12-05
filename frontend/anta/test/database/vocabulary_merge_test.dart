@@ -57,6 +57,7 @@ void main() {
       name: 'Pulled',
       isEnabled: false,
       sortOrder: 4,
+      byNameOnly: true,
       createdAt: DateTime.utc(2026, 5, 1).toLocal(),
       updatedAt: DateTime.utc(2026, 5, 2).toLocal(),
       hlcTimestamp: hlc,
@@ -155,6 +156,7 @@ void main() {
     final vocabulary = await db.select(db.vocabularies).getSingle();
     expect(vocabulary.isDeleted, isTrue);
     expect(vocabulary.name, 'Exercises');
+    expect(vocabulary.byNameOnly, isFalse, reason: 'a tombstone carries none');
   });
 
   test('a newer vocabulary overwrites every data column', () async {

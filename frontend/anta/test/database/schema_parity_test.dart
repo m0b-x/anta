@@ -673,7 +673,8 @@ void main() {
 
       expect(byName.keys.toSet(), {
         'id',
-        if (table == 'vocabularies') ...['name', 'is_enabled'],
+        // `by_name_only` arrived by v58's ALTER, NOT NULL like the rest.
+        if (table == 'vocabularies') ...['name', 'is_enabled', 'by_name_only'],
         if (table == 'vocabulary_items') ...['vocabulary_id', 'term'],
         'sort_order',
         'created_at',
@@ -720,6 +721,9 @@ void main() {
     // A list is offered until the user says otherwise; an install that
     // upgrades mid-edit must not silently mute its own vocabularies.
     expect(byName['is_enabled']!.read<String>('dflt_value'), '1');
+    // Every list v58 found was offered everywhere, and one a build before it
+    // pushes without the field stays so.
+    expect(byName['by_name_only']!.read<String>('dflt_value'), '0');
   });
 
   test('the event table carries the v27 CRDT block', () async {

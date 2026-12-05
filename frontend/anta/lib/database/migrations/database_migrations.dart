@@ -293,6 +293,11 @@ class DatabaseMigrations {
       toVersion: DatabaseSchema.v57LedgerTags,
       migrate: _migrateV56ToV57,
     ),
+    Migration(
+      fromVersion: DatabaseSchema.v57LedgerTags,
+      toVersion: DatabaseSchema.v58VocabularyByNameOnly,
+      migrate: _migrateV57ToV58,
+    ),
   ];
 
   Future<void> runMigrations(Migrator m, int from, int to) async {
@@ -2458,6 +2463,24 @@ class DatabaseMigrations {
     if (columns.contains('tags')) return;
     await _db.customStatement(
       'ALTER TABLE note_search_ledger ADD COLUMN tags TEXT',
+    );
+  }
+
+  /// v57→v58: `vocabularies.by_name_only`, a list offered only when a
+  /// placeholder or a scope names it
+  /// (`docs/vocabulary-autocomplete-rework-roadmap.md` §4.6, D14). False on
+  /// every row the step finds — offered everywhere, as each list was — so
+  /// nothing is backfilled, stamped or queued. The field rides the synced
+  /// row, read as false where absent: `syncSchemaVersion` stays at 48, since
+  /// a build at v57 pausing as outdated would cost more than the list it
+  /// would push back offered everywhere, which D14 accepts. The v33 shape:
+  /// no `CHECK`, the fresh path from the Drift declaration. Idempotent:
+  /// guarded by the column list.
+  Future<void> _migrateV57ToV58(Migrator m, GeneratedDatabase db) async {
+    if ((await _columnsOf('vocabularies')).contains('by_name_only')) return;
+    await _db.customStatement(
+      'ALTER TABLE vocabularies '
+      'ADD COLUMN by_name_only INTEGER NOT NULL DEFAULT 0',
     );
   }
 }

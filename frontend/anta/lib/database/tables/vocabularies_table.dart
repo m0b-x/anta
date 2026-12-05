@@ -44,6 +44,12 @@ class Vocabularies extends Table {
   /// The owning account once sync binds one (**v43**); NULL until then.
   TextColumn get ownerId => text().nullable()();
 
+  /// A list offered only when a placeholder or a scope names it (**v58**),
+  /// so a list of numbers or people stays out of every plain query's pills.
+  /// A property of the list like [isEnabled], so it syncs and is backed up
+  /// with it; false on every row the step found, which is how they behaved.
+  BoolColumn get byNameOnly => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }

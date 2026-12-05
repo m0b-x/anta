@@ -12,6 +12,11 @@ class Vocabulary extends Equatable {
   final String name;
   final bool isEnabled;
   final int sortOrder;
+
+  /// Offered only inside a placeholder or a scope that names this list, never
+  /// for a plain query — a list of numbers or people would otherwise crowd
+  /// the pills of every query.
+  final bool byNameOnly;
   final List<VocabularyItem> items;
 
   const Vocabulary({
@@ -19,6 +24,7 @@ class Vocabulary extends Equatable {
     required this.name,
     required this.isEnabled,
     required this.sortOrder,
+    this.byNameOnly = false,
     this.items = const [],
   });
 
@@ -39,6 +45,7 @@ class Vocabulary extends Equatable {
     String? name,
     bool? isEnabled,
     int? sortOrder,
+    bool? byNameOnly,
     List<VocabularyItem>? items,
   }) {
     return Vocabulary(
@@ -46,10 +53,18 @@ class Vocabulary extends Equatable {
       name: name ?? this.name,
       isEnabled: isEnabled ?? this.isEnabled,
       sortOrder: sortOrder ?? this.sortOrder,
+      byNameOnly: byNameOnly ?? this.byNameOnly,
       items: items ?? this.items,
     );
   }
 
   @override
-  List<Object?> get props => [id, name, isEnabled, sortOrder, items];
+  List<Object?> get props => [
+    id,
+    name,
+    isEnabled,
+    sortOrder,
+    byNameOnly,
+    items,
+  ];
 }

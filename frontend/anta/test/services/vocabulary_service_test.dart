@@ -320,6 +320,132 @@ void main() {
     });
   });
 
+  group('only by name', () {
+    Future<VocabularyRow> stored(String id) =>
+        (db.select(db.vocabularies)..where((t) => t.id.equals(id))).getSingle();
+
+    Future<List<SyncOutboxRow>> queued() => (db.select(
+      db.syncOutbox,
+    )..where((o) => o.syncedTable.equals('vocabularies'))).get();
+
+    test('a new list is offered everywhere unless created otherwise', () async {
+      final plain = await service.createVocabulary(name: 'Exercises');
+      final named = await service.createVocabulary(
+        name: 'People',
+        byNameOnly: true,
+      );
+
+      expect(plain.byNameOnly, isFalse);
+      expect(named.byNameOnly, isTrue);
+      expect((await stored(named.id)).byNameOnly, isTrue);
+      expect(Vocabularies.byId(named.id)!.byNameOnly, isTrue);
+    });
+
+    test('setByNameOnly stamps the row as setEnabled does, queues it and '
+        'publishes it', () async {
+      final created = await service.createVocabulary(
+        name: 'Numbers',
+        terms: const ['5x5'],
+      );
+      final before = await stored(created.id);
+      await db.syncOutboxDao.clear();
+
+      await service.setByNameOnly(created.id, true);
+
+      final after = await stored(created.id);
+      expect(after.byNameOnly, isTrue);
+      expect(after.version, before.version + 1);
+      expect(after.hlcTimestamp.compareTo(before.hlcTimestamp), greaterThan(0));
+      expect(after.deviceId, 'test-device');
+      expect(after.createdAt, before.createdAt);
+      final entry = (await queued()).single;
+      expect(entry.rowKey, created.id);
+      expect(entry.hlc, after.hlcTimestamp);
+      expect(service.vocabularies.single.byNameOnly, isTrue);
+      expect(Vocabularies.byId(created.id)!.byNameOnly, isTrue);
+      expect(service.vocabularies.single.terms, ['5x5']);
+
+      await service.setByNameOnly(created.id, false);
+      expect(service.vocabularies.single.byNameOnly, isFalse);
+      expect((await stored(created.id)).version, before.version + 2);
+    });
+
+    test('setting the flag it already holds writes nothing', () async {
+      final created = await service.createVocabulary(
+        name: 'People',
+        byNameOnly: true,
+      );
+      final before = await stored(created.id);
+      await db.syncOutboxDao.clear();
+
+      await service.setByNameOnly(created.id, true);
+
+      expect(await stored(created.id), before);
+      expect(await queued(), isEmpty);
+    });
+
+    test('an edit carries the flag with name, terms and switch, and one '
+        'that leaves it out keeps it', () async {
+      final created = await service.createVocabulary(
+        name: 'People',
+        terms: const ['Ana'],
+      );
+
+      await service.updateVocabulary(
+        id: created.id,
+        name: 'Clients',
+        terms: const ['Ana', 'Dan'],
+        isEnabled: true,
+        byNameOnly: true,
+      );
+      expect(service.vocabularies.single.byNameOnly, isTrue);
+      expect(service.vocabularies.single.name, 'Clients');
+
+      await service.updateVocabulary(
+        id: created.id,
+        name: 'Clients',
+        terms: const ['Ana', 'Dan', 'Eva'],
+        isEnabled: false,
+      );
+      final kept = service.vocabularies.single;
+      expect(kept.byNameOnly, isTrue);
+      expect(kept.isEnabled, isFalse);
+      expect(kept.terms, ['Ana', 'Dan', 'Eva']);
+    });
+
+    test('re-saving an untouched list writes nothing, the flag passed or '
+        'not', () async {
+      final created = await service.createVocabulary(
+        name: 'People',
+        terms: const ['Ana', 'Dan'],
+        byNameOnly: true,
+      );
+      final list = await stored(created.id);
+      final items = await db.vocabularyDao.getAllItems();
+      await db.syncOutboxDao.clear();
+
+      await service.updateVocabulary(
+        id: created.id,
+        name: 'People',
+        terms: const ['Ana', 'Dan'],
+        isEnabled: true,
+        byNameOnly: true,
+        snapshot: const ['Ana', 'Dan'],
+      );
+      await service.updateVocabulary(
+        id: created.id,
+        name: 'People',
+        terms: const ['Ana', 'Dan'],
+        isEnabled: true,
+        snapshot: const ['Ana', 'Dan'],
+      );
+
+      expect(await stored(created.id), list);
+      expect(await db.vocabularyDao.getAllItems(), items);
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
+    });
+  });
+
   group('backup', () {
     test('export/import round-trips lists with their terms', () async {
       await service.createVocabulary(
@@ -340,6 +466,62 @@ void main() {
       expect(restored.first.terms, ['Bench Press', 'Deadlift']);
       expect(restored.last.isEnabled, isFalse);
       expect(restored.last.terms, ['Oats']);
+    });
+
+    test('a list offered only by name keeps the flag through export and '
+        'import', () async {
+      await service.createVocabulary(name: 'Exercises', terms: const ['Row']);
+      await service.createVocabulary(
+        name: 'People',
+        terms: const ['Ana'],
+        byNameOnly: true,
+      );
+
+      final exported = await service.exportData();
+      expect(
+        [for (final entry in exported) entry['byNameOnly']],
+        [false, true],
+      );
+      await service.importData(exported);
+
+      expect(
+        [for (final v in service.vocabularies) v.byNameOnly],
+        [false, true],
+      );
+      expect(
+        [
+          for (final row in await db.vocabularyDao.getAllVocabularies())
+            row.byNameOnly,
+        ],
+        [false, true],
+      );
+    });
+
+    test('a backup written before the flag imports every list offered '
+        'everywhere', () async {
+      await service.createVocabulary(name: 'Stale', byNameOnly: true);
+
+      final skipped = await service.importData([
+        {
+          'id': 'v1',
+          'name': 'Exercises',
+          'isEnabled': true,
+          'sortOrder': 0,
+          'createdAtMs': 1700000000000,
+          'updatedAtMs': 1700000000000,
+          'items': [
+            {'id': 'i1', 'term': 'Squat', 'sortOrder': 0},
+          ],
+        },
+        {'id': 'v2', 'name': 'Meals', 'isEnabled': false, 'sortOrder': 1},
+      ]);
+
+      expect(skipped, 0);
+      final restored = service.vocabularies;
+      expect([for (final v in restored) v.name], ['Exercises', 'Meals']);
+      expect([for (final v in restored) v.byNameOnly], [false, false]);
+      expect(restored.first.terms, ['Squat']);
+      expect(restored.last.isEnabled, isFalse);
     });
 
     test('import replaces rather than merges', () async {

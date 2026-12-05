@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 
 abstract class DatabaseSchema {
-  static const int currentVersion = 57;
+  static const int currentVersion = 58;
 
   /// The version the sync space carries and every engine compares against:
   /// a space written by a higher one pauses this build as outdated. Bumped
@@ -16,7 +16,10 @@ abstract class DatabaseSchema {
   /// mark too, and an event without one of its own is shared as its
   /// category is — a build at 47 would push a category back without its
   /// mark and encode its events as private
-  /// (`docs/cloud-share-surfaces-roadmap.md` §7.4).
+  /// (`docs/cloud-share-surfaces-roadmap.md` §7.4). A vocabulary's
+  /// `byNameOnly` (v58) joined the wire without a bump: absent reads as
+  /// false, and a build at 48 that pushes a list back without it is
+  /// accepted (`docs/vocabulary-autocomplete-rework-roadmap.md` D14).
   static const int syncSchemaVersion = 48;
 
   /// The wire version that re-cut every note's body into chunks: a database
@@ -93,6 +96,7 @@ abstract class DatabaseSchema {
   static const int v55FencesAgain = 55;
   static const int v56CategorySharedPair = 56;
   static const int v57LedgerTags = 57;
+  static const int v58VocabularyByNameOnly = 58;
 }
 
 typedef MigrationStep = Future<void> Function(Migrator m, GeneratedDatabase db);

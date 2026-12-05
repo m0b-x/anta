@@ -122,6 +122,7 @@ class VocabularyService {
     required String name,
     List<String> terms = const [],
     bool isEnabled = true,
+    bool byNameOnly = false,
   }) async {
     final id = _uuid.v4();
     final sortOrder = await _dao.nextSortOrder();
@@ -131,6 +132,7 @@ class VocabularyService {
         name: Value(name.trim()),
         isEnabled: Value(isEnabled),
         sortOrder: Value(sortOrder),
+        byNameOnly: Value(byNameOnly),
       ),
     );
     await _dao.saveItems(vocabularyId: id, terms: terms);
@@ -141,18 +143,21 @@ class VocabularyService {
           name: name.trim(),
           isEnabled: isEnabled,
           sortOrder: sortOrder,
+          byNameOnly: byNameOnly,
         );
   }
 
   /// [snapshot] is the term list the editor loaded, passed straight to
   /// [VocabularyDao.saveItems]: a term a pull merged under the open editor is
   /// in neither list and survives the save instead of being tombstoned
-  /// everywhere (A1b review R23).
+  /// everywhere (A1b review R23). A null [byNameOnly] keeps the stored flag,
+  /// so a caller that does not show it never writes it.
   Future<void> updateVocabulary({
     required String id,
     required String name,
     required List<String> terms,
     required bool isEnabled,
+    bool? byNameOnly,
     List<String>? snapshot,
   }) async {
     await _dao.upsertVocabulary(
@@ -160,6 +165,7 @@ class VocabularyService {
         id: Value(id),
         name: Value(name.trim()),
         isEnabled: Value(isEnabled),
+        byNameOnly: Value.absentIfNull(byNameOnly),
       ),
     );
     await _dao.saveItems(vocabularyId: id, terms: terms, snapshot: snapshot);
@@ -169,6 +175,13 @@ class VocabularyService {
   Future<void> setEnabled(String id, bool isEnabled) async {
     await _dao.upsertVocabulary(
       VocabulariesCompanion(id: Value(id), isEnabled: Value(isEnabled)),
+    );
+    await _load();
+  }
+
+  Future<void> setByNameOnly(String id, bool byNameOnly) async {
+    await _dao.upsertVocabulary(
+      VocabulariesCompanion(id: Value(id), byNameOnly: Value(byNameOnly)),
     );
     await _load();
   }
@@ -215,6 +228,7 @@ class VocabularyService {
             name: row.name,
             isEnabled: row.isEnabled,
             sortOrder: row.sortOrder,
+            byNameOnly: row.byNameOnly,
             items: List.unmodifiable(itemsByVocabulary[row.id] ?? const []),
           ),
       ]);
@@ -249,6 +263,7 @@ class VocabularyService {
           'id': row.id,
           'name': row.name,
           'isEnabled': row.isEnabled,
+          'byNameOnly': row.byNameOnly,
           'sortOrder': row.sortOrder,
           'createdAtMs': row.createdAt.millisecondsSinceEpoch,
           'updatedAtMs': row.updatedAt.millisecondsSinceEpoch,
@@ -291,6 +306,9 @@ class VocabularyService {
             id: Value(id),
             name: Value(name),
             isEnabled: Value(map['isEnabled'] as bool? ?? true),
+            // Absent in a backup written before v58: offered everywhere, as
+            // every list was then.
+            byNameOnly: Value(map['byNameOnly'] as bool? ?? false),
             sortOrder: Value(
               map['sortOrder'] is int ? map['sortOrder'] as int : 0,
             ),

@@ -937,6 +937,7 @@ void main() {
       name: 'Exercises',
       isEnabled: false,
       sortOrder: 4,
+      byNameOnly: true,
       createdAt: created,
       updatedAt: updated,
       hlcTimestamp: hlc,
@@ -975,12 +976,60 @@ void main() {
       expect(binding.decode(envelope).isDeleted, isTrue);
       expect(binding.decode(envelope).deletedAt, deletedAt);
       expect(binding.decode(envelope).isEnabled, isTrue);
+      expect(binding.decode(envelope).byNameOnly, isFalse);
     });
 
     test('a live envelope without a valid isEnabled is refused', () async {
       await db.into(db.vocabularies).insert(row());
 
       await expectStrict(binding, 'v1', requiredKey: 'isEnabled', idKey: 'id');
+    });
+
+    test('a row a build before v58 pushed, without byNameOnly, decodes as '
+        'offered everywhere; a value of another type is refused', () async {
+      await db.into(db.vocabularies).insert(row());
+      final envelope = await encodeStored(binding, 'v1');
+      expect(envelope.data!['byNameOnly'], isTrue);
+
+      final old = binding.decode(
+        carrying(envelope, {...envelope.data!}..remove('byNameOnly')),
+      );
+      expect(old, row().copyWith(byNameOnly: false));
+
+      expect(
+        () => binding.decode(
+          carrying(envelope, {...envelope.data!, 'byNameOnly': 1}),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('vocabularies'), contains('byNameOnly')),
+          ),
+        ),
+      );
+    });
+
+    test('a pulled row without byNameOnly lands false over a list stored '
+        'with it', () async {
+      await db.into(db.vocabularies).insert(row());
+      final envelope = await encodeStored(binding, 'v1');
+      final pulled = SyncEnvelope(
+        table: envelope.table,
+        rowKey: envelope.rowKey,
+        hlc: 'ffffffffffff:0001:remote',
+        deviceId: 'dev-b',
+        version: envelope.version + 1,
+        op: envelope.op,
+        ownerId: envelope.ownerId,
+        data: {...envelope.data!}..remove('byNameOnly'),
+      );
+
+      await binding.mergeRemote(db, pulled);
+
+      final stored = await db.select(db.vocabularies).getSingle();
+      expect(stored.byNameOnly, isFalse, reason: 'D14, known and accepted');
+      expect(stored.hlcTimestamp, 'ffffffffffff:0001:remote');
     });
   });
 
@@ -1012,6 +1061,7 @@ void main() {
               name: 'Exercises',
               isEnabled: true,
               sortOrder: 0,
+              byNameOnly: false,
               createdAt: created,
               updatedAt: updated,
               hlcTimestamp: hlc,
@@ -1855,6 +1905,12 @@ const String _wireChanged =
 /// row's; the folders group and the marked-event and marked-category cases
 /// above pin it for a marked one, and `sync_share_push_test.dart` what the
 /// documents say.
+///
+/// Still wire 48, by decision: a vocabulary's `byNameOnly` (schema v58) is
+/// read as false where absent, and a build before it that edits the list
+/// pushes it back without the key — D14 of
+/// `docs/vocabulary-autocomplete-rework-roadmap.md` accepts that over
+/// pausing every such build as outdated.
 const Map<String, Set<String>> _wireKeys = {
   'content_chunks': {'hash', 'gz', 'length'},
   'calendar_categories': {
@@ -2076,6 +2132,7 @@ const Map<String, Set<String>> _wireKeys = {
     'id',
     'name',
     'isEnabled',
+    'byNameOnly',
     'sortOrder',
     'createdAtMs',
     'updatedAtMs',

@@ -42,6 +42,7 @@ final class VocabulariesBinding extends SyncTableBinding<VocabularyRow> {
         'id': row.id,
         'name': row.name,
         'isEnabled': row.isEnabled,
+        'byNameOnly': row.byNameOnly,
         'sortOrder': row.sortOrder,
         'createdAtMs': row.createdAt.millisecondsSinceEpoch,
         'updatedAtMs': row.updatedAt.millisecondsSinceEpoch,
@@ -57,6 +58,10 @@ final class VocabulariesBinding extends SyncTableBinding<VocabularyRow> {
       id: envelope.rowKey,
       name: f.field<String>('name', ''),
       isEnabled: f.field<bool>('isEnabled', true),
+      // A build before v58 pushes the row without it: offered everywhere,
+      // which D14 of the autocomplete rework's record accepts. A value of
+      // another type is still refused.
+      byNameOnly: f.nullable<bool>('byNameOnly') ?? false,
       sortOrder: f.field<int>('sortOrder', 0),
       createdAt: f.fieldMs('createdAtMs'),
       updatedAt: f.fieldMs('updatedAtMs'),
