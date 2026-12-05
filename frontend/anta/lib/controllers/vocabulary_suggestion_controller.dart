@@ -5,7 +5,6 @@ import 'package:re_editor/re_editor.dart';
 import '../constants/tag_catalog.dart';
 import '../constants/vocabularies.dart';
 import '../models/vocabulary.dart';
-import '../services/folder_search_service.dart';
 import '../utils/ghost_text.dart';
 import '../utils/markdown_editor_span_builder.dart';
 import '../utils/tag_extractor.dart';
@@ -511,7 +510,9 @@ class VocabularySuggestionController
     for (final candidate in VocabularyMatcher.match(
       _tagCandidates,
       match.query,
-      limit: VocabularyMatcher.maxResults + 1,
+      options: const VocabularyMatchOptions(
+        limit: VocabularyMatcher.maxResults + 1,
+      ),
     )) {
       if (candidate.term == written) continue;
       suggestions.add(candidate);
@@ -600,9 +601,8 @@ class VocabularySuggestionController
       for (final tag in extractTags(line, cache: false)) {
         if (!seen.add(tag)) continue;
         tags.add(
-          VocabularyCandidate(
+          VocabularyCandidate.of(
             term: '#$tag',
-            foldedTerm: '#${normalizeForSearch(tag)}',
             vocabularyId: TagCatalog.sourceId,
             vocabularyName: '',
             vocabularySortOrder: 0,

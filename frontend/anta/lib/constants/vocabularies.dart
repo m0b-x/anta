@@ -94,18 +94,15 @@ class Vocabularies {
       final folded = <String>{};
       // Section headers organise the list; they are never offered as terms.
       for (final item in vocabulary.suggestibleItems) {
-        final foldedTerm = normalizeForSearch(item.term);
-        if (!folded.add(foldedTerm)) continue;
-        candidates.add(
-          VocabularyCandidate(
-            term: item.term,
-            foldedTerm: foldedTerm,
-            vocabularyId: vocabulary.id,
-            vocabularyName: vocabulary.name,
-            vocabularySortOrder: vocabulary.sortOrder,
-            itemSortOrder: item.sortOrder,
-          ),
+        final candidate = VocabularyCandidate.of(
+          term: item.term,
+          vocabularyId: vocabulary.id,
+          vocabularyName: vocabulary.name,
+          vocabularySortOrder: vocabulary.sortOrder,
+          itemSortOrder: item.sortOrder,
         );
+        if (!folded.add(candidate.foldedTerm)) continue;
+        candidates.add(candidate);
       }
     }
     _candidates = List.unmodifiable(candidates);

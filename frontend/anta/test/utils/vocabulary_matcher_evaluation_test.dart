@@ -1,0 +1,633 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/utils/vocabulary_matcher.dart';
+
+/// The matcher judged the way it is used: a person with a few lists reaches
+/// for one term and types as little of it as a phone keyboard in the middle
+/// of a set allows — its first letters, its initials, the starts of two of
+/// its words, the same with a slip of the thumb.
+///
+/// The lists are synthetic — nobody's notes are in the tree — but shaped like
+/// the ones the feature was built for: a training list of some sixty
+/// exercises under section headings, full of terms that share a word
+/// ("Bench Press", "Incline Bench Press", "Close-Grip Bench Press", five
+/// kinds of curl), a meals list, a short list of people, and Romanian and
+/// German terms that are typed without their diacritics.
+///
+/// Two kinds of figure:
+/// - **per way of reaching** — for each [_Reach], over every term it applies
+///   to: how often the term meant is the first pill, among the first three
+///   (what a 360-wide phone shows without scrolling the strip), and offered
+///   at all;
+/// - **letters to the pill** — typing a term from its start, how many letters
+///   it takes until that term is among the first three pills, and until it is
+///   the first. This is the feature's whole value: a completion has to cost
+///   less than the word.
+///
+/// The floors sit a little under what was measured, so a change to the
+/// ranking fails here with the new figures in the message rather than
+/// passing unnoticed. To measure again after such a change, run this file
+/// with `--dart-define=VOCABULARY_EVALUATION_PRINT=true`: every figure is
+/// printed, the ones above their floors too.
+void main() {
+  final lists = _Lists.build();
+
+  if (const bool.fromEnvironment('VOCABULARY_EVALUATION_PRINT')) {
+    setUpAll(() {
+      for (final seed in [7, 1, 2, 3, 5, 8, 13]) {
+        _measure(lists, seed: seed).forEach((reach, figures) {
+          // ignore: avoid_print
+          print('seed $seed, ${reach.name}: $figures');
+        });
+      }
+      // ignore: avoid_print
+      print(_lettersToPill(lists));
+      // ignore: avoid_print
+      print(_noise(lists));
+    });
+  }
+
+  test('the lists are the size the figures were measured on', () {
+    expect(lists.candidates, hasLength(114));
+  });
+
+  group('per way of reaching', () {
+    final measured = _measure(lists, seed: 7);
+
+    void floors(
+      _Reach reach, {
+      required double first,
+      required double firstThree,
+      required double offered,
+    }) {
+      final figures = measured[reach]!;
+      final reason = '${reach.name}: $figures';
+      expect(figures.first, greaterThanOrEqualTo(first), reason: reason);
+      expect(
+        figures.firstThree,
+        greaterThanOrEqualTo(firstThree),
+        reason: reason,
+      );
+      expect(figures.offered, greaterThanOrEqualTo(offered), reason: reason);
+    }
+
+    // Measured 2026-12-05 on the nine-class matcher (the rework's §4.1,
+    // Smart, as listed); the four-tier matcher before it in brackets.
+
+    test('the start of a later word', () {
+      // Measured: first 0.587 (54 of 92), first three 0.880, offered 1.000
+      // [the same]. Several terms share most such words, and the list's
+      // order decides among them.
+      floors(_Reach.laterWord, first: 0.56, firstThree: 0.85, offered: 0.97);
+    });
+
+    test('the initials of its words', () {
+      // Measured: first 0.674 (62 of 92), first three 0.902, offered 1.000
+      // [0.250, 0.424, 0.696]. What still misses is by the classes' order:
+      // two letters that start another term (`le`, `tr`) or one of its
+      // later words (`be` → Incline Bench Press, `gy` → Main Gym), or two
+      // terms with the same initials (`lp`: Lat Pulldown, Leg Press).
+      floors(_Reach.initials, first: 0.65, firstThree: 0.88, offered: 0.97);
+    });
+
+    test('the starts of two of its words', () {
+      // Measured: first 0.989 (91 of 92), first three 1.000, offered 1.000
+      // [0.913, 0.957, 0.957].
+      floors(_Reach.twoWords, first: 0.96, firstThree: 0.97, offered: 0.97);
+    });
+
+    test('the same two starts the other way round', () {
+      // Measured: first 0.967 (89 of 92), first three 1.000, offered 1.000
+      // [nothing reached].
+      floors(_Reach.swapped, first: 0.94, firstThree: 0.97, offered: 0.97);
+    });
+
+    test('its first word without the vowels', () {
+      // Measured: first 0.853 (81 of 95), first three 0.989, offered 1.000
+      // [0.726, 0.926, 1.000].
+      floors(_Reach.skeleton, first: 0.83, firstThree: 0.96, offered: 0.97);
+    });
+
+    test('a slip of the thumb in its first letters', () {
+      // Measured: first 0.849 (387 of 456), first three 0.910, offered
+      // 0.910 [0.241, 0.279, 0.283]. What is not offered is outside a
+      // slip by design: a swap that moves the first letter (`ebnch`), and a
+      // slip in a later word cut to one or two letters (`leg rp`).
+      floors(_Reach.slip, first: 0.82, firstThree: 0.88, offered: 0.88);
+    });
+  });
+
+  test('letters to the pill, typing a term from its start', () {
+    // Measured 2026-12-05: 1.61 letters until the term is among the first
+    // three pills, 2.69 until it is the first, over 114 terms whose folded
+    // form averages 11.9 letters — the same on both matchers.
+    final cost = _lettersToPill(lists);
+    final reason = '$cost';
+    expect(cost.toFirstThree, lessThanOrEqualTo(1.75), reason: reason);
+    expect(cost.toFirst, lessThanOrEqualTo(2.85), reason: reason);
+  });
+
+  test('a word that is no term is offered little', () {
+    // The other side of forgiving a slip: a word of the note that names
+    // nothing in the lists should not fill the bar. Measured 2026-12-05 on
+    // the nine-class matcher: 0.152 of 46 words offered something, one
+    // pill each (six read as a slip — `knee` → Kniebeuge — and `right` as
+    // inside Upright Row), 0.15 pills a word; the four-tier matcher offered
+    // 0.109, 0.11 pills a word. The rework's bar is 0.20 and 0.35.
+    final noise = _noise(lists);
+    final reason = '$noise';
+    expect(noise.share, lessThanOrEqualTo(0.17), reason: reason);
+    expect(noise.pills, lessThanOrEqualTo(0.20), reason: reason);
+  });
+
+  test('other seeds slip differently and hold the same floor', () {
+    // Measured: offered 0.895 to 0.921 over the six seeds [0.289 to 0.305].
+    for (final seed in [1, 2, 3, 5, 8, 13]) {
+      final figures = _measure(lists, seed: seed)[_Reach.slip]!;
+      expect(
+        figures.offered,
+        greaterThanOrEqualTo(0.88),
+        reason: 'seed $seed: $figures',
+      );
+    }
+  });
+}
+
+/// The ways a person reaches for a term without typing it out.
+enum _Reach {
+  /// The first letters of a word that is not the first: `pres` for "Bench
+  /// Press". Several terms share most such words, so the list's order
+  /// decides among them and the term meant is often not the first.
+  laterWord,
+
+  /// One letter per word: `bp`, `ibp`.
+  initials,
+
+  /// Three letters of the first word, a space, two of the second: `ben pr`.
+  twoWords,
+
+  /// The same two starts in the other order: `pr ben`.
+  swapped,
+
+  /// The first word with the vowels after its first letter dropped: `bnch`.
+  skeleton,
+
+  /// The first letters of the term with one slip: two letters swapped, a
+  /// neighbouring key, a letter dropped or doubled.
+  slip,
+}
+
+class _Figures {
+  int asked = 0;
+  int hitFirst = 0;
+  int hitFirstThree = 0;
+  int hitOffered = 0;
+
+  double get first => asked == 0 ? 1 : hitFirst / asked;
+  double get firstThree => asked == 0 ? 1 : hitFirstThree / asked;
+  double get offered => asked == 0 ? 1 : hitOffered / asked;
+
+  void record(int rank) {
+    asked++;
+    if (rank < 0) return;
+    hitOffered++;
+    if (rank < 3) hitFirstThree++;
+    if (rank == 0) hitFirst++;
+  }
+
+  @override
+  String toString() =>
+      'first ${first.toStringAsFixed(3)} ($hitFirst of $asked), '
+      'first three ${firstThree.toStringAsFixed(3)}, '
+      'offered ${offered.toStringAsFixed(3)}';
+}
+
+class _Cost {
+  final double toFirstThree;
+  final double toFirst;
+  final double length;
+  final int terms;
+
+  const _Cost(this.toFirstThree, this.toFirst, this.length, this.terms);
+
+  @override
+  String toString() =>
+      '${toFirstThree.toStringAsFixed(2)} letters to the first three, '
+      '${toFirst.toStringAsFixed(2)} to the first, over $terms terms of '
+      '${length.toStringAsFixed(1)} letters';
+}
+
+/// Where [candidate] stands among the pills offered for [query], or -1.
+int _rankOf(_Lists lists, String query, VocabularyCandidate candidate) {
+  final offered = VocabularyMatcher.match(lists.candidates, query);
+  for (var i = 0; i < offered.length; i++) {
+    if (identical(offered[i], candidate)) return i;
+  }
+  return -1;
+}
+
+Map<_Reach, _Figures> _measure(_Lists lists, {required int seed}) {
+  final random = Random(seed);
+  final measured = {for (final reach in _Reach.values) reach: _Figures()};
+
+  for (final candidate in lists.candidates) {
+    final words = candidate.foldedTerm
+        .split(_separators)
+        .where((word) => word.isNotEmpty)
+        .toList();
+
+    if (words.length >= 2) {
+      final last = words.last;
+      measured[_Reach.laterWord]!.record(
+        _rankOf(lists, _head(last, 4), candidate),
+      );
+      measured[_Reach.initials]!.record(
+        _rankOf(lists, [for (final word in words) word[0]].join(), candidate),
+      );
+      final first = _head(words[0], 3);
+      final second = _head(words[1], 2);
+      measured[_Reach.twoWords]!.record(
+        _rankOf(lists, '$first $second', candidate),
+      );
+      measured[_Reach.swapped]!.record(
+        _rankOf(lists, '$second $first', candidate),
+      );
+    }
+
+    final skeleton = _skeleton(words[0]);
+    if (skeleton.length >= 3 && skeleton != words[0]) {
+      measured[_Reach.skeleton]!.record(_rankOf(lists, skeleton, candidate));
+    }
+
+    // Four slips per term: each kind once, at a place the seed picks.
+    final typed = _head(candidate.foldedTerm, 6);
+    if (typed.length >= 4) {
+      for (final kind in _Slip.values) {
+        measured[_Reach.slip]!.record(
+          _rankOf(lists, _slip(typed, kind, random), candidate),
+        );
+      }
+    }
+  }
+  return measured;
+}
+
+_Cost _lettersToPill(_Lists lists) {
+  var toFirstThree = 0;
+  var toFirst = 0;
+  var length = 0;
+
+  for (final candidate in lists.candidates) {
+    final term = candidate.foldedTerm;
+    length += term.length;
+    // A term never offered first even when typed whole costs its length
+    // and one more: the person typed it all and still had to look.
+    var first = term.length + 1;
+    var firstThree = term.length + 1;
+    for (var typed = 1; typed <= term.length; typed++) {
+      final rank = _rankOf(lists, term.substring(0, typed), candidate);
+      if (rank < 0) continue;
+      if (rank < 3 && typed < firstThree) firstThree = typed;
+      if (rank == 0 && typed < first) first = typed;
+      if (first <= typed) break;
+    }
+    toFirstThree += firstThree;
+    toFirst += first;
+  }
+
+  final terms = lists.candidates.length;
+  return _Cost(toFirstThree / terms, toFirst / terms, length / terms, terms);
+}
+
+class _Noise {
+  /// The share of [_strangers] that are offered at least one pill.
+  final double share;
+
+  /// The pills offered per stranger, on average.
+  final double pills;
+
+  const _Noise(this.share, this.pills);
+
+  @override
+  String toString() =>
+      '${share.toStringAsFixed(3)} of ${_strangers.length} words offered '
+      'something, ${pills.toStringAsFixed(2)} pills a word';
+}
+
+_Noise _noise(_Lists lists) {
+  var offered = 0;
+  var pills = 0;
+  for (final word in _strangers) {
+    final count = VocabularyMatcher.match(lists.candidates, word).length;
+    if (count > 0) offered++;
+    pills += count;
+  }
+  return _Noise(offered / _strangers.length, pills / _strangers.length);
+}
+
+/// Words a training note holds that start no word of any term in [_lists],
+/// in the three languages, written as a phone types them.
+const List<String> _strangers = [
+  'today',
+  'felt',
+  'great',
+  'tired',
+  'minutes',
+  'after',
+  'work',
+  'heavy',
+  'light',
+  'again',
+  'tomorrow',
+  'morning',
+  'evening',
+  'week',
+  'better',
+  'slow',
+  'fast',
+  'pain',
+  'left',
+  'right',
+  'knee',
+  'sleep',
+  'water',
+  'notes',
+  'easy',
+  'hard',
+  'long',
+  'short',
+  'warm',
+  'cold',
+  'weight',
+  'heute',
+  'morgen',
+  'mude',
+  'schwer',
+  'woche',
+  'langsam',
+  'schnell',
+  'azi',
+  'obosit',
+  'bine',
+  'greu',
+  'durere',
+  'somn',
+  'incet',
+  'repede',
+];
+
+final RegExp _separators = RegExp(r'[\s\-]+');
+
+String _head(String text, int length) =>
+    text.length <= length ? text : text.substring(0, length);
+
+String _skeleton(String word) {
+  final buffer = StringBuffer(word[0]);
+  for (var i = 1; i < word.length; i++) {
+    if (!'aeiou'.contains(word[i])) buffer.write(word[i]);
+  }
+  return buffer.toString();
+}
+
+enum _Slip { swapped, neighbour, dropped, doubled }
+
+/// Keys beside each letter on a QWERTY phone keyboard, the same row only: a
+/// thumb lands left or right of its key far more often than above it.
+const Map<String, String> _neighbours = {
+  'q': 'w',
+  'w': 'qe',
+  'e': 'wr',
+  'r': 'et',
+  't': 'ry',
+  'y': 'tu',
+  'u': 'yi',
+  'i': 'uo',
+  'o': 'ip',
+  'p': 'o',
+  'a': 's',
+  's': 'ad',
+  'd': 'sf',
+  'f': 'dg',
+  'g': 'fh',
+  'h': 'gj',
+  'j': 'hk',
+  'k': 'jl',
+  'l': 'k',
+  'z': 'x',
+  'x': 'zc',
+  'c': 'xv',
+  'v': 'cb',
+  'b': 'vn',
+  'n': 'bm',
+  'm': 'n',
+};
+
+/// [typed] with one slip of [kind], never on its first letter: the first
+/// key of a word is the one a person looks at.
+String _slip(String typed, _Slip kind, Random random) {
+  final letters = <int>[
+    for (var i = 1; i < typed.length; i++)
+      if (_neighbours.containsKey(typed[i])) i,
+  ];
+  if (letters.isEmpty) return typed;
+  final at = letters[random.nextInt(letters.length)];
+
+  switch (kind) {
+    case _Slip.swapped:
+      // With the letter before it; a pair of the same letter swaps to
+      // itself, so the pair after is tried instead.
+      for (final i in [at, ...letters]) {
+        if (typed[i] != typed[i - 1] && typed[i - 1] != ' ') {
+          return typed.substring(0, i - 1) +
+              typed[i] +
+              typed[i - 1] +
+              typed.substring(i + 1);
+        }
+      }
+      return typed;
+    case _Slip.neighbour:
+      final beside = _neighbours[typed[at]]!;
+      return typed.substring(0, at) +
+          beside[random.nextInt(beside.length)] +
+          typed.substring(at + 1);
+    case _Slip.dropped:
+      return typed.substring(0, at) + typed.substring(at + 1);
+    case _Slip.doubled:
+      return typed.substring(0, at) + typed[at] + typed.substring(at);
+  }
+}
+
+/// A person's lists as the facade publishes them: every term folded once,
+/// in the order of the lists and of the lines inside each.
+class _Lists {
+  final List<VocabularyCandidate> candidates;
+
+  const _Lists(this.candidates);
+
+  static _Lists build() {
+    final candidates = <VocabularyCandidate>[];
+    for (final (listIndex, list) in _lists.indexed) {
+      for (final (itemIndex, term) in list.terms.indexed) {
+        candidates.add(
+          VocabularyCandidate.of(
+            term: term,
+            vocabularyId: 'list-$listIndex',
+            vocabularyName: list.name,
+            vocabularySortOrder: listIndex,
+            itemSortOrder: itemIndex,
+          ),
+        );
+      }
+    }
+    return _Lists(List.unmodifiable(candidates));
+  }
+}
+
+typedef _List = ({String name, List<String> terms});
+
+const List<_List> _lists = [
+  (
+    name: 'Exercises',
+    terms: [
+      // Chest
+      'Bench Press',
+      'Incline Bench Press',
+      'Decline Bench Press',
+      'Dumbbell Fly',
+      'Cable Crossover',
+      'Push-up',
+      'Chest Dip',
+      // Back
+      'Deadlift',
+      'Pull-up',
+      'Chin-up',
+      'Barbell Row',
+      'Dumbbell Row',
+      'Lat Pulldown',
+      'Seated Cable Row',
+      'Face Pull',
+      'Back Extension',
+      // Legs
+      'Squat',
+      'Front Squat',
+      'Goblet Squat',
+      'Bulgarian Split Squat',
+      'Leg Press',
+      'Leg Extension',
+      'Leg Curl',
+      'Romanian Deadlift',
+      'Hip Thrust',
+      'Walking Lunge',
+      'Calf Raise',
+      // Shoulders
+      'Overhead Press',
+      'Arnold Press',
+      'Lateral Raise',
+      'Rear Delt Fly',
+      'Upright Row',
+      'Shrug',
+      // Arms
+      'Barbell Curl',
+      'Hammer Curl',
+      'Preacher Curl',
+      'Triceps Pushdown',
+      'Skull Crusher',
+      'Close-Grip Bench Press',
+      'Dips',
+      // Core
+      'Plank',
+      'Hanging Leg Raise',
+      'Cable Crunch',
+      'Russian Twist',
+      'Ab Wheel Rollout',
+      // Cardio
+      'Treadmill Run',
+      'Rowing Machine',
+      'Assault Bike',
+      'Jump Rope',
+      'Stair Climber',
+      // As a Romanian and a German speaker would list them.
+      'Împins la piept',
+      'Genuflexiuni',
+      'Îndreptări',
+      'Tracțiuni la bară',
+      'Fandări',
+      'Ramat cu haltera',
+      'Kniebeuge',
+      'Kreuzheben',
+      'Klimmzüge',
+      'Bankdrücken',
+      'Überzüge',
+      'Rudern am Kabel',
+    ],
+  ),
+  (
+    name: 'Meals',
+    terms: [
+      'Oatmeal',
+      'Greek Yogurt',
+      'Scrambled Eggs',
+      'Chicken Breast',
+      'Chicken Salad',
+      'Rice and Beans',
+      'Protein Shake',
+      'Protein Bar',
+      'Tuna Salad',
+      'Peanut Butter Toast',
+      'Avocado Toast',
+      'Cottage Cheese',
+      'Banana',
+      'Salmon and Rice',
+      'Pasta Bolognese',
+      'Beef Stir Fry',
+      'Lentil Soup',
+      'Omelette',
+      'Trail Mix',
+      'Black Coffee',
+      'Ciorbă de pui',
+      'Mămăligă cu brânză',
+      'Sarmale',
+      'Salată de vinete',
+      'Papanași',
+      'Rührei',
+      'Käsebrot',
+      'Müsli mit Joghurt',
+      'Hähnchen mit Reis',
+      'Quark',
+    ],
+  ),
+  (
+    name: 'People',
+    terms: [
+      'Andrei Popescu',
+      'Maria Ionescu',
+      'Bogdan Stan',
+      'Ana Dumitru',
+      'Ștefan Radu',
+      'Ioana Marin',
+      'Paul Becker',
+      'Petra Schmidt',
+      'Stefan Müller',
+      'Jürgen Kraus',
+      'Sarah Brown',
+      'Sam Parker',
+    ],
+  ),
+  (
+    name: 'Places',
+    terms: [
+      'Main Gym',
+      'Home Gym',
+      'Hotel Gym',
+      'Park Run Loop',
+      'Swimming Pool',
+      'Climbing Hall',
+      'Office',
+      'Client Site',
+      'Parcul Herăstrău',
+      'Sala Polivalentă',
+    ],
+  ),
+];

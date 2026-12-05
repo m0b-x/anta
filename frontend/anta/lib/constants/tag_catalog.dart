@@ -32,9 +32,8 @@ class TagCatalog {
     _all = List.unmodifiable(tags);
     _candidates = List.unmodifiable([
       for (final (i, tag) in tags.indexed)
-        VocabularyCandidate(
+        VocabularyCandidate.of(
           term: '#${tag.tag}',
-          foldedTerm: '#${tag.folded}',
           vocabularyId: sourceId,
           vocabularyName: '',
           vocabularySortOrder: 0,

@@ -21,9 +21,8 @@ import 'package:anta/widgets/vocabulary_suggestion_bar.dart';
 /// scale, or the editor jumps each time a session opens or closes.
 void main() {
   VocabularyCandidate candidate(String term, String list) =>
-      VocabularyCandidate(
+      VocabularyCandidate.of(
         term: term,
-        foldedTerm: term.toLowerCase(),
         vocabularyId: list,
         vocabularyName: list,
         vocabularySortOrder: 0,

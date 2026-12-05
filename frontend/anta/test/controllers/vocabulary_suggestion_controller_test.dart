@@ -433,21 +433,17 @@ void main() {
       expect(suggestions.value, isNull, reason: 'a bare # may be a heading');
 
       type('#l');
-      // `#mobile` holds `#l` as a subsequence, the matcher's last tier.
-      expect(offered(), [
-        '#legpress',
-        '#Legday',
-        '#legdays',
-        '#lunge',
-        '#mobile',
-      ]);
+      // `#mobile` holds `#l` as scattered letters, which Smart reads only
+      // from three letters on.
+      expect(offered(), ['#legpress', '#Legday', '#legdays', '#lunge']);
       expect(suggestions.value!.start, 0);
       expect(suggestions.value!.end, 2);
       expect(suggestions.value!.atLineStart, isTrue);
       expect(suggestions.value!.scopeNames, isEmpty);
 
       type('squats #legd');
-      expect(offered(), ['#Legday', '#legdays']);
+      // `#legpress` is one slip away (`legd` for `legp`), behind the prefixes.
+      expect(offered(), ['#Legday', '#legdays', '#legpress']);
       expect(suggestions.value!.atLineStart, isFalse);
     });
 
@@ -533,7 +529,8 @@ void main() {
         trigger: '@',
         isFenceLine: (line) => line == 1,
       );
-      typeAt('intro\n#mobster\n#mobs', 2);
+      // `#mobst`, not `#mobs`: that is one slip from the catalog's `#mobile`.
+      typeAt('intro\n#mobster\n#mobst', 2);
 
       expect(suggestions.value, isNull);
     });
@@ -600,7 +597,8 @@ void main() {
 
       editor.replaceSelection('s');
       expect(editor.codeLines[0].text, '#Legdays x');
-      expect(offered(), ['#legdays']);
+      // `#Legday` comes back as one slip from what is written now.
+      expect(offered(), ['#legdays', '#Legday']);
     });
 
     test('a completion adds a space only when the tag ends the line', () {
@@ -689,7 +687,7 @@ void main() {
         );
         editor.replaceSelection('s');
         expect(editor.codeLines[0].text, 'squats #Legdays x');
-        expect(offered(), ['#legdays']);
+        expect(offered(), ['#legdays', '#Legday']);
 
         editor.selection = const CodeLineSelection.collapsed(
           index: 0,
@@ -727,7 +725,7 @@ void main() {
         expect(suggestions.value, isNull, reason: 'redo is not typing');
 
         editor.replaceSelection('s');
-        expect(offered(), ['#legdays']);
+        expect(offered(), ['#legdays', '#Legday']);
       });
 
       test('an undo inside an open session shuts it until the next typed '
