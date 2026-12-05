@@ -2,6 +2,8 @@
 
 Reference, not rules. Written 2026-10-21 from a research pass (three researchers, three adversarial verifiers that re-opened every source, one completeness critic: 139 practices checked, 43 corrected at the source, 36 additions). Every fact carries its source and date; "date unknown" means the page is undated. Pinned to the toolchain in use: Flutter 3.44.2 stable (2026-06-10), Dart 3.12.2 (pubspec floor `^3.10.4`), DevTools 2.57, `flutter_lints` 6.0 / `lints` 6.1. docs.flutter.dev and api.flutter.dev describe Flutter 3.47 since 2026-08-12 (some pages import `material_ui`, call Impeller the desktop default, treat `header` as a no-op) — when a page and the local 3.44.2 SDK source disagree, the source wins. Read only the section the task needs.
 
+**Since 2026-12-05 the app is on Flutter 3.50.2 / Dart 3.14.2 and draws with `material_ui` 1.12.0 / `cupertino_ui` 1.1.7, not the SDK's own Material** (`docs/flutter-3.50-upgrade.md`). The facts below were verified against 3.44.2's in-SDK Material and have not been checked again: the golden matrix came through the move unchanged, so what the app's surfaces already use draws the same, but a default, a token or a widget this file says is missing may differ in `material_ui` — §5 above all. Where a fact here and the resolved package source disagree, the source wins, and the fact is corrected here with its date.
+
 ## Contents
 
 1. The rule stack — what wins when sources disagree

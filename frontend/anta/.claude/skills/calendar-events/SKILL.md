@@ -95,6 +95,7 @@ Chain: `references/schema-lineage.md`. Rules for every version:
 - The left edge is **one lane**: exactly one of cell and rail paints the runner-up; the rail base takes `baseShare` 0.5, never a slot; `dot` untouched.
 - `strong` fasting reaches cells only via `cellStyleForUtcDay`, gated on `showFasting`.
 - Every `TableCalendar` takes weekday labels from `CalendarDaysOfWeek`.
+- Every `TableCalendar` that shows the package's own header sits in `LegacyMaterialScope` (`lib/widgets/legacy_material_scope.dart`): the package draws its chevrons with the SDK's Material, which cannot see the app's (`flutter-principles` §10).
 
 ## Categories and icons
 
