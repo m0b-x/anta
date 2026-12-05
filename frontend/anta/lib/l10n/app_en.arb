@@ -742,6 +742,260 @@
   "@vocabularyDeleted": {
     "description": "Snackbar shown after a vocabulary is deleted"
   },
+  "vocabularyByNameOnly": "Only by name",
+  "@vocabularyByNameOnly": {
+    "description": "Switch on a word list: its terms are offered only after its name is typed"
+  },
+  "vocabularyEditAs": "Edit as",
+  "@vocabularyEditAs": {
+    "description": "Label of the list editor's segmented choice between the list and the text view"
+  },
+  "vocabularyViewList": "List",
+  "@vocabularyViewList": {
+    "description": "Segment of the list editor's view choice: edit the terms as rows"
+  },
+  "vocabularyViewText": "Text",
+  "@vocabularyViewText": {
+    "description": "Segment of the list editor's view choice: edit the terms as plain text"
+  },
+  "vocabularyAddTerm": "Add term",
+  "@vocabularyAddTerm": {
+    "description": "Add row of the list editor's terms that sit under no section"
+  },
+  "vocabularyAddTermTo": "Add to {section}",
+  "@vocabularyAddTermTo": {
+    "description": "Add row at the end of one section of the list editor",
+    "placeholders": {
+      "section": {
+        "type": "String"
+      }
+    }
+  },
+  "vocabularyNewTerm": "New term",
+  "@vocabularyNewTerm": {
+    "description": "Hint of the list editor's field that adds a term"
+  },
+  "vocabularyTermExists": "Already in the list",
+  "@vocabularyTermExists": {
+    "description": "Caption under the term field when the typed term is already in the list"
+  },
+  "vocabularyAddSection": "Add section",
+  "@vocabularyAddSection": {
+    "description": "Action that adds a section heading to a word list"
+  },
+  "vocabularyNewSection": "New section",
+  "@vocabularyNewSection": {
+    "description": "Title of the prompt that names a new section"
+  },
+  "vocabularySectionName": "Section name",
+  "@vocabularySectionName": {
+    "description": "Hint of the field that names or renames a section"
+  },
+  "vocabularySectionExists": "A section with this name exists",
+  "@vocabularySectionExists": {
+    "description": "Caption when a section name is already taken in the list"
+  },
+  "vocabularyRenameSection": "Rename section",
+  "@vocabularyRenameSection": {
+    "description": "Section menu item and prompt title for renaming a section"
+  },
+  "vocabularySectionActions": "Section actions",
+  "@vocabularySectionActions": {
+    "description": "Tooltip of a section heading's more button"
+  },
+  "vocabularyListActions": "List actions",
+  "@vocabularyListActions": {
+    "description": "Tooltip of a word list row's more button"
+  },
+  "vocabularyOff": "Off",
+  "@vocabularyOff": {
+    "description": "State shown on a word list or section that is switched off"
+  },
+  "vocabularySwitchOff": "Switch off",
+  "@vocabularySwitchOff": {
+    "description": "Menu item that switches a word list or section off"
+  },
+  "vocabularySwitchOn": "Switch on",
+  "@vocabularySwitchOn": {
+    "description": "Menu item that switches a word list or section on"
+  },
+  "vocabularyMoveUp": "Move up",
+  "@vocabularyMoveUp": {
+    "description": "Menu item and screen-reader action that moves a list, section or term up"
+  },
+  "vocabularyMoveDown": "Move down",
+  "@vocabularyMoveDown": {
+    "description": "Menu item and screen-reader action that moves a list, section or term down"
+  },
+  "vocabularyDeleteHeading": "Delete heading only",
+  "@vocabularyDeleteHeading": {
+    "description": "Section menu item that removes the heading and keeps its terms"
+  },
+  "vocabularyDeleteSection": "Delete section and terms",
+  "@vocabularyDeleteSection": {
+    "description": "Section menu item that removes the heading and every term under it"
+  },
+  "vocabularyDeleteSectionConfirm": "{count, plural, =1{Delete \"{name}\" and its term?} other{Delete \"{name}\" and its {count} terms?}}",
+  "@vocabularyDeleteSectionConfirm": {
+    "description": "Confirmation before deleting a section with its terms",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabularyEditTerm": "Edit term",
+  "@vocabularyEditTerm": {
+    "description": "Title of the sheet that edits one term"
+  },
+  "vocabularyTermHint": "Term",
+  "@vocabularyTermHint": {
+    "description": "Hint of the term sheet's text field"
+  },
+  "vocabularyKeywordsHint": "Keywords",
+  "@vocabularyKeywordsHint": {
+    "description": "Hint of the term sheet's keywords field"
+  },
+  "vocabularySectionLabel": "Section",
+  "@vocabularySectionLabel": {
+    "description": "Label of the term sheet's row that picks the term's section"
+  },
+  "vocabularyNoSection": "None",
+  "@vocabularyNoSection": {
+    "description": "Value of the term sheet's section row when the term sits under no section"
+  },
+  "vocabularyDeleteTerm": "Delete term",
+  "@vocabularyDeleteTerm": {
+    "description": "Destructive action on the term sheet"
+  },
+  "vocabularyDone": "Done",
+  "@vocabularyDone": {
+    "description": "Button that closes the term sheet or the add-term field"
+  },
+  "vocabularyReorderTerm": "Reorder {term}",
+  "@vocabularyReorderTerm": {
+    "description": "Screen-reader label of a term's drag handle",
+    "placeholders": {
+      "term": {
+        "type": "String"
+      }
+    }
+  },
+  "vocabularyReorderList": "Reorder {name}",
+  "@vocabularyReorderList": {
+    "description": "Screen-reader label of a word list's drag handle",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "vocabularySectionCount": "{count, plural, =1{1 section} other{{count} sections}}",
+  "@vocabularySectionCount": {
+    "description": "Number of sections in a word list",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabularySaveFailed": "Couldn't save the list",
+  "@vocabularySaveFailed": {
+    "description": "Error shown when a word list could not be saved"
+  },
+  "vocabulariesEmptyTitle": "No word lists",
+  "@vocabulariesEmptyTitle": {
+    "description": "Title of the lists page's empty state"
+  },
+  "vocabularySuggestTerms": "Suggest terms",
+  "@vocabularySuggestTerms": {
+    "description": "Master switch of the Autocomplete settings page"
+  },
+  "vocabularySuggestWithoutTrigger": "Suggest without {trigger}",
+  "@vocabularySuggestWithoutTrigger": {
+    "description": "Switch that offers terms while typing, without the trigger character first",
+    "placeholders": {
+      "trigger": {
+        "type": "String"
+      }
+    }
+  },
+  "vocabularyShownCount": "Suggestions shown",
+  "@vocabularyShownCount": {
+    "description": "Setting for how many suggestions the bar shows"
+  },
+  "vocabularySpaceAfter": "Space after a term",
+  "@vocabularySpaceAfter": {
+    "description": "Switch that adds a space after an inserted term"
+  },
+  "vocabularyMatching": "Matching",
+  "@vocabularyMatching": {
+    "description": "Setting for how loosely typed letters match a term"
+  },
+  "vocabularyMatchingStarts": "Word starts",
+  "@vocabularyMatchingStarts": {
+    "description": "Matching choice: only terms whose words start as typed"
+  },
+  "vocabularyMatchingSmart": "Smart",
+  "@vocabularyMatchingSmart": {
+    "description": "Matching choice: initials, any word order and keywords"
+  },
+  "vocabularyMatchingLoose": "Loose",
+  "@vocabularyMatchingLoose": {
+    "description": "Matching choice: also forgives one slip"
+  },
+  "vocabularyOrder": "Order",
+  "@vocabularyOrder": {
+    "description": "Setting for the order suggestions are shown in"
+  },
+  "vocabularyOrderListed": "As listed",
+  "@vocabularyOrderListed": {
+    "description": "Order choice: the order of the lists"
+  },
+  "vocabularyOrderMostUsed": "Most used",
+  "@vocabularyOrderMostUsed": {
+    "description": "Order choice: the terms picked most come first"
+  },
+  "vocabularyForgetUsage": "Forget most used",
+  "@vocabularyForgetUsage": {
+    "description": "Action that clears which terms were picked most"
+  },
+  "vocabularyForgetUsageConfirm": "Forget which terms you pick most? The order goes back to your lists.",
+  "@vocabularyForgetUsageConfirm": {
+    "description": "Confirmation before clearing which terms were picked most"
+  },
+  "vocabularySectionSuggestions": "Suggestions",
+  "@vocabularySectionSuggestions": {
+    "description": "Group label on the Autocomplete settings page"
+  },
+  "vocabularySectionRanking": "Ranking",
+  "@vocabularySectionRanking": {
+    "description": "Group label on the Autocomplete settings page for matching and order"
+  },
+  "vocabularySectionLists": "Lists",
+  "@vocabularySectionLists": {
+    "description": "Group label on the Autocomplete settings page for the word lists"
+  },
+  "vocabularyTryHint": "Try it: type {trigger} and a few letters",
+  "@vocabularyTryHint": {
+    "description": "Hint of the Autocomplete settings page's try-it field",
+    "placeholders": {
+      "trigger": {
+        "type": "String"
+      }
+    }
+  },
+  "vocabularyTryClear": "Clear",
+  "@vocabularyTryClear": {
+    "description": "Button that empties the try-it field"
+  },
+  "vocabularyOptions": "Autocomplete options",
+  "@vocabularyOptions": {
+    "description": "Entry row from the markdown settings to the Autocomplete settings page"
+  },
   "calendarEventsSection": "Events",
   "@calendarEventsSection": {
     "description": "Section title on calendar settings grouping event data actions"

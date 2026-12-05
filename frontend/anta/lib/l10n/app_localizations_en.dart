@@ -572,6 +572,195 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vocabularyDeleted => 'List deleted';
 
   @override
+  String get vocabularyByNameOnly => 'Only by name';
+
+  @override
+  String get vocabularyEditAs => 'Edit as';
+
+  @override
+  String get vocabularyViewList => 'List';
+
+  @override
+  String get vocabularyViewText => 'Text';
+
+  @override
+  String get vocabularyAddTerm => 'Add term';
+
+  @override
+  String vocabularyAddTermTo(String section) {
+    return 'Add to $section';
+  }
+
+  @override
+  String get vocabularyNewTerm => 'New term';
+
+  @override
+  String get vocabularyTermExists => 'Already in the list';
+
+  @override
+  String get vocabularyAddSection => 'Add section';
+
+  @override
+  String get vocabularyNewSection => 'New section';
+
+  @override
+  String get vocabularySectionName => 'Section name';
+
+  @override
+  String get vocabularySectionExists => 'A section with this name exists';
+
+  @override
+  String get vocabularyRenameSection => 'Rename section';
+
+  @override
+  String get vocabularySectionActions => 'Section actions';
+
+  @override
+  String get vocabularyListActions => 'List actions';
+
+  @override
+  String get vocabularyOff => 'Off';
+
+  @override
+  String get vocabularySwitchOff => 'Switch off';
+
+  @override
+  String get vocabularySwitchOn => 'Switch on';
+
+  @override
+  String get vocabularyMoveUp => 'Move up';
+
+  @override
+  String get vocabularyMoveDown => 'Move down';
+
+  @override
+  String get vocabularyDeleteHeading => 'Delete heading only';
+
+  @override
+  String get vocabularyDeleteSection => 'Delete section and terms';
+
+  @override
+  String vocabularyDeleteSectionConfirm(String name, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Delete \"$name\" and its $count terms?',
+      one: 'Delete \"$name\" and its term?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get vocabularyEditTerm => 'Edit term';
+
+  @override
+  String get vocabularyTermHint => 'Term';
+
+  @override
+  String get vocabularyKeywordsHint => 'Keywords';
+
+  @override
+  String get vocabularySectionLabel => 'Section';
+
+  @override
+  String get vocabularyNoSection => 'None';
+
+  @override
+  String get vocabularyDeleteTerm => 'Delete term';
+
+  @override
+  String get vocabularyDone => 'Done';
+
+  @override
+  String vocabularyReorderTerm(String term) {
+    return 'Reorder $term';
+  }
+
+  @override
+  String vocabularyReorderList(String name) {
+    return 'Reorder $name';
+  }
+
+  @override
+  String vocabularySectionCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sections',
+      one: '1 section',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get vocabularySaveFailed => 'Couldn\'t save the list';
+
+  @override
+  String get vocabulariesEmptyTitle => 'No word lists';
+
+  @override
+  String get vocabularySuggestTerms => 'Suggest terms';
+
+  @override
+  String vocabularySuggestWithoutTrigger(String trigger) {
+    return 'Suggest without $trigger';
+  }
+
+  @override
+  String get vocabularyShownCount => 'Suggestions shown';
+
+  @override
+  String get vocabularySpaceAfter => 'Space after a term';
+
+  @override
+  String get vocabularyMatching => 'Matching';
+
+  @override
+  String get vocabularyMatchingStarts => 'Word starts';
+
+  @override
+  String get vocabularyMatchingSmart => 'Smart';
+
+  @override
+  String get vocabularyMatchingLoose => 'Loose';
+
+  @override
+  String get vocabularyOrder => 'Order';
+
+  @override
+  String get vocabularyOrderListed => 'As listed';
+
+  @override
+  String get vocabularyOrderMostUsed => 'Most used';
+
+  @override
+  String get vocabularyForgetUsage => 'Forget most used';
+
+  @override
+  String get vocabularyForgetUsageConfirm =>
+      'Forget which terms you pick most? The order goes back to your lists.';
+
+  @override
+  String get vocabularySectionSuggestions => 'Suggestions';
+
+  @override
+  String get vocabularySectionRanking => 'Ranking';
+
+  @override
+  String get vocabularySectionLists => 'Lists';
+
+  @override
+  String vocabularyTryHint(String trigger) {
+    return 'Try it: type $trigger and a few letters';
+  }
+
+  @override
+  String get vocabularyTryClear => 'Clear';
+
+  @override
+  String get vocabularyOptions => 'Autocomplete options';
+
+  @override
   String get calendarEventsSection => 'Events';
 
   @override

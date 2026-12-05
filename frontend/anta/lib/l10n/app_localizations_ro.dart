@@ -579,6 +579,197 @@ class AppLocalizationsRo extends AppLocalizations {
   String get vocabularyDeleted => 'Listă ștearsă';
 
   @override
+  String get vocabularyByNameOnly => 'Doar după nume';
+
+  @override
+  String get vocabularyEditAs => 'Editează ca';
+
+  @override
+  String get vocabularyViewList => 'Listă';
+
+  @override
+  String get vocabularyViewText => 'Text';
+
+  @override
+  String get vocabularyAddTerm => 'Adaugă termen';
+
+  @override
+  String vocabularyAddTermTo(String section) {
+    return 'Adaugă la $section';
+  }
+
+  @override
+  String get vocabularyNewTerm => 'Termen nou';
+
+  @override
+  String get vocabularyTermExists => 'Există deja în listă';
+
+  @override
+  String get vocabularyAddSection => 'Adaugă secțiune';
+
+  @override
+  String get vocabularyNewSection => 'Secțiune nouă';
+
+  @override
+  String get vocabularySectionName => 'Numele secțiunii';
+
+  @override
+  String get vocabularySectionExists => 'Există o secțiune cu acest nume';
+
+  @override
+  String get vocabularyRenameSection => 'Redenumește secțiunea';
+
+  @override
+  String get vocabularySectionActions => 'Acțiuni pentru secțiune';
+
+  @override
+  String get vocabularyListActions => 'Acțiuni pentru listă';
+
+  @override
+  String get vocabularyOff => 'Oprită';
+
+  @override
+  String get vocabularySwitchOff => 'Dezactivează';
+
+  @override
+  String get vocabularySwitchOn => 'Activează';
+
+  @override
+  String get vocabularyMoveUp => 'Mută mai sus';
+
+  @override
+  String get vocabularyMoveDown => 'Mută mai jos';
+
+  @override
+  String get vocabularyDeleteHeading => 'Șterge doar titlul';
+
+  @override
+  String get vocabularyDeleteSection => 'Șterge secțiunea și termenii';
+
+  @override
+  String vocabularyDeleteSectionConfirm(String name, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ștergi „$name” și cei $count de termeni ai săi?',
+      few: 'Ștergi „$name” și cei $count termeni ai săi?',
+      one: 'Ștergi „$name” și termenul său?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get vocabularyEditTerm => 'Editează termenul';
+
+  @override
+  String get vocabularyTermHint => 'Termen';
+
+  @override
+  String get vocabularyKeywordsHint => 'Cuvinte-cheie';
+
+  @override
+  String get vocabularySectionLabel => 'Secțiune';
+
+  @override
+  String get vocabularyNoSection => 'Niciuna';
+
+  @override
+  String get vocabularyDeleteTerm => 'Șterge termenul';
+
+  @override
+  String get vocabularyDone => 'Gata';
+
+  @override
+  String vocabularyReorderTerm(String term) {
+    return 'Mută $term';
+  }
+
+  @override
+  String vocabularyReorderList(String name) {
+    return 'Mută $name';
+  }
+
+  @override
+  String vocabularySectionCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de secțiuni',
+      few: '$count secțiuni',
+      one: '1 secțiune',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get vocabularySaveFailed => 'Lista nu a putut fi salvată';
+
+  @override
+  String get vocabulariesEmptyTitle => 'Nicio listă de cuvinte';
+
+  @override
+  String get vocabularySuggestTerms => 'Sugerează termeni';
+
+  @override
+  String vocabularySuggestWithoutTrigger(String trigger) {
+    return 'Sugerează fără $trigger';
+  }
+
+  @override
+  String get vocabularyShownCount => 'Sugestii afișate';
+
+  @override
+  String get vocabularySpaceAfter => 'Spațiu după termen';
+
+  @override
+  String get vocabularyMatching => 'Potrivire';
+
+  @override
+  String get vocabularyMatchingStarts => 'Început de cuvânt';
+
+  @override
+  String get vocabularyMatchingSmart => 'Inteligent';
+
+  @override
+  String get vocabularyMatchingLoose => 'Larg';
+
+  @override
+  String get vocabularyOrder => 'Ordine';
+
+  @override
+  String get vocabularyOrderListed => 'Ca în listă';
+
+  @override
+  String get vocabularyOrderMostUsed => 'Cele mai folosite';
+
+  @override
+  String get vocabularyForgetUsage => 'Uită cele mai folosite';
+
+  @override
+  String get vocabularyForgetUsageConfirm =>
+      'Uiți ce termeni alegi cel mai des? Ordinea revine la cea din liste.';
+
+  @override
+  String get vocabularySectionSuggestions => 'Sugestii';
+
+  @override
+  String get vocabularySectionRanking => 'Clasament';
+
+  @override
+  String get vocabularySectionLists => 'Liste';
+
+  @override
+  String vocabularyTryHint(String trigger) {
+    return 'Încearcă: $trigger și câteva litere';
+  }
+
+  @override
+  String get vocabularyTryClear => 'Golește';
+
+  @override
+  String get vocabularyOptions => 'Opțiuni de completare automată';
+
+  @override
   String get calendarEventsSection => 'Evenimente';
 
   @override

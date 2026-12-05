@@ -291,6 +291,92 @@ abstract final class SemanticsIds {
   static String vocabularyEnabled(String id) => 'vocabulary-enabled-$id';
   static const String vocabulariesAdd = 'vocabularies-add';
 
+  /// The lists page's bar title.
+  static const String vocabulariesTitle = 'vocabularies-title';
+
+  /// One list row's ⋮ and drag handle, by the vocabulary's id.
+  static String vocabularyRowMenu(String id) => 'vocabulary-row-menu-$id';
+  static String vocabularyHandle(String id) => 'vocabulary-handle-$id';
+
+  /// The items of a list row's ⋮.
+  static const String vocabularyMenuEdit = 'vocabulary-menu-edit';
+  static const String vocabularyMenuToggle = 'vocabulary-menu-toggle';
+  static const String vocabularyMenuByName = 'vocabulary-menu-by-name';
+  static const String vocabularyMenuUp = 'vocabulary-menu-up';
+  static const String vocabularyMenuDown = 'vocabulary-menu-down';
+  static const String vocabularyMenuDelete = 'vocabulary-menu-delete';
+
+  /// The list editor's bar title, its details rows, its view choice, Save,
+  /// and the Text view's field.
+  static const String vocabularyEditorTitle = 'vocabulary-editor-title';
+  static const String vocabularyEditorName = 'vocabulary-editor-name';
+  static const String vocabularyEditorEnabled = 'vocabulary-editor-enabled';
+  static const String vocabularyEditorByName = 'vocabulary-editor-by-name';
+  static const String vocabularyEditorViewList = 'vocabulary-editor-view-list';
+  static const String vocabularyEditorViewText = 'vocabulary-editor-view-text';
+  static const String vocabularyEditorSave = 'vocabulary-editor-save';
+  static const String vocabularyEditorText = 'vocabulary-editor-text';
+
+  /// One section's heading row, its ⋮ and its add row, by the section's
+  /// position among the list's headings.
+  static String vocabularySection(int n) => 'vocabulary-section-$n';
+  static String vocabularySectionMenu(int n) => 'vocabulary-section-menu-$n';
+  static String vocabularySectionAdd(int n) => 'vocabulary-section-add-$n';
+
+  /// The add row of the terms that sit under no heading.
+  static const String vocabularyAddTerm = 'vocabulary-add-term';
+
+  /// One term row and its drag handle, by the term's position among the
+  /// list's lines.
+  static String vocabularyTerm(int i) => 'vocabulary-term-$i';
+  static String vocabularyTermHandle(int i) => 'vocabulary-term-handle-$i';
+
+  /// The Add section row, and the composer's field and Done.
+  static const String vocabularyAddSection = 'vocabulary-add-section';
+  static const String vocabularyComposerField = 'vocabulary-composer-field';
+  static const String vocabularyComposerDone = 'vocabulary-composer-done';
+
+  /// The items of a section heading's ⋮.
+  static const String vocabularySectionRename = 'vocabulary-section-rename';
+  static const String vocabularySectionToggle = 'vocabulary-section-toggle';
+  static const String vocabularySectionUp = 'vocabulary-section-up';
+  static const String vocabularySectionDown = 'vocabulary-section-down';
+  static const String vocabularySectionDeleteHeading =
+      'vocabulary-section-delete-heading';
+  static const String vocabularySectionDeleteAll =
+      'vocabulary-section-delete-all';
+
+  /// The term sheet's fields, its Section row, Delete, Done and Cancel.
+  static const String vocabularyTermText = 'vocabulary-term-text';
+  static const String vocabularyTermKeywords = 'vocabulary-term-keywords';
+  static const String vocabularyTermSection = 'vocabulary-term-section';
+  static const String vocabularyTermDelete = 'vocabulary-term-delete';
+  static const String vocabularyTermDone = 'vocabulary-term-done';
+  static const String vocabularyTermCancel = 'vocabulary-term-cancel';
+
+  /// The markdown settings' entry to the Autocomplete settings page.
+  static const String markdownAutocompleteOptions =
+      'markdown-autocomplete-options';
+
+  /// The Autocomplete settings page's bar title, its rows and the try-it
+  /// field.
+  static const String autocompleteSettingsTitle = 'autocomplete-settings-title';
+  static const String autocompleteEnabled = 'autocomplete-enabled';
+  static const String autocompleteTrigger = 'autocomplete-trigger';
+  static const String autocompleteWithoutTrigger =
+      'autocomplete-without-trigger';
+  static const String autocompleteCount = 'autocomplete-count';
+  static const String autocompleteSpace = 'autocomplete-space';
+  static const String autocompleteMatching = 'autocomplete-matching';
+  static const String autocompleteOrder = 'autocomplete-order';
+  static const String autocompleteForget = 'autocomplete-forget';
+  static const String autocompleteLists = 'autocomplete-lists';
+  static const String autocompleteTryField = 'autocomplete-try-field';
+
+  /// One segment of the trigger choice, by its position among
+  /// `VocabularyTrigger.availableTriggers`.
+  static String autocompleteTriggerSegment(int n) => 'autocomplete-trigger-$n';
+
   /// The per-note bar page's bar title, its list, and one note's row and ⋮
   /// by the note's id.
   static const String settingsBarNoteBars = 'settings-bar-note-bars';

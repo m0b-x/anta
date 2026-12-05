@@ -538,4 +538,18 @@ abstract final class FormMetrics {
   /// A row whose own switch is off: still a control, so lighter than
   /// [disabledOpacity] — the Alerts hub's switched-off alert rows' 50 %.
   static const double switchedOffOpacity = 0.5;
+
+  /// The text and glyph alpha of a row switched off by its own menu (a word
+  /// list's section) rather than dimmed whole: [switchedOffOpacity]'s 0.5
+  /// measures about 3.3:1 on the light `rowGroup`, under AA for a row that is
+  /// still operable; 0.72 holds 4.5:1 in both themes.
+  static const double switchedOffTextAlpha = 0.72;
+
+  /// The lines a word-list term's keywords caption may take before it
+  /// ellipsizes, so a term with many keywords stays a two-line row.
+  static const int termCaptionMaxLines = 2;
+
+  /// The lines a word list's Text view field shows at least, so the view
+  /// reads as a text cell, not a one-line field, before anything is typed.
+  static const int textCellMinLines = 8;
 }

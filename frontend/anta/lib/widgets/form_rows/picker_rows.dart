@@ -11,6 +11,10 @@ class FormPickerRow extends FormDividedRow {
   final String? value;
   final Widget? valueLeading;
   final Color? labelColor;
+
+  /// A section heading among term rows (a word list's) reads as a heading
+  /// by weight alone, with no row of its own kind.
+  final FontWeight labelWeight;
   final Color? valueColor;
   final VoidCallback? onTap;
   final FormTrailingButton? trailingButton;
@@ -84,6 +88,7 @@ class FormPickerRow extends FormDividedRow {
     this.value,
     this.valueLeading,
     this.labelColor,
+    this.labelWeight = FontWeight.w400,
     this.valueColor,
     required this.onTap,
     this.trailingButton,
@@ -135,6 +140,7 @@ class FormPickerRow extends FormDividedRow {
       value: value,
       valueLeading: valueLeading,
       labelColor: labelColor,
+      labelWeight: labelWeight,
       valueColor: valueColor,
       wrap: !singleLine,
     );
@@ -152,6 +158,7 @@ class FormPickerRow extends FormDividedRow {
                 label,
                 style: FormLabelValue.labelStyle(
                   labelColor ?? Theme.of(context).colorScheme.onSurface,
+                  weight: labelWeight,
                 ),
               ),
             ),

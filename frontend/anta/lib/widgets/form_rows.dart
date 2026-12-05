@@ -30,3 +30,4 @@ part 'form_rows/action_row.dart';
 part 'form_rows/meter_and_stepper_rows.dart';
 part 'form_rows/chips.dart';
 part 'form_rows/search_row.dart';
+part 'form_rows/entry_row.dart';

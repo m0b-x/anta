@@ -49,4 +49,9 @@ class AppBarMetrics {
   static const double saveStatusSlotSize = 14.0;
   static const double saveStatusDotSize = 8.0;
   static const double saveStatusGap = 8.0;
+
+  /// The largest text scale a text action in the bar (a page's Save) follows.
+  /// Past it the label outgrows the 48 dp bar and German "Speichern" was cut
+  /// at 2.0; the title ellipsizes instead.
+  static const double actionMaxTextScale = 1.3;
 }

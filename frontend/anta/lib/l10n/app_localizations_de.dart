@@ -578,6 +578,196 @@ class AppLocalizationsDe extends AppLocalizations {
   String get vocabularyDeleted => 'Liste gelöscht';
 
   @override
+  String get vocabularyByNameOnly => 'Nur über den Namen';
+
+  @override
+  String get vocabularyEditAs => 'Bearbeiten als';
+
+  @override
+  String get vocabularyViewList => 'Liste';
+
+  @override
+  String get vocabularyViewText => 'Text';
+
+  @override
+  String get vocabularyAddTerm => 'Begriff hinzufügen';
+
+  @override
+  String vocabularyAddTermTo(String section) {
+    return 'Zu $section hinzufügen';
+  }
+
+  @override
+  String get vocabularyNewTerm => 'Neuer Begriff';
+
+  @override
+  String get vocabularyTermExists => 'Schon in der Liste';
+
+  @override
+  String get vocabularyAddSection => 'Abschnitt hinzufügen';
+
+  @override
+  String get vocabularyNewSection => 'Neuer Abschnitt';
+
+  @override
+  String get vocabularySectionName => 'Abschnittsname';
+
+  @override
+  String get vocabularySectionExists =>
+      'Ein Abschnitt mit diesem Namen existiert';
+
+  @override
+  String get vocabularyRenameSection => 'Abschnitt umbenennen';
+
+  @override
+  String get vocabularySectionActions => 'Abschnittsaktionen';
+
+  @override
+  String get vocabularyListActions => 'Listenaktionen';
+
+  @override
+  String get vocabularyOff => 'Aus';
+
+  @override
+  String get vocabularySwitchOff => 'Ausschalten';
+
+  @override
+  String get vocabularySwitchOn => 'Einschalten';
+
+  @override
+  String get vocabularyMoveUp => 'Nach oben';
+
+  @override
+  String get vocabularyMoveDown => 'Nach unten';
+
+  @override
+  String get vocabularyDeleteHeading => 'Nur Überschrift löschen';
+
+  @override
+  String get vocabularyDeleteSection => 'Abschnitt und Begriffe löschen';
+
+  @override
+  String vocabularyDeleteSectionConfirm(String name, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '„$name“ und seine $count Begriffe löschen?',
+      one: '„$name“ und seinen Begriff löschen?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get vocabularyEditTerm => 'Begriff bearbeiten';
+
+  @override
+  String get vocabularyTermHint => 'Begriff';
+
+  @override
+  String get vocabularyKeywordsHint => 'Suchwörter';
+
+  @override
+  String get vocabularySectionLabel => 'Abschnitt';
+
+  @override
+  String get vocabularyNoSection => 'Keiner';
+
+  @override
+  String get vocabularyDeleteTerm => 'Begriff löschen';
+
+  @override
+  String get vocabularyDone => 'Fertig';
+
+  @override
+  String vocabularyReorderTerm(String term) {
+    return '$term verschieben';
+  }
+
+  @override
+  String vocabularyReorderList(String name) {
+    return '$name verschieben';
+  }
+
+  @override
+  String vocabularySectionCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Abschnitte',
+      one: '1 Abschnitt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get vocabularySaveFailed => 'Liste konnte nicht gespeichert werden';
+
+  @override
+  String get vocabulariesEmptyTitle => 'Keine Wortlisten';
+
+  @override
+  String get vocabularySuggestTerms => 'Begriffe vorschlagen';
+
+  @override
+  String vocabularySuggestWithoutTrigger(String trigger) {
+    return 'Ohne $trigger vorschlagen';
+  }
+
+  @override
+  String get vocabularyShownCount => 'Angezeigte Vorschläge';
+
+  @override
+  String get vocabularySpaceAfter => 'Leerzeichen danach';
+
+  @override
+  String get vocabularyMatching => 'Abgleich';
+
+  @override
+  String get vocabularyMatchingStarts => 'Wortanfänge';
+
+  @override
+  String get vocabularyMatchingSmart => 'Intelligent';
+
+  @override
+  String get vocabularyMatchingLoose => 'Locker';
+
+  @override
+  String get vocabularyOrder => 'Reihenfolge';
+
+  @override
+  String get vocabularyOrderListed => 'Wie gelistet';
+
+  @override
+  String get vocabularyOrderMostUsed => 'Meistgenutzt';
+
+  @override
+  String get vocabularyForgetUsage => 'Meistgenutzte vergessen';
+
+  @override
+  String get vocabularyForgetUsageConfirm =>
+      'Vergessen, welche Begriffe du am meisten wählst? Die Reihenfolge folgt wieder deinen Listen.';
+
+  @override
+  String get vocabularySectionSuggestions => 'Vorschläge';
+
+  @override
+  String get vocabularySectionRanking => 'Rangfolge';
+
+  @override
+  String get vocabularySectionLists => 'Listen';
+
+  @override
+  String vocabularyTryHint(String trigger) {
+    return 'Ausprobieren: $trigger und ein paar Buchstaben';
+  }
+
+  @override
+  String get vocabularyTryClear => 'Leeren';
+
+  @override
+  String get vocabularyOptions => 'Optionen der Autovervollständigung';
+
+  @override
   String get calendarEventsSection => 'Ereignisse';
 
   @override

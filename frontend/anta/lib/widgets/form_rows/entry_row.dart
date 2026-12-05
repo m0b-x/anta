@@ -1,0 +1,130 @@
+part of '../form_rows.dart';
+
+/// The add row's typing twin: `[glyph] field [trailing]` — a word list's
+/// composer, the term sheet's fields. A sibling of [FormSearchRow], not a
+/// generalisation of it: it never searches, keeps no clear button of its own
+/// and can keep the keyboard up across submits.
+///
+/// The field is collapsed but padded to the row's height, so the whole row is
+/// its target. A disabled row dims in place and takes no input; it is never
+/// hidden, so nothing below it moves.
+class FormEntryRow extends FormDividedRow {
+  final IconData glyph;
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final String hint;
+  final bool enabled;
+  final TextInputAction? textInputAction;
+  final TextCapitalization textCapitalization;
+
+  /// Caps what can be typed; no counter is drawn — a row has no line for it.
+  final int? maxLength;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  /// Enter submits and leaves the keyboard up, so a list can be typed term
+  /// after term without reaching for the field again.
+  final bool keepFocusOnSubmit;
+
+  /// A second target at the row's end (the composer's Done), a sibling of the
+  /// field's node.
+  final FormTrailingButton? trailingButton;
+
+  /// Keeps [trailingButton]'s slot while no button is shown, for a row whose
+  /// button comes and goes with its text: the field never changes width under
+  /// the caret. False, a row without a button ends at
+  /// [FormMetrics.rowEndPadding].
+  final bool reserveTrailingSlot;
+
+  /// Lands on the field's own text-field node, which is what a device script
+  /// types into by id.
+  final String? identifier;
+
+  const FormEntryRow({
+    super.key,
+    required this.glyph,
+    required this.controller,
+    required this.hint,
+    this.focusNode,
+    this.enabled = true,
+    this.textInputAction,
+    this.textCapitalization = TextCapitalization.none,
+    this.maxLength,
+    this.onChanged,
+    this.onSubmitted,
+    this.keepFocusOnSubmit = false,
+    this.trailingButton,
+    this.reserveTrailingSlot = false,
+    this.identifier,
+  });
+
+  @override
+  double get dividerIndent => FormMetrics.dividerIndentGlyph;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textStyle = FormLabelValue.labelStyle(colorScheme.onSurface);
+    Widget field = TextField(
+      controller: controller,
+      focusNode: focusNode,
+      enabled: enabled,
+      textInputAction: textInputAction,
+      textCapitalization: textCapitalization,
+      maxLength: maxLength,
+      buildCounter:
+          (_, {required currentLength, required isFocused, maxLength}) => null,
+      style: textStyle,
+      decoration: InputDecoration(
+        isCollapsed: true,
+        border: InputBorder.none,
+        contentPadding: FormMetrics.searchFieldPadding,
+        hintText: hint,
+        hintStyle: textStyle.copyWith(color: colorScheme.onSurfaceVariant),
+      ),
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      // The default completion drops focus after a submit; an empty one keeps
+      // the keyboard where the next term is typed.
+      onEditingComplete: keepFocusOnSubmit ? () {} : null,
+    );
+    // As in FormSearchRow: the hint names the field while it is empty, the
+    // label only once text replaces it, or TalkBack would say it twice.
+    field = ListenableBuilder(
+      listenable: controller,
+      builder: (context, field) => MergeSemantics(
+        child: Semantics(
+          label: controller.text.isEmpty ? null : hint,
+          child: field,
+        ),
+      ),
+      child: field,
+    );
+    if (identifier case final id?) {
+      field = AutomationId(identifier: id, child: field);
+    }
+    final button = trailingButton;
+    final Widget end = button != null
+        ? IgnorePointer(ignoring: !enabled, child: button)
+        : reserveTrailingSlot
+        ? const SizedBox.square(dimension: FormMetrics.trailingButtonSize)
+        : const SizedBox(width: FormMetrics.rowEndPadding);
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
+      child: Padding(
+        padding: const EdgeInsets.only(left: RowMetrics.groupInset),
+        child: Row(
+          children: [
+            FormGlyph(icon: glyph),
+            const SizedBox(width: FormMetrics.gap),
+            Expanded(child: field),
+            end,
+          ],
+        ),
+      ),
+    );
+    return enabled
+        ? row
+        : Opacity(opacity: FormMetrics.disabledOpacity, child: row);
+  }
+}

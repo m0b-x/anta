@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/row_metrics.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -2860,6 +2862,263 @@ void main() {
       ),
     );
   }
+
+  group('entry row', () {
+    late TextEditingController controller;
+    setUp(() => controller = TextEditingController());
+    tearDown(() => controller.dispose());
+
+    FormEntryRow entry({
+      FormTrailingButton? trailingButton,
+      bool reserveTrailingSlot = false,
+      bool keepFocusOnSubmit = false,
+      bool enabled = true,
+      String? identifier,
+      ValueChanged<String>? onSubmitted,
+      String hint = 'New term',
+    }) => FormEntryRow(
+      glyph: Icons.add_rounded,
+      controller: controller,
+      hint: hint,
+      enabled: enabled,
+      textInputAction: TextInputAction.done,
+      keepFocusOnSubmit: keepFocusOnSubmit,
+      trailingButton: trailingButton,
+      reserveTrailingSlot: reserveTrailingSlot,
+      identifier: identifier,
+      onSubmitted: onSubmitted,
+    );
+
+    FocusNode node(WidgetTester tester) =>
+        tester.widget<EditableText>(find.byType(EditableText)).focusNode;
+
+    testWidgets('the row is at least 48 dp and its field fills it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(entry()));
+      final row = tester.getRect(find.byType(FormEntryRow));
+      final field = tester.getRect(find.byType(TextField));
+      expect(row.height, greaterThanOrEqualTo(FormMetrics.rowMinHeight));
+      expect(field.height, row.height);
+
+      await tester.tapAt(Offset(field.center.dx, row.top + 2));
+      await tester.pump();
+      expect(node(tester).hasFocus, isTrue);
+    });
+
+    testWidgets('the trailing slot keeps its width with and without a button', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(entry(reserveTrailingSlot: true)));
+      final reserved = tester.getSize(find.byType(TextField)).width;
+
+      await tester.pumpWidget(
+        host(
+          entry(
+            reserveTrailingSlot: true,
+            trailingButton: FormTrailingButton(
+              icon: Icons.check_rounded,
+              tooltip: 'Done',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.byTooltip('Done'), findsOneWidget);
+      expect(tester.getSize(find.byType(TextField)).width, reserved);
+
+      // Without a slot to keep, the row ends at its end padding.
+      await tester.pumpWidget(host(entry()));
+      expect(
+        tester.getSize(find.byType(TextField)).width,
+        reserved + FormMetrics.trailingButtonSize - FormMetrics.rowEndPadding,
+      );
+    });
+
+    for (final keep in const [true, false]) {
+      testWidgets('Enter submits and ${keep ? 'keeps' : 'drops'} the focus '
+          '(keepFocusOnSubmit: $keep)', (tester) async {
+        final submitted = <String>[];
+        await tester.pumpWidget(
+          host(entry(keepFocusOnSubmit: keep, onSubmitted: submitted.add)),
+        );
+        await tester.tap(find.byType(TextField));
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), 'Squat');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+
+        expect(submitted, ['Squat']);
+        expect(node(tester).hasFocus, keep);
+      });
+    }
+
+    testWidgets("the identifier sits on the field's node, and the hint names "
+        'it once text is typed', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        host(
+          entry(
+            identifier: 'vocabulary-composer-field',
+            reserveTrailingSlot: true,
+            trailingButton: FormTrailingButton(
+              icon: Icons.check_rounded,
+              tooltip: 'Done',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+      final data = dataOf(tester, 'vocabulary-composer-field');
+      expect(data.flagsCollection.isTextField, isTrue);
+      expect(data.label, 'New term');
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+      await tester.enterText(find.byType(TextField), 'Squat');
+      await tester.pumpAndSettle();
+
+      final typed = dataOf(tester, 'vocabulary-composer-field');
+      expect(typed.label, 'New term');
+      expect(typed.value, 'Squat');
+      expect(typed.label, isNot(contains('Done')));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      semantics.dispose();
+    });
+
+    testWidgets('a disabled row dims in place and takes no input', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(entry()));
+      final enabledHeight = tester.getSize(find.byType(FormEntryRow)).height;
+
+      await tester.pumpWidget(host(entry(enabled: false)));
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.getSize(find.byType(FormEntryRow)).height, enabledHeight);
+      final opacity = tester.widget<Opacity>(
+        find.ancestor(
+          of: find.byType(TextField),
+          matching: find.byType(Opacity),
+        ),
+      );
+      expect(opacity.opacity, FormMetrics.disabledOpacity);
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+
+      await tester.tap(find.byType(TextField), warnIfMissed: false);
+      await tester.pump();
+      expect(node(tester).hasFocus, isFalse);
+    });
+
+    testWidgets('German at 200 % on a 360 phone does not overflow', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 780);
+      controller.text = 'Bankdrücken mit Kurzhanteln auf der Schrägbank';
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('de'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RowMetrics.groupInset,
+              ),
+              child: FormRowGroup(
+                children: [
+                  entry(
+                    hint: 'Neuer Begriff',
+                    reserveTrailingSlot: true,
+                    trailingButton: FormTrailingButton(
+                      icon: Icons.check_rounded,
+                      tooltip: 'Fertig',
+                      onPressed: () {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(find.byType(FormEntryRow)).height,
+        greaterThanOrEqualTo(FormMetrics.rowMinHeight),
+      );
+      expect(
+        tester.getRect(find.byType(FormEntryRow)).right,
+        lessThanOrEqualTo(360),
+      );
+    });
+
+    test(
+      'a switched-off label holds 4.5:1 on the row group in both themes',
+      () {
+        for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+          final scheme = theme.colorScheme;
+          final ground = scheme.rowGroup;
+          final ink = Color.alphaBlend(
+            scheme.onSurface.withValues(
+              alpha: FormMetrics.switchedOffTextAlpha,
+            ),
+            ground,
+          );
+          expect(
+            MarkerContrast.contrastRatio(
+              ink.computeLuminance(),
+              ground.computeLuminance(),
+            ),
+            greaterThanOrEqualTo(4.5),
+            reason: '${theme.brightness}',
+          );
+        }
+      },
+    );
+  });
+
+  testWidgets("a picker row's label takes the weight it is given", (
+    tester,
+  ) async {
+    FontWeight? weightOf(String label) =>
+        tester.widget<Text>(find.text(label)).style?.fontWeight;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FormRowGroup(
+            children: [
+              FormPickerRow(glyph: Icons.list, label: 'Plain', onTap: () {}),
+              FormPickerRow(
+                glyph: Icons.list,
+                label: 'Heading',
+                labelWeight: FontWeight.w600,
+                value: '3',
+                onTap: () {},
+              ),
+              FormPickerRow(
+                glyph: Icons.list,
+                label: 'Check shaped',
+                caption: 'caption',
+                checkRowShape: true,
+                labelWeight: FontWeight.w600,
+                onTap: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(weightOf('Plain'), FontWeight.w400);
+    expect(weightOf('Heading'), FontWeight.w600);
+    expect(weightOf('Check shaped'), FontWeight.w600);
+  });
 
   group('stepper row', () {
     const less = 'alert-custom-less';

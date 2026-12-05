@@ -1111,6 +1111,330 @@ abstract class AppLocalizations {
   /// **'List deleted'**
   String get vocabularyDeleted;
 
+  /// Switch on a word list: its terms are offered only after its name is typed
+  ///
+  /// In en, this message translates to:
+  /// **'Only by name'**
+  String get vocabularyByNameOnly;
+
+  /// Label of the list editor's segmented choice between the list and the text view
+  ///
+  /// In en, this message translates to:
+  /// **'Edit as'**
+  String get vocabularyEditAs;
+
+  /// Segment of the list editor's view choice: edit the terms as rows
+  ///
+  /// In en, this message translates to:
+  /// **'List'**
+  String get vocabularyViewList;
+
+  /// Segment of the list editor's view choice: edit the terms as plain text
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get vocabularyViewText;
+
+  /// Add row of the list editor's terms that sit under no section
+  ///
+  /// In en, this message translates to:
+  /// **'Add term'**
+  String get vocabularyAddTerm;
+
+  /// Add row at the end of one section of the list editor
+  ///
+  /// In en, this message translates to:
+  /// **'Add to {section}'**
+  String vocabularyAddTermTo(String section);
+
+  /// Hint of the list editor's field that adds a term
+  ///
+  /// In en, this message translates to:
+  /// **'New term'**
+  String get vocabularyNewTerm;
+
+  /// Caption under the term field when the typed term is already in the list
+  ///
+  /// In en, this message translates to:
+  /// **'Already in the list'**
+  String get vocabularyTermExists;
+
+  /// Action that adds a section heading to a word list
+  ///
+  /// In en, this message translates to:
+  /// **'Add section'**
+  String get vocabularyAddSection;
+
+  /// Title of the prompt that names a new section
+  ///
+  /// In en, this message translates to:
+  /// **'New section'**
+  String get vocabularyNewSection;
+
+  /// Hint of the field that names or renames a section
+  ///
+  /// In en, this message translates to:
+  /// **'Section name'**
+  String get vocabularySectionName;
+
+  /// Caption when a section name is already taken in the list
+  ///
+  /// In en, this message translates to:
+  /// **'A section with this name exists'**
+  String get vocabularySectionExists;
+
+  /// Section menu item and prompt title for renaming a section
+  ///
+  /// In en, this message translates to:
+  /// **'Rename section'**
+  String get vocabularyRenameSection;
+
+  /// Tooltip of a section heading's more button
+  ///
+  /// In en, this message translates to:
+  /// **'Section actions'**
+  String get vocabularySectionActions;
+
+  /// Tooltip of a word list row's more button
+  ///
+  /// In en, this message translates to:
+  /// **'List actions'**
+  String get vocabularyListActions;
+
+  /// State shown on a word list or section that is switched off
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get vocabularyOff;
+
+  /// Menu item that switches a word list or section off
+  ///
+  /// In en, this message translates to:
+  /// **'Switch off'**
+  String get vocabularySwitchOff;
+
+  /// Menu item that switches a word list or section on
+  ///
+  /// In en, this message translates to:
+  /// **'Switch on'**
+  String get vocabularySwitchOn;
+
+  /// Menu item and screen-reader action that moves a list, section or term up
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get vocabularyMoveUp;
+
+  /// Menu item and screen-reader action that moves a list, section or term down
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get vocabularyMoveDown;
+
+  /// Section menu item that removes the heading and keeps its terms
+  ///
+  /// In en, this message translates to:
+  /// **'Delete heading only'**
+  String get vocabularyDeleteHeading;
+
+  /// Section menu item that removes the heading and every term under it
+  ///
+  /// In en, this message translates to:
+  /// **'Delete section and terms'**
+  String get vocabularyDeleteSection;
+
+  /// Confirmation before deleting a section with its terms
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Delete \"{name}\" and its term?} other{Delete \"{name}\" and its {count} terms?}}'**
+  String vocabularyDeleteSectionConfirm(String name, int count);
+
+  /// Title of the sheet that edits one term
+  ///
+  /// In en, this message translates to:
+  /// **'Edit term'**
+  String get vocabularyEditTerm;
+
+  /// Hint of the term sheet's text field
+  ///
+  /// In en, this message translates to:
+  /// **'Term'**
+  String get vocabularyTermHint;
+
+  /// Hint of the term sheet's keywords field
+  ///
+  /// In en, this message translates to:
+  /// **'Keywords'**
+  String get vocabularyKeywordsHint;
+
+  /// Label of the term sheet's row that picks the term's section
+  ///
+  /// In en, this message translates to:
+  /// **'Section'**
+  String get vocabularySectionLabel;
+
+  /// Value of the term sheet's section row when the term sits under no section
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get vocabularyNoSection;
+
+  /// Destructive action on the term sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Delete term'**
+  String get vocabularyDeleteTerm;
+
+  /// Button that closes the term sheet or the add-term field
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get vocabularyDone;
+
+  /// Screen-reader label of a term's drag handle
+  ///
+  /// In en, this message translates to:
+  /// **'Reorder {term}'**
+  String vocabularyReorderTerm(String term);
+
+  /// Screen-reader label of a word list's drag handle
+  ///
+  /// In en, this message translates to:
+  /// **'Reorder {name}'**
+  String vocabularyReorderList(String name);
+
+  /// Number of sections in a word list
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 section} other{{count} sections}}'**
+  String vocabularySectionCount(int count);
+
+  /// Error shown when a word list could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the list'**
+  String get vocabularySaveFailed;
+
+  /// Title of the lists page's empty state
+  ///
+  /// In en, this message translates to:
+  /// **'No word lists'**
+  String get vocabulariesEmptyTitle;
+
+  /// Master switch of the Autocomplete settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest terms'**
+  String get vocabularySuggestTerms;
+
+  /// Switch that offers terms while typing, without the trigger character first
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest without {trigger}'**
+  String vocabularySuggestWithoutTrigger(String trigger);
+
+  /// Setting for how many suggestions the bar shows
+  ///
+  /// In en, this message translates to:
+  /// **'Suggestions shown'**
+  String get vocabularyShownCount;
+
+  /// Switch that adds a space after an inserted term
+  ///
+  /// In en, this message translates to:
+  /// **'Space after a term'**
+  String get vocabularySpaceAfter;
+
+  /// Setting for how loosely typed letters match a term
+  ///
+  /// In en, this message translates to:
+  /// **'Matching'**
+  String get vocabularyMatching;
+
+  /// Matching choice: only terms whose words start as typed
+  ///
+  /// In en, this message translates to:
+  /// **'Word starts'**
+  String get vocabularyMatchingStarts;
+
+  /// Matching choice: initials, any word order and keywords
+  ///
+  /// In en, this message translates to:
+  /// **'Smart'**
+  String get vocabularyMatchingSmart;
+
+  /// Matching choice: also forgives one slip
+  ///
+  /// In en, this message translates to:
+  /// **'Loose'**
+  String get vocabularyMatchingLoose;
+
+  /// Setting for the order suggestions are shown in
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get vocabularyOrder;
+
+  /// Order choice: the order of the lists
+  ///
+  /// In en, this message translates to:
+  /// **'As listed'**
+  String get vocabularyOrderListed;
+
+  /// Order choice: the terms picked most come first
+  ///
+  /// In en, this message translates to:
+  /// **'Most used'**
+  String get vocabularyOrderMostUsed;
+
+  /// Action that clears which terms were picked most
+  ///
+  /// In en, this message translates to:
+  /// **'Forget most used'**
+  String get vocabularyForgetUsage;
+
+  /// Confirmation before clearing which terms were picked most
+  ///
+  /// In en, this message translates to:
+  /// **'Forget which terms you pick most? The order goes back to your lists.'**
+  String get vocabularyForgetUsageConfirm;
+
+  /// Group label on the Autocomplete settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Suggestions'**
+  String get vocabularySectionSuggestions;
+
+  /// Group label on the Autocomplete settings page for matching and order
+  ///
+  /// In en, this message translates to:
+  /// **'Ranking'**
+  String get vocabularySectionRanking;
+
+  /// Group label on the Autocomplete settings page for the word lists
+  ///
+  /// In en, this message translates to:
+  /// **'Lists'**
+  String get vocabularySectionLists;
+
+  /// Hint of the Autocomplete settings page's try-it field
+  ///
+  /// In en, this message translates to:
+  /// **'Try it: type {trigger} and a few letters'**
+  String vocabularyTryHint(String trigger);
+
+  /// Button that empties the try-it field
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get vocabularyTryClear;
+
+  /// Entry row from the markdown settings to the Autocomplete settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Autocomplete options'**
+  String get vocabularyOptions;
+
   /// Section title on calendar settings grouping event data actions
   ///
   /// In en, this message translates to:
