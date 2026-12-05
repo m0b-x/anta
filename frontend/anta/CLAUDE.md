@@ -43,7 +43,7 @@ Page/Widget -> BLoC -> Service -> Repository -> DAO -> Drift (SQLite)
 | Need | Run |
 | --- | --- |
 | Any Dart change | `dart analyze lib` (never `flutter analyze` on the whole workspace) |
-| Tests | `flutter test --reporter failures-only` — the whole suite, in the foreground, one run at a time, never beside a QA `flutter run` |
+| Tests | `flutter test --reporter failures-only` — the whole suite, in the foreground, one run at a time, never beside a QA `flutter run`; on Windows in the chunks `verify` §3 lists (one call outruns the 600 s cap) |
 | ARB edit | `flutter gen-l10n`, then check `untranslated.txt` |
 | Drift change | `dart run build_runner build --delete-conflicting-outputs` |
 | Run the app | `flutter run` (Android), `flutter run -d windows` / `-d macos` |

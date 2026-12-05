@@ -7,7 +7,7 @@ paths:
 ---
 # Tests and the QA harness — loads when a test or the harness is touched
 
-- Run the **whole** suite, one `flutter test` at a time, never while a QA `flutter run` is up (two Flutter processes race on `build/native_assets`). `dart analyze lib test` when tests changed; add `tool test_driver` when the harness changed.
+- Run the **whole** suite, one `flutter test` at a time, never while a QA `flutter run` is up (two Flutter processes race on `build/native_assets`); on the Windows machine it outruns one foreground call and runs as the chunks in the `verify` skill, §3. `dart analyze lib test` when tests changed; add `tool test_driver` when the harness changed.
 - Suites run against pure-Dart fakes (`test/bloc/sync_bloc_test.dart`), sheets against the robots in `test/widgets/support/` (`test/widgets/event_look_sheet_test.dart`); no mocking package, no network, `NativeDatabase.memory()` for the database suite.
 - Fake the keyboard through `tester.view` insets, not a real focus change; a widget test under `FakeAsync` must not open Drift; benchmarks carry the `benchmark` tag and are skipped by default.
 - Known noise, not regressions: a transient `sqlite3` lock crash (rerun once). The whole suite is green on Windows too since 2026-11-06 — `host_devices_test`'s macOS path now expects the host's separator — so any red is a finding.

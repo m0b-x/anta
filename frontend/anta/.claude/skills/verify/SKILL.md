@@ -12,7 +12,7 @@ All commands run from the app root (`frontend/anta`): zsh on the owner's Mac, Po
 A change is done when all of these hold; a rework's slice is done only when they hold (the `ui-revamp` skill):
 
 1. `dart analyze lib` is clean — `dart analyze lib test` when tests changed; add `packages/re_editor/lib`, `packages/alarm/lib` or `tool test_driver` when those changed.
-2. `flutter test --reporter failures-only` is green — the **whole** suite, not only the files you touched; quote its last line (`+N: All tests passed!`). **One `flutter test` at a time, in the foreground** (a timeout of 600000 ms; a background runner that hangs is never reaped), and never while a QA `flutter run` is up: two Flutter processes race on `build/native_assets` and kill each other. The suite includes the golden matrix (`test/goldens/`): a visual change that is intended ends with `flutter test test/goldens --update-goldens` and a look at the rewritten PNGs.
+2. `flutter test --reporter failures-only` is green — the **whole** suite, not only the files you touched; quote its last line (`+N: All tests passed!`), or the chunks' count lines added up where it runs in chunks (§3 — on the Windows machine it no longer fits one call). **One `flutter test` at a time, in the foreground** (a background runner that hangs is never reaped, and the hook refuses one), and never while a QA `flutter run` is up: two Flutter processes race on `build/native_assets` and kill each other. The suite includes the golden matrix (`test/goldens/`): a visual change that is intended ends with `flutter test test/goldens --update-goldens` and a look at the rewritten PNGs.
 3. If an ARB changed, `flutter gen-l10n` has run and `untranslated.txt` is empty.
 4. If the change carried a must-not-change list, it was re-read against the diff.
 
@@ -36,12 +36,24 @@ This is the minimum bar for any Dart change. Also analyze `packages/re_editor/li
 ## 3. Tests
 
 ```zsh
-flutter test --reporter failures-only                    # whole suite (~15,000 tests, benchmarks skipped; ~5 min on the Windows machine); no progress lines — failures, what the tests themselves log, and the final count, so read the last line
+flutter test --reporter failures-only                    # whole suite (some 20,000 tests, benchmarks skipped; 11–12 min on the Windows machine, where it runs as the chunks below); no progress lines — failures, what the tests themselves log, and the final count, so read the last line
 flutter test test/goldens --update-goldens               # redraw the visual matrix after an intended visual change
 flutter test test/utils/markdown_money_syntax_test.dart  # single file
 flutter test test/qa --plain-name "escaping"             # single case
 flutter test --tags benchmark --run-skipped              # seeded-volume DB timings
 ```
+
+**The whole suite in chunks.** A foreground call is capped at 600 s and `test/widgets/` alone outruns it on the Windows machine: the call ends with exit 124 and no failure printed, which looks like a hang and is the cap. Wherever the single call ends that way, run these seven from `frontend/anta` in Git Bash, one at a time, each as `timeout 590 flutter test --reporter failures-only <chunk>`, and report the seven count lines added up as one figure with the skips:
+
+1. `test/services/`
+2. every other directory but widgets, services and support: `$(ls -d test/*/ | grep -v "^test/widgets/$\|^test/services/$\|^test/support/$" | tr '\n' ' ')`
+3. the widget files without the editor page's, first third: `$(ls test/widgets/*_test.dart | grep -v optimized_note_editor_page_test | awk 'NR<=75')`
+4. the same list with `awk 'NR>75 && NR<=150'`
+5. the same list with `awk 'NR>150'`
+6. `test/widgets/optimized_note_editor_page_test.dart --name "^(?!a partner's note, read only)"`
+7. the same file with `--name "a partner's note, read only"`
+
+The cuts are by file count, not by time (229 files in chunks 3–5 on 2026-12-05; on 2026-11-27 the seven took 1, 1.5, 1.5, 1.5, 3.5, 1.5 and 0.5 min): when a chunk nears 590 s, move its cut or split it again. Chunk 2 holds `test/firestore/rules_test.dart`, which wants port 8080 — never while the Firebase emulator suite of a cloud device pass is up. A single red in a chunk is rerun alone, that file only, before it is believed.
 
 Tests are welcome (standing permission, 2026-08-16): new services, blocs and sheets ship with focused suites against fakes — `test/bloc/sync_bloc_test.dart` for a bloc, `test/widgets/event_look_sheet_test.dart` for a sheet. Known noise: a `sqlite3` lock crash is transient — rerun before investigating. The "moves the HLC" DAO tests flaked once from a precision bug in `HybridLogicalClock`, fixed 2026-09-22; if one flakes again suspect `hlc.dart`, not the test.
 

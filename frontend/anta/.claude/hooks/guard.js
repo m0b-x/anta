@@ -21,7 +21,8 @@
  *     paths, and a sweep pulls another agent's half-built files into a commit.
  *  5. `flutter test` and `dart test` never in the background: a runner that
  *     hangs on a timed-out test never exits, and the harness waits on it for
- *     hours (2026-10-30). The whole suite takes about four minutes here.
+ *     hours (2026-10-30). The whole suite outruns one foreground call on
+ *     Windows, so the message sends the caller to the `verify` skill's chunks.
  */
 
 const GENERATED = /(^|[\\/])([^\\/]+\.g\.dart|app_localizations(_[a-z]{2,3})?\.dart)$/i;
@@ -117,9 +118,10 @@ function backgroundSuite(segment, tokens, background) {
   const trailingAmp = /(^|[^&])&\s*$/.test(segment);
   if (!background && !launcher && !trailingAmp) return null;
   return 'Never run `flutter test` in the background: a runner that hangs on a timed-out test never ' +
-    'exits and the harness waits on it for hours (2026-10-30). The whole suite takes about four ' +
-    'minutes here. Run it in the foreground with a timeout of up to 600000 ms, one run at a time on ' +
-    'this tree, and never beside a QA `flutter run`.';
+    'exits and the harness waits on it for hours (2026-10-30). Run it in the foreground, one run at ' +
+    'a time on this tree, and never beside a QA `flutter run`. The whole suite no longer fits one ' +
+    '600 s call on Windows: run it as the chunks the `verify` skill lists (section 3), each under ' +
+    '`timeout 590`.';
 }
 
 function judgeShell(input) {
