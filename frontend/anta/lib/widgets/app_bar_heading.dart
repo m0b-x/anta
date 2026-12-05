@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A bar title's own node as the page's level-1 heading, the one that names
 /// the route — for a bar that sets `excludeHeaderSemantics`, so `AppBar`

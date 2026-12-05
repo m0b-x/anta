@@ -6,7 +6,7 @@ import 'package:anta/utils/markdown_chunker.dart';
 import 'package:anta/utils/markdown_editor_line_index.dart';
 import 'package:anta/utils/markdown_line_shape.dart';
 import 'package:anta/utils/paste_line_breaker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 

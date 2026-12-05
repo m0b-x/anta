@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
 
@@ -18,6 +18,7 @@ import 'calendar_day_bars.dart';
 import 'calendar_day_cell.dart';
 import 'event_avatar.dart';
 import 'form_rows.dart';
+import 'legacy_material_scope.dart';
 import 'month_dot_matrix.dart';
 import 'month_year_picker_sheet.dart';
 import 'year_month_tile.dart';
@@ -737,7 +738,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
     DateTime now, {
     required double bottomPadding,
   }) {
-    return SingleChildScrollView(
+    final scroller = SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(8, 0, 8, bottomPadding),
       child: TableCalendar<void>(
         firstDay: widget.firstDate,
@@ -876,6 +877,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
         onPageChanged: (focusedDay) => setState(() => _focusedDay = focusedDay),
       ),
     );
+    return LegacyMaterialScope(child: scroller);
   }
 
   /// Twelve tiles with the picked days marked and a count each, paged by

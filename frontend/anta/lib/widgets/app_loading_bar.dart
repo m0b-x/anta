@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/loading_service.dart';
 
 /// A linear progress bar that shows just below the AppBar when loading.

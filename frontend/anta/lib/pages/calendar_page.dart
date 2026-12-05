@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -72,6 +72,7 @@ import '../widgets/filter_preset_sheet.dart';
 import '../widgets/event_template_picker_sheet.dart';
 import '../widgets/quick_alarm_sheet.dart';
 import '../widgets/keyboard_coupled_size.dart';
+import '../widgets/legacy_material_scope.dart';
 import '../widgets/month_year_picker_sheet.dart';
 
 /// Days in the grid window [gridDaysForMonth] returns — a fixed six-week
@@ -1997,7 +1998,7 @@ class _CalendarTable extends StatelessWidget {
     // bars stayed opaque (`calendar_outside_fade_test.dart`).
     final fadesOutside = format == CalendarFormat.month;
 
-    return TableCalendar<CalendarEvent>(
+    final calendar = TableCalendar<CalendarEvent>(
       firstDay: _firstDay,
       lastDay: _lastDay,
       focusedDay: state.focusedDay,
@@ -2262,6 +2263,7 @@ class _CalendarTable extends StatelessWidget {
               );
             },
     );
+    return LegacyMaterialScope(child: calendar);
   }
 }
 

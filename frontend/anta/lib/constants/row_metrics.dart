@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The geometry every grouped browser row is drawn to — folder rows, note
 /// rows, the root's smart rows and the search surface's results.

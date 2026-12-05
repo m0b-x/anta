@@ -6507,6 +6507,11 @@ void main() {
           isNot(contains("import 'package:flutter/material.dart'")),
           reason: path,
         );
+        expect(
+          source,
+          isNot(contains("import 'package:material_ui/")),
+          reason: path,
+        );
         expect(source, isNot(contains("import 'package:intl")), reason: path);
       }
     });

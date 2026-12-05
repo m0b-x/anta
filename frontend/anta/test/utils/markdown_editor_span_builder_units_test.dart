@@ -14,7 +14,7 @@ import 'package:anta/utils/markdown_line_shape.dart';
 import 'package:anta/utils/markdown_link_patterns.dart';
 import 'package:anta/utils/money_display_config.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 

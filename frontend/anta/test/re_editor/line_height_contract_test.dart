@@ -2,7 +2,7 @@ import 'package:anta/constants/markdown_constants.dart';
 import 'package:anta/utils/editor_render_context.dart';
 import 'package:anta/utils/markdown_editor_span_builder.dart';
 import 'package:anta/utils/money_display_config.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 

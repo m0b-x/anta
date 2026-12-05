@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Available icons for custom markdown shortcuts
 class AvailableIcons {

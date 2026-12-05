@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../constants/markdown_constants.dart';
 import '../utils/line_based_markdown_builder.dart';

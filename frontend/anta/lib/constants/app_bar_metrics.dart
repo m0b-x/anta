@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The geometry every app bar in the browser/editor family is drawn to.
 ///

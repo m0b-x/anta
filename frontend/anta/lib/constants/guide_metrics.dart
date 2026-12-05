@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show Durations;
+import 'package:material_ui/material_ui.dart' show Durations;
 import 'package:flutter/widgets.dart';
 
 import 'form_metrics.dart';

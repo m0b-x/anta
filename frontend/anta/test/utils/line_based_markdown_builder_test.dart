@@ -6,7 +6,7 @@ import 'package:anta/utils/markdown_link_patterns.dart';
 import 'package:anta/utils/markdown_money_syntax.dart';
 import 'package:anta/utils/money_display_config.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../goldens/support/golden_fonts.dart';

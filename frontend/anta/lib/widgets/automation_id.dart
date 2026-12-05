@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Puts an automation identifier on a leaf control's **own** semantics node.
 ///

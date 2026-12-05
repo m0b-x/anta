@@ -1,7 +1,7 @@
 import 'dart:ui' show CheckedState, SemanticsRole, Tristate;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:table_calendar/table_calendar.dart' show CalendarFormat;

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../constants/calendar_categories.dart';
 import '../constants/semantics_ids.dart';

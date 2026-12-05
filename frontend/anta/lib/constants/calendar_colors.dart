@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Centralized colors for the calendar's **contextual** (non-event) day bars
 /// and summary entries.

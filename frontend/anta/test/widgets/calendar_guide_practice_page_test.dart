@@ -1,6 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+// The package builds its chevrons from the SDK's own InkWell.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as sdk show InkWell;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -814,7 +817,7 @@ void main() {
               of: find.byWidgetPredicate((widget) => widget is TableCalendar),
               matching: find.byIcon(glyph),
             ),
-            matching: find.byType(InkWell),
+            matching: find.byType(sdk.InkWell),
           )
           .first;
       final node = tester.getSemantics(chevron);

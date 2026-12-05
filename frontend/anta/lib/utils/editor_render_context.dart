@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'markdown_editor_paint_spans.dart';
 import 'markdown_list_syntax.dart';

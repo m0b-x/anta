@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:table_calendar/table_calendar.dart';
 
@@ -17,6 +17,7 @@ import '../utils/guide_locale_format.dart';
 import '../utils/lru_cache.dart';
 import 'calendar_day_bars.dart';
 import 'calendar_day_cell.dart';
+import 'legacy_material_scope.dart';
 
 /// The calendar page's `TableCalendar`, its arguments copied, over a
 /// [GuideDemoCalendar]'s per-day map.
@@ -118,7 +119,7 @@ class GuideCalendarGrid extends StatelessWidget {
       );
     }
 
-    final grid = TableCalendar<CalendarEvent>(
+    final calendar = TableCalendar<CalendarEvent>(
       firstDay: CalendarBounds.earliest,
       lastDay: CalendarBounds.latest,
       focusedDay: demo.focusedDay,
@@ -224,6 +225,7 @@ class GuideCalendarGrid extends StatelessWidget {
       ),
       onPageChanged: onPageChanged,
     );
+    final grid = LegacyMaterialScope(child: calendar);
     if (!holdsMonthHeight) return grid;
     // An unseen copy of the grid's frame at its tallest, laid out under it:
     // the header's row — `table_calendar`'s `CalendarHeader`, a chevron

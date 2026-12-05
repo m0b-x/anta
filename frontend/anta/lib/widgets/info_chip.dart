@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A small rounded chip used to display metadata (e.g. step size, start value)
 /// on counter cards.

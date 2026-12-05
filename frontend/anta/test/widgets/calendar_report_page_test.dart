@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/semantics.dart' show SemanticsData;

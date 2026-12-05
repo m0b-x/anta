@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:table_calendar/table_calendar.dart';
 
@@ -9,6 +9,7 @@ import 'package:anta/models/day_rail_mark.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/calendar_day_rail.dart';
+import 'package:anta/widgets/legacy_material_scope.dart';
 
 /// The rail's label has to survive `table_calendar`, not just exist.
 ///
@@ -82,56 +83,63 @@ void main() {
     return tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TableCalendar<Object>(
-            firstDay: DateTime.utc(2026, 1, 1),
-            lastDay: DateTime.utc(2026, 12, 31),
-            focusedDay: marked,
-            rowHeight: rowHeight,
-            calendarStyle: const CalendarStyle(markersMaxCount: 0),
-            calendarBuilders: CalendarBuilders<Object>(
-              defaultBuilder: (context, day, focusedDay) => Semantics(
-                // A control: anything the cell builds is under the package's
-                // exclusion, so this must never reach the tree. If it does,
-                // the premise of the whole fix has changed.
-                label: insideCellProbe,
-                child: CalendarDayCell(
-                  day: day,
-                  isToday: false,
-                  isSelected: false,
-                  isOutside: false,
-                  isWeekend: false,
-                  todayStyle: CalendarTodayStyle.ring,
-                  highlightWeekends: false,
-                  accent: const Color(0xFF1976D2),
-                  tint: isMarked(day) ? tint : DayCellTint.empty,
-                  railMarks: isMarked(day) ? marks : const [],
-                  railStyle: railStyle,
-                  maxRailMarks: maxRailMarks,
-                  railHeight: lane,
-                ),
-              ),
-              markerBuilder: (context, day, events) {
-                final dayBars = isMarked(day) ? bars : const <DayBar>[];
-                final railLabel = wireRailLabel && isMarked(day)
-                    ? CalendarDayRail.semanticsLabelFor(
-                        marks: marks,
-                        style: railStyle,
-                        maxMarks: maxRailMarks,
-                        height: lane,
-                        hasBase: tint.edge != null,
-                      )
-                    : null;
-                if (dayBars.isEmpty && railLabel == null) {
-                  return const SizedBox.shrink();
-                }
-                return Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: CalendarDayBars(bars: dayBars, railLabel: railLabel),
+          // As the app's grids stand: the package's header is still built on
+          // the SDK's own Material.
+          body: LegacyMaterialScope(
+            child: TableCalendar<Object>(
+              firstDay: DateTime.utc(2026, 1, 1),
+              lastDay: DateTime.utc(2026, 12, 31),
+              focusedDay: marked,
+              rowHeight: rowHeight,
+              calendarStyle: const CalendarStyle(markersMaxCount: 0),
+              calendarBuilders: CalendarBuilders<Object>(
+                defaultBuilder: (context, day, focusedDay) => Semantics(
+                  // A control: anything the cell builds is under the package's
+                  // exclusion, so this must never reach the tree. If it does,
+                  // the premise of the whole fix has changed.
+                  label: insideCellProbe,
+                  child: CalendarDayCell(
+                    day: day,
+                    isToday: false,
+                    isSelected: false,
+                    isOutside: false,
+                    isWeekend: false,
+                    todayStyle: CalendarTodayStyle.ring,
+                    highlightWeekends: false,
+                    accent: const Color(0xFF1976D2),
+                    tint: isMarked(day) ? tint : DayCellTint.empty,
+                    railMarks: isMarked(day) ? marks : const [],
+                    railStyle: railStyle,
+                    maxRailMarks: maxRailMarks,
+                    railHeight: lane,
                   ),
-                );
-              },
+                ),
+                markerBuilder: (context, day, events) {
+                  final dayBars = isMarked(day) ? bars : const <DayBar>[];
+                  final railLabel = wireRailLabel && isMarked(day)
+                      ? CalendarDayRail.semanticsLabelFor(
+                          marks: marks,
+                          style: railStyle,
+                          maxMarks: maxRailMarks,
+                          height: lane,
+                          hasBase: tint.edge != null,
+                        )
+                      : null;
+                  if (dayBars.isEmpty && railLabel == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: CalendarDayBars(
+                        bars: dayBars,
+                        railLabel: railLabel,
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A part of a "Try it" stage that scrolls inside the guide page: the panel
 /// card's body, the overview card's body, the events card's list.
