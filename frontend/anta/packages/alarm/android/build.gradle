@@ -24,14 +24,12 @@ allprojects {
 
 apply plugin: 'com.android.library'
 
-def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0] as int
-def builtInKotlin = providers.gradleProperty('android.builtInKotlin').map { it.toBoolean() }.orElse(true).get()
-def shouldApplyKotlinAndroidPlugin = agpMajor < 9 || !builtInKotlin
-
-// AGP 9 compiles Kotlin via its built-in Kotlin support unless the app opts out.
-if (shouldApplyKotlinAndroidPlugin) {
-    apply plugin: 'kotlin-android'
-}
+// The Kotlin Android plugin is not applied here. AGP 9 compiles Kotlin through
+// its built-in support, and where the host opts out of that
+// (android.builtInKotlin=false, which Flutter's template writes) or is still
+// on AGP 8, the Flutter Gradle plugin applies it to every plugin module. Flutter
+// searches this file's text for such a line and will refuse a plugin that
+// carries one, whatever condition stands around it.
 apply plugin: 'kotlinx-serialization'
 
 android {
@@ -42,12 +40,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    if (shouldApplyKotlinAndroidPlugin) {
-        kotlinOptions {
-            jvmTarget = '17'
-        }
     }
 
     defaultConfig {
@@ -84,6 +76,22 @@ android {
             }
         }
     }
+}
+
+// Built-in Kotlin has registered the `kotlin` extension by the time this script
+// runs; Flutter applies the Kotlin plugin from the app module's evaluation,
+// which Gradle may order before or after this one.
+def kotlinTargetsJava17 = {
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
+    }
+}
+if (extensions.findByName('kotlin') != null) {
+    kotlinTargetsJava17()
+} else {
+    plugins.withId('org.jetbrains.kotlin.android') { kotlinTargetsJava17() }
 }
 
 dependencies {

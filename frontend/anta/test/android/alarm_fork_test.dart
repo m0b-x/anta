@@ -2,10 +2,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// Six of the `alarm` fork's ten patches (`packages/alarm/`) are held here,
-/// by reading their source. A newer upstream copy of the file any of them
-/// lives in would undo it with nothing in the app's `flutter test` failing,
-/// and none of the six losses would be seen in a day's use of the app.
+/// Seven of the `alarm` fork's eleven patches (`packages/alarm/`) are held
+/// here, by reading their source. A newer upstream copy of the file any of
+/// them lives in would undo it with nothing in the app's `flutter test`
+/// failing, and none of the seven losses would be seen in a day's use of the
+/// app.
 ///
 /// Two sit where the fork's own tests cannot reach. Patch 5 is one attribute
 /// of the library's manifest. Patch 6's rule is unit-tested in Kotlin
@@ -38,6 +39,12 @@ import 'package:flutter_test/flutter_test.dart';
 /// the fork's suites can hold is that the two sides spell one channel alike
 /// and that the app's binding takes the right start, which no suite can
 /// build off a device.
+///
+/// Patch 11 is the fork's Gradle script, which no suite of either side
+/// reads: it no longer applies the Kotlin Android plugin itself. Upstream's
+/// script does, behind a condition, and the Flutter tool finds the line by
+/// its text — a warning in every Android build today, a refused build in a
+/// Flutter release to come.
 void main() {
   const fork = 'packages/alarm/android/src/main';
 
@@ -595,6 +602,52 @@ void main() {
           ),
         );
       });
+    });
+  });
+
+  group("the fork's Gradle script (Patch 11)", () {
+    final script = File(
+      'packages/alarm/android/build.gradle',
+    ).readAsStringSync();
+
+    /// A line that applies the Kotlin Android plugin, as the Flutter tool
+    /// looks for one in a plugin's Groovy script (`kgpRegexGroovy` in
+    /// `flutter_tools`' `FlutterPluginUtils.kt`, 3.50.2): by `apply plugin:`
+    /// or as an entry of a `plugins` block. The tool reads the text, so a
+    /// condition around the line hides nothing.
+    final appliesKotlin = RegExp(
+      r'''^[ \t]*apply[ \t]+plugin[ \t]*:[ \t]*['"](?:kotlin-android|org\.jetbrains\.kotlin\.android)['"]'''
+      r'''|^[ \t]*(?:id|alias)(?:[ \t]*\(\s*|[ \t]+)['"](?:kotlin-android|org\.jetbrains\.kotlin\.android)['"]''',
+      multiLine: true,
+    );
+
+    test('has no line that applies the Kotlin Android plugin', () {
+      // Upstream's line, as its script indents it under a condition.
+      expect(
+        appliesKotlin.hasMatch(
+          "if (x) {\n    apply plugin: 'kotlin-android'\n}",
+        ),
+        isTrue,
+      );
+      expect(appliesKotlin.hasMatch(script), isFalse);
+    });
+
+    test('still applies the serialization plugin', () {
+      // The stored alarms are JSON written by generated serializers: without
+      // this plugin the module compiles and every read and write of the
+      // storage throws on the phone.
+      expect(script, contains("apply plugin: 'kotlinx-serialization'"));
+    });
+
+    test('names the Kotlin JVM target where either Kotlin plugin reads it', () {
+      // `kotlinOptions` inside `android {}` exists only once the Kotlin
+      // plugin is applied, which this script no longer does itself.
+      expect(script, isNot(contains('kotlinOptions')));
+      expect(script, contains('jvmTarget = org.jetbrains.kotlin.gradle.dsl.'));
+      expect(
+        script,
+        contains("plugins.withId('org.jetbrains.kotlin.android')"),
+      );
     });
   });
 }
