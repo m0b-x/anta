@@ -191,19 +191,27 @@ class VocabularyService {
     await _load();
   }
 
+  /// A list the cache no longer holds is left alone: the upsert takes a
+  /// tombstoned row for a new one, so a switch flipped on a page a pull had
+  /// already emptied would bring the deleted list back, on every device.
   Future<void> setEnabled(String id, bool isEnabled) async {
+    if (!_holds(id)) return;
     await _dao.upsertVocabulary(
       VocabulariesCompanion(id: Value(id), isEnabled: Value(isEnabled)),
     );
     await _load();
   }
 
+  /// Leaves a list the cache no longer holds alone, as [setEnabled] does.
   Future<void> setByNameOnly(String id, bool byNameOnly) async {
+    if (!_holds(id)) return;
     await _dao.upsertVocabulary(
       VocabulariesCompanion(id: Value(id), byNameOnly: Value(byNameOnly)),
     );
     await _load();
   }
+
+  bool _holds(String id) => _cache.any((vocabulary) => vocabulary.id == id);
 
   Future<void> deleteVocabulary(String id) async {
     await _dao.softDeleteVocabularyById(id);
@@ -326,8 +334,10 @@ class VocabularyService {
             name: Value(name),
             isEnabled: Value(map['isEnabled'] as bool? ?? true),
             // Absent in a backup written before v58: offered everywhere, as
-            // every list was then.
-            byNameOnly: Value(map['byNameOnly'] as bool? ?? false),
+            // every list was then. Anything but `true` reads the same way —
+            // a flag that is one tap to set again never costs a list, and
+            // its terms with it, the restore.
+            byNameOnly: Value(map['byNameOnly'] == true),
             sortOrder: Value(
               map['sortOrder'] is int ? map['sortOrder'] as int : 0,
             ),

@@ -1885,8 +1885,10 @@ void main() {
 }
 
 const String _wireChanged =
-    'the wire changed: bump DatabaseSchema.syncSchemaVersion and update this '
-    'snapshot';
+    'the wire changed: update this snapshot, and raise '
+    'DatabaseSchema.syncSchemaVersion unless a build without the key may '
+    'keep syncing (the note above _wireKeys says which keys were added that '
+    'way)';
 
 /// The `data` keys each binding writes for a live, owned row — frozen here
 /// rather than derived from the backup or export maps, since those move for

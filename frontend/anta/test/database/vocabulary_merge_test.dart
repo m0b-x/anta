@@ -156,7 +156,11 @@ void main() {
     final vocabulary = await db.select(db.vocabularies).getSingle();
     expect(vocabulary.isDeleted, isTrue);
     expect(vocabulary.name, 'Exercises');
-    expect(vocabulary.byNameOnly, isFalse, reason: 'a tombstone carries none');
+    expect(
+      vocabulary.byNameOnly,
+      isFalse,
+      reason: 'a tombstone carries no data: the flag stored here is kept',
+    );
   });
 
   test('a newer vocabulary overwrites every data column', () async {

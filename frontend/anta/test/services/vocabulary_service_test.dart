@@ -630,6 +630,34 @@ void main() {
       expect(await queued(), isEmpty);
     });
 
+    test(
+      'neither switch brings back a list deleted beneath the page',
+      () async {
+        final created = await service.createVocabulary(name: 'People');
+        // A pull deleted the list while a page still showed its row.
+        await db.vocabularyDao.softDeleteVocabularyById(created.id);
+        await service.reload();
+        final before = await stored(created.id);
+        await db.syncOutboxDao.clear();
+
+        await service.setByNameOnly(created.id, true);
+        await service.setEnabled(created.id, false);
+
+        expect(before.isDeleted, isTrue);
+        expect(await stored(created.id), before);
+        expect(await queued(), isEmpty);
+        expect(service.vocabularies, isEmpty);
+      },
+    );
+
+    test('a switch for an id no list has writes nothing', () async {
+      await service.setByNameOnly('missing', true);
+      await service.setEnabled('missing', false);
+
+      expect(await db.select(db.vocabularies).get(), isEmpty);
+      expect(await queued(), isEmpty);
+    });
+
     test('an edit carries the flag with name, terms and switch, and one '
         'that leaves it out keeps it', () async {
       final created = await service.createVocabulary(
@@ -770,6 +798,30 @@ void main() {
       expect(restored.last.isEnabled, isFalse);
     });
 
+    test(
+      'a flag that is no boolean keeps the list, offered everywhere',
+      () async {
+        final skipped = await service.importData([
+          {
+            'id': 'v1',
+            'name': 'People',
+            'byNameOnly': 1,
+            'sortOrder': 0,
+            'items': [
+              {'term': 'Ana'},
+            ],
+          },
+          {'id': 'v2', 'name': 'Places', 'byNameOnly': 'true', 'sortOrder': 1},
+        ]);
+
+        expect(skipped, 0);
+        final restored = service.vocabularies;
+        expect([for (final v in restored) v.name], ['People', 'Places']);
+        expect([for (final v in restored) v.byNameOnly], [false, false]);
+        expect(restored.first.terms, ['Ana']);
+      },
+    );
+
     test('import replaces rather than merges', () async {
       await service.createVocabulary(
         name: 'Exercises',
@@ -851,6 +903,7 @@ void main() {
 
         final created = await service.createVocabulary(name: 'Exercises');
         await service.setEnabled(created.id, false);
+        await service.setByNameOnly(created.id, true);
         await service.deleteVocabulary(created.id);
         await pumpEventQueue();
         expect(fired, 0);
