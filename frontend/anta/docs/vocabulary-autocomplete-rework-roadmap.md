@@ -1,10 +1,10 @@
 # Vocabulary autocomplete rework — record (2026-12-05)
 
-**Status: IN PROGRESS — committed: S1 (the matcher and its options) `4d7827b1`, `e527a49a`; S4a (the only-by-name column, v58) `1b0ce983`, its review's fixes `244df8b8`; S2 (the line grammar, scopes, only-by-name in the matcher) `1efae414`; the list editor's view setting `91d0f086`; F (the surfaces' strings, ids, constants, `FormEntryRow`) `1bbbd1de`; the S1 review's fix pass `5951b035`. In flight: the fix pass after the review of S2 (§11.3), S3 (learning) and S7b (the lists page). Next: S5 after S3; S7a after S7b and the S2 fix pass.**
+**Status: IN PROGRESS — committed: S1 (the matcher and its options) `4d7827b1`, `e527a49a`; S4a (the only-by-name column, v58) `1b0ce983`, its review's fixes `244df8b8`; S2 (the line grammar, scopes, only-by-name in the matcher) `1efae414`; the list editor's view setting `91d0f086`; F (the surfaces' strings, ids, constants, `FormEntryRow`) `1bbbd1de`; the S1 review's fix pass `5951b035`; the S2 review's fix pass `89b38cac`; S7b (the lists page, the area's QA fixture and flows) `44b427ee`. In flight: S3 (learning) in the main tree and S7a (the list editor) in a worktree. Next: S5 after S3, then S6; S8 last.**
 
 Asked for by the owner on 2026-12-05: review the matching algorithm and bring it to the best one for the job, give more options to tune it ("like now we can tune the order and the category of each section"), use the best widgets, and add a GUI mode to configure the lists beside the text ("markdown") mode, both kept current, the person choosing which one to use; easy to use, reactive, performant. This record is the plan, the decisions and the spec. The feature's own record is `vocabulary-autocomplete-feature.md`; its facts are in `.claude/skills/markdown-engine/references/vocabulary-autocomplete.md`.
 
-Contents: 1 How to run this · 2 Why · 3 Decisions · 4 The spec (4.1 matcher · 4.2 line grammar · 4.3 scopes · 4.4 learning · 4.5 options · 4.6 a list offered only by name · 4.7 suggesting without the trigger · 4.8 the settings page · 4.9 the list editor and the lists page) · 5 Behaviour · 6 Facts from the tree · 7 Slices · 8 Definition of done · 9 Deferred · 10 The designer's spec (10.0 the lead's rulings · 10.1 diagnosis · 10.2 the spec: A the list editor, C the settings page, B the lists page, strings, ids, constants · 10.3 what stays · 10.4 risks · 10.5 lettered decisions · 10.6 what to re-render) · 11 Reviews (11.1 S4a · 11.2 S1 · 11.3 S2)
+Contents: 1 How to run this · 2 Why · 3 Decisions · 4 The spec (4.1 matcher · 4.2 line grammar · 4.3 scopes · 4.4 learning · 4.5 options · 4.6 a list offered only by name · 4.7 suggesting without the trigger · 4.8 the settings page · 4.9 the list editor and the lists page) · 5 Behaviour · 6 Facts from the tree · 7 Slices · 8 Definition of done · 9 Deferred · 10 The designer's spec (10.0 the lead's rulings · 10.1 diagnosis · 10.2 the spec: A the list editor, C the settings page, B the lists page, strings, ids, constants · 10.3 what stays · 10.4 risks · 10.5 lettered decisions · 10.6 what to re-render) · 11 Reviews (11.1 S4a · 11.2 S1 · 11.3 S2 · 11.4 S7b as built)
 
 ## 1. How to run this
 
@@ -298,13 +298,13 @@ Exact anatomy, tokens, copy and states: §10.2 A for the editor and B for the li
 | # | Slice | Holds | Status |
 | --- | --- | --- | --- |
 | S1 | The matcher, in two commits | **a** the engine alone: §4.1 to its acceptance table, the benchmark, the evaluation's floors raised, the call sites kept compiling on the defaults. **b** the refinements D22–D24, and its wiring: the three S1 options of §4.5 (keys, accessors, snapshot fields — no page yet), and the controller, facade and bar repairs of §4.1's last paragraph | a `4d7827b1` (gate: 20,053 passed, 19 skipped) · b `e527a49a` (gate: 20,084 passed, 19 skipped, with S4a in the tree; then the lead's D25 edit, re-run on the eleven suites that read the matcher: 420 passed) · review §11.2, its fix pass `5951b035` (gate: 20,169 passed, 19 skipped) · figures under §4.1's acceptance table |
-| S2 | Grammar and scopes | §4.2, §4.3; S4b | `1efae414` (gate: 20,134 passed, 19 skipped) · review §11.3, its fix pass in flight |
+| S2 | Grammar and scopes | §4.2, §4.3; S4b | `1efae414` (gate: 20,134 passed, 19 skipped) · review §11.3, its fix pass `89b38cac` (gate in its worktree, before the S1 fix pass: 20,188 passed, 19 skipped; merged onto it with no conflict, then analyze and the eleven suites that read the grammar, the facade or the term parser: 1,003 passed, 1 skipped) |
 | S3 | Learning | §4.4; the order option | |
 | S4 | Only by name | **a** the column, its migration (v58), the model, the service, sync and the backup — built beside S1b in a worktree. **b** the facade's flag and the matcher's filter (§4.6's last bullet) — with S2, which brings the scope they read | a `1b0ce983` (gated with S1b) · review §11.1, fixes `244df8b8` · b with S2 |
 | S5 | Without the trigger | §4.7 | |
 | F | The surfaces' groundwork | every string of §10.2 (c) in the three ARBs, the ids of (d), the constants of (e), `FormEntryRow` and `FormPickerRow.labelWeight` — built first and in a worktree, so that S6 and S7 read them and touch no file they share. The keys of (c)'s "Retired" line go in S8, when nothing reads them | `1bbbd1de` (gate in its worktree: 20,094 passed, 19 skipped; on `main`: analyze, the form rows suite and the flow lint) · the list editor's view setting, which S7a reads, is `91d0f086` |
 | S6 | The settings page | §4.8; the guide's page | |
-| S7 | The list editor and the lists page, in two runs | **a** the editor: `VocabularyDraftController`, the two views, the composer, the term sheet (§4.9, §10.2 A). **b** the lists page (§10.2 B); the fixture and flows. Built in a worktree beside S3, S5 and S6, which run in the main tree: the two lines share no file. **b runs first**: the editor is built on the grammar, and waits for the S2 review's fix pass (§11.3) | b in flight |
+| S7 | The list editor and the lists page, in two runs | **a** the editor: `VocabularyDraftController`, the two views, the composer, the term sheet (§4.9, §10.2 A). **b** the lists page (§10.2 B); the fixture and flows. Built in a worktree beside S3, S5 and S6, which run in the main tree: the two lines share no file. **b runs first**: the editor is built on the grammar, and waits for the S2 review's fix pass (§11.3) | b `44b427ee` (gate in its worktree: 20,169 passed, 19 skipped; then merged onto `89b38cac` with the lead's two edits of §11.4: analyze with the harness, `test/pages` and `test/qa`, 1,097 passed) · as built §11.4 · a in flight |
 | S8 | Device pass, reviews, docs | the area's suite on `emulator-5556`, then dark, `de`, 2.0; the design review; the feature record's addendum, the reference file, the skill's rule, the UI master's row | |
 
 ## 8. Definition of done
@@ -626,6 +626,7 @@ The 16 and 8 dp gaps in the empty state need names: `RowMetrics.emptyStateTitleG
   - kept: `vocabulariesList`, `vocabularyRow(id)`, `vocabulariesAdd`
   - new: `vocabularies-title`, `vocabularyRowMenu(id)`, `vocabularyHandle(id)`, and menu items `vocabulary-menu-edit`, `-toggle`, `-by-name`, `-up`, `-down`, `-delete`
   - `vocabularyEnabled(id)` loses its switch: its flows must move to `vocabulary-menu-toggle` in the same slice.
+- **As built** (appended 2026-12-05): `vocabularyHandle(id)` was not kept — B makes the row one node that carries the handle's name, so the handle has no node for an id and a flow moves a list through the ⋮ (§11.4). An id is kept only where a node carries it: S7a applies the same rule to `vocabularyTermHandle(i)`. The term sheet's Section menu gains `vocabulary-term-section-none` and `vocabularyTermSectionChoice(n)` (n as `vocabularySection(n)` counts) with S7a: a flow could reach its choices only by their labels.
 
 #### (e) Constants
 
@@ -773,5 +774,27 @@ Sound as built: the grammar is idempotent over 200,000 fuzzed lines and `parseTe
 | 11 | A zero-width space before the marker (`​;; Legs`) leaves the line a term with a keyword | Stands: it takes a paste from elsewhere, and reading a line apart from how it is stored would give the save a second key |
 | 12 | The facade's comment said the first row wins; a row in a switched-off section claims nothing | Fix pass |
 | 13 | §4.2 said `late final`; the parse is kept in an `Expando` | Stands; §4.2 now says why |
-| 14 | The vocabulary reference predates S2 in three lines | Rewritten once both fix passes are in |
+| 14 | The vocabulary reference predates S2 in three lines | Rewritten with the fix pass's docs commit |
 | — | No test for: an untouched save over the shapes of #1; names holding `/`; an unnamed heading as a scope; decorated headings; a heading as the last line and two in a row; a line built from parts — and, in the controller, a list offered only by name reached through a placeholder and a typed-over anchor, and a `list/section` that names nothing | Fix pass, but the controller's, which S5 writes |
+
+The fix pass is `89b38cac`. What it chose where its brief was silent, all standing: `switched(off:)` gives back the same line for a heading already in that state, and for any term, so a stored text is not rewritten; a typed line whose whole folded text equals a stored line's is that stored line (stored `Squat ;; sq`, typed `Squat` above `squat ;; SQ`: the typed `Squat` gives way and `squat ;; SQ` stays); a name's bare form is taken from its folded form and is empty for a name that is all decoration; a token is split at `/` only when, whole, it named neither a list nor a section; `VocabularyLine.term('', keywords: ['k'])` reads back as the heading "k", so a surface refuses an empty term before it composes one. Left open by it: neither factory refuses a line break inside a typed part — S7a's fields are single-line and its draft turns one into a space; #4 had no fail-first run; nothing was run on a device.
+
+### 11.4 S7b — the lists page (`44b427ee`), as built
+
+Built to §10.2 B. Where it departs from B, and what B left open:
+
+| # | What | Why |
+| --- | --- | --- |
+| 1 | The handle carries no id; `vocabularyHandle(id)` is gone from `SemanticsIds` | B's Semantics row makes the row one node that carries the handle's name, so the handle has no node of its own; a flow moves a list through the ⋮ |
+| 2 | The empty state sits in a scroll view (`SliverFillRemaining`) inside `RowMetrics.emptyStatePadding` | German at 2.0 on a short phone scrolls instead of overflowing |
+| 3 | `FormMetrics.bodyTop` above the first row | as on the categories page, and as rendered |
+| 4 | A drop back into its own slot writes nothing | the write would only move every row's clock |
+| 5 | "Only by name" is disabled in the ⋮ while the list is off | the editor's rule in A: the flag keeps its value and means nothing until the list is on |
+| 6 | The menu's glyphs: `toggle_off_outlined` / `toggle_on_outlined`, `alternate_email_rounded`, `arrow_upward_rounded` / `arrow_downward_rounded`, `delete_outline_rounded` | B named none |
+| 7 | The lead's edit before the commit: the ⋮'s answer finds its row again by id, and does nothing for a list that has gone | the lists can be re-read while the menu is open (a pull, a restore); Move up from the place the menu opened on then threw a `RangeError` — pinned by a test that fails without it |
+
+The old page suite's duplicate-term case no longer saves through the editor: that a save collapses two rows holding the very same line is the editor's, and S7a's page suite pins it.
+
+The fixture, `tool/qa/fixtures/vocabulary.json`: "Exercises" (19 lines — one term under no heading, then the headings Legs, Push and Cardio, the last switched off; 16 terms, with and without keywords), "People" (offered only by name, five names), "Meals" (switched off), a folder "Autocomplete" with an empty note "Scratch" and a note "Workout" holding `{{exercise}}`; suggestions on, the trigger `@`. A suite `test/qa/vocabulary_fixture_test.dart` restores it through the service.
+
+For S8, from writing the six flows of `tool/qa/flows/vocabulary/` — linted, never run: 01–05 reach the page through Settings › Editor › Autocomplete, which S6 builds, and 02–04 drive the editor S7a builds, counting sections and terms as §10.2 A numbers them; the harness has no step that moves the caret to a field's end (03 presses `pagedown` twice and `down`, unproven); the suggestion bar's pills carry no id (06 taps them by their text); the flows assert English captions.
