@@ -9,4 +9,6 @@ Summary instructions for this repository (ANTA). The session that continues work
 7. Which skills were loaded and which record or reference sections were read, by name, so they can be loaded again instead of remembered.
 8. Every command or edit that was refused (a permission prompt, the classifier, the guard hook) with the reason given, so it is not tried again another way.
 
+If this is a subagent's conversation, its brief stands in for the owner's words: keep the brief's goal, its must-not-change list, its constraints, the report it asks for and the turn that report is due by, in the brief's own words.
+
 Leave out file contents, long tool output and the text of skills, rules and records: name the file and the section instead.

@@ -55,7 +55,7 @@ if ($dirty.Count -gt 0) {
 if ($Commit) {
     $grant = 'You may commit on main after the gate: one commit, a short natural subject, no ledger in the message.'
 } else {
-    $grant = 'Do not commit; end with a ready-to-run commit (paths and subject).'
+    $grant = 'Do not commit in this run: it was started without -Commit, and that outranks the standing commit rule in CLAUDE.md. End with a ready-to-run commit (paths and subject).'
 }
 
 # A print-mode run waits at most ten minutes (the CLI's default) for work
