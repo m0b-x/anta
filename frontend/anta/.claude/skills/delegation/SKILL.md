@@ -45,7 +45,7 @@ A visual slice runs `designer` → the owner's yes on the lettered decisions →
 
 ## Which model runs the session itself
 
-Pick the model at the start of a session, not in the middle — switching models or the top-level effort mid-session invalidates the prompt cache and re-bills the whole context.
+Pick the model at the start of a session, not in the middle — a model switch invalidates the prompt cache and re-bills the whole context (an effort change no longer does on Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5).
 
 - **Planning, design decisions, a record's first draft, the owner-named review** → Fable 5.2 at `high`. Claude Code's own default for Fable 5.2 is `medium`; the owner's user settings pin `high`. `xhigh` only where a gain was seen on that kind of task, never `max`: above `high` the gains are uneven and long documents are drafted twice, once in thinking.
 - **Implementation with decisions still open** → the same Fable session leads and briefs one `implementer` per slice. The lead stays thin: it writes briefs, reads reports, makes the small edits itself and commits each slice; the gate ran in the implementer and is not run again on the same tree (`verify` §0); it never re-reads what an agent already read.
@@ -65,7 +65,7 @@ A model's usage limit is not an outage: no fallback fires, and an agent on the e
 
 ## Briefing an agent
 
-A subagent starts with no cache and none of this conversation. Brief it precisely the first time, then commit to the delegation: do not redo its work, spot-check its report against the tool results it quotes. A brief has, in this order:
+A subagent starts with no cache and none of this conversation: it is handed CLAUDE.md, a git status and its preloaded skills, but not the skills the lead invoked, the files it read or its memory index — a trap the lead knows only from memory goes into the brief. Brief it precisely the first time, then commit to the delegation: do not redo its work, spot-check its report against the tool results it quotes. A brief has, in this order:
 
 1. **Goal and why** — what the owner wants and what it enables; the reason tells the agent which trade-offs matter.
 2. **Facts** — `file:line` for every entry point, the record section to read (never "read the record"), the skill to load.
@@ -101,6 +101,13 @@ CLAUDE.md carries the rule (owner, 2026-12-05): commit without asking once the g
 - **A commit takes the finished slice's files** and nothing an agent is still editing (the hook refuses `git add -A`, `-u` and `.`); while one is running, say so and commit after its report. Never force-add an ignored file — the signing keys and the Firebase config are ignored on purpose.
 - **Code and tests first, the docs after**: the record, the references and the skill line follow as a `docs:` commit, so the record's status line can carry the code's hash. A review reads the commit (`git show <hash>`, or the range for several), and its fixes are a commit of their own.
 - **The message** is the log's own voice at its shortest — `calendar: suggest a category from the title`, `docs: the sharing record`, `fix the report's totals on a leap week` — with a body only where a schema version, a rules deploy or a must-not-change item needs its own line, and never a list of files. The automatic attribution lines are switched off in `.claude/settings.json` (`attribution`), and the hook refuses a message that carries one.
+
+## Context (checked against code.claude.com/docs/en/context-window and /prompt-caching, 2026-12-05)
+
+- **What a compaction keeps.** CLAUDE.md, the memory index and the skill listing are read again from disk; each invoked skill comes back cut to its first 5,000 tokens (25,000 across all, the oldest dropped); the five files touched last come back; path-scoped rules and whatever was read from records and references survive only as the summary tells them. So a skill leads with what must survive, and a session reloads afterwards (CLAUDE.md; `.claude/hooks/after-compact.txt` says it at that moment, `compact-keep.txt` beside it tells the summary what to keep).
+- **When.** On the 1M-window models it starts by itself near 370K tokens (`autoCompactWindow` moves that; unset here). A summary loses most in mid-slice: a boundary is the place for `/compact` with a line of what to keep, or for a fresh session.
+- **An agent's context is its own.** A sweep or a noisy run costs the lead only the report, so the brief names the report's shape and size. On the subscription an agent's prompt cache lasts five minutes against the lead's hour: a single call that runs longer (a device pass, an unchunked suite) is paid for with a cold re-read of the agent's whole context.
+- **Continue or start fresh.** A follow-up on the same files goes to the same agent by `SendMessage`; a new subject goes to a fresh agent with a self-contained brief, and so does a third long round on one slice (a resumed implementer handed back with no turns left, 2026-11-27).
 
 ## Reports are data
 
