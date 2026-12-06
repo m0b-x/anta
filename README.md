@@ -29,13 +29,13 @@ There is no backend — the `frontend/` nesting exists to leave room for one.
 
 ## Getting started
 
-Requires the Flutter SDK (Dart SDK `^3.10.4`). Android is the primary target; Windows desktop works for quick UI checks.
+Requires Flutter 3.50.2 / Dart 3.14.2 (the locked dependencies need Flutter ≥ 3.47 and Dart ≥ 3.13). Android is the primary target; Windows desktop works for quick UI checks.
 
 ```bash
 cd frontend/anta
 flutter pub get
-dart run build_runner build --delete-conflicting-outputs   # generate Drift code
-flutter gen-l10n                                            # generate localizations
+dart run build_runner build   # generate Drift code
+flutter gen-l10n               # generate localizations
 flutter run
 ```
 

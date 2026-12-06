@@ -22,7 +22,7 @@ A change is done when all of these hold; a rework's slice is done only when they
 
 | If the change touched... | Run first |
 | --- | --- |
-| Drift tables / DAOs / migrations / DB annotations | `dart run build_runner build --delete-conflicting-outputs` (or `./tool/release/release gen`) |
+| Drift tables / DAOs / migrations / DB annotations | `dart run build_runner build` (or `./tool/release/release gen`) |
 | ARB files (`lib/l10n/*.arb`) | `flutter gen-l10n` — then check `untranslated.txt` for missing de/ro keys |
 | The alarm fork's Kotlin | `cd android && ./gradlew :alarm:testDebugUnitTest` |
 | The alarm fork's Dart | `cd packages/alarm && flutter test` |

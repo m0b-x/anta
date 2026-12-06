@@ -54,7 +54,7 @@ table('rule 1: generated Dart is never written by hand', [
   ['a copy onto a generated file', bash('cp /tmp/a.dart lib/database/database.g.dart'), GENERATED],
   ['Set-Content on a generated file', ps('Set-Content -Path lib/l10n/app_localizations_ro.dart -Value $x'), GENERATED],
   ['reading a generated file', bash('wc -l lib/database/database.g.dart'), null],
-  ['build_runner itself', bash('dart run build_runner build --delete-conflicting-outputs'), null],
+  ['build_runner itself', bash('dart run build_runner build'), null],
 ]);
 
 table('rule 2: no in-place sed or perl', [

@@ -4,12 +4,12 @@ The ANTA Flutter app — an offline-first personal tracker built on folders, mar
 
 ## Setup
 
-Requires the Flutter SDK (Dart SDK `^3.10.4`).
+Requires Flutter 3.50.2 / Dart 3.14.2 (the locked dependencies need Flutter ≥ 3.47 and Dart ≥ 3.13).
 
 ```powershell
 flutter pub get
-dart run build_runner build --delete-conflicting-outputs   # Drift generated code
-flutter gen-l10n                                            # localizations from lib/l10n/*.arb
+dart run build_runner build   # Drift generated code
+flutter gen-l10n               # localizations from lib/l10n/*.arb
 ```
 
 Both generation steps are required before the first build — `lib/database/database.g.dart` and `lib/l10n/app_localizations*.dart` are generated outputs and must never be hand-edited.
@@ -23,7 +23,7 @@ dart analyze lib                # static analysis — the minimum bar for any Da
 flutter test                    # run the test suite
 ```
 
-Re-run `dart run build_runner build --delete-conflicting-outputs` after changing Drift tables, DAOs, migrations, or database annotations, and `flutter gen-l10n` after editing any `lib/l10n/*.arb` file (then check `untranslated.txt` for missing German/Romanian keys).
+Re-run `dart run build_runner build` after changing Drift tables, DAOs, migrations, or database annotations, and `flutter gen-l10n` after editing any `lib/l10n/*.arb` file (then check `untranslated.txt` for missing German/Romanian keys).
 
 ## Release pipeline
 

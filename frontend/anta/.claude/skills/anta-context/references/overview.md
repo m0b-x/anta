@@ -26,7 +26,7 @@ The app began as a training log, and that origin still sets the bar. When changi
 ## Non-Negotiable Rules
 - Use `AppLocalizations` for every user-visible string. Update `lib/l10n/app_en.arb`, `app_de.arb`, and `app_ro.arb` together, then run `flutter gen-l10n`.
 - Do not hand-edit generated files such as `lib/database/database.g.dart` or generated localization Dart files.
-- After changing Drift tables, DAOs, migrations, or database annotations, run `dart run build_runner build --delete-conflicting-outputs`.
+- After changing Drift tables, DAOs, migrations, or database annotations, run `dart run build_runner build`.
 - Keep generated schema/migration changes compatible with existing local user data. Add migrations instead of resetting storage.
 - Tests are welcome (standing permission, 2026-08-16). Comments carry the why, never the what: `///` on public members and non-obvious decisions, never narration of the code (rule rewritten 2026-09-26). No new markdown files or broad refactors unless explicitly requested; a design record for a UI rework is explicitly requested (the `ui-revamp` skill).
 - Preserve existing user data semantics: soft deletes, CRDT fields, positions, sort preferences, pinned counters, note assignments, and backup format compatibility.

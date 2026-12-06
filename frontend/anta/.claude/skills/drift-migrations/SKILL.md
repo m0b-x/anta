@@ -10,7 +10,7 @@ description: Workflow for Drift SQLite schema changes, migrations, the DatabaseL
 - **Never reset or wipe user storage** to fix schema drift — always write a migration. Migrations must be idempotent (guard with `PRAGMA table_info(...)` / `CREATE TABLE IF NOT EXISTS`, matching existing v13–v15 patterns).
 - Never hand-edit `lib/database/database.g.dart` — after any table/DAO/migration/annotation change run:
   ```powershell
-  dart run build_runner build --delete-conflicting-outputs
+  dart run build_runner build
   dart analyze lib
   ```
   (`tool\release\release.cmd gen` wraps the build_runner call, plus gen-l10n.)

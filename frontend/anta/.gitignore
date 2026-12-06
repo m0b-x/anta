@@ -72,3 +72,6 @@ packages/alarm/example/pubspec.lock
 
 # A failed golden leaves its master, test image and diff here (test/goldens/support/tolerant_comparator.dart).
 test/goldens/failures/
+
+# Flutter's widget previewer scaffolds its own project here.
+.widget_preview/
