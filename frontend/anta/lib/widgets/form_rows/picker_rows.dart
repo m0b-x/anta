@@ -15,6 +15,13 @@ class FormPickerRow extends FormDividedRow {
   /// A section heading among term rows (a word list's) reads as a heading
   /// by weight alone, with no row of its own kind.
   final FontWeight labelWeight;
+
+  /// Marks the row's one node a header at this level — a section heading
+  /// among term rows, which a screen reader's heading navigation would
+  /// otherwise pass over — on the node that keeps the row's label, tap and
+  /// id; a [trailingButton] stays a node of its own. Null for every other
+  /// row.
+  final int? headingLevel;
   final Color? valueColor;
   final VoidCallback? onTap;
   final FormTrailingButton? trailingButton;
@@ -89,6 +96,7 @@ class FormPickerRow extends FormDividedRow {
     this.valueLeading,
     this.labelColor,
     this.labelWeight = FontWeight.w400,
+    this.headingLevel,
     this.valueColor,
     required this.onTap,
     this.trailingButton,
@@ -266,6 +274,10 @@ class FormPickerRow extends FormDividedRow {
       // Inside the merge below, so the flag lands on the row's one node
       // beside its id and its label.
       well = Semantics(enabled: false, child: well);
+    }
+    if (headingLevel case final level?) {
+      // Inside the merge below, as the disabled flag is.
+      well = Semantics(header: true, headingLevel: level, child: well);
     }
     if (identifier case final id?) {
       well = AutomationId(identifier: id, child: well);

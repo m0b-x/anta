@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show TextInputFormatter;
@@ -248,11 +249,12 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
         setState(() => _composerSection = added.key);
         _reveal(added.key!);
         return true;
-      case VocabularyAddOutcome.termExists:
+      // A section that exists is in the list already: one line for both, so
+      // the dock reserves one line and not the longer one, which stood three
+      // lines tall at German 2.0.
+      case VocabularyAddOutcome.termExists ||
+          VocabularyAddOutcome.sectionExists:
         _composerWarning.value = l10n.vocabularyTermExists;
-        return false;
-      case VocabularyAddOutcome.sectionExists:
-        _composerWarning.value = l10n.vocabularySectionExists;
         return false;
       case VocabularyAddOutcome.none:
         if (!atDoor) return false;
@@ -700,6 +702,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
               child: _TextCell(
                 controller: _text!,
                 focusNode: _textFocus,
+                label: l10n.vocabularyTerms,
                 hint: l10n.vocabularyTermsHint,
               ),
             ),
@@ -864,16 +867,12 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
                   );
                 },
               ),
-              // Always there, as tall as its longest line, so the dock keeps
-              // its height when a line is refused.
+              // Always there, as tall as its one line, so the dock keeps its
+              // height when a line is refused.
               FormCaptionSlot(
                 candidates: [
                   FormCaption(
                     text: l10n.vocabularyTermExists,
-                    padding: captionPadding,
-                  ),
-                  FormCaption(
-                    text: l10n.vocabularySectionExists,
                     padding: captionPadding,
                   ),
                 ],
@@ -1010,6 +1009,8 @@ class _HeadingRow extends StatelessWidget {
       // lacks in the hint's ink until Rename gives it one.
       labelColor: nameless ? colorScheme.onSurfaceVariant : off,
       labelWeight: FontWeight.w500,
+      // Under the bar's level-1 title, as the kit's section headers are.
+      headingLevel: 2,
       value: section.isOff ? l10n.vocabularyOff : '${section.termCount}',
       showChevron: false,
       identifier: SemanticsIds.vocabularySection(index),
@@ -1087,15 +1088,19 @@ class _TermRow extends StatelessWidget {
 }
 
 /// The Text view's cell: the description cell's shape around one collapsed
-/// field, the whole cell its target.
+/// field, the whole cell its target. A screen reader finds one node, the
+/// field, named [label]: the hint is an example, and once text replaces it
+/// nothing else would say what the field is.
 class _TextCell extends StatelessWidget {
   final _VocabularyTextController controller;
   final FocusNode focusNode;
+  final String label;
   final String hint;
 
   const _TextCell({
     required this.controller,
     required this.focusNode,
+    required this.label,
     required this.hint,
   });
 
@@ -1115,24 +1120,28 @@ class _TextCell extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: focusNode.requestFocus,
+            excludeFromSemantics: true,
             child: Padding(
               padding: const EdgeInsets.all(FormMetrics.descriptionCellPadding),
               child: AutomationId(
                 identifier: SemanticsIds.vocabularyEditorText,
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  maxLines: null,
-                  minLines: FormMetrics.textCellMinLines,
-                  keyboardType: TextInputType.multiline,
-                  textCapitalization: TextCapitalization.sentences,
-                  style: style.copyWith(color: colorScheme.onSurface),
-                  decoration: InputDecoration(
-                    isCollapsed: true,
-                    border: InputBorder.none,
-                    hintText: hint,
-                    hintStyle: style.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                child: Semantics(
+                  label: label,
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    maxLines: null,
+                    minLines: FormMetrics.textCellMinLines,
+                    keyboardType: TextInputType.multiline,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: style.copyWith(color: colorScheme.onSurface),
+                    decoration: InputDecoration(
+                      isCollapsed: true,
+                      border: InputBorder.none,
+                      hintText: hint,
+                      hintStyle: style.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),
@@ -1149,8 +1158,11 @@ class _TextCell extends StatelessWidget {
 /// at a time in the editor's ink tiers (§10.2 A) — a term in the field's
 /// ink, a heading's label by weight, every marker at
 /// [MarkdownConstants.syntaxMarkerAlpha], a tail (keywords, a heading's
-/// flags) at [MarkdownConstants.hintTextAlpha], and every line of a
-/// switched-off section at [FormMetrics.switchedOffTextAlpha] on top.
+/// flags) at [MarkdownConstants.hintTextAlpha]. A line of a switched-off
+/// section draws nothing above [FormMetrics.switchedOffTextAlpha] and
+/// nothing below its own tier: each piece takes the smaller of the two
+/// alphas, never their product, which put a marker and a tail the person
+/// edits under 4.5:1 on the cell's ground.
 ///
 /// The split follows [VocabularyLine.parse]: a heading's opening run of
 /// semicolons is its marker, and the first marker after it starts the tail;
@@ -1207,9 +1219,12 @@ class _VocabularyTextController extends TextEditingController {
       final raw = text.substring(lineStart, lineEnd);
       final isHeading = VocabularyLine.isHeadingText(raw);
       if (isHeading) off = VocabularyLine.parse(raw).isOff;
-      final lineAlpha = off ? FormMetrics.switchedOffTextAlpha : 1.0;
       TextStyle tier(double alpha, {FontWeight? weight}) => base.copyWith(
-        color: ink.withValues(alpha: ink.a * alpha * lineAlpha),
+        color: ink.withValues(
+          alpha:
+              ink.a *
+              (off ? math.min(alpha, FormMetrics.switchedOffTextAlpha) : alpha),
+        ),
         fontWeight: weight,
       );
       final marker = tier(MarkdownConstants.syntaxMarkerAlpha);

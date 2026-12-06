@@ -674,7 +674,7 @@
   "@vocabularies": {
     "description": "Title of the vocabulary management page"
   },
-  "vocabulariesEmpty": "No lists yet. Create one to get suggestions for the things you write often — exercises, meals, clients.",
+  "vocabulariesEmpty": "Create one to get suggestions for the things you write often — exercises, meals, clients.",
   "@vocabulariesEmpty": {
     "description": "Empty state on the vocabulary management page"
   },

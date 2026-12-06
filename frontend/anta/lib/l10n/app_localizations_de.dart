@@ -519,7 +519,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get vocabulariesEmpty =>
-      'Noch keine Listen. Lege eine an, um Vorschläge für häufig Geschriebenes zu bekommen — Übungen, Mahlzeiten, Kunden.';
+      'Lege eine an, um Vorschläge für häufig Geschriebenes zu bekommen – Übungen, Mahlzeiten, Kunden.';
 
   @override
   String get createVocabulary => 'Neue Liste';

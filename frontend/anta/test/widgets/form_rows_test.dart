@@ -347,6 +347,53 @@ void main() {
       expect(rowTaps, 1);
     });
 
+    testWidgets('a heading row is a header on the node with its id, label and '
+        'tap; its trailing button is not', (tester) async {
+      var rowTaps = 0;
+      await tester.pumpWidget(
+        host(
+          FormPickerRow(
+            label: 'Legs',
+            labelWeight: FontWeight.w500,
+            headingLevel: 2,
+            identifier: 'section-row',
+            showChevron: false,
+            onTap: () => rowTaps++,
+            trailingButton: FormTrailingButton(
+              icon: Icons.more_vert_rounded,
+              tooltip: 'Section actions',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+      final row = tester
+          .getSemantics(find.bySemanticsIdentifier('section-row'))
+          .getSemanticsData();
+      expect(row.flagsCollection.isHeader, isTrue);
+      expect(row.headingLevel, 2);
+      expect(row.label, 'Legs');
+      expect(row.hasAction(SemanticsAction.tap), isTrue);
+      final menu = tester
+          .getSemantics(find.byTooltip('Section actions'))
+          .getSemanticsData();
+      expect(menu.flagsCollection.isHeader, isFalse);
+      await tester.tap(find.bySemanticsIdentifier('section-row'));
+      expect(rowTaps, 1);
+
+      await tester.pumpWidget(
+        host(FormPickerRow(label: 'Legs', identifier: 'plain', onTap: () {})),
+      );
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('plain'))
+            .getSemanticsData()
+            .flagsCollection
+            .isHeader,
+        isFalse,
+      );
+    });
+
     testWidgets('a switch row is one node that toggles from the id', (
       tester,
     ) async {

@@ -1,13 +1,21 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/vocabulary_limits.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/l10n/app_localizations_de.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/l10n/app_localizations_ro.dart';
 import 'package:anta/models/vocabulary.dart';
 import 'package:anta/models/vocabulary_editor_mode.dart';
 import 'package:anta/pages/vocabulary_editor_page.dart';
@@ -18,6 +26,13 @@ import 'package:anta/widgets/form_rows.dart';
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../widgets/support/layout_errors.dart';
+
+/// The WCAG ratio of two opaque colours, as the contrast suite computes it.
+double contrastOf(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}
 
 /// The list editor (record `docs/vocabulary-autocomplete-rework-roadmap.md`
 /// §10.2 A): one draft, a List view and a Text view, the composer, the
@@ -75,6 +90,7 @@ void main() {
     Size size = const Size(412, 915),
     Locale locale = const Locale('en'),
     double textScale = 1.0,
+    ThemeData? theme,
   }) async {
     await tester.runAsync(
       () async =>
@@ -89,6 +105,7 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale,
+        theme: theme,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -176,6 +193,21 @@ void main() {
   TextEditingController textField(WidgetTester tester) => tester
       .widget<EditableText>(fieldOf(SemanticsIds.vocabularyEditorText))
       .controller;
+
+  /// The composer's dock: the bordered box its field and caption stand in.
+  Rect dockRect(WidgetTester tester) => tester.getRect(
+    find
+        .ancestor(
+          of: fieldOf(SemanticsIds.vocabularyComposerField),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).border != null,
+          ),
+        )
+        .first,
+  );
 
   group('opening', () {
     testWidgets('new, it opens empty on the name with Save disabled', (
@@ -521,6 +553,44 @@ void main() {
       );
     });
 
+    testWidgets('a heading that exists is refused with the same line as a '
+        'term, and the dock holds still for both', (tester) async {
+      await pumpEditor(tester, initial: exercises);
+      await tapId(tester, SemanticsIds.vocabularySectionAdd(0));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      final open = dockRect(tester);
+
+      await typeInComposer(tester, ';; Legs');
+      expect(find.text(l10n.vocabularyTermExists), findsNWidgets(2));
+      expect(find.text(l10n.vocabularySectionExists), findsNothing);
+      expect(byId(SemanticsIds.vocabularySection(1)), findsNothing);
+      expect(dockRect(tester), open);
+
+      await typeInComposer(tester, 'squat');
+      expect(find.text(l10n.vocabularyTermExists), findsNWidgets(2));
+      expect(dockRect(tester), open);
+      expect(countShown(tester), '3');
+    });
+
+    testWidgets("a section's row is a level-2 heading with its label, tap and "
+        'id; its menu is a node of its own', (tester) async {
+      await pumpEditor(tester, initial: exercises);
+
+      final row = tester
+          .getSemantics(byId(SemanticsIds.vocabularySection(0)))
+          .getSemanticsData();
+      expect(row.flagsCollection.isHeader, isTrue);
+      expect(row.headingLevel, 2);
+      expect(row.label, contains('Legs'));
+      expect(row.hasAction(SemanticsAction.tap), isTrue);
+      final menu = tester
+          .getSemantics(byId(SemanticsIds.vocabularySectionMenu(0)))
+          .getSemanticsData();
+      expect(menu.flagsCollection.isHeader, isFalse);
+      expect(menu.hasAction(SemanticsAction.tap), isTrue);
+    });
+
     testWidgets('the heading menu: rename, switch off, move, delete the '
         'heading, delete the section', (tester) async {
       final list = await listOf(tester, [
@@ -712,7 +782,80 @@ void main() {
       expect(styleOf(' Chest').fontWeight, FontWeight.w500);
       expect(styleOf(' bp').color!.a, closeTo(0.72, 0.01));
       expect(styleOf(';;').color!.a, closeTo(0.64, 0.01));
+      // A switched-off line takes the smaller of its tier and the off ink,
+      // never their product.
       expect(styleOf('Row').color!.a, closeTo(0.72, 0.01));
+      expect(styleOf(' Cardio ').color!.a, closeTo(0.72, 0.01));
+      expect(styleOf(' Cardio ').fontWeight, FontWeight.w500);
+      expect(
+        pieces.lastWhere((piece) => piece.$1 == ';;').$2.color!.a,
+        closeTo(0.64, 0.01),
+      );
+      expect(styleOf(' off').color!.a, closeTo(0.72, 0.01));
+    });
+
+    for (final dark in [false, true]) {
+      testWidgets('every ink of a switched-off line holds 4.5:1 on the '
+          '${dark ? 'dark' : 'light'} cell', (tester) async {
+        final list = await listOf(tester, [
+          'Bench',
+          ';; Cardio ;; off',
+          'Row ;; rw',
+        ]);
+        await pumpEditor(
+          tester,
+          initial: list,
+          mode: VocabularyEditorMode.text,
+          theme: dark ? AppTheme.dark() : AppTheme.light(),
+        );
+        final field = tester.widget<EditableText>(
+          fieldOf(SemanticsIds.vocabularyEditorText),
+        );
+        final context = tester.element(
+          fieldOf(SemanticsIds.vocabularyEditorText),
+        );
+        final ground = Theme.of(context).colorScheme.rowGroup;
+        final span = field.controller.buildTextSpan(
+          context: context,
+          style: field.style,
+          withComposing: false,
+        );
+        final off = field.controller.text.indexOf(';; Cardio');
+        var at = 0;
+        final checked = <String>[];
+        for (final child in span.children!.cast<TextSpan>()) {
+          final text = child.text!;
+          if (at >= off && text.trim().isNotEmpty) {
+            final ink = Color.alphaBlend(child.style!.color!, ground);
+            expect(
+              contrastOf(ink, ground),
+              greaterThanOrEqualTo(4.5),
+              reason: '"$text"',
+            );
+            checked.add(text);
+          }
+          at += text.length;
+        }
+        // The label, both markers, the flag, the term and its keyword.
+        expect(checked, [';;', ' Cardio ', ';;', ' off', 'Row ', ';;', ' rw']);
+      });
+    }
+
+    testWidgets('the Text view holding text is one field, named Terms, with '
+        'its id', (tester) async {
+      await pumpEditor(
+        tester,
+        initial: exercises,
+        mode: VocabularyEditorMode.text,
+      );
+
+      final field = tester
+          .getSemantics(byId(SemanticsIds.vocabularyEditorText))
+          .getSemanticsData();
+      expect(field.flagsCollection.isTextField, isTrue);
+      expect(field.label, contains(l10n.vocabularyTerms));
+      expect(field.value, contains('Squat'));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     });
   });
 
@@ -1307,6 +1450,44 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
         });
       }
+    }
+
+    for (final (locale, scale, refusal) in [
+      (const Locale('en'), 1.0, l10n.vocabularyTermExists),
+      (const Locale('de'), 2.0, AppLocalizationsDe().vocabularyTermExists),
+      (const Locale('ro'), 2.0, AppLocalizationsRo().vocabularyTermExists),
+    ]) {
+      testWidgets('${locale.languageCode} $scale on 360 × 780: the composer '
+          'refuses on one line, and the dock holds still', (tester) async {
+        await pumpEditor(
+          tester,
+          initial: exercises,
+          size: const Size(360, 780),
+          locale: locale,
+          textScale: scale,
+        );
+        await tapId(tester, SemanticsIds.vocabularySectionAdd(0));
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+        final open = dockRect(tester);
+        expect(open.bottom, 780 - 300);
+
+        for (final line in ['squat', ';; Legs']) {
+          await typeInComposer(tester, line);
+          final caption = tester.renderObject<RenderParagraph>(
+            find.text(refusal).last,
+          );
+          final lines = caption
+              .getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: refusal.length),
+              )
+              .map((box) => box.top)
+              .toSet();
+          expect(lines, hasLength(1), reason: line);
+          expect(dockRect(tester), open, reason: line);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
     }
   });
 }

@@ -520,7 +520,7 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get vocabulariesEmpty =>
-      'Nicio listă încă. Creează una ca să primești sugestii pentru lucrurile pe care le scrii des — exerciții, mese, clienți.';
+      'Creează una ca să primești sugestii pentru lucrurile pe care le scrii des — exerciții, mese, clienți.';
 
   @override
   String get createVocabulary => 'Listă nouă';

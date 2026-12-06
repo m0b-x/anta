@@ -513,7 +513,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vocabulariesEmpty =>
-      'No lists yet. Create one to get suggestions for the things you write often — exercises, meals, clients.';
+      'Create one to get suggestions for the things you write often — exercises, meals, clients.';
 
   @override
   String get createVocabulary => 'New list';

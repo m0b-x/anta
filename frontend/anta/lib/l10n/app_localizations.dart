@@ -1024,7 +1024,7 @@ abstract class AppLocalizations {
   /// Empty state on the vocabulary management page
   ///
   /// In en, this message translates to:
-  /// **'No lists yet. Create one to get suggestions for the things you write often — exercises, meals, clients.'**
+  /// **'Create one to get suggestions for the things you write often — exercises, meals, clients.'**
   String get vocabulariesEmpty;
 
   /// Action for creating a vocabulary
