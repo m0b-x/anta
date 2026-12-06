@@ -1,6 +1,6 @@
 # Calendar checks — design record (2026-12-06)
 
-**Status: PLAN — nothing built. The slices are in §7; the first is S0 (data).**
+**Status: IN PROGRESS — S0 (data) is being built; nothing of the feature is committed yet. The pages' look is specified in `docs/calendar-checks-specs/pages.md`.**
 
 Asked for by the owner on 2026-12-06: "I would like to create a new mode based on analytics (but a bit separate). It is called Checks. It will essentially be a check that you configure for one or more categories for a set time. For example: I have a cardio event category and I want to check if I do cardio at least 5 times a week. Or if I go to the gym via presence 3 times a week. Or a combination. These checks should give you a report like analytics and you can see for which timeframes you respected, weekly monthly yearly like our calendars are integrated. […] Checks should be a separate option from reports and so on. […] we need […] checks to also see description like regex to check to see minutes like `minutes: 35`. […] It'd also be okay if we could configure notifications for it, to show you the check report for a configured time period."
 
@@ -53,6 +53,9 @@ A check is that commitment: set once, judged for every day, week, month or year 
 | Y | **Limits**: 50 checks, 4 rules, 10 notifying, the lengths of §4.14. | A list that stays a list; a notification budget. Not taken: unbounded. |
 | Z | **A rule whose categories are all gone stops the check**: it reads "needs a category" and is judged, counted and notified nowhere until edited. | A deleted category moves its events elsewhere; an "at most" rule would pass forever on nothing. Not taken: judging on what is left. |
 | AA | **A paused check** is listed last, dimmed, and notifies nothing; its history is unchanged when it resumes. | Not taken: pausing as leaving periods out (N is the tool for that). |
+| AB | **The summary is the band's count line and the scale is the nav title's menu** (the designer's pages A and B, 2026-12-06; `docs/calendar-checks-specs/pages.md` §2.2). Supersedes §4.8 items 2 and 3 as first written. | Measured: the band is 52 dp against 108 with a chip row, and a German 2.0 screen kept one and a half rows under the chips. Not taken: the chip row; a summary read row. |
+| AC | **A check made by a newer version opens its page, where Delete is the one live action** (the designer's pages F). Supersedes §4.8 item 4's "or nothing". | A row that opens nothing could never be deleted. |
+| AD | **The designer's other defaults stand** (pages C–E and G–N: fixed slot counts, a mark told by its height, the missed meter in `onSurfaceVariant`, the state word on the Now label, streak and best in one row, the sheet's action first, "no number found" rows, level-2 section headings, no colour per check, paused dimmed by parts). **On look, the spec file wins over §4.8–§4.9; on what is counted and what a control does, this record wins.** | Each is argued, with the option not taken, in the spec's §9. |
 
 ## 4. The spec
 
