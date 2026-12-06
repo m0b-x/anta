@@ -2,6 +2,8 @@
 
 **Status: DONE on the Windows machine, 2026-12-05.** SDK 3.44.2 → 3.50.2, Dart 3.12.2 → 3.14.2. Two commits: `b63ba20c` (what the new analyzer flags, regenerated files) and `28138976` (Material and Cupertino from their own packages, the calendar bridge). Gate on the committed tree: analyze clean, whole suite `+20010 ~18`, goldens unchanged. Device: the debug QA build (142 s) and `qa pass calendar -d emulator-5556`, 39 of 39 green with no runtime error collected; a release APK builds (`release build --arm64`, 34.7 MB). One independent review of `28138976` found nothing that crashes or moves; its ten findings (test strength, one shared cache, an unused dependency line, two notes) are answered in the commit after this record's and in §5 (suite `+20012 ~18` there). The Android build tools followed the same day as a step of its own, `96788767` (§6): Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20, and the alarm fork's eleventh patch; suite `+20015 ~18`, the two alerts suites green on the device. Open items are §5.
 
+**2026-12-06: the release pipeline, a dependency refresh and the stale text — §7; what is open for the phone and the Mac is §7.8.**
+
 Asked for by the owner on 2026-12-05: "can you please upgrade my flutter to the version of the 3.50?" Read as: move the SDK, then bring the app to a green gate on it, the Material package move included. The lettered decisions in §3 were taken by the lead; each names the option not taken.
 
 ## 1. What moved
@@ -110,3 +112,62 @@ The owner's go-ahead on §5's item, the same day: "Can you please do that?" Read
 ### 6.5 The other machine
 
 Nothing to install: the first Android build there downloads Gradle 9.5.0 and the new plugins, and `release build` stops a daemon left on 9.3.1 by itself. The fork's Gradle tests are expected green there (the 17 are a Windows file-rename issue).
+
+## 7. The release pipeline, and what else was left (2026-12-06)
+
+The owner, the day after: "Is it possible to upgrade our release pipeline (generating the build etc). Then, do we need to update anything else?" Read as: bring the release tool to what a build needs today, and sweep the tree for what the upgrade left stale. Two read-only audits came first (the Android build against the SDK's own templates and docs; everything else), beside a real `release build --arm64` on 3.50.2. He then chose the build number (A) and asked for all four packages: the tool, a dependency refresh, the stale text, a built-in Kotlin trial.
+
+### 7.1 What the audits found
+
+- **Nothing in Gradle.** Wrapper, plugins, `gradle.properties` and `settings.gradle.kts` are what 3.50.2's template writes; every version sits at the SDK's own warning threshold (`DependencyVersionChecker.kt`); no flag the tool passes is deprecated.
+- **The gaps were in the tool.** Every APK was `1.0.0+1`; each build overwrote `build/debug-info` and R8's `mapping.txt` (the folder held arm symbols from 18 October beside x64 from 7 November) and `clean` deleted them; nothing checked which key had signed the APK; `build_runner` 2.15 printed "These options have been removed and were ignored: --delete-conflicting-outputs".
+- **Nothing else was required.** Analyze was clean on `lib test tool test_driver`; lints, the iOS shell, the QA harness and `l10n.yaml` already matched 3.50.2. Behind: 33 lockfile entries inside their constraints, a dead `sqlite3_flutter_libs`, a few lines of text.
+
+### 7.2 What changed
+
+| Commit | What |
+| --- | --- |
+| `1252c7f6` | `build_runner` without its removed flag in CLAUDE.md, the rules, three skills, the hook's message and both READMEs; the toolchain line; Drift 2.35 in `flutter-principles`; `.widget_preview/` ignored |
+| `48c2a9a0` | the tool: a build number on every release, the build's symbols and R8 map kept, the signing certificate checked, `release symbolize`, two `doctor` lines |
+| `41c241c1` | the review's fixes (7.4) |
+| `bbfb390b` | README, CLAUDE.md and the `verify` skill |
+| `cb52d184` | the lockfile refresh; `sqlite3_flutter_libs` removed; `build_runner` floor `^2.15.1` |
+| `8f424e24` | a failed incremental APK build points at `--clean` |
+
+### 7.3 Decisions
+
+- **A. The build number is the UTC hour, `yyMMddHH`** (`26120614`) — the owner's. It grows on both machines whatever the commit, and survives a history rewrite. Not taken: the git commit count (the October rewrite would have lowered it, and the phone refuses a lower version code), and leaving `1.0.0+1`. The version name stays the pubspec's.
+- **B. Gradle refuses a release build without a stamp** (`firstStampedVersionCode` in `android/app/build.gradle.kts`, beside the keystore refusal). The reason is in Flutter, not in Android: `flutter run` and `flutter install` answer any refused install by uninstalling the app (`android_device.dart`, `installApp`), so once the phone holds a stamped build, a bare `flutter run --release` — version code 1, a downgrade — would have wiped its data. Before A that path was safe; the guard keeps it from existing. Not taken: stamping inside Gradle when no number is passed (two implementations of one clock, and debug builds would start to meet downgrades when the QA harness reinstalls a cached APK); a warning in the docs alone.
+- **C. A build number is a stamp or nothing**: an override outside `26010100`…`99123123` is a usage error. One typo above every future stamp would have locked out every later build.
+- **D. One folder per build, written whole or not at all, never pruned**: `release-symbols/<number>-<mmss>-<commit>[-dirty]/` with the symbols of the ABIs built, `mapping.txt.gz` and `build.txt`; written as `.partial` and renamed. A failed archive fails the run, so `install` puts nothing on the phone whose symbols were not kept. Not taken: pruning (`doctor` warns above 2 GB instead); a freshness check by file date — AGP does not rewrite an unchanged `mapping.txt`, and Flutter skips an unchanged AOT compile, so an old date is often the right file (the reviewer matched the map's `pg_map_id` to the APK's).
+- **E. The certificate is pinned by its SHA-256** (`releaseCertificateSha256`, `3cd3b615…3545`), read from a release-signed APK built on the Windows machine. A digest is public; a mismatch fails the build, a machine without Java or build-tools gets a warning. Still the owner's to confirm: that this is the key of the app on his phone — the first `release install` over it is the proof.
+- **F. apksigner runs as `java -jar …\lib\apksigner.jar` on Windows**, not through `cmd /c apksigner.bat`: with spaces in both the SDK path and the APK path, cmd strips the quotes and the check was skipped as "not runnable".
+- **G. Not taken, each for a reason**: `equatable` 3.0 (it stops comparing `runtimeType`; 185 Equatable classes, and bloc drops an emit it finds equal); raising the Dart floor from `^3.10.4` (the formatter changes style at 3.13 and would rewrite most of the tree — a decision of its own); switching the two Kotlin settings (7.5).
+
+### 7.4 The review
+
+One reviewer on `48c2a9a0`. Its first finding was the uninstall in B, which the brief had not seen; the others: an archive error crashed the tool instead of failing the build, a half-written folder could become "newest", two builds in one hour overwrote each other, the newest of an hour was chosen by commit hash, the quoting in F, the override in C, and `install` reading its options after adb. All fixed in `41c241c1`, with tests; the `test/release` suite stands at 122.
+
+### 7.5 The built-in Kotlin trial
+
+A throwaway worktree, `android.builtInKotlin=true` and `android.newDsl=true`, one release build: **it builds** — every plugin compiles, R8 runs, an APK comes out; Flutter's `workmanager_android` warning stays (§6.3, a text search). Nothing on `main` changed: it proves the build, not the running app, and §6.2's reason stands. When AGP 10 is in reach the switch is two lines, then the alerts and browser passes.
+
+### 7.6 The dependency refresh, and its two surprises
+
+`flutter pub upgrade` inside the constraints: 33 entries, among them `sqlite3` 3.5.2 → 3.9.3 (SQLite 3.54, bundled by the package's build hook — the same library on the phone and the test host), `build_runner` 2.17.1, `analyzer` 14.7, `hooks` 2.2.0 and `code_assets` 2.2.0 (what the SDK's own tool pins), `file_picker` 13.5.0, `google_sign_in_android` 7.2.20 (play-services-auth 22). `database.g.dart` came out unchanged.
+
+- **The first `build_runner` run after the upgrade deleted the generated `lib/l10n/app_localizations*.dart` and `untranslated.txt`.** Neither `pub get`, `pub upgrade` nor a cold `build_runner` run did it again; `flutter gen-l10n` brought all five back byte for byte. Expect it once on the other machine; `release gen` runs both steps.
+- **The suite was green and the release build was red**: `cannot find symbol … GoogleSignInPlugin` in `GeneratedPluginRegistrant.java`. Gradle had kept the bumped plugin's module as it was — its build folder held debug classes only. `release build --arm64 --clean` built it; the tool now says so when an incremental APK step fails, and the `verify` skill makes the cold release build part of the gate after a `pub upgrade`.
+
+### 7.7 Checked
+
+- Gate on the committed tree (`cb52d184`): analyze clean on `lib test tool test_driver` (the re_editor fork's two old `avoid_print` infos aside), whole suite `+20605 ~19` in the seven chunks; after `8f424e24`, analyze and `test/release` (`+122`), the only suite that can see it.
+- Real builds: `release build --arm64` — `Build 26120616`, `Signature: verified, the release certificate (3cd3b615...)`, the symbols, `mapping.txt.gz` (3.4 MB from 42) and `build.txt` in their folder; `aapt2` reads `versionCode='26120614'` on the first one; a bare `flutter build apk --release` fails in 4 s at `preReleaseBuild` with the guard's message and leaves the stamped APK as it was. The APK carries `libsqlite3.so`.
+- Device: the debug QA build (41 s) and `qa pass browser -d emulator-5556`, 8 of 8 green, nothing about SQLite or a library load in the log.
+
+### 7.8 Open
+
+- **On the phone** (the owner's): the first `release install` over the installed app, which also settles E; then one real obfuscated trace through `release symbolize` — only a hand-made trace was tried, and `flutter symbolize` rightly refused it.
+- **On the Mac**: `release doctor` (the apksigner line), then `release build --clean` once (7.6); `macos/` still has its CocoaPods wiring, which 3.50 asks to remove now that every plugin is a Swift package — `pod deintegrate` in `macos/`, delete `Podfile` and `Podfile.lock`, drop the two `#include? "Pods/…"` lines, build `-d macos`.
+- **Optional, unclaimed**: the Windows runner's `utils.cpp` lacks the template's bounded `wcsnlen`; `symbolize` through `flutter.bat` still passes its paths through cmd (it breaks only with spaces in both the project path and the trace's).
+- §5's items stand, `design-practices.md` against `material_ui` 1.12.0 among them.
