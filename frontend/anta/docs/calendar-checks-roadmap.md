@@ -1,0 +1,333 @@
+# Calendar checks — design record (2026-12-06)
+
+**Status: PLAN — nothing built. The slices are in §7; the first is S0 (data).**
+
+Asked for by the owner on 2026-12-06: "I would like to create a new mode based on analytics (but a bit separate). It is called Checks. It will essentially be a check that you configure for one or more categories for a set time. For example: I have a cardio event category and I want to check if I do cardio at least 5 times a week. Or if I go to the gym via presence 3 times a week. Or a combination. These checks should give you a report like analytics and you can see for which timeframes you respected, weekly monthly yearly like our calendars are integrated. […] Checks should be a separate option from reports and so on. […] we need […] checks to also see description like regex to check to see minutes like `minutes: 35`. […] It'd also be okay if we could configure notifications for it, to show you the check report for a configured time period."
+
+Decisions A–D are the owner's answers of that day. Every other lettered decision was taken by the lead on the owner's delegation ("try to think and improve it as best as you can"); each names the option not taken, so it can be overturned in one line.
+
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, §4.3 periods and timeframes, §4.4 what a rule counts, §4.5 a number in the text, §4.6 the verdict, §4.7 architecture, §4.8 the Checks page, §4.9 a check's page, §4.10 the editor and its sheets, §4.11 notifications, §4.12 sync, §4.13 words, §4.14 limits) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
+
+## 1. How to run this
+
+A Fable 5.2 session leads (decisions stay open at the slice boundaries); one `implementer` and one `reviewer` (Opus 5.5) per slice; the `designer` writes the exact look of §4.8–§4.10 into `docs/calendar-checks-specs/` before the visual slices and the `design-reviewer` reads the built surfaces against it (owner's D: no mock approval in between); the `qa-runner` runs the device pass at the end. Skills: `calendar-events`, `anta-context`, `drift-migrations` (S0, S6), `ui-language` + `calendar-ui` (S2–S5), `l10n` (every slice with a string), `flutter-principles`, `verify`, `delegation`.
+
+Read by section: §3 and §5 before any slice, then the slice's row in §7 and the parts of §4 it names. The gate after every slice is the `verify` skill's: `dart analyze lib test` clean, the whole suite green (seven chunks under the foreground cap on Windows), `flutter gen-l10n` with an empty `untranslated.txt` when an ARB changed, §5 re-read against the diff. A green gate is the slice's commit, on `main`, named paths, one plain line; the review reads that commit and its fixes are a commit of their own. Nothing is pushed.
+
+**One step is the owner's.** S6 adds `calendar_checks` to the Firestore rules' table list. Before a build that contains S6 is installed on a phone that syncs, the rules are deployed (`firebase deploy --only firestore:rules`, the `--only` list quoted in PowerShell): a pull the rules deny pauses that phone's sync as "no access" (§4.12). Every commit before S6 is safe to install without it.
+
+## 2. Why
+
+The Report answers "what happened in this period". A goal answers "is this one category on pace", one number per category, set in the category editor. Neither can hold a commitment that spans categories or reads what was written down: "cardio at least 5 times a week", "the gym, present, 3 times a week", "both", "150 minutes of running a week, read from `minutes: 35` in the notes of each run". And neither answers the question a commitment raises afterwards — *which weeks did I keep it* — as its own subject, with a streak, a history and a notification when the week closes.
+
+A check is that commitment: set once, judged for every day, week, month or year since it began, by the Report's own counting rules so that the two can never disagree about what happened.
+
+## 3. Decisions
+
+| # | Decision | Why, and the option not taken |
+| --- | --- | --- |
+| A | **Checks stand beside Goals.** Goals, the Report and its digests stay exactly as shipped. (Owner, 2026-12-06.) | A goal stays the one-number-per-category pace on the Report; a check is the standalone rule. Not taken: checks replacing goals (a migration of every stored goal and of the Report's Goals card); listing goals on the Checks page too (two models under one list). |
+| B | **A number is read from the text by a label, with a custom pattern behind an Advanced switch.** (Owner.) | "minutes" reads `minutes: 35` in every common spelling with a live preview; a regular expression covers the rest. Not taken: label only; pattern only. |
+| C | **Checks sync between devices, as the last slice.** (Owner.) | The table is born in its final shape; the wire, the rules and the rules test land in one commit the owner can time against the deploy. Not taken: this phone and backups only. |
+| D | **Built straight from the designer's spec**; the owner judges on the phone. (Owner.) | Not taken: a mock approved first. |
+| E | **A check is a named set of rules judged per calendar period** — day, week, month or year (`TargetPeriod`), weeks on the calendar's week start. | "Weekly monthly yearly like our calendars." Not taken: rolling windows ("any 7 days" — a verdict that moves every day and has no row to show); custom lengths (every 2 weeks). §9. |
+| F | **One to four rules, joined by All or Any.** A rule is categories + what is counted + at least / at most + a target, with an optional text filter. | "Or a combination." Four rules fit a sheet and a notification. Not taken: nested groups (A and (B or C)); a period per rule. |
+| G | **What a rule can count:** times, days, hours, minutes, missed sessions, ticked tasks, a number in the text. | The Report's measures plus the owner's text number. Not taken now: money (the ledger's currency and sign rules are a slice of their own), attendance in percent. §9. |
+| H | **A check counts as the Report counts**: what happened up to today; a tracked occurrence counts once it is not missed; today's unmarked tracked occurrence is pending and not counted; a skipped day does not exist; a partner's events never count. Hours follow the Report's rule (the duration, else the confirmed counts-as) but are **not** gated by the category's "counts hours". | One truth for the Report and the checks. A check that asks for hours has asked: the category's Report setting does not veto it. Not taken: counting planned occurrences as done; the gate. |
+| I | **A number is read from the description only** — the day's own text where the event has one per day — **every match in a text is added up, and every occurrence counts** (a shared text counts once per occurrence, not once per period). Six ways to use it: total, average, highest, lowest, times at least *n*, times at most *n*. Numbers have no sign. | The owner's example names the description. "5 sessions of at least 30 minutes" is the commonest fitness rule, hence the two "times" forms. Not taken: the title as a source (a title's "30 min" would double a logged value); the first match only; tasks' once-per-period rule. |
+| J | **No value is not a pass.** An average, a highest or a lowest over a period with no value leaves its rule unsatisfied, whatever the comparison. A total and the two "times" forms are 0 there, a real value. | "Lowest weight at most 80" must not pass a week without a weigh-in. Not taken: no value passing an "at most"; such a period dropping out of the history. |
+| K | **A custom pattern is checked before it runs**: at most 200 characters, no repeat inside a repeat, no alternative inside a repeat, no back-reference, at most three unbounded repeats; a text is scanned up to 2,000 characters. | Dart's engine backtracks; these forms are the ones that take minutes on a short text. The preview shows what is read, so a wrong pattern is seen at once. Not taken: any expression; an isolate with a time limit (§9). |
+| L | **A verdict is given as early as it is certain.** In the running period a rule is *secured* when no later event can undo it and *lost* when none can save it; the check is kept or missed from that moment. Until then it is open — *on course* when what is planned reaches the target, *behind* by the goals' pace rule. | "Done for the week" on Thursday is the point of the screen. Not taken: every verdict waiting for the period's last day. |
+| M | **A check judges from the first event of its categories** — so it has a history the moment it is saved — or from this period, or from a date (a row in the editor). At most five years back. | "See for which timeframes you respected", at once. Not taken: always from the day it was made. |
+| N | **A period can be left out** ("Don't count this week"): it is neither kept nor missed and a streak passes over it. | Illness and holidays; an honest streak. Not taken: no way out; pausing the check as the way out (it would also silence the periods after). |
+| O | **A streak is the run of kept periods back from now**: the running period adds one once it is secured, breaks it once it is lost, and is passed over while open; left-out periods are passed over. | Not taken: an open period breaking the streak every Monday. |
+| P | **The page shows a week, a month or a year.** A period belongs to the timeframe that holds its middle day (a week's fourth day, as ISO numbers weeks); a check whose period is longer than the timeframe shows the period holding the timeframe's last day, or today's while the timeframe is the running one. No timeframe after the running one. | Every week sits in exactly one month and one year. Not taken: weeks cut at the month's edge; future timeframes (nothing to judge). |
+| Q | **Checks is the calendar's fourth view** — the title menu (Calendar · Overview · Report · Checks), the drawer, launch restore. The page remembers its scale (week, month, year) and opens on the running period. | "A separate option from reports." Not taken: a card on the Report (A); a tab inside it; remembering a stepped period. |
+| R | **The list is grouped by period** — Every day · Every week · Every month · Every year, then Paused — in the order the checks were made. | Rows of one group share one shape, so nothing jumps between rows. Not taken: one flat list reordered by hand (§9). |
+| S | **A check has its own page**: the running period rule by rule, the streak and the share kept, a year of periods at a time, newest first; a period opens the events that counted. | The Report's detail-page idiom. Not taken: an endless history; a sheet. |
+| T | **A check is edited in a form sheet with sub-sheets** (a rule, the number, notifications); the name is optional and reads from the rules when empty. | The app's form language. Not taken: a full page; a wizard. |
+| U | **A check can notify twice per period**: the *result* (on the last day or the day after, at a time) and a *reminder* (so many days before the end, only while something is still to do). Words are written when the notification is armed, as the digests' are; a tap opens the check. At most ten checks notify. Off until switched on. | The owner's request; alerts are opt-in everywhere. Not taken: a channel of its own, one merged notification for several checks, rows in the Alerts hub (§9). |
+| V | **One table, `calendar_checks` (v59)**: the digests' shape plus a `notifies` flag; rules, period, start, left-out periods and notices in one JSON payload a newer build can extend. A payload this build cannot read shows as "made by a newer version", judged and written by nothing. | The saved-list tables' shape, proven under sync. Not taken: a rules table and a left-out table (three tables to merge for one small record); a settings blob (no per-check merge). |
+| W | **Until S6 the table is stamped and not queued.** It is created with its CRDT columns and `owner_id`; the DAO takes `newStamp()` and queues nothing; two guard tests carry a commented exemption that S6 removes. S6 registers the table, binds it, queues every row written meanwhile (v60) and adds it to the rules. `syncSchemaVersion` stays 48. | Honours C: nothing before S6 touches the wire. Not taken: a table without stamps altered later (a shape change in the riskiest slice); queueing with no binding (the pusher ends the run on such an entry); a held-table switch in the engine; a wire bump (it pauses older builds). |
+| X | **The words**: Checks / Checks / Verificări; Kept / Eingehalten / Respectat; Missed, the goals' word, reused. | "Respected" is the owner's word. Not taken: Met (the goals' "Atins / Erreicht" reads as reaching a number, not keeping a rule); Passed / Failed. |
+| Y | **Limits**: 50 checks, 4 rules, 10 notifying, the lengths of §4.14. | A list that stays a list; a notification budget. Not taken: unbounded. |
+| Z | **A rule whose categories are all gone stops the check**: it reads "needs a category" and is judged, counted and notified nowhere until edited. | A deleted category moves its events elsewhere; an "at most" rule would pass forever on nothing. Not taken: judging on what is left. |
+| AA | **A paused check** is listed last, dimmed, and notifies nothing; its history is unchanged when it resumes. | Not taken: pausing as leaving periods out (N is the tool for that). |
+
+## 4. The spec
+
+### 4.1 The model
+
+`lib/models/calendar_check.dart`. Every enum is stored by name; names are frozen and values are only ever appended.
+
+```
+CalendarCheck   id, name ('' = read from the rules), period: TargetPeriod, match: CheckMatch,
+                rules: List<CheckRule> (1..4), start: CheckStart, startDay: DateTime? (start == date),
+                excused: Set<DateTime> (date-only UTC days), result: CheckNotice, reminder: CheckNotice,
+                enabled (false = paused), sortOrder, createdAt, isReadable
+CheckRule       categoryIds: Set<String> (empty = every category of mine), measure: CheckMeasure,
+                comparison: CheckComparison, target: num, contains: String ('' = no filter),
+                number: CheckNumber? (measure == number)
+CheckNumber     mode: CheckNumberMode, key: String (the label or the pattern),
+                use: CheckNumberUse, threshold: num (the two "times" uses)
+CheckNotice     on: bool, offset: int, minute: int (0..1439, local)
+CheckMatch      all | any
+CheckMeasure    times | days | hours | minutes | missed | tasks | number
+CheckComparison atLeast | atMost
+CheckNumberMode label | pattern
+CheckNumberUse  total | average | highest | lowest | timesAtLeast | timesAtMost
+CheckStart      firstEvent | created | date
+```
+
+`result.offset` is 0 (the period's last day) or 1 (the day after); `reminder.offset` is the number of days before the period's last day (0 = that day; at most the period's length less one, 30 for a year). Targets: whole numbers for times, days, minutes, missed and tasks; up to two decimals for hours and a text number; 0..999,999; "at least 0" is refused (always true). A `days` target above the period's longest length is refused at Save.
+
+Models are `Equatable` with `copyWith`; a rule sentence, a derived name and every other word come from `CheckLabels` (§4.13), never from the model.
+
+### 4.2 Storage
+
+`calendar_checks`, created by **v59** (`CREATE TABLE IF NOT EXISTS`, frozen SQL) and by `onCreate`: `id` TEXT PK · `name` TEXT '' · `payload` TEXT · `enabled` INTEGER 1 · `notifies` INTEGER 0 · `sort_order` INTEGER 0 · `created_at` · `updated_at` · `hlc_timestamp` TEXT · `device_id` TEXT · `version` INTEGER 1 · `is_deleted` INTEGER 0 · `deleted_at` · `owner_id` TEXT NULL — `event_digests` column for column plus `notifies`. No index (fifty rows).
+
+`notifies` is 1 exactly when the stored check has `result.on || reminder.on`; the DAO derives it from the companion's payload-side fields on every write, so the scheduler's launch fast path can ask one `EXISTS` (`is_deleted = 0 AND enabled = 1 AND notifies = 1`).
+
+The payload (`CalendarCheck.encodePayload`), version 1:
+
+```json
+{"v":1,"period":"week","match":"all","start":"firstEvent","startDay":null,
+ "rules":[{"cats":["cardio"],"measure":"times","cmp":"atLeast","target":5,"contains":"",
+           "num":{"mode":"label","key":"minutes","use":"total","threshold":0}}],
+ "excused":["2026-11-23"],
+ "result":{"on":true,"offset":0,"minute":1200},
+ "reminder":{"on":false,"offset":2,"minute":1080}}
+```
+
+`fromRow` never throws. A payload that does not parse, a `v` above 1, an unknown enum name, no rule or more than four decode as `isReadable = false`, `enabled = false`: the row is listed as "made by a newer version", is never judged or armed, and **is never written back** — pause, rename and edit are refused for it; delete is allowed. A field this build adds later bumps `v` when an older build would drop it on a save. `setEnabled` writes the column alone (the digests' rule).
+
+`CalendarCheckDao` is `EventDigestDao` member for member (`getAll`, `hasNotifying`, `upsertCheck`, `setEnabled`, `softDeleteById`, `nextSortOrder`, `importAll`, `deleteAll`), stamping with `db.newStamp()` and queueing nothing until S6 (W). An unchanged save writes nothing (`changesNothing`).
+
+`CalendarCheckService` is `EventDigestService`'s twin: lazy `getInstance()` that publishes only a whole instance, `DatabaseLifecycle` reset that also clears the facade, serialized writes, `create` refusing past 50, `importData` / `exportData` on the `calendarChecks` backup key (absent → untouched; ids, timestamps and order preserved on import), facade `CalendarChecks` (`all`, `byId`, `revision`, `anyNotifying`) in `lib/constants/calendar_checks.dart`. `BackupService.importFromJson` reads the key beside `eventDigests`; the QA fixture seeds checks through it.
+
+### 4.3 Periods and timeframes
+
+`lib/utils/calendar_check_periods.dart`, pure, over date-only UTC days built with calendar constructors (never a midnight `add`): `startOf(day)`, `endOf(start)`, `next`, `previous`, `lengthOf`, `middleOf`, `periodsBetween(first, last)`, for a `TargetPeriod` and a week-start weekday. The builder's private period helpers stay where they are (§9).
+
+**Where a check starts.** `firstEvent`: the period holding the earliest start day among my events in any rule's categories (every category when a rule names none), filters ignored; no such event → the period holding `createdAt`. `created`: the period holding `createdAt`'s local day. `date`: the period holding `startDay`. In every case not before the period holding today − `CheckMetrics.historyYears` (5). The first period is judged whole. Periods before it do not exist for the check.
+
+**Left out.** A period is left out when it holds one of `excused`; the day stored is the period's start, and holding — not equality — is the test, so a changed week start strands nothing.
+
+**Timeframes** (P). The page's scale is week, month or year; a timeframe is the calendar's own week, month or year. For a check whose period is shorter than the scale, the timeframe lists the periods whose middle day (`start + (length − 1) ~/ 2`) it holds; equal scale, the one period; longer, the one period holding `min(timeframe end, today)` while the timeframe holds today, else the one holding its end. The next-timeframe control is disabled on the running timeframe; the previous one stops at `historyYears`.
+
+### 4.4 What a rule counts
+
+The samples are the Report's: one new public entry on `CalendarReportService` returns, for a span and today, the scoped events and their samples from the same private `_Scoped.of` and `_samples` the report folds — no lookback, money or compare work — and `CalendarReportBuilder` gains a public `minutesOf(event, profile)` over its private rule. Nothing else in either file changes.
+
+A rule takes the samples of the events whose **stored** category id is in `categoryIds` (all of mine when empty) and, with `contains`, whose title or text of that day holds it (both folded by `normalizeForSearch`). A sample on a day after today is *planned*; a pending sample is dropped; the rest are *counted*, each either missed (`sample.missed` on a tracked event) or happened.
+
+| Measure | Value over a period, from the counted samples up to today | Planned |
+| --- | --- | --- |
+| times | the happened ones | the planned samples |
+| days | the distinct days with a happened one | the distinct planned days |
+| hours, minutes | Σ `minutesOf` over the happened ones (hours = minutes / 60) | Σ over the planned |
+| missed | the missed ones | — |
+| tasks | ticked boxes, by the Report's rule: an event with a text per day counts each counted day's text, any other counts its description once per period (`foldTotals`' `sharedCounted`); missed days' texts included, as the Report's tile | — |
+| number | §4.5, over the happened ones | total and the two "times" uses: the same over the planned; else — |
+
+`times` over a period equals the Report's Events tile, `missed` its Missed, `tasks` its ticked tasks, and `minutes` its Hours where the categories count hours, for the same span and categories: S1 pins each against `foldTotals`.
+
+### 4.5 A number in the text
+
+`lib/utils/calendar_check_numbers.dart`, pure. The text of an occurrence is the builder's `_textFor`: the day's own text where the event has one per day (a present row wins, `''` included), else the description. Only the first `CheckMetrics.scanMaxChars` (2,000) are read.
+
+**A number**: digits with an optional decimal part. A `.` or `,` followed by exactly three digits groups thousands (`10,000` and `10.000` are ten thousand, `1.234,5` is 1234.5); otherwise the last `.` or `,` is the decimal mark (`35,5` and `35.5`). No sign.
+
+**Label mode.** With the label folded (`normalizeForSearch`) and escaped, in the folded text: the label, not preceded by a letter or digit, then `:` `=` `-` `–` or white space, then a number (`minutes: 35`, `minutes 35`, `minutes=35`, `minutes - 35`); or a number, optional white space, the label, not followed by a letter or digit (`35 minutes`, `35min`). One left-to-right scan over both forms, so `minutes: 35 minutes` is one match.
+
+**Pattern mode.** `RegExp(key, caseSensitive: false, multiLine: true, unicode: true)` over the raw text; a match's value is the first number inside its first capture group when the pattern has one and it took part, else inside the whole match; a match with no number is no match.
+
+**The occurrence's value** is the sum of its text's matches; an occurrence with no match has no value. **The rule's value**: `total` Σ values (0 with none); `average`, `highest`, `lowest` over the occurrences that have a value (none → no value, J); `timesAtLeast` / `timesAtMost` the number of occurrences whose value is ≥ / ≤ `threshold` (0 with none).
+
+**The guard** (K), `CheckPattern.problemOf(pattern)` → `empty | tooLong | invalid | tooSlow | null`: longer than `patternMaxLength` (200); does not compile; or, from one scan that skips escapes and character classes — a group that holds a repeat or a `|` and is itself repeated (`*`, `+`, `{n,}`, `{n,m}` with m > 1), a back-reference, more than `patternMaxRepeats` (3) unbounded repeats. A check whose stored pattern has a problem is unreadable in the sense of §4.2 for judging (its rule reads "pattern cannot be read") but stays editable. Values are memoised per (mode, key, text) in an `LruCache` (`numberCacheSize` 512).
+
+**The preview** — "Found in your events": the newest `previewRows` occurrences, today back to `AnalyticsMetrics.lookbackDays`, of the rule's categories and filter whose text gives a value: the day, the title, the value. Recomputed 250 ms after the last keystroke; its area keeps one height in every state (rows, "Nothing found yet", the pattern's problem).
+
+### 4.6 The verdict
+
+`lib/utils/calendar_check_evaluator.dart`, pure; results in `lib/models/calendar_check_report.dart`.
+
+**A rule is satisfied** when its value is ≥ target (`atLeast`) or ≤ target (`atMost`), compared with a 1e-9 tolerance; no value is unsatisfied (J).
+
+**A closed period** (its end before today) is `kept` when every rule is satisfied (`all`) or any is (`any`), else `missed`. A left-out period is `excused` whatever its rules say. A period after today is `future`.
+
+**The running period** (holds today) is `open`, with each rule in one of three states by how its value can still move:
+
+| The value can only grow — times, days, hours, minutes, missed, tasks, total, highest, both "times" uses | `atLeast`: satisfied → **secured**. `atMost`: unsatisfied → **lost**. `days` + `atLeast`: value + the days left (today included while it has no counted day) < target → **lost**. |
+| --- | --- |
+| The value can only shrink — lowest | `atMost`: satisfied → **secured**. `atLeast`: has a value and unsatisfied → **lost**. |
+| Either way — average | open until the period closes. |
+
+`all`: a lost rule → the period is **lost** (shown and counted as missed from now); every rule secured → **secured** (kept from now). `any`: a secured rule → secured; every rule lost → lost. Otherwise open, with two hints: **on course** when, for every unsecured rule (`all`; some, for `any`), the rule is `atLeast`, has a planned figure, and value + planned ≥ target; **behind** when a period at least `AnalyticsMetrics.goalBehindMinElapsed` elapsed has an unsecured growing `atLeast` rule with value < target × elapsed days / days (`all`: any such rule; `any`: every unsecured rule). On course wins over behind.
+
+**Needs a category** (Z): a rule none of whose category ids is a known category of mine. The check then has no periods, no streak and no notice.
+
+**The history** of a check: its periods from its start to today. **Streak** (O): walking back from the running period — secured adds one, lost ends it at 0, open and excused are passed over, kept adds one, missed ends it. **Best streak**: the longest such run in the history. **Share kept**: kept ÷ (kept + missed) over closed periods and a decided running one.
+
+**Evidence** for one period, per rule: the counted and planned samples with the day, the event, what each added (a count of 1, its minutes, its text's value, its ticked boxes) and whether it was missed.
+
+### 4.7 Architecture
+
+```
+CalendarChecksPage · CalendarCheckDetailPage · the sheets (drafts in, drafts out)
+  → CalendarChecksBloc · CalendarCheckDetailBloc            lib/bloc/calendar_checks/
+      → CalendarCheckService → CalendarCheckDao → Drift      (what is stored)
+      → CalendarCheckReportService                           (what it means; a plain class, one per bloc and one per scheduler pass, never a singleton)
+          → CalendarReportService's sampler · CalendarCheckEvaluator · CalendarCheckPeriods · CalendarCheckNumbers
+```
+
+Every new file's name starts `calendar_check` (the calendar rule's path globs then load for most of them; S7 adds `lib/**/calendar_check*.dart` and `lib/bloc/calendar_checks/**`).
+
+`CalendarCheckReportService` answers `summaries(checks, timeframe)`, `history(check, {from})`, `evidence(check, period)` and `preview(rule)` from an input of the calendar's events, the three calendar revisions, `CategoryProfiles.revision`, today and the week start — the `ReportRequest` facts. It keeps one generation key over those and `CalendarChecks.revision`; a moved key drops everything. Inside a generation it memoises the samples per span and the periods per (check, chunk), a chunk being one calendar year of periods; a streak reads chunks back only until a missed period ends it, a best streak reads them all, a chunk per frame (the bloc yields between chunks under a generation token and publishes "best" when whole).
+
+`CalendarChecksBloc` is `CalendarReportBloc`'s shape: it is given the page's `CalendarBloc`, listens for `CalendarPageLoaded`, follows today on resume, and is the only writer the surfaces use — save, delete, pause, duplicate, leave a period out — each through `CalendarCheckService` and, from S5, followed by `AlertScheduler.reconcileAllQuietly` when a notice can have moved. States are sealed and `Equatable`; a save that is refused (the 50 cap, an unreadable row) surfaces as a one-shot message, never as a thrown error.
+
+### 4.8 The Checks page
+
+`lib/pages/calendar_checks_page.dart`, route name and `NavDestinationKind.calendarChecks` appended; `CalendarViewPage.checks` appended, the menu's fourth radio row (id `calendar-checks-open`), the drawer's fourth calendar row, `AppNavigator.toCalendarChecks` / `switchToCalendarChecks`, `_isCalendarView` and the restore's `_pageFor`. The guide's stage keeps the menu it has.
+
+Top to bottom, on `pageGround` (the Report's page idiom: `FormRowGroup` cards, no `Card`, no elevation):
+
+1. **The bar** — `CalendarViewMenu` as the title, then **+** (add a check; disabled at 50 with the tooltip saying so) and the ⋮ (`CalendarOverflowMenu`'s shared rows).
+2. **The band** — the scale (Week · Month · Year) and the period nav (`AgendaPeriodNav`: ◄ title ► and the today slot), fixed above the scroll. The scale is `SettingsKeys.checksScale`; the page opens on the running timeframe.
+3. **The summary** — one read row for the timeframe: how many checks are kept, missed and open in it.
+4. **A group per period** (R), each under a section label: one row per check — its name, a caption from templates (never the row's height), its state, and the timeframe's periods drawn as one mark each where the timeframe holds several (seven days, four or five weeks, twelve months; a year of days or weeks is drawn as its twelve months' shares). A row opens the check's page. A check that needs a category or was made by a newer version says so in its caption and opens the editor (or nothing, for the newer version's).
+5. **Paused**, last, dimmed.
+6. **Empty** — one line of what a check is and an "Add check" action.
+
+The caption of a row whose timeframe holds the running period reads the live state — "3 of 5 · 2 more by Sunday", "Kept · done for the week", "On course · 2 planned", "Behind", "Missed" — with the streak after it when it is two or more; a past timeframe reads "Kept 3 of 4 weeks". With several rules the caption counts rules ("2 of 3 rules") and the page shows the rest.
+
+### 4.9 A check's page
+
+`lib/pages/calendar_check_detail_page.dart`, pushed by `AppNavigator.toCalendarCheck(id)` (what the Report's detail pages do for stamping and restore, it does). A check deleted while the page is open pops it.
+
+1. **The bar** — back, the name as the title, **edit**, ⋮ (Pause / Resume · Duplicate · Delete, the delete confirmed).
+2. **Now** — the running period: one `FormMeterRow` per rule (its sentence, value of target, the meter, its state glyph), then the check's state in words.
+3. **So far** — three read rows: streak, best streak, share kept ("31 of 40 weeks"), and "Since {date}".
+4. **A year of periods** — the period nav on years (a yearly check has no nav: its rows are the years), a strip of the year, then the periods newest first as rows: the period's label, the value caption, the state glyph; `labelColor: primary` on the running one; a daily check's rows sit under month labels. Rows are built lazily at one fixed extent per kind.
+5. **A period opens the evidence sheet** (`CalendarCheckPeriodSheet`, a filler): per rule the value of target and the samples that counted — day, title, what each added, missed ones marked — and one action, "Don't count this week" / "Count this week again" (N). A sample row opens its event through `EventSheetsFlow.openDetail`.
+
+### 4.10 The editor and its sheets
+
+**`CalendarCheckEditorSheet`** — a form sheet (`FormSheetFrame`, `_leave()` with `confirmDiscard` when dirty, Save in the header, never autofocused on edit): the name (`FormTitleRow`, placeholder = the derived name, 60) · **Rules**: a row per rule (its sentence, two lines at most, opens the rule sheet), "+ Add rule" (disabled at four), "Kept when" All rules · Any rule (`FormMenuRow`, disabled with one rule) · **Period**: "Every" Day · Week · Month · Year, "Counts from" The first event · This period · A date (the date through `CalendarDatePickerSheet`) · **Notifications** (from S5): "Result" and "Reminder", each `label … value ›` into the notice sheet. Save is enabled when every rule is complete and no target is refused.
+
+**`CalendarCheckRuleSheet`** — a sub-sheet returning a `CheckRule` or null, one height in every state: Categories (`CategoryPickerSheet.pickMulti`, "Every category" when none; a gone category stays listed, dimmed) · Count (the seven measures, `FormMenuRow`) · Number (`label · use`, opens the number sheet; disabled unless Count is the text number) · At least / At most · the target · Only containing (`FormEntryRow`, 60) · the rule read back in a `FormCaptionSlot` · Remove rule (editing, and not the last).
+
+**`CalendarCheckNumberSheet`** — a sub-sheet returning a `CheckNumber` or null: Label (40) · Use (the six) · the threshold (disabled unless a "times" use) · Custom pattern (switch) · Pattern (200, monospace, disabled unless on) · the preview (§4.5). Done is disabled while the label is empty or the pattern has a problem.
+
+**`CalendarCheckNoticeSheet`** (S5) — a sub-sheet returning both notices or null: Result (switch) · When (The last day · The day after) · Time (`TimePadSheet.pick`) · Reminder (switch; disabled with its caption when no rule is "at least") · Days before the end (`FormStepperRow`) · Time. After the editor's Save, `AlertPermissionCheck.afterSave`.
+
+Every sheet joins `sheet_bottom_clearance_test.dart`; disabled is 38 %, never hidden; every picker drops focus first.
+
+### 4.11 Notifications
+
+A check's notice rides the digests' path end to end; nothing new is scheduled natively.
+
+- **Plan.** `CalendarCheckNoticePlanner` (pure, `lib/utils/`) turns the readable, enabled, notifying checks — the first `CheckMetrics.maxNotifying` (10) by order — into `PlannedCheckNotice implements PlannedEntry`: per notice the next `noticeFiresAhead` (2) fire instants after now. Result: the period's last day + `offset` at `minute`; reminder: the last day − `offset` at `minute`; instants as `DateTime(y, m, d, 0, minute)` local. `alertId` `"<checkId>#result"` / `"<checkId>#reminder"`, `eventId` `''`, `day` the period's start, `kind` `AlertKind.digest`, `source` the appended `AlertRegistrationSource.check`; registry seed `"$db|$checkId|$periodStartIso|check-result"` / `…|check-reminder"`.
+- **Words, at arm time.** A result is judged as of the day after its period (the report digests' D45 rule: the calendar as it stands, closed); a reminder as of its fire day, and it is planned only while the check is then open with an unsecured "at least" rule. Title: the check's name. Result: "Kept · 5 of 5 times · 4 in a row" / "Missed · 3 of 5 times", a line per rule when there are several. Reminder: "3 of 5 times · 2 more by Sunday". Built by `calendarCheckNotificationContent` from `CheckLabels`; the text is part of the arm signature, so a changed verdict re-arms.
+- **Arm.** `AlertScheduler._reconcile` merges the plan beside the digests' and gains one `case PlannedCheckNotice` beside `PlannedDigest`, through `AlertGateway.scheduleDigest` on `alerts_digest`. `_nothingCanArm` asks `CalendarCheckDao.hasNotifying()`. The hub's upcoming and recent lists skip a `check`-sourced row.
+- **Fresh words.** `AlertScheduler.reportDigestEnabled` is today the one rule for "a write that arms nothing still needs a pass". It becomes "…or a check notifies": a presence mark, a skip, a day's text, an event write, a profile change, a pulled row and a check's own save all ask for a pass while `CalendarChecks.anyNotifying`. Launch and resume passes do the rest.
+- **Tap.** `AlertPayload` gains the page value `checksPage` and the optional `checkId`; the gateway maps such a payload to a new `OpenCheckIntent`; `_drainPendingNavigation` routes it (waiting while a ring is in progress) to `AppNavigator.toCalendarCheck(id)`, or to the Checks page when the check is gone.
+
+### 4.12 Sync
+
+Until S6 (W): the table is in no registry; `test/database/schema_parity_test.dart`'s synced-names set gains `calendar_checks` (it carries `owner_id`), and `sync_outbox_requeue_test.dart` ("the registry names exactly the tables with a row stamp") and `crdt_write_guard_test.dart` ("every stamp minted is queued") each carry one commented exemption naming this section.
+
+S6, one commit: `SyncedTable('calendar_checks')` (20 tables); `CalendarChecksBinding` (the digests' binding, every column on the wire, `notifies` included) appended to `syncTableBindings` and to the order `sync_tables_test.dart` pins; the DAO takes `stampLocal` and gains `getByIdsIncludingDeleted` / `mergeRemoteCheck`; **v60**, a data step in frozen SQL that queues every existing row (`upsert`, or `tombstone` where `is_deleted = 1`) and joins the guard's `outboxSteps`; the apply hook reloads the service and asks for an alert pass; `'calendar_checks'` in `firestore.rules`' `syncedTable()` with its cases in `test/firestore/rules_test.dart`; both exemptions removed. A check is its owner's alone: never in `sharedTables`, never read by a partner. Conflicts are the row's last write.
+
+### 4.13 Words
+
+`lib/utils/calendar_check_labels.dart` — `CheckLabels` is the one place a check becomes words: the page, the check's page, the sheets' read-backs and the notification read it; nothing is retyped. Keys start `calendarCheck`; an existing key is reused wherever the wording is identical (`categoryGoalTypeAtLeast` / `AtMost`, `categoryGoalPeriod*`, `reportGoalMissed`, `reportGoalStreak`, `reportGoalMoreBy` / `MoreToday`, `reportGoalDone`, `reportHours`), never duplicated. en · de · ro for the names: Checks · Checks · Verificări; Kept · Eingehalten · Respectat; Missed (the goals' key); Open · Offen · În curs; On course · Auf Kurs · Pe drumul bun; Behind (the goals' state word); Not counted · Nicht gezählt · Necontorizat; Paused · Pausiert · În pauză.
+
+A rule's sentence: "{categories} · at least 5 times", "… · at least 3 days", "… · at least 2.5 h", "… · at least 150 min", "… · at most 1 missed", "… · at least 10 tasks", "… · minutes, total · at least 150", "… · minutes at least 30 · at least 5 times", with "containing "legs"" appended under a filter and "Every category" for none; more than two categories read "Cardio, Running +2". A derived name is the first rule's sentence and the period ("Cardio · at least 5 times a week"), "+1 rule" after it for more. Romanian plurals carry `one`, `few`, `other`.
+
+### 4.14 Limits
+
+`lib/constants/calendar_check_metrics.dart` — `CheckMetrics`: `maxChecks` 50 · `maxRules` 4 · `maxNotifying` 10 · `noticeFiresAhead` 2 · `nameMaxLength` (`kSavedListNameMaxLength`) · `labelMaxLength` 40 · `patternMaxLength` 200 · `patternMaxRepeats` 3 · `containsMaxLength` 60 · `scanMaxChars` 2,000 · `numberCacheSize` 512 · `maxExcused` 400 (the oldest dropped) · `historyYears` 5 · `targetMax` 999,999 · `previewRows` and every geometry number the designer's spec names.
+
+## 5. Behaviour
+
+**Must not change**
+
+1. Goals, the Report and its digests (A): the category editor's rows, every Report card and detail page, the report digest's lines, `CalendarReportBuilder`'s and `CalendarReportService`'s numbers. The two additive seams of §4.4 are the only edits to those files.
+2. The counting rules (H): a partner's rows reach no figure and no notice; pending is not counted; a skip is not presence; no wall clock on a read; date-only UTC days; periods from calendar constructors.
+3. `DatabaseSchema.syncSchemaVersion` stays 48. No shipped migration step is edited or renumbered; no storage is reset; no generated file is edited by hand; the `gym_notes` directory keeps its name.
+4. Alerts stay opt-in: a new check arms nothing. The registry seeds and arm signatures of event, category and digest entries do not move; nothing formats a date or a number in the background isolate; a new payload fact is an optional `AlertPayload` field whose absence is the old behaviour.
+5. `NavDestinationKind`, `AlertRegistrationSource`, `CalendarViewPage` and every stored enum are appended to, never reordered or renamed; no semantics id is renamed.
+6. The view menu's three existing rows, their ids and order; the guide's stages; the drawer's existing rows.
+7. Every string in `app_en.arb`, `app_de.arb`, `app_ro.arb` together; settings through `SettingsService` + `SettingsKeys`; numbers from `CheckMetrics` / `FormMetrics` / `ReportMetrics`, never literals.
+8. `qa pass calendar` and `qa pass alerts` stay green; a flow whose screen a slice changes is updated in that slice (`08_header.txt` in S2).
+9. Before S6 no write of a check reaches `sync_outbox`, the bindings or the rules.
+
+**Deliberately changes**
+
+- The calendar's title menu and the drawer gain a fourth row; the launch restore knows a fourth calendar page.
+- The schema goes to v59 (S0) and v60 (S6).
+- From S5 the scheduler plans a third kind of entry, and "a write that arms nothing still needs a pass" also holds while a check notifies.
+- From S6 the wire carries a twentieth table.
+
+## 6. Facts from the tree
+
+Re-grep before editing; lines are as of `ad889e1f`.
+
+- **Schema and sync.** `lib/database/migrations/database_schema.dart:4` (`currentVersion = 58`), `:23` (`syncSchemaVersion = 48`); `database_migrations.dart` — the chain `:15`, the digests' step `_migrateV41ToV42` `:1809`, the newest `:2479`; registration `lib/database/database.dart:69` (tables `:85`, DAOs `:110`), `onCreate` `:512`; `lib/database/tables/event_digests_table.dart` and `lib/database/daos/event_digest_dao.dart` (the shapes to copy); `lib/database/crdt/crdt_write.dart` (`stampLocal` `:66`, `newStamp` `:85`); `lib/database/crdt/synced_tables.dart:82`; `lib/services/sync/sync_tables.dart:36`; `lib/services/sync/tables/event_digests_binding.dart`; `lib/services/sync/sync_pusher.dart:569` (an entry with no binding ends the run) and `sync_engine.dart:1941` (a denied pull → `SyncPause.noAccess`); `firestore.rules:386` (`syncedTable()`).
+- **Guards.** `test/database/crdt_write_guard_test.dart:233` (every stamp queued; `outboxSteps` `:83`), `sync_outbox_requeue_test.dart:39` (registry = stamped tables, `hasLength(19)`), `schema_parity_test.dart:838` (the synced-names set), `upgrade_chain_test.dart`, `test/services/sync/sync_tables_test.dart`, `test/firestore/rules_test.dart`.
+- **The digests' service side.** `lib/services/event_digest_service.dart` (`_createOnce` `:69`, `reset` `:118`, `exportData` `:252`, `importData` `:274`), facade `lib/constants/event_digests.dart:10`, model `lib/models/event_digest.dart`; backup `lib/services/backup_service.dart:187` (keys `:272–276`, absent → untouched `:586`).
+- **Counting.** `lib/services/calendar_report_service.dart` — `ReportRequest` `:38`, `_samples` `:800`, `_Scoped.of` `:1090`; `lib/utils/calendar_report_builder.dart` — `foldTotals` `:47` (tasks' `sharedCounted` `:74`, `:99`), `_goalState` `:1127`, `_minutesOf` `:1580`, `_isMissed` `:2134`, `_textFor` `:2149`; `lib/models/calendar_report.dart` (`ReportSample` `:1642`); `lib/constants/category_kinds.dart:127` (`TargetPeriod`); `lib/constants/analytics_metrics.dart` (`lookbackDays` `:29`, `goalBehindMinElapsed` `:54`); `lib/constants/occurrence_descriptions.dart:59`; `lib/utils/task_count.dart:20`; `lib/services/folder_search_service.dart:63` (`normalizeForSearch`).
+- **The Report's bloc and page** (the shape the Checks' follow). `lib/bloc/calendar_report/calendar_report_bloc.dart` (the calendar subscription `:71`, the request `:569`), `report_detail_bloc.dart`; `lib/pages/calendar_report_page.dart` (bloc creation `:94`, `RouteSubscription` `:628`, the bar `:685`); `lib/widgets/report_body.dart:60` (`ReportBand`), `agenda_period_nav.dart:39`, `report_analytics_cards.dart` (`ReportGoalStateGlyph` `:103`, `ReportGoalRow` `:219`), `report_detail_scroll.dart` (`ReportDetailReadRow` `:76`), `report_year_cards.dart:833` (`ReportYearStripPainter`), `form_rows/meter_and_stepper_rows.dart:19` (`FormMeterRow`), `category_goal_sheet.dart`; `lib/models/overview_period.dart:34`; `lib/constants/settings_keys.dart:303` (`reportPeriod`).
+- **The view menu and navigation.** `lib/widgets/calendar_header_menus.dart` (`CalendarViewPage` `:14`, `_labelOf` `:76`, `_items` `:134`, `CalendarOverflowMenu` `:243`); mounts in `calendar_page.dart:1017`, `calendar_overview_page.dart:259`, `calendar_report_page.dart:688`, and the guide's (`calendar_guide_bar.dart:99`, `calendar_guide_try_screen.dart:238`, `calendar_guide_practice_page.dart:214`); `lib/services/app_navigator.dart` (`toCalendarReportDetail` `:873`, `toCalendarReport` `:956`, `switchToCalendarReport` `:1000`, `_isCalendarView` `:1011`, `switchCalendarView` `:1025`, `toDigestTarget` `:1173`, `_pageFor` `:1615`); `lib/models/nav_destination.dart:21`; `lib/widgets/app_drawer.dart:155`; tests `calendar_header_menus_test.dart`, `app_navigator_calendar_switch_test.dart`, `nav_destination_test.dart`; flow `tool/qa/flows/calendar/08_header.txt`.
+- **Notifications.** `lib/services/alert_scheduler.dart` — `_nothingCanArm` `:594`, `reportDigestEnabled` `:615` (asked at `calendar_bloc.dart:1388` and `app_sync_apply_hooks.dart:406`), `digestEntries` `:1017`, `recentEntries` `:1121`, `_reconcile`'s services `:1386`, the plan merge `:1557`, the arm switch `:1593`, `_payloadForDigest` `:2566`, `_closedReport` `:2651`; `lib/utils/alert_planner.dart:17` (`PlannedEntry`), `digest_planner.dart` (`PlannedDigest` `:19`, the fire instant `:227`), `digest_notification_content.dart:69`; `lib/constants/alert_constants.dart` (`AlertKind` `:82`, `AlertRegistrationSource` `:100`); `lib/models/alert_payload.dart:77` (`reportPage` `:261`); `lib/services/alert_gateway.dart:259`, `android_alert_gateway.dart` (`scheduleDigest` `:2100`, the tap mapping `:1763`, the launch decode `:2568`); `lib/services/pending_navigation.dart:83`; `lib/main.dart:549`, `:596`; `lib/widgets/digest_editor_sheet.dart`; `lib/controllers/alert_permission_check.dart:30`; source-shape suites under `test/android/` and whatever `grep -rl readAsString test` names.
+- **Nothing is retired**: no widget or constant is replaced by this rework.
+
+## 7. Slices
+
+Each ends on the gate and a commit; the review follows the commit.
+
+| Slice | Builds | Tests it ships | Who |
+| --- | --- | --- | --- |
+| **S0 — data** (§4.1, §4.2, §4.12's "until S6") | the table, v59, the DAO, the model and its codec, `CheckMetrics`' data limits, the service and its facade, the backup key | the migration (fresh, from v58, re-run), upgrade chain and parity, the DAO (insert, unchanged save, version bumps, tombstone and resurrect, `hasNotifying`, nothing queued), the codec (round trip, every unreadable form, never written back), the service (cap, lifecycle reset, import and export), the backup key | implementer → reviewer |
+| **S1 — the engine** (§4.3–§4.6, §4.7's report service) | the periods, the numbers and the pattern guard, the two report seams, the evaluator, the result models, `CalendarCheckReportService` | periods (every scale, week starts, year edges, DST days), numbers (every spelling, thousands, both modes, every guard), every measure against `foldTotals`, every row of §4.6's table, All and Any, hints, the start, left-out periods, streaks, timeframes, memo and chunks | implementer → reviewer |
+| **S2 — the Checks page** (§4.8, §4.13) | the view menu's row, navigation, the drawer, restore, `CalendarChecksBloc`, the page, `CheckLabels`, the ARB keys, `checksScale`, ids; `08_header.txt` | bloc, page (states, three languages, text scale 2.0, 360 wide), menu, navigator, restore | designer (before) → implementer → reviewer + design-reviewer |
+| **S3 — the editor** (§4.10 but the notices) | the three sheets, the preview, create / edit / delete / pause / duplicate through the bloc | each sheet's suite on the `ui-language` list, clearance, the bloc's writes | designer (before) → implementer → reviewer + design-reviewer |
+| **S4 — a check's page** (§4.9) | the detail bloc and page, the strip, the evidence sheet, leaving a period out | bloc, page, sheet, the progressive best streak | implementer → reviewer + design-reviewer |
+| **S5 — notifications** (§4.11) | the notice sheet and the editor's group, the planner, the content, the scheduler's case, the payload, the gateway's mapping, the intent, the widened pass rule | planner, content, scheduler (arm, re-arm on a changed verdict, a reminder dropped once secured, nothing armed for a paused or unreadable check), payload, the tap, `test/android` | implementer → reviewer |
+| **S6 — sync** (§4.12) | the registry, the binding, v60, the merge, the hook, the rules | merge suite, outbox, requeue (20), v60, bindings' order, rules | implementer → reviewer |
+| **S7 — the device pass and the docs** | the fixture's checks, `tool/qa/flows/calendar/` flows for the page, the editor and a check's page; the feature doc's addendum, the skill's rule lines, `subsystems.md`, `file-map.md`, `schema-lineage.md`, `semantics-ids.md`, the calendar rule's globs | `qa pass calendar`, then dark · de · 2.0; `qa pass alerts` | qa-runner · lead |
+
+## 8. Definition of done
+
+1. A check made in the editor is stored, listed, judged, edited, paused, duplicated and deleted, and survives a hot restart and a database switch with no stale facade.
+2. For a seeded calendar the page's figures equal the Report's for the same span and categories — times, missed, tasks, and hours where the categories count them.
+3. `minutes: 35`, `minutes 35`, `minutes=35`, `35 minutes`, `35,5`, `10,000` and a custom `(\d+)\s*min` are each read as the preview shows; `(a+)+` is refused with its reason and Done stays disabled.
+4. On a Thursday, "5 times a week" with five done reads Kept; "at most 1 missed" with two reads Missed; "5 days" with one day done reads Missed; three done with two planned reads On course.
+5. A week left out is neither kept nor missed, and the streak on both sides of it joins.
+6. A check on a deleted category reads "needs a category", shows no verdict and arms nothing.
+7. A result armed for Sunday 20:00 reads the week as the calendar stands; marking Saturday present re-arms it with the new words; a reminder is gone once the check is secured; a tap opens the check; nothing is armed for a check with both notices off.
+8. Every control is reachable one-handed at 360 wide with 48 dp targets; a dirty editor asks before leaving; no sheet changes height with its state; light and dark; en, de, ro; text scale 1.3 and 2.0 with no clipped label.
+9. Every string is in the three ARBs and `untranslated.txt` is empty; every control a flow hits has a `SemanticsIds` entry.
+10. The Report's, the goals', the digests' and the view menu's existing suites pass unchanged; `qa pass calendar` and `qa pass alerts` are green.
+11. After S6, a check made on one device appears on the other with its history, a delete travels, and a row written before S6 is pushed once.
+
+## 9. Deferred
+
+- **Money as a measure** — the ledger's totals per category and period (`NoteMoneyLedgerService`), with the currency and the sign of an expense decided; a seventh `CheckMeasure`, a payload `v` bump only if an older build would drop its fields.
+- **Attendance in percent** — kept ÷ tracked per period (`PresenceAdherence`), a measure with a 0–100 target.
+- **Rolling windows and custom lengths** (E) — "any 7 days", "every 2 weeks": a period model beside `TargetPeriod`, and a history that is a curve, not rows.
+- **A window with an end** — a challenge ("30 days of…"): `endDay` in the payload and a closed state on the page.
+- **Values written as durations** — `1:30`, `1h 30m` read as 90: a second number grammar in `calendar_check_numbers.dart`.
+- **The title as a number source** (I) — a switch on the number sheet.
+- **Leaving out a span of days** — a holiday entered once: `excused` as ranges and a row in the editor.
+- **Reordering by hand** (R) — `sort_order` is stored and synced; the page needs a reorder mode (`ReorderHandle`).
+- **A colour or icon per check**, and checks marked on the calendar's day cells.
+- **Suggested checks** on the empty page, from the calendar's most used categories and their usual weekly count.
+- **Sharing a check's history as text** through `shareExport`.
+- **Notifications**: a channel of their own beside `alerts_digest`; one merged notification when several checks close at the same minute; a Checks group in the Alerts hub with the upcoming and recent notices.
+- **A guide topic** for Checks, and a "turn this goal into a check" action on the category's goal row.
+- **A pattern run in an isolate with a time limit** (K), should the static guard prove too strict or too loose.
+- **One period helper** — `CalendarReportBuilder`'s private `_periodStartOf` family moved onto `calendar_check_periods.dart`; left alone here because the builder's numbers must not move (A).
