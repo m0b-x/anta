@@ -54,6 +54,26 @@ void main() {
     expect(message, contains('INSTALL_FAILED_UPDATE_INCOMPATIBLE'));
   });
 
+  test(
+    'a downgrade says to rebuild or raise --build-number, never uninstall',
+    () {
+      const output =
+          'Performing Streamed Install\nadb: failed to install app-release.apk: '
+          'Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: '
+          'Update version code 26120614 is older than current 26120709]';
+      expect(classifyInstallFailure(output), InstallProblem.versionDowngrade);
+      final message = installFailureMessage(
+        InstallProblem.versionDowngrade,
+        serial: 'R58M',
+        output: output,
+      );
+      expect(message, contains('newer build'));
+      expect(message, contains('--build-number'));
+      expect(message, isNot(contains('pubspec')));
+      expect(message.toLowerCase(), isNot(contains('uninstall')));
+    },
+  );
+
   test('an empty adb output adds no "adb said"', () {
     expect(
       installFailureMessage(InstallProblem.unknown, serial: 'X', output: ' '),

@@ -30,6 +30,16 @@ const String signingRemedy =
     'throwaway build that will never go near the real app, pass '
     '--allow-debug-signing.';
 
+/// The SHA-256 digest of the certificate that signs the installed app, as
+/// `apksigner verify --print-certs` prints it.
+///
+/// A certificate digest is public (every copy of the APK carries the
+/// certificate), so it can sit here in the open. A release build whose digest
+/// differs was signed with a keystore other than the installed app's, and the
+/// phone would refuse it.
+const String releaseCertificateSha256 =
+    '3cd3b615a682e1e5e138b9c738fe0d1a9cdfd483a95f7f56be177ab0afc03545';
+
 class SigningStatus {
   const SigningStatus._(
     this.state, {

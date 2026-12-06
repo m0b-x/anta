@@ -10,6 +10,8 @@ import '../qa/src/process_runner.dart';
 import '../qa/src/runner.dart' show findFlutter;
 import '../qa/src/self_build.dart' show findDart;
 import 'src/abi.dart';
+import 'src/apksigner.dart';
+import 'src/build_identity.dart';
 import 'src/doctor.dart';
 import 'src/errors.dart';
 import 'src/gradle_daemons.dart';
@@ -18,6 +20,7 @@ import 'src/install.dart';
 import 'src/locks.dart';
 import 'src/pipeline.dart';
 import 'src/signing.dart';
+import 'src/symbols_archive.dart';
 
 Future<void> main(List<String> arguments) async {
   var code = 0;
@@ -55,6 +58,7 @@ class ReleaseCommandRunner extends CommandRunner<int> {
     addCommand(DoctorCommand());
     addCommand(GenCommand());
     addCommand(CleanCommand());
+    addCommand(SymbolizeCommand());
   }
 }
 
@@ -75,7 +79,8 @@ abstract class _ReleaseCommand extends Command<int> {
   }
 
   /// Refuses a release that would not be signed like the installed app, frees
-  /// the locks a rebuild trips over, runs the plan and returns the APK.
+  /// the locks a rebuild trips over, runs the plan, checks the APK's
+  /// signature, archives the build's symbols and returns the APK.
   Future<File> buildApk(BuildOptions options) async {
     final signing = readSigningStatus(paths.projectRoot);
     if (!signing.ready) {
@@ -103,6 +108,11 @@ abstract class _ReleaseCommand extends Command<int> {
     for (final note in notes) {
       stdout.writeln('locks: $note');
     }
+    final identity = await readBuildIdentity(
+      buildNumber: options.buildNumber!,
+      runner: processes,
+      projectRoot: paths.projectRoot,
+    );
     await runSteps(planBuild(options, host.toolchain));
     final apk = File(joinPath(paths.projectRoot, apkPathParts));
     if (!apk.existsSync()) {
@@ -110,11 +120,85 @@ abstract class _ReleaseCommand extends Command<int> {
         'flutter build apk finished but ${apk.path} is not there',
       );
     }
+    final verdict = signing.ready ? await _verifySignature(apk) : null;
+    final archive = await _archiveSymbols(
+      options,
+      identity,
+      apk,
+      releaseSigned: signing.ready,
+    );
     final megabytes = (apk.lengthSync() / (1024 * 1024)).toStringAsFixed(1);
     stdout.writeln();
     stdout.writeln('APK: ${apk.path} ($megabytes MB)');
-    stdout.writeln('Symbols for stack traces: $debugInfoDir/');
+    stdout.writeln(identity.describe());
+    stdout.writeln(signatureSummary(verdict));
+    stdout.writeln(
+      'Symbols: $archive (`release symbolize` reads an obfuscated stack '
+      'trace with them)',
+    );
     return apk;
+  }
+
+  /// Fails the build when the APK carries another certificate than the
+  /// installed app's; only warns when apksigner cannot tell.
+  Future<SignatureVerdict> _verifySignature(File apk) async {
+    final apksigner = findApksigner();
+    final verdict = apksigner == null
+        ? const SignatureVerdict(
+            SignatureCheck.notRunnable,
+            detail: 'apksigner not found under the Android SDK build-tools',
+          )
+        : await verifyApkSignature(
+            apksigner: apksigner,
+            apk: apk.path,
+            runner: processes,
+          );
+    final failure = signatureFailure(verdict);
+    if (failure != null) throw BuildFailure(failure);
+    if (verdict.check == SignatureCheck.notRunnable) {
+      stdout.writeln(
+        'warning: the signature was not verified: ${verdict.detail}',
+      );
+    }
+    return verdict;
+  }
+
+  /// Copies this build's symbols and R8 map into its own archive folder and
+  /// returns that folder, project-relative.
+  Future<String> _archiveSymbols(
+    BuildOptions options,
+    BuildIdentity identity,
+    File apk, {
+    required bool releaseSigned,
+  }) async {
+    final root = paths.projectRoot;
+    final plan = planSymbolArchive(
+      projectRoot: root,
+      abi: options.abi,
+      identity: identity,
+      exists: (path) => File(path).existsSync(),
+    );
+    if (plan.mappingFile == null) {
+      stdout.writeln(
+        'note: the build left no ${mappingPathParts.join('/')}, so the '
+        'archive holds no map for Java/Kotlin stack traces',
+      );
+    }
+    final pubspec = File(joinPath(root, ['pubspec.yaml']));
+    await writeSymbolArchive(
+      plan,
+      buildInfo: describeArchivedBuild(
+        identity: identity,
+        buildName: pubspec.existsSync()
+            ? pubspecBuildName(pubspec.readAsStringSync())
+            : null,
+        abi: options.abi,
+        builtAt: DateTime.now(),
+        apkBytes: apk.lengthSync(),
+        releaseSigned: releaseSigned,
+      ),
+    );
+    return '$symbolsArchiveDir/${identity.name}/';
   }
 }
 
@@ -146,21 +230,35 @@ void _addBuildOptions(ArgParser parser, {required bool forInstall}) {
       help:
           'Build without the release keystore. The APK is debug-signed and '
           'cannot install over the real app.',
+    )
+    ..addOption(
+      'build-number',
+      help:
+          "The APK's versionCode (1-$maxBuildNumber). Default: the UTC hour "
+          'as yyMMddHH.',
     );
 }
 
-BuildOptions _buildOptions(ArgResults results, {required TargetAbi fallback}) {
+BuildOptions _buildOptions(
+  ArgResults results, {
+  required TargetAbi fallback,
+  required DateTime now,
+}) {
   final abiOption = results['abi'] as String?;
   final abi = results['arm64'] == true
       ? TargetAbi.arm64
       : abiOption == null
       ? fallback
       : TargetAbi.parse(abiOption);
+  final buildNumber = results['build-number'] as String?;
   return BuildOptions(
     abi: abi,
     clean: results['clean'] as bool,
     codegen: results['gen'] as bool,
     allowDebugSigning: results['allow-debug-signing'] as bool,
+    buildNumber: buildNumber == null
+        ? buildNumberAt(now)
+        : parseBuildNumber(buildNumber),
   );
 }
 
@@ -184,7 +282,9 @@ class BuildCommand extends _ReleaseCommand {
   @override
   Future<int> run() async {
     final results = argResults!;
-    final apk = await buildApk(_buildOptions(results, fallback: TargetAbi.all));
+    final apk = await buildApk(
+      _buildOptions(results, fallback: TargetAbi.all, now: DateTime.now()),
+    );
     if (results['open'] as bool) host.openFolder(apk.parent.path);
     return 0;
   }
@@ -219,7 +319,11 @@ class InstallCommand extends _ReleaseCommand {
       devices: devices,
     );
     final device = adb.withSerial(serial);
-    var options = _buildOptions(results, fallback: TargetAbi.all);
+    var options = _buildOptions(
+      results,
+      fallback: TargetAbi.all,
+      now: DateTime.now(),
+    );
     if (results['abi'] == null && results['arm64'] != true) {
       final reported = await device.shellLenient([
         'getprop',
@@ -294,8 +398,17 @@ class DoctorCommand extends _ReleaseCommand {
         fix: 'put the Dart or Flutter SDK bin directory on PATH',
       ),
       checkSigning(readSigningStatus(root)),
+      checkApksigner(findApksigner()),
       checkFirebaseConfig(missingFirebaseFiles(root)),
     ];
+    final archive = symbolsArchiveUsage(root);
+    results.add(
+      checkSymbolsArchive(
+        builds: archive.builds,
+        bytes: archive.bytes,
+        folder: joinPath(root, [symbolsArchiveDir]),
+      ),
+    );
     final wrapper = File(
       joinPath(root, [
         'android',
@@ -411,6 +524,100 @@ class CleanCommand extends _ReleaseCommand {
     await host.runStep(steps[1], index: 2, total: steps.length);
     stdout.writeln();
     stdout.writeln('Clean. `release gen` regenerates the .g.dart files.');
+    return 0;
+  }
+}
+
+class SymbolizeCommand extends _ReleaseCommand {
+  SymbolizeCommand() {
+    argParser
+      ..addFlag(
+        'list',
+        negatable: false,
+        help: 'List the archived builds, newest first.',
+      )
+      ..addOption(
+        'build',
+        help:
+            'The archived build: its build number or folder name. Default: '
+            'the newest.',
+      )
+      ..addOption(
+        'abi',
+        allowed: const ['arm64', 'arm', 'x64'],
+        help:
+            "The phone's ABI, when the build carries symbols for several "
+            '(a fat APK).',
+      )
+      ..addOption(
+        'input',
+        abbr: 'i',
+        help:
+            'The file holding the stack trace, relative to frontend/anta. '
+            'Default: paste it into the terminal.',
+      )
+      ..addOption(
+        'output',
+        abbr: 'o',
+        help: 'Write the result here instead of the terminal.',
+      );
+  }
+
+  @override
+  String get name => 'symbolize';
+
+  @override
+  String get description =>
+      "Turn an obfuscated Dart stack trace back into names, with the symbols "
+      '`release build` archived.';
+
+  @override
+  Future<int> run() async {
+    final results = argResults!;
+    final root = paths.projectRoot;
+    final builds = listArchivedBuilds(root);
+    if (results['list'] as bool) {
+      if (builds.isEmpty) {
+        stdout.writeln('No build is archived under $symbolsArchiveDir/ yet.');
+      }
+      for (final build in builds) {
+        stdout.writeln(build);
+      }
+      return 0;
+    }
+    final build = selectArchivedBuild(builds, results['build'] as String?);
+    final folder = joinPath(root, [symbolsArchiveDir, build]);
+    final symbols = selectSymbolsFile([
+      for (final entity in Directory(folder).listSync())
+        if (entity is File) entity.path.split(RegExp(r'[\\/]')).last,
+    ], results['abi'] as String?);
+    final input = results['input'] as String?;
+    final output = results['output'] as String?;
+    stdout.writeln('Symbolizing with $symbolsArchiveDir/$build/$symbols');
+    if (input == null) {
+      stdout.writeln(
+        'Paste the stack trace, then end the input (Ctrl+Z and Enter on '
+        'Windows, Ctrl+D elsewhere).',
+      );
+    }
+    final code = await host.runStreaming(host.toolchain.flutter, [
+      'symbolize',
+      '-d',
+      joinPath(folder, [symbols]),
+      if (input != null) ...['-i', input],
+      if (output != null) ...['-o', output],
+    ]);
+    if (code != 0) {
+      throw BuildFailure('flutter symbolize failed (exit $code)');
+    }
+    final mapping = joinPath(folder, [archivedMappingName]);
+    stdout.writeln();
+    stdout.writeln(
+      File(mapping).existsSync()
+          ? 'For a Java/Kotlin stack trace, R8 retrace takes this build\'s '
+                'map, unzipped: $mapping'
+          : 'This build archived no R8 map for Java/Kotlin stack traces.',
+    );
     return 0;
   }
 }

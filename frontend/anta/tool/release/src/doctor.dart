@@ -2,6 +2,7 @@ import '../../qa/src/adb.dart';
 import '../../qa/src/doctor.dart';
 import 'gradle_daemons.dart';
 import 'signing.dart';
+import 'symbols_archive.dart';
 
 export '../../qa/src/doctor.dart' show CheckResult, CheckStatus, anyFailed;
 
@@ -88,6 +89,41 @@ CheckResult checkInstallTarget(List<AdbDevice> devices) {
     fix:
         'only `release install` needs one: plug the phone in with USB '
         'debugging on',
+  );
+}
+
+/// apksigner is there for the signature check after a build; a warning
+/// only, since the build still succeeds unverified.
+CheckResult checkApksigner(String? path) => path == null
+    ? const CheckResult(
+        name: 'apksigner',
+        status: CheckStatus.warn,
+        detail: 'not found under the Android SDK build-tools',
+        fix:
+            'install a build-tools package with the SDK Manager; without it '
+            "a build's signature is not verified",
+      )
+    : CheckResult.ok('apksigner', path);
+
+/// The symbols archive has not grown past [symbolsArchiveWarnBytes]; nothing
+/// prunes it, so the owner does it by hand.
+CheckResult checkSymbolsArchive({
+  required int builds,
+  required int bytes,
+  required String folder,
+}) {
+  final megabytes = (bytes / (1024 * 1024)).toStringAsFixed(1);
+  final detail = '$builds build${builds == 1 ? '' : 's'}, $megabytes MB';
+  if (bytes <= symbolsArchiveWarnBytes) {
+    return CheckResult.ok('symbols archive', detail);
+  }
+  return CheckResult(
+    name: 'symbols archive',
+    status: CheckStatus.warn,
+    detail: '$detail in $folder',
+    fix:
+        'delete the folders of builds no phone runs any more from $folder '
+        'by hand; their stack traces can then no longer be symbolized',
   );
 }
 

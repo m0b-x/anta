@@ -53,9 +53,11 @@ String installFailureMessage(
           'debug-signed APK (run `release doctor`), or its keystore is not the '
           'one that built the installed app. $signingRemedy',
     InstallProblem.versionDowngrade =>
-      'the installed $antaPackage has a '
-          'higher versionCode than this APK; raise the build number in '
-          'pubspec.yaml (version: x.y.z+N).$said',
+      '$serial holds a newer build of $antaPackage '
+          'than this APK (a higher versionCode), so Android refuses it.$said\n'
+          'Build again now, or pass --build-number with a number above the '
+          "installed one; the build number is the build's UTC hour "
+          '(yyMMddHH), so a build made now is above any made earlier.',
     InstallProblem.insufficientStorage =>
       '$serial has no room for the APK.$said',
     InstallProblem.userRestricted =>

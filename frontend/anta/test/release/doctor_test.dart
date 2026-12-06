@@ -96,6 +96,37 @@ void main() {
     expect(open.detail, startsWith('2 open'));
   });
 
+  test('checkApksigner: found names the path, missing only warns', () {
+    final found = checkApksigner('/sdk/build-tools/36.1.0/apksigner');
+    expect(found.status, CheckStatus.ok);
+    expect(found.detail, '/sdk/build-tools/36.1.0/apksigner');
+    final missing = checkApksigner(null);
+    expect(missing.status, CheckStatus.warn);
+    expect(missing.fix, contains('not verified'));
+  });
+
+  test('checkSymbolsArchive counts the builds and warns above 2 GB', () {
+    final small = checkSymbolsArchive(
+      builds: 3,
+      bytes: 150 * 1024 * 1024,
+      folder: '/p/release-symbols',
+    );
+    expect(small.status, CheckStatus.ok);
+    expect(small.detail, '3 builds, 150.0 MB');
+    expect(
+      checkSymbolsArchive(builds: 0, bytes: 0, folder: 'x').detail,
+      '0 builds, 0.0 MB',
+    );
+    final large = checkSymbolsArchive(
+      builds: 120,
+      bytes: 2 * 1024 * 1024 * 1024 + 1,
+      folder: '/p/release-symbols',
+    );
+    expect(large.status, CheckStatus.warn);
+    expect(large.detail, contains('/p/release-symbols'));
+    expect(large.fix, contains('by hand'));
+  });
+
   test('checkTool fails with the given fix when the launcher is missing', () {
     expect(
       checkTool('flutter', '/sdk/bin/flutter', fix: 'x').status,

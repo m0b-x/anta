@@ -35,6 +35,8 @@ migrate_working_dir/
 
 # Symbolication related
 app.*.symbols
+# Every release build's symbols and R8 map (`release symbolize`); large, per machine.
+/release-symbols/
 
 # Obfuscation related
 app.*.map.json

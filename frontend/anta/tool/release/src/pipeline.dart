@@ -28,6 +28,7 @@ class BuildOptions {
     this.clean = false,
     this.codegen = true,
     this.allowDebugSigning = false,
+    this.buildNumber,
   });
 
   final TargetAbi abi;
@@ -42,11 +43,16 @@ class BuildOptions {
   /// cannot install over the real app.
   final bool allowDebugSigning;
 
+  /// The APK's versionCode; null leaves the pubspec's. The commands always
+  /// stamp one, so two builds can be told apart on the phone.
+  final int? buildNumber;
+
   BuildOptions withAbi(TargetAbi abi) => BuildOptions(
     abi: abi,
     clean: clean,
     codegen: codegen,
     allowDebugSigning: allowDebugSigning,
+    buildNumber: buildNumber,
   );
 }
 
@@ -78,12 +84,7 @@ Step codegenStep(Toolchain tools, {bool watch = false}) => Step(
   watch ? StepKind.codegenWatch : StepKind.codegen,
   watch ? 'Watching Drift sources (Ctrl+C to stop)' : 'Generating Drift code',
   tools.dart,
-  [
-    'run',
-    'build_runner',
-    watch ? 'watch' : 'build',
-    '--delete-conflicting-outputs',
-  ],
+  ['run', 'build_runner', watch ? 'watch' : 'build'],
 );
 
 Step l10nStep(Toolchain tools) => Step(
@@ -111,6 +112,7 @@ Step buildApkStep(Toolchain tools, BuildOptions options) => Step(
     ...options.abi.buildFlags,
     '--obfuscate',
     '--split-debug-info=$debugInfoDir',
+    if (options.buildNumber != null) '--build-number=${options.buildNumber}',
     if (options.allowDebugSigning) '-P$allowDebugSigningProperty=true',
   ],
 );
