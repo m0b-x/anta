@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 
 abstract class DatabaseSchema {
-  static const int currentVersion = 58;
+  static const int currentVersion = 59;
 
   /// The version the sync space carries and every engine compares against:
   /// a space written by a higher one pauses this build as outdated. Bumped
@@ -97,6 +97,7 @@ abstract class DatabaseSchema {
   static const int v56CategorySharedPair = 56;
   static const int v57LedgerTags = 57;
   static const int v58VocabularyByNameOnly = 58;
+  static const int v59CalendarChecks = 59;
 }
 
 typedef MigrationStep = Future<void> Function(Migrator m, GeneratedDatabase db);

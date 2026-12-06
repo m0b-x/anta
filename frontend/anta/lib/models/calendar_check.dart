@@ -1,0 +1,533 @@
+import 'dart:convert';
+
+import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart';
+
+import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
+import '../constants/event_alerts.dart';
+
+/// How a check's rules combine. Every enum of this file is stored by name:
+/// the names are frozen and values are only ever appended
+/// (`docs/calendar-checks-roadmap.md` §4.1).
+enum CheckMatch { all, any }
+
+/// What a rule counts (G).
+enum CheckMeasure { times, days, hours, minutes, missed, tasks, number }
+
+enum CheckComparison { atLeast, atMost }
+
+/// How a number is found in a text (B): by the label before it, or by a
+/// custom pattern.
+enum CheckNumberMode { label, pattern }
+
+/// What a rule makes of the numbers a period's texts hold (I).
+enum CheckNumberUse {
+  total,
+  average,
+  highest,
+  lowest,
+  timesAtLeast,
+  timesAtMost,
+}
+
+/// Where a check's history begins (M).
+enum CheckStart { firstEvent, created, date }
+
+/// One of a check's two notifications (U): the result, or the reminder.
+///
+/// [offset] reads per kind: a result's is 0 (the period's last day) or 1
+/// (the day after); a reminder's is the days before the period's last day.
+class CheckNotice extends Equatable {
+  final bool on;
+  final int offset;
+
+  /// Local minute of day, `0..lastMinute`.
+  final int minute;
+
+  static const int lastMinute = Duration.minutesPerDay - 1;
+
+  /// The widest result offset: the day after the period.
+  static const int maxResultOffset = 1;
+
+  const CheckNotice({
+    this.on = false,
+    this.offset = 0,
+    this.minute = kDefaultAlertDayMinute,
+  }) : assert(offset >= 0),
+       assert(minute >= 0 && minute <= lastMinute);
+
+  /// The widest reminder offset over [period]: its longest length less one,
+  /// 30 for a year. A month takes its longest too, so a decoded offset never
+  /// loses what a 31-day month allowed; the planner fits a shorter month.
+  static int maxReminderOffset(TargetPeriod period) => switch (period) {
+    TargetPeriod.day => 0,
+    TargetPeriod.week => DateTime.daysPerWeek - 1,
+    TargetPeriod.month || TargetPeriod.year => 30,
+  };
+
+  CheckNotice copyWith({bool? on, int? offset, int? minute}) {
+    return CheckNotice(
+      on: on ?? this.on,
+      offset: offset ?? this.offset,
+      minute: minute ?? this.minute,
+    );
+  }
+
+  @override
+  List<Object?> get props => [on, offset, minute];
+}
+
+/// How a `number` rule reads its value from a text.
+class CheckNumber extends Equatable {
+  final CheckNumberMode mode;
+
+  /// The label, or the pattern, per [mode].
+  final String key;
+
+  final CheckNumberUse use;
+
+  /// The bar of the two "times" uses; kept and unread by the others.
+  final num threshold;
+
+  const CheckNumber({
+    this.mode = CheckNumberMode.label,
+    this.key = '',
+    this.use = CheckNumberUse.total,
+    this.threshold = 0,
+  });
+
+  CheckNumber copyWith({
+    CheckNumberMode? mode,
+    String? key,
+    CheckNumberUse? use,
+    num? threshold,
+  }) {
+    return CheckNumber(
+      mode: mode ?? this.mode,
+      key: key ?? this.key,
+      use: use ?? this.use,
+      threshold: threshold ?? this.threshold,
+    );
+  }
+
+  @override
+  List<Object?> get props => [mode, key, use, threshold];
+}
+
+/// One rule of a check (F): categories, what is counted, at least / at most
+/// a target, an optional text filter.
+class CheckRule extends Equatable {
+  /// Empty means every category of mine.
+  final Set<String> categoryIds;
+
+  final CheckMeasure measure;
+  final CheckComparison comparison;
+  final num target;
+
+  /// `''` is no filter.
+  final String contains;
+
+  /// Set exactly when [measure] is [CheckMeasure.number]; a payload without
+  /// it on such a rule decodes unreadable.
+  final CheckNumber? number;
+
+  const CheckRule({
+    this.categoryIds = const {},
+    this.measure = CheckMeasure.times,
+    this.comparison = CheckComparison.atLeast,
+    this.target = 1,
+    this.contains = '',
+    this.number,
+  });
+
+  CheckRule copyWith({
+    Set<String>? categoryIds,
+    CheckMeasure? measure,
+    CheckComparison? comparison,
+    num? target,
+    String? contains,
+    CheckNumber? number,
+    bool clearNumber = false,
+  }) {
+    return CheckRule(
+      categoryIds: categoryIds ?? this.categoryIds,
+      measure: measure ?? this.measure,
+      comparison: comparison ?? this.comparison,
+      target: target ?? this.target,
+      contains: contains ?? this.contains,
+      number: clearNumber ? null : (number ?? this.number),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    categoryIds,
+    measure,
+    comparison,
+    target,
+    contains,
+    number,
+  ];
+}
+
+/// A standing rule over calendar categories, judged per calendar period
+/// (`docs/calendar-checks-roadmap.md` §4.1, **v59**).
+///
+/// Stored in `calendar_checks` as a digest is in `event_digests`: [id],
+/// [name], [enabled], [sortOrder] and [createdAt] are the row's columns, the
+/// rest is the one blob [encodePayload] writes and [CalendarCheck.fromRow]
+/// reads. Words never live here: a rule's sentence and a derived name come
+/// from `CheckLabels`.
+class CalendarCheck extends Equatable {
+  final String id;
+
+  /// What the user called it, or `''` for a name read from the rules.
+  final String name;
+
+  final TargetPeriod period;
+  final CheckMatch match;
+
+  /// One to [CheckMetrics.maxRules]; empty only on an unreadable row.
+  final List<CheckRule> rules;
+
+  final CheckStart start;
+
+  /// The first day judged, date-only UTC; read when [start] is
+  /// [CheckStart.date].
+  final DateTime? startDay;
+
+  /// The left-out periods (N), each by a date-only UTC day.
+  final Set<DateTime> excused;
+
+  final CheckNotice result;
+  final CheckNotice reminder;
+
+  /// False is paused (AA).
+  final bool enabled;
+
+  /// Display position: appended on create.
+  final int sortOrder;
+
+  final DateTime createdAt;
+
+  /// False when [CalendarCheck.fromRow] could not read the stored payload
+  /// and fell back to placeholders. Never stored and not part of equality:
+  /// it is how this build read the row. Such a check is judged, armed and
+  /// written back by nothing — a re-save would replace a newer build's
+  /// payload with the placeholders; only a delete may touch it.
+  final bool isReadable;
+
+  /// The payload version this build writes and the highest it reads.
+  static const int payloadVersion = 1;
+
+  const CalendarCheck({
+    required this.id,
+    this.name = '',
+    this.period = TargetPeriod.week,
+    this.match = CheckMatch.all,
+    this.rules = const [],
+    this.start = CheckStart.firstEvent,
+    this.startDay,
+    this.excused = const {},
+    this.result = const CheckNotice(),
+    this.reminder = const CheckNotice(),
+    this.enabled = true,
+    this.sortOrder = 0,
+    required this.createdAt,
+    this.isReadable = true,
+  });
+
+  /// Whether either notice is on — the row's `notifies` column, whatever
+  /// [enabled] says.
+  bool get notifies => result.on || reminder.on;
+
+  CalendarCheck copyWith({
+    String? id,
+    String? name,
+    TargetPeriod? period,
+    CheckMatch? match,
+    List<CheckRule>? rules,
+    CheckStart? start,
+    DateTime? startDay,
+    bool clearStartDay = false,
+    Set<DateTime>? excused,
+    CheckNotice? result,
+    CheckNotice? reminder,
+    bool? enabled,
+    int? sortOrder,
+    DateTime? createdAt,
+  }) {
+    return CalendarCheck(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      period: period ?? this.period,
+      match: match ?? this.match,
+      rules: rules ?? this.rules,
+      start: start ?? this.start,
+      startDay: clearStartDay ? null : (startDay ?? this.startDay),
+      excused: excused ?? this.excused,
+      result: result ?? this.result,
+      reminder: reminder ?? this.reminder,
+      enabled: enabled ?? this.enabled,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+      isReadable: isReadable,
+    );
+  }
+
+  static const String _v = 'v';
+  static const String _period = 'period';
+  static const String _match = 'match';
+  static const String _start = 'start';
+  static const String _startDay = 'startDay';
+  static const String _rules = 'rules';
+  static const String _cats = 'cats';
+  static const String _measure = 'measure';
+  static const String _cmp = 'cmp';
+  static const String _target = 'target';
+  static const String _contains = 'contains';
+  static const String _num = 'num';
+  static const String _mode = 'mode';
+  static const String _key = 'key';
+  static const String _use = 'use';
+  static const String _threshold = 'threshold';
+  static const String _excused = 'excused';
+  static const String _result = 'result';
+  static const String _reminder = 'reminder';
+  static const String _on = 'on';
+  static const String _offset = 'offset';
+  static const String _minute = 'minute';
+
+  /// The stored blob (§4.2): everything but the row's own columns. Sets are
+  /// written sorted so one check always writes one blob, and a whole-number
+  /// target as an int so `5` never reads back as `5.0` on another platform.
+  String encodePayload() => jsonEncode({
+    _v: payloadVersion,
+    _period: period.name,
+    _match: match.name,
+    _start: start.name,
+    _startDay: startDay == null ? null : dayKey(startDay!),
+    _rules: [for (final rule in rules) _encodeRule(rule)],
+    _excused: [for (final day in excused) dayKey(day)]..sort(),
+    _result: _encodeNotice(result),
+    _reminder: _encodeNotice(reminder),
+  });
+
+  static Map<String, Object?> _encodeRule(CheckRule rule) => {
+    _cats: rule.categoryIds.toList()..sort(),
+    _measure: rule.measure.name,
+    _cmp: rule.comparison.name,
+    _target: _wholeAsInt(rule.target),
+    _contains: rule.contains,
+    if (rule.number case final number?)
+      _num: {
+        _mode: number.mode.name,
+        _key: number.key,
+        _use: number.use.name,
+        _threshold: _wholeAsInt(number.threshold),
+      },
+  };
+
+  static Map<String, Object?> _encodeNotice(CheckNotice notice) => {
+    _on: notice.on,
+    _offset: notice.offset,
+    _minute: notice.minute,
+  };
+
+  static num _wholeAsInt(num value) =>
+      value is double && value.isFinite && value == value.truncateToDouble()
+      ? value.toInt()
+      : value;
+
+  /// Reads [encodePayload]'s output and **never throws**, so one bad blob
+  /// cannot hide the other checks.
+  ///
+  /// A payload this build cannot read decodes as a placeholder with
+  /// [isReadable] and [enabled] false: one that is not a JSON object, a `v`
+  /// it does not know, an enum name it does not know or a required field
+  /// missing anywhere, no rule or more than [CheckMetrics.maxRules], a
+  /// `number` rule without its `num`, a date start without its day. A number
+  /// out of range is clamped (targets to `0..targetMax`, the minute to the
+  /// day, the offsets to their kind's range), left-out days past
+  /// [CheckMetrics.maxExcused] keep the newest, and an unknown key is
+  /// ignored.
+  factory CalendarCheck.fromRow({
+    required String id,
+    required String name,
+    required String payload,
+    bool enabled = true,
+    int sortOrder = 0,
+    required DateTime createdAt,
+  }) {
+    try {
+      final json = jsonDecode(payload);
+      if (json is! Map) throw const _Unreadable('not an object');
+      final v = json[_v];
+      if (v is! int || v < 1 || v > payloadVersion) {
+        throw _Unreadable('version $v');
+      }
+      final period = _enum(TargetPeriod.values, json[_period]);
+      final start = _enum(CheckStart.values, json[_start]);
+      final startDay = parseDay(json[_startDay]);
+      if (start == CheckStart.date && startDay == null) {
+        throw const _Unreadable('a date start without its day');
+      }
+      final rawRules = json[_rules];
+      if (rawRules is! List ||
+          rawRules.isEmpty ||
+          rawRules.length > CheckMetrics.maxRules) {
+        throw const _Unreadable('rules');
+      }
+      return CalendarCheck(
+        id: id,
+        name: name,
+        period: period,
+        match: _enum(CheckMatch.values, json[_match]),
+        rules: List.unmodifiable(rawRules.map(_decodeRule)),
+        start: start,
+        startDay: startDay,
+        excused: _decodeExcused(json[_excused]),
+        result: _decodeNotice(json[_result], CheckNotice.maxResultOffset),
+        reminder: _decodeNotice(
+          json[_reminder],
+          CheckNotice.maxReminderOffset(period),
+        ),
+        enabled: enabled,
+        sortOrder: sortOrder,
+        createdAt: createdAt,
+      );
+    } catch (e) {
+      debugPrint('[CalendarCheck] Unreadable payload of $id: $e');
+      return CalendarCheck(
+        id: id,
+        name: name,
+        enabled: false,
+        sortOrder: sortOrder,
+        createdAt: createdAt,
+        isReadable: false,
+      );
+    }
+  }
+
+  static CheckRule _decodeRule(Object? raw) {
+    if (raw is! Map) throw const _Unreadable('a rule');
+    final cats = raw[_cats];
+    if (cats is! List) throw const _Unreadable('categories');
+    final measure = _enum(CheckMeasure.values, raw[_measure]);
+    final rawNumber = raw[_num];
+    final number = rawNumber == null ? null : _decodeNumber(rawNumber);
+    if (measure == CheckMeasure.number && number == null) {
+      throw const _Unreadable('a number rule without its num');
+    }
+    final contains = raw[_contains];
+    return CheckRule(
+      categoryIds: Set.unmodifiable({
+        for (final id in cats)
+          if (id is String && id.isNotEmpty) id,
+      }),
+      measure: measure,
+      comparison: _enum(CheckComparison.values, raw[_cmp]),
+      target: _clampTarget(raw[_target]),
+      contains: contains is String ? contains : '',
+      number: number,
+    );
+  }
+
+  static CheckNumber _decodeNumber(Object? raw) {
+    if (raw is! Map) throw const _Unreadable('num');
+    final key = raw[_key];
+    if (key is! String) throw const _Unreadable('num key');
+    final threshold = raw[_threshold];
+    return CheckNumber(
+      mode: _enum(CheckNumberMode.values, raw[_mode]),
+      key: key,
+      use: _enum(CheckNumberUse.values, raw[_use]),
+      threshold: threshold == null ? 0 : _clampTarget(threshold),
+    );
+  }
+
+  static num _clampTarget(Object? raw) {
+    if (raw is! num || raw.isNaN) throw const _Unreadable('a target');
+    return raw.clamp(0, CheckMetrics.targetMax);
+  }
+
+  /// An absent or damaged notice is an off one: it arms nothing.
+  static CheckNotice _decodeNotice(Object? raw, int maxOffset) {
+    if (raw is! Map) return const CheckNotice();
+    final on = raw[_on];
+    final offset = raw[_offset];
+    final minute = raw[_minute];
+    return CheckNotice(
+      on: on is bool && on,
+      offset: offset is int ? offset.clamp(0, maxOffset) : 0,
+      minute: minute is int
+          ? minute.clamp(0, CheckNotice.lastMinute)
+          : kDefaultAlertDayMinute,
+    );
+  }
+
+  static Set<DateTime> _decodeExcused(Object? raw) {
+    if (raw is! List) return const {};
+    final days = <DateTime>{for (final entry in raw) ?parseDay(entry)};
+    if (days.length <= CheckMetrics.maxExcused) return Set.unmodifiable(days);
+    final newest = days.toList()..sort((a, b) => b.compareTo(a));
+    return Set.unmodifiable(newest.take(CheckMetrics.maxExcused));
+  }
+
+  static T _enum<T extends Enum>(List<T> values, Object? raw) {
+    for (final value in values) {
+      if (value.name == raw) return value;
+    }
+    throw _Unreadable('enum $raw');
+  }
+
+  /// A date-only UTC day as the payload writes it, `yyyy-MM-dd`.
+  static String dayKey(DateTime day) =>
+      '${day.year.toString().padLeft(4, '0')}-'
+      '${day.month.toString().padLeft(2, '0')}-'
+      '${day.day.toString().padLeft(2, '0')}';
+
+  static final RegExp _dayPattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+  /// [dayKey]'s inverse as `DateTime.utc(y, m, d)`, or null for anything
+  /// that is not a real calendar day in that form.
+  static DateTime? parseDay(Object? raw) {
+    if (raw is! String) return null;
+    final match = _dayPattern.firstMatch(raw);
+    if (match == null) return null;
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final date = DateTime.utc(year, month, day);
+    if (date.month != month || date.day != day) return null;
+    return date;
+  }
+
+  @override
+  List<Object?> get props => [
+    id,
+    name,
+    period,
+    match,
+    rules,
+    start,
+    startDay,
+    excused,
+    result,
+    reminder,
+    enabled,
+    sortOrder,
+    createdAt,
+  ];
+}
+
+/// Why [CalendarCheck.fromRow] gave up; caught there, never thrown out.
+class _Unreadable implements Exception {
+  final String what;
+
+  const _Unreadable(this.what);
+
+  @override
+  String toString() => 'unreadable: $what';
+}

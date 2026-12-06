@@ -12,6 +12,7 @@ import '../constants/settings_keys.dart';
 import '../models/item_label.dart';
 import '../models/note_metadata.dart';
 import 'alert_scheduler.dart';
+import 'calendar_check_service.dart';
 import 'calendar_event_service.dart';
 import 'category_profile_service.dart';
 import 'event_occurrence_service.dart';
@@ -175,8 +176,8 @@ class BackupService {
   /// queue, waits on the write: neither ends. Only the counters' pending
   /// flush is drained first. Offered anywhere the app is in use (settings),
   /// the write chains of `CategoryService`, `CategoryProfileService`,
-  /// `FilterPresetService`, `OverviewViewService` and `EventDigestService`
-  /// would have to be drained before the transaction opens too.
+  /// `FilterPresetService`, `OverviewViewService`, `EventDigestService` and
+  /// `CalendarCheckService` would have to be drained before the transaction opens too.
   ///
   /// Once the unbind has run, the queue is cleared, the floor written and the
   /// calendar told whether the restore succeeded or not. After a rollback
@@ -274,6 +275,7 @@ class BackupService {
       final filterPresets = rows('calendarFilterPresets');
       final overviewViews = rows('overviewViews');
       final eventDigests = rows('eventDigests');
+      final calendarChecks = rows('calendarChecks');
       final vocabularies = rows('vocabularies');
       final calendarEvents = rows('calendarEvents');
       final eventOccurrences = rows('eventOccurrences');
@@ -340,6 +342,9 @@ class BackupService {
           : null;
       final digests = eventDigests != null
           ? await EventDigestService.getInstance()
+          : null;
+      final checks = calendarChecks != null
+          ? await CalendarCheckService.getInstance()
           : null;
       final vocabularyLists = vocabularies != null
           ? await VocabularyService.getInstance()
@@ -591,6 +596,11 @@ class BackupService {
           // Digests (v42+ backups), the same rule as the saved lists above.
           if (eventDigests != null) {
             skipped += await digests!.importData(eventDigests);
+          }
+          // Calendar checks (v59+ backups), the same rule: a check's only
+          // foreign references are the category ids in its payload.
+          if (calendarChecks != null) {
+            skipped += await checks!.importData(calendarChecks);
           }
           // Vocabularies (v32+ backups). Self-contained — no foreign reference
           // to strand — so an absent key simply leaves existing lists in place.

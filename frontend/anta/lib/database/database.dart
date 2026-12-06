@@ -31,6 +31,7 @@ import 'tables/overview_views_table.dart';
 import 'tables/calendar_category_alerts_table.dart';
 import 'tables/calendar_category_profiles_table.dart';
 import 'tables/event_digests_table.dart';
+import 'tables/calendar_checks_table.dart';
 import 'tables/event_templates_table.dart';
 import 'tables/vocabularies_table.dart';
 import 'tables/vocabulary_items_table.dart';
@@ -55,6 +56,7 @@ import 'daos/alert_registration_dao.dart';
 import 'daos/category_alert_dao.dart';
 import 'daos/category_profile_dao.dart';
 import 'daos/event_digest_dao.dart';
+import 'daos/calendar_check_dao.dart';
 import 'daos/vocabulary_dao.dart';
 import 'daos/shared_row_dao.dart';
 import 'daos/sync_outbox_dao.dart';
@@ -91,6 +93,7 @@ part 'database.g.dart';
     CalendarCategoryAlerts,
     CalendarCategoryProfiles,
     EventDigests,
+    CalendarChecks,
     SyncOutbox,
   ],
   daos: [
@@ -115,6 +118,7 @@ part 'database.g.dart';
     CategoryAlertDao,
     CategoryProfileDao,
     EventDigestDao,
+    CalendarCheckDao,
     SyncOutboxDao,
     SharedRowDao,
   ],

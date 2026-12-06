@@ -91,7 +91,7 @@ void main() {
     }
     expect(await outbox(), queued, reason: 'nothing is queued for sync');
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data.values.single, DatabaseSchema.v58VocabularyByNameOnly);
+    expect(version.data.values.single, DatabaseSchema.currentVersion);
     expect(
       [
         for (final row in await db.vocabularyDao.getAllVocabularies())

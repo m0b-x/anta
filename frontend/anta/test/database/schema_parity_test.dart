@@ -855,6 +855,7 @@ void main() {
         'calendar_categories',
         'counters',
         'counter_values',
+        'calendar_checks',
       };
       for (final table in await tableNames(db)) {
         final columns = await db

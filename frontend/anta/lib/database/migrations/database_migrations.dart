@@ -298,6 +298,11 @@ class DatabaseMigrations {
       toVersion: DatabaseSchema.v58VocabularyByNameOnly,
       migrate: _migrateV57ToV58,
     ),
+    Migration(
+      fromVersion: DatabaseSchema.v58VocabularyByNameOnly,
+      toVersion: DatabaseSchema.v59CalendarChecks,
+      migrate: _migrateV58ToV59,
+    ),
   ];
 
   Future<void> runMigrations(Migrator m, int from, int to) async {
@@ -2482,5 +2487,36 @@ class DatabaseMigrations {
       'ALTER TABLE vocabularies '
       'ADD COLUMN by_name_only INTEGER NOT NULL DEFAULT 0',
     );
+  }
+
+  /// v58→v59: `calendar_checks` (`docs/calendar-checks-roadmap.md` §4.2), the
+  /// `event_digests` row plus `notifies`, born with `owner_id` and the CRDT
+  /// block so the slice that joins it to sync changes no column. A new table
+  /// and nothing else: no index (fifty rows), no data, nothing stamped or
+  /// queued, and `syncSchemaVersion` stays at 48 — the table reaches no
+  /// wire until that slice (record W).
+  ///
+  /// The DDL is frozen at this version and must never be re-derived from the
+  /// live Drift declaration; it equals what `createAll` makes, column for
+  /// column. Idempotent by `CREATE TABLE IF NOT EXISTS`.
+  Future<void> _migrateV58ToV59(Migrator m, GeneratedDatabase db) async {
+    await _db.customStatement('''
+      CREATE TABLE IF NOT EXISTS calendar_checks (
+        id TEXT NOT NULL PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        payload TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        notifies INTEGER NOT NULL DEFAULT 0,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        hlc_timestamp TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        deleted_at INTEGER NULL,
+        owner_id TEXT NULL
+      )
+    ''');
   }
 }

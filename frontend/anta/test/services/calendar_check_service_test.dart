@@ -1,0 +1,365 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/constants/calendar_checks.dart';
+import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/database/database.dart';
+import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/models/calendar_check.dart';
+import 'package:anta/services/calendar_check_service.dart';
+
+import '../database/support/db_test_support.dart';
+
+/// Runs the real DAO, codec and facade against `NativeDatabase.memory()` —
+/// the digest service's suite cloned: the cap, the facade and its revision,
+/// the lifecycle reset, the backup round trip — plus what is the checks'
+/// own: `notifies` derived on every write, and a row this build cannot read
+/// written back by nothing but a delete.
+void main() {
+  late AppDatabase db;
+  late CalendarCheckService service;
+
+  final cardio = CalendarCheck(
+    id: 'draft',
+    name: '  Cardio ',
+    rules: const [
+      CheckRule(categoryIds: {'cardio'}, target: 5),
+    ],
+    sortOrder: 9,
+    createdAt: DateTime(2000),
+  );
+
+  Future<String> save([CalendarCheck? draft]) async {
+    final check = await service.create(draft ?? cardio);
+    return check!.id;
+  }
+
+  Future<CalendarCheckRow> row(String id) =>
+      (db.select(db.calendarChecks)..where((t) => t.id.equals(id))).getSingle();
+
+  /// A row a newer build wrote, put in place the way a pull or a restore
+  /// would, then read by this build.
+  Future<void> storeUnreadable(String id) async {
+    await db.calendarCheckDao.upsertCheck(
+      CalendarChecksCompanion.insert(
+        id: id,
+        name: const Value('From the future'),
+        payload: '{"v":2,"rules":[]}',
+        notifies: const Value(true),
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        hlcTimestamp: 'h',
+        deviceId: 'd',
+      ),
+    );
+    await service.reload();
+  }
+
+  setUp(() async {
+    CalendarCheckService.reset();
+    db = await openTestDatabase();
+    service = await CalendarCheckService.forTesting(db);
+  });
+
+  tearDown(() async {
+    CalendarCheckService.reset();
+    await db.close();
+  });
+
+  test('a fresh database has no checks, and the facade agrees', () {
+    expect(service.checks, isEmpty);
+    expect(CalendarChecks.all, isEmpty);
+    expect(CalendarChecks.anyNotifying, isFalse);
+  });
+
+  test(
+    'create assigns an id, trims the name, appends and stamps now',
+    () async {
+      final before = CalendarChecks.revision;
+      final started = DateTime.now().subtract(const Duration(seconds: 1));
+
+      final first = await save();
+      final second = await save(cardio.copyWith(name: 'Second'));
+
+      expect(first, isNot('draft'));
+      final check = CalendarChecks.byId(first)!;
+      expect(check.name, 'Cardio');
+      expect(check.rules, cardio.rules);
+      expect(check.sortOrder, 0);
+      expect(CalendarChecks.byId(second)!.sortOrder, 1);
+      expect(check.createdAt.isAfter(started), isTrue);
+      expect(CalendarChecks.revision, greaterThan(before));
+      expect(CalendarChecks.all, service.checks);
+    },
+  );
+
+  test('create refuses a draft that would not read back', () async {
+    expect(await service.create(cardio.copyWith(rules: const [])), isNull);
+    expect(
+      await service.create(
+        cardio.copyWith(rules: const [CheckRule(measure: CheckMeasure.number)]),
+      ),
+      isNull,
+    );
+    expect(service.checks, isEmpty);
+  });
+
+  test('create refuses at the cap', () async {
+    for (var i = 0; i < CheckMetrics.maxChecks; i++) {
+      await save(cardio.copyWith(name: 'Check $i'));
+    }
+
+    expect(CheckMetrics.maxChecks, 50);
+    expect(service.isFull, isTrue);
+    expect(await service.create(cardio), isNull);
+    expect(CalendarChecks.all, hasLength(CheckMetrics.maxChecks));
+  });
+
+  test('notifies follows the notices on every write', () async {
+    final id = await save();
+    expect((await row(id)).notifies, isFalse);
+    expect(CalendarChecks.anyNotifying, isFalse);
+
+    final noisy = CalendarChecks.byId(
+      id,
+    )!.copyWith(reminder: const CheckNotice(on: true, offset: 1));
+    expect(await service.save(noisy), isTrue);
+    expect((await row(id)).notifies, isTrue);
+    expect(CalendarChecks.anyNotifying, isTrue);
+    expect(await db.calendarCheckDao.hasNotifying(), isTrue);
+
+    expect(await service.setEnabled(id, false), isTrue);
+    expect(CalendarChecks.anyNotifying, isFalse, reason: 'paused');
+    expect((await row(id)).notifies, isTrue, reason: 'the column is kept');
+    expect(await db.calendarCheckDao.hasNotifying(), isFalse);
+
+    await service.setEnabled(id, true);
+    await service.save(
+      CalendarChecks.byId(id)!.copyWith(reminder: const CheckNotice()),
+    );
+    expect((await row(id)).notifies, isFalse);
+    expect(CalendarChecks.anyNotifying, isFalse);
+  });
+
+  test('revision moves on a change and not on an unchanged save', () async {
+    final id = await save();
+    final stored = CalendarChecks.byId(id)!;
+    final before = CalendarChecks.revision;
+    final version = (await row(id)).version;
+
+    expect(await service.save(stored), isTrue);
+    expect(CalendarChecks.revision, before);
+    expect((await row(id)).version, version);
+
+    await service.save(stored.copyWith(period: TargetPeriod.month));
+    expect(CalendarChecks.revision, greaterThan(before));
+    expect(CalendarChecks.byId(id)!.period, TargetPeriod.month);
+    expect((await row(id)).version, version + 1);
+  });
+
+  test('save keeps created_at and refuses a check that is not live', () async {
+    final id = await save();
+    final stored = CalendarChecks.byId(id)!;
+
+    await service.save(stored.copyWith(createdAt: DateTime(1999)));
+    expect(CalendarChecks.byId(id)!.createdAt, stored.createdAt);
+
+    await service.delete(id);
+    expect(await service.save(stored.copyWith(name: 'Back')), isFalse);
+    expect((await row(id)).isDeleted, isTrue);
+    expect(await service.save(stored.copyWith(id: 'never')), isFalse);
+    expect(await service.setEnabled(id, false), isFalse);
+  });
+
+  group('an unreadable row', () {
+    test('lists, disabled, and nothing but a delete writes it', () async {
+      await storeUnreadable('future');
+      final listed = CalendarChecks.byId('future')!;
+      expect(listed.isReadable, isFalse);
+      expect(listed.enabled, isFalse);
+      expect(listed.name, 'From the future');
+      expect(
+        CalendarChecks.anyNotifying,
+        isFalse,
+        reason: 'an unreadable check is never armed',
+      );
+      final stored = await row('future');
+
+      expect(await service.save(listed.copyWith(name: 'Renamed')), isFalse);
+      expect(
+        await service.save(listed.copyWith(rules: cardio.rules)),
+        isFalse,
+        reason: 'not even with readable rules in its place',
+      );
+      expect(await service.setEnabled('future', false), isFalse);
+
+      final untouched = await row('future');
+      expect(untouched.payload, stored.payload);
+      expect(untouched.name, stored.name);
+      expect(untouched.enabled, stored.enabled);
+      expect(untouched.version, stored.version);
+      expect(untouched.hlcTimestamp, stored.hlcTimestamp);
+
+      await service.delete('future');
+      expect((await row('future')).isDeleted, isTrue);
+      expect(CalendarChecks.byId('future'), isNull);
+    });
+  });
+
+  test('delete leaves a tombstone, not a hole', () async {
+    final id = await save();
+
+    await service.delete(id);
+
+    expect(service.checks, isEmpty);
+    expect(CalendarChecks.byId(id), isNull);
+    final tombstone = await row(id);
+    expect(tombstone.isDeleted, isTrue);
+    expect(tombstone.version, 2);
+    expect(await db.calendarCheckDao.nextSortOrder(), 1);
+  });
+
+  test('a database switch clears the facade, and a later getInstance '
+      're-reads', () async {
+    final id = await save();
+
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    expect(CalendarChecks.all, isEmpty);
+    expect(CalendarChecks.byId(id), isNull);
+
+    final again = await CalendarCheckService.forTesting(db);
+    expect(identical(again, service), isFalse);
+    expect(CalendarChecks.byId(id)!.name, 'Cardio');
+
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    final other = await openTestDatabase();
+    addTearDown(other.close);
+    final rebound = await CalendarCheckService.forTesting(other);
+    expect(rebound.checks, isEmpty);
+    expect(CalendarChecks.all, isEmpty);
+  });
+
+  test('racing first callers share one construction', () async {
+    DatabaseLifecycle.notifyDatabaseSwitching();
+
+    final first = CalendarCheckService.forTesting(db);
+    final second = CalendarCheckService.forTesting(db);
+
+    expect(identical(await first, await second), isTrue);
+  });
+
+  test(
+    'a switch while the first construction is in flight discards it',
+    () async {
+      await save();
+      final other = await openTestDatabase();
+      addTearDown(other.close);
+      DatabaseLifecycle.notifyDatabaseSwitching();
+
+      final leaving = CalendarCheckService.forTesting(db);
+      CalendarCheckService.reset();
+      final arrived = await CalendarCheckService.forTesting(other);
+      final discarded = await leaving;
+
+      expect(identical(discarded, arrived), isTrue);
+      expect(CalendarChecks.all, isEmpty);
+    },
+  );
+
+  test('a load that fails keeps the checks it had', () async {
+    final id = await save();
+
+    await db.close();
+    await service.reload();
+
+    expect(CalendarChecks.byId(id), isNotNull);
+    expect(service.checks, hasLength(1));
+  });
+
+  group('backup', () {
+    test('round-trips ids, timestamps, order and every field', () async {
+      final a = await save(cardio.copyWith(name: 'A'));
+      final b = await save(
+        cardio.copyWith(
+          name: 'B',
+          result: const CheckNotice(on: true, minute: 1200),
+        ),
+      );
+      await service.setEnabled(a, false);
+      final before = service.checks;
+      final rowB = await row(b);
+
+      final exported = await service.exportData();
+      expect(exported.first.keys, isNot(contains('hlcTimestamp')));
+      expect(exported.last['notifies'], isTrue);
+      await service.importData(exported);
+
+      expect(service.checks, before);
+      expect(CalendarChecks.all.map((c) => c.id), [a, b]);
+      expect(CalendarChecks.byId(a)!.enabled, isFalse);
+      final restored = await row(b);
+      expect(restored.notifies, isTrue);
+      expect(restored.createdAt, rowB.createdAt);
+      expect(restored.updatedAt, rowB.updatedAt);
+      expect(restored.sortOrder, rowB.sortOrder);
+      expect(restored.payload, rowB.payload);
+    });
+
+    test('import replaces, is uncapped and derives notifies', () async {
+      await save();
+      final payload = cardio
+          .copyWith(reminder: const CheckNotice(on: true))
+          .encodePayload();
+
+      await service.importData([
+        for (var i = 0; i < CheckMetrics.maxChecks + 2; i++)
+          {
+            'id': 'imported-$i',
+            'name': 'Imported $i',
+            'payload': payload,
+            'notifies': false,
+            'sortOrder': i,
+          },
+      ]);
+
+      expect(service.checks, hasLength(CheckMetrics.maxChecks + 2));
+      expect(service.checks.first.id, 'imported-0');
+      expect((await row('imported-0')).notifies, isTrue);
+      expect(service.isFull, isTrue);
+    });
+
+    test('an unreadable payload survives a restore verbatim', () async {
+      const future = '{"v":2,"rules":[],"someFutureKey":"yes"}';
+      await service.importData([
+        {
+          'id': 'future',
+          'name': 'From a newer build',
+          'payload': future,
+          'enabled': true,
+          'notifies': true,
+        },
+      ]);
+
+      final stored = await row('future');
+      expect(stored.payload, future);
+      expect(stored.notifies, isTrue, reason: 'kept as it came');
+      expect(CalendarChecks.byId('future')!.isReadable, isFalse);
+      expect((await service.exportData()).single['payload'], future);
+    });
+
+    test('a malformed row is skipped and counted', () async {
+      final skipped = await service.importData([
+        'not a map',
+        {'name': 'No id'},
+        {'id': 'bare', 'name': 'Bare'},
+      ]);
+
+      expect(skipped, 1);
+      final only = CalendarChecks.all.single;
+      expect(only.id, 'bare');
+      expect(only.isReadable, isFalse);
+      expect(only.enabled, isFalse);
+    });
+  });
+}

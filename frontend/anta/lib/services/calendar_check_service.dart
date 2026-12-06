@@ -1,0 +1,356 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+
+import '../constants/calendar_check_metrics.dart';
+import '../constants/calendar_checks.dart';
+import '../constants/json_keys.dart';
+import '../database/daos/calendar_check_dao.dart';
+import '../database/database.dart';
+import '../database/database_lifecycle.dart';
+import '../models/calendar_check.dart';
+
+/// Owns `calendar_checks` (**v59**) and publishes it to the synchronous
+/// [CalendarChecks] facade — [EventDigestService]'s twin
+/// (`docs/calendar-checks-roadmap.md` §4.2): a cache of live rows, one
+/// serialized write chain, a cap enforced at [create]. All CRDT stamping
+/// lives in [CalendarCheckDao].
+///
+/// It derives the row's `notifies` from the check on every write, and it
+/// never writes a check this build cannot read: only [delete] may touch an
+/// unreadable row, so a newer build's payload is never replaced by the
+/// placeholders it decoded to here. It calls no scheduler and no bloc.
+class CalendarCheckService {
+  static CalendarCheckService? _instance;
+  static const Uuid _uuid = Uuid();
+
+  /// The first construction while it is in flight, so two callers racing it
+  /// share one load rather than each publishing its own.
+  static Future<CalendarCheckService>? _initializing;
+
+  /// Bumped by every [reset]; with [DatabaseLifecycle.generation] it is how a
+  /// construction tells, past each await, that a switch overtook it
+  /// ([EventDigestService._generation]'s reason).
+  static int _generation = 0;
+
+  late CalendarCheckDao _dao;
+
+  CalendarCheckService._();
+
+  static Future<CalendarCheckService> getInstance() =>
+      _createOnce(AppDatabase.getInstance);
+
+  /// Binds the singleton to an arbitrary [AppDatabase] so tests run the real
+  /// DAO against `NativeDatabase.memory()`. Never use it in app code.
+  @visibleForTesting
+  static Future<CalendarCheckService> forTesting(AppDatabase db) =>
+      _createOnce(() async => db);
+
+  /// One construction at a time, and never one a database switch overtook:
+  /// that one read the database just closed, so it discards itself and
+  /// hands its caller the one the new database installs.
+  static Future<CalendarCheckService> _createOnce(
+    Future<AppDatabase> Function() open,
+  ) {
+    final existing = _instance;
+    if (existing != null) return Future.value(existing);
+    final pending = _initializing;
+    if (pending != null) return pending;
+    late final Future<CalendarCheckService> creating;
+    creating = () async {
+      final generation = _generation;
+      final lifecycle = DatabaseLifecycle.generation;
+      bool overtaken() =>
+          generation != _generation ||
+          lifecycle != DatabaseLifecycle.generation;
+
+      Future<CalendarCheckService> restart() async {
+        if (identical(_initializing, creating)) _initializing = null;
+        final service = await _createOnce(open);
+        // Only what the replacement actually read is worth publishing over
+        // what this construction may already have published: a replacement
+        // whose read failed holds the empty list, which would read as "no
+        // checks" ([EventDigestService]'s restart).
+        if (service._published) CalendarChecks.updateCache(service._cache);
+        return service;
+      }
+
+      try {
+        final db = await open();
+        if (overtaken()) return await restart();
+        final service = CalendarCheckService._();
+        service._dao = db.calendarCheckDao;
+        await service._load();
+        if (overtaken()) return await restart();
+        _instance = service;
+        DatabaseLifecycle.registerResetHandler(reset);
+        return service;
+      } finally {
+        if (identical(_initializing, creating)) _initializing = null;
+      }
+    }();
+    return _initializing = creating;
+  }
+
+  /// Drops the cached singleton and clears the facade, so a check from a
+  /// closed database can neither list nor arm before the next [getInstance]
+  /// republishes. Invoked by [DatabaseLifecycle].
+  static void reset() {
+    _generation++;
+    _instance = null;
+    _initializing = null;
+    CalendarChecks.resetCache();
+  }
+
+  List<CalendarCheck> _cache = const [];
+
+  /// Whether [_cache] reflects a read that succeeded.
+  bool _published = false;
+
+  /// The tail of the write chain — `null` while idle (see [_serialize]).
+  Future<void>? _writes;
+
+  List<CalendarCheck> get checks => _cache;
+
+  bool get isFull => _cache.length >= CheckMetrics.maxChecks;
+
+  Future<void> reload() => _load();
+
+  /// [EventDigestService]'s write chain: every mutation waits for the one
+  /// before it, a failed link is swallowed for the chain only, and the tail
+  /// starts `null` so no future is built in a widget test's `FakeAsync` zone.
+  Future<T> _serialize<T>(Future<T> Function() write) async {
+    final previous = _writes;
+    final done = Completer<void>();
+    _writes = done.future;
+    if (previous != null) {
+      try {
+        await previous;
+      } catch (_) {
+        // Already surfaced to whoever issued it; one failure must not stop
+        // the queue.
+      }
+    }
+    try {
+      return await write();
+    } finally {
+      done.complete();
+    }
+  }
+
+  /// Re-reads the table and publishes it. A read that fails publishes
+  /// nothing and keeps the cache it had: an empty facade would read as "no
+  /// checks" to whatever plans from it.
+  Future<void> _load() async {
+    final List<CalendarCheckRow> rows;
+    try {
+      rows = await _dao.getAll();
+    } catch (e) {
+      debugPrint('[CalendarCheckService] Load error: $e');
+      return;
+    }
+    _cache = List.unmodifiable(rows.map(_rowToCheck));
+    _published = true;
+    CalendarChecks.updateCache(_cache);
+  }
+
+  /// Saves [draft] as a new check under a fresh id, appended to the end of
+  /// the display order and made now; the draft's own id, position and
+  /// creation time are ignored.
+  ///
+  /// Returns `null` when the table already holds [CheckMetrics.maxChecks],
+  /// or when [draft] would store a payload this build could not read back —
+  /// refusals the caller reports.
+  Future<CalendarCheck?> create(CalendarCheck draft) {
+    return _serialize(() async {
+      if (isFull || !_readsBack(draft)) return null;
+      final id = _uuid.v4();
+      final check = draft.copyWith(
+        id: id,
+        name: draft.name.trim(),
+        sortOrder: await _dao.nextSortOrder(),
+        createdAt: DateTime.now(),
+      );
+      await _dao.upsertCheck(_toCompanion(check));
+      await _load();
+      return CalendarChecks.byId(id) ?? check;
+    });
+  }
+
+  /// Writes [check] back in place — an edit. Keeps its `created_at`.
+  ///
+  /// Refused (`false`) for a check no longer live — the editor may be open
+  /// on a row a pull tombstones underneath it, and the upsert would
+  /// resurrect it — for one whose stored row this build cannot read, and
+  /// for a draft that would not read back.
+  Future<bool> save(CalendarCheck check) {
+    return _serialize(() async {
+      final stored = _liveById(check.id);
+      if (stored == null || !stored.isReadable || !_readsBack(check)) {
+        return false;
+      }
+      await _dao.upsertCheck(_toCompanion(check));
+      await _load();
+      return true;
+    });
+  }
+
+  /// Pause or resume: the `enabled` column alone, never the payload.
+  /// Refused (`false`) for a check that is not live or not readable — a
+  /// paused unreadable row stays paused, since this build cannot judge it.
+  Future<bool> setEnabled(String id, bool enabled) {
+    return _serialize(() async {
+      final stored = _liveById(id);
+      if (stored == null || !stored.isReadable) return false;
+      await _dao.setEnabled(id, enabled);
+      await _load();
+      return true;
+    });
+  }
+
+  /// The one write allowed on an unreadable row.
+  Future<void> delete(String id) {
+    return _serialize(() async {
+      await _dao.softDeleteById(id);
+      await _load();
+    });
+  }
+
+  CalendarCheck? _liveById(String id) {
+    for (final check in _cache) {
+      if (check.id == id) return check;
+    }
+    return null;
+  }
+
+  /// Whether [check]'s payload decodes readable here: a draft with no rule,
+  /// too many, or a number rule without its number would otherwise be
+  /// stored as a row nothing may write again.
+  static bool _readsBack(CalendarCheck check) {
+    return CalendarCheck.fromRow(
+      id: check.id,
+      name: check.name,
+      payload: check.encodePayload(),
+      createdAt: check.createdAt,
+    ).isReadable;
+  }
+
+  // ── Backup export / import ───────────────────────────────────────────
+
+  /// Live checks only, without CRDT identity — a backup is not a sync
+  /// channel. The payload is exported **verbatim**, never re-encoded, so a
+  /// field a newer build wrote survives the trip; `notifies` rides along for
+  /// the same reason.
+  Future<List<Map<String, dynamic>>> exportData() async {
+    final rows = await _dao.getAll();
+    return [
+      for (final row in rows)
+        {
+          'id': row.id,
+          'name': row.name,
+          'payload': row.payload,
+          'enabled': row.enabled,
+          'notifies': row.notifies,
+          'sortOrder': row.sortOrder,
+          'createdAtMs': row.createdAt.millisecondsSinceEpoch,
+          'updatedAtMs': row.updatedAt.millisecondsSinceEpoch,
+          if (row.ownerId != null) 'ownerId': row.ownerId,
+        },
+    ];
+  }
+
+  /// Wipe-then-reinsert, [EventDigestService.importData]'s shape: ids, audit
+  /// timestamps and order preserved, identity stamped fresh by the DAO,
+  /// malformed rows skipped, no cap. A payload this build cannot read is
+  /// stored as written and keeps the `notifies` it came with; a readable
+  /// one's is derived, as every write's is. Returns how many object rows
+  /// were skipped, for the restore to report.
+  Future<int> importData(List<dynamic> data) {
+    return _serialize(() => _importData(data));
+  }
+
+  Future<int> _importData(List<dynamic> data) async {
+    await _dao.deleteAll();
+    final companions = <CalendarChecksCompanion>[];
+    var skipped = 0;
+    for (final raw in data) {
+      if (raw is! Map) continue;
+      final map = raw.cast<String, dynamic>();
+      try {
+        final id = map['id'];
+        if (id is! String || id.isEmpty) {
+          skipped++;
+          continue;
+        }
+        final name = map['name'] is String ? map['name'] as String : '';
+        final payload = map['payload'] is String
+            ? map['payload'] as String
+            : '';
+        final enabled = map['enabled'];
+        final notifies = map['notifies'];
+        final now = DateTime.now();
+        final createdAtMs = map['createdAtMs'];
+        final updatedAtMs = map['updatedAtMs'];
+        final createdAt = createdAtMs is int
+            ? DateTime.fromMillisecondsSinceEpoch(createdAtMs)
+            : now;
+        final decoded = CalendarCheck.fromRow(
+          id: id,
+          name: name,
+          payload: payload,
+          createdAt: createdAt,
+        );
+        companions.add(
+          CalendarChecksCompanion(
+            id: Value(id),
+            name: Value(name),
+            payload: Value(payload),
+            enabled: Value(enabled is bool ? enabled : true),
+            notifies: Value(
+              decoded.isReadable ? decoded.notifies : notifies == true,
+            ),
+            sortOrder: Value(map['sortOrder'] is int ? map['sortOrder'] : 0),
+            createdAt: Value(createdAt),
+            updatedAt: Value(
+              updatedAtMs is int
+                  ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs)
+                  : now,
+            ),
+            ownerId: Value(JsonKeys.ownerIdOf(map)),
+          ),
+        );
+      } catch (e) {
+        skipped++;
+        debugPrint('[CalendarCheckService] Import row error: $e');
+      }
+    }
+    await _dao.importAll(companions);
+    await _load();
+    return skipped;
+  }
+
+  static CalendarCheck _rowToCheck(CalendarCheckRow row) {
+    return CalendarCheck.fromRow(
+      id: row.id,
+      name: row.name,
+      payload: row.payload,
+      enabled: row.enabled,
+      sortOrder: row.sortOrder,
+      createdAt: row.createdAt,
+    );
+  }
+
+  static CalendarChecksCompanion _toCompanion(CalendarCheck check) {
+    return CalendarChecksCompanion(
+      id: Value(check.id),
+      name: Value(check.name),
+      payload: Value(check.encodePayload()),
+      enabled: Value(check.enabled),
+      notifies: Value(check.notifies),
+      sortOrder: Value(check.sortOrder),
+      createdAt: Value(check.createdAt),
+    );
+  }
+}
