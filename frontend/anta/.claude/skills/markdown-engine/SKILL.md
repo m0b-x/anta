@@ -47,6 +47,7 @@ OptimizedNoteEditorPage
 - `MarkdownColorSyntax` — colours; pure conceal in the editor, palette threaded like the money config (`references/grammar-modules.md`, `references/inline-syntaxes.md`).
 - `MarkdownLinkPatterns` — links, bare URLs and `[[wiki links]]` (`references/grammar-modules.md`).
 - `MarkdownConstants.calloutAccent` — callout accents and `inlineCodeScale`, read by both surfaces (`references/grammar-modules.md`).
+- `VocabularyLine` — a stored autocomplete line (`;;` headings, keyword tails, flags): `parse` the only reader, `format()` the only writer; `VocabularyMatcher.isWordUnit` is the one word rule on text as written (`references/vocabulary-autocomplete.md`).
 
 ## Live editor rendering (`lib/utils/markdown_editor_span_builder.dart`)
 

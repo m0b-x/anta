@@ -304,6 +304,12 @@ phone and see whether pills appear while the word is underlined. If they do
 not, "suggestions while composing" is a slice of its own in the re_editor
 fork's input path, for both features at once.
 
+**Answered for the trigger, 2026-12-05.** The owner: on his phone the pills
+appear as each letter is typed (D1 of
+`docs/vocabulary-autocomplete-rework-roadmap.md`), so no composing slice was
+built. The tag session runs behind the same guard; his look at a `#` typed on
+the phone is the one check still open here.
+
 **The gate and the device, 2026-11-27.** The whole suite on the main tree
 with the tag work and every repair in it: `+19513 ~17`, no failure, in seven
 chunks (`docs/app-review-2026-11-27.md` §7.5, which also holds the other

@@ -2,7 +2,11 @@
 
 **Status: shipped (schema v32, 2026-08-23).** Design record for the editor's
 user-defined suggestion lists. Addendum 2026-10-21: the pills render their
-terms' markdown and are outlined chips (see Decisions).
+terms' markdown and are outlined chips (see Decisions). Addendum 2026-12-06:
+the rework — a new matcher, learning, keywords and sections, suggesting without
+the trigger, a list editor with two views, a settings page — is recorded in
+`docs/vocabulary-autocomplete-rework-roadmap.md`; where the two disagree, that
+record is the truth (see "The 2026-12 rework" below).
 
 ## The problem
 
@@ -215,12 +219,48 @@ vocabularies + vocabulary_items    VocabularyTrigger + VocabularyMatcher (pure)
 - **Render-time highlighting of known terms.** Tempting (it would light up old
   notes retroactively) but it touches the span builder's perf-critical memos and
   both render surfaces — a separate change with a separate risk profile.
-- Per-term insertion templates, usage-frequency learning, per-note/folder
-  vocabulary binding.
+- Per-term insertion templates, per-note/folder vocabulary binding.
+  (Usage-frequency learning stood here until the 2026-12 rework shipped it.)
 
 `candidateSource` on the controller is the seam left for the tag roadmap's
 Tier 2.4 `#tag` autocomplete and the `/` slash-menu idea: same session, same bar,
 same insertion path, different provider.
+
+## The 2026-12 rework (2026-12-05 → 06)
+
+The owner asked for the best algorithm for the job, more ways to tune it, and a
+way to arrange a list without writing it as text. The record is
+`docs/vocabulary-autocomplete-rework-roadmap.md`: decisions D1–D35, the spec,
+every review and what was done about each finding. Against this document:
+
+- **Matching ranks by class**, never by one blended score: what was typed as the
+  term or its start, whole initials (`bp`), word starts in the typed order or
+  any order (`pr ben`), initials, a hit inside a word, then the near misses —
+  one slip (`bnech`), scattered letters — which the default mode offers only
+  when nothing starts as typed. The mode (Word starts, Smart, Loose) and the
+  number of pills (4, 6, 8, 12) are options. A term two lists hold is one pill.
+- **The bar learns from picks** — on by default, per database, never synced,
+  carried by a backup. Inside a class the most used comes first, and the term
+  picked for the same letters leads the next time; "As listed" keeps the lists'
+  own order; "Forget most used" starts over.
+- **A term line may carry keywords** after a second `;;`
+  (`Bench press ;; bp, flat bench`): they find the term and are never written
+  into a note. **A heading's section is a scope** (`@legs:`,
+  `@exercises/legs:`) and can be switched off (`;; Cardio ;; off`). **A list
+  can be offered only by name** (schema v58, `by_name_only`).
+- **Without the trigger** (off by default) an ordinary word is completed from
+  its third letter, only by what it starts.
+- **The list editor is two views over one draft** — a List view (rows, sections,
+  drag to reorder, a composer docked on the keyboard, a sheet per term) and the
+  Text view this document describes — and the lists page speaks the browser's
+  content rows.
+- **The options have a page of their own** with a field to try them in; the
+  Markdown settings fold keeps the master switch and the way in.
+
+What this document says and still holds: nothing an accepted suggestion writes
+is new syntax; the trigger's guards; placeholders win; the bar's height;
+`saveItems` is a diff; the facade and its reset. Its paragraphs on the matcher's
+tiers and on the editor page's folding header describe the 2026-08 build.
 
 ## Tests
 
@@ -243,3 +283,28 @@ same insertion path, different provider.
   colours at a fixed size, headings flattened to a level, the raw fallbacks.
 - `test/widgets/vocabulary_suggestion_bar_test.dart` — the bar's height
   contract, the pills as buttons, rendered vs raw pills, heading pills.
+
+Added by the 2026-12 rework:
+
+- `test/utils/vocabulary_matcher_evaluation_test.dart` — the class table's
+  acceptance cases and the learning replay, with floors that only move up;
+  `vocabulary_matcher_benchmark_test.dart` (tag `benchmark`) — the per-query
+  budget.
+- `test/models/vocabulary_line_test.dart`, `vocabulary_learning_test.dart`,
+  `vocabulary_usage_test.dart` — the line grammar, what learning keeps, the
+  usage view.
+- `test/services/vocabulary_service_learning_test.dart`,
+  `test/database/vocabulary_by_name_only_migration_test.dart`,
+  `vocabulary_merge_test.dart` — learning's writes and resets, the v58 step,
+  the merge.
+- `test/controllers/vocabulary_draft_controller_test.dart`,
+  `test/pages/vocabulary_editor_page_test.dart`, `vocabularies_page_test.dart`,
+  `test/widgets/vocabulary_term_sheet_test.dart` — the draft both views edit,
+  the editor, the lists page, the term sheet.
+- `test/pages/autocomplete_settings_page_test.dart`,
+  `test/models/notes_guide_autocomplete_examples_test.dart` — the settings page
+  and its try-it field; the guide's examples against the real matcher in the
+  three languages.
+- `tool/qa/flows/vocabulary/` with `tool/qa/fixtures/vocabulary.json` — the
+  area's device flows (`test/qa/vocabulary_fixture_test.dart` keeps the fixture
+  loadable).

@@ -158,7 +158,7 @@ Material · **HR** hand-rolled chrome · **KIT** the settings kit · **DLG** the
 | Find / replace bar + options menu | `note_search_bar.dart` | HR + MAT | 1,100 | nav-r2 | `note_search_bar_test` |
 | Match-list sheet | `note_match_list_sheet.dart` | HR on its own `NoteSearchMetrics` sheet spec | 575 | none | through `note_search_bar_test` |
 | Toolbar profile switcher | `bar_switcher_sheet.dart` | HR + MAT | 299 | none | the clearance test only |
-| Vocabulary suggestion bar | `vocabulary_suggestion_bar.dart` | HR | 172 | `vocabulary-autocomplete-feature.md` | none |
+| Vocabulary suggestion bar | `vocabulary_suggestion_bar.dart` | HR | 358 | `vocabulary-autocomplete-feature.md` | `vocabulary_suggestion_bar_test` |
 | Title edit / delete / share chooser | `app_dialogs.dart`, `note_export_dialog.dart` | DLG | 40 | nav-r2 D6 | none |
 
 ### 4.5 Settings
@@ -173,7 +173,8 @@ Material · **HR** hand-rolled chrome · **KIT** the settings kit · **DLG** the
 | Markdown colours | `pages/markdown_colors_page.dart` | MAT + the calendar's `ColorPickerSheet` | 377 | none | none |
 | Per-note bar assignment | `pages/note_bar_assignment_page.dart` | MAT | 285 | none | none |
 | Icon picker | `icon_picker_dialog.dart` | MAT `AlertDialog` — duplicates `IconPickerSheet` | 380 | none | none |
-| Vocabularies + editor | `pages/vocabularies_page.dart`, `pages/vocabulary_editor_page.dart` | MAT | 208 + 226 | feature doc only | none |
+| Word lists + list editor + term sheet (rebuilt 2026-12-05 → 06) | `pages/vocabularies_page.dart`, `pages/vocabulary_editor_page.dart`, `vocabulary_term_sheet.dart` | the browser's content rows · grouped form rows + a composer dock · a form sub-sheet | 598 + 1,327 + 274 | `vocabulary-autocomplete-rework-roadmap.md` §10, §11 | `vocabularies_page_test`, `vocabulary_editor_page_test`, `vocabulary_term_sheet_test` |
+| Autocomplete settings (new 2026-12-06) | `pages/autocomplete_settings_page.dart` | KIT + a try-it dock on `AppTheme.editorBarDecoration` | 598 | the same record, §10.2 C, §11.9 | `autocomplete_settings_page_test`, `settings_kit_guidelines_test` |
 
 ### 4.6 Money ledger, counters, colour labels
 
@@ -272,6 +273,7 @@ waits on decision 1 and is the largest.
 | A – G | PLAN — the order is not decided |
 | B, the browser's sheets — ahead of the order being decided | `docs/browser-sheets-roadmap.md`: **Slice 0 BUILT 2026-11-27** (the safety net on today's UI — semantics ids, five device flows, a first move-history suite; its §7.1), **the visual slices PROPOSED, nothing of them built** — a designer's spec from renders of the six surfaces as they are, with fourteen lettered decisions for the owner (among them master decision 2, the confirm dialog, on which it takes a position). It also lists what §4.2 above says that is no longer true (line counts, the sort sheets' seventh option and their inverted selected state, the label picker missing from the inventory, the move picker's suite and three purposes, `AppDialogs` having a suite, the browser having flows) |
 | E, in part — the Markdown settings page | `docs/markdown-settings-rework-roadmap.md`: **PROPOSED 2026-11-27, nothing built**; sixteen lettered decisions; the sub-pages are listed there as later slices |
+| E, in part — autocomplete: the word lists page, the list editor with its term sheet, the Autocomplete settings page | `docs/vocabulary-autocomplete-rework-roadmap.md` (§10 the designer's spec from real-font renders, §11.4 / §11.6 / §11.9 as built, §11.11 the design review): **BUILT 2026-12-05 → 06**, inside the autocomplete rework — the lists page on the browser's content rows, the editor on grouped form rows with a composer docked on the keyboard, a form sub-sheet per term, the options on the settings kit with a try-it dock; code-reviewed and design-reviewed, each with its fix pass. Its own status line is the answer; what the design review left to shared chrome is in §8 below. The Markdown page's fold for it keeps that page's hand-rolled chrome |
 | Settings — the hub, the navigation contract, the kit, the fasting and alert-settings pages, the how-to doors (settles decision 1; the drawer's rows of decision 5) | `docs/settings-rework-roadmap.md` (D1–D14, delegated 2026-10-30; 26 defects S1–S26 from a read-only review; S0–S7): **COMMITTED 2026-10-31 → 11-01**, interleaved with `docs/calendar-categories-roadmap.md` in one session — S0 `cdf2a3f1` … `13b4c472`, S1 the kit `88c09659`, S2 the hub + contract + drawer `cd41f8ed` / `1ecb1898`, S3 Alert settings `8598a31a`, S4 Fasting `2e7d432a`, S5 Calendar settings + General + Appearance `a9b8ebd9`, S6 the rest of the pages `83b3d667`, S7 the how-to's and the sweep `e8d309c4`; every slice code-reviewed, the kit, the hub and the two new pages design-reviewed, every slice device-passed on the fleet guest; the open items are that record's §9 |
 
 ## 8. Defects the audit found, outside any tier
@@ -350,6 +352,24 @@ on the way to them: the Calendar settings page going blank in German at
 rows squeezing their titles at large text. Both are instances of one
 pattern the settings kit allows — **an unbounded `trailing:`** — which
 decision 1 should close for every settings page.
+
+Found by the design review of the autocomplete surfaces (2026-12-06,
+`docs/vocabulary-autocomplete-rework-roadmap.md` §11.11 #4, #9, #8), measured,
+not fixed — each belongs to something shared:
+
+- **The Markdown settings page's fold switches** — a `Text` beside
+  `Transform.scale(0.8, Switch)`, five on the page
+  (`markdown_settings_page.dart`): a 48 × 38.4 dp target, under Android's
+  48 dp, and a switch a screen reader announces without its name. For that
+  page's rework (`docs/markdown-settings-rework-roadmap.md`): a
+  `SwitchListTile`, or the kit's row.
+- **`FormTitleRow`'s field node is the text's own box** — 242 × 26 dp on a
+  56 dp row whose tap is excluded from semantics — so no form with a title
+  row can hold `androidTapTargetGuideline` in its suite. The primitive's, on
+  every form that has one.
+- **A drag over `FormRowShell` rows opens its slot on the page's ground**, so
+  the group's card reads as cut in two while the row is held — the list
+  editor, the palette, the saved filters, the saved views alike.
 
 ## 9. Facts and traps for planning
 
