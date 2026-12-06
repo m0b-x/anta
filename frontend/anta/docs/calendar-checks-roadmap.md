@@ -1,6 +1,6 @@
 # Calendar checks — design record (2026-12-06)
 
-**Status: IN PROGRESS — S0 (data) is being built; nothing of the feature is committed yet. The pages' look is specified in `docs/calendar-checks-specs/pages.md`.**
+**Status: IN PROGRESS — S0 (data) committed `6f3191db`, its review pending; S1 (the engine) is next. The pages' look is specified in `docs/calendar-checks-specs/pages.md`. What each slice built is in §7.1.**
 
 Asked for by the owner on 2026-12-06: "I would like to create a new mode based on analytics (but a bit separate). It is called Checks. It will essentially be a check that you configure for one or more categories for a set time. For example: I have a cardio event category and I want to check if I do cardio at least 5 times a week. Or if I go to the gym via presence 3 times a week. Or a combination. These checks should give you a report like analytics and you can see for which timeframes you respected, weekly monthly yearly like our calendars are integrated. […] Checks should be a separate option from reports and so on. […] we need […] checks to also see description like regex to check to see minutes like `minutes: 35`. […] It'd also be okay if we could configure notifications for it, to show you the check report for a configured time period."
 
@@ -302,6 +302,17 @@ Each ends on the gate and a commit; the review follows the commit.
 | **S5 — notifications** (§4.11) | the notice sheet and the editor's group, the planner, the content, the scheduler's case, the payload, the gateway's mapping, the intent, the widened pass rule | planner, content, scheduler (arm, re-arm on a changed verdict, a reminder dropped once secured, nothing armed for a paused or unreadable check), payload, the tap, `test/android` | implementer → reviewer |
 | **S6 — sync** (§4.12) | the registry, the binding, v60, the merge, the hook, the rules | merge suite, outbox, requeue (20), v60, bindings' order, rules | implementer → reviewer |
 | **S7 — the device pass and the docs** | the fixture's checks, `tool/qa/flows/calendar/` flows for the page, the editor and a check's page; the feature doc's addendum, the skill's rule lines, `subsystems.md`, `file-map.md`, `schema-lineage.md`, `semantics-ids.md`, the calendar rule's globs | `qa pass calendar`, then dark · de · 2.0; `qa pass alerts` | qa-runner · lead |
+
+### 7.1 As built
+
+**S0 — data (`6f3191db`, 2026-12-06).** Gate: analyze clean, the suite `+20666 ~19` in seven chunks. As §4.1–§4.2 with these settled on the way:
+
+- `notifies` is derived by `CalendarCheckService` into the companion on every write (not by the DAO, as §4.2 first said); an import keeps the incoming flag for a payload this build cannot read, so a newer build's flag survives a backup.
+- Unreadable also covers a missing required field (`period`, `match`, `start`, `rules`; in a rule `cats`, `measure`, `cmp`, `target`; in `num` its `mode`, `key`, `use`), a `v` absent or below 1 and a `date` start without a day. Optional fields fall back: a missing notice is off, `contains` is `''`, a threshold 0, a bad `excused` day dropped. The reminder's offset clamps to 0 for a day, 6 for a week, 30 for a month or a year (`CheckNotice.maxReminderOffset`); the planner fits a shorter month.
+- `create` and `save` refuse a draft that would not decode back (no rule, more than four, a number rule without its number), so no row is stored that nothing may write again. A refusal is `null` from `create` and `false` from `save` / `setEnabled`.
+- `CalendarChecks.revision` moves only when the published list differs (`listEquals`), unlike `EventDigests`.
+- `test/database/vocabulary_by_name_only_migration_test.dart` pinned the final `user_version` to v58 while upgrading to the current one; it now reads `DatabaseSchema.currentVersion`.
+- For S6: a check written on a bound database keeps `owner_id` NULL (the bind's backfill walks `syncedTables`, which the table is not in yet) — NULL already reads as "mine" (`SyncDao.mineSql`), to be confirmed against a digest written after a bind; and `_seedFromRows` / `maxHlc` do not read the table until it is registered, which matters only for a database with no stored clock.
 
 ## 8. Definition of done
 
