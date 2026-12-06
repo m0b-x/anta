@@ -598,16 +598,17 @@ void main() {
       expect(plan, usesCoveringIndex('idx_calendar_event_absences_active'));
     });
 
-    // The plan assertions above describe *this host's* SQLite. These two do
-    // not, and they are what actually guards the shipped Android build.
+    // The plan assertions above describe the SQLite this run loaded. These
+    // two hold on any version.
     //
     // Drift's `.equals(false)` emits `is_deleted = ?` with a bound `0`.
     // Whether SQLite can prove that implies a partial index's
     // `WHERE is_deleted = 0` is version-dependent: 3.53 uses the index, 3.50
-    // drops to a scan. `sqlite3_flutter_libs` decides which version ships, and
-    // it is not the one `flutter test` runs against — so the plan tests would
-    // stay green while every phone fell back to a scan. Asserting the literal
-    // is in the SQL is host-independent: no version has to *infer* anything.
+    // drops to a scan. `package:sqlite3`'s build hook bundles one prebuilt
+    // SQLite for the phone and the test host alike, and its version moves
+    // with the lockfile — so a plan that holds today can turn on the next
+    // one without a line of Dart changing. Asserting the literal is in the
+    // SQL is version-independent: no version has to *infer* anything.
     test('the skip load spells the predicate as a literal', () async {
       final sql = await sqlOf(() => db.eventSkipDao.getActiveKeys());
       expect(sql, contains('is_deleted = 0'));

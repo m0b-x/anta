@@ -163,8 +163,8 @@ extension CrdtWrite on AppDatabase {
   /// A set-based write whose `WHERE` decides which rows change learns its
   /// keys from `UPDATE … RETURNING` and passes them here, so nothing is read
   /// before the write. `RETURNING` needs SQLite 3.35; the app bundles SQLite
-  /// through `sqlite3_flutter_libs` on every target, so that is guaranteed
-  /// rather than left to the platform's copy.
+  /// through `package:sqlite3`'s build hook on every target, so that is
+  /// guaranteed rather than left to the platform's copy.
   Future<void> enqueueMany(
     TableInfo table,
     Iterable<String> rowKeys,

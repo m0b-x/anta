@@ -42,7 +42,7 @@ The app began as a training log, and that origin still sets the bar. When changi
 ## Current Stack
 - Flutter app with Dart SDK `^3.10.4`, Material 3, and `flutter_lints`.
 - State management: `flutter_bloc` with `Equatable` states/events.
-- Persistence: Drift SQLite, `sqlite3_flutter_libs`, `path_provider`, `shared_preferences`.
+- Persistence: Drift SQLite (`package:sqlite3` 3.x bundles the library through its build hook, the same version on the phone and the test host), `path_provider`, `shared_preferences`.
 - DI: `get_it` via `lib/core/di/injection.dart`.
 - Editor/markdown: local `packages/re_editor` with a custom line-based markdown renderer (`lib/utils/line_based_markdown_builder.dart`).
 - Search/debounce: `stream_transform`, FTS5, isolate-backed indexing utilities.

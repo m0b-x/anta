@@ -839,7 +839,7 @@ class NoteDao extends DatabaseAccessor<AppDatabase> with _$NoteDaoMixin {
   /// the comparison fold exactly the same set of letters and a title always
   /// matches its own spelling. SQLite's `LOWER` is ASCII-only, so `Șold` finds
   /// `Șold` but `șold` does not — and that is a property of the SQLite build
-  /// `sqlite3_flutter_libs` bundles rather than of SQL. An ICU-enabled build
+  /// `package:sqlite3` bundles rather than of SQL. An ICU-enabled build
   /// folds `Ș` to `ș`, and this match would widen without a line of Dart
   /// changing, which is what makes the claim checkable.
   ///
