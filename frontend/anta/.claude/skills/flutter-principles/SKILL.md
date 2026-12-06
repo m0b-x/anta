@@ -87,7 +87,7 @@ Checked against the tree on 2026-12-05: about 835 hand-written files under `lib/
 
 ## 11. Watch for
 
-- Files past 1,500 lines (27 on 2026-12-05; the five largest were cut into parts on 2026-11-26 as §1 describes; the largest now: `optimized_folder_content_page.dart` 3,274, `android_alert_gateway.dart` 2,770, `alert_scheduler.dart` 2,722, `line_based_markdown_builder.dart` 2,703, `markdown_settings_page.dart` 2,663) — a change there extracts what it touches into a private widget or a controller rather than growing the file.
+- Files past 1,500 lines (27 on 2026-12-05; the five largest were cut into parts on 2026-11-26 as §1 describes; the largest now: `optimized_folder_content_page.dart` 3,274, `android_alert_gateway.dart` 2,770, `alert_scheduler.dart` 2,722, `line_based_markdown_builder.dart` 2,703, `markdown_settings_page.dart` 2,629) — a change there extracts what it touches into a private widget or a controller rather than growing the file.
 - `late` and `!` on anything but `AppLocalizations.of(context)!`; `dynamic`; `this.context` after an `await` (`use_build_context_synchronously` is on, keep the `mounted` guard).
 - A singleton that stores `_instance` before its first `await` hands a half-built instance to a concurrent caller. Copy `SettingsService.getInstance`: one memoized in-flight open, the instance published only when it is whole. Five services still publish early and are fixed when touched (`drift-migrations`, "DatabaseLifecycle contract").
 - Dead code to remove when touched: `lib/core/types/result.dart` has no importers; `debounce` is defined twice (`bloc_helpers.dart` and a private `_debounce` in `note_picker_bloc.dart`).

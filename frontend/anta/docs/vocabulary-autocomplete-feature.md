@@ -306,5 +306,5 @@ Added by the 2026-12 rework:
   and its try-it field; the guide's examples against the real matcher in the
   three languages.
 - `tool/qa/flows/vocabulary/` with `tool/qa/fixtures/vocabulary.json` — the
-  area's device flows (`test/qa/vocabulary_fixture_test.dart` keeps the fixture
-  loadable).
+  area's device suite, eight flows, run as `qa pass vocabulary -d emulator-5556`
+  (`test/qa/vocabulary_fixture_test.dart` keeps the fixture loadable).

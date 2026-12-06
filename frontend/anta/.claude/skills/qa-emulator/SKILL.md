@@ -1,6 +1,6 @@
 ---
 name: qa-emulator
-description: Drive the ANTA app on the Android emulator fleet, the iOS simulator or the macOS desktop build through the `tool/qa/qa` CLI, against an isolated QA database that never touches the owner's data. Load it for any device pass (`qa fleet pass SUITE` runs a whole suite in one call and writes a JSON report); for running the app to see a change working on a device; for screenshots and the accessibility dump; for tapping, typing, scrolling or waiting by semantics id; for reading runtime errors and device logs; for the saved calendar, browser, settings, alerts and sync passes with their seeds and flows; for booting, installing on and stopping the minimized fleet AVDs; and for proving an alarm is armed on Android. The wrapper is `./tool/qa/qa` on macOS and Git Bash, `tool\qa\qa.cmd` in PowerShell. Load together with anta-context, and with verify when the pass is part of a change's gate.
+description: Drive the ANTA app on the Android emulator fleet, the iOS simulator or the macOS desktop build through the `tool/qa/qa` CLI, against an isolated QA database that never touches the owner's data. Load it for any device pass (`qa fleet pass SUITE` runs a whole suite in one call and writes a JSON report); for running the app to see a change working on a device; for screenshots and the accessibility dump; for tapping, typing, scrolling or waiting by semantics id; for reading runtime errors and device logs; for the saved calendar, browser, settings, vocabulary, alerts and sync passes with their seeds and flows; for booting, installing on and stopping the minimized fleet AVDs; and for proving an alarm is armed on Android. The wrapper is `./tool/qa/qa` on macOS and Git Bash, `tool\qa\qa.cmd` in PowerShell. Load together with anta-context, and with verify when the pass is part of a change's gate.
 ---
 
 # QA device harness
@@ -43,6 +43,7 @@ $q fleet install --build               # build the QA driver APK once (≈ 10–
 $q pass calendar -d emulator-5556      # every calendar flow, a fresh seed before each: ≈ 6.6 min on a fresh guest when the suite had 26 flows, longer now — run it in the background (a worn guest took over 10 min, past a foreground tool call's cap)
 $q pass browser -d emulator-5556       # the browser suite: ≈ 15 s
 $q pass settings -d emulator-5556      # the settings suite: a fresh basic.json seed before each flow, no prelude (each starts on the folder root)
+$q pass vocabulary -d emulator-5556    # the word lists, the list editor's two views and the suggestion bar in a note: 8 flows, a fresh vocabulary.json seed before each, no prelude: ≈ 2 min
 $q pass alerts -d emulator-5556        # clock-relative suites run whole on one device (reseed=suite, shard=no): ≈ 4.5 min
 $q pass sync -d emulator-5556          # the Sync section on a syncing database: the cloud-define build + a freshly started emulator suite (references/sync-pass.md): ≈ 45 s
 $q pass sync_pair -d emulator-5556     # two guests on ONE account and one space (both booted, the cloud-define build on both, a freshly started emulator suite): a push held for a note version it had not seen, through the `drain` seam — 3 flows (references/sync-pass.md, "The sync_pair pass")
@@ -149,7 +150,7 @@ The ones a pass hits most; all of them in `references/traps.md`.
 - **`relaunch` has no DTD**; hot reload and the Dart MCP need the `flutter run` from `qa run` (or `qa attach`).
 - **A `wait` on an ambiguous label fails at once.** Prefer `id:` targets; the lint enforces it in saved flows.
 - **A tap right after a dialog or sheet closes falls through** to whatever is underneath. Put a `wait` between them.
-- **Typing goes through `TestTextInput`:** no soft keyboard, `type` refuses when no field is focused, `key enter` sends the field's own action.
+- **Typing goes through `TestTextInput`:** no soft keyboard, `type` refuses when no field is focused, `key enter` sends the field's own action — and writes the line break itself in the note editor and in a plain multiline field, where that action does nothing.
 - **The agent cannot see native UI.** A permission prompt, a share sheet or the shade are invisible to `dump`; `shot --via native` shows them and `swipe … --via native` reaches them.
 - **`--absent` on a `ListView.builder` row** beyond the cache extent passes because the row is not in the tree; scroll it into the cache extent first when absence must mean gone, not far away.
 - **A v1 agent in the APK** fails a tap on a scrolled-out node with "installed agent is v1, this tool needs v2 — `qa build` then `qa install`".

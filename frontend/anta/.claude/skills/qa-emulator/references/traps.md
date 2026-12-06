@@ -72,7 +72,17 @@ Shared:
 - **Typing goes through `TestTextInput`,** so there is never a soft keyboard,
   `type` refuses when no field is focused (exit 2: tap a field first), and
   `key enter` sends the field's own input action (`search`, `done`,
-  `newline`…). `key done|search|newline` sends a specific action.
+  `next`…). `key done|search|newline` sends a specific action. In a plain
+  multiline field whose action is the newline one, `key enter` writes the
+  line break instead, as the keyboard does: the framework answers that
+  action with nothing there, so until 2026-12-06 such a field took no Enter
+  at all (`enterBreaksLine` in `test_driver/qa_agent.dart`; the list
+  editor's Text view was the first flow to need it).
+- **`text id:editor-body` reads nothing.** The note editor's text sits on a
+  node of its own under the id's wrapper, and holds the on-screen lines
+  only. Read it with `expect "<text>"`; where a pill or a row could carry
+  the same words, pair it with `--absent "<the run that was typed>"`, as
+  `vocabulary/06_suggest_in_note.txt` does.
 - **A tap right after a dialog or sheet closes falls through** to whatever is
   underneath. Put a `wait` (or a second `dump`) between them.
 - **The in-app theme overrides the system theme.** Switch light and dark in
@@ -285,7 +295,10 @@ shortcut` under the package.
   `ListView.builder` row that far away is not in the semantics tree at all;
   `scroll-to` it into the cache extent first when absence must mean gone.
   Inside a sheet or a `SingleChildScrollView` the whole content is in the
-  tree, so `--absent` there means gone.
+  tree, so `--absent` there means gone. A `wait` for such a row times out
+  for the same reason: wait for a landmark near the top and `scroll-to` the
+  row (the list editor's "Add section" stands at the end of a sliver list,
+  `vocabulary/03_text_view.txt`, 2026-12-06).
 - **A v1 agent in the installed APK** fails a `tap` on a scrolled-out node
   with `installed agent is v1, this tool needs v2 — qa build then qa
   install` (`scroll-to` warns and swipes instead); `doctor`'s agent line
