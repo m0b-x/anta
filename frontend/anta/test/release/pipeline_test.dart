@@ -116,4 +116,27 @@ void main() {
     expect(options.allowDebugSigning, isTrue);
     expect(options.buildNumber, 26120614);
   });
+
+  group('the stale-module hint', () {
+    final apkFailure =
+        '${buildApkStep(_tools, const BuildOptions(buildNumber: 26120614)).label} '
+        'failed (exit 1): flutter build apk';
+
+    test('a failed incremental APK build is pointed at --clean', () {
+      expect(
+        withStaleBuildHint(apkFailure, clean: false),
+        '$apkFailure\n$staleBuildHint',
+      );
+      expect(staleBuildHint, contains('--clean'));
+    });
+
+    test('a cold build that fails has nothing left to clean', () {
+      expect(withStaleBuildHint(apkFailure, clean: true), apkFailure);
+    });
+
+    test('a failure before the APK step is left as it is', () {
+      const codegenFailure = 'Generating Drift code failed (exit 1): dart run';
+      expect(withStaleBuildHint(codegenFailure, clean: false), codegenFailure);
+    });
+  });
 }

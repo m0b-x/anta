@@ -115,7 +115,11 @@ abstract class _ReleaseCommand extends Command<int> {
     for (final note in notes) {
       stdout.writeln('locks: $note');
     }
-    await runSteps(planBuild(options, host.toolchain));
+    try {
+      await runSteps(planBuild(options, host.toolchain));
+    } on BuildFailure catch (e) {
+      throw BuildFailure(withStaleBuildHint(e.message, clean: options.clean));
+    }
     final identity = await readBuildIdentity(
       buildNumber: options.buildNumber,
       startedAt: startedAt,

@@ -102,9 +102,31 @@ Step pubGetStep(Toolchain tools) => Step(
   const ['pub', 'get'],
 );
 
+/// The APK step's label up to its ABI; [withStaleBuildHint] knows the step by
+/// it.
+const String buildApkLabel = 'Building the release APK';
+
+/// What a failed incremental APK build is told to try.
+///
+/// After a plugin's version changes (a `pub upgrade`), Gradle can keep that
+/// plugin's module as it was and compile nothing for the new one; the app then
+/// fails on `cannot find symbol` in `GeneratedPluginRegistrant.java`
+/// (google_sign_in_android 7.2.19 → 7.2.20, 2026-12-06). Only a cold build
+/// cures it.
+const String staleBuildHint =
+    'If a package version changed since the last build, an incremental build '
+    'can fail on a stale plugin module: run it again with --clean.';
+
+/// Adds [staleBuildHint] to the failure of an incremental APK step; a cold
+/// build, or a step before the APK, fails for another reason.
+String withStaleBuildHint(String failure, {required bool clean}) =>
+    clean || !failure.startsWith(buildApkLabel)
+    ? failure
+    : '$failure\n$staleBuildHint';
+
 Step buildApkStep(Toolchain tools, BuildOptions options) => Step(
   StepKind.buildApk,
-  'Building the release APK (${options.abi.label})',
+  '$buildApkLabel (${options.abi.label})',
   tools.flutter,
   [
     'build',
