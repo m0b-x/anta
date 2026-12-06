@@ -495,24 +495,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get vocabularySection => 'Autovervollständigung';
 
   @override
-  String get vocabularySuggestionsLabel => 'Begriffe beim Tippen vorschlagen';
-
-  @override
-  String get vocabularySuggestionsDesc =>
-      'Begriffe aus deinen Listen nach dem Auslösezeichen anbieten oder wenn du einen Platzhalter antippst.';
-
-  @override
   String get vocabularySuggestionsDismiss => 'Vorschläge ausblenden';
 
   @override
   String get vocabularyTriggerLabel => 'Auslösezeichen';
-
-  @override
-  String get vocabularyTriggerDesc =>
-      'Nach einem Leerzeichen eingeben, um deine Listen zu durchsuchen.';
-
-  @override
-  String get manageVocabularies => 'Listen bearbeiten';
 
   @override
   String get vocabularies => 'Wortlisten';
@@ -531,18 +517,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get vocabularyName => 'Listenname';
 
   @override
-  String get vocabularyNameHint => 'Übungen';
-
-  @override
-  String get vocabularyNameHelper =>
-      'Ein Platzhalter mit diesem Namen schlägt nur diese Liste vor.';
-
-  @override
   String get vocabularyEnabled => 'Für Vorschläge verwenden';
-
-  @override
-  String get vocabularyEnabledDesc =>
-      'Ausschalten, um die Liste zu behalten, ohne sie vorzuschlagen.';
 
   @override
   String get vocabularyTerms => 'Begriffe';
@@ -550,9 +525,6 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get vocabularyTermsHint =>
       'Einer pro Zeile:\nBankdrücken\nKreuzheben\n\n;; Beine\nKniebeuge';
-
-  @override
-  String get vocabularyDetails => 'Listenname und Einstellungen';
 
   @override
   String vocabularyTermCount(int count) {

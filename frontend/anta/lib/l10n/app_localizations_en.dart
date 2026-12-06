@@ -489,24 +489,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vocabularySection => 'Autocomplete';
 
   @override
-  String get vocabularySuggestionsLabel => 'Suggest terms while typing';
-
-  @override
-  String get vocabularySuggestionsDesc =>
-      'Offer terms from your lists after the trigger character, or when you tap a placeholder.';
-
-  @override
   String get vocabularySuggestionsDismiss => 'Hide suggestions';
 
   @override
   String get vocabularyTriggerLabel => 'Trigger character';
-
-  @override
-  String get vocabularyTriggerDesc =>
-      'Type it after a space to start searching your lists.';
-
-  @override
-  String get manageVocabularies => 'Edit lists';
 
   @override
   String get vocabularies => 'Word lists';
@@ -525,18 +511,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vocabularyName => 'List name';
 
   @override
-  String get vocabularyNameHint => 'Exercises';
-
-  @override
-  String get vocabularyNameHelper =>
-      'A placeholder with this name suggests only this list.';
-
-  @override
   String get vocabularyEnabled => 'Use for suggestions';
-
-  @override
-  String get vocabularyEnabledDesc =>
-      'Turn off to keep the list without suggesting it.';
 
   @override
   String get vocabularyTerms => 'Terms';
@@ -544,9 +519,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get vocabularyTermsHint =>
       'One per line:\nBench Press\nDeadlift\n\n;; Legs\nSquat';
-
-  @override
-  String get vocabularyDetails => 'List name and settings';
 
   @override
   String vocabularyTermCount(int count) {

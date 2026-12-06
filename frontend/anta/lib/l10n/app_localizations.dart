@@ -979,18 +979,6 @@ abstract class AppLocalizations {
   /// **'Autocomplete'**
   String get vocabularySection;
 
-  /// Master switch label for vocabulary autocomplete
-  ///
-  /// In en, this message translates to:
-  /// **'Suggest terms while typing'**
-  String get vocabularySuggestionsLabel;
-
-  /// Explanation under the vocabulary autocomplete master switch
-  ///
-  /// In en, this message translates to:
-  /// **'Offer terms from your lists after the trigger character, or when you tap a placeholder.'**
-  String get vocabularySuggestionsDesc;
-
   /// Tooltip on the button that closes the suggestion bar
   ///
   /// In en, this message translates to:
@@ -1002,18 +990,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Trigger character'**
   String get vocabularyTriggerLabel;
-
-  /// Explanation under the trigger character setting
-  ///
-  /// In en, this message translates to:
-  /// **'Type it after a space to start searching your lists.'**
-  String get vocabularyTriggerDesc;
-
-  /// Button opening the vocabulary management page
-  ///
-  /// In en, this message translates to:
-  /// **'Edit lists'**
-  String get manageVocabularies;
 
   /// Title of the vocabulary management page
   ///
@@ -1045,29 +1021,11 @@ abstract class AppLocalizations {
   /// **'List name'**
   String get vocabularyName;
 
-  /// Placeholder for the vocabulary name field
-  ///
-  /// In en, this message translates to:
-  /// **'Exercises'**
-  String get vocabularyNameHint;
-
-  /// Helper text explaining that a ghost placeholder matching the list name scopes suggestions to it
-  ///
-  /// In en, this message translates to:
-  /// **'A placeholder with this name suggests only this list.'**
-  String get vocabularyNameHelper;
-
   /// Switch label controlling whether a vocabulary is offered in the editor
   ///
   /// In en, this message translates to:
   /// **'Use for suggestions'**
   String get vocabularyEnabled;
-
-  /// Explanation under the per-vocabulary enable switch
-  ///
-  /// In en, this message translates to:
-  /// **'Turn off to keep the list without suggesting it.'**
-  String get vocabularyEnabledDesc;
 
   /// Label above the vocabulary terms field
   ///
@@ -1080,12 +1038,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'One per line:\nBench Press\nDeadlift\n\n;; Legs\nSquat'**
   String get vocabularyTermsHint;
-
-  /// Tooltip on the button that folds the name field and enable switch away while editing terms
-  ///
-  /// In en, this message translates to:
-  /// **'List name and settings'**
-  String get vocabularyDetails;
 
   /// Number of terms in a vocabulary
   ///

@@ -646,14 +646,6 @@
   "@vocabularySection": {
     "description": "Section title in markdown settings for vocabulary autocomplete"
   },
-  "vocabularySuggestionsLabel": "Suggest terms while typing",
-  "@vocabularySuggestionsLabel": {
-    "description": "Master switch label for vocabulary autocomplete"
-  },
-  "vocabularySuggestionsDesc": "Offer terms from your lists after the trigger character, or when you tap a placeholder.",
-  "@vocabularySuggestionsDesc": {
-    "description": "Explanation under the vocabulary autocomplete master switch"
-  },
   "vocabularySuggestionsDismiss": "Hide suggestions",
   "@vocabularySuggestionsDismiss": {
     "description": "Tooltip on the button that closes the suggestion bar"
@@ -661,14 +653,6 @@
   "vocabularyTriggerLabel": "Trigger character",
   "@vocabularyTriggerLabel": {
     "description": "Setting label for the character that opens the suggestion bar"
-  },
-  "vocabularyTriggerDesc": "Type it after a space to start searching your lists.",
-  "@vocabularyTriggerDesc": {
-    "description": "Explanation under the trigger character setting"
-  },
-  "manageVocabularies": "Edit lists",
-  "@manageVocabularies": {
-    "description": "Button opening the vocabulary management page"
   },
   "vocabularies": "Word lists",
   "@vocabularies": {
@@ -690,21 +674,9 @@
   "@vocabularyName": {
     "description": "Label for the vocabulary name field"
   },
-  "vocabularyNameHint": "Exercises",
-  "@vocabularyNameHint": {
-    "description": "Placeholder for the vocabulary name field"
-  },
-  "vocabularyNameHelper": "A placeholder with this name suggests only this list.",
-  "@vocabularyNameHelper": {
-    "description": "Helper text explaining that a ghost placeholder matching the list name scopes suggestions to it"
-  },
   "vocabularyEnabled": "Use for suggestions",
   "@vocabularyEnabled": {
     "description": "Switch label controlling whether a vocabulary is offered in the editor"
-  },
-  "vocabularyEnabledDesc": "Turn off to keep the list without suggesting it.",
-  "@vocabularyEnabledDesc": {
-    "description": "Explanation under the per-vocabulary enable switch"
   },
   "vocabularyTerms": "Terms",
   "@vocabularyTerms": {
@@ -713,10 +685,6 @@
   "vocabularyTermsHint": "One per line:\nBench Press\nDeadlift\n\n;; Legs\nSquat",
   "@vocabularyTermsHint": {
     "description": "Placeholder for the multiline terms field, showing the one-per-line format and the ;; section header syntax"
-  },
-  "vocabularyDetails": "List name and settings",
-  "@vocabularyDetails": {
-    "description": "Tooltip on the button that folds the name field and enable switch away while editing terms"
   },
   "vocabularyTermCount": "{count, plural, =0{No terms} =1{1 term} other{{count} terms}}",
   "@vocabularyTermCount": {

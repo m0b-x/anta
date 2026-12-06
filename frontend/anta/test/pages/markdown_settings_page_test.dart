@@ -341,7 +341,7 @@ void main() {
       );
       expect(find.text(de.vocabularyOptions), findsOneWidget);
       expect(find.text(de.vocabularyTriggerLabel), findsNothing);
-      expect(find.text(de.manageVocabularies), findsNothing);
+      expect(find.text(de.vocabularies), findsNothing);
       expect(find.byType(SegmentedButton<String>), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });

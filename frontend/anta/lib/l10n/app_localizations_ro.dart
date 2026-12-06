@@ -496,24 +496,10 @@ class AppLocalizationsRo extends AppLocalizations {
   String get vocabularySection => 'Autocompletare';
 
   @override
-  String get vocabularySuggestionsLabel => 'Sugerează termeni în timp ce scrii';
-
-  @override
-  String get vocabularySuggestionsDesc =>
-      'Oferă termeni din listele tale după caracterul declanșator sau când atingi un substituent.';
-
-  @override
   String get vocabularySuggestionsDismiss => 'Ascunde sugestiile';
 
   @override
   String get vocabularyTriggerLabel => 'Caracter declanșator';
-
-  @override
-  String get vocabularyTriggerDesc =>
-      'Scrie-l după un spațiu ca să cauți în liste.';
-
-  @override
-  String get manageVocabularies => 'Editează listele';
 
   @override
   String get vocabularies => 'Liste de cuvinte';
@@ -532,18 +518,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get vocabularyName => 'Numele listei';
 
   @override
-  String get vocabularyNameHint => 'Exerciții';
-
-  @override
-  String get vocabularyNameHelper =>
-      'Un substituent cu acest nume sugerează doar această listă.';
-
-  @override
   String get vocabularyEnabled => 'Folosește pentru sugestii';
-
-  @override
-  String get vocabularyEnabledDesc =>
-      'Oprește ca să păstrezi lista fără să o sugerezi.';
 
   @override
   String get vocabularyTerms => 'Termeni';
@@ -551,9 +526,6 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String get vocabularyTermsHint =>
       'Câte unul pe linie:\nÎmpins la piept\nÎndreptări\n\n;; Picioare\nGenuflexiuni';
-
-  @override
-  String get vocabularyDetails => 'Numele listei și setările';
 
   @override
   String vocabularyTermCount(int count) {
