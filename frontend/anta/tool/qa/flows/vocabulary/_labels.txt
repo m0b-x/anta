@@ -11,3 +11,4 @@ Scratch
 Squat
 Lunge
 Bogdan
+Bench Press

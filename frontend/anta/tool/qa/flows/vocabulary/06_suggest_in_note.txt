@@ -10,6 +10,11 @@
 # - Each query starts on a new line, after a tapped pill closed the
 #   session or with nothing offered, so the trigger always follows
 #   whitespace.
+# - What a pill wrote is read with `expect`: the editor's text sits on a
+#   node of its own under id:editor-body, whose own node carries none, so
+#   `text id:editor-body` reads nothing. The term present and the typed run
+#   gone are asserted together — a pill left on screen would satisfy the
+#   first alone.
 wait "Autocomplete"
 tap "Autocomplete"
 wait "Scratch"
@@ -20,12 +25,12 @@ type "@sq"
 wait "Squat"
 shot 06_bar
 tap "Squat"
-text id:editor-body --match "Squat"
+expect "Squat" --absent "@sq"
 key enter
 type "@legs:lu"
 wait "Lunge"
 tap "Lunge"
-text id:editor-body --match "Lunge"
+expect "Lunge" --absent "@legs:lu"
 key enter
 type "@tread" --settle 1000
 expect --absent "Treadmill"
@@ -36,7 +41,7 @@ key enter
 type "@people:bog"
 wait "Bogdan"
 tap "Bogdan"
-text id:editor-body --match "Bogdan"
+expect "Bogdan" --absent "@people:bog"
 shot 06_text
 key back
 wait id:editor-body --gone

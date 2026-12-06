@@ -1,0 +1,35 @@
+# What the matcher reaches on a device, typed into the empty note
+# "Scratch": a keyword that is also the initials ("@bp"), the words in
+# another order ("@pr ben") and two letters swapped ("@bnech", "@sqaut")
+# each offer the term meant; a word no term is near offers neither.
+# - No pill is tapped, so the note never holds a term and a wait for one
+#   finds only its pill; enter leaves the open bar and starts the next
+#   query on a new line, where the trigger follows whitespace.
+# - "Bench Press" stands beside "Incline Bench Press" in the bar: a label
+#   is matched whole before it is matched as a part, so the wait finds the
+#   term itself.
+wait "Autocomplete"
+tap "Autocomplete"
+wait "Scratch"
+tap "Scratch"
+wait id:editor-body
+tap id:editor-body
+type "@bp"
+wait "Bench Press"
+key enter
+type "@pr ben"
+wait "Bench Press"
+shot 07_word_order
+key enter
+type "@bnech"
+wait "Bench Press"
+key enter
+type "@sqaut"
+wait "Squat"
+shot 07_swapped
+key enter
+type "@zzqx" --settle 1000
+expect --absent "Squat" --absent "Bench Press"
+key back
+wait id:editor-body --gone
+errors

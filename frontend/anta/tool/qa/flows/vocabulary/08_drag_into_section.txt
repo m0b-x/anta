@@ -1,0 +1,41 @@
+# A term dragged across a heading in the List view of "Exercises": "Plank",
+# which stands before the first section, is held and dragged down past the
+# "Legs" heading onto "Front Squat"; it is then a term of Legs, saved, and
+# read again from the service.
+# - The row lifts on a hold anywhere on it (the delayed drag listener lifts
+#   at 500 ms), so the drag holds 900 ms, as the categories page's does.
+# - Which of the first rows of Legs it lands between depends on half a row,
+#   and a term row's id is its place among the lines, which the move
+#   changes: the row is found by its text, which `expect` may read, and its
+#   place is asserted against the two headings around it.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-settings --in id:drawer-list
+tap id:drawer-settings
+wait id:settings-bar-hub
+tap id:settings-hub-row-markdownSettings
+wait id:settings-bar-markdown
+scroll-to id:markdown-autocomplete-options --in id:markdown-settings-list
+tap id:markdown-autocomplete-options
+wait id:autocomplete-settings-title
+scroll-to id:autocomplete-lists
+tap id:autocomplete-lists
+wait id:vocabularies-title
+tap id:vocabulary-row-qa-vocab-exercises
+wait id:vocabulary-editor-title
+tap id:vocabulary-editor-view-list
+wait id:vocabulary-add-term
+expect --ordered "Plank" id:vocabulary-section-0 id:vocabulary-section-1
+drag id:vocabulary-term-0 id:vocabulary-term-3 --hold 900 --settle 500
+expect --ordered id:vocabulary-section-0 "Plank" id:vocabulary-section-1
+shot 08_dragged
+tap id:vocabulary-editor-save
+wait id:vocabularies-title
+text id:vocabulary-row-qa-vocab-exercises --match '16 terms.· 3 sections'
+tap id:vocabulary-row-qa-vocab-exercises
+wait id:vocabulary-editor-title
+wait id:vocabulary-section-0
+expect --ordered id:vocabulary-section-0 "Plank" id:vocabulary-section-1
+key back
+wait id:vocabularies-title
+errors

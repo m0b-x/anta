@@ -4,7 +4,12 @@
 # - The caret goes to the text's end by keys: no verb puts it there, and a
 #   tap on the cell lands mid-text. Page down twice reaches the last line
 #   of a field this tall at 1.0 on the fleet's screen, and down on the last
-#   line moves to its end; enter then opens the new line.
+#   line moves to its end; enter then opens the new line — in a plain
+#   multiline field the agent's enter writes the break, as the keyboard
+#   does.
+# - Back in the List view the landmark is the first "Add term" row: the
+#   list builds its rows as they scroll in, so "Add section", at its end,
+#   is not in the tree until it is scrolled to.
 # - The new line is the list's twentieth (index 19 among the lines): it
 #   falls in Cardio, the last section, which is switched off — a term row
 #   there still shows its keywords.
@@ -33,7 +38,7 @@ key enter
 type "Hip Thrust ;; glute bridge, ht"
 shot 03_text_view
 tap id:vocabulary-editor-view-list
-wait id:vocabulary-add-section
+wait id:vocabulary-add-term
 scroll-to id:vocabulary-term-19
 text id:vocabulary-term-19 --match "Hip Thrust"
 text id:vocabulary-term-19 --match "glute bridge, ht"

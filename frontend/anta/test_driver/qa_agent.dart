@@ -1108,7 +1108,8 @@ class QaAgent {
       );
     }
     if (_textInput.hasAnyClients) {
-      if (logical == 'enter' && _deltaClient) {
+      if (logical == 'enter' &&
+          (_deltaClient || enterBreaksLine(_textInput.setClientArgs))) {
         return _type('\n', replace: false);
       }
       if (logical == 'enter') {
@@ -1288,6 +1289,22 @@ class QaAgent {
       }
     }
   }
+}
+
+/// Whether Enter writes a line break into the text client that was set with
+/// [clientArgs]: a multiline field whose action is the newline one.
+///
+/// There the keyboard commits the break itself, and the framework answers
+/// the newline action of a multiline field with nothing ("the newline is
+/// already inserted"): an Enter sent as the action alone left a plain
+/// multiline `TextField` as it was (the list editor's Text view, vocabulary
+/// 03_text_view, 2026-12-06).
+bool enterBreaksLine(Map<String, dynamic>? clientArgs) {
+  if (clientArgs == null) return false;
+  final type = clientArgs['inputType'];
+  if (type is! Map || type['name'] != 'TextInputType.multiline') return false;
+  final action = clientArgs['inputAction'];
+  return action == null || action == TextInputAction.newline.toString();
 }
 
 /// Whether the screen is still on its way to what the next step targets,
