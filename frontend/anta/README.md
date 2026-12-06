@@ -31,13 +31,18 @@ One Dart tool, `tool/release/`, with the same verbs on every OS: `tool\release\r
 
 | Verb | Purpose |
 | --- | --- |
-| `build [--arm64] [--clean]` | build_runner + gen-l10n, then the obfuscated release APK → `build/app/outputs/flutter-apk/` |
+| `build [--arm64] [--clean]` | build_runner + gen-l10n, then the obfuscated release APK → `build/app/outputs/flutter-apk/`, stamped with a build number, its signing certificate checked, its symbols kept |
 | `install [-d <serial>]` | The same, built for the attached phone's ABI, then `adb install` (a phone beats a running emulator) |
-| `doctor [--fix]` | Signing keystore, Firebase config, adb + device, Gradle daemons of other versions (`--fix` stops them) |
+| `symbolize [--list] [--build <n>] [--abi <abi>] [-i <file>] [-o <file>]` | Reads an obfuscated Dart stack trace with the symbols of the build it came from (the newest by default; paste the trace when `-i` is absent) |
+| `doctor [--fix]` | Signing keystore, Firebase config, adb + device, apksigner, the symbols archive's size, Gradle daemons of other versions (`--fix` stops them) |
 | `gen [--watch]` | build_runner once (plus gen-l10n), or keep watching |
 | `clean` | `flutter clean`, drop `.dart_tool/`, `pub get` — after freeing the Windows file locks that make a clean fail |
 
 A release build is refused when `android/key.properties` and `android/app/release-keystore.jks` are missing: both are gitignored, so copy them from the machine that has them, keeping the paths. A debug-signed APK cannot install over the release-signed app (and uninstalling it wipes its data); Gradle's `preReleaseBuild` enforces the same rule for a bare `flutter build apk --release`.
+
+**Build numbers.** Every release APK's version code is the UTC hour its build started, `yyMMddHH` (`26120614`); the version name stays the pubspec's. It only grows, on either machine, so the newest build always installs over the app. Android refuses a version code lower than the installed one, and `flutter run` / `flutter install` answer a refused install by uninstalling the app, which wipes its data — so Gradle also refuses a release build that carries no stamp. Build releases with this tool; a throwaway `flutter build apk --release` needs `--build-number=<yyMMddHH in UTC>`. `adb shell dumpsys package com.alexzamfir.anta | grep versionCode` shows which build a phone holds.
+
+**After the build** the tool checks the APK's signing certificate against the release key's SHA-256 (`tool/release/src/signing.dart`) and fails on any other key, then keeps what a stack trace needs in `release-symbols/<number>-<mmss>-<commit>[-dirty]/`: the Dart symbols of each ABI built, R8's map as `mapping.txt.gz`, and a `build.txt`. The folder is gitignored, belongs to the machine that built the APK, and is never pruned — `doctor` reports its size and warns above 2 GB. `release symbolize --build <number> -i trace.txt` turns an obfuscated Dart trace back into names; a Java or Kotlin trace wants the unzipped map and R8's `retrace`.
 
 ## Project layout
 

@@ -79,12 +79,15 @@ Release pipeline (`./tool/release/release` on macOS, `tool\release\release.cmd` 
 ```zsh
 ./tool/release/release build --arm64   # release APK (incremental; --clean for a cold build)
 ./tool/release/release install         # build for the attached phone's ABI + adb install
-./tool/release/release doctor          # keystore, Firebase config, adb, stale Gradle daemons
+./tool/release/release symbolize       # read an obfuscated Dart stack trace with a build's kept symbols (--list, --build <n>, -i <file>)
+./tool/release/release doctor          # keystore, Firebase config, adb, apksigner, the symbols archive, stale Gradle daemons
 ./tool/release/release gen [--watch]   # build_runner (+ gen-l10n)
 ./tool/release/release clean           # nuke build artifacts when builds misbehave
 ```
 
 Release builds are refused without the gitignored `android/key.properties` + `android/app/release-keystore.jks` — a debug-signed APK cannot install over the release-signed app on the phone.
+
+**A release APK only ever comes from the release tool.** Each build's version code is the UTC hour it started, `yyMMddHH` (`26120614`); the phone refuses a lower one than the installed app's, and `flutter run` / `flutter install` answer a refused install by **uninstalling the app, which wipes its data** (`android_device.dart`, `installApp`). So Gradle's `preReleaseBuild` refuses a release build whose version code is below the first stamp — a bare `flutter build apk --release` or `flutter run --release` fails there by design; pass `--build-number=<yyMMddHH in UTC>` for a throwaway, never work around the guard. After the build the tool checks the APK's signing certificate against `releaseCertificateSha256` (`tool/release/src/signing.dart`) and keeps the build's Dart symbols and R8 map in `release-symbols/<number>-<mmss>-<commit>[-dirty]/` (gitignored, per machine, never pruned; `doctor` warns above 2 GB) — a failed archive fails the run, so nothing reaches the phone without its symbols.
 
 ## What to check per feature area
 

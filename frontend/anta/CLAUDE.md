@@ -48,7 +48,7 @@ Page/Widget -> BLoC -> Service -> Repository -> DAO -> Drift (SQLite)
 | Drift change | `dart run build_runner build` |
 | Run the app | `flutter run` (Android), `flutter run -d windows` / `-d macos` |
 | Device pass | `qa <verb>` through the wrapper for your OS (`qa-emulator` skill) |
-| Release | `release build --arm64` / `install` / `doctor` / `gen` / `clean` (`verify` skill) |
+| Release | `release build --arm64` / `install` / `symbolize` / `doctor` / `gen` / `clean` (`verify` skill) — never a bare `flutter build apk --release` or `flutter run --release` |
 
 The gate for any change: analyze clean, whole suite green, gen-l10n when ARBs changed, must-not-change list re-read against the diff. It runs once on the tree that gets committed, by whoever edited it last; the one exception is a lead's small edit after an implementer's green run, which re-runs only what that edit can reach (`verify` §0).
 
