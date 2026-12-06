@@ -166,6 +166,7 @@ class _VocabularyTermSheetState extends State<VocabularyTermSheet> {
               leadingIdentifier: SemanticsIds.vocabularyTermCancel,
               onLeading: () => Navigator.of(context).pop(),
               title: l10n.vocabularyEditTerm,
+              stackTitleAtLargeText: true,
               trailingInset: FormMetrics.headerActionInset,
               trailing: FormHeaderTextButton(
                 label: l10n.vocabularyDone,

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -357,5 +358,28 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(byId(SemanticsIds.vocabularyTermDone), findsOneWidget);
     });
+
+    // On a phone the German title read "Begriff bearbeit…" beside ✕ and
+    // Done (device pass, 2026-12-06): an ellipsis is no layout error, so the
+    // test above never saw it.
+    for (final locale in const [Locale('de'), Locale('ro')]) {
+      testWidgets('${locale.languageCode} 2.0 on 360 × 780 shows the title '
+          'whole', (tester) async {
+        await openSheet(
+          tester,
+          'Squat ;; sq',
+          size: const Size(360, 780),
+          locale: locale,
+          textScale: 2.0,
+        );
+
+        final title = tester.renderObject<RenderParagraph>(
+          find.text(lookupAppLocalizations(locale).vocabularyEditTerm),
+        );
+        expect(title.didExceedMaxLines, isFalse);
+        expect(byId(SemanticsIds.vocabularyTermDone), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }
