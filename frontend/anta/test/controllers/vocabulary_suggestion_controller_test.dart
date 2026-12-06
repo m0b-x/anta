@@ -1533,6 +1533,23 @@ void main() {
       expect(offered(), ['Oats', 'Bench Press', 'Deadlift']);
     });
 
+    test('refresh takes what is learned now into an open session, with no '
+        'keystroke and no option changed', () {
+      final learning = VocabularyLearning()
+        ..record('', 'oats', DateTime.utc(2026, 1, 1));
+      usage = usageFor(learning);
+
+      type('@');
+      expect(offered(), ['Oats', 'Bench Press', 'Deadlift']);
+
+      usage = usageFor(VocabularyLearning());
+      suggestions.configure(enabled: true, trigger: '@');
+      expect(offered(), ['Oats', 'Bench Press', 'Deadlift']);
+
+      suggestions.refresh();
+      expect(offered(), ['Bench Press', 'Deadlift', 'Oats']);
+    });
+
     test('the pick remembered for the letters typed leads', () {
       Vocabularies.updateCache([
         const Vocabulary(

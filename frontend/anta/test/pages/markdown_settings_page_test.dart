@@ -15,6 +15,7 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/utility_button_definition.dart';
 import 'package:anta/pages/autocomplete_settings_page.dart';
 import 'package:anta/pages/markdown_settings_page.dart';
+import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/vocabulary_service.dart';
@@ -94,6 +95,8 @@ void main() {
       BlocProvider<MarkdownBarBloc>.value(
         value: barBloc,
         child: MaterialApp(
+          // The fold reads its switch again in `didPopNext`.
+          navigatorObservers: [AppNavigator.routeObserver],
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('de'),

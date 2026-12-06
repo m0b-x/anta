@@ -346,6 +346,12 @@ class VocabularySuggestionController
     _refresh();
   }
 
+  /// Detects again over what is learned now. A session is detected on an
+  /// edit, a caret move or a changed option, and the learned order can
+  /// change with none of them: the settings page forgets it under the open
+  /// bar of its try-it field.
+  void refresh() => _refresh();
+
   /// Replaces the session's range with [candidate], through the host page so
   /// the editor's own change bookkeeping stays correct.
   ///

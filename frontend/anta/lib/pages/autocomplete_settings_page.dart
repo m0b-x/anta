@@ -52,7 +52,7 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
   /// database's service taking over after a switch.
   StreamSubscription<void>? _changes;
 
-  late final _TryIt _tryIt = _TryIt();
+  final _TryIt _tryIt = _TryIt();
 
   @override
   void initState() {
@@ -70,12 +70,27 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
   /// The service is opened before anything is shown: a closed one knows of
   /// no list and of nothing learned, which would draw a count of none and a
   /// disabled Forget row on a database that has both.
+  ///
+  /// A failed open still shows the page, on what it has: the default
+  /// options where the settings could not be read, no lists where the
+  /// service could not be opened.
   Future<void> _load() async {
-    final settings = await SettingsService.getInstance();
-    final options = await settings.getEditorSettings();
-    final service = await VocabularyService.getInstance();
+    SettingsService? settings;
+    var options = EditorSettings();
+    try {
+      settings = await SettingsService.getInstance();
+      options = await settings.getEditorSettings();
+    } catch (e, st) {
+      debugPrint('[AutocompleteSettingsPage] settings not read: $e\n$st');
+    }
+    VocabularyService? service;
+    try {
+      service = await VocabularyService.getInstance();
+    } catch (e, st) {
+      debugPrint('[AutocompleteSettingsPage] lists not opened: $e\n$st');
+    }
     if (!mounted) return;
-    _changes = service.changes.listen((_) => unawaited(_reresolve()));
+    _changes = service?.changes.listen((_) => unawaited(_reresolve()));
     _tryIt.configure(options);
     setState(() {
       _settings = settings;
@@ -88,9 +103,13 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
   /// The singleton as it is now: after a database switch the instance this
   /// page loaded through answers for the closed database.
   Future<void> _reresolve() async {
-    final service = await VocabularyService.getInstance();
-    if (!mounted) return;
-    setState(() => _service = service);
+    try {
+      final service = await VocabularyService.getInstance();
+      if (!mounted) return;
+      setState(() => _service = service);
+    } catch (e, st) {
+      debugPrint('[AutocompleteSettingsPage] lists not opened: $e\n$st');
+    }
   }
 
   void _apply(EditorSettings options) {
@@ -144,6 +163,8 @@ class _AutocompleteSettingsPageState extends State<AutocompleteSettingsPage> {
     );
     if (!confirmed || !mounted) return;
     await VocabularyService.forgetLearning();
+    // An open bar would keep the order just forgotten until a keystroke.
+    if (mounted) _tryIt.suggestions.refresh();
   }
 
   /// The count is read again on the way back: the lists page writes through
@@ -437,9 +458,14 @@ class _TryIt {
       offersTags: false,
     );
     field.addListener(_mirror);
+    field.addListener(_trackText);
   }
 
   final TextEditingController field = TextEditingController();
+
+  /// Whether the field holds text — what the ✕ follows, so a keystroke
+  /// that leaves it as it was rebuilds no row.
+  final ValueNotifier<bool> hasText = ValueNotifier<bool>(false);
   final CodeLineEditingController _editor = CodeLineEditingController();
   late final VocabularySuggestionController suggestions;
 
@@ -491,11 +517,15 @@ class _TryIt {
     );
   }
 
+  void _trackText() => hasText.value = field.text.isNotEmpty;
+
   void dispose() {
     field.removeListener(_mirror);
+    field.removeListener(_trackText);
     suggestions.dispose();
     _editor.dispose();
     field.dispose();
+    hasText.dispose();
   }
 }
 
@@ -529,22 +559,22 @@ class _TryItDock extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListenableBuilder(
-            listenable: tryIt.field,
-            builder: (context, _) => FormEntryRow(
+          ValueListenableBuilder<bool>(
+            valueListenable: tryIt.hasText,
+            builder: (context, hasText, _) => FormEntryRow(
               glyph: Icons.keyboard_outlined,
               controller: tryIt.field,
               hint: l10n.vocabularyTryHint(trigger),
               enabled: enabled,
               identifier: SemanticsIds.autocompleteTryField,
               reserveTrailingSlot: true,
-              trailingButton: tryIt.field.text.isEmpty
-                  ? null
-                  : FormTrailingButton(
+              trailingButton: hasText
+                  ? FormTrailingButton(
                       icon: Icons.close_rounded,
                       tooltip: l10n.vocabularyTryClear,
                       onPressed: tryIt.field.clear,
-                    ),
+                    )
+                  : null,
             ),
           ),
           SizedBox(

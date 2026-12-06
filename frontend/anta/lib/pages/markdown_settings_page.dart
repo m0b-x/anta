@@ -19,6 +19,7 @@ import '../widgets/app_loading_bar.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/form_rows.dart' show FormChevron;
 import '../widgets/markdown_bar.dart';
+import '../widgets/route_subscription.dart';
 import '../widgets/settings_reorder.dart';
 import '../widgets/settings_search_field.dart';
 import '../widgets/settings_section_list.dart';
@@ -39,7 +40,7 @@ class MarkdownSettingsPage extends StatefulWidget {
 const EdgeInsets _shortcutSearchPadding = EdgeInsets.fromLTRB(16, 8, 16, 8);
 
 class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, RouteAware {
   late List<CustomMarkdownShortcut> _shortcuts;
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _shortcutSearchController =
@@ -1342,10 +1343,20 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     await settings.setVocabularySuggestionsEnabled(value);
   }
 
-  /// The switch is on that page too, so the one here is read again on the
-  /// way back.
-  Future<void> _openAutocompleteSettings() async {
-    await AppNavigator.toAutocompleteSettings(context);
+  Future<void> _openAutocompleteSettings() =>
+      AppNavigator.toAutocompleteSettings(context);
+
+  /// The switch is on the Autocomplete page too, so the one here is read
+  /// again whenever a page above this one leaves — not only when this
+  /// page's own push resolves: a relaunch that restores the Autocomplete
+  /// page above this one pushed it with no tap here, and without this a
+  /// change made there would leave the fold's switch stale.
+  @override
+  void didPopNext() {
+    _reloadVocabularyEnabled();
+  }
+
+  Future<void> _reloadVocabularyEnabled() async {
     final settings = await _getSettingsService();
     final enabled = await settings.getVocabularySuggestionsEnabled();
     if (mounted) setState(() => _vocabularyEnabled = enabled);
@@ -2284,89 +2295,95 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<MarkdownBarBloc, MarkdownBarState>(
-      listener: (context, state) {
-        if (state is MarkdownBarLoaded) {
-          setState(() {
-            _profiles = state.profiles;
-            _editingProfileId = state.editingProfileId ?? state.activeProfileId;
-            _shortcuts = List.from(state.currentShortcuts);
-          });
-        }
-      },
-      child: LoadingScaffold(
-        backgroundColor: Theme.of(context).colorScheme.pageGround,
-        appBar: SettingsAppBar(
-          title: AppLocalizations.of(context)!.markdownShortcuts,
-          identifier: SemanticsIds.settingsBarMarkdown,
-          actions: [
-            IconButton(
-              icon: Icon(
-                _anySectionExpanded ? Icons.unfold_less : Icons.unfold_more,
+    // The subscription is a leaf's, so a page pushed above this one does
+    // not rebuild the whole page (`RouteSubscription`).
+    return RouteSubscription(
+      observer: this,
+      child: BlocListener<MarkdownBarBloc, MarkdownBarState>(
+        listener: (context, state) {
+          if (state is MarkdownBarLoaded) {
+            setState(() {
+              _profiles = state.profiles;
+              _editingProfileId =
+                  state.editingProfileId ?? state.activeProfileId;
+              _shortcuts = List.from(state.currentShortcuts);
+            });
+          }
+        },
+        child: LoadingScaffold(
+          backgroundColor: Theme.of(context).colorScheme.pageGround,
+          appBar: SettingsAppBar(
+            title: AppLocalizations.of(context)!.markdownShortcuts,
+            identifier: SemanticsIds.settingsBarMarkdown,
+            actions: [
+              IconButton(
+                icon: Icon(
+                  _anySectionExpanded ? Icons.unfold_less : Icons.unfold_more,
+                ),
+                tooltip: _anySectionExpanded
+                    ? AppLocalizations.of(context)!.collapseAll
+                    : AppLocalizations.of(context)!.expandAll,
+                onPressed: () => _setAllSectionsExpanded(!_anySectionExpanded),
               ),
-              tooltip: _anySectionExpanded
-                  ? AppLocalizations.of(context)!.collapseAll
-                  : AppLocalizations.of(context)!.expandAll,
-              onPressed: () => _setAllSectionsExpanded(!_anySectionExpanded),
-            ),
-            AutomationId(
-              identifier: SemanticsIds.markdownBarMenu,
-              child: PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert),
-                tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-                onSelected: (value) {
-                  if (value == 'reset_all') {
-                    _showResetDialog();
-                  } else if (value == 'remove_custom') {
-                    _showRemoveCustomDialog();
-                  }
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: 'reset_all',
-                    child: Row(
-                      children: [
-                        const Icon(Icons.refresh),
-                        const SizedBox(width: 8),
-                        Text(AppLocalizations.of(context)!.resetToDefault),
-                      ],
+              AutomationId(
+                identifier: SemanticsIds.markdownBarMenu,
+                child: PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert),
+                  tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+                  onSelected: (value) {
+                    if (value == 'reset_all') {
+                      _showResetDialog();
+                    } else if (value == 'remove_custom') {
+                      _showRemoveCustomDialog();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'reset_all',
+                      child: Row(
+                        children: [
+                          const Icon(Icons.refresh),
+                          const SizedBox(width: 8),
+                          Text(AppLocalizations.of(context)!.resetToDefault),
+                        ],
+                      ),
                     ),
-                  ),
-                  PopupMenuItem(
-                    value: 'remove_custom',
-                    child: Row(
-                      children: [
-                        const Icon(Icons.delete_sweep),
-                        const SizedBox(width: 8),
-                        Text(AppLocalizations.of(context)!.removeAllCustom),
-                      ],
+                    PopupMenuItem(
+                      value: 'remove_custom',
+                      child: Row(
+                        children: [
+                          const Icon(Icons.delete_sweep),
+                          const SizedBox(width: 8),
+                          Text(AppLocalizations.of(context)!.removeAllCustom),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
-        // The id is what a flow swipes inside (`scroll-to --in`) to reach a
-        // row below the fold.
-        body: Semantics(
-          identifier: SemanticsIds.markdownSettingsList,
-          child: CustomScrollView(
-            controller: _scrollController,
-            slivers: [
-              SliverToBoxAdapter(child: _buildProfileSelector(context)),
-              SliverToBoxAdapter(child: _buildToolbarRatioAdjuster(context)),
-              SliverToBoxAdapter(child: _buildColorsSection(context)),
-              SliverToBoxAdapter(child: _buildMoneySection(context)),
-              SliverToBoxAdapter(child: _buildVocabularySection(context)),
-              SliverToBoxAdapter(child: _buildUtilityButtonsSection(context)),
-              ..._buildShortcutSlivers(context),
             ],
           ),
-        ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: _addShortcut,
-          child: const Icon(Icons.add),
+          // The id is what a flow swipes inside (`scroll-to --in`) to reach a
+          // row below the fold.
+          body: Semantics(
+            identifier: SemanticsIds.markdownSettingsList,
+            child: CustomScrollView(
+              controller: _scrollController,
+              slivers: [
+                SliverToBoxAdapter(child: _buildProfileSelector(context)),
+                SliverToBoxAdapter(child: _buildToolbarRatioAdjuster(context)),
+                SliverToBoxAdapter(child: _buildColorsSection(context)),
+                SliverToBoxAdapter(child: _buildMoneySection(context)),
+                SliverToBoxAdapter(child: _buildVocabularySection(context)),
+                SliverToBoxAdapter(child: _buildUtilityButtonsSection(context)),
+                ..._buildShortcutSlivers(context),
+              ],
+            ),
+          ),
+          floatingActionButton: FloatingActionButton(
+            onPressed: _addShortcut,
+            child: const Icon(Icons.add),
+          ),
         ),
       ),
     );

@@ -988,6 +988,66 @@ void main() {
       await store(const {}, const []);
     });
 
+    // The same for the Markdown page's autocomplete fold: its own push of
+    // the Autocomplete page is the only one it awaits.
+    testWidgets('a restored [markdownSettings, autocompleteSettings]: '
+        '"Suggest terms" turned off above shows off on the fold after the '
+        'pop', (tester) async {
+      final history = NavigationHistoryService(
+        writeDebounce: const Duration(milliseconds: 10),
+      );
+      GetIt.I.registerSingleton<NavigationHistoryService>(history);
+      addTearDown(() async {
+        await GetIt.I.unregister<NavigationHistoryService>();
+        history.dispose();
+      });
+      Future<void> store(bool enabled, List<NavDestination> stack) =>
+          tester.runAsync(() async {
+            final settings = await SettingsService.getInstance();
+            await settings.setVocabularySuggestionsEnabled(enabled);
+            await settings.saveLastLocationStack(stack);
+          });
+      await store(true, const [
+        NavDestination(NavDestinationKind.markdownSettings),
+        NavDestination(NavDestinationKind.autocompleteSettings),
+      ]);
+      await pumpHost(tester);
+      await tester.runAsync(AppNavigator.restoreLastLocation);
+      await settle(tester);
+      expect(find.byType(AutocompleteSettingsPage), findsOneWidget);
+      Switch foldSwitch() => tester.widget<Switch>(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text(l10n.vocabularySuggestTerms),
+            matching: find.byType(Row),
+          ),
+          matching: find.byType(Switch),
+        ),
+      );
+
+      await tester.tap(
+        find.descendant(
+          of: find.bySemanticsIdentifier(SemanticsIds.autocompleteEnabled),
+          matching: find.byType(Switch),
+        ),
+      );
+      await settle(tester);
+      expect(
+        await tester.runAsync(
+          () async => (await SettingsService.getInstance())
+              .getVocabularySuggestionsEnabled(),
+        ),
+        isFalse,
+      );
+      await tapArrow(tester);
+
+      expect(find.byType(AutocompleteSettingsPage), findsNothing);
+      expect(foldSwitch().value, isFalse);
+
+      await teardownApp(tester);
+      await store(SettingsKeys.defaultVocabularySuggestionsEnabled, const []);
+    });
+
     // A review probe: the page's fold set predates the child's fold, and a
     // fold tapped before `didPopNext`'s reload landed wrote that copy back.
     testWidgets('a fold tapped on Calendar settings right after Fasting '

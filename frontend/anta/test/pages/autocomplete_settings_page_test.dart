@@ -86,10 +86,20 @@ void main() {
     );
   }
 
-  /// A pick made in an editor, written through before the page opens.
-  Future<void> learnPick(WidgetTester tester) async {
+  /// A pick made in an editor, written through before the page opens:
+  /// [term] picked for [query], the first cached term by default.
+  Future<void> learnPick(
+    WidgetTester tester, {
+    String query = 'be',
+    String? term,
+  }) async {
     await tester.runAsync(() async {
-      VocabularyService.recordPick('be', Vocabularies.candidates.first);
+      VocabularyService.recordPick(
+        query,
+        term == null
+            ? Vocabularies.candidates.first
+            : Vocabularies.candidates.firstWhere((c) => c.term == term),
+      );
       for (var i = 0; i < 50; i++) {
         if (await SettingsService.vocabularyLearningOf(db) != null) return;
         await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -278,6 +288,69 @@ void main() {
     await teardownApp(tester);
   });
 
+  group('opening', () {
+    testWidgets('a failed open still shows the page, on the default options '
+        'with no lists: Forget disabled, the count none', (tester) async {
+      final robot = AutocompleteSettingsRobot(tester);
+      // The settings are bound to the database closed here.
+      await tester.runAsync(db.close);
+      VocabularyService.reset();
+      VocabularyService.activeDatabase = () =>
+          Future.error(StateError('no database'));
+      addTearDown(
+        () => VocabularyService.activeDatabase = AppDatabase.getInstance,
+      );
+      final logged = <String>[];
+      final printer = debugPrint;
+      debugPrint = (message, {wrapWidth}) => logged.add('$message');
+      try {
+        await pumpPage(tester);
+      } finally {
+        debugPrint = printer;
+      }
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        logged.where((line) => line.startsWith('[AutocompleteSettingsPage]')),
+        hasLength(2),
+      );
+      expect(
+        robot.switchTile(SemanticsIds.autocompleteEnabled).value,
+        SettingsKeys.defaultVocabularySuggestionsEnabled,
+      );
+      expect(robot.tile(SemanticsIds.autocompleteForget).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: robot.row(SemanticsIds.autocompleteLists),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+      expect(robot.entryRow.enabled, isTrue);
+      await teardownApp(tester);
+    });
+
+    testWidgets('closed while it still loads, the page leaves nothing behind', (
+      tester,
+    ) async {
+      await createList(tester, 'Exercises');
+      tester.view.physicalSize = const Size(412, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const AutocompleteSettingsPage(),
+        ),
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await teardownApp(tester);
+      await AutocompleteSettingsRobot(tester).settle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('Forget most used', () {
     testWidgets('is disabled while nothing is learned and enables itself '
         'after a pick', (tester) async {
@@ -302,6 +375,13 @@ void main() {
 
       await robot.tapRow(SemanticsIds.autocompleteForget);
       expect(find.text(en.vocabularyForgetUsageConfirm), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.bySemanticsIdentifier(SemanticsIds.sheetConfirm),
+          matching: find.text(en.reset),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.bySemanticsIdentifier(SemanticsIds.sheetCancel));
       await robot.settle();
       expect(VocabularyService.hasLearned.value, isTrue);
@@ -320,6 +400,32 @@ void main() {
         isNull,
       );
       expect(robot.tile(SemanticsIds.autocompleteForget).enabled, isFalse);
+      await teardownApp(tester);
+    });
+
+    testWidgets('an open try-it bar takes the forgotten order at once, with '
+        'no keystroke', (tester) async {
+      final robot = AutocompleteSettingsRobot(tester);
+      await createList(tester, 'Exercises');
+      await learnPick(tester, query: 'b', term: 'Bike');
+      await pumpPage(tester);
+      await robot.type('@b');
+      expect(robot.pills.first, 'Bike');
+
+      await robot.tapRow(SemanticsIds.autocompleteForget);
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.sheetConfirm));
+      await robot.settle();
+
+      expect(VocabularyService.hasLearned.value, isFalse);
+      expect(robot.pills.first, 'Bench Press');
+      expect(
+        robot.pills,
+        hasLength(SettingsKeys.defaultVocabularyMaxSuggestions),
+      );
+      final forgotten = robot.pills;
+      await robot.type('@');
+      await robot.type('@b');
+      expect(robot.pills, forgotten, reason: 'what a keystroke shows');
       await teardownApp(tester);
     });
   });
@@ -407,6 +513,178 @@ void main() {
         await teardownApp(tester);
       });
     }
+
+    testWidgets('with a pick already remembered, a pill tapped here records '
+        'nothing and leaves that pick as it was', (tester) async {
+      final robot = AutocompleteSettingsRobot(tester);
+      await createList(tester, 'Exercises');
+      await learnPick(tester, query: 'b', term: 'Bike');
+      final before = await tester.runAsync(
+        () => SettingsService.vocabularyLearningOf(db),
+      );
+      expect(before, isNotNull);
+      await pumpPage(tester);
+
+      await robot.type('@b');
+      expect(robot.pills.first, 'Bike');
+      await robot.tapPill('Bench Press');
+      expect(robot.fieldText, 'Bench Press ');
+      await robot.settle();
+
+      expect(
+        await tester.runAsync(() => SettingsService.vocabularyLearningOf(db)),
+        before,
+      );
+      await robot.type('@b');
+      expect(robot.pills.first, 'Bike', reason: 'the remembered pick leads');
+      await teardownApp(tester);
+    });
+
+    group('an option flipped with a session open re-runs it at once', () {
+      testWidgets('the order', (tester) async {
+        final robot = AutocompleteSettingsRobot(tester);
+        await createList(tester, 'Exercises');
+        await learnPick(tester, query: 'b', term: 'Bike');
+        await pumpPage(tester);
+        await robot.type('@b');
+        expect(robot.pills.first, 'Bike');
+
+        await robot.choose(
+          SemanticsIds.autocompleteOrder,
+          en.vocabularyOrderListed,
+        );
+        expect(robot.pills.first, 'Bench Press');
+        await teardownApp(tester);
+      });
+
+      testWidgets('the matching mode', (tester) async {
+        final robot = AutocompleteSettingsRobot(tester);
+        await createList(tester, 'Exercises');
+        await pumpPage(tester);
+        await robot.type('@bnech');
+        expect(robot.pills, contains('Bench Press'));
+
+        await robot.choose(
+          SemanticsIds.autocompleteMatching,
+          en.vocabularyMatchingStarts,
+        );
+        expect(robot.pills, isNot(contains('Bench Press')));
+        await teardownApp(tester);
+      });
+
+      testWidgets('"Suggest without @" switched off closes a word session', (
+        tester,
+      ) async {
+        final robot = AutocompleteSettingsRobot(tester);
+        await createList(tester, 'Exercises');
+        await pumpPage(tester);
+        await robot.toggle(SemanticsIds.autocompleteWithoutTrigger);
+        await robot.type('Benc');
+        expect(robot.pills, contains('Bench Press'));
+
+        await robot.toggle(SemanticsIds.autocompleteWithoutTrigger);
+        expect(robot.bar, findsNothing);
+        await teardownApp(tester);
+      });
+
+      testWidgets('the trigger character', (tester) async {
+        final robot = AutocompleteSettingsRobot(tester);
+        await createList(tester, 'Exercises');
+        await pumpPage(tester);
+        await robot.type('@ben');
+        expect(robot.bar, findsOneWidget);
+
+        await robot.tapRow(SemanticsIds.autocompleteTriggerSegment(1));
+        expect(robot.bar, findsNothing, reason: '@ is no trigger now');
+
+        await robot.tapRow(SemanticsIds.autocompleteTriggerSegment(0));
+        expect(robot.pills.first, 'Bench Press');
+        await teardownApp(tester);
+      });
+    });
+
+    testWidgets('nothing is offered while the field composes; the bar opens '
+        'when the composition is committed', (tester) async {
+      final robot = AutocompleteSettingsRobot(tester);
+      await createList(tester, 'Exercises');
+      await pumpPage(tester);
+      await tester.showKeyboard(robot.field);
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'x @ben',
+          selection: TextSelection.collapsed(offset: 6),
+          composing: TextRange(start: 3, end: 6),
+        ),
+      );
+      await tester.pump();
+      expect(robot.bar, findsNothing);
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'x @ben',
+          selection: TextSelection.collapsed(offset: 6),
+        ),
+      );
+      await tester.pump();
+      expect(robot.pills, contains('Bench Press'));
+      await teardownApp(tester);
+    });
+
+    testWidgets('a tag opens nothing here', (tester) async {
+      final robot = AutocompleteSettingsRobot(tester);
+      await createList(tester, 'Exercises');
+      await pumpPage(tester);
+
+      await robot.type('x #le');
+      expect(robot.bar, findsNothing);
+      await teardownApp(tester);
+    });
+
+    testWidgets("the field's row is rebuilt only when the field's having "
+        'text flips, not on every keystroke', (tester) async {
+      final robot = AutocompleteSettingsRobot(tester);
+      await createList(tester, 'Exercises');
+      await pumpPage(tester);
+      final empty = robot.entryRow;
+
+      await robot.type('@');
+      final typed = robot.entryRow;
+      expect(identical(typed, empty), isFalse);
+      expect(typed.trailingButton, isNotNull);
+
+      await robot.type('@b');
+      await robot.type('@be');
+      expect(identical(robot.entryRow, typed), isTrue);
+
+      await robot.type('');
+      expect(identical(robot.entryRow, typed), isFalse);
+      expect(robot.entryRow.trailingButton, isNull);
+      await teardownApp(tester);
+    });
+
+    testWidgets("the dock's bottom padding is the navigation bar's with the "
+        'keyboard down and none with it up', (tester) async {
+      final robot = AutocompleteSettingsRobot(tester);
+      await createList(tester, 'Exercises');
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+      await pumpPage(tester, surface: const Size(360, 780));
+      EdgeInsetsGeometry? padding() =>
+          tester.widget<Container>(robot.dock).padding;
+
+      expect(padding(), const EdgeInsets.only(bottom: 24));
+      expect(tester.getRect(robot.dock).bottom, 780);
+
+      // What Android reports with the keyboard up: the inset is the
+      // keyboard's, the padding under it gone.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      tester.view.padding = FakeViewPadding.zero;
+      await tester.pump();
+      expect(padding(), EdgeInsets.zero);
+      expect(tester.getRect(robot.dock).bottom, 780 - 300);
+      await teardownApp(tester);
+    });
 
     testWidgets('a bare word opens the bar only with "Suggest without @" on', (
       tester,
