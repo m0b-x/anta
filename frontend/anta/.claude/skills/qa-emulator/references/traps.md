@@ -316,6 +316,11 @@ shortcut` under the package.
   look. A flow that needs a theme, a locale or a text scale sets it itself
   and sets it back (`set theme=dark` … `set theme=system`, as
   `calendar/06_matrix.txt` and `36_report_details.txt` do).
+- **A `shot` right after a `wait` on a page's bar title can show the page's
+  first frame — its loader** (2026-12-06): the bar is in the tree before the
+  body has read its settings, so the wait returns one frame early. Twice the
+  Autocomplete settings page came out as a title over an empty ground. Wait
+  for a row of the body by its id, then shoot.
 - **`qa build` is refused while a `qa run` is alive** (`--force` overrides)
   because both write `build/app` and race on `build/native_assets`; never
   run it beside a `flutter test` either.
