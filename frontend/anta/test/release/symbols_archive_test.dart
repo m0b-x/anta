@@ -9,8 +9,9 @@ import '../../tool/release/src/build_identity.dart';
 import '../../tool/release/src/errors.dart';
 import '../../tool/release/src/symbols_archive.dart';
 
-const BuildIdentity _identity = BuildIdentity(
+final BuildIdentity _identity = BuildIdentity(
   buildNumber: 26120614,
+  startedAt: DateTime.utc(2026, 12, 6, 14, 36, 5),
   commit: '1252c7f6',
   dirty: false,
 );
@@ -47,7 +48,7 @@ void main() {
       expect(plan.mappingFile, mapping);
       expect(
         plan.folder,
-        joinPath('/p', ['release-symbols', '26120614-1252c7f6']),
+        joinPath('/p', ['release-symbols', '26120614-3605-1252c7f6']),
       );
     });
 
@@ -92,8 +93,9 @@ void main() {
 
   test('describeArchivedBuild says what the folder was', () {
     final text = describeArchivedBuild(
-      identity: const BuildIdentity(
+      identity: BuildIdentity(
         buildNumber: 26120614,
+        startedAt: DateTime.utc(2026, 12, 6, 14, 3),
         commit: '1252c7f6',
         dirty: true,
       ),
@@ -146,14 +148,12 @@ void main() {
         identity: _identity,
         exists: (path) => File(path).existsSync(),
       );
-      await writeSymbolArchive(plan, buildInfo: 'build number: 26120614\n');
-      final folder = Directory(plan.folder);
-      final names =
-          folder
-              .listSync()
-              .map((e) => e.path.split(RegExp(r'[\\/]')).last)
-              .toList()
-            ..sort();
+      await writeSymbolArchive(
+        plan,
+        buildInfo: 'build number: 26120614\n',
+        apkPath: 'app-release.apk',
+      );
+      final names = archivedFileNames(plan.folder)..sort();
       expect(names, [
         'app.android-arm64.symbols',
         'build.txt',
@@ -163,19 +163,76 @@ void main() {
         File(joinPath(plan.folder, ['mapping.txt.gz'])).readAsBytesSync(),
       );
       expect(utf8.decode(unzipped), 'a.b -> c:\n');
+      expect(Directory('${plan.folder}.partial').existsSync(), isFalse);
       expect(symbolsArchiveUsage(root.path).builds, 1);
     });
 
-    test('lists the archive newest first and ignores files', () {
-      write(['release-symbols', '26120614-1252c7f6', 'build.txt'], '');
-      write(['release-symbols', '26120709-aaaaaaaa', 'build.txt'], '');
+    test('a leftover .partial of an earlier failed run is replaced', () async {
+      write(['build', 'debug-info', 'app.android-arm64.symbols'], 'arm64');
+      write(['release-symbols', '${_identity.name}.partial', 'stale.txt'], '');
+      final plan = planSymbolArchive(
+        projectRoot: root.path,
+        abi: TargetAbi.arm64,
+        identity: _identity,
+        exists: (path) => File(path).existsSync(),
+      );
+      await writeSymbolArchive(plan, buildInfo: '', apkPath: 'a.apk');
+      expect(Directory('${plan.folder}.partial').existsSync(), isFalse);
+      expect(archivedFileNames(plan.folder), isNot(contains('stale.txt')));
+    });
+
+    test('a filesystem failure is a BuildFailure that names the APK', () async {
+      write(['build', 'debug-info', 'app.android-arm64.symbols'], 'arm64');
+      // A file where the archive's folder must go.
+      write(['release-symbols'], '');
+      final plan = planSymbolArchive(
+        projectRoot: root.path,
+        abi: TargetAbi.arm64,
+        identity: _identity,
+        exists: (path) => File(path).existsSync(),
+      );
+      await expectLater(
+        writeSymbolArchive(plan, buildInfo: '', apkPath: '/out/app.apk'),
+        throwsA(
+          isA<BuildFailure>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              startsWith('could not archive the symbols into ${plan.folder}: '),
+              endsWith('The APK at /out/app.apk is good.'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('a missing symbols file fails the copy as a BuildFailure', () async {
+      final plan = SymbolArchivePlan(
+        folder: joinPath(root.path, ['release-symbols', _identity.name]),
+        symbolFiles: [
+          joinPath(root.path, ['gone.symbols']),
+        ],
+        mappingFile: null,
+      );
+      await expectLater(
+        writeSymbolArchive(plan, buildInfo: '', apkPath: 'a.apk'),
+        throwsA(isA<BuildFailure>()),
+      );
+      expect(Directory(plan.folder).existsSync(), isFalse);
+    });
+
+    test('lists the archive newest first, without files or .partial', () {
+      write(['release-symbols', '26120614-1252c7f6-dirty', 'build.txt'], '');
+      write(['release-symbols', '26120614-0512-1252c7f6', 'build.txt'], '');
+      write(['release-symbols', '26120614-4459-aaaaaaaa', 'build.txt'], '');
+      write(['release-symbols', '26120709-0000-bbbbbbbb.partial', 'x'], 'x');
       write(['release-symbols', 'notes.txt'], '');
       expect(listArchivedBuilds(root.path), [
-        '26120709-aaaaaaaa',
-        '26120614-1252c7f6',
+        '26120614-4459-aaaaaaaa',
+        '26120614-0512-1252c7f6',
+        '26120614-1252c7f6-dirty',
       ]);
-      final usage = symbolsArchiveUsage(root.path);
-      expect(usage.builds, 2);
+      expect(symbolsArchiveUsage(root.path), (builds: 3, bytes: 0));
     });
 
     test('no archive yet lists nothing', () {
@@ -184,18 +241,26 @@ void main() {
     });
   });
 
-  test('orderArchivedBuilds: by number numerically, then name', () {
+  test('orderArchivedBuilds: number, then time, then the older shape', () {
     expect(
       orderArchivedBuilds([
         '9-nogit',
         '26120614-1252c7f6',
+        '26120614-0059-ffffffff',
         '26120614-1252c7f6-dirty',
+        '26120614-3605-1252c7f6-dirty',
+        '26120614-12345678',
         'hand-made',
+        '26120709-0000-aaaaaaaa',
         '100-abcdef01',
       ]),
       [
+        '26120709-0000-aaaaaaaa',
+        '26120614-3605-1252c7f6-dirty',
+        '26120614-0059-ffffffff',
         '26120614-1252c7f6-dirty',
         '26120614-1252c7f6',
+        '26120614-12345678',
         '100-abcdef01',
         '9-nogit',
         'hand-made',
@@ -205,25 +270,34 @@ void main() {
 
   group('selectArchivedBuild', () {
     const ordered = [
-      '26120709-aaaaaaaa',
+      '26120709-0102-aaaaaaaa',
+      '26120614-4459-1252c7f6-dirty',
+      '26120614-3605-1252c7f6-dirty',
       '26120614-1252c7f6-dirty',
-      '26120614-1252c7f6',
       '26120500-bbbbbbbb',
     ];
 
     test('defaults to the newest', () {
-      expect(selectArchivedBuild(ordered, null), '26120709-aaaaaaaa');
+      expect(selectArchivedBuild(ordered, null), '26120709-0102-aaaaaaaa');
     });
 
     test('takes a folder name or a build number that names one', () {
       expect(
-        selectArchivedBuild(ordered, '26120614-1252c7f6'),
-        '26120614-1252c7f6',
+        selectArchivedBuild(ordered, '26120614-3605-1252c7f6-dirty'),
+        '26120614-3605-1252c7f6-dirty',
+      );
+      expect(
+        selectArchivedBuild(ordered, '26120614-1252c7f6-dirty'),
+        '26120614-1252c7f6-dirty',
       );
       expect(selectArchivedBuild(ordered, '26120500'), '26120500-bbbbbbbb');
+      expect(
+        selectArchivedBuild(ordered, '26120709'),
+        '26120709-0102-aaaaaaaa',
+      );
     });
 
-    test('a number archived twice names both', () {
+    test('a number built twice in its hour names every folder', () {
       expect(
         () => selectArchivedBuild(ordered, '26120614'),
         throwsA(
@@ -231,8 +305,9 @@ void main() {
             (e) => e.message,
             'message',
             allOf(
-              contains('26120614-1252c7f6-dirty'),
-              endsWith(', 26120614-1252c7f6'),
+              contains('26120614-4459-1252c7f6-dirty'),
+              contains('26120614-3605-1252c7f6-dirty'),
+              endsWith(', 26120614-1252c7f6-dirty'),
             ),
           ),
         ),
@@ -260,18 +335,29 @@ void main() {
       'build.txt',
     ];
 
+    const build = '26120614-3605-1252c7f6';
+
     test('the only symbols file needs no --abi', () {
-      expect(selectSymbolsFile(one, null), 'app.android-arm64.symbols');
+      expect(
+        selectSymbolsFile(one, null, build: build),
+        'app.android-arm64.symbols',
+      );
     });
 
     test('--abi picks one of several', () {
-      expect(selectSymbolsFile(three, 'x64'), 'app.android-x64.symbols');
-      expect(selectSymbolsFile(three, 'arm'), 'app.android-arm.symbols');
+      expect(
+        selectSymbolsFile(three, 'x64', build: build),
+        'app.android-x64.symbols',
+      );
+      expect(
+        selectSymbolsFile(three, 'arm', build: build),
+        'app.android-arm.symbols',
+      );
     });
 
     test('several without --abi name them', () {
       expect(
-        () => selectSymbolsFile(three, null),
+        () => selectSymbolsFile(three, null, build: build),
         throwsA(
           isA<UsageFailure>().having(
             (e) => e.message,
@@ -286,10 +372,19 @@ void main() {
     });
 
     test('an --abi the build does not hold, or no symbols at all, fails', () {
-      expect(() => selectSymbolsFile(one, 'x64'), throwsA(isA<UsageFailure>()));
       expect(
-        () => selectSymbolsFile(const ['build.txt'], null),
+        () => selectSymbolsFile(one, 'x64', build: build),
         throwsA(isA<UsageFailure>()),
+      );
+      expect(
+        () => selectSymbolsFile(const ['build.txt'], null, build: build),
+        throwsA(
+          isA<UsageFailure>().having(
+            (e) => e.message,
+            'message',
+            'release-symbols/$build/ holds no .symbols file',
+          ),
+        ),
       );
     });
   });

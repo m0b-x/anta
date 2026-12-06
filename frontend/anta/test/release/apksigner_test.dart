@@ -44,25 +44,40 @@ void main() {
     setUp(() => sdk = Directory.systemTemp.createTempSync('anta_sdk'));
     tearDown(() => sdk.deleteSync(recursive: true));
 
-    void install(String version, String fileName) {
-      File(joinPath(sdk.path, ['build-tools', version, fileName]))
+    void install(String version, List<String> fileParts) {
+      File(joinPath(sdk.path, ['build-tools', version, ...fileParts]))
         ..createSync(recursive: true)
         ..writeAsStringSync('');
     }
 
     test('takes the highest build-tools, not the last in string order', () {
-      final name = Platform.isWindows ? 'apksigner.bat' : 'apksigner';
-      install('9.9.9', name);
-      install('36.0.0', name);
-      install('36.1.0', name);
+      for (final version in ['9.9.9', '36.0.0', '36.1.0']) {
+        install(version, ['apksigner']);
+      }
       expect(
-        findApksigner(sdk: SdkTools(environment: {'ANDROID_HOME': sdk.path})),
-        joinPath(sdk.path, ['build-tools', '36.1.0', name]),
+        findApksigner(
+          sdk: SdkTools(environment: {'ANDROID_HOME': sdk.path}),
+          windows: false,
+        ),
+        joinPath(sdk.path, ['build-tools', '36.1.0', 'apksigner']),
+      );
+    });
+
+    test('on Windows it is the jar, never the .bat beside it', () {
+      install('36.1.0', ['apksigner.bat']);
+      install('36.0.0', ['apksigner.bat']);
+      install('36.0.0', ['lib', 'apksigner.jar']);
+      expect(
+        findApksigner(
+          sdk: SdkTools(environment: {'ANDROID_HOME': sdk.path}),
+          windows: true,
+        ),
+        joinPath(sdk.path, ['build-tools', '36.0.0', 'lib', 'apksigner.jar']),
       );
     });
 
     test('skips a version without apksigner, and none is null', () {
-      install('36.1.0', 'aapt');
+      install('36.1.0', ['aapt']);
       expect(
         findApksigner(
           sdk: SdkTools(environment: {'ANDROID_HOME': sdk.path}),
@@ -70,7 +85,7 @@ void main() {
         ),
         isNull,
       );
-      install('36.0.0', 'apksigner');
+      install('36.0.0', ['apksigner']);
       expect(
         findApksigner(
           sdk: SdkTools(environment: {'ANDROID_HOME': sdk.path}),
@@ -81,27 +96,82 @@ void main() {
     });
   });
 
-  test('a .bat apksigner goes through cmd /c on Windows only', () {
-    final (viaCmd, cmdArguments) = apksignerCommand(
-      r'C:\sdk\apksigner.bat',
-      'a.apk',
-      windows: true,
-    );
-    expect(viaCmd, 'cmd.exe');
-    expect(cmdArguments, [
-      '/c',
-      r'C:\sdk\apksigner.bat',
-      'verify',
-      '--print-certs',
-      'a.apk',
-    ]);
-    final (direct, arguments) = apksignerCommand(
-      '/sdk/apksigner',
-      'a.apk',
-      windows: false,
-    );
-    expect(direct, '/sdk/apksigner');
-    expect(arguments, ['verify', '--print-certs', 'a.apk']);
+  group('findJava', () {
+    final javaHome = joinPath('/jdk', ['bin', 'java.exe']);
+    final onPath = joinPath('/Program Files/Java/bin', ['java.exe']);
+
+    test("JAVA_HOME's java.exe comes first", () {
+      expect(
+        findJava(
+          environment: {'JAVA_HOME': '/jdk', 'PATH': '/Program Files/Java/bin'},
+          exists: {javaHome, onPath}.contains,
+        ),
+        javaHome,
+      );
+    });
+
+    test('a JAVA_HOME without java.exe falls back to PATH', () {
+      expect(
+        findJava(
+          environment: {
+            'JAVA_HOME': '/jdk',
+            'Path': r'/x;"/Program Files/Java/bin";',
+          },
+          exists: {onPath}.contains,
+        ),
+        onPath,
+      );
+    });
+
+    test('none anywhere is null', () {
+      expect(
+        findJava(environment: {'PATH': '/x;/y'}, exists: (_) => false),
+        isNull,
+      );
+    });
+  });
+
+  group('apksignerCommand', () {
+    const jar = r'C:\Android Sdk\build-tools\36.1.0\lib\apksigner.jar';
+    const apk = r'C:\my builds\app-release.apk';
+
+    test('on Windows it is java -jar, a direct process, no cmd', () {
+      final java = joinPath('/jdk', ['bin', 'java.exe']);
+      final (executable, arguments) = apksignerCommand(
+        jar,
+        apk,
+        windows: true,
+        environment: {'JAVA_HOME': '/jdk'},
+        exists: {java}.contains,
+      )!;
+      expect(executable, java);
+      expect(arguments, ['-jar', jar, 'verify', '--print-certs', apk]);
+    });
+
+    test('on Windows without Java there is no command', () {
+      expect(
+        apksignerCommand(
+          jar,
+          apk,
+          windows: true,
+          environment: const {},
+          exists: (_) => false,
+        ),
+        isNull,
+      );
+    });
+
+    test('elsewhere the script runs directly', () {
+      final (executable, arguments) = apksignerCommand(
+        '/sdk/apksigner',
+        'a.apk',
+        windows: false,
+        environment: const {},
+        exists: (_) => false,
+      )!;
+      expect(executable, '/sdk/apksigner');
+      expect(arguments, ['verify', '--print-certs', 'a.apk']);
+    });
   });
 
   group('parseSignerDigests', () {
@@ -170,6 +240,16 @@ void main() {
       expect(signatureFailure(verdict), isNull);
       expect(signatureSummary(verdict), startsWith('Signature: not verified'));
     });
+
+    test("cmd's not-recognized line is a verdict now, not a missing Java", () {
+      final verdict = judgeApksigner(
+        exitCode: 1,
+        output:
+            "'C:\\Program' is not recognized as an internal or external "
+            'command',
+      );
+      expect(verdict.check, SignatureCheck.failed);
+    });
   });
 
   test('a debug-signed build says so and checks nothing', () {
@@ -189,12 +269,54 @@ void main() {
         apksigner: '/sdk/apksigner',
         apk: 'app-release.apk',
         runner: runner,
+        windows: false,
       );
       expect(verdict.check, SignatureCheck.verified);
       expect(
         runner.lines.single,
-        endsWith('verify --print-certs app-release.apk'),
+        '/sdk/apksigner verify --print-certs app-release.apk',
       );
+    });
+
+    test('on Windows it runs the jar under the Java it found', () async {
+      final java = joinPath('/jdk', ['bin', 'java.exe']);
+      final runner = FakeProcessRunner(
+        defaultOutcome: RunOutcome(
+          0,
+          _printCerts(releaseCertificateSha256),
+          '',
+        ),
+      );
+      final verdict = await verifyApkSignature(
+        apksigner: 'apksigner.jar',
+        apk: 'a.apk',
+        runner: runner,
+        windows: true,
+        environment: {'JAVA_HOME': '/jdk'},
+        exists: {java}.contains,
+      );
+      expect(verdict.check, SignatureCheck.verified);
+      expect(
+        runner.lines.single,
+        '$java -jar apksigner.jar verify '
+        '--print-certs a.apk',
+      );
+    });
+
+    test('no Java on Windows is not runnable, and runs nothing', () async {
+      final runner = FakeProcessRunner();
+      final verdict = await verifyApkSignature(
+        apksigner: 'apksigner.jar',
+        apk: 'a.apk',
+        runner: runner,
+        windows: true,
+        environment: const {},
+        exists: (_) => false,
+      );
+      expect(verdict.check, SignatureCheck.notRunnable);
+      expect(verdict.detail, noJavaDetail);
+      expect(signatureFailure(verdict), isNull);
+      expect(runner.calls, isEmpty);
     });
 
     test('a launch that throws is not runnable', () async {
@@ -202,6 +324,7 @@ void main() {
         apksigner: '/missing/apksigner',
         apk: 'a.apk',
         runner: _UnlaunchableRunner(),
+        windows: false,
       );
       expect(verdict.check, SignatureCheck.notRunnable);
       expect(verdict.detail, contains('cannot run'));

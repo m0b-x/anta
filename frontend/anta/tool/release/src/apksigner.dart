@@ -5,6 +5,7 @@ import '../../qa/src/paths.dart';
 import '../../qa/src/process_runner.dart';
 import 'errors.dart';
 import 'signing.dart';
+import 'symbols_archive.dart' show baseName;
 
 /// Orders build-tools folder names by version, highest first, comparing each
 /// dotted part as a number (`36.1.0` > `36.0.0` > `9.9.9`); names that are
@@ -29,8 +30,12 @@ List<int>? _versionParts(String name) {
   return match?.group(1)!.split('.').map(int.parse).toList();
 }
 
+/// How long apksigner may take over one APK.
+const Duration apksignerTimeout = Duration(minutes: 2);
+
 /// apksigner from the highest build-tools of the first SDK that has one, or
-/// null.
+/// null: on Windows its `lib\apksigner.jar` (see [apksignerCommand]),
+/// elsewhere the `apksigner` script.
 String? findApksigner({
   SdkTools? sdk,
   List<String> Function(String directory)? listDirectories,
@@ -40,11 +45,11 @@ String? findApksigner({
   final onWindows = windows ?? Platform.isWindows;
   final list = listDirectories ?? _subdirectories;
   final check = exists ?? (path) => File(path).existsSync();
-  final fileName = onWindows ? 'apksigner.bat' : 'apksigner';
+  final fileParts = onWindows ? ['lib', 'apksigner.jar'] : ['apksigner'];
   for (final root in (sdk ?? SdkTools()).sdkRoots()) {
     final buildTools = joinPath(root, ['build-tools']);
     for (final version in orderBuildToolsVersions(list(buildTools))) {
-      final candidate = joinPath(buildTools, [version, fileName]);
+      final candidate = joinPath(buildTools, [version, ...fileParts]);
       if (check(candidate)) return candidate;
     }
   }
@@ -56,27 +61,55 @@ List<String> _subdirectories(String path) {
   if (!directory.existsSync()) return const [];
   return [
     for (final entity in directory.listSync())
-      if (entity is Directory) entity.path.split(RegExp(r'[\\/]')).last,
+      if (entity is Directory) baseName(entity.path),
   ];
 }
 
-/// The process that runs `apksigner verify --print-certs` on [apk].
+/// The `java.exe` that runs apksigner.jar on Windows: `JAVA_HOME`'s when it
+/// is set and holds one, else the first on `PATH`; null when there is none.
+String? findJava({
+  Map<String, String>? environment,
+  bool Function(String path)? exists,
+}) {
+  final env = environment ?? Platform.environment;
+  final check = exists ?? (path) => File(path).existsSync();
+  final home = env['JAVA_HOME'];
+  if (home != null && home.isNotEmpty) {
+    final candidate = joinPath(home, ['bin', 'java.exe']);
+    if (check(candidate)) return candidate;
+  }
+  for (final entry in (env['PATH'] ?? env['Path'] ?? '').split(';')) {
+    final dir = entry.replaceAll('"', '').trim();
+    if (dir.isEmpty) continue;
+    final candidate = joinPath(dir, ['java.exe']);
+    if (check(candidate)) return candidate;
+  }
+  return null;
+}
+
+/// The process that runs `apksigner verify --print-certs` on [apk], or null
+/// on Windows when no Java is found.
 ///
-/// On Windows apksigner is a `.bat`, which goes through `cmd /c` the way
-/// `Host.runStreaming` starts `flutter.bat`.
-(String, List<String>) apksignerCommand(
+/// On Windows the jar runs under `java -jar` as a direct process: the
+/// `apksigner.bat` beside it would go through `cmd /c`, whose quote
+/// stripping breaks a path with spaces in it.
+(String, List<String>)? apksignerCommand(
   String apksigner,
   String apk, {
   bool? windows,
+  Map<String, String>? environment,
+  bool Function(String path)? exists,
 }) {
   final arguments = ['verify', '--print-certs', apk];
-  final viaCmd =
-      (windows ?? Platform.isWindows) &&
-      apksigner.toLowerCase().endsWith('.bat');
-  return viaCmd
-      ? ('cmd.exe', ['/c', apksigner, ...arguments])
-      : (apksigner, arguments);
+  if (!(windows ?? Platform.isWindows)) return (apksigner, arguments);
+  final java = findJava(environment: environment, exists: exists);
+  return java == null ? null : (java, ['-jar', apksigner, ...arguments]);
 }
+
+/// What a Windows machine without Java is told.
+const String noJavaDetail =
+    'no Java to run apksigner.jar: JAVA_HOME has no bin\\java.exe and no '
+    'java.exe is on PATH';
 
 /// The SHA-256 certificate digests apksigner printed, signer by signer,
 /// lower-cased; its `WARNING:` lines are ignored.
@@ -129,7 +162,6 @@ SignatureVerdict judgeApksigner({
     final cannotRun =
         text.contains('JAVA_HOME') ||
         text.contains('UnsupportedClassVersionError') ||
-        text.contains('is not recognized as an internal or external command') ||
         text.contains('Unable to locate a Java Runtime') ||
         text.contains('java: command not found');
     return SignatureVerdict(
@@ -187,20 +219,36 @@ String? _firstMeaningfulLine(String text) {
   return null;
 }
 
-/// Runs apksigner on [apk] and judges its answer; a launch that fails is
-/// [SignatureCheck.notRunnable].
+/// Runs apksigner on [apk] and judges its answer; no Java, or a launch that
+/// fails, is [SignatureCheck.notRunnable].
 Future<SignatureVerdict> verifyApkSignature({
   required String apksigner,
   required String apk,
   required ProcessRunner runner,
+  bool? windows,
+  Map<String, String>? environment,
+  bool Function(String path)? exists,
 }) async {
-  final (executable, arguments) = apksignerCommand(apksigner, apk);
+  final command = apksignerCommand(
+    apksigner,
+    apk,
+    windows: windows,
+    environment: environment,
+    exists: exists,
+  );
+  if (command == null) {
+    return const SignatureVerdict(
+      SignatureCheck.notRunnable,
+      detail: noJavaDetail,
+    );
+  }
+  final (executable, arguments) = command;
   final RunOutcome outcome;
   try {
     outcome = await runner.run(
       executable,
       arguments,
-      timeout: const Duration(minutes: 2),
+      timeout: apksignerTimeout,
     );
   } on QaException catch (e) {
     return SignatureVerdict(SignatureCheck.notRunnable, detail: e.message);

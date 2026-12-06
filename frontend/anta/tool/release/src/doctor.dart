@@ -1,5 +1,6 @@
 import '../../qa/src/adb.dart';
 import '../../qa/src/doctor.dart';
+import 'apksigner.dart';
 import 'gradle_daemons.dart';
 import 'signing.dart';
 import 'symbols_archive.dart';
@@ -92,18 +93,33 @@ CheckResult checkInstallTarget(List<AdbDevice> devices) {
   );
 }
 
-/// apksigner is there for the signature check after a build; a warning
-/// only, since the build still succeeds unverified.
-CheckResult checkApksigner(String? path) => path == null
-    ? const CheckResult(
-        name: 'apksigner',
-        status: CheckStatus.warn,
-        detail: 'not found under the Android SDK build-tools',
-        fix:
-            'install a build-tools package with the SDK Manager; without it '
-            "a build's signature is not verified",
-      )
-    : CheckResult.ok('apksigner', path);
+/// apksigner is there for the signature check after a build, and on Windows
+/// a Java to run its jar ([java], from [findJava]); a warning only, since the
+/// build still succeeds unverified.
+CheckResult checkApksigner(String? path, {bool windows = false, String? java}) {
+  if (path == null) {
+    return const CheckResult(
+      name: 'apksigner',
+      status: CheckStatus.warn,
+      detail: 'not found under the Android SDK build-tools',
+      fix:
+          'install a build-tools package with the SDK Manager; without it '
+          "a build's signature is not verified",
+    );
+  }
+  if (!windows) return CheckResult.ok('apksigner', path);
+  if (java == null) {
+    return CheckResult(
+      name: 'apksigner',
+      status: CheckStatus.warn,
+      detail: '$path, but $noJavaDetail',
+      fix:
+          'install a JDK and set JAVA_HOME to it, or put its bin directory '
+          "on PATH; without it a build's signature is not verified",
+    );
+  }
+  return CheckResult.ok('apksigner', '$path, run by $java');
+}
 
 /// The symbols archive has not grown past [symbolsArchiveWarnBytes]; nothing
 /// prunes it, so the owner does it by hand.

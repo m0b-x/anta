@@ -81,7 +81,14 @@ abstract class _ReleaseCommand extends Command<int> {
   /// Refuses a release that would not be signed like the installed app, frees
   /// the locks a rebuild trips over, runs the plan, checks the APK's
   /// signature, archives the build's symbols and returns the APK.
-  Future<File> buildApk(BuildOptions options) async {
+  ///
+  /// [startedAt] is the instant the default build number was taken from; the
+  /// commit and the dirty flag are read after the steps, which may rewrite a
+  /// tracked file (build_runner, gen-l10n).
+  Future<File> buildApk(
+    BuildOptions options, {
+    required DateTime startedAt,
+  }) async {
     final signing = readSigningStatus(paths.projectRoot);
     if (!signing.ready) {
       if (!options.allowDebugSigning) {
@@ -108,12 +115,13 @@ abstract class _ReleaseCommand extends Command<int> {
     for (final note in notes) {
       stdout.writeln('locks: $note');
     }
+    await runSteps(planBuild(options, host.toolchain));
     final identity = await readBuildIdentity(
-      buildNumber: options.buildNumber!,
+      buildNumber: options.buildNumber,
+      startedAt: startedAt,
       runner: processes,
       projectRoot: paths.projectRoot,
     );
-    await runSteps(planBuild(options, host.toolchain));
     final apk = File(joinPath(paths.projectRoot, apkPathParts));
     if (!apk.existsSync()) {
       throw BuildFailure(
@@ -197,6 +205,7 @@ abstract class _ReleaseCommand extends Command<int> {
         apkBytes: apk.lengthSync(),
         releaseSigned: releaseSigned,
       ),
+      apkPath: apk.path,
     );
     return '$symbolsArchiveDir/${identity.name}/';
   }
@@ -234,8 +243,8 @@ void _addBuildOptions(ArgParser parser, {required bool forInstall}) {
     ..addOption(
       'build-number',
       help:
-          "The APK's versionCode (1-$maxBuildNumber). Default: the UTC hour "
-          'as yyMMddHH.',
+          "The APK's versionCode, a UTC yyMMddHH stamp ($minBuildNumber-"
+          '$maxBuildNumber). Default: the UTC hour the build starts.',
     );
 }
 
@@ -282,8 +291,10 @@ class BuildCommand extends _ReleaseCommand {
   @override
   Future<int> run() async {
     final results = argResults!;
+    final startedAt = DateTime.now();
     final apk = await buildApk(
-      _buildOptions(results, fallback: TargetAbi.all, now: DateTime.now()),
+      _buildOptions(results, fallback: TargetAbi.all, now: startedAt),
+      startedAt: startedAt,
     );
     if (results['open'] as bool) host.openFolder(apk.parent.path);
     return 0;
@@ -312,6 +323,13 @@ class InstallCommand extends _ReleaseCommand {
   @override
   Future<int> run() async {
     final results = argResults!;
+    final startedAt = DateTime.now();
+    // Before adb: a mistyped option is told before any device is asked.
+    var options = _buildOptions(
+      results,
+      fallback: TargetAbi.all,
+      now: startedAt,
+    );
     final adb = Adb(executable: SdkTools().requireAdb(), runner: processes);
     final devices = await adb.devices();
     final serial = selectInstallSerial(
@@ -319,11 +337,6 @@ class InstallCommand extends _ReleaseCommand {
       devices: devices,
     );
     final device = adb.withSerial(serial);
-    var options = _buildOptions(
-      results,
-      fallback: TargetAbi.all,
-      now: DateTime.now(),
-    );
     if (results['abi'] == null && results['arm64'] != true) {
       final reported = await device.shellLenient([
         'getprop',
@@ -344,7 +357,7 @@ class InstallCommand extends _ReleaseCommand {
       'Target: $serial${model == null ? '' : ' ($model)'}, '
       '${options.abi.label}',
     );
-    final apk = await buildApk(options);
+    final apk = await buildApk(options, startedAt: startedAt);
     stdout.writeln();
     stdout.writeln('Installing on $serial...');
     final result = await device.raw([
@@ -398,7 +411,11 @@ class DoctorCommand extends _ReleaseCommand {
         fix: 'put the Dart or Flutter SDK bin directory on PATH',
       ),
       checkSigning(readSigningStatus(root)),
-      checkApksigner(findApksigner()),
+      checkApksigner(
+        findApksigner(),
+        windows: Platform.isWindows,
+        java: Platform.isWindows ? findJava() : null,
+      ),
       checkFirebaseConfig(missingFirebaseFiles(root)),
     ];
     final archive = symbolsArchiveUsage(root);
@@ -587,15 +604,17 @@ class SymbolizeCommand extends _ReleaseCommand {
     }
     final build = selectArchivedBuild(builds, results['build'] as String?);
     final folder = joinPath(root, [symbolsArchiveDir, build]);
-    final symbols = selectSymbolsFile([
-      for (final entity in Directory(folder).listSync())
-        if (entity is File) entity.path.split(RegExp(r'[\\/]')).last,
-    ], results['abi'] as String?);
+    final symbols = selectSymbolsFile(
+      archivedFileNames(folder),
+      results['abi'] as String?,
+      build: build,
+    );
     final input = results['input'] as String?;
     final output = results['output'] as String?;
-    stdout.writeln('Symbolizing with $symbolsArchiveDir/$build/$symbols');
+    // The hints go to stderr, so `> file` holds the trace alone.
+    stderr.writeln('Symbolizing with $symbolsArchiveDir/$build/$symbols');
     if (input == null) {
-      stdout.writeln(
+      stderr.writeln(
         'Paste the stack trace, then end the input (Ctrl+Z and Enter on '
         'Windows, Ctrl+D elsewhere).',
       );
@@ -611,8 +630,8 @@ class SymbolizeCommand extends _ReleaseCommand {
       throw BuildFailure('flutter symbolize failed (exit $code)');
     }
     final mapping = joinPath(folder, [archivedMappingName]);
-    stdout.writeln();
-    stdout.writeln(
+    stderr.writeln();
+    stderr.writeln(
       File(mapping).existsSync()
           ? 'For a Java/Kotlin stack trace, R8 retrace takes this build\'s '
                 'map, unzipped: $mapping'

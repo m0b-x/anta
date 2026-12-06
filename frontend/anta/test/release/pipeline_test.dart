@@ -20,41 +20,43 @@ void main() {
     );
   });
 
-  test('without a build number the pubspec keeps its own', () {
-    expect(
-      planBuild(const BuildOptions(), _tools).last.arguments,
-      isNot(contains(startsWith('--build-number'))),
-    );
-  });
-
   test('a debug-signed build is stamped too, before the -P property', () {
     final step = planBuild(
-      const BuildOptions(allowDebugSigning: true, buildNumber: 7),
+      const BuildOptions(allowDebugSigning: true, buildNumber: 26120614),
       _tools,
     ).last;
     expect(
       step.arguments,
-      containsAllInOrder(['--build-number=7', '-PantaAllowDebugSigning=true']),
+      containsAllInOrder([
+        '--build-number=26120614',
+        '-PantaAllowDebugSigning=true',
+      ]),
     );
   });
 
   test('--clean puts flutter clean first, before code generation', () {
     expect(
-      planBuild(const BuildOptions(clean: true), _tools).map((s) => s.kind),
+      planBuild(
+        const BuildOptions(clean: true, buildNumber: 26120614),
+        _tools,
+      ).map((s) => s.kind),
       [StepKind.clean, StepKind.codegen, StepKind.l10n, StepKind.buildApk],
     );
   });
 
   test('--no-gen leaves only the APK build', () {
     expect(
-      planBuild(const BuildOptions(codegen: false), _tools).map((s) => s.kind),
+      planBuild(
+        const BuildOptions(codegen: false, buildNumber: 26120614),
+        _tools,
+      ).map((s) => s.kind),
       [StepKind.buildApk],
     );
   });
 
   test('a narrowed ABI passes --target-platform', () {
     final step = planBuild(
-      const BuildOptions(abi: TargetAbi.arm64),
+      const BuildOptions(abi: TargetAbi.arm64, buildNumber: 26120614),
       _tools,
     ).last;
     expect(
@@ -66,7 +68,7 @@ void main() {
 
   test('--allow-debug-signing reaches Gradle as a -P project property', () {
     final step = planBuild(
-      const BuildOptions(allowDebugSigning: true),
+      const BuildOptions(allowDebugSigning: true, buildNumber: 26120614),
       _tools,
     ).last;
     expect(step.arguments.last, '-PantaAllowDebugSigning=true');

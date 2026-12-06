@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/qa/src/errors.dart';
+import '../../tool/qa/src/paths.dart';
 import '../../tool/qa/src/process_runner.dart';
 import '../../tool/release/src/build_identity.dart';
 import '../qa/fake_process_runner.dart';
@@ -32,20 +35,55 @@ void main() {
   });
 
   group('parseBuildNumber', () {
-    test('takes an override inside Android\'s bounds', () {
-      expect(parseBuildNumber('42'), 42);
-      expect(parseBuildNumber(' 1 '), 1);
-      expect(parseBuildNumber('2100000000'), maxBuildNumber);
+    test('takes a stamp from the first of 2026 to the last of 2099', () {
+      expect(minBuildNumber, buildNumberAt(DateTime.utc(2026)));
+      expect(maxBuildNumber, buildNumberAt(DateTime.utc(2099, 12, 31, 23)));
+      expect(parseBuildNumber('26010100'), minBuildNumber);
+      expect(parseBuildNumber(' 26120614 '), 26120614);
+      expect(parseBuildNumber('99123123'), maxBuildNumber);
     });
 
-    test('refuses zero, the ceiling plus one and anything not a number', () {
-      for (final value in ['0', '-3', '2100000001', 'abc', '1.5', '']) {
+    test('refuses a number outside the stamps, or not a number', () {
+      for (final value in [
+        '1',
+        '42',
+        '26010099',
+        '99123124',
+        '2100000000',
+        '-3',
+        'abc',
+        '1.5',
+        '',
+      ]) {
         expect(
           () => parseBuildNumber(value),
-          throwsA(isA<UsageFailure>()),
+          throwsA(
+            isA<UsageFailure>().having(
+              (e) => e.message,
+              'message',
+              contains('UTC hour as yyMMddHH'),
+            ),
+          ),
           reason: value,
         );
       }
+    });
+
+    test("the Gradle guard's floor is minBuildNumber", () {
+      final gradle = File(
+        joinPath(Directory.current.path, [
+          'android',
+          'app',
+          'build.gradle.kts',
+        ]),
+      ).readAsStringSync();
+      final floor = RegExp(
+        r'^val firstStampedVersionCode = (\d+)\s*$',
+        multiLine: true,
+      ).firstMatch(gradle);
+      expect(floor, isNotNull);
+      expect(int.parse(floor!.group(1)!), minBuildNumber);
+      expect(gradle, contains('flutter.versionCode < firstStampedVersionCode'));
     });
   });
 
@@ -58,16 +96,18 @@ void main() {
   group('readBuildIdentity', () {
     const head = 'git rev-parse --short=8 HEAD';
     const diff = 'git diff --quiet HEAD';
+    final startedAt = DateTime.utc(2026, 12, 6, 14, 36, 5);
 
-    test('a clean tree is <number>-<commit>', () async {
+    test('a clean tree is <number>-<mmss>-<commit>', () async {
       final runner = FakeProcessRunner()
         ..script(head, const RunOutcome(0, '1252c7f6\n', ''));
       final identity = await readBuildIdentity(
         buildNumber: 26120614,
+        startedAt: startedAt,
         runner: runner,
         projectRoot: '.',
       );
-      expect(identity.name, '26120614-1252c7f6');
+      expect(identity.name, '26120614-3605-1252c7f6');
       expect(identity.describe(), 'Build 26120614, commit 1252c7f6');
       expect(runner.lines, [head, diff]);
     });
@@ -78,12 +118,23 @@ void main() {
         ..script(diff, const RunOutcome(1, '', ''));
       final identity = await readBuildIdentity(
         buildNumber: 26120614,
+        startedAt: startedAt,
         runner: runner,
         projectRoot: '.',
       );
       expect(identity.dirty, isTrue);
-      expect(identity.name, '26120614-1252c7f6-dirty');
+      expect(identity.name, '26120614-3605-1252c7f6-dirty');
       expect(identity.describe(), endsWith('(uncommitted changes)'));
+    });
+
+    test('mmss is the UTC minute and second, padded', () {
+      final identity = BuildIdentity(
+        buildNumber: 26120700,
+        startedAt: DateTime.utc(2026, 12, 7, 0, 4, 9).toLocal(),
+        commit: 'abcdef01',
+        dirty: false,
+      );
+      expect(identity.name, '26120700-0409-abcdef01');
     });
 
     test('no repository is nogit, and the build goes on', () async {
@@ -93,17 +144,19 @@ void main() {
           const RunOutcome(128, '', 'fatal: not a git repository'),
         );
       final identity = await readBuildIdentity(
-        buildNumber: 5,
+        buildNumber: 26120614,
+        startedAt: startedAt,
         runner: runner,
         projectRoot: '.',
       );
-      expect(identity.name, '5-$noGitCommit');
+      expect(identity.name, '26120614-3605-$noGitCommit');
       expect(runner.lines, [head]);
     });
 
     test('no git binary is nogit too', () async {
       final identity = await readBuildIdentity(
-        buildNumber: 5,
+        buildNumber: 26120614,
+        startedAt: startedAt,
         runner: _ThrowingRunner(),
         projectRoot: '.',
       );

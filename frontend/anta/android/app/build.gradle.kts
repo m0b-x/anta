@@ -18,6 +18,12 @@ if (hasReleaseKeystore) {
 }
 val allowDebugSigning =
     findProperty("antaAllowDebugSigning")?.toString()?.toBoolean() ?: false
+// The lowest versionCode the release tool stamps (the UTC hour 2026-01-01 00h
+// as yyMMddHH). A release below it carries the pubspec's `+1`, which the
+// phone, once it holds a stamped build, refuses as a downgrade. It equals
+// minBuildNumber in tool/release/src/build_identity.dart; test/release holds
+// the two together.
+val firstStampedVersionCode = 26010100
 
 android {
     namespace = "com.alexzamfir.anta"
@@ -65,6 +71,24 @@ android {
 }
 
 tasks.configureEach {
+    // Registered before the keystore refusal below: doFirst runs its actions
+    // newest first, so a build missing both is told about the keystore first.
+    // No -PantaAllowDebugSigning exemption: a throwaway build installed with
+    // `flutter run` meets the same downgrade and the same uninstall.
+    if (name == "preReleaseBuild" && flutter.versionCode < firstStampedVersionCode) {
+        val versionCode = flutter.versionCode
+        doFirst {
+            throw GradleException(
+                "Release build refused: version code $versionCode is not a build " +
+                    "number. `release build` and `release install` stamp one, the " +
+                    "UTC hour as yyMMddHH. The phone refuses a version code lower " +
+                    "than the installed app's, and `flutter run` / `flutter install` " +
+                    "answer a refused install by uninstalling the app, which wipes " +
+                    "its data. Build with the release tool (tool/release), or pass " +
+                    "--build-number=<yyMMddHH in UTC>."
+            )
+        }
+    }
     if (name == "preReleaseBuild" && !hasReleaseKeystore && !allowDebugSigning) {
         doFirst {
             throw GradleException(

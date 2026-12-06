@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/qa/src/adb.dart';
 import '../../tool/qa/src/errors.dart';
+import '../../tool/release/release.dart' as release;
 import '../../tool/release/src/install.dart';
 
 const String _mismatch =
@@ -67,8 +68,13 @@ void main() {
         serial: 'R58M',
         output: output,
       );
-      expect(message, contains('newer build'));
-      expect(message, contains('--build-number'));
+      expect(message, contains('a higher build number'));
+      expect(message, contains('clock was ahead'));
+      expect(
+        message,
+        contains("--build-number with a stamp above the phone's"),
+      );
+      expect(message, isNot(contains('above any made earlier')));
       expect(message, isNot(contains('pubspec')));
       expect(message.toLowerCase(), isNot(contains('uninstall')));
     },
@@ -78,6 +84,19 @@ void main() {
     expect(
       installFailureMessage(InstallProblem.unknown, serial: 'X', output: ' '),
       'adb install failed on X.',
+    );
+  });
+
+  test('install refuses a bad --build-number before it asks adb', () async {
+    await expectLater(
+      release.ReleaseCommandRunner().run(['install', '--build-number', '5']),
+      throwsA(
+        isA<UsageFailure>().having(
+          (e) => e.message,
+          'message',
+          startsWith('--build-number'),
+        ),
+      ),
     );
   });
 

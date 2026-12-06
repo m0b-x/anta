@@ -105,6 +105,21 @@ void main() {
     expect(missing.fix, contains('not verified'));
   });
 
+  test('checkApksigner on Windows warns when no Java runs the jar', () {
+    const jar = r'C:\sdk\build-tools\36.1.0\lib\apksigner.jar';
+    final noJava = checkApksigner(jar, windows: true);
+    expect(noJava.status, CheckStatus.warn);
+    expect(noJava.detail, allOf(startsWith(jar), contains('no Java')));
+    expect(noJava.fix, contains('JAVA_HOME'));
+    final withJava = checkApksigner(
+      jar,
+      windows: true,
+      java: r'C:\jdk\bin\java.exe',
+    );
+    expect(withJava.status, CheckStatus.ok);
+    expect(withJava.detail, '$jar, run by C:\\jdk\\bin\\java.exe');
+  });
+
   test('checkSymbolsArchive counts the builds and warns above 2 GB', () {
     final small = checkSymbolsArchive(
       builds: 3,

@@ -27,6 +27,13 @@ const List<String> mappingPathParts = [
 const String archivedMappingName = 'mapping.txt.gz';
 const String buildInfoName = 'build.txt';
 
+/// The suffix of the folder an archive is written into before it takes its
+/// own name; such a folder is an archive that never finished.
+const String partialSuffix = '.partial';
+
+/// The last part of [path], with either separator.
+String baseName(String path) => path.split(RegExp(r'[\\/]')).last;
+
 /// The archive size above which `release doctor` asks for a prune by hand.
 const int symbolsArchiveWarnBytes = 2 * 1024 * 1024 * 1024;
 
@@ -112,29 +119,54 @@ String describeArchivedBuild({
   ].join('\n');
 }
 
-/// Writes [plan]'s folder afresh, so the same identity built twice keeps
-/// only the later build.
+/// Writes [plan]'s folder whole or not at all: into `<folder>.partial`
+/// first, which takes the folder's name only once every file is in it.
+///
+/// A filesystem failure (a file held open, a full disk) is a [BuildFailure]
+/// that fails the run, so `release install` does not go on to put a build on
+/// the phone whose symbols were not kept: that is what the archive exists to
+/// prevent. The APK at [apkPath] is named as good all the same.
 Future<void> writeSymbolArchive(
   SymbolArchivePlan plan, {
   required String buildInfo,
+  required String apkPath,
 }) async {
-  final folder = Directory(plan.folder);
-  if (folder.existsSync()) folder.deleteSync(recursive: true);
-  folder.createSync(recursive: true);
-  for (final source in plan.symbolFiles) {
-    final name = source.split(RegExp(r'[\\/]')).last;
-    File(source).copySync(joinPath(plan.folder, [name]));
+  final partial = Directory('${plan.folder}$partialSuffix');
+  try {
+    if (partial.existsSync()) partial.deleteSync(recursive: true);
+    partial.createSync(recursive: true);
+    for (final source in plan.symbolFiles) {
+      File(source).copySync(joinPath(partial.path, [baseName(source)]));
+    }
+    final mapping = plan.mappingFile;
+    if (mapping != null) {
+      // Streamed: R8's map runs to tens of megabytes of text.
+      final sink = File(
+        joinPath(partial.path, [archivedMappingName]),
+      ).openWrite();
+      try {
+        await sink.addStream(File(mapping).openRead().transform(gzip.encoder));
+      } finally {
+        await sink.close();
+      }
+    }
+    File(joinPath(partial.path, [buildInfoName])).writeAsStringSync(buildInfo);
+    final folder = Directory(plan.folder);
+    if (folder.existsSync()) folder.deleteSync(recursive: true);
+    partial.renameSync(plan.folder);
+  } on FileSystemException catch (e) {
+    throw BuildFailure(
+      'could not archive the symbols into ${plan.folder}: '
+      '${_describeFileSystemError(e)}. The APK at $apkPath is good.',
+    );
   }
-  final mapping = plan.mappingFile;
-  if (mapping != null) {
-    // Streamed: R8's map runs to tens of megabytes of text.
-    await File(mapping)
-        .openRead()
-        .transform(gzip.encoder)
-        .pipe(File(joinPath(plan.folder, [archivedMappingName])).openWrite());
-  }
-  File(joinPath(plan.folder, [buildInfoName])).writeAsStringSync(buildInfo);
 }
+
+String _describeFileSystemError(FileSystemException e) => [
+  e.message,
+  if (e.osError != null) e.osError!.message.trim(),
+  if (e.path != null) 'path = ${e.path}',
+].where((part) => part.isNotEmpty).join(', ');
 
 /// The build number an archive folder's name starts with, or null for a
 /// folder the tool did not name.
@@ -143,26 +175,47 @@ int? archivedBuildNumber(String folderName) {
   return match == null ? null : int.tryParse(match.group(1)!);
 }
 
-/// Newest first: the higher build number, then the later name; folders
-/// without a build number go last.
+/// The `mmss` after an archive folder's build number, or null for a folder
+/// named before builds carried one (`<buildNumber>-<commit>[-dirty]`).
+int? _archivedMinuteSecond(String folderName) {
+  final match = RegExp(r'^\d+-(\d{4})-').firstMatch(folderName);
+  return match == null ? null : int.parse(match.group(1)!);
+}
+
+/// Newest first: the higher build number, then the later `mmss`, then the
+/// later name. A folder without `mmss` (the older shape) goes after the timed
+/// ones of its number, and folders without a build number go last.
 List<String> orderArchivedBuilds(Iterable<String> folderNames) =>
     folderNames.toList()..sort((a, b) {
       final byNumber = (archivedBuildNumber(b) ?? -1).compareTo(
         archivedBuildNumber(a) ?? -1,
       );
-      return byNumber != 0 ? byNumber : b.compareTo(a);
+      if (byNumber != 0) return byNumber;
+      final byTime = (_archivedMinuteSecond(b) ?? -1).compareTo(
+        _archivedMinuteSecond(a) ?? -1,
+      );
+      return byTime != 0 ? byTime : b.compareTo(a);
     });
+
+/// The archive's build folders under [root]; a `.partial` one is an archive
+/// that never finished and is no build.
+Iterable<Directory> _buildFolders(Directory root) => root
+    .listSync()
+    .whereType<Directory>()
+    .where((d) => !d.path.endsWith(partialSuffix));
 
 /// The archived builds under [projectRoot], newest first.
 List<String> listArchivedBuilds(String projectRoot) {
   final root = Directory(joinPath(projectRoot, [symbolsArchiveDir]));
   if (!root.existsSync()) return const [];
-  return orderArchivedBuilds(
-    root.listSync().whereType<Directory>().map(
-      (d) => d.path.split(RegExp(r'[\\/]')).last,
-    ),
-  );
+  return orderArchivedBuilds(_buildFolders(root).map((d) => baseName(d.path)));
 }
+
+/// The names of the files one archived build's [folder] holds.
+List<String> archivedFileNames(String folder) => [
+  for (final entity in Directory(folder).listSync())
+    if (entity is File) baseName(entity.path),
+];
 
 /// Picks the build `release symbolize` reads: [requested] as a folder name
 /// or a build number, else the newest of [ordered].
@@ -193,12 +246,17 @@ String selectArchivedBuild(List<String> ordered, String? requested) {
 }
 
 /// Picks the symbols file of one archived build: the one for [abi] (`arm64`,
-/// `arm` or `x64`), else the only one the folder holds.
-String selectSymbolsFile(List<String> fileNames, String? abi) {
+/// `arm` or `x64`), else the only one the folder holds. [build] is the
+/// build's folder name, for the messages.
+String selectSymbolsFile(
+  List<String> fileNames,
+  String? abi, {
+  required String build,
+}) {
   final symbols = fileNames.where((n) => n.endsWith('.symbols')).toList()
     ..sort();
   if (symbols.isEmpty) {
-    throw UsageFailure('this build holds no .symbols file');
+    throw UsageFailure('$symbolsArchiveDir/$build/ holds no .symbols file');
   }
   if (abi != null) {
     final target = TargetAbi.parse(abi);
@@ -224,8 +282,7 @@ String selectSymbolsFile(List<String> fileNames, String? abi) {
   if (!root.existsSync()) return (builds: 0, bytes: 0);
   var builds = 0;
   var bytes = 0;
-  for (final entity in root.listSync()) {
-    if (entity is! Directory) continue;
+  for (final entity in _buildFolders(root)) {
     builds++;
     for (final file in entity.listSync(recursive: true).whereType<File>()) {
       bytes += file.lengthSync();

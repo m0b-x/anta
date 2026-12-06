@@ -28,7 +28,7 @@ class BuildOptions {
     this.clean = false,
     this.codegen = true,
     this.allowDebugSigning = false,
-    this.buildNumber,
+    required this.buildNumber,
   });
 
   final TargetAbi abi;
@@ -43,9 +43,10 @@ class BuildOptions {
   /// cannot install over the real app.
   final bool allowDebugSigning;
 
-  /// The APK's versionCode; null leaves the pubspec's. The commands always
-  /// stamp one, so two builds can be told apart on the phone.
-  final int? buildNumber;
+  /// The APK's versionCode, always stamped: two builds can then be told apart
+  /// on the phone, and Gradle refuses the pubspec's own as below
+  /// `minBuildNumber`.
+  final int buildNumber;
 
   BuildOptions withAbi(TargetAbi abi) => BuildOptions(
     abi: abi,
@@ -112,7 +113,7 @@ Step buildApkStep(Toolchain tools, BuildOptions options) => Step(
     ...options.abi.buildFlags,
     '--obfuscate',
     '--split-debug-info=$debugInfoDir',
-    if (options.buildNumber != null) '--build-number=${options.buildNumber}',
+    '--build-number=${options.buildNumber}',
     if (options.allowDebugSigning) '-P$allowDebugSigningProperty=true',
   ],
 );
