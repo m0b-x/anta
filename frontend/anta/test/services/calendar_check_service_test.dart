@@ -172,7 +172,7 @@ void main() {
     expect(await service.setEnabled(id, false), isFalse);
   });
 
-  test('save takes enabled and the position from the live row', () async {
+  test('save leaves enabled and the position as stored', () async {
     final id = await save();
     final editorCopy = CalendarChecks.byId(id)!;
     await service.setEnabled(id, false);
@@ -189,6 +189,37 @@ void main() {
     final stored = await row(id);
     expect(stored.enabled, isFalse);
     expect(stored.sortOrder, editorCopy.sortOrder);
+  });
+
+  test('save cannot resume a pause the service has not read', () async {
+    final id = await save();
+    // Straight through the DAO: the service's cache still says enabled, as
+    // it does when the re-read after a pause failed.
+    await db.calendarCheckDao.setEnabled(id, false);
+    expect(service.checks.single.enabled, isTrue);
+
+    expect(
+      await service.save(CalendarChecks.byId(id)!.copyWith(name: 'Edited')),
+      isTrue,
+    );
+
+    final stored = await row(id);
+    expect(stored.enabled, isFalse);
+    expect(stored.name, 'Edited');
+    final published = CalendarChecks.byId(id)!;
+    expect(published.enabled, isFalse);
+    expect(published.name, 'Edited');
+  });
+
+  test('an unchanged save right after create writes nothing', () async {
+    final id = await save();
+    final before = await row(id);
+
+    expect(await service.save(CalendarChecks.byId(id)!), isTrue);
+
+    final after = await row(id);
+    expect(after.version, before.version);
+    expect(after.hlcTimestamp, before.hlcTimestamp);
   });
 
   test('save trims the name, and a name of spaces is no name', () async {

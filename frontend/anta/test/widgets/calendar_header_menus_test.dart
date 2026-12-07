@@ -731,5 +731,66 @@ void main() {
       expect(width, greaterThan(AppTheme.menuWidth));
       expect(width, lessThanOrEqualTo(AppTheme.menuMaxWidth));
     });
+
+    for (final locale in const [Locale('de'), Locale('ro')]) {
+      testWidgets('the view menu with four pages and three formats fits a '
+          '360 × 780 screen at text scale 2.0 (${locale.languageCode})', (
+        tester,
+      ) async {
+        const screen = Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = screen;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final picked = <CalendarFormat>[];
+        await tester.pumpWidget(
+          host(
+            locale: locale,
+            title: CalendarViewMenu(
+              page: CalendarViewPage.calendar,
+              onPageSelected: (_) {},
+              format: CalendarFormat.month,
+              onFormatSelected: picked.add,
+            ),
+          ),
+        );
+        await open(tester, title);
+        expect(tester.takeException(), isNull);
+
+        final items = find.byWidgetPredicate((w) => w is PopupMenuItem);
+        expect(items, findsNWidgets(7));
+        final rects = [
+          for (final element in items.evaluate())
+            tester.getRect(find.byWidget(element.widget)),
+        ];
+        for (final (i, rect) in rects.indexed) {
+          expect(rect.left, greaterThanOrEqualTo(0), reason: 'row $i');
+          expect(rect.top, greaterThanOrEqualTo(0), reason: 'row $i');
+          expect(rect.right, lessThanOrEqualTo(screen.width), reason: 'row $i');
+          expect(
+            rect.bottom,
+            lessThanOrEqualTo(screen.height),
+            reason: 'row $i',
+          );
+          // The app's menus draw 44 dp rows (the mock's geometry), so the
+          // floor a row keeps at 2.0 is that height, not Material's 48.
+          expect(
+            rect.height,
+            greaterThanOrEqualTo(AppTheme.menuItemHeight),
+            reason: 'row $i',
+          );
+        }
+        expect(
+          rects.last.contains(tester.getCenter(weekRow)),
+          isTrue,
+          reason: 'Week is the last row',
+        );
+
+        await tester.tap(weekRow);
+        await tester.pumpAndSettle();
+        expect(picked, [CalendarFormat.week]);
+      });
+    }
   });
 }

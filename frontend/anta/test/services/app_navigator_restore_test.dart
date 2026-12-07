@@ -153,6 +153,39 @@ void main() {
     await teardownApp(tester);
   });
 
+  // Opened from the drawer, Checks sits on the root alone: nothing is put
+  // beneath it, so back leaves to the root.
+  for (final (what, stack) in [
+    ('alone', const [NavDestination(NavDestinationKind.calendarChecks)]),
+    (
+      'over the overview over the calendar',
+      const [
+        NavDestination(NavDestinationKind.calendar),
+        NavDestination(NavDestinationKind.calendarOverview),
+        NavDestination(NavDestinationKind.calendarChecks),
+      ],
+    ),
+  ]) {
+    testWidgets('parked on Checks $what restores that stack, Checks on top', (
+      tester,
+    ) async {
+      await tester.runAsync(() => settings.saveLastLocationStack(stack));
+      await pumpApp(tester);
+      observer.clear();
+
+      await restore(tester);
+
+      expect(restoredDestinations(), stack);
+      final page = pageOf(
+        observer.pushed.last,
+        AppNavigator.navigatorKey.currentContext!,
+      );
+      expect(page, isA<CalendarChecksPage>());
+
+      await teardownApp(tester);
+    });
+  }
+
   testWidgets('parked on All notes restores it in all mode', (tester) async {
     await settings.saveLastLocationStack(const [
       NavDestination(NavDestinationKind.allNotes),

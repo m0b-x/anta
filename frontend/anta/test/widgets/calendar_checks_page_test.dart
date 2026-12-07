@@ -12,12 +12,15 @@ import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/event_alerts.dart';
+import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_de.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/l10n/app_localizations_ro.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
@@ -29,25 +32,32 @@ import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/public_holiday_service.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/calendar_header_menus.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 
-/// A calendar bloc that counts the whole loads it is asked for and keeps
-/// them from the event store, which a widget test under FakeAsync must not
-/// open.
+/// A calendar bloc that counts the whole loads and records the view
+/// refreshes it is asked for, and keeps both from the event store, which a
+/// widget test under FakeAsync must not open.
 class _RecordingCalendarBloc extends CalendarBloc {
   _RecordingCalendarBloc()
     : super(service: Completer<CalendarEventService>().future);
 
   int fullLoads = 0;
+  final List<RefreshCalendarView> refreshes = [];
 
   @override
   void add(CalendarPageEvent event) {
     if (event is LoadCalendarEvents) {
       fullLoads++;
+      return;
+    }
+    if (event is RefreshCalendarView) {
+      refreshes.add(event);
       return;
     }
     super.add(event);
@@ -82,6 +92,7 @@ void main() {
 
   final en = AppLocalizationsEn();
   final de = AppLocalizationsDe();
+  final ro = AppLocalizationsRo();
 
   final gym = CalendarEvent(
     id: 'e-gym',
@@ -288,6 +299,81 @@ void main() {
     });
   });
 
+  group('the Calendar settings round trip', () {
+    // The real settings page opens above, bound to this suite's database so
+    // it never reaches `path_provider`.
+    setUp(() async {
+      SettingsService.reset();
+      CalendarEventService.reset();
+      PublicHolidayService.reset();
+      SettingsService.forTesting(db);
+      await CalendarEventService.forTesting(db);
+      await PublicHolidayService.forTesting(db);
+    });
+
+    tearDown(() {
+      CalendarEventService.reset();
+      PublicHolidayService.reset();
+      SettingsService.reset();
+      // The settings page's read of the all-day default publishes its minute
+      // app-wide.
+      EventAlerts.configureDefaultDayMinute(null);
+    });
+
+    /// Drift answers on futures `FakeAsync` alone never completes, so real
+    /// time and pumped frames are interleaved, as the settings suites do.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 14; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    Future<void> openSettings(WidgetTester tester) async {
+      await tester.tap(byId(SemanticsIds.checksMore));
+      await tester.pumpAndSettle();
+      await tester.tap(byId(SemanticsIds.calendarSettingsOpen));
+      await settle(tester);
+      expect(byId(SemanticsIds.settingsBarCalendar), findsOneWidget);
+    }
+
+    testWidgets('back from Calendar settings re-emits the calendar with its '
+        'ledger', (tester) async {
+      await open(tester, beneath: const [NavDestinationKind.calendar]);
+      await openSettings(tester);
+      expect(bloc.refreshes, isEmpty, reason: 'only on the way back');
+
+      AppNavigator.navigatorKey.currentState!.pop();
+      await settle(tester);
+      expect(find.byType(CalendarChecksPage), findsOneWidget);
+      expect(bloc.refreshes, [const RefreshCalendarView(refreshLedger: true)]);
+    });
+
+    testWidgets('a page gone while Calendar settings was open sends nothing', (
+      tester,
+    ) async {
+      await open(tester, beneath: const [NavDestinationKind.calendar]);
+      final checksRoute = ModalRoute.of(
+        tester.element(find.byType(CalendarChecksPage)),
+      )!;
+      await openSettings(tester);
+      final navigator = AppNavigator.navigatorKey.currentState!;
+      navigator.removeRoute(checksRoute);
+      await settle(tester);
+      expect(
+        find.byType(CalendarChecksPage, skipOffstage: false),
+        findsNothing,
+      );
+
+      navigator.pop();
+      await settle(tester);
+      expect(find.text('stub calendar'), findsOneWidget);
+      expect(bloc.refreshes, isEmpty);
+    });
+  });
+
   group('the title menu', () {
     testWidgets('lists the four views, Checks checked, and returns to each '
         'view beneath without stacking', (tester) async {
@@ -416,17 +502,97 @@ void main() {
   });
 
   group('look', () {
-    testWidgets('de at 2.0 on 360 × 780: nothing overflows, the title and '
-        'both rows read whole', (tester) async {
-      await open(tester, locale: const Locale('de'), textScale: 2.0);
-      expect(tester.takeException(), isNull);
-      expect(find.text(de.calendarChecks), findsOneWidget);
-      expect(find.text(de.calendarCheckEmpty), findsOneWidget);
-      expect(find.text(de.calendarCheckAdd), findsOneWidget);
-      final add = tester.getRect(byId(SemanticsIds.checksEmptyAdd));
-      expect(add.bottom, lessThanOrEqualTo(780));
-      expect(add.right, lessThanOrEqualTo(360));
+    testWidgets('the body pads its bottom by bodyBottom and the larger inset', (
+      tester,
+    ) async {
+      tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+      addTearDown(tester.view.resetViewPadding);
+      await open(tester);
+      double bottom() =>
+          (tester
+                      .widget<SliverPadding>(
+                        find.descendant(
+                          of: byId(SemanticsIds.checksBody),
+                          matching: find.byType(SliverPadding),
+                        ),
+                      )
+                      .padding
+                  as EdgeInsets)
+              .bottom;
+      expect(bottom(), FormMetrics.bodyBottom + 34);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      expect(bottom(), FormMetrics.bodyBottom + 320, reason: 'the keyboard');
+
+      tester.view.resetViewInsets();
+      tester.view.resetViewPadding();
+      await tester.pump();
+      expect(bottom(), FormMetrics.bodyBottom);
     });
+
+    const phone = Size(360, 780);
+    for (final (locale, l10n) in [
+      (const Locale('de'), de),
+      (const Locale('ro'), ro),
+    ]) {
+      for (final brightness in Brightness.values) {
+        testWidgets('${locale.languageCode} at 2.0 on 360 × 780, '
+            '${brightness.name}: the bar holds its three controls, the body '
+            'its line over a whole row', (tester) async {
+          await open(
+            tester,
+            locale: locale,
+            textScale: 2.0,
+            surface: phone,
+            brightness: brightness,
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.text(l10n.calendarChecks), findsOneWidget);
+
+          final toolbar = tester.getRect(find.byType(NavigationToolbar));
+          for (final (what, finder) in [
+            ('the title menu', find.byType(CalendarViewMenu)),
+            ('+', byId(SemanticsIds.checksAdd)),
+            ('⋮', byId(SemanticsIds.checksMore)),
+          ]) {
+            final rect = tester.getRect(finder);
+            expect(rect.left, greaterThanOrEqualTo(toolbar.left), reason: what);
+            expect(rect.top, greaterThanOrEqualTo(toolbar.top), reason: what);
+            expect(rect.right, lessThanOrEqualTo(toolbar.right), reason: what);
+            expect(
+              rect.bottom,
+              lessThanOrEqualTo(toolbar.bottom),
+              reason: what,
+            );
+          }
+          for (final id in [SemanticsIds.checksAdd, SemanticsIds.checksMore]) {
+            final size = tester.getSize(byId(id));
+            expect(
+              size.width,
+              greaterThanOrEqualTo(kMinInteractiveDimension),
+              reason: id,
+            );
+            expect(
+              size.height,
+              greaterThanOrEqualTo(kMinInteractiveDimension),
+              reason: id,
+            );
+          }
+
+          final caption = tester.getRect(byId(SemanticsIds.checksEmpty));
+          final add = tester.getRect(byId(SemanticsIds.checksEmptyAdd));
+          expect(add.top, greaterThanOrEqualTo(caption.bottom));
+          expect(
+            add.height,
+            greaterThanOrEqualTo(RowMetrics.singleLineMinHeight),
+          );
+          expect(add.left, greaterThanOrEqualTo(0));
+          expect(add.right, lessThanOrEqualTo(phone.width));
+        });
+      }
+    }
 
     testWidgets('412 × 915 at 1.0 lays out clean', (tester) async {
       await open(tester, surface: const Size(412, 915));

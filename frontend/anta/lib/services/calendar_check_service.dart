@@ -198,9 +198,11 @@ class CalendarCheckService {
   }
 
   /// Writes [check] back in place — an edit. Keeps its `created_at`, and
-  /// takes `enabled` and the position from the live row: the editor's copy
-  /// can be older than a pause made while it was open, and [setEnabled] is
-  /// the one writer of `enabled`. The name is trimmed as [create] trims it.
+  /// never writes `enabled` or the position: the companion leaves both
+  /// columns as stored, since the editor's copy — and this service's cache,
+  /// when a re-read after a pause failed — can be older than the row, and
+  /// [setEnabled] is the one writer of `enabled`. The name is trimmed as
+  /// [create] trims it.
   ///
   /// Refused (`false`) for a check no longer live — the editor may be open
   /// on a row a pull tombstones underneath it, and the upsert would
@@ -210,15 +212,14 @@ class CalendarCheckService {
     return _serialize(() async {
       final stored = _liveById(check.id);
       if (stored == null || !stored.isReadable) return false;
-      final normalised = _normalised(
-        check.copyWith(
-          name: check.name.trim(),
-          enabled: stored.enabled,
-          sortOrder: stored.sortOrder,
+      final normalised = _normalised(check.copyWith(name: check.name.trim()));
+      if (normalised == null) return false;
+      await _dao.upsertCheck(
+        _toCompanion(normalised).copyWith(
+          enabled: const Value.absent(),
+          sortOrder: const Value.absent(),
         ),
       );
-      if (normalised == null) return false;
-      await _dao.upsertCheck(_toCompanion(normalised));
       await _load();
       return true;
     });

@@ -1,15 +1,15 @@
 # Every place the drawer opens, and back to the folder root with the drawer
-# closed (D1, D3): Calendar, Overview and Report by system back — their bars
-# draw AppBar's implied arrow, which carries no id — and Categories, Alerts,
-# Counters and How to use ANTA by the bar's arrow (nav-back). The Settings
-# row is the hub flows' way in; About is 12_dialogs.
+# closed (D1, D3): Calendar, Overview, Report and Checks by system back —
+# their bars draw AppBar's implied arrow, which carries no id — and
+# Categories, Alerts, Counters and How to use ANTA by the bar's arrow
+# (nav-back). The Settings row is the hub flows' way in; About is 12_dialogs.
 # - Each page is known by an id only it carries: the calendar's add button,
-#   the overview's title, the report's body, the categories page's add
-#   button, the two settings bars, the guide hub's list (guide-hub, the
-#   hub of every guide since docs/guide-hub-roadmap.md D1; 20_guide_books
-#   walks into the books).
-# - How to use ANTA sits low in the list, so it is scrolled to inside the
-#   list before the tap (--in id:drawer-list).
+#   the overview's title, the report's body, the checks page's body (it
+#   carries it in every state), the categories page's add button, the two
+#   settings bars, the guide hub's list (guide-hub, the hub of every guide
+#   since docs/guide-hub-roadmap.md D1; 20_guide_books walks into the books).
+# - Counters and How to use ANTA sit low in the list, so each is scrolled to
+#   inside the list before its tap (--in id:drawer-list).
 tap id:nav-menu
 wait id:drawer-calendar
 tap id:drawer-calendar
@@ -33,6 +33,13 @@ wait id:create-folder
 expect --absent id:report-body --absent id:drawer-settings
 tap id:nav-menu
 wait id:drawer-calendar
+tap id:drawer-calendar-checks
+wait id:checks-body
+key back
+wait id:create-folder
+expect --absent id:checks-body --absent id:drawer-settings
+tap id:nav-menu
+wait id:drawer-calendar
 tap id:drawer-calendar-categories
 wait id:category-add
 tap id:nav-back
@@ -47,6 +54,7 @@ wait id:create-folder
 expect --absent id:settings-bar-alerts --absent id:drawer-settings
 tap id:nav-menu
 wait id:drawer-calendar
+scroll-to id:drawer-counters --in id:drawer-list
 tap id:drawer-counters
 wait id:settings-bar-counters
 tap id:nav-back

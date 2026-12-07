@@ -240,6 +240,15 @@ void main() {
     final checkWrites = <String, Future<void> Function(AppDatabase)>{
       'upsertCheck': (db) =>
           db.calendarCheckDao.upsertCheck(check('c1', 'Before')),
+      'upsertCheck (edit)': (db) async {
+        await db.calendarCheckDao.upsertCheck(check('c1', 'First'));
+        await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
+      },
+      'upsertCheck (resurrect)': (db) async {
+        await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
+        await db.calendarCheckDao.softDeleteById('c1');
+        await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
+      },
       'setEnabled': (db) async {
         await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
         await db.calendarCheckDao.setEnabled('c1', false);

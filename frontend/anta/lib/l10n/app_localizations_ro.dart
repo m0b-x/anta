@@ -6973,7 +6973,7 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get calendarCheckEmpty =>
-      'O verificare este o regulă pe care o respecți — cardio de 5 ori pe săptămână, de exemplu. În fiecare zi, săptămână, lună sau an, ea este respectată sau ratată.';
+      'O verificare este o regulă pe care o respecți — cardio de 5 ori pe săptămână, de exemplu. În fiecare zi, săptămână, lună sau an, este respectată sau ratată.';
 
   @override
   String get settingsHubSearchHint => 'Caută în setări';
