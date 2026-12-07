@@ -68,6 +68,7 @@ import 'package:anta/widgets/agenda_list_view.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
 import 'package:anta/widgets/agenda_year_scroll.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
+import 'package:anta/widgets/calendar_header_menus.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/form_menu_item.dart';
@@ -912,11 +913,12 @@ void main() {
         findsOneWidget,
       );
       expect(id(SemanticsIds.calendarFormatMonth), findsNothing);
-      // The three pages and nothing under them: the modes left the menu.
+      // The calendar's pages and nothing under them: the modes left the menu.
       expect(id(SemanticsIds.calendarReportOpen), findsOneWidget);
+      expect(id(SemanticsIds.calendarChecksOpen), findsOneWidget);
       expect(
         find.byWidgetPredicate((w) => w is PopupMenuItem),
-        findsNWidgets(3),
+        findsNWidgets(CalendarViewPage.values.length),
       );
       expect(find.byType(PopupMenuDivider), findsNothing);
     });
