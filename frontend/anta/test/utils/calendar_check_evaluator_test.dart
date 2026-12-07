@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
@@ -13,6 +14,7 @@ import 'package:anta/models/date_range.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_report_service.dart';
 import 'package:anta/utils/calendar_check_evaluator.dart';
+import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/calendar_report_builder.dart';
 
 const EffectiveProfile _hours = EffectiveProfile(
@@ -182,7 +184,29 @@ void main() {
       );
     });
 
-    test('a pending sample is dropped; a later day is planned', () {
+    test('the filter reads as far into a text as the number reader', () {
+      final within = 'x' * (CheckMetrics.scanMaxChars - 'Spin'.length);
+      final past = 'x' * CheckMetrics.scanMaxChars;
+      final long = setOf(
+        [a],
+        [s('a', day(2026, 11, 30)), s('a', day(2026, 12, 1))],
+        overrides: {
+          'a': {
+            day(2026, 11, 30): '${within}Spin',
+            day(2026, 12, 1): '${past}Spin',
+          },
+        },
+      );
+      final taken = CalendarCheckEvaluator.evidence(
+        check([rule(CheckMeasure.times, contains: 'spin')]),
+        week,
+        long,
+        today: closedToday,
+      ).rules.single.rows;
+      expect(taken.map((r) => r.day), [day(2026, 11, 30)]);
+    });
+
+    test('a pending sample is planned, never counted; so is a later day', () {
       final today = day(2026, 12, 2);
       final planned = setOf(
         [a, b],
@@ -195,11 +219,37 @@ void main() {
       );
       final times = only(rule(CheckMeasure.times), planned, today: today);
       expect(times.value, 1);
-      expect(times.planned, 2);
-      expect(
-        only(rule(CheckMeasure.minutes), planned, today: today).planned,
-        0,
+      expect(times.planned, 3);
+      final minutes = only(rule(CheckMeasure.minutes), planned, today: today);
+      expect(minutes.value, 45);
+      expect(minutes.planned, 45, reason: "today's pending session");
+      expect(only(rule(CheckMeasure.days), planned, today: today).planned, 3);
+      final rows = CalendarCheckEvaluator.evidence(
+        check([rule(CheckMeasure.times)]),
+        week,
+        planned,
+        today: today,
+      ).rules.single.rows;
+      final pending = rows.singleWhere((r) => r.day == today);
+      expect(pending.planned, isTrue);
+      expect(pending.missed, isFalse);
+    });
+
+    test('days: a planned day already counted plans no day', () {
+      final today = day(2026, 12, 2);
+      final days = only(
+        rule(CheckMeasure.days),
+        setOf(
+          [a, b],
+          [
+            s('b', today),
+            s('a', today, pending: true),
+            s('b', day(2026, 12, 4)),
+          ],
+        ),
+        today: today,
       );
+      expect((days.value, days.planned), (1, 1));
     });
 
     test('tasks by the Report rule: per day, or once per period', () {
@@ -313,6 +363,27 @@ void main() {
           only(use(CheckNumberUse.average), numbers, today: today).planned,
           isNull,
         );
+      });
+
+      test("today's pending text joins the total's and the times' plan", () {
+        final today = day(2026, 12, 1);
+        final pending = setOf(
+          [n],
+          [
+            s('n', day(2026, 11, 30)),
+            s('n', today, pending: true),
+            s('n', day(2026, 12, 2)),
+          ],
+          overrides: numbers.overrides,
+        );
+        final total = only(use(CheckNumberUse.total), pending, today: today);
+        expect((total.value, total.planned), (30, 50));
+        final times = only(
+          use(CheckNumberUse.timesAtLeast, threshold: 40),
+          pending,
+          today: today,
+        );
+        expect((times.value, times.planned), (0, 1));
       });
     });
   });
@@ -431,6 +502,62 @@ void main() {
           CheckRuleState.open,
         );
       });
+
+      test('no value yet is open while running, unsatisfied once closed', () {
+        // A weigh-in with no number: the occurrence happened, no value did.
+        final blank = [s('e', day(2026, 11, 30))];
+        for (final use in [
+          CheckNumberUse.average,
+          CheckNumberUse.highest,
+          CheckNumberUse.lowest,
+        ]) {
+          for (final comparison in CheckComparison.values) {
+            final r = n(use, comparison);
+            final running = only(r, setOf([e], blank), today: friday);
+            expect(running.value, isNull);
+            expect(
+              running.state,
+              CheckRuleState.open,
+              reason: '$use $comparison',
+            );
+            expect(
+              only(r, setOf([e], blank)).state,
+              CheckRuleState.unsatisfied,
+              reason: '$use $comparison, closed',
+            );
+          }
+        }
+      });
+
+      test('the period stays open and the streak runs on', () {
+        final highest = check([
+          n(CheckNumberUse.highest, CheckComparison.atMost),
+        ]);
+        CheckPeriodResult judge(Map<DateTime, String> texts) =>
+            CalendarCheckEvaluator.judge(
+              highest,
+              week,
+              setOf([e], weighIn, overrides: {'e': texts}),
+              today: day(2026, 11, 30),
+            );
+        final monday = judge(const {});
+        expect(monday.state, CheckPeriodState.open);
+        expect(monday.decided, isFalse);
+        CheckPeriodResult kept() => CheckPeriodResult(
+          start: day(2026, 11, 23),
+          end: day(2026, 11, 29),
+          state: CheckPeriodState.kept,
+          running: false,
+          rules: const [],
+          fraction: 1,
+        );
+        expect(CalendarCheckEvaluator.streakOf([monday, kept(), kept()]), 2);
+        expect(judge(texts).state, CheckPeriodState.open, reason: '79 ≤ 80');
+        expect(
+          judge({day(2026, 11, 30): 'kg: 85'}).state,
+          CheckPeriodState.missed,
+        );
+      });
     });
 
     test('All and Any', () {
@@ -527,6 +654,127 @@ void main() {
       test('before half the period nothing is behind', () {
         expect(judge(const [], today: day(2026, 12, 1)).hint, CheckHint.none);
       });
+
+      test("today's pending occurrence counts toward the course", () {
+        final pendingToday = s('e', thursday, pending: true);
+        final result = judge([monday, pendingToday, ...ahead.take(2)]);
+        expect(result.rules.single.value, 1);
+        expect(result.rules.single.planned, 3);
+        expect(result.hint, CheckHint.onCourse);
+        expect(
+          judge([monday, ...ahead.take(2)]).hint,
+          CheckHint.behind,
+          reason: 'without it 1 + 2 < 4',
+        );
+      });
+
+      CheckPeriodResult mixed(
+        List<CheckRule> rules,
+        List<ReportSample> samples, {
+        CheckMatch match = CheckMatch.all,
+      }) => CalendarCheckEvaluator.judge(
+        check(rules, match: match),
+        week,
+        setOf([e], samples),
+        today: thursday,
+      );
+      final reaches = rule(CheckMeasure.times, target: 4); // 1 + 3 planned
+      final lags = rule(CheckMeasure.times, target: 5); // 1 + 3 < 5, behind
+      final cap = rule(
+        CheckMeasure.times,
+        target: 10,
+        comparison: CheckComparison.atMost,
+      );
+      final over = rule(
+        CheckMeasure.times,
+        target: 0,
+        comparison: CheckComparison.atMost,
+      );
+      final average = rule(
+        CheckMeasure.number,
+        number: const CheckNumber(key: 'kg', use: CheckNumberUse.average),
+      );
+
+      test('all: an open at-most rule does not veto on course', () {
+        final result = mixed([reaches, cap], [monday, ...ahead]);
+        expect(result.rules.map((r) => r.state), [
+          CheckRuleState.open,
+          CheckRuleState.open,
+        ]);
+        expect(result.hint, CheckHint.onCourse);
+      });
+
+      test('all: on course needs an open at-least rule, every one', () {
+        expect(mixed([cap], [monday, ...ahead]).hint, CheckHint.none);
+        expect(
+          mixed([reaches, lags], [monday, ...ahead]).hint,
+          CheckHint.behind,
+        );
+      });
+
+      test('any: one open at-least rule on course is enough', () {
+        expect(
+          mixed(
+            [lags, reaches],
+            [monday, ...ahead],
+            match: CheckMatch.any,
+          ).hint,
+          CheckHint.onCourse,
+        );
+      });
+
+      test('behind is judged over the open rules; a lost one is out', () {
+        final anyLost = mixed([over, lags], [monday], match: CheckMatch.any);
+        expect(anyLost.rules.first.state, CheckRuleState.lost);
+        expect(anyLost.state, CheckPeriodState.open);
+        expect(anyLost.hint, CheckHint.behind);
+        expect(
+          mixed([lags, cap], [monday]).hint,
+          CheckHint.behind,
+          reason: 'all: one open rule behind',
+        );
+        expect(
+          mixed([lags, average], [monday], match: CheckMatch.any).hint,
+          CheckHint.none,
+          reason: 'any: the average is open and not behind',
+        );
+      });
+
+      test('the pace waits past the halfway day of a 30-day month', () {
+        final november = span(day(2026, 11, 1), day(2026, 11, 30));
+        CheckPeriodResult on(int date) => CalendarCheckEvaluator.judge(
+          check([
+            rule(CheckMeasure.times, target: 10),
+          ], period: TargetPeriod.month),
+          november,
+          setOf([e], const []),
+          today: day(2026, 11, date),
+        );
+        expect(on(15).rules.single.behind, isFalse, reason: '15 ÷ 30 is half');
+        expect(on(15).hint, CheckHint.none);
+        expect(on(16).rules.single.behind, isTrue);
+        expect(on(16).hint, CheckHint.behind);
+      });
+
+      test('a daily check is never behind in the morning', () {
+        final oneDay = span(thursday, thursday);
+        CheckPeriodResult daily(List<ReportSample> samples) =>
+            CalendarCheckEvaluator.judge(
+              check([rule(CheckMeasure.times)], period: TargetPeriod.day),
+              oneDay,
+              setOf([e], samples),
+              today: thursday,
+            );
+        final morning = daily(const []);
+        expect(morning.state, CheckPeriodState.open);
+        expect(morning.rules.single.behind, isFalse);
+        expect(morning.hint, CheckHint.none);
+        expect(
+          daily([s('e', thursday, pending: true)]).hint,
+          CheckHint.onCourse,
+          reason: "tonight's session is still to come",
+        );
+      });
     });
   });
 
@@ -605,6 +853,30 @@ void main() {
       expect(future.running, isFalse);
     });
 
+    test('left-out starts resolved once decide as the stored days do', () {
+      final leftOut = check(
+        [rule(CheckMeasure.times)],
+        excused: {day(2026, 12, 3)},
+      );
+      final starts = const CalendarCheckPeriods(
+        TargetPeriod.week,
+        weekStart: DateTime.monday,
+      ).excusedStartsOf(leftOut.excused);
+      expect(starts, {week.start});
+      CheckPeriodState judge(DateRange within) => CalendarCheckEvaluator.judge(
+        leftOut,
+        within,
+        set,
+        today: closedToday,
+        excusedStarts: starts,
+      ).state;
+      expect(judge(week), CheckPeriodState.excused);
+      expect(
+        judge(span(day(2026, 11, 23), day(2026, 11, 29))),
+        isNot(CheckPeriodState.excused),
+      );
+    });
+
     test('the meter', () {
       CheckPeriodResult judge(List<CheckRule> rules, CheckMatch match) =>
           CalendarCheckEvaluator.judge(
@@ -634,6 +906,77 @@ void main() {
       expect(judge(two, CheckMatch.all).fraction, 0.5);
       expect(judge(two, CheckMatch.any).fraction, 1);
     });
+  });
+
+  group('evidence', () {
+    final thursday = day(2026, 12, 3);
+    final a = ev(
+      'a',
+      tracked: true,
+      perDay: true,
+      time: const EventTime(startMinute: 600, durationMinutes: 45),
+    );
+    final b = ev(
+      'b',
+      description: '- [x] one\n- [x] two',
+      time: const EventTime(startMinute: 480, durationMinutes: 30),
+    );
+    final set = setOf(
+      [a, b],
+      [
+        s('a', day(2026, 11, 30)),
+        s('b', day(2026, 11, 30)),
+        s('a', day(2026, 12, 1), missed: true),
+        s('a', day(2026, 12, 2)),
+        s('b', day(2026, 12, 2)),
+        s('a', thursday, pending: true),
+        s('b', day(2026, 12, 4)),
+      ],
+      overrides: {
+        'a': {
+          day(2026, 11, 30): 'kg: 3\n- [x] t',
+          day(2026, 12, 1): 'kg: 4\n- [x] m\n- [x] n',
+          day(2026, 12, 2): 'kg: 5',
+          thursday: 'kg: 6\n- [x] p',
+        },
+      },
+    );
+    num sumOf(Iterable<CheckEvidenceRow> rows) =>
+        rows.fold<num>(0, (sum, r) => sum + (r.added ?? 0));
+
+    for (final (measure, value, planned) in [
+      (CheckMeasure.times, 4, 2),
+      (CheckMeasure.days, 2, 2),
+      (CheckMeasure.minutes, 150, 75),
+      (CheckMeasure.hours, 2.5, 1.25),
+      (CheckMeasure.missed, 1, null),
+      (CheckMeasure.tasks, 1 + 2 + 2, null),
+      (CheckMeasure.number, 3 + 5, 6),
+    ]) {
+      test('${measure.name}: the counted rows add up to the value', () {
+        final evidence = CalendarCheckEvaluator.evidence(
+          check([
+            rule(
+              measure,
+              number: measure == CheckMeasure.number
+                  ? const CheckNumber(key: 'kg')
+                  : null,
+            ),
+          ]),
+          week,
+          set,
+          today: thursday,
+        );
+        final result = evidence.rules.single.result;
+        final rows = evidence.rules.single.rows;
+        expect((result.value, result.planned), (value, planned));
+        expect(sumOf(rows.where((r) => !r.planned)), result.value);
+        if (planned != null) {
+          expect(sumOf(rows.where((r) => r.planned)), planned);
+        }
+        expect(rows.where((r) => r.day == thursday).single.planned, isTrue);
+      });
+    }
   });
 
   group('streaks and the share', () {

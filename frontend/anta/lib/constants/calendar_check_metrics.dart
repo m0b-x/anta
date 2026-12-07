@@ -46,4 +46,33 @@ abstract final class CheckMetrics {
   /// The largest target or threshold a rule holds; a decoded one is clamped
   /// to `0..targetMax`.
   static const int targetMax = 999999;
+
+  /// A strip's slots per scale (the pages spec §2.4, §6), fixed so a step
+  /// from a short month or year to a long one never moves a mark (default
+  /// C): a week of days, one slot per day from the week start.
+  static const int weekDaySlots = DateTime.daysPerWeek;
+
+  /// A month of days: the longest month; slots past a month's length stay
+  /// blank.
+  static const int monthDaySlots = 31;
+
+  /// A month of weeks by their middle days: the most a month holds.
+  static const int monthWeekSlots = 5;
+
+  /// A year of weeks by their middle days, on a check's own page (§3.4):
+  /// the most an ISO year holds. The Checks page draws a weekly check's year
+  /// as twelve month shares instead.
+  static const int yearWeekSlots = 53;
+
+  /// Samplings `CalendarCheckReportService` keeps: a timeframe's spans and a
+  /// few history years.
+  static const int memoSamplings = 16;
+
+  /// Judged calendar years it keeps: every check's whole history —
+  /// `historyYears + 1` calendar years — with one to spare.
+  static const int memoYears = maxChecks * (historyYears + 2);
+
+  /// Texts a rule's "containing" filter keeps folded, by text: what one
+  /// timeframe's periods re-read for every rule and every check.
+  static const int foldedTextCacheSize = 512;
 }

@@ -3,7 +3,6 @@ import 'package:equatable/equatable.dart';
 import '../constants/analytics_metrics.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
-import '../constants/category_kinds.dart';
 import '../constants/category_profiles.dart';
 import '../constants/event_presence.dart';
 import '../constants/public_holidays.dart';
@@ -76,16 +75,9 @@ final class CheckReportInput {
 /// handler. Counting goes through `CalendarReportService.sampling` — the
 /// Report's own sampler — so a check's times are the Report's Events.
 class CalendarCheckReportService {
-  /// Samplings kept: a timeframe's spans and a few history years.
-  static const int memoSamplings = 16;
-
-  /// Judged calendar years kept: every check's whole history.
-  static const int memoYears =
-      CheckMetrics.maxChecks * (CheckMetrics.historyYears + 2);
-
   CalendarCheckReportService()
-    : _samplings = LruCache(maxSize: memoSamplings),
-      _years = LruCache(maxSize: memoYears);
+    : _samplings = LruCache(maxSize: CheckMetrics.memoSamplings),
+      _years = LruCache(maxSize: CheckMetrics.memoYears);
 
   final LruCache<_SamplingKey, CheckSampleSet> _samplings;
   final LruCache<_YearKey, CheckHistoryYear> _years;
@@ -133,6 +125,7 @@ class CalendarCheckReportService {
       for (final start in timeframe.periodsIn(periods, today: today))
         if (!start.isBefore(since)) start,
     ];
+    final excusedStarts = periods.excusedStartsOf(check.excused);
     final List<CheckPeriodResult> results;
     if (starts.isEmpty) {
       results = const [];
@@ -150,6 +143,7 @@ class CalendarCheckReportService {
             periods.spanOf(start),
             set,
             today: today,
+            excusedStarts: excusedStarts,
           ),
       ]);
     }
@@ -192,17 +186,28 @@ class CalendarCheckReportService {
       tally: tally,
       streak: holdsToday
           ? CalendarCheckEvaluator.streakOf(
-              _newestFirst(check, periods, since, input, scope, allowlist),
+              _newestFirst(
+                check,
+                periods,
+                since,
+                input,
+                scope,
+                allowlist,
+                excusedStarts,
+              ),
             )
           : 0,
       monthShares:
-          timeframe.scale == CheckScale.year &&
-              CalendarCheckPeriods.isShorter(check.period, TargetPeriod.month)
+          CheckTimeframe.formOf(check.period, timeframe.scale) ==
+              CheckRowForm.monthShares
           ? _monthSharesOf(timeframe, periods, results, since, today)
           : null,
     );
   }
 
+  /// The twelve months of a year timeframe; a month earlier than the one
+  /// holding the first period's middle day is before the start — a week
+  /// starting 30 March whose Thursday is in April leaves March with nothing.
   static List<CheckMonthShare> _monthSharesOf(
     CheckTimeframe timeframe,
     CalendarCheckPeriods periods,
@@ -211,8 +216,10 @@ class CalendarCheckReportService {
     DateTime today,
   ) {
     final year = timeframe.start.year;
+    final firstMiddle = periods.middleOf(since);
+    final firstMonth = DateTime.utc(firstMiddle.year, firstMiddle.month);
     return List.unmodifiable([
-      for (var month = 1; month <= 12; month++)
+      for (var month = 1; month <= DateTime.monthsPerYear; month++)
         () {
           var kept = 0, decided = 0;
           for (final result in results) {
@@ -228,7 +235,7 @@ class CalendarCheckReportService {
             decided: decided,
             running: !today.isBefore(first) && !today.isAfter(last),
             afterToday: first.isAfter(today),
-            beforeStart: last.isBefore(since),
+            beforeStart: first.isBefore(firstMonth),
           );
         }(),
     ]);
@@ -307,9 +314,19 @@ class CalendarCheckReportService {
       today: scope.today,
     );
     final all = _yearsOf(periods, since, scope.today);
+    final excusedStarts = periods.excusedStartsOf(check.excused);
     final read = [
       for (final year in all.take(years ?? all.length))
-        _year(check, year, periods, since, input, scope, allowlist),
+        _year(
+          check,
+          year,
+          periods,
+          since,
+          input,
+          scope,
+          allowlist,
+          excusedStarts,
+        ),
     ];
     final complete = read.length == all.length;
     final oldestFirst = [for (final year in read.reversed) ...year.periods];
@@ -319,7 +336,15 @@ class CalendarCheckReportService {
       allYears: all,
       years: List.unmodifiable(read),
       streak: CalendarCheckEvaluator.streakOf(
-        _newestFirst(check, periods, since, input, scope, allowlist),
+        _newestFirst(
+          check,
+          periods,
+          since,
+          input,
+          scope,
+          allowlist,
+          excusedStarts,
+        ),
       ),
       bestStreak: complete
           ? CalendarCheckEvaluator.bestStreakOf(oldestFirst)
@@ -351,6 +376,7 @@ class CalendarCheckReportService {
     CheckReportInput input,
     _Scope scope,
     List<String> allowlist,
+    Set<DateTime> excusedStarts,
   ) sync* {
     for (final year in _yearsOf(periods, since, scope.today)) {
       final judged = _year(
@@ -361,6 +387,7 @@ class CalendarCheckReportService {
         input,
         scope,
         allowlist,
+        excusedStarts,
       );
       yield* judged.periods.reversed;
     }
@@ -376,6 +403,7 @@ class CalendarCheckReportService {
     CheckReportInput input,
     _Scope scope,
     List<String> allowlist,
+    Set<DateTime> excusedStarts,
   ) {
     final key = _YearKey(scope, check, year);
     final cached = _years.get(key);
@@ -407,6 +435,7 @@ class CalendarCheckReportService {
                   periods.spanOf(start),
                   set,
                   today: today,
+                  excusedStarts: excusedStarts,
                 ),
             ];
           }();

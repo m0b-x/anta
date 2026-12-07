@@ -2,14 +2,39 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/category_profiles.dart';
+import 'package:anta/constants/event_presence.dart';
+import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_report.dart';
+import 'package:anta/models/category_profile.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_report_service.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
+import 'package:anta/utils/calendar_report_builder.dart';
+
+const EffectiveProfile _hours = EffectiveProfile(
+  kind: CategoryKind.custom,
+  area: LifeArea.other,
+  primary: null,
+  primaryFallback: null,
+  secondary: [],
+  marks: false,
+  verb: null,
+  customVerb: null,
+  marksNew: false,
+  assumeAbsentNew: false,
+  countsHours: true,
+  nominalMinutes: null,
+  suggestedMinutes: null,
+  target: null,
+  targetPresets: [],
+);
 
 /// The service is where the pages and the notice planner will ask: the
 /// risks are the timeframe's lists and counts, the history read a year at a
@@ -58,14 +83,16 @@ void main() {
     int occurrenceRevision = 0,
     int membershipRevision = 0,
     int presenceRevision = 0,
+    CalendarWeekStart weekStart = CalendarWeekStart.monday,
+    bool Function(CalendarEvent event, DateTime dayUtc)? missedBy,
   }) => CheckReportInput(
     events: from ?? events,
     today: on ?? today,
-    weekStart: CalendarWeekStart.monday,
+    weekStart: weekStart,
     occurrenceRevision: occurrenceRevision,
     membershipRevision: membershipRevision,
     presenceRevision: presenceRevision,
-    isMissed: isMissed,
+    isMissed: missedBy ?? isMissed,
     skipsFor: skipsFor,
     descriptionsFor: descriptionsFor,
   );
@@ -230,6 +257,32 @@ void main() {
       expect(w.periods.where((r) => r.running), hasLength(1));
     });
 
+    test('a first week in two months: the earlier one is before the start', () {
+      // Monday 30 March 2026 to Sunday 5 April: its Thursday is in April, so
+      // March holds none of the check's periods.
+      final fromMarch = check(
+        'march',
+        TargetPeriod.week,
+        const CheckRule(categoryIds: {'gym'}),
+        start: CheckStart.date,
+        startDay: day(2026, 3, 30),
+      );
+      final service = CalendarCheckReportService();
+      final [w] = service.summaries(
+        [fromMarch],
+        frame(CheckScale.year, today),
+        input(),
+      );
+      expect(w.since, day(2026, 3, 30));
+      expect(w.periods.first.start, day(2026, 3, 30));
+      final shares = w.monthShares!;
+      expect(shares[2].beforeStart, isTrue, reason: 'March');
+      expect((shares[2].kept, shares[2].decided), (0, 0));
+      expect(shares[1].beforeStart, isTrue);
+      expect(shares[3].beforeStart, isFalse, reason: 'April');
+      expect(shares[3].decided, greaterThan(0));
+    });
+
     test('one scan serves every check of a call, and the memo the next', () {
       final service = CalendarCheckReportService();
       final past = frame(CheckScale.week, day(2026, 11, 18));
@@ -237,6 +290,25 @@ void main() {
       expect(service.scanCount, 1);
       service.summaries([weekly, daily, paused], past, input());
       expect(service.scanCount, 1);
+    });
+
+    test('the running week: one scan per span, one per streak year', () {
+      final service = CalendarCheckReportService();
+      final running = frame(CheckScale.week, today);
+      final summaries = service.summaries(
+        [weekly, daily, monthly],
+        running,
+        input(),
+      );
+      expect(summaries.map((s) => s.streak), everyElement(greaterThan(0)));
+      // Five: the listed periods take two spans under the checks' union of
+      // categories — this week (the weekly check's and the daily check's
+      // seven days alike) and December (the monthly check's) — and each
+      // streak walks back through 2026 alone, a history year sampled once
+      // per check under that check's own categories.
+      expect(service.scanCount, 5);
+      service.summaries([weekly, daily, monthly], running, input());
+      expect(service.scanCount, 5, reason: 'the memo answers the next');
     });
   });
 
@@ -252,9 +324,25 @@ void main() {
         input(presenceRevision: 1),
         input(on: day(2026, 12, 4)),
         input(from: List.of(events)),
+        input(weekStart: CalendarWeekStart.sunday),
+        input(missedBy: (_, _) => false),
       ]) {
         final before = service.scanCount;
         service.summaries([weekly], past, moved);
+        expect(service.scanCount, before + 1);
+      }
+    });
+
+    test('a holiday or a profile revision scans again', () {
+      final service = CalendarCheckReportService();
+      service.summaries([weekly], past, input());
+      for (final republish in [
+        PublicHolidays.resetCache,
+        CategoryProfiles.resetCache,
+      ]) {
+        final before = service.scanCount;
+        republish();
+        service.summaries([weekly], past, input());
         expect(service.scanCount, before + 1);
       }
     });
@@ -389,5 +477,217 @@ void main() {
     ]);
     expect(rows.first.title, 'Walk');
     expect(service.preview(minutesRule, input(), rows: 1), hasLength(1));
+  });
+
+  group('parity with the Report, through the service\'s sampling', () {
+    final lift = CalendarEvent(
+      id: 'lift',
+      title: 'Lift',
+      categoryId: 'gym',
+      startDate: day(2025, 6, 2),
+      rule: const WeeklyRecurrence(
+        weekdays: {
+          DateTime.monday,
+          DateTime.wednesday,
+          DateTime.thursday,
+          DateTime.friday,
+        },
+      ),
+      tracksPresence: true,
+      perOccurrenceDescriptions: true,
+      time: const EventTime(startMinute: 1080, durationMinutes: 60),
+    );
+    final notes = CalendarEvent(
+      id: 'notes',
+      title: 'Notes',
+      categoryId: 'friends',
+      startDate: day(2025, 6, 2),
+      rule: const DailyRecurrence(),
+      description: '- [x] a\n- [x] b\n- [ ] c',
+    );
+    final both = List<CalendarEvent>.unmodifiable([lift, notes]);
+    final missedDays = {day(2026, 11, 18), day(2026, 12, 2)};
+    bool missedBy(CalendarEvent e, DateTime d) =>
+        e.id == 'lift' && missedDays.contains(d);
+    Map<DateTime, PresenceStatus> marksFor(String _) => const {};
+    Map<DateTime, String> textsFor(String id) => id == 'lift'
+        ? {
+            day(2026, 11, 16): 'kg: 40\n- [x] a',
+            day(2026, 11, 18): 'kg: 45\n- [x] b\n- [x] c',
+            day(2026, 11, 20): 'kg: 50',
+            day(2026, 11, 30): 'kg: 55\n- [x] d',
+            day(2026, 12, 2): 'kg: 60',
+            day(2026, 12, 3): 'kg: 70',
+            day(2026, 12, 30): 'kg: 20',
+            day(2026, 12, 31): 'kg: 25\n- [x] e',
+          }
+        : const {};
+    EffectiveProfile profileOf(String _) => _hours;
+
+    CheckReportInput inputOn(DateTime on) => CheckReportInput(
+      events: both,
+      today: on,
+      weekStart: CalendarWeekStart.monday,
+      isMissed: missedBy,
+      marksFor: marksFor,
+      skipsFor: (_) => const {},
+      descriptionsFor: textsFor,
+      profileOf: profileOf,
+    );
+
+    ReportSampling reportOf(DateTime start, Set<String> ids, DateTime on) =>
+        CalendarReportService.sampling(
+          ReportRequest(
+            span: (
+              start: start,
+              end: DateTime.utc(start.year, start.month, start.day + 6),
+            ),
+            categoryIds: ids,
+            events: both,
+            today: on,
+            weekStart: CalendarWeekStart.monday,
+            isMissed: missedBy,
+            marksFor: marksFor,
+            skipsFor: (_) => const {},
+            descriptionsFor: textsFor,
+            profileOf: profileOf,
+          ),
+        );
+
+    ReportTotals totalsOf(
+      ReportSampling sampling,
+      DateTime start,
+      DateTime on,
+    ) {
+      final end = DateTime.utc(start.year, start.month, start.day + 6);
+      return CalendarReportBuilder.foldTotals(
+        counted: (start: start, end: end.isAfter(on) ? on : end),
+        events: sampling.events,
+        samples: sampling.samples,
+        overrides: sampling.overrides,
+        categoryOf: sampling.categoryOf,
+        profiles: sampling.profiles,
+      );
+    }
+
+    // The Report's own days: the distinct days of the samples it counts.
+    int daysOf(ReportSampling sampling, DateTime on) => {
+      for (final s in sampling.samples)
+        if (!s.missed && !s.pending && !s.day.isAfter(on)) s.day,
+    }.length;
+
+    // Two checks under different categories, so the service samples their
+    // union, and a third over the other category; four rules at most each.
+    CalendarCheck weeklyOf(String id, Set<String> ids, List<CheckMeasure> m) =>
+        CalendarCheck(
+          id: id,
+          period: TargetPeriod.week,
+          rules: [
+            for (final measure in m)
+              CheckRule(
+                categoryIds: ids,
+                measure: measure,
+                number: measure == CheckMeasure.number
+                    ? const CheckNumber(key: 'kg')
+                    : null,
+              ),
+          ],
+          createdAt: DateTime.utc(2026),
+        );
+    final counts = weeklyOf(
+      'counts',
+      {'gym'},
+      const [
+        CheckMeasure.times,
+        CheckMeasure.missed,
+        CheckMeasure.tasks,
+        CheckMeasure.minutes,
+      ],
+    );
+    final values = weeklyOf(
+      'values',
+      {'gym'},
+      const [CheckMeasure.days, CheckMeasure.number],
+    );
+    final shared = weeklyOf(
+      'shared',
+      {'friends'},
+      const [CheckMeasure.times, CheckMeasure.tasks],
+    );
+
+    void expectParity(
+      List<CheckSummary> summaries,
+      DateTime start,
+      DateTime on, {
+      required num total,
+    }) {
+      CheckPeriodResult periodOf(CheckSummary s) =>
+          s.periods.singleWhere((p) => p.start == start);
+      final [c, v, sh] = [for (final s in summaries) periodOf(s).rules];
+      final gym = reportOf(start, const {'gym'}, on);
+      final gymTotals = totalsOf(gym, start, on);
+      expect(c.map((r) => r.value), [
+        gymTotals.kept,
+        gymTotals.missed,
+        gymTotals.tasksTicked,
+        gymTotals.minutesKept,
+      ]);
+      expect(gymTotals.kept, greaterThan(0));
+      expect(v[0].value, daysOf(gym, on));
+      expect(v[1].value, total);
+      final friends = reportOf(start, const {'friends'}, on);
+      final friendsTotals = totalsOf(friends, start, on);
+      expect(sh.map((r) => r.value), [
+        friendsTotals.kept,
+        friendsTotals.tasksTicked,
+      ]);
+      expect(sh[1].value, 2, reason: 'a shared description, once per period');
+    }
+
+    test('a closed week and the running one', () {
+      final service = CalendarCheckReportService();
+      final closedWeek = day(2026, 11, 16);
+      expectParity(
+        service.summaries(
+          [counts, values, shared],
+          frame(CheckScale.week, closedWeek),
+          inputOn(today),
+        ),
+        closedWeek,
+        today,
+        total: 40 + 50,
+      );
+      final runningWeek = day(2026, 11, 30);
+      final running = service.summaries(
+        [counts, values, shared],
+        frame(CheckScale.week, today),
+        inputOn(today),
+      );
+      expectParity(running, runningWeek, today, total: 55);
+      final number = running[1].focus!.rules[1];
+      expect(number.planned, 70, reason: "today's pending text");
+    });
+
+    test('a span over 366 days, sampled in pieces', () {
+      final service = CalendarCheckReportService();
+      final after = day(2027, 1, 10);
+      // The year's weeks run from 29 December 2025 to 3 January 2027, 371
+      // days: two pieces, the first ending on 29 December 2026 — inside the
+      // year's last week.
+      final summaries = service.summaries(
+        [counts, values, shared],
+        frame(CheckScale.year, day(2026, 6, 1)),
+        inputOn(after),
+      );
+      expect(service.scanCount, 2);
+      final edge = day(2026, 12, 28);
+      expectParity(summaries, edge, after, total: 20 + 25);
+      final edgeWeek = [
+        for (final s in summaries)
+          s.periods.singleWhere((p) => p.start == edge),
+      ];
+      expect(edgeWeek[0].rules[0].value, 4, reason: 'Dec 28, 30, 31, Jan 1');
+      expect(edgeWeek[2].rules[0].value, 7, reason: 'each day once');
+    });
   });
 }

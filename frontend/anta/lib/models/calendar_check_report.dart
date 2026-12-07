@@ -13,8 +13,9 @@ enum CheckRuleState { satisfied, unsatisfied, secured, lost, open }
 /// [open] until then; [CheckPeriodResult.running] tells it from a closed one.
 enum CheckPeriodState { future, open, kept, missed, excused }
 
-/// The hint of an open running period (L): what is planned reaches the
-/// target, or the pace says it is behind. On course wins.
+/// The hint of an open running period (L), judged over its rules still
+/// open: what is planned — today's pending occurrences included — reaches
+/// the target, or the pace says it is behind. On course wins.
 enum CheckHint { none, onCourse, behind }
 
 /// Why a check is not judged at all: a payload this build cannot read
@@ -36,14 +37,16 @@ class CheckRuleResult extends Equatable {
 
   final num target;
 
-  /// The same figure over the occurrences still ahead in the period; null
+  /// The same figure over the occurrences still ahead in the period —
+  /// today's pending ones included, which the value leaves out (H); null
   /// for a measure the record's §4.4 plans nothing for.
   final num? planned;
 
   final CheckRuleState state;
 
-  /// An unsecured growing at-least rule under the goals' linear pace, once
-  /// enough of the period has elapsed; read in the running period only.
+  /// An open growing at-least rule under the goals' linear pace, once more
+  /// than half of a period longer than a day has elapsed; read in the
+  /// running period only.
   final bool behind;
 
   const CheckRuleResult({
@@ -59,7 +62,8 @@ class CheckRuleResult extends Equatable {
   bool get satisfied => CheckRuleResult.meets(rule, value);
 
   /// The rule's comparison of [value] with its target, 1e-9 apart counting
-  /// as equal; no value meets nothing (J).
+  /// as equal; no value meets nothing (J) — which decides a closed period
+  /// only: in the running one no value yet is [CheckRuleState.open].
   static bool meets(CheckRule rule, num? value) {
     if (value == null) return false;
     return rule.comparison == CheckComparison.atLeast
@@ -146,7 +150,8 @@ class CheckMonthShare extends Equatable {
   /// The month starts after today.
   final bool afterToday;
 
-  /// The month ends before the check's first period.
+  /// The month is earlier than the one holding the middle day of the
+  /// check's first period, so none of the check's periods falls in it.
   final bool beforeStart;
 
   const CheckMonthShare({
@@ -324,7 +329,12 @@ class CheckEvidenceRow extends Equatable {
 
   /// What it added to the rule: 1 for a time, a day's first occurrence or a
   /// missed one; its minutes (hours for an hours rule); its ticked boxes;
-  /// its text's value. Null where it adds nothing to the measure.
+  /// its text's value. Null where it adds nothing to the measure. For
+  /// times, days, hours, minutes, missed, tasks and a number's total the
+  /// rows that are not [planned] sum to the rule's value, and the planned
+  /// ones to its planned figure where it has one; for an average, a highest, a lowest and
+  /// the two "times" uses a row holds its own text's value, and the rows
+  /// are not to be summed.
   final num? added;
 
   final bool missed;

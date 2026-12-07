@@ -105,6 +105,13 @@ final class CalendarCheckPeriods {
     return excused.any((day) => !day.isBefore(start) && !day.isAfter(end));
   }
 
+  /// The starts of the periods [excused] leaves out — [isExcused] for every
+  /// period at once, so a history judging hundreds of periods reads the
+  /// stored days once rather than once per period.
+  Set<DateTime> excusedStartsOf(Set<DateTime> excused) => {
+    for (final day in excused) startOf(day),
+  };
+
   /// The first period [check] judges (M): where its start puts it, never
   /// before the period holding [historyFloor] of [today].
   ///
@@ -173,7 +180,17 @@ final class CalendarCheckPeriods {
 
   /// Whether a period of [period] is shorter than one of [other].
   static bool isShorter(TargetPeriod period, TargetPeriod other) =>
-      period.index < other.index;
+      _rank(period) < _rank(other);
+
+  /// By length, not by the enum's index: `TargetPeriod` is stored and only
+  /// appended to, so a later value need not be a longer one — and a new
+  /// value fails this switch until it is placed.
+  static int _rank(TargetPeriod period) => switch (period) {
+    TargetPeriod.day => 0,
+    TargetPeriod.week => 1,
+    TargetPeriod.month => 2,
+    TargetPeriod.year => 3,
+  };
 }
 
 /// What the Checks page shows at once (P): the calendar's own week, month or
@@ -188,6 +205,11 @@ enum CheckScale {
 
   const CheckScale(this.period);
 }
+
+/// How a check's row draws a timeframe on the Checks page (the pages spec
+/// §2.4): the meter of the one period it holds (form 1), a strip of marks,
+/// one per period (form 2), or twelve month shares (form 3).
+enum CheckRowForm { onePeriod, marks, monthShares }
 
 /// One week, month or year of the Checks page: inclusive, date-only UTC.
 final class CheckTimeframe extends Equatable {
@@ -279,19 +301,37 @@ final class CheckTimeframe extends Equatable {
     return holds(periods.middleOf(first)) ? first : periods.next(first);
   }
 
-  /// The slots a strip of [period] has on [scale] (§2.4, fixed so a step
-  /// never moves a mark): 7 days of a week, 31 of a month, 5 weeks of a
-  /// month, 53 of a year, 12 months of a year; null where the row is one
-  /// period (form 1) or a year of days, drawn as month shares (form 3).
+  /// The slots a strip of [period] has on [scale] (fixed so a step never
+  /// moves a mark): on the Checks page's rows (§2.4) a week of days, a month
+  /// of days, a month of weeks and a year of months; a year of weeks only on
+  /// a check's own page (§3.4), where a weekly check's year is a strip —
+  /// the Checks page draws that row as month shares ([formOf]). Null where
+  /// no strip of periods is drawn: one period (form 1), or a year of days,
+  /// drawn as month shares on both surfaces.
   static int? slotsOf(TargetPeriod period, CheckScale scale) =>
       switch ((period, scale)) {
-        (TargetPeriod.day, CheckScale.week) => DateTime.daysPerWeek,
-        (TargetPeriod.day, CheckScale.month) => 31,
-        (TargetPeriod.week, CheckScale.month) => 5,
-        (TargetPeriod.week, CheckScale.year) => 53,
-        (TargetPeriod.month, CheckScale.year) => 12,
+        (TargetPeriod.day, CheckScale.week) => CheckMetrics.weekDaySlots,
+        (TargetPeriod.day, CheckScale.month) => CheckMetrics.monthDaySlots,
+        (TargetPeriod.week, CheckScale.month) => CheckMetrics.monthWeekSlots,
+        (TargetPeriod.week, CheckScale.year) => CheckMetrics.yearWeekSlots,
+        (TargetPeriod.month, CheckScale.year) => DateTime.monthsPerYear,
         _ => null,
       };
+
+  /// The form a check of [period] takes in a list row on [scale] (§2.4's
+  /// table "Which form, per group and scale"): one period when the scale is
+  /// no longer than the check's period; month shares for a daily or a
+  /// weekly check on the year; marks otherwise.
+  static CheckRowForm formOf(TargetPeriod period, CheckScale scale) {
+    if (!CalendarCheckPeriods.isShorter(period, scale.period)) {
+      return CheckRowForm.onePeriod;
+    }
+    if (scale == CheckScale.year &&
+        CalendarCheckPeriods.isShorter(period, TargetPeriod.month)) {
+      return CheckRowForm.monthShares;
+    }
+    return CheckRowForm.marks;
+  }
 
   @override
   List<Object?> get props => [scale, start, end];

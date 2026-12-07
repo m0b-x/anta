@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_event.dart';
@@ -55,9 +56,11 @@ void main() {
       expect(week.middleOf(day(2026, 12, 28)), day(2026, 12, 31));
     });
 
-    test('DST days are whole calendar days in every zone', () {
-      // The EU's spring and autumn changes and the US's: a UTC calendar day
-      // never holds 23 or 25 hours, so nothing drifts.
+    test('periods over UTC days do not drift across the DST change days', () {
+      // The EU's spring and autumn changes and the US's: the periods are
+      // built over UTC calendar days, which never hold 23 or 25 hours, so a
+      // week stays seven days and a day 24 hours whatever the zone's clock
+      // did — what this run's own zone does is not read here.
       for (final d in [
         day(2026, 3, 29),
         day(2026, 10, 25),
@@ -70,6 +73,32 @@ void main() {
         expect(week.holds(start, d), isTrue);
         expect(week.next(start).difference(start).inDays, 7);
         expect(periods(TargetPeriod.day).next(d).difference(d).inHours, 24);
+      }
+    });
+
+    test('a late-evening local moment belongs to its local calendar day', () {
+      // `createdAt` is read through the local day, so a check made at 23:30
+      // on a DST change day starts that day — in any zone the suite runs in.
+      for (final at in [
+        DateTime(2026, 3, 29, 23, 30),
+        DateTime(2026, 10, 25, 23, 59),
+        DateTime(2026, 3, 8, 23, 45),
+        DateTime(2026, 11, 1, 23, 15),
+      ]) {
+        final made = CalendarCheck(
+          id: 'c',
+          period: TargetPeriod.day,
+          rules: const [CheckRule()],
+          start: CheckStart.created,
+          createdAt: at,
+        );
+        expect(
+          periods(
+            TargetPeriod.day,
+          ).firstPeriodOf(made, events: const [], today: day(2026, 12, 6)),
+          day(at.year, at.month, at.day),
+          reason: '$at',
+        );
       }
     });
 
@@ -91,6 +120,48 @@ void main() {
       expect(sunday.isExcused(day(2026, 11, 29), excused), isTrue);
       expect(sunday.isExcused(day(2026, 11, 22), excused), isFalse);
       expect(sunday.isExcused(day(2026, 12, 6), excused), isFalse);
+    });
+
+    test('the left-out starts, resolved once, agree with each period', () {
+      final excused = {day(2026, 11, 30), day(2026, 12, 2), day(2027, 1, 1)};
+      for (final weekStart in [
+        DateTime.monday,
+        DateTime.saturday,
+        DateTime.sunday,
+      ]) {
+        final week = periods(TargetPeriod.week, weekStart);
+        final starts = week.excusedStartsOf(excused);
+        for (final start in week.periodsBetween(
+          day(2026, 11, 1),
+          day(2027, 1, 31),
+        )) {
+          expect(
+            starts.contains(start),
+            week.isExcused(start, excused),
+            reason: '$weekStart $start',
+          );
+        }
+      }
+      expect(periods(TargetPeriod.month).excusedStartsOf(excused), {
+        day(2026, 11, 1),
+        day(2026, 12, 1),
+        day(2027, 1, 1),
+      });
+    });
+
+    test('shorter by length, whatever the enum order', () {
+      const byLength = [
+        TargetPeriod.day,
+        TargetPeriod.week,
+        TargetPeriod.month,
+        TargetPeriod.year,
+      ];
+      expect(byLength.toSet(), TargetPeriod.values.toSet());
+      for (final (i, a) in byLength.indexed) {
+        for (final (j, b) in byLength.indexed) {
+          expect(CalendarCheckPeriods.isShorter(a, b), i < j, reason: '$a $b');
+        }
+      }
     });
   });
 
@@ -314,13 +385,56 @@ void main() {
       expect(year.slotOf(weeks, day(2026, 12, 28)), 52);
       expect(year.slotOf(periods(TargetPeriod.month), day(2026, 9, 1)), 8);
       expect(month.slotOf(periods(TargetPeriod.month), day(2026, 8, 1)), 0);
-      expect(CheckTimeframe.slotsOf(TargetPeriod.day, CheckScale.month), 31);
-      expect(CheckTimeframe.slotsOf(TargetPeriod.week, CheckScale.month), 5);
-      expect(CheckTimeframe.slotsOf(TargetPeriod.day, CheckScale.year), isNull);
+    });
+
+    // The pages spec §2.4's table "Which form, per group and scale", cell by
+    // cell, with the slots each strip takes; the weekly year's 53 belong to
+    // a check's own page (§3.4), the list draws that row as month shares.
+    const one = CheckRowForm.onePeriod;
+    const marks = CheckRowForm.marks;
+    const shares = CheckRowForm.monthShares;
+    final (daily, weekly, monthly, yearly) = (
+      TargetPeriod.day,
+      TargetPeriod.week,
+      TargetPeriod.month,
+      TargetPeriod.year,
+    );
+    final table = <(TargetPeriod, CheckScale, CheckRowForm, int?)>[
+      (daily, CheckScale.week, marks, 7),
+      (daily, CheckScale.month, marks, 31),
+      (daily, CheckScale.year, shares, null),
+      (weekly, CheckScale.week, one, null),
+      (weekly, CheckScale.month, marks, 5),
+      (weekly, CheckScale.year, shares, 53),
+      (monthly, CheckScale.week, one, null),
+      (monthly, CheckScale.month, one, null),
+      (monthly, CheckScale.year, marks, 12),
+      (yearly, CheckScale.week, one, null),
+      (yearly, CheckScale.month, one, null),
+      (yearly, CheckScale.year, one, null),
+    ];
+
+    test('every cell of the forms table, and its slots', () {
       expect(
-        CheckTimeframe.slotsOf(TargetPeriod.week, CheckScale.week),
-        isNull,
+        table.length,
+        TargetPeriod.values.length * CheckScale.values.length,
       );
+      for (final (period, scale, form, slots) in table) {
+        expect(
+          CheckTimeframe.formOf(period, scale),
+          form,
+          reason: '$period on $scale',
+        );
+        expect(
+          CheckTimeframe.slotsOf(period, scale),
+          slots,
+          reason: '$period on $scale',
+        );
+      }
+      expect(CheckMetrics.weekDaySlots, 7);
+      expect(CheckMetrics.monthDaySlots, 31);
+      expect(CheckMetrics.monthWeekSlots, 5);
+      expect(CheckMetrics.yearWeekSlots, 53);
     });
   });
 }

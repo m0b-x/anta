@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../constants/analytics_metrics.dart';
+import '../constants/calendar_check_metrics.dart';
 import '../constants/occurrence_descriptions.dart';
 import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
@@ -13,6 +14,7 @@ import 'calendar_check_numbers.dart';
 import 'calendar_check_periods.dart';
 import 'calendar_report_builder.dart';
 import 'category_allowlist.dart';
+import 'lru_cache.dart';
 import 'task_count.dart';
 
 /// The Report's sampling of one span, indexed by day for the checks
@@ -91,9 +93,29 @@ abstract final class CalendarCheckEvaluator {
     return null;
   }
 
+  /// Texts folded for a "containing" filter, by text: the folding depends on
+  /// the text alone, so one memo serves every set, rule and period.
+  static final LruCache<String, String> _foldedTexts = LruCache(
+    maxSize: CheckMetrics.foldedTextCacheSize,
+  );
+
+  /// [text] folded for a filter, its first `CheckMetrics.scanMaxChars` only
+  /// — as far as the number reader reads.
+  static String _folded(String text) {
+    final scanned = text.length > CheckMetrics.scanMaxChars
+        ? text.substring(0, CheckMetrics.scanMaxChars)
+        : text;
+    final cached = _foldedTexts.get(scanned);
+    if (cached != null) return cached;
+    final folded = normalizeForSearch(scanned);
+    _foldedTexts.put(scanned, folded);
+    return folded;
+  }
+
   /// The occurrences [rule] takes in [span], in day order: the stored
   /// category id admitted, the filter held by the title or that day's text
-  /// (both folded), a pending one dropped; a day after [today] planned.
+  /// (both folded). A pending one is planned, as a day after [today] is: it
+  /// is still to come (H keeps it out of the value, never out of the plan).
   static List<_Taken> _taken(
     CheckRule rule,
     DateRange span,
@@ -110,18 +132,15 @@ abstract final class CalendarCheckEvaluator {
       day = DateTime.utc(day.year, day.month, day.day + 1)
     ) {
       for (final sample in set.on(day)) {
-        if (sample.pending) continue;
         final event = set.events[sample.eventId];
         if (event == null) continue;
         if (!CategoryAllowlist.admits(event, rule.categoryIds)) continue;
         if (needle != null &&
             !set.foldedTitleOf(event).contains(needle) &&
-            !normalizeForSearch(
-              set.textFor(event, day) ?? '',
-            ).contains(needle)) {
+            !_folded(set.textFor(event, day) ?? '').contains(needle)) {
           continue;
         }
-        final kind = day.isAfter(today)
+        final kind = sample.pending || day.isAfter(today)
             ? _Kind.planned
             : sample.missed && event.tracksPresence
             ? _Kind.missed
@@ -173,8 +192,12 @@ abstract final class CalendarCheckEvaluator {
         value = happened.length;
         ahead = planned.length;
       case CheckMeasure.days:
-        value = {for (final t in happened) t.sample.day}.length;
-        ahead = {for (final t in planned) t.sample.day}.length;
+        final counted = {for (final t in happened) t.sample.day};
+        value = counted.length;
+        // Today's pending occurrence adds no day that is already counted.
+        ahead = {
+          for (final t in planned) t.sample.day,
+        }.difference(counted).length;
       case CheckMeasure.minutes:
       case CheckMeasure.hours:
         final hours = rule.measure == CheckMeasure.hours;
@@ -245,12 +268,15 @@ abstract final class CalendarCheckEvaluator {
   }
 
   /// [check]'s verdict over the period [span] as of [today] (§4.6). The
-  /// period is excused when it holds one of the check's left-out days.
+  /// period is excused when it holds one of the check's left-out days;
+  /// [excusedStarts] is `CalendarCheckPeriods.excusedStartsOf` of them, which
+  /// a caller judging many periods of one check resolves once and passes.
   static CheckPeriodResult judge(
     CalendarCheck check,
     DateRange span,
     CheckSampleSet set, {
     required DateTime today,
+    Set<DateTime>? excusedStarts,
   }) {
     final closed = span.end.isBefore(today);
     final future = span.start.isAfter(today);
@@ -310,10 +336,13 @@ abstract final class CalendarCheckEvaluator {
           : CheckPeriodState.open;
       if (state == CheckPeriodState.open) hint = _hintOf(rules, any: any);
     }
-    final excused = CalendarCheckPeriods(
-      check.period,
-      weekStart: span.start.weekday,
-    ).isExcused(span.start, check.excused);
+    final excused =
+        (excusedStarts ??
+                CalendarCheckPeriods(
+                  check.period,
+                  weekStart: span.start.weekday,
+                ).excusedStartsOf(check.excused))
+            .contains(span.start);
     if (excused) {
       state = CheckPeriodState.excused;
       hint = CheckHint.none;
@@ -329,7 +358,10 @@ abstract final class CalendarCheckEvaluator {
     );
   }
 
-  /// The running period's cell of §4.6's table.
+  /// The running period's cell of §4.6's table. No value yet — an average,
+  /// a highest or a lowest before anything is logged — is open whatever the
+  /// comparison: J is about a closed period, and a value later in the
+  /// period can still keep it.
   static CheckRuleState _runningState(
     CheckRule rule,
     num? value,
@@ -337,6 +369,7 @@ abstract final class CalendarCheckEvaluator {
     DateTime today,
     bool todayCounted,
   ) {
+    if (value == null) return CheckRuleState.open;
     final satisfied = CheckRuleResult.meets(rule, value);
     final atLeast = rule.comparison == CheckComparison.atLeast;
     if (_grows(rule)) {
@@ -346,7 +379,7 @@ abstract final class CalendarCheckEvaluator {
           final left =
               CalendarCheckPeriods.dayCount(today, span.end) -
               (todayCounted ? 1 : 0);
-          if ((value ?? 0) + left < rule.target - CheckRuleResult.tolerance) {
+          if (value + left < rule.target - CheckRuleResult.tolerance) {
             return CheckRuleState.lost;
           }
         }
@@ -356,14 +389,16 @@ abstract final class CalendarCheckEvaluator {
     }
     if (_shrinks(rule)) {
       if (!atLeast && satisfied) return CheckRuleState.secured;
-      if (atLeast && value != null && !satisfied) return CheckRuleState.lost;
+      if (atLeast && !satisfied) return CheckRuleState.lost;
     }
     return CheckRuleState.open;
   }
 
-  /// The goals' linear pace (§4.6): once `goalBehindMinElapsed` of the
-  /// period has elapsed — today counted — a growing at-least rule under
-  /// target × elapsed ÷ days.
+  /// The goals' linear pace (§4.6, the Report's G1): a growing at-least
+  /// rule under target × elapsed ÷ days, today counted — read only once
+  /// more than `goalBehindMinElapsed` of the period has elapsed, as the
+  /// goals' insight reads it, and never in a period of one day, which would
+  /// read "behind" from midnight until it is done.
   static bool _isBehind(
     CheckRule rule,
     num? value,
@@ -374,26 +409,37 @@ abstract final class CalendarCheckEvaluator {
       return false;
     }
     final days = CalendarCheckPeriods.dayCount(span.start, span.end);
+    if (days <= 1) return false;
     final elapsed = CalendarCheckPeriods.dayCount(span.start, today);
-    if (elapsed / days < AnalyticsMetrics.goalBehindMinElapsed) return false;
+    if (elapsed / days <= AnalyticsMetrics.goalBehindMinElapsed) return false;
     return (value ?? 0) < rule.target * elapsed / days;
   }
 
+  /// The hint of an open running period, over the rules still open — a
+  /// secured rule needs no hint and a lost one has none to give. On course:
+  /// under `all`, every open at-least rule's planned figure reaches its
+  /// target, and there is one; under `any`, one does. An open at-most rule
+  /// cannot be secured before the close, so it never vetoes. Behind: under
+  /// `all`, an open rule is behind; under `any`, every open rule is.
   static CheckHint _hintOf(List<CheckRuleResult> rules, {required bool any}) {
-    final unsecured = [
+    final open = [
       for (final r in rules)
-        if (r.state != CheckRuleState.secured) r,
+        if (r.state == CheckRuleState.open) r,
+    ];
+    final reaching = [
+      for (final r in open)
+        if (r.rule.comparison == CheckComparison.atLeast) r,
     ];
     bool onCourse(CheckRuleResult r) =>
-        r.rule.comparison == CheckComparison.atLeast &&
         r.planned != null &&
         (r.value ?? 0) + r.planned! >= r.target - CheckRuleResult.tolerance;
     bool behind(CheckRuleResult r) => r.behind;
-    if (any ? unsecured.any(onCourse) : unsecured.every(onCourse)) {
+    if (any
+        ? reaching.any(onCourse)
+        : reaching.isNotEmpty && reaching.every(onCourse)) {
       return CheckHint.onCourse;
     }
-    if (unsecured.isNotEmpty &&
-        (any ? unsecured.every(behind) : unsecured.any(behind))) {
+    if (any ? open.isNotEmpty && open.every(behind) : open.any(behind)) {
       return CheckHint.behind;
     }
     return CheckHint.none;
@@ -524,16 +570,28 @@ abstract final class CalendarCheckEvaluator {
       CheckNumberUse.timesAtMost => true,
       _ => false,
     };
-    final daysSeen = <DateTime>{};
+    // A day's 1 goes to its first counted occurrence, and a planned day
+    // that is already counted adds none: the rows add up to the figures.
+    final counted = {
+      for (final t in taken)
+        if (t.kind == _Kind.happened) t.sample.day,
+    };
+    final countedSeen = <DateTime>{};
+    final plannedSeen = <DateTime>{};
     final rows = <CheckEvidenceRow>[];
     for (final (i, t) in taken.indexed) {
       final missed = t.kind == _Kind.missed;
       final planned = t.kind == _Kind.planned;
       final value = reader?.valueOf(set.textFor(t.event, t.sample.day));
+      final day = t.sample.day;
       final num? added = switch (rule.measure) {
         CheckMeasure.times => missed ? null : 1,
         CheckMeasure.days =>
-          missed ? null : (daysSeen.add(t.sample.day) ? 1 : 0),
+          missed
+              ? null
+              : planned
+              ? (!counted.contains(day) && plannedSeen.add(day) ? 1 : 0)
+              : (countedSeen.add(day) ? 1 : 0),
         CheckMeasure.minutes => missed ? null : _minutes(t.event, set),
         CheckMeasure.hours =>
           missed ? null : _minutes(t.event, set) / Duration.minutesPerHour,
