@@ -1,6 +1,6 @@
 # Calendar checks — design record (2026-12-06)
 
-**Status: IN PROGRESS — S0 (data) committed `6f3191db` and reviewed; its fixes are being built in the worktree `%TEMP%\anta-wt-review` (uncommitted there, carried to `main` as a patch); S1 (the engine) is being built on `main`. The look is specified in `docs/calendar-checks-specs/` (`pages.md`, `sheets.md`). What each slice built is in §7.1.**
+**Status: IN PROGRESS — S0 (data) committed `6f3191db`, its review answered in `f298c58f`; S1 (the engine) committed `52432d47`, its review pending; S2a (the way in) is being built on `main`. The look is specified in `docs/calendar-checks-specs/` (`pages.md`, `sheets.md`). What each slice built is in §7.1.**
 
 Asked for by the owner on 2026-12-06: "I would like to create a new mode based on analytics (but a bit separate). It is called Checks. It will essentially be a check that you configure for one or more categories for a set time. For example: I have a cardio event category and I want to check if I do cardio at least 5 times a week. Or if I go to the gym via presence 3 times a week. Or a combination. These checks should give you a report like analytics and you can see for which timeframes you respected, weekly monthly yearly like our calendars are integrated. […] Checks should be a separate option from reports and so on. […] we need […] checks to also see description like regex to check to see minutes like `minutes: 35`. […] It'd also be okay if we could configure notifications for it, to show you the check report for a configured time period."
 
@@ -307,7 +307,7 @@ Each ends on the gate and a commit; the review follows the commit.
 | **S6 — sync** (§4.12) | the registry, the binding, v60, the merge, the hook, the rules | merge suite, outbox, requeue (20), v60, bindings' order, rules | implementer → reviewer |
 | **S7 — the device pass and the docs** | the fixture's checks, `tool/qa/flows/calendar/` flows for the page, the editor and a check's page; the feature doc's addendum, the skill's rule lines, `subsystems.md`, `file-map.md`, `schema-lineage.md`, `semantics-ids.md`, the calendar rule's globs | `qa pass calendar`, then dark · de · 2.0; `qa pass alerts` | qa-runner · lead |
 
-**S2 runs as two commits** (the lead, 2026-12-06 — one agent run each): **S2a, the way in** — the view menu's row, navigation, the drawer, restore, `checksScale`, the page as a shell (its bar and the empty state) and `08_header.txt`; **S2b, the content** — `CalendarChecksBloc`, `CheckLabels` and the ARB keys, the band, the groups, the rows and their marks. Until S3 the page's **+** and the empty state's "Add check" are drawn disabled, and until S4 a row opens nothing: each later slice wires its own way in.
+**S2 runs as two commits** (the lead, 2026-12-06 — one agent run each): **S2a, the way in** — the view menu's row, navigation, the drawer, restore, the page as a shell (its bar and the empty state) and `08_header.txt`; **S2b, the content** — `CalendarChecksBloc`, `checksScale`, `CheckLabels` and the ARB keys, the band, the groups, the rows and their marks. Until S3 the page's **+** and the empty state's "Add check" are drawn disabled, and until S4 a row opens nothing: each later slice wires its own way in.
 
 ### 7.1 As built
 
@@ -319,6 +319,30 @@ Each ends on the gate and a commit; the review follows the commit.
 - `CalendarChecks.revision` moves only when the published list differs (`listEquals`), unlike `EventDigests`.
 - `test/database/vocabulary_by_name_only_migration_test.dart` pinned the final `user_version` to v58 while upgrading to the current one; it now reads `DatabaseSchema.currentVersion`.
 - For S6: a check written on a bound database keeps `owner_id` NULL (the bind's backfill walks `syncedTables`, which the table is not in yet) — NULL already reads as "mine" (`SyncDao.mineSql`), to be confirmed against a digest written after a bind; and `_seedFromRows` / `maxHlc` do not read the table until it is registered, which matters only for a database with no stored clock.
+
+**S0's review and its fixes (`f298c58f`, 2026-12-07).** One `reviewer` read `6f3191db`; the nine fixes were built in a worktree while S1 was being built on `main`, carried over as a patch and gated there: analyze clean, the suite `+20770 ~19` in seven chunks. What changed, and what it supersedes above:
+
+- **A restore that rolls back re-reads the checks** (`BackupService._rereadAfterRollback`). Before, the facade kept the archive's checks, and a save of one re-inserted a row the rollback had removed.
+- **Every write stores the clock** (`persistClock()` inside the DAO's transaction). Elsewhere queueing is what stores it, and a check queues nothing until S6: after check-only writes, a restart and a wall clock set back, the next edit would have been stamped below its own row. This closes the second half of the S6 note above for databases *with* a stored clock too.
+- **What is stored and published is the normalised check** — the decoder's reading of the draft's own payload — so saving a published check again is the DAO's unchanged save; a NaN or infinite number is a refusal, never a throw.
+- **One decoding rule**, in `CalendarCheck.fromRow`'s comment: absent → the default; a number out of range → clamped; a wrong type, a wrong entry or an unknown enum name → unreadable. Changed by it: `cats` (an entry that is not a non-empty string used to be dropped, and an emptied list meant "every category"), `contains`, `startDay`, the notices' fields, and `excused` — a bad day is no longer dropped, which supersedes the second note above.
+- **v59's statement is Drift's own text** — the `CHECK`s on `enabled`, `notifies` and `is_deleted`, the key as a trailing `PRIMARY KEY ("id")` — so a migrated table's stored SQL equals a fresh install's (a suite compares the two). The step was edited because it had shipped nowhere: a local commit, installed on no device. The digests' v42 step has the same difference and stays as shipped.
+- **`save` takes `enabled` and the position from the live row** and trims the name; `setEnabled` is the one writer of `enabled`, so an editor's stale copy cannot resume a paused check.
+- **An instance a reset or a database switch retired publishes nothing** (`_bornIn`, `_bornInLifecycle`).
+- **The crdt guard's exemption ends by itself**: it holds only while `calendar_checks` is absent from `syncedTables`. The requeue test's exemption is still removed by hand in S6.
+- Still for S6: `owner_id` stays NULL on rows written before the registration (it reads as mine); v60 or the bind's backfill sets it.
+
+**S1 — the engine (`52432d47`, 2026-12-07).** Gate: analyze clean, the suite `+20737 ~19` in seven chunks, the Report's suites unmodified; the two seams are 39 added lines and no changed one. As §4.3–§4.7, with these settled on the way:
+
+- **The API the pages are built on.** `CalendarCheckPeriods(period, weekStart:)`; `CheckScale { week, month, year }` and `CheckTimeframe.holding(scale, day, weekStart:)` with `stepped`, `periodsIn`, `slotOf`, `slotsOf`; `CheckPattern.problemOf` → `CheckPatternProblem { empty, tooLong, invalid, tooSlow }`; `CheckNumberReader`; the result models of `lib/models/calendar_check_report.dart` (`CheckRuleResult`, `CheckPeriodResult`, `CheckSummary`, `CheckMonthShare`, `CheckHistory` / `CheckHistoryYear`, `CheckEvidence`, `CheckPreviewRow`; `CheckBlock { needsCategory, unreadable, pattern }`, `CheckTally { kept, missed, open }`); `CalendarCheckEvaluator` (pure); `CalendarCheckReportService` — `summaries(checks, timeframe, input)`, `period(check, day, input)`, `history(check, input, years:)`, `evidence(check, day, input)`, `preview(rule, input, rows:)` over a `CheckReportInput` (the `ReportRequest` facts and `isMyCategory`).
+- **A timeframe with nothing decided has no tally** — only left-out periods, or a timeframe before the check began: it is counted nowhere in the band's line. Otherwise any missed → missed, else any kept → kept, else an undecided running period → open.
+- **`shareKept` and `bestStreak` are null until every year is read**, so a page never shows a figure that is still moving.
+- **A period belongs to the calendar year of its middle day** (P), in the history as in a timeframe. Periods before the check's first are not listed; periods after today are listed as `future`.
+- **An empty label stops a check** like a pattern with a problem (`CheckBlock.pattern`).
+- **Evidence.** A rule's rows carry what each added: for days, 1 on a day's first occurrence; for a shared description's tasks, the ticked count on the period's first counted occurrence of that event; for a number, the text's own value (a planned occurrence only for the total and the two "times" uses). The preview lists occurrences that happened: no missed, planned or pending one.
+- **A scan is 366 days at most** (the sampler's cap): the service samples a longer span in pieces — a year of weeks can reach 371 days.
+- The memo's sizes are constants of the service (`memoSamplings`, `memoYears`); `CheckMetrics.previewRows` arrives with the sheet that shows them.
+- **For S3:** a rule stores plain category ids of mine; a `*mine` / `*partner` allowlist entry would read as an unknown category and stop the check. **For S5:** `isMyCategory` reads `CalendarCategories` by default, so a pass that runs before the catalogue is published would see every rule as "needs a category" — the scheduler waits for its services, as it does for the digests.
 
 ## 8. Definition of done
 
