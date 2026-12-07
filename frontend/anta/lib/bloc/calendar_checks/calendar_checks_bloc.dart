@@ -398,7 +398,11 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
           generation: generation,
           timeframe: context.timeframe,
           today: context.today,
-          input: _inputOf(context),
+          input: inputOf(
+            context.calendar,
+            today: context.today,
+            weekStart: context.weekStart,
+          ),
           checks: checks,
           categoriesRevision: CalendarCategories.revision,
         ),
@@ -498,19 +502,22 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     _streaks.removeWhere((id, _) => !ids.contains(id));
   }
 
-  // No reader closures: the service's memo keys on them, and a fresh one
-  // each fold would start a new memo generation every time.
-  static CheckReportInput _inputOf(_Context context) {
-    final calendar = context.calendar;
-    return CheckReportInput(
-      events: calendar.allEvents,
-      today: context.today,
-      weekStart: context.weekStart,
-      occurrenceRevision: calendar.occurrenceRevision,
-      membershipRevision: calendar.membershipRevision,
-      presenceRevision: calendar.presenceRevision,
-    );
-  }
+  /// What every checks surface asks the report service with, built one way
+  /// so a check's page and the list read the same answers. No reader
+  /// closures: the service's memo keys on them, and a fresh one each read
+  /// would start a new memo generation every time.
+  static CheckReportInput inputOf(
+    CalendarPageLoaded calendar, {
+    required DateTime today,
+    required CalendarWeekStart weekStart,
+  }) => CheckReportInput(
+    events: calendar.allEvents,
+    today: today,
+    weekStart: weekStart,
+    occurrenceRevision: calendar.occurrenceRevision,
+    membershipRevision: calendar.membershipRevision,
+    presenceRevision: calendar.presenceRevision,
+  );
 
   /// The next slice of [generation]'s reads; one from an older fold is
   /// stale and reads nothing.

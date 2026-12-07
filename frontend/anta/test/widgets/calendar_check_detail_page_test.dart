@@ -1,0 +1,399 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/bloc/calendar_checks/calendar_checks_bloc.dart';
+import 'package:anta/bloc/import_export/import_export_bloc.dart';
+import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_checks.dart';
+import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/database/database.dart' show AppDatabase;
+import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/calendar_check.dart';
+import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/pages/calendar_check_detail_page.dart';
+import 'package:anta/pages/calendar_checks_page.dart';
+import 'package:anta/repositories/folder_repository.dart';
+import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/import_export_service.dart';
+import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/calendar_check_labels.dart';
+
+import '../database/support/db_test_support.dart';
+
+/// A calendar bloc kept from the event store, which a widget test under
+/// FakeAsync must not open.
+class _QuietCalendarBloc extends CalendarBloc {
+  _QuietCalendarBloc()
+    : super(service: Completer<CalendarEventService>().future);
+
+  @override
+  void add(CalendarPageEvent event) {
+    if (event is LoadCalendarEvents || event is RefreshCalendarView) return;
+    super.add(event);
+  }
+}
+
+/// Counts the list bloc's asks ([CalendarChecksBloc.askAgain]'s two
+/// events) from the bloc's own event stream.
+class _AskCounter extends BlocObserver {
+  var count = 0;
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    if (bloc is CalendarChecksBloc &&
+        (event is ChecksResumed || event is ChecksDayChanged)) {
+      count++;
+    }
+  }
+}
+
+/// Counts the routes that leave the navigator.
+class _LeaveCounter extends NavigatorObserver {
+  var count = 0;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => count++;
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      count++;
+}
+
+/// A check's page, the shell (`docs/calendar-checks-roadmap.md` S4a): the
+/// route that opens it over the Checks page, the check's name as the bar's
+/// heading, the pop when the check is gone, the asks it makes for the
+/// covered Checks page, and the German bar at 2.0.
+void main() {
+  late _QuietCalendarBloc calendar;
+  late ImportExportBloc importExport;
+  late AppDatabase db;
+  late _LeaveCounter leaves;
+
+  final en = AppLocalizationsEn();
+  final now = DateTime(2026, 12, 7, 10); // a Monday
+
+  final gym = CalendarEvent(
+    id: 'e-gym',
+    title: 'Gym',
+    categoryId: 'gym',
+    startDate: DateTime.utc(2025, 1, 1),
+    rule: const DailyRecurrence(),
+  );
+
+  var created = 0;
+  CalendarCheck check(String id, {String name = ''}) => CalendarCheck(
+    id: id,
+    name: name,
+    period: TargetPeriod.week,
+    rules: const [CheckRule(target: 3)],
+    sortOrder: created,
+    createdAt: DateTime.utc(2026, 1, 1).add(Duration(minutes: created++)),
+  );
+  final named = check('named', name: 'Leg day');
+  final unnamed = check('unnamed');
+
+  void seed(List<CalendarCheck> checks) =>
+      CalendarChecks.updateCache(List.unmodifiable(checks));
+
+  setUp(() async {
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    SettingsService.reset();
+    CalendarChecks.resetCache();
+    db = await openTestDatabase();
+    SettingsService.forTesting(db);
+    final notes = NoteRepository(database: db);
+    importExport = ImportExportBloc(
+      service: ImportExportService(
+        noteStorage: NoteStorageService(repository: notes),
+        folderStorage: FolderStorageService(
+          repository: FolderRepository(database: db),
+        ),
+        noteRepository: notes,
+      ),
+    );
+    calendar = _QuietCalendarBloc();
+    // ignore: invalid_use_of_visible_for_testing_member
+    calendar.emit(
+      CalendarPageLoaded(
+        allEvents: [gym],
+        focusedDay: DateTime.utc(2026, 12, 7),
+        selectedDay: DateTime.utc(2026, 12, 7),
+      ),
+    );
+    leaves = _LeaveCounter();
+    seed([named, unnamed]);
+  });
+
+  tearDown(() async {
+    await calendar.close();
+    await importExport.close();
+    CalendarChecks.resetCache();
+    SettingsService.reset();
+    await db.close();
+  });
+
+  Finder byId(String id) => find.bySemanticsIdentifier(id);
+
+  /// Drift answers on futures `FakeAsync` alone never completes, so real
+  /// time and pumped frames are interleaved, as the settings suites do.
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 14; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  /// The Checks page alone, as the first route. [settings] that never
+  /// resolve keep its bloc — and so the check's page — loading.
+  Future<void> openChecks(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+    double? textScale,
+    Size surface = const Size(360, 780),
+    FutureOr<SettingsService>? settings,
+  }) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = surface;
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<CalendarBloc>.value(value: calendar),
+          BlocProvider<ImportExportBloc>.value(value: importExport),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: locale,
+          navigatorKey: AppNavigator.navigatorKey,
+          navigatorObservers: [AppNavigator.routeObserver, leaves],
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(
+                textScaler: textScale == null
+                    ? media.textScaler
+                    : TextScaler.linear(textScale),
+              ),
+              child: child!,
+            );
+          },
+          home: CalendarChecksPage.forTesting(
+            service: CalendarCheckReportService(),
+            settings: settings,
+            clock: () => now,
+            nextFrame: () => Future.value(),
+            sliceClock: () => Duration.zero,
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.pumpAndSettle();
+  }
+
+  CalendarChecksBloc listOf(WidgetTester tester) =>
+      tester.element(byId(SemanticsIds.checksBody)).read<CalendarChecksBloc>();
+
+  /// Pushes [id]'s page over the Checks page as the route does, with the
+  /// bloc's seams: frames that end at once, slices that never end.
+  Future<void> openCheck(WidgetTester tester, String id) async {
+    final list = listOf(tester);
+    unawaited(
+      AppNavigator.navigatorKey.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider.value(
+            value: list,
+            child: CalendarCheckDetailPage.forTesting(
+              id: id,
+              service: CalendarCheckReportService(),
+              nextFrame: () => Future.value(),
+              sliceClock: () => Duration.zero,
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.pumpAndSettle();
+  }
+
+  group('the route', () {
+    testWidgets('AppNavigator.toCalendarCheck pushes the page over the '
+        'Checks page, unstamped, under the list\'s bloc; back returns', (
+      tester,
+    ) async {
+      await openChecks(tester);
+      final list = listOf(tester);
+      unawaited(
+        AppNavigator.toCalendarCheck(
+          tester.element(byId(SemanticsIds.checksBody)),
+          bloc: list,
+          id: 'named',
+        ),
+      );
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      final page = find.byType(CalendarCheckDetailPage);
+      expect(page, findsOneWidget);
+      expect(tester.widget<CalendarCheckDetailPage>(page).id, 'named');
+      final element = tester.element(page);
+      expect(identical(element.read<CalendarChecksBloc>(), list), isTrue);
+      final route = ModalRoute.of(element)!;
+      expect(route.isCurrent, isTrue);
+      expect(route.settings.arguments, isNot(isA<NavDestination>()));
+      expect(find.text('Leg day'), findsOneWidget);
+
+      AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+    });
+  });
+
+  group('the bar', () {
+    testWidgets('the name is the level-1 heading while loading', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openChecks(tester, settings: Completer<SettingsService>().future);
+      expect(listOf(tester).state, isA<ChecksLoading>());
+      await openCheck(tester, 'named');
+      final data = tester
+          .getSemantics(byId(SemanticsIds.checkDetailTitle))
+          .getSemanticsData();
+      expect(data.label, 'Leg day');
+      expect(data.headingLevel, 1);
+      handle.dispose();
+    });
+
+    testWidgets('the name is the level-1 heading once shown, and the body '
+        'carries its id', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      final data = tester
+          .getSemantics(byId(SemanticsIds.checkDetailTitle))
+          .getSemanticsData();
+      expect(data.label, 'Leg day');
+      expect(data.headingLevel, 1);
+      expect(byId(SemanticsIds.checkDetailBody), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('an unnamed check is titled by its derived name', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openChecks(tester);
+      await openCheck(tester, 'unnamed');
+      final derived = CheckLabels.fromCatalogue(en).displayName(unnamed);
+      expect(derived, isNotEmpty);
+      expect(
+        tester
+            .getSemantics(byId(SemanticsIds.checkDetailTitle))
+            .getSemanticsData()
+            .label,
+        derived,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('German at 2.0 on 360 × 780: no overflow', (tester) async {
+      seed([check('long', name: 'Beintraining mit Kniebeugen ' * 3)]);
+      await openChecks(tester, locale: const Locale('de'), textScale: 2.0);
+      await openCheck(tester, 'long');
+      expect(tester.takeException(), isNull);
+      expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+    });
+  });
+
+  group('gone', () {
+    testWidgets('deleted while open: pops exactly once, the Checks page '
+        'beneath', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      expect(leaves.count, 0);
+      seed([unnamed]);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarCheckDetailPage), findsNothing);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(leaves.count, 1);
+      seed(const []);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(leaves.count, 1);
+    });
+
+    testWidgets('an unknown id pops at once', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'nope');
+      expect(find.byType(CalendarCheckDetailPage), findsNothing);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(leaves.count, 1);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('asking the list again', () {
+    late BlocObserver previous;
+    late _AskCounter asks;
+
+    setUp(() {
+      previous = Bloc.observer;
+      asks = _AskCounter();
+      Bloc.observer = asks;
+    });
+
+    tearDown(() => Bloc.observer = previous);
+
+    testWidgets('a resume on top asks once; covered, nothing; a page above '
+        'popped asks', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      asks.count = 0;
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(asks.count, 1, reason: 'the Checks page beneath is covered');
+
+      unawaited(
+        AppNavigator.navigatorKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('above')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(asks.count, 1, reason: 'both pages covered');
+
+      AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(asks.count, 2);
+    });
+  });
+}

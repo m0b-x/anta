@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'dart:async';
+import '../bloc/calendar_checks/calendar_checks_bloc.dart';
 import '../bloc/calendar_report/calendar_report_bloc.dart';
 import '../models/alert_payload.dart';
 import '../models/calendar_guide_content.dart';
@@ -34,6 +35,7 @@ import '../pages/calendar_page.dart';
 import '../pages/calendar_settings_page.dart';
 import '../pages/calendar_categories_page.dart';
 import '../pages/calendar_appearance_page.dart';
+import '../pages/calendar_check_detail_page.dart';
 import '../pages/calendar_checks_page.dart';
 import '../pages/calendar_guide_page.dart';
 import '../pages/calendar_guide_topic_page.dart';
@@ -975,6 +977,25 @@ abstract final class AppNavigator {
       context,
       const CalendarChecksPage(),
       destination: const NavDestination(NavDestinationKind.calendarChecks),
+    );
+  }
+
+  /// A check's own page over the Checks page (`docs/calendar-checks-roadmap.md`
+  /// §4.9): pushed as a Report card's detail page is — with no destination,
+  /// so it is never stamped and a relaunch returns to the Checks page — and
+  /// read under the list's own [bloc], whose day, week start and look it
+  /// takes.
+  static Future<void> toCalendarCheck(
+    BuildContext context, {
+    required CalendarChecksBloc bloc,
+    required String id,
+  }) {
+    return push(
+      context,
+      BlocProvider.value(
+        value: bloc,
+        child: CalendarCheckDetailPage(id: id),
+      ),
     );
   }
 

@@ -1,0 +1,601 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../constants/calendar_check_metrics.dart';
+import '../../constants/calendar_checks.dart';
+import '../../constants/category_kinds.dart';
+import '../../constants/category_profiles.dart';
+import '../../constants/public_holidays.dart';
+import '../../models/calendar_appearance.dart';
+import '../../models/calendar_check.dart';
+import '../../models/calendar_check_report.dart';
+import '../../models/calendar_event.dart';
+import '../../services/calendar_check_report_service.dart';
+import '../../utils/calendar_check_numbers.dart';
+import '../calendar/calendar_bloc.dart';
+import 'calendar_check_detail_event.dart';
+import 'calendar_check_detail_state.dart';
+import 'calendar_checks_bloc.dart';
+
+export 'calendar_check_detail_event.dart';
+export 'calendar_check_detail_state.dart';
+
+/// A check's own page's bloc (`docs/calendar-checks-roadmap.md` §4.9, S):
+/// one check, by id, read through time — the running period, the streak and
+/// the share kept, and a year of its periods.
+///
+/// It lives under the list's [CalendarChecksBloc], whose today, week start
+/// and look it takes, so the day, the settings and a database switch reach
+/// it the way they reach the list; the [CalendarBloc] gives it the events,
+/// and `CalendarChecks.changes` (AM) the check. Read-only: a check is
+/// written elsewhere.
+///
+/// It reads as the list does (AZ): every ask of its own
+/// [CalendarCheckReportService] is a [CheckSlicedRead], advanced one slice
+/// per frame under a generation token, so a pattern that stays just under
+/// its budget on long notes never holds a frame. The running period and the
+/// newest year come first and are shown as soon as both are whole; then one
+/// more year per ask until the history is whole, when the best streak and
+/// the share land.
+class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
+  /// [service] is this page's own — never the list's, so its memo dies with
+  /// the page. [nextFrame] is what a slice waits on before the next one;
+  /// [sliceClock] measures a slice. A suite with no binding passes a
+  /// [nextFrame] that completes at once, and a [sliceClock] that ends a
+  /// slice after a known number of reads.
+  CalendarCheckDetailBloc({
+    required String id,
+    required CalendarChecksBloc checks,
+    required CalendarBloc calendar,
+    required CalendarCheckReportService service,
+    Future<void> Function()? nextFrame,
+    Duration Function()? sliceClock,
+  }) : _id = id,
+       _checks = checks,
+       _calendarBloc = calendar,
+       _service = service,
+       _nextFrame = nextFrame ?? _endOfFrame,
+       _sliceClock = sliceClock ?? _stopwatch(),
+       _check = CalendarChecks.byId(id),
+       super(CheckDetailLoading(check: CalendarChecks.byId(id))) {
+    on<CheckDetailEvent>(_onEvent, transformer: _oneAtATime);
+    _listSubscription = checks.stream.listen((_) {
+      if (!isClosed) add(const CheckDetailListChanged());
+    });
+    _calendarSubscription = calendar.stream.listen((state) {
+      if (state is CalendarPageLoaded && !isClosed) {
+        add(const CheckDetailCalendarChanged());
+      }
+    });
+    _storeSubscription = CalendarChecks.changes.listen((_) {
+      if (!isClosed) add(const CheckDetailStoreChanged());
+    });
+  }
+
+  final String _id;
+  final CalendarChecksBloc _checks;
+  final CalendarBloc _calendarBloc;
+  final CalendarCheckReportService _service;
+  final Future<void> Function() _nextFrame;
+  final Duration Function() _sliceClock;
+  late final StreamSubscription<ChecksState> _listSubscription;
+  late final StreamSubscription<CalendarPageState> _calendarSubscription;
+  late final StreamSubscription<void> _storeSubscription;
+
+  static Future<void> _endOfFrame() => SchedulerBinding.instance.endOfFrame;
+
+  static Duration Function() _stopwatch() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsed;
+  }
+
+  CalendarCheck? _check;
+  CalendarPageLoaded? _calendar;
+
+  /// The list's last state that knew today: today, the week start, the
+  /// look and the catalogue's revision are its.
+  ChecksShown? _list;
+
+  bool _opened = false;
+  bool _gone = false;
+
+  /// The year the nav asked for; null until a history has said which years
+  /// there are, then always inside them.
+  int? _yearAsked;
+
+  /// What the read in [_run] was asked from: a change that moves none of it
+  /// reads nothing. Null once a read threw: the next change reads again.
+  _ReadKey? _key;
+
+  /// The last state shown whole — never one marked reading: what a reading
+  /// state draws, and what a read that throws puts back.
+  CheckDetailShown? _landed;
+
+  /// The generation whose slices read; a slice queued under an older one
+  /// reads nothing.
+  int _generation = 0;
+  _DetailRun? _run;
+
+  /// The service, for a suite that proves what the page asks of it.
+  @visibleForTesting
+  CalendarCheckReportService get service => _service;
+
+  static Stream<CheckDetailEvent> _oneAtATime(
+    Stream<CheckDetailEvent> events,
+    Stream<CheckDetailEvent> Function(CheckDetailEvent) mapper,
+  ) => events.asyncExpand(mapper);
+
+  Future<void> _onEvent(
+    CheckDetailEvent event,
+    Emitter<CheckDetailState> emit,
+  ) async {
+    if (_gone) return;
+    switch (event) {
+      case CheckDetailOpened():
+        _opened = true;
+        if (_check == null) {
+          _goneNow(emit);
+          return;
+        }
+        _takeList();
+        _takeCalendar();
+        _read(emit);
+      case CheckDetailListChanged():
+        if (!_opened) return;
+        _takeList();
+        _read(emit);
+      case CheckDetailCalendarChanged():
+        if (!_opened) return;
+        _takeCalendar();
+        _read(emit);
+      case CheckDetailStoreChanged():
+        final check = CalendarChecks.byId(_id);
+        if (check == null) {
+          _goneNow(emit);
+          return;
+        }
+        if (check == _check) return;
+        _check = check;
+        if (state is CheckDetailLoading) emit(CheckDetailLoading(check: check));
+        if (_opened) _read(emit);
+      case CheckDetailYearStepped(:final direction):
+        _step(direction, emit);
+      case CheckDetailYearHome():
+        final landed = _landed;
+        if (landed == null || !landed.hasYearNav) return;
+        if (_yearAsked == landed.runningYear) return;
+        _yearAsked = landed.runningYear;
+        _retarget(emit);
+      case CheckDetailReadDue(:final generation):
+        _continueRead(generation, emit);
+    }
+  }
+
+  void _goneNow(Emitter<CheckDetailState> emit) {
+    _gone = true;
+    _generation++;
+    _run = null;
+    emit(const CheckDetailGone());
+  }
+
+  /// Takes the list's newest state when it knows today. The day moving
+  /// under a page on the running year moves the year with it, across a New
+  /// Year; a past year stays where it is.
+  void _takeList() {
+    final list = _checks.state;
+    if (list is! ChecksShown) return;
+    final before = _list;
+    if (before != null &&
+        list.today != before.today &&
+        _yearAsked == before.today.year) {
+      _yearAsked = list.today.year;
+    }
+    _list = list;
+  }
+
+  void _takeCalendar() {
+    final calendar = _calendarBloc.state;
+    if (calendar is CalendarPageLoaded) _calendar = calendar;
+  }
+
+  _ReadKey? _keyNow() {
+    final check = _check;
+    final calendar = _calendar;
+    final list = _list;
+    if (check == null || calendar == null || list == null) return null;
+    return _ReadKey(
+      check: check,
+      events: calendar.allEvents,
+      occurrenceRevision: calendar.occurrenceRevision,
+      membershipRevision: calendar.membershipRevision,
+      presenceRevision: calendar.presenceRevision,
+      categoriesRevision: list.categoriesRevision,
+      holidaysRevision: PublicHolidays.revision,
+      profilesRevision: CategoryProfiles.revision,
+      spentRevision: CheckNumberReader.spentRevision,
+      today: list.today,
+      weekStart: list.appearance.weekStart,
+    );
+  }
+
+  /// Starts a new read when something it reads moved; otherwise shows what
+  /// is shown under the list's look, which no verdict reads.
+  void _read(Emitter<CheckDetailState> emit) {
+    final key = _keyNow();
+    if (key == null) return;
+    if (key == _key) {
+      _relook(emit);
+      return;
+    }
+    _key = key;
+    final run = _run = _DetailRun(
+      generation: ++_generation,
+      check: key.check,
+      today: key.today,
+      input: CalendarChecksBloc.inputOf(
+        _calendar!,
+        today: key.today,
+        weekStart: key.weekStart,
+      ),
+    );
+    _slice(run, emit);
+  }
+
+  void _relook(Emitter<CheckDetailState> emit) {
+    final list = _list;
+    final landed = _landed;
+    final shown = state;
+    if (list == null || landed == null || shown is! CheckDetailShown) return;
+    _landed = landed.copyWith(
+      appearance: list.appearance,
+      hapticFeedback: list.hapticFeedback,
+    );
+    emit(
+      shown.copyWith(
+        appearance: list.appearance,
+        hapticFeedback: list.hapticFeedback,
+      ),
+    );
+  }
+
+  void _step(int direction, Emitter<CheckDetailState> emit) {
+    final landed = _landed;
+    if (landed == null || !landed.hasYearNav || direction == 0) return;
+    final asked = (_yearAsked ?? landed.yearShown!) + direction.sign;
+    if (asked < landed.firstYear! || asked > landed.runningYear!) return;
+    _yearAsked = asked;
+    _retarget(emit);
+  }
+
+  /// The nav asked for another year: the read in flight goes on under a new
+  /// generation, so its queued slice is stale and the app still reads one
+  /// slice a frame. A year it has read shows at once; one it has not keeps
+  /// the last year drawn, marked reading, until it lands.
+  void _retarget(Emitter<CheckDetailState> emit) {
+    final run = _run;
+    if (run == null) {
+      // A read threw since: read again, from the first year.
+      _key = null;
+      _emitReading(emit);
+      _read(emit);
+      return;
+    }
+    run.generation = ++_generation;
+    final shown = _shownOf(run);
+    if (shown != null) {
+      _show(shown, emit);
+    } else {
+      _emitReading(emit);
+    }
+    if (run.pending) _queueSlice(run.generation);
+  }
+
+  /// One slice of [run]: its reads until the slice's time is up, at least
+  /// one, each landing shown as soon as what is asked is whole; then the
+  /// next slice queued behind a frame while reads are left.
+  void _slice(_DetailRun run, Emitter<CheckDetailState> emit) {
+    try {
+      _readSlice(run, emit);
+    } catch (e, st) {
+      _failed(emit, 'read', e, st);
+      return;
+    }
+    if (_shownOf(run) == null) _emitReading(emit);
+    if (run.pending) _queueSlice(run.generation);
+  }
+
+  void _readSlice(_DetailRun run, Emitter<CheckDetailState> emit) {
+    final started = _sliceClock();
+    bool over() => _sliceClock() - started >= CheckMetrics.readSlice;
+    do {
+      if (_advance(run, over)) {
+        final shown = _shownOf(run);
+        if (shown != null) _show(shown, emit);
+      }
+    } while (run.pending && !over());
+  }
+
+  /// One read of [run] under [over]: the running period, then the history a
+  /// year deeper per read — a year read before comes from the service's
+  /// memo, so a read judges one year at most. True when a read landed.
+  bool _advance(_DetailRun run, bool Function() over) {
+    if (!run.nowDone) {
+      final read = run.nowRead ??= CheckSlicedRead(
+        () => _service.period(run.check, run.today, run.input),
+      );
+      if (!read.advance(over)) return false;
+      run.nowRead = null;
+      run.now = read.answer;
+      run.nowDone = true;
+      return true;
+    }
+    if (!run.pending) return false;
+    final years = run.years;
+    final read = run.historyRead ??= CheckSlicedRead(
+      () => _service.history(run.check, run.input, years: years),
+    );
+    if (!read.advance(over)) return false;
+    run.historyRead = null;
+    final history = run.history = read.answer;
+    if (!history.complete) run.years++;
+    _clampYear(history);
+    return true;
+  }
+
+  /// Keeps the asked year inside [history]'s years: the running year at
+  /// first, the nearest end when an edit moved the first period past it.
+  void _clampYear(CheckHistory history) {
+    final years = history.allYears;
+    if (years.isEmpty) return;
+    final asked = _yearAsked ?? years.first;
+    _yearAsked = asked > years.first
+        ? years.first
+        : asked < years.last
+        ? years.last
+        : asked;
+  }
+
+  /// What [run] shows for the year asked, or null while that is not whole:
+  /// the running period and the asked year's periods (a yearly check: every
+  /// year read).
+  CheckDetailShown? _shownOf(_DetailRun run) {
+    final history = run.history;
+    final list = _list;
+    if (!run.nowDone || history == null || list == null) return null;
+    final block = history.block;
+    final yearly = run.check.period == TargetPeriod.year;
+    final hasNav = block == null && !yearly && history.allYears.isNotEmpty;
+    final yearShown = hasNav ? _yearAsked : null;
+    final CheckHistoryYear? year;
+    if (yearShown != null) {
+      year = history.years.where((y) => y.year == yearShown).firstOrNull;
+      if (year == null) return null;
+    } else if (yearly && history.years.isNotEmpty) {
+      year = _yearsAsOne(history);
+    } else {
+      year = null;
+    }
+    final complete = history.complete;
+    final kept = complete
+        ? history.years.fold<int>(0, (sum, y) => sum + y.kept)
+        : null;
+    final missed = complete
+        ? history.years.fold<int>(0, (sum, y) => sum + y.missed)
+        : null;
+    return CheckDetailShown(
+      check: run.check,
+      today: run.today,
+      appearance: list.appearance,
+      hapticFeedback: list.hapticFeedback,
+      categoriesRevision: list.categoriesRevision,
+      block: block,
+      // A pattern spent after the period was read (AW) stops the history,
+      // which the service settles whole: the period read before it no
+      // longer holds.
+      now: block == null ? run.now : null,
+      since: history.since,
+      streak: history.streak,
+      bestStreak: history.bestStreak,
+      shareKept: history.shareKept,
+      kept: kept,
+      decided: kept == null || missed == null ? null : kept + missed,
+      complete: complete,
+      allYears: history.allYears,
+      yearShown: yearShown,
+      year: year,
+    );
+  }
+
+  /// A yearly check's years read so far as one list of rows, oldest first,
+  /// under the running year's number.
+  static CheckHistoryYear _yearsAsOne(CheckHistory history) {
+    final years = history.years;
+    return CheckHistoryYear(
+      year: years.first.year,
+      periods: List.unmodifiable([
+        for (final year in years.reversed) ...year.periods,
+      ]),
+      kept: years.fold(0, (sum, y) => sum + y.kept),
+      missed: years.fold(0, (sum, y) => sum + y.missed),
+      excused: years.fold(0, (sum, y) => sum + y.excused),
+    );
+  }
+
+  void _show(CheckDetailShown shown, Emitter<CheckDetailState> emit) {
+    _landed = shown;
+    emit(shown);
+  }
+
+  /// The last state shown whole, on the year asked and marked reading; the
+  /// page stays on Loading while there is none.
+  void _emitReading(Emitter<CheckDetailState> emit) {
+    final landed = _landed;
+    if (landed == null) return;
+    emit(
+      landed.copyWith(
+        yearShown: landed.hasYearNav ? _yearAsked : null,
+        reading: true,
+      ),
+    );
+  }
+
+  /// The next slice of [generation]'s read; one from an older generation is
+  /// stale and reads nothing.
+  void _continueRead(int generation, Emitter<CheckDetailState> emit) {
+    final run = _run;
+    if (run == null || generation != _generation || !run.pending) return;
+    final failure = run.frameFailure;
+    if (failure != null) {
+      _failed(emit, 'frame wait', failure.error, failure.stack);
+      return;
+    }
+    _slice(run, emit);
+  }
+
+  /// A read or a frame wait that threw: the last state shown whole comes
+  /// back, on its own year, and the next change reads again. With none, the
+  /// page stays on Loading.
+  void _failed(
+    Emitter<CheckDetailState> emit,
+    String what,
+    Object error,
+    StackTrace stack,
+  ) {
+    debugPrint('[CalendarCheckDetailBloc] $what failed: $error\n$stack');
+    _run = null;
+    _key = null;
+    final landed = _landed;
+    if (landed == null) return;
+    _yearAsked = landed.yearShown ?? _yearAsked;
+    emit(landed);
+  }
+
+  /// The next slice waits for a frame outside the handler, so the events
+  /// queued meanwhile go first. A frame wait that fails is handled by that
+  /// slice as a read that threw.
+  void _queueSlice(int generation) {
+    unawaited(
+      _nextFrame().then(
+        (_) {
+          if (!isClosed) add(CheckDetailReadDue(generation));
+        },
+        onError: (Object e, StackTrace st) {
+          final run = _run;
+          if (run != null && run.generation == generation) {
+            run.frameFailure = (error: e, stack: st);
+          }
+          if (!isClosed) add(CheckDetailReadDue(generation));
+        },
+      ),
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    // Closed before the cancels are awaited: a frame that ends in between
+    // then sees [isClosed] and queues nothing.
+    final closing = super.close();
+    await _listSubscription.cancel();
+    await _calendarSubscription.cancel();
+    await _storeSubscription.cancel();
+    return closing;
+  }
+}
+
+/// One read of the check, resumed slice by slice (AZ): the running period,
+/// then the history [years] deep so far. The read in flight is kept while
+/// it is not whole, so a slice that could not finish it walks only that
+/// read again.
+class _DetailRun {
+  _DetailRun({
+    required this.generation,
+    required this.check,
+    required this.today,
+    required this.input,
+  });
+
+  /// Moves on a year step: the read goes on, its queued slice goes stale.
+  int generation;
+  final CalendarCheck check;
+  final DateTime today;
+  final CheckReportInput input;
+
+  CheckSlicedRead<CheckPeriodResult?>? nowRead;
+  bool nowDone = false;
+  CheckPeriodResult? now;
+
+  CheckSlicedRead<CheckHistory>? historyRead;
+  CheckHistory? history;
+  int years = 1;
+
+  /// What the frame the next slice waited on failed with.
+  ({Object error, StackTrace stack})? frameFailure;
+
+  bool get pending => !nowDone || history == null || !history!.complete;
+}
+
+/// Everything a read reads, by identity where the calendar compares by
+/// identity: two equal keys read the same. The facades' revisions move
+/// with no calendar revision — a holiday, a profile, a pattern spent — so
+/// each is here; the store's is not, since a write to another check
+/// changes nothing here.
+class _ReadKey {
+  const _ReadKey({
+    required this.check,
+    required this.events,
+    required this.occurrenceRevision,
+    required this.membershipRevision,
+    required this.presenceRevision,
+    required this.categoriesRevision,
+    required this.holidaysRevision,
+    required this.profilesRevision,
+    required this.spentRevision,
+    required this.today,
+    required this.weekStart,
+  });
+
+  final CalendarCheck check;
+  final List<CalendarEvent> events;
+  final int occurrenceRevision;
+  final int membershipRevision;
+  final int presenceRevision;
+  final int categoriesRevision;
+  final int holidaysRevision;
+  final int profilesRevision;
+  final int spentRevision;
+  final DateTime today;
+  final CalendarWeekStart weekStart;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ReadKey &&
+      check == other.check &&
+      identical(events, other.events) &&
+      occurrenceRevision == other.occurrenceRevision &&
+      membershipRevision == other.membershipRevision &&
+      presenceRevision == other.presenceRevision &&
+      categoriesRevision == other.categoriesRevision &&
+      holidaysRevision == other.holidaysRevision &&
+      profilesRevision == other.profilesRevision &&
+      spentRevision == other.spentRevision &&
+      today == other.today &&
+      weekStart == other.weekStart;
+
+  @override
+  int get hashCode => Object.hash(
+    check,
+    identityHashCode(events),
+    occurrenceRevision,
+    membershipRevision,
+    presenceRevision,
+    categoriesRevision,
+    holidaysRevision,
+    profilesRevision,
+    spentRevision,
+    today,
+    weekStart,
+  );
+}
