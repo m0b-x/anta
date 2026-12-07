@@ -1,48 +1,159 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/calendar/calendar_bloc.dart';
+import '../bloc/calendar_checks/calendar_checks_bloc.dart';
 import '../bloc/import_export/import_export_bloc.dart';
 import '../bloc/import_export/import_export_state.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
+import '../constants/calendar_check_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/calendar_export_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../services/app_navigator.dart';
+import '../services/calendar_check_report_service.dart';
+import '../services/calendar_check_service.dart';
+import '../services/settings_service.dart';
+import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_periods.dart';
+import '../utils/report_labels.dart';
+import '../widgets/agenda_period_nav.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/calendar_check_list_row.dart';
 import '../widgets/calendar_header_menus.dart';
+import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
+import '../widgets/report_refold_dim.dart';
+import '../widgets/route_subscription.dart';
 
 /// The calendar's fourth view (`docs/calendar-checks-roadmap.md` Q): the
 /// standing rules over categories, judged per day, week, month or year.
 ///
-/// Its bar and its empty state, the way in (S2a). Both "add" controls are
-/// drawn disabled until the editor exists (S3): nothing here creates a
-/// check yet.
-class CalendarChecksPage extends StatefulWidget {
-  const CalendarChecksPage({super.key});
+/// Its bar, the band that picks the scale and steps the timeframe, and the
+/// checks grouped by period, listed by the page's own bloc
+/// ([CalendarChecksBloc]). Both "add" controls are drawn disabled until the
+/// editor exists (S3), and a row opens nothing yet (S4).
+class CalendarChecksPage extends StatelessWidget {
+  const CalendarChecksPage({super.key})
+    : _service = null,
+      _settings = null,
+      _readsStore = true,
+      _clock = DateTime.now,
+      _nextFrame = null,
+      _sliceClock = null;
+
+  /// Hands the page the [service] it lists through, so a suite can count
+  /// what it asks; the [settings] it reads, `SettingsService.getInstance()`
+  /// when null; the [clock] today is read from; what a fold and a streak
+  /// slice wait on ([nextFrame]) and what measures a slice ([sliceClock]).
+  /// The checks are the facade as the suite seeded it: no store is opened.
+  @visibleForTesting
+  const CalendarChecksPage.forTesting({
+    super.key,
+    required CalendarCheckReportService service,
+    FutureOr<SettingsService>? settings,
+    DateTime Function() clock = DateTime.now,
+    Future<void> Function()? nextFrame,
+    Duration Function()? sliceClock,
+  }) : _service = service,
+       _settings = settings,
+       _readsStore = false,
+       _clock = clock,
+       _nextFrame = nextFrame,
+       _sliceClock = sliceClock;
+
+  final CalendarCheckReportService? _service;
+  final FutureOr<SettingsService>? _settings;
+  final bool _readsStore;
+  final DateTime Function() _clock;
+  final Future<void> Function()? _nextFrame;
+  final Duration Function()? _sliceClock;
 
   @override
-  State<CalendarChecksPage> createState() => _CalendarChecksPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) {
+        final calendar = context.read<CalendarBloc>();
+        // Restored at launch, Checks may be the first calendar surface to
+        // open, and the list and the ⋮'s export read the calendar's events:
+        // the report's rule.
+        if (calendar.isStale) calendar.add(const LoadCalendarEvents());
+        return CalendarChecksBloc(
+          service: _service ?? CalendarCheckReportService(),
+          calendar: calendar,
+          settings: _settings ?? SettingsService.getInstance(),
+          checks: _readsStore ? CalendarCheckService.getInstance() : null,
+          clock: _clock,
+          nextFrame: _nextFrame,
+          sliceClock: _sliceClock,
+        )..add(const ChecksOpened());
+      },
+      child: _ChecksView(clock: _clock),
+    );
+  }
 }
 
-class _CalendarChecksPageState extends State<CalendarChecksPage> {
+class _ChecksView extends StatefulWidget {
+  const _ChecksView({required this.clock});
+
+  /// What the band's title box is measured for before the settings land.
+  final DateTime Function() clock;
+
+  @override
+  State<_ChecksView> createState() => _ChecksViewState();
+}
+
+class _ChecksViewState extends State<_ChecksView>
+    with WidgetsBindingObserver, RouteAware {
   /// The ⋮ menu's `.ics` export, answered only when this page started it.
   final CalendarExportController _export = CalendarExportController();
+
+  /// Each group's caption lines, measured from templates.
+  final CalendarCheckCaptionLines _captionLines = CalendarCheckCaptionLines();
+
+  /// Whether a page covers this one: a resume underneath asks nothing, and
+  /// [didPopNext] asks once on the way back (the report's rule).
+  bool _covered = false;
 
   @override
   void initState() {
     super.initState();
-    // Restored at launch, Checks may be the first calendar surface to open,
-    // and the ⋮'s export reads the calendar's events: the report's rule.
-    final calendar = context.read<CalendarBloc>();
-    if (calendar.isStale) calendar.add(const LoadCalendarEvents());
+    WidgetsBinding.instance.addObserver(this);
   }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_covered) _askAgain();
+  }
+
+  @override
+  void didPushNext() => _covered = true;
+
+  /// A category renamed, a database switched or a week start moved under a
+  /// page above this one: the ask lands it in the list.
+  @override
+  void didPopNext() {
+    _covered = false;
+    _askAgain();
+  }
+
+  /// Back in front ([CalendarChecksBloc.askAgain]).
+  void _askAgain() => context.read<CalendarChecksBloc>().askAgain();
+
+  void _blur() => FocusManager.instance.primaryFocus?.unfocus();
 
   /// The larger of the keyboard and the system inset, which the body pads
   /// its bottom by.
@@ -83,6 +194,53 @@ class _CalendarChecksPageState extends State<CalendarChecksPage> {
     }
   }
 
+  /// The band's title as the scale menu, centred under the title (the
+  /// pages spec's default B).
+  Future<void> _openScaleMenu(BuildContext anchor) async {
+    final bloc = context.read<CalendarChecksBloc>();
+    final state = bloc.state;
+    if (state is! ChecksShown) return;
+    final l10n = AppLocalizations.of(context)!;
+    _blur();
+    final scale = await showFormMenu<CheckScale>(
+      anchor,
+      items: [
+        FormMenuItem(
+          value: CheckScale.week,
+          label: l10n.calendarFormatWeek,
+          icon: Icons.view_week_rounded,
+          identifier: SemanticsIds.checksScaleWeek,
+        ),
+        FormMenuItem(
+          value: CheckScale.month,
+          label: l10n.dayListModeMonth,
+          icon: Icons.calendar_view_month_rounded,
+          identifier: SemanticsIds.checksScaleMonth,
+        ),
+        FormMenuItem(
+          value: CheckScale.year,
+          label: l10n.dayListModeYear,
+          icon: Icons.calendar_today_rounded,
+          identifier: SemanticsIds.checksScaleYear,
+        ),
+      ],
+      selected: state.scale,
+      menuWidth: FormMetrics.menuWidth,
+      alignment: FormMenuAlignment.center,
+    );
+    if (scale == null || !mounted) return;
+    _click();
+    bloc.add(ChecksScalePicked(scale));
+  }
+
+  /// The overview's click, behind the haptics setting.
+  void _click() {
+    final state = context.read<CalendarChecksBloc>().state;
+    if (state is ChecksShown && state.hapticFeedback) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -93,15 +251,44 @@ class _CalendarChecksPageState extends State<CalendarChecksPage> {
         _ => false,
       },
     );
-    return BlocListener<ImportExportBloc, ImportExportState>(
-      listener: _export.onState,
-      child: Scaffold(
-        backgroundColor: colorScheme.pageGround,
-        // The body pads itself by the larger of the keyboard and the system
-        // inset, so it must see the keyboard's.
-        resizeToAvoidBottomInset: false,
-        appBar: _buildBar(l10n, colorScheme, hasEvents),
-        body: _buildEmpty(l10n),
+    return RouteSubscription(
+      observer: this,
+      child: BlocListener<ImportExportBloc, ImportExportState>(
+        listener: _export.onState,
+        child: BlocBuilder<CalendarChecksBloc, ChecksState>(
+          builder: (context, state) {
+            final labels = CheckLabels.fromCatalogue(l10n);
+            final shown = state is ChecksShown ? state : null;
+            final ready = switch (state) {
+              ChecksReady() => state,
+              ChecksFolding(:final previous) => previous,
+              ChecksLoading() => null,
+            };
+            return Scaffold(
+              backgroundColor: colorScheme.pageGround,
+              // The body pads itself by the larger of the keyboard and the
+              // system inset, so it must see the keyboard's.
+              resizeToAvoidBottomInset: false,
+              appBar: _buildBar(l10n, colorScheme, shown, hasEvents),
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildBand(l10n, labels, state),
+                  Expanded(
+                    child: ReportRefoldDim(
+                      folding: state is ChecksFolding && ready != null,
+                      child: ready == null
+                          ? _buildBody(const [])
+                          : ready.empty
+                          ? _buildEmpty(l10n)
+                          : _buildList(labels, ready),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -109,8 +296,10 @@ class _CalendarChecksPageState extends State<CalendarChecksPage> {
   PreferredSizeWidget _buildBar(
     AppLocalizations l10n,
     ColorScheme colorScheme,
+    ChecksShown? shown,
     bool hasEvents,
   ) {
+    final full = shown?.full ?? false;
     return AppBar(
       titleSpacing: CalendarViewMenu.titleSpacing,
       excludeHeaderSemantics: true,
@@ -134,7 +323,9 @@ class _CalendarChecksPageState extends State<CalendarChecksPage> {
         AutomationId(
           identifier: SemanticsIds.checksAdd,
           child: IconButton(
-            tooltip: l10n.calendarCheckAdd,
+            tooltip: full
+                ? l10n.calendarCheckAddFull(CheckMetrics.maxChecks)
+                : l10n.calendarCheckAdd,
             iconSize: AppBarMetrics.glyphSize,
             icon: const Icon(Icons.add_rounded),
             // The editor arrives with S3; until then the button shows where
@@ -154,9 +345,156 @@ class _CalendarChecksPageState extends State<CalendarChecksPage> {
     );
   }
 
+  Widget _buildBand(
+    AppLocalizations l10n,
+    CheckLabels labels,
+    ChecksState state,
+  ) {
+    final bloc = context.read<CalendarChecksBloc>();
+    final shown = state is ChecksShown ? state : null;
+    final timeframe = switch (state) {
+      ChecksShown(:final timeframe) => timeframe,
+      ChecksLoading(:final timeframe) => timeframe,
+    };
+    // While loading the bloc ignores every pick; with no check at all the
+    // steps have nothing to show (§2.7).
+    final steps = shown != null && !shown.empty;
+    return _ChecksBand(
+      timeframe: timeframe,
+      year: (timeframe?.start ?? widget.clock()).year,
+      home: shown == null
+          ? null
+          : CheckTimeframe.holding(
+              shown.scale,
+              shown.today,
+              weekStart: shown.appearance.weekStart.weekday,
+            ),
+      countLine: state is ChecksReady && !state.empty
+          ? labels.countLineOf(state.summaries)
+          : null,
+      countLineTemplate: labels.countLineTemplate,
+      onTitleTap: shown == null ? null : _openScaleMenu,
+      onPrevious: steps && shown.canStepBack
+          ? () => bloc.add(const ChecksStepped(-1))
+          : null,
+      onNext: steps && shown.canStepForward
+          ? () => bloc.add(const ChecksStepped(1))
+          : null,
+      onToday: steps && !shown.isHome
+          ? () => bloc.add(const ChecksHomePressed())
+          : null,
+    );
+  }
+
+  /// The groups of [ready] (§2.3): per group a level-2 heading over its
+  /// section label, then its rows as one keyed sliver.
+  Widget _buildList(CheckLabels labels, ChecksReady ready) {
+    final weekStart = ready.appearance.weekStart.weekday;
+    _captionLines.retain(ready.groups.map((group) => group.period));
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final groupWidth = constraints.maxWidth - 2 * RowMetrics.groupInset;
+        return _buildBody([
+          for (final group in ready.groups) ...[
+            SliverToBoxAdapter(
+              child: _GroupHeading(
+                text: switch (group.period) {
+                  final period? => labels.periodGroup(period),
+                  null => labels.pausedGroup,
+                },
+              ),
+            ),
+            _buildGroup(
+              context,
+              labels,
+              ready,
+              group,
+              weekStart: weekStart,
+              groupWidth: groupWidth,
+            ),
+          ],
+        ]);
+      },
+    );
+  }
+
+  Widget _buildGroup(
+    BuildContext context,
+    CheckLabels labels,
+    ChecksReady ready,
+    ChecksGroup group, {
+    required int weekStart,
+    required double groupWidth,
+  }) {
+    final summaries = group.summaries;
+    final lines = _captionLines.linesFor(
+      context,
+      group: group.period,
+      checks: [for (final summary in summaries) summary.check],
+      timeframe: ready.timeframe,
+      today: ready.today,
+      labels: labels,
+      groupWidth: groupWidth,
+    );
+    return SliverList.builder(
+      key: ValueKey<Object>(group.period ?? 'paused'),
+      itemCount: summaries.length,
+      itemBuilder: (context, index) {
+        final summary = summaries[index];
+        return FormRowShell(
+          key: ValueKey(summary.check.id),
+          first: index == 0,
+          last: index == summaries.length - 1,
+          child: CalendarCheckListRow(
+            summary: summary,
+            timeframe: ready.timeframe,
+            today: ready.today,
+            weekStart: weekStart,
+            labels: labels,
+            captionLines: lines,
+            // The check's page and the editor arrive with later slices.
+            onOpen: null,
+            opensEditor: CalendarCheckListRow.editsOnOpen(summary),
+          ),
+        );
+      },
+    );
+  }
+
   /// No check at all (`docs/calendar-checks-specs/pages.md` §2.7): what a
   /// check is, and the action that makes one.
   Widget _buildEmpty(AppLocalizations l10n) {
+    return _buildBody([
+      SliverList.list(
+        children: [
+          Semantics(
+            identifier: SemanticsIds.checksEmpty,
+            child: FormCaption(
+              text: l10n.calendarCheckEmpty,
+              padding: FormMetrics.groupCaptionPadding,
+            ),
+          ),
+          const SizedBox(height: RowMetrics.groupGap),
+          FormRowGroup(
+            trailingGap: false,
+            children: [
+              FormActionRow(
+                glyph: Icons.add_rounded,
+                label: l10n.calendarCheckAdd,
+                identifier: SemanticsIds.checksEmptyAdd,
+                // Wired with the + in S3.
+                onTap: null,
+              ),
+            ],
+          ),
+        ],
+      ),
+    ]);
+  }
+
+  /// The body's scroll (§2.3): its id, the group inset, and the bottom
+  /// clearance.
+  Widget _buildBody(List<Widget> slivers) {
     return Semantics(
       container: true,
       identifier: SemanticsIds.checksBody,
@@ -169,33 +507,140 @@ class _CalendarChecksPageState extends State<CalendarChecksPage> {
               top: FormMetrics.bodyTop,
               bottom: FormMetrics.bodyBottom + _bottomClearance,
             ),
-            sliver: SliverList.list(
-              children: [
-                Semantics(
-                  identifier: SemanticsIds.checksEmpty,
-                  child: FormCaption(
-                    text: l10n.calendarCheckEmpty,
-                    padding: FormMetrics.groupCaptionPadding,
-                  ),
-                ),
-                const SizedBox(height: RowMetrics.groupGap),
-                FormRowGroup(
-                  trailingGap: false,
-                  children: [
-                    FormActionRow(
-                      glyph: Icons.add_rounded,
-                      label: l10n.calendarCheckAdd,
-                      identifier: SemanticsIds.checksEmptyAdd,
-                      // Wired with the + in S3.
-                      onTap: null,
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            sliver: SliverMainAxisGroup(slivers: slivers),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A group's section label as a level-2 heading (default K): TalkBack's
+/// heading navigation walks the groups, and the label is spoken as written
+/// rather than in its capitals.
+class _GroupHeading extends StatelessWidget {
+  const _GroupHeading({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    header: true,
+    headingLevel: 2,
+    label: text,
+    child: ExcludeSemantics(child: FormSectionLabel(text: text)),
+  );
+}
+
+/// The Checks page's band (§2.2): one [AgendaPeriodNav] whose title is the
+/// scale menu and whose count line is the page's summary, `ReportBand`'s
+/// shape. A null callback disables its control where it stands.
+class _ChecksBand extends StatefulWidget {
+  const _ChecksBand({
+    required this.timeframe,
+    required this.year,
+    required this.home,
+    required this.countLine,
+    required this.countLineTemplate,
+    required this.onTitleTap,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onToday,
+  });
+
+  /// The timeframe titled; null until the settings have loaded.
+  final CheckTimeframe? timeframe;
+
+  /// The year the title's box is measured in: the timeframe's, or the
+  /// clock's while there is none.
+  final int year;
+
+  /// The running timeframe, which the Today slot returns to and names.
+  final CheckTimeframe? home;
+
+  /// Null while nothing is known: the line is a no-break space, so the band
+  /// keeps its height.
+  final String? countLine;
+  final String countLineTemplate;
+  final ValueChanged<BuildContext>? onTitleTap;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+  final VoidCallback? onToday;
+
+  @override
+  State<_ChecksBand> createState() => _ChecksBandState();
+}
+
+class _ChecksBandState extends State<_ChecksBand> {
+  /// A blank count line's text: a word's height at every scale, where an
+  /// empty string's fell a pixel short at 1.3 (the report's band).
+  static const String _blank = ' ';
+
+  String? _templatesKey;
+  List<String> _templates = const [];
+
+  /// Every title the band may show — the year, the twelve month names, and
+  /// for every month a week inside it and one across its end, days of two
+  /// digits — so a step or a scale change never moves the body. Built once
+  /// per locale and year.
+  List<String> _titleTemplates(ReportLabels labels, int year) {
+    final locale = labels.l10n.localeName;
+    final key = '$locale $year';
+    if (key == _templatesKey) return _templates;
+    _templatesKey = key;
+    final month = DateFormat.yMMMM(locale);
+    return _templates = List.unmodifiable([
+      DateFormat.y(locale).format(DateTime.utc(year)),
+      for (var m = DateTime.january; m <= DateTime.december; m++) ...[
+        month.format(DateTime.utc(year, m)),
+        labels.weekSpan(DateTime.utc(year, m, 10), DateTime.utc(year, m, 28)),
+        labels.weekSpan(
+          DateTime.utc(year, m, 28),
+          DateTime.utc(year, m + 1, 28),
+        ),
+      ],
+    ]);
+  }
+
+  /// How the band titles [timeframe]: a week by its span ("Nov 30 – Dec
+  /// 6"), a month and a year as the calendar names them.
+  static String _titleOf(ReportLabels labels, CheckTimeframe timeframe) {
+    final locale = labels.l10n.localeName;
+    return switch (timeframe.scale) {
+      CheckScale.week => labels.weekSpan(timeframe.start, timeframe.end),
+      CheckScale.month => DateFormat.yMMMM(locale).format(timeframe.start),
+      CheckScale.year => DateFormat.y(locale).format(timeframe.start),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final labels = ReportLabels(l10n);
+    final timeframe = widget.timeframe;
+    final home = widget.home;
+    return AgendaPeriodNav(
+      title: timeframe == null ? '' : _titleOf(labels, timeframe),
+      titleTemplates: _titleTemplates(labels, widget.year),
+      // Never null: a null subtitle drops the count's line, and the band
+      // would grow under the finger when the first list lands.
+      subtitle: widget.countLine ?? _blank,
+      subtitleTemplate: widget.countLineTemplate,
+      previousTooltip: l10n.overviewPeriodPrevious,
+      nextTooltip: l10n.overviewPeriodNext,
+      todayTooltip: l10n.overviewPeriodHome(
+        home == null ? '' : _titleOf(labels, home),
+      ),
+      titleTooltip: l10n.calendarCheckScaleTooltip,
+      previousIdentifier: SemanticsIds.checksNavPrevious,
+      nextIdentifier: SemanticsIds.checksNavNext,
+      todayIdentifier: SemanticsIds.checksNavToday,
+      titleIdentifier: SemanticsIds.checksNavTitle,
+      onTitleTap: widget.onTitleTap,
+      onPrevious: widget.onPrevious,
+      onNext: widget.onNext,
+      onToday: widget.onToday,
     );
   }
 }
