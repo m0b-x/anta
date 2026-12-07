@@ -208,7 +208,7 @@ COUNT IT AS
 | pattern `empty` | `calendarCheckPatternEmpty` "Enter a pattern" |
 | `tooLong` | `calendarCheckPatternTooLong(max)` "The pattern is longer than 200 characters" |
 | `invalid` | `calendarCheckPatternInvalid` "This pattern cannot be read" |
-| `tooSlow` | `calendarCheckPatternTooSlow` "This pattern could be very slow — use fewer repeats" |
+| `tooSlow` | `calendarCheckPatternTooSlow` "This pattern is too big — use smaller counts" (the record's AI: a pattern runs on the app's own matcher, so `tooSlow` is only a count or a compiled size over its cap) |
 | nothing found | `calendarCheckPreviewNothing` "Nothing found in the last year" (`AnalyticsMetrics.lookbackDays` is 366) |
 
 Measured: the preview slot is 146 dp at 1.0 and 1.3 (three 48 dp rows + hairlines), 158 at 2.0 (52 dp single-line rows); the whole sheet **603.0 dp** in all six states at en and de 1.0, 627.0 (en) / 645.0 (de) at 1.3, the clamp at 2.0.
@@ -332,7 +332,7 @@ New keys start `calendarCheck`; reused keys are named in the rows above (`save`,
 | calendarCheckPatternEmpty | Enter a pattern | Gib ein Muster ein | Introdu un tipar |
 | calendarCheckPatternTooLong {max} | The pattern is longer than {max} characters | Das Muster ist länger als {max} Zeichen | Tiparul are peste {max} de caractere |
 | calendarCheckPatternInvalid | This pattern cannot be read | Dieses Muster lässt sich nicht lesen | Acest tipar nu poate fi citit |
-| calendarCheckPatternTooSlow | This pattern could be very slow — use fewer repeats | Dieses Muster könnte sehr langsam sein — weniger Wiederholungen | Acest tipar ar putea fi foarte lent — folosește mai puține repetări |
+| calendarCheckPatternTooSlow | This pattern is too big — use smaller counts | Dieses Muster ist zu groß — kleinere Zahlen verwenden | Acest tipar este prea mare — folosește numere mai mici |
 | calendarCheckResultSub | When the period ends | Am Ende des Zeitraums | La sfârșitul perioadei |
 | calendarCheckReminderSub | While something is still to do | Solange noch etwas fehlt | Cât timp mai e ceva de făcut |
 | calendarCheckReminderNeedsAtLeast | Needs an "at least" rule | Braucht eine „Mindestens“-Regel | Are nevoie de o regulă „cel puțin” |
