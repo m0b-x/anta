@@ -553,6 +553,58 @@ void main() {
       },
     );
 
+    test('a renamed category alone: askAgain emits a list that differs from '
+        'the last by the catalogue\'s revision alone (C1)', () async {
+      final bloc = build(_RecordingService());
+      addTearDown(bloc.close);
+      final states = await openReady(bloc);
+      final before = ready(bloc);
+      final count = states.length;
+
+      CalendarCategories.updateCache(CalendarCategories.all);
+      bloc.askAgain();
+      await pumpEventQueue();
+      expect(states, hasLength(count + 1));
+      final after = ready(bloc);
+      expect(after.categoriesRevision, CalendarCategories.revision);
+      expect(after.categoriesRevision, isNot(before.categoriesRevision));
+      // Every other field compared deeply: the lists are new, equal ones.
+      List<Object?> rest(ChecksReady list) => [
+        list.summaries,
+        list.streaksPending,
+        list.timeframe,
+        list.today,
+        list.appearance,
+        list.hapticFeedback,
+        list.full,
+        list.empty,
+      ];
+      expect(rest(after), rest(before));
+    });
+
+    test('a Sunday start moved to Monday re-anchors a past week on its '
+        'middle day, not its start day', () async {
+      await settings.setCalendarWeekStart(CalendarWeekStart.sunday);
+      final bloc = build(
+        _RecordingService(),
+        now: () => DateTime(2026, 12, 24, 10), // a Thursday
+      );
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      expect(ready(bloc).timeframe.start, day(2026, 12, 20));
+      bloc.add(const ChecksStepped(-1));
+      await pumpEventQueue();
+      expect(ready(bloc).timeframe.start, day(2026, 12, 13));
+
+      await settings.setCalendarWeekStart(CalendarWeekStart.monday);
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      // Sunday 13 – Saturday 19 holds Wednesday the 16th: Monday 14 –
+      // Sunday 20. Its start day would give Monday 7 – Sunday 13.
+      expect(ready(bloc).timeframe.start, day(2026, 12, 14));
+      expect(ready(bloc).timeframe.end, day(2026, 12, 20));
+    });
+
     test('a moved week start re-anchors a past week on its fourth day; a '
         'month stays', () async {
       final bloc = build(_RecordingService());
@@ -1126,7 +1178,8 @@ void main() {
       expect(await storedScale(), 'year');
     });
 
-    test('never when a newer fold replaced its fold', () async {
+    test('a step before its list lands: stored once, when the stepped list '
+        'of that scale lands', () async {
       seed([distance]);
       final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
       addTearDown(bloc.close);
@@ -1138,10 +1191,40 @@ void main() {
       expect(bloc.state, isA<ChecksFolding>());
       bloc.add(const ChecksStepped(-1));
       await pumpEventQueue();
-      await releaseUntilReady(bloc);
-      await frames.release();
-      expect(ready(bloc).timeframe.start, day(2025, 1, 1));
+      expect(bloc.state, isA<ChecksFolding>());
       expect(await storedScale(), isNull);
+      await releaseUntilReady(bloc);
+      expect(ready(bloc).timeframe.start, day(2025, 1, 1));
+      expect(await storedScale(), 'year');
+
+      // Once: a value written after it stays through the next lists.
+      await db.userSettingsDao.setValue(SettingsKeys.checksScale, 'month');
+      await frames.release();
+      bloc.add(const ChecksStepped(1));
+      await pumpEventQueue();
+      await releaseUntilReady(bloc);
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      expect(ready(bloc).timeframe.start, day(2026, 1, 1));
+      expect(await storedScale(), 'month');
+    });
+
+    test('a later pick replaces it: only the second is stored', () async {
+      seed([distance]);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await landWeek(bloc);
+
+      bloc.add(const ChecksScalePicked(CheckScale.year));
+      await pumpEventQueue();
+      await frames.release();
+      expect(bloc.state, isA<ChecksFolding>());
+      bloc.add(const ChecksScalePicked(CheckScale.month));
+      await pumpEventQueue();
+      expect(await storedScale(), isNull);
+      await releaseUntilReady(bloc);
+      expect(ready(bloc).scale, CheckScale.month);
+      expect(await storedScale(), 'month');
     });
 
     test('never when a slice of its fold threw', () async {
@@ -1175,6 +1258,14 @@ void main() {
       bloc.add(const ChecksScalePicked(CheckScale.month));
       await pumpEventQueue();
       expect(ready(bloc).timeframe, thisWeek);
+      expect(await storedScale(), isNull);
+
+      // The next list lands on the week the failure put back: the pick is
+      // dropped, never stored late.
+      service.failWith = null;
+      bloc.add(const ChecksStepped(-1));
+      await pumpEventQueue();
+      expect(ready(bloc).timeframe, thisWeek.stepped(-1));
       expect(await storedScale(), isNull);
     });
   });

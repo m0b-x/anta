@@ -89,6 +89,12 @@ sealed class ChecksShown extends ChecksState {
   /// The store holds no check at all: the page shows its empty state.
   final bool empty;
 
+  /// The category catalogue's revision the list was read under (the fold
+  /// key's read). A rename moves it and nothing else the list holds, so
+  /// without it the new list would equal the old, emit would drop it and
+  /// the page would keep naming the category as it was.
+  final int categoriesRevision;
+
   const ChecksShown({
     required this.timeframe,
     required this.today,
@@ -96,6 +102,7 @@ sealed class ChecksShown extends ChecksState {
     required this.hapticFeedback,
     required this.full,
     required this.empty,
+    required this.categoriesRevision,
   });
 
   CheckScale get scale => timeframe.scale;
@@ -117,6 +124,7 @@ sealed class ChecksShown extends ChecksState {
     hapticFeedback,
     full,
     empty,
+    categoriesRevision,
   ];
 }
 
@@ -135,6 +143,7 @@ final class ChecksFolding extends ChecksShown {
     required super.hapticFeedback,
     required super.full,
     required super.empty,
+    required super.categoriesRevision,
   });
 
   @override
@@ -166,6 +175,7 @@ final class ChecksReady extends ChecksShown {
     required super.hapticFeedback,
     required super.full,
     required super.empty,
+    required super.categoriesRevision,
   });
 
   /// This list under another [appearance] and [hapticFeedback], which no
@@ -183,6 +193,7 @@ final class ChecksReady extends ChecksShown {
     hapticFeedback: hapticFeedback,
     full: full,
     empty: empty,
+    categoriesRevision: categoriesRevision,
   );
 
   // [groups] is made from [summaries], so it is left out of the compare.

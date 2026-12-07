@@ -131,6 +131,12 @@ abstract final class CheckMetrics {
   /// long a pattern takes on it.
   static const Duration readSlice = Duration(milliseconds: 4);
 
+  /// How long the Checks page has been reading a list before its band's
+  /// count line says so (BF): a read is over within a frame or two on
+  /// almost every calendar, and a cue that flashed on every step would be
+  /// noise.
+  static const Duration readingCueDelay = Duration(milliseconds: 500);
+
   /// Texts a rule's "containing" filter keeps folded, by text: what one
   /// timeframe's periods re-read for every rule and every check.
   static const int foldedTextCacheSize = 512;

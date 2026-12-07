@@ -2215,6 +2215,7 @@
   "calendarCheckPatternTooLong": "Tiparul are peste {max} de caractere",
   "calendarCheckPatternInvalid": "Acest tipar nu poate fi citit",
   "calendarCheckPatternRanOut": "Acest tipar durează prea mult la evenimentele tale",
+  "calendarCheckReading": "Se citesc evenimentele…",
   "calendarCheckPatternTooSlow": "Acest tipar este prea mare — folosește numere mai mici",
   "calendarCheckResultSub": "La sfârșitul perioadei",
   "calendarCheckReminderSub": "Cât timp mai e ceva de făcut",

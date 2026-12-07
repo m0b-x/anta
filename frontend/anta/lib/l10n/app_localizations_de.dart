@@ -7533,6 +7533,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Dieses Muster braucht bei deinen Ereignissen zu lange';
 
   @override
+  String get calendarCheckReading => 'Deine Ereignisse werden gelesen…';
+
+  @override
   String get calendarCheckPatternTooSlow =>
       'Dieses Muster ist zu groß — kleinere Zahlen verwenden';
 

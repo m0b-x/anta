@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsData;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,18 +15,22 @@ import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/event_alerts.dart';
+import 'package:anta/constants/report_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart' show AppDatabase;
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_de.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/l10n/app_localizations_ro.dart';
+import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/nav_destination.dart';
@@ -35,6 +40,7 @@ import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
@@ -46,6 +52,7 @@ import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
 import 'package:anta/widgets/calendar_check_list_row.dart';
+import 'package:anta/widgets/calendar_check_strip.dart';
 import 'package:anta/widgets/calendar_header_menus.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/report_refold_dim.dart';
@@ -109,10 +116,17 @@ class _Frames {
 
   void release() {
     hold = false;
-    for (final frame in _waiting) {
+    pass();
+  }
+
+  /// Ends the frames waited on so far and keeps holding the next ones: a
+  /// read of several slices moves one slice.
+  void pass() {
+    final now = List.of(_waiting);
+    _waiting.clear();
+    for (final frame in now) {
       frame.complete();
     }
-    _waiting.clear();
   }
 }
 
@@ -226,7 +240,8 @@ void main() {
   /// The page on a route stamped as the real push stamps it, over [beneath]
   /// — stub views stamped as theirs, bottom to top — so a pick in the title
   /// menu has somewhere to return to. [settings] that never resolve keep
-  /// the bloc loading.
+  /// the bloc loading. A [sliceClock] that moves ends a read's slices; the
+  /// default reads every streak in the first one. [checks] is a real store.
   Future<void> open(
     WidgetTester tester, {
     List<NavDestinationKind> beneath = const [],
@@ -235,6 +250,8 @@ void main() {
     Size surface = const Size(360, 780),
     Brightness brightness = Brightness.light,
     FutureOr<SettingsService>? settings,
+    Duration Function()? sliceClock,
+    FutureOr<CalendarCheckService>? checks,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -277,11 +294,12 @@ void main() {
                     ? CalendarChecksPage.forTesting(
                         service: CalendarCheckReportService(),
                         settings: settings,
+                        checks: checks,
                         clock: () => now,
                         nextFrame: frames.next,
                         // Unbounded: every streak is read in the first
                         // slice, so a case never waits on one.
-                        sliceClock: () => Duration.zero,
+                        sliceClock: sliceClock ?? () => Duration.zero,
                       )
                     : Scaffold(body: Text('stub ${kind.name}')),
               ),
@@ -910,8 +928,9 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('Loading: the bar and the band titled, every band control '
-        'disabled, a blank count line, an empty body, no spinner', (
+    testWidgets('Loading: the bar and the band titled, ◄ ► and Today '
+        'disabled, the title still a control that opens nothing, Today\'s '
+        'tooltip the word, a blank count line, an empty body, no spinner', (
       tester,
     ) async {
       // ignore: invalid_use_of_visible_for_testing_member
@@ -922,14 +941,21 @@ void main() {
       final nav = navOf(tester);
       expect(nav.title, thisWeek);
       expect(nav.subtitle, blank);
-      expect(nav.onTitleTap, isNull);
+      // The band's final shape from the first frame (C3).
+      expect(nav.onTitleTap, isNotNull);
       expect(nav.onPrevious, isNull);
       expect(nav.onNext, isNull);
       expect(nav.onToday, isNull);
+      expect(nav.todayTooltip, en.today);
       expect(find.byType(CalendarCheckListRow), findsNothing);
       expect(byId(SemanticsIds.checksEmpty), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(byId(SemanticsIds.checksAdd), findsOneWidget);
+
+      await tester.tap(byId(SemanticsIds.checksNavTitle));
+      await tester.pumpAndSettle();
+      expect(byId(SemanticsIds.checksScaleWeek), findsNothing);
+      expect(checksOf(tester).state, isA<ChecksLoading>());
     });
 
     testWidgets('before the settings land the band is untitled and still', (
@@ -942,7 +968,7 @@ void main() {
       expect(nav.title, '');
       expect(nav.subtitle, blank);
       expect(nav.onPrevious, isNull);
-      expect(nav.onTitleTap, isNull);
+      expect(nav.todayTooltip, en.today);
     });
 
     testWidgets('Folding: the band titles the new week at once with live '
@@ -1077,7 +1103,9 @@ void main() {
       var state = checksOf(tester).state as ChecksReady;
       final labels = CheckLabels(en, categories: const []);
       expect(navOf(tester).subtitle, labels.countLineOf(state.summaries));
-      expect(navOf(tester).subtitleTemplate, labels.countLineTemplate);
+      // The nav shrinks its count line to fit; a template would do nothing
+      // without a compact form.
+      expect(navOf(tester).subtitleTemplate, isNull);
 
       // Last week: the daily gym made seven, which keeps one and misses the
       // other; nothing is open.
@@ -1292,6 +1320,632 @@ void main() {
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       await expectLater(tester, meetsGuideline(textContrastGuideline));
       handle.dispose();
+    });
+  });
+
+  /// A slice clock that moves a whole slice at every look: each slice of a
+  /// read lists one check.
+  Duration Function() ticking() {
+    var elapsed = Duration.zero;
+    return () => elapsed += CheckMetrics.readSlice;
+  }
+
+  CalendarPageLoaded loadedCalendar() => CalendarPageLoaded(
+    allEvents: [gym],
+    focusedDay: DateTime.utc(2026, 12, 7),
+    selectedDay: DateTime.utc(2026, 12, 7),
+  );
+
+  Future<void> pickScaleBy(WidgetTester tester, String id) async {
+    await tester.tap(byId(SemanticsIds.checksNavTitle));
+    await tester.pumpAndSettle();
+    await tester.tap(byId(id));
+    await settle(tester);
+    await tester.pumpAndSettle();
+  }
+
+  double bodyOpacity(WidgetTester tester) => tester
+      .widget<Opacity>(
+        find
+            .descendant(
+              of: find.byType(ReportRefoldDim),
+              matching: find.byType(Opacity),
+            )
+            .first,
+      )
+      .opacity;
+
+  CalendarCheckListRow rowOf(WidgetTester tester, String id) => tester.widget(
+    find.byWidgetPredicate(
+      (w) => w is CalendarCheckListRow && w.summary.check.id == id,
+    ),
+  );
+
+  const running = CalendarCategory(
+    id: 'run',
+    name: 'Running',
+    colorValue: 0xFF1E88E5,
+    iconKey: 'event',
+    sortOrder: 0,
+    isBuiltIn: false,
+  );
+
+  /// The catalogue holds [running] for one case, and what it held after.
+  void catalogueWithRunning() {
+    final before = CalendarCategories.all;
+    addTearDown(() => CalendarCategories.updateCache(before));
+    CalendarCategories.updateCache(const [running]);
+  }
+
+  group('a renamed category (C1)', () {
+    testWidgets('back in front, the row shows and speaks the new name', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      catalogueWithRunning();
+      seed([
+        check('run', rule: const CheckRule(categoryIds: {'run'})),
+      ]);
+      await open(tester);
+      final row = byId(SemanticsIds.checksRow('run'));
+      expect(
+        find.descendant(of: row, matching: find.textContaining('Running')),
+        findsOneWidget,
+      );
+      expect(
+        dataOf(tester, SemanticsIds.checksRow('run')).label,
+        contains('Running'),
+      );
+
+      CalendarCategories.updateCache([running.copyWith(name: 'Jogging')]);
+      // What `didPopNext` and a resume call.
+      checksOf(tester).askAgain();
+      await settle(tester);
+      expect(
+        find.descendant(of: row, matching: find.textContaining('Jogging')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.textContaining('Running')),
+        findsNothing,
+      );
+      final spoken = dataOf(tester, SemanticsIds.checksRow('run')).label;
+      expect(spoken, contains('Jogging'));
+      expect(spoken, isNot(contains('Running')));
+      handle.dispose();
+    });
+  });
+
+  group('the band\'s shape (C3)', () {
+    for (final (locale, scale) in const [('en', 1.0), ('de', 2.0)]) {
+      testWidgets('$locale at $scale: one height and one title box on '
+          'Loading, the first list, a step and a scale change', (tester) async {
+        // ignore: invalid_use_of_visible_for_testing_member
+        bloc.emit(const CalendarPageInitial());
+        seed([check('weekly')]);
+        await open(tester, locale: Locale(locale), textScale: scale);
+        expect(checksOf(tester).state, isA<ChecksLoading>());
+        Rect band() => tester.getRect(find.byType(AgendaPeriodNav));
+        Rect title() => tester.getRect(byId(SemanticsIds.checksNavTitle));
+        final loadingBand = band();
+        final loadingTitle = title();
+
+        // ignore: invalid_use_of_visible_for_testing_member
+        bloc.emit(loadedCalendar());
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(checksOf(tester).state, isA<ChecksReady>());
+        expect(tester.takeException(), isNull);
+        expect(band(), loadingBand, reason: 'the first list');
+        expect(title(), loadingTitle, reason: 'the same title, the same box');
+
+        // The title's width follows its text: a step or a scale keeps its
+        // line and its height.
+        void sameShape(String what) {
+          expect(band(), loadingBand, reason: what);
+          expect(title().top, loadingTitle.top, reason: what);
+          expect(title().height, loadingTitle.height, reason: what);
+        }
+
+        await tester.tap(byId(SemanticsIds.checksNavPrevious));
+        await settle(tester);
+        sameShape('a step');
+        await pickScaleBy(tester, SemanticsIds.checksScaleMonth);
+        expect((checksOf(tester).state as ChecksShown).scale, CheckScale.month);
+        sameShape('a scale change');
+      });
+    }
+  });
+
+  group('what a state rebuilds (C5)', () {
+    testWidgets('the labels: a step builds none, a renamed category one '
+        'pair', (tester) async {
+      catalogueWithRunning();
+      seed([
+        check('run', rule: const CheckRule(categoryIds: {'run'})),
+      ]);
+      await open(tester);
+      CalendarChecksPage.labelBuilds = 0;
+
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await settle(tester);
+      await tester.tap(byId(SemanticsIds.checksNavNext));
+      await settle(tester);
+      expect(navOf(tester).title, thisWeek);
+      expect(CalendarChecksPage.labelBuilds, 0);
+
+      CalendarCategories.updateCache([running.copyWith(name: 'Jogging')]);
+      checksOf(tester).askAgain();
+      await settle(tester);
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('run')),
+          matching: find.textContaining('Jogging'),
+        ),
+        findsOneWidget,
+      );
+      expect(CalendarChecksPage.labelBuilds, 1);
+    });
+
+    testWidgets('no state rebuilds the bar: a new list, its streaks '
+        'landing, a step', (tester) async {
+      seed([check('weekly')]);
+      await open(tester, sliceClock: ticking());
+      final bar = tester.widget<AppBar>(find.byType(AppBar));
+      final states = <ChecksState>[];
+      final subscription = checksOf(tester).stream.listen(states.add);
+      addTearDown(subscription.cancel);
+
+      seed([check('weekly'), check('daily', period: TargetPeriod.day)]);
+      await settle(tester);
+      final lists = states.whereType<ChecksReady>().toList();
+      expect(lists.first.streaksPending, isTrue);
+      expect(lists.last.streaksPending, isFalse);
+      expect(
+        identical(tester.widget<AppBar>(find.byType(AppBar)), bar),
+        isTrue,
+      );
+
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await settle(tester);
+      expect(navOf(tester).title, lastWeek);
+      expect(
+        identical(tester.widget<AppBar>(find.byType(AppBar)), bar),
+        isTrue,
+      );
+    });
+  });
+
+  group('a read that lasts says so (BF)', () {
+    String? countLine(WidgetTester tester) => navOf(tester).subtitle;
+    Rect band(WidgetTester tester) =>
+        tester.getRect(find.byType(AgendaPeriodNav));
+    const ms = Duration(milliseconds: 1);
+
+    testWidgets('a first read: nothing on Loading; the empty scroll, '
+        'undimmed; blank until readingCueDelay, then the words in the '
+        'tally\'s box; both end on the frame the list lands', (tester) async {
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(const CalendarPageInitial());
+      seed([check('weekly')]);
+      await open(tester);
+      final loading = band(tester);
+      await tester.pump(CheckMetrics.readingCueDelay * 2);
+      expect(countLine(tester), blank, reason: 'nothing on Loading');
+
+      frames.hold = true;
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(loadedCalendar());
+      // The first pump runs the bloc, which schedules the frame the second
+      // draws: nothing else asks for a frame here.
+      await tester.pump();
+      await tester.pump();
+      final state = checksOf(tester).state;
+      expect(state, isA<ChecksFolding>());
+      expect((state as ChecksFolding).previous, isNull);
+      expect(navOf(tester).title, thisWeek);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(find.byType(CalendarCheckListRow), findsNothing);
+      expect(
+        tester.widget<ReportRefoldDim>(find.byType(ReportRefoldDim)).folding,
+        isFalse,
+      );
+      expect(countLine(tester), blank);
+
+      await tester.pump(CheckMetrics.readingCueDelay - ms);
+      expect(countLine(tester), blank);
+      await tester.pump(ms);
+      expect(countLine(tester), en.calendarCheckReading);
+      expect(band(tester), loading);
+      expect(bodyOpacity(tester), 1, reason: 'no list to dim');
+
+      frames.release();
+      // The list lands in the first pump; the frame it asks for is the
+      // second, and the words are gone in it.
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksReady>());
+      await tester.pump();
+      expect(countLine(tester), isNot(en.calendarCheckReading));
+      expect(countLine(tester), isNot(blank));
+      expect(band(tester), loading);
+    });
+
+    testWidgets('over a list: the dim after refoldDimDelay, the words after '
+        'readingCueDelay, both gone on the frame the list lands', (
+      tester,
+    ) async {
+      seed([check('weekly')]);
+      await open(tester);
+      final ready = band(tester);
+      frames.hold = true;
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+      expect(bodyOpacity(tester), 1);
+
+      await tester.pump(ReportMetrics.refoldDimDelay - ms);
+      expect(bodyOpacity(tester), 1);
+      await tester.pump(ms);
+      expect(bodyOpacity(tester), ReportMetrics.refoldOpacity);
+      expect(countLine(tester), blank);
+      await tester.pump(
+        CheckMetrics.readingCueDelay - ReportMetrics.refoldDimDelay - ms,
+      );
+      expect(countLine(tester), blank);
+      await tester.pump(ms);
+      expect(countLine(tester), en.calendarCheckReading);
+      expect(band(tester), ready);
+
+      frames.release();
+      await tester.pump();
+      final state = checksOf(tester).state;
+      expect(state, isA<ChecksReady>());
+      expect(bodyOpacity(tester), 1);
+      expect(
+        countLine(tester),
+        CheckLabels(
+          en,
+          categories: const [],
+        ).countLineOf((state as ChecksReady).summaries),
+      );
+    });
+
+    testWidgets('a fold held for many frames dims only past its delay; one '
+        'that lands sooner shows neither', (tester) async {
+      seed([check('weekly')]);
+      await open(tester);
+      const frame = Duration(milliseconds: 16);
+
+      frames.hold = true;
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      var elapsed = Duration.zero;
+      while (elapsed < CheckMetrics.readingCueDelay + frame) {
+        await tester.pump(frame);
+        elapsed += frame;
+        expect(checksOf(tester).state, isA<ChecksFolding>());
+        expect(
+          bodyOpacity(tester),
+          elapsed >= ReportMetrics.refoldDimDelay
+              ? ReportMetrics.refoldOpacity
+              : 1,
+          reason: '$elapsed',
+        );
+        expect(
+          countLine(tester),
+          elapsed >= CheckMetrics.readingCueDelay
+              ? en.calendarCheckReading
+              : blank,
+          reason: '$elapsed',
+        );
+      }
+      frames.release();
+      await settle(tester);
+
+      // A quick fold: it lands before either delay.
+      frames.hold = true;
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      await tester.pump(ReportMetrics.refoldDimDelay - ms);
+      expect(bodyOpacity(tester), 1);
+      frames.release();
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksReady>());
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(CheckMetrics.readingCueDelay);
+        expect(bodyOpacity(tester), 1);
+        expect(countLine(tester), isNot(en.calendarCheckReading));
+      }
+    });
+
+    testWidgets('a step during a long read keeps the wait: the words come '
+        'readingCueDelay after the read began', (tester) async {
+      seed([check('a'), check('b'), check('c')]);
+      await open(tester, sliceClock: ticking());
+      frames.hold = true;
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      // The fold's frame: its first slice lists one check of three.
+      frames.pass();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+      expect(countLine(tester), blank);
+
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      final state = checksOf(tester).state;
+      expect(state, isA<ChecksFolding>());
+      expect(
+        (state as ChecksFolding).timeframe.start,
+        DateTime.utc(2026, 11, 23),
+      );
+      await tester.pump(
+        CheckMetrics.readingCueDelay - const Duration(milliseconds: 300),
+      );
+      expect(countLine(tester), en.calendarCheckReading);
+
+      frames.release();
+      await settle(tester);
+      expect(checksOf(tester).state, isA<ChecksReady>());
+      expect(countLine(tester), isNot(en.calendarCheckReading));
+    });
+
+    testWidgets('leaving the page mid-read leaves no timer pending', (
+      tester,
+    ) async {
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(const CalendarPageInitial());
+      seed([check('weekly')]);
+      await open(tester);
+      frames.hold = true;
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(loadedCalendar());
+      await tester.pump();
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+      await tester.pump(CheckMetrics.readingCueDelay ~/ 2);
+      expect(navOf(tester).subtitle, blank, reason: 'the cue is still due');
+
+      // The binding fails the case if a timer outlives the tree.
+      await tester.pumpWidget(const SizedBox());
+      frames.release();
+      await tester.pump();
+    });
+
+    testWidgets('de at 2.0: the words fit their line by shrinking, the band '
+        'keeps its height', (tester) async {
+      seed([check('weekly')]);
+      await open(tester, locale: const Locale('de'), textScale: 2.0);
+      final ready = band(tester);
+      frames.hold = true;
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      await tester.pump(CheckMetrics.readingCueDelay);
+      expect(countLine(tester), de.calendarCheckReading);
+      expect(tester.takeException(), isNull);
+      expect(band(tester), ready);
+      final words = tester.getRect(find.text(de.calendarCheckReading));
+      const slack = 0.01;
+      expect(
+        words.left,
+        greaterThanOrEqualTo(
+          tester.getRect(byId(SemanticsIds.checksNavPrevious)).right - slack,
+        ),
+      );
+      expect(
+        words.right,
+        lessThanOrEqualTo(
+          tester.getRect(byId(SemanticsIds.checksNavToday)).left + slack,
+        ),
+      );
+      frames.release();
+      await settle(tester);
+    });
+  });
+
+  group('haptics (D11)', () {
+    /// Every selection click the page asks the platform for.
+    List<Object?> recordClicks(WidgetTester tester) {
+      final clicks = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const channel = SystemChannels.platform;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') clicks.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      return clicks;
+    }
+
+    Future<void> walk(WidgetTester tester) async {
+      for (final id in [
+        SemanticsIds.checksNavPrevious,
+        SemanticsIds.checksNavNext,
+        SemanticsIds.checksNavPrevious,
+        SemanticsIds.checksNavPrevious,
+        SemanticsIds.checksNavToday,
+      ]) {
+        await tester.tap(byId(id));
+        await settle(tester);
+      }
+      expect(navOf(tester).title, thisWeek);
+      await pickScaleBy(tester, SemanticsIds.checksScaleMonth);
+      expect((checksOf(tester).state as ChecksShown).scale, CheckScale.month);
+    }
+
+    testWidgets('on: ◄, ►, Today and a scale pick click once each; a '
+        'disabled control never', (tester) async {
+      seed([check('weekly')]);
+      await open(tester);
+      final clicks = recordClicks(tester);
+      // ► and Today are disabled on the running week.
+      await tester.tap(byId(SemanticsIds.checksNavNext));
+      await tester.tap(byId(SemanticsIds.checksNavToday));
+      await settle(tester);
+      expect(clicks, isEmpty);
+
+      await walk(tester);
+      expect(clicks, hasLength(6));
+      expect(clicks.toSet(), {'HapticFeedbackType.selectionClick'});
+    });
+
+    testWidgets('off: nothing clicks', (tester) async {
+      await tester.runAsync(
+        () async =>
+            (await SettingsService.getInstance()).setHapticFeedback(false),
+      );
+      seed([check('weekly')]);
+      await open(tester);
+      final clicks = recordClicks(tester);
+      await walk(tester);
+      expect(clicks, isEmpty);
+    });
+
+    testWidgets('picking the scale on screen does nothing: no click, no '
+        'pick stored', (tester) async {
+      seed([check('weekly')]);
+      await open(tester);
+      final clicks = recordClicks(tester);
+      Future<String?> stored() => tester.runAsync<String?>(
+        () => db.userSettingsDao.getValue(SettingsKeys.checksScale),
+      );
+
+      await pickScaleBy(tester, SemanticsIds.checksScaleWeek);
+      expect(clicks, isEmpty);
+      expect(await stored(), isNull);
+
+      await pickScaleBy(tester, SemanticsIds.checksScaleMonth);
+      expect(clicks, hasLength(1));
+      expect(await stored(), 'month');
+    });
+  });
+
+  group('through a real store (C8, AM)', () {
+    testWidgets('a check seeded through the service lists once the store '
+        'has answered, never before', (tester) async {
+      final service = (await tester.runAsync(
+        () => CalendarCheckService.forTesting(db),
+      ))!;
+      addTearDown(CalendarCheckService.reset);
+      final seeded = (await tester.runAsync(
+        () => service.create(check('draft')),
+      ))!;
+      // The store as the page hands it over: still opening.
+      final store = Completer<CalendarCheckService>();
+      await open(tester, checks: store.future);
+      expect(checksOf(tester).state, isA<ChecksLoading>());
+      expect(byId(SemanticsIds.checksRow(seeded.id)), findsNothing);
+
+      store.complete(service);
+      await settle(tester);
+      expect(byId(SemanticsIds.checksRow(seeded.id)), findsOneWidget);
+    });
+
+    testWidgets('a check created while the page is open arrives', (
+      tester,
+    ) async {
+      final service = (await tester.runAsync(
+        () => CalendarCheckService.forTesting(db),
+      ))!;
+      addTearDown(CalendarCheckService.reset);
+      await open(tester, checks: service);
+      expect(byId(SemanticsIds.checksEmpty), findsOneWidget);
+
+      final created = (await tester.runAsync(
+        () => service.create(check('draft', period: TargetPeriod.day)),
+      ))!;
+      await settle(tester);
+      expect(byId(SemanticsIds.checksRow(created.id)), findsOneWidget);
+      expect(byId(SemanticsIds.checksEmpty), findsNothing);
+    });
+  });
+
+  group('the page at Month and Year (C8)', () {
+    void expectRow(
+      WidgetTester tester,
+      String id, {
+      required CheckRowForm form,
+      int? slots,
+    }) {
+      final row = rowOf(tester, id);
+      expect(
+        CalendarCheckListRow.formFor(row.summary.check, row.timeframe.scale),
+        form,
+        reason: id,
+      );
+      final strip = find.descendant(
+        of: byId(SemanticsIds.checksRow(id)),
+        matching: find.byType(CalendarCheckStrip),
+      );
+      if (slots == null) {
+        expect(strip, findsNothing, reason: id);
+      } else {
+        expect(tester.widget<CalendarCheckStrip>(strip).slots, slots);
+      }
+      final caption = CheckLabels(
+        en,
+        categories: const [],
+      ).caption(row.summary, row.timeframe, today: row.today);
+      expect(caption.trim(), isNotEmpty, reason: id);
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow(id)),
+          matching: find.text(caption),
+        ),
+        findsOneWidget,
+        reason: id,
+      );
+    }
+
+    List<CalendarCheck> fourPeriods() => [
+      check('daily', period: TargetPeriod.day, rule: const CheckRule()),
+      check('weekly'),
+      check(
+        'monthly',
+        period: TargetPeriod.month,
+        rule: const CheckRule(target: 10),
+      ),
+      check(
+        'yearly',
+        period: TargetPeriod.year,
+        rule: const CheckRule(target: 100),
+      ),
+    ];
+
+    testWidgets('Month: a daily check\'s 31 slots, a weekly check\'s 5, a '
+        'monthly and a yearly check one period each', (tester) async {
+      seed(fourPeriods());
+      await open(tester, surface: const Size(360, 1600));
+      await pickScaleBy(tester, SemanticsIds.checksScaleMonth);
+      expect(navOf(tester).title, 'December 2026');
+      expect(tester.takeException(), isNull);
+      expectRow(tester, 'daily', form: CheckRowForm.marks, slots: 31);
+      expectRow(tester, 'weekly', form: CheckRowForm.marks, slots: 5);
+      expectRow(tester, 'monthly', form: CheckRowForm.onePeriod);
+      expectRow(tester, 'yearly', form: CheckRowForm.onePeriod);
+    });
+
+    testWidgets('Year: the month shares of a daily and a weekly check, a '
+        'monthly check\'s 12 slots, a yearly check one period', (tester) async {
+      seed(fourPeriods());
+      await open(tester, surface: const Size(360, 1600));
+      await pickScaleBy(tester, SemanticsIds.checksScaleYear);
+      expect(navOf(tester).title, '2026');
+      expect(tester.takeException(), isNull);
+      expectRow(tester, 'daily', form: CheckRowForm.monthShares, slots: 12);
+      expectRow(tester, 'weekly', form: CheckRowForm.monthShares, slots: 12);
+      expectRow(tester, 'monthly', form: CheckRowForm.marks, slots: 12);
+      expectRow(tester, 'yearly', form: CheckRowForm.onePeriod);
+      final daily = tester.widget<CalendarCheckStrip>(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('daily')),
+          matching: find.byType(CalendarCheckStrip),
+        ),
+      );
+      expect(
+        daily.marks.where((m) => m.kind == CheckMarkKind.share),
+        isNotEmpty,
+      );
     });
   });
 }

@@ -9357,6 +9357,10 @@
   "@calendarCheckPatternRanOut": {
     "description": "A check row's caption when its custom pattern ran out of time on too many event texts and the check stopped being judged"
   },
+  "calendarCheckReading": "Reading your events…",
+  "@calendarCheckReading": {
+    "description": "The Checks page's count line, under the timeframe's title, while a list of checks is still being read from the events and the read has lasted a moment"
+  },
   "calendarCheckPatternTooSlow": "This pattern is too big — use smaller counts",
   "@calendarCheckPatternTooSlow": {
     "description": "Number sheet problem when the custom pattern is too large to run"

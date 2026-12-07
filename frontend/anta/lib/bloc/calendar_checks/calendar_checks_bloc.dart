@@ -140,6 +140,14 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   int _generation = 0;
   _ReadRun? _run;
 
+  /// A picked scale not yet stored: stored when a list of that scale lands,
+  /// even one a later step started, so a step pressed before the pick's
+  /// list landed never leaves the new scale on screen and the old one
+  /// stored. A later pick replaces it; a list landing on another scale —
+  /// the one a failed fold put back, say — drops it. A fold that throws
+  /// stores nothing: only a list that lands does.
+  CheckScale? _unstored;
+
   /// The service, for a suite that proves what the page asks of it.
   @visibleForTesting
   CalendarCheckReportService get service => _service;
@@ -182,7 +190,8 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         if (shown == null || _calendar == null) return;
         final day = shown.end.isAfter(_today) ? _today : shown.end;
         _timeframe = CheckTimeframe.holding(scale, day, weekStart: _weekStart);
-        await _fold(emit, store: scale);
+        _unstored = scale;
+        await _fold(emit);
       case ChecksStepped(:final direction):
         await _step(direction, emit);
       case ChecksHomePressed():
@@ -354,27 +363,21 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// changed nothing never flickers the page; while that list is still
   /// being read, its reads go on. [dim] emits Folding first and waits a
   /// frame: the band titles the new timeframe at once, and a route's first
-  /// frame never waits on a fold. [store] is a picked scale, stored once
-  /// this fold's list has landed — never when a newer fold replaced it or a
-  /// slice of it threw.
-  Future<void> _fold(
-    Emitter<ChecksState> emit, {
-    bool dim = true,
-    CheckScale? store,
-  }) async {
+  /// frame never waits on a fold. A picked scale still to store is stored
+  /// once a list of its scale lands ([_storeLanded]).
+  Future<void> _fold(Emitter<ChecksState> emit, {bool dim = true}) async {
     final context = _context();
     if (context == null) return;
     if (_keyOf(context) == _lastKey) {
       final run = _run;
       if (run != null && !run.landed) {
-        run.store = store ?? run.store;
         emit(_folding(run.timeframe, run.today, run.checks));
         return;
       }
       final last = _lastReady;
       if (last != null) {
         emit(_lastReady = _relooked(last));
-        if (store != null) await _persistScale(store);
+        await _storeLanded(last.scale);
         return;
       }
     }
@@ -397,7 +400,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
           today: context.today,
           input: _inputOf(context),
           checks: checks,
-          store: store,
+          categoriesRevision: CalendarCategories.revision,
         ),
       );
     } catch (e, st) {
@@ -452,6 +455,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     hapticFeedback: _hapticFeedback,
     full: checks.length >= CheckMetrics.maxChecks,
     empty: checks.isEmpty,
+    categoriesRevision: CalendarCategories.revision,
   );
 
   ChecksReady _relooked(ChecksReady ready, {bool? streaksPending}) {
@@ -472,11 +476,20 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       hapticFeedback: looked.hapticFeedback,
       full: looked.full,
       empty: looked.empty,
+      categoriesRevision: looked.categoriesRevision,
     );
   }
 
-  Future<void> _persistScale(CheckScale scale) =>
-      _persist((settings) => settings.setCalendarChecksScale(scale));
+  /// A list of [scale] has landed: the scale still to store is stored when
+  /// it is that one, and dropped when it is not.
+  Future<void> _storeLanded(CheckScale scale) async {
+    final unstored = _unstored;
+    if (unstored == null) return;
+    _unstored = null;
+    if (unstored == scale) {
+      await _persist((settings) => settings.setCalendarChecksScale(scale));
+    }
+  }
 
   /// Drops the streaks kept for checks gone from the store.
   void _forgetGone(List<CalendarCheck> checks) {
@@ -626,17 +639,14 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       hapticFeedback: _hapticFeedback,
       full: run.checks.length >= CheckMetrics.maxChecks,
       empty: run.checks.isEmpty,
+      categoriesRevision: run.categoriesRevision,
     );
     _lastReady = ready;
     _readyKey = _lastKey;
     run.landed = true;
     emit(ready);
     if (run.pending) _queueSlice(run.generation);
-    final scale = run.store;
-    if (scale != null) {
-      run.store = null;
-      await _persistScale(scale);
-    }
+    await _storeLanded(run.timeframe.scale);
   }
 
   int _keptStreak(CalendarCheck check) {
@@ -724,7 +734,7 @@ class _ReadRun {
     required this.today,
     required this.input,
     required this.checks,
-    this.store,
+    required this.categoriesRevision,
     this.refolds = 0,
     this.landed = false,
   });
@@ -738,8 +748,9 @@ class _ReadRun {
   /// scans.
   final List<CalendarCheck> checks;
 
-  /// The scale a pick asked to store once this fold's list has landed.
-  CheckScale? store;
+  /// The category catalogue's revision the fold was keyed on, which its
+  /// lists carry.
+  final int categoriesRevision;
 
   /// Times this fold started again after a pattern was spent.
   final int refolds;
@@ -775,7 +786,7 @@ class _ReadRun {
     today: today,
     input: input,
     checks: checks,
-    store: store,
+    categoriesRevision: CalendarCategories.revision,
     refolds: refolds + 1,
     landed: landed,
   );

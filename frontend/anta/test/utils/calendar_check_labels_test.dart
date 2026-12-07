@@ -1341,7 +1341,6 @@ void main() {
       expect(line(0, 1, 0), '1 missed');
       expect(line(0, 0, 4), '4 open');
       expect(en.countLine(kept: 0, missed: 0, open: 0), ' ');
-      expect(plain(en.countLineTemplate), '88 kept · 88 missed · 88 open');
     });
     test('by the summaries\' tallies', () {
       final en = labelsIn('en');
@@ -1366,10 +1365,6 @@ void main() {
       expect(
         plain(labelsIn('ro').countLine(kept: 1, missed: 2, open: 20)),
         '1 respectată · 2 ratate · 20 în curs',
-      );
-      expect(
-        plain(labelsIn('ro').countLineTemplate),
-        '88 de respectate · 88 de ratate · 88 în curs',
       );
     });
   });

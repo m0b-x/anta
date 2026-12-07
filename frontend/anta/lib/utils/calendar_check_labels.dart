@@ -840,11 +840,4 @@ class CheckLabels {
     }
     return countLine(kept: kept, missed: missed, open: open);
   }
-
-  /// The count line's template, every figure at [CheckMetrics.maxChecks]'
-  /// digits: "88 kept · 88 missed · 88 open".
-  String get countLineTemplate {
-    final most = _eights('${CheckMetrics.maxChecks}'.length);
-    return countLine(kept: most, missed: most, open: most);
-  }
 }
