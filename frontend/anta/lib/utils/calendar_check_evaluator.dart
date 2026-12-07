@@ -74,7 +74,9 @@ typedef _Taken = ({ReportSample sample, CalendarEvent event, _Kind kind});
 abstract final class CalendarCheckEvaluator {
   /// Why [check] is not judged, or null: unreadable (§4.2); a rule whose
   /// category ids name none [isMyCategory] knows (Z); a stored pattern, or
-  /// an empty label, its reader refuses (AI).
+  /// an empty label, its reader refuses (AI); a pattern spent for the
+  /// session (AW). A refused pattern wins over a spent one: it is the one
+  /// the owner must fix first.
   static CheckBlock? blockOf(
     CalendarCheck check, {
     required bool Function(String categoryId) isMyCategory,
@@ -85,14 +87,20 @@ abstract final class CalendarCheckEvaluator {
         return CheckBlock.needsCategory;
       }
     }
+    CheckBlock? block;
     for (final rule in check.rules) {
       final number = rule.number;
       if (rule.measure != CheckMeasure.number || number == null) continue;
-      if (CheckNumberReader.of(number).problem != null) {
-        return CheckBlock.pattern;
+      switch (CheckNumberReader.of(number).problem) {
+        case null:
+          break;
+        case CheckPatternProblem.ranOut:
+          block = CheckBlock.slowPattern;
+        case _:
+          return CheckBlock.pattern;
       }
     }
-    return null;
+    return block;
   }
 
   /// Texts folded for a "containing" filter, by text: the folding depends on

@@ -7466,6 +7466,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarCheckPatternInvalid => 'This pattern cannot be read';
 
   @override
+  String get calendarCheckPatternRanOut =>
+      'This pattern takes too long on your events';
+
+  @override
   String get calendarCheckPatternTooSlow =>
       'This pattern is too big — use smaller counts';
 

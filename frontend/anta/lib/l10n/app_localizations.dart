@@ -11831,6 +11831,12 @@ abstract class AppLocalizations {
   /// **'This pattern cannot be read'**
   String get calendarCheckPatternInvalid;
 
+  /// A check row's caption when its custom pattern ran out of time on too many event texts and the check stopped being judged
+  ///
+  /// In en, this message translates to:
+  /// **'This pattern takes too long on your events'**
+  String get calendarCheckPatternRanOut;
+
   /// Number sheet problem when the custom pattern is too large to run
   ///
   /// In en, this message translates to:

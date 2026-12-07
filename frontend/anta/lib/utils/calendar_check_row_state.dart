@@ -14,6 +14,7 @@ enum CheckRowState {
   paused,
   needsCategory,
   badPattern,
+  slowPattern,
   newerVersion,
 }
 
@@ -27,6 +28,8 @@ CheckRowState? checkRowStateOf(CheckSummary summary, CheckRowForm form) {
       return CheckRowState.needsCategory;
     case CheckBlock.pattern:
       return CheckRowState.badPattern;
+    case CheckBlock.slowPattern:
+      return CheckRowState.slowPattern;
     case CheckBlock.unreadable:
       return CheckRowState.newerVersion;
     case null:

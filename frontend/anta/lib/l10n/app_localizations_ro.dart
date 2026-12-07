@@ -7688,6 +7688,10 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarCheckPatternInvalid => 'Acest tipar nu poate fi citit';
 
   @override
+  String get calendarCheckPatternRanOut =>
+      'Acest tipar durează prea mult pe evenimentele tale';
+
+  @override
   String get calendarCheckPatternTooSlow =>
       'Acest tipar este prea mare — folosește numere mai mici';
 

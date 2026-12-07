@@ -32,6 +32,17 @@ const List<String> _calendarReportKeys = [
   SettingsKeys.moneyCurrencySuffix,
 ];
 
+const List<String> _calendarChecksKeys = [
+  ..._calendarAppearanceKeys,
+  SettingsKeys.checksScale,
+  SettingsKeys.hapticFeedback,
+];
+
+/// The Checks page's stored scale; absent, or a name a later version wrote,
+/// is the week (AX).
+CheckScale _decodeChecksScale(String? raw) =>
+    CheckScale.values.asNameMap()[raw] ?? CheckScale.week;
+
 /// [OverviewPeriod.decode] with the report's own default, This month: that
 /// decoder falls back to this year for an absent or unknown value, and the
 /// report has no All time (D18), so either reads as this month here.
@@ -249,6 +260,28 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     } else {
       await _db.userSettingsDao.setValue(SettingsKeys.reportPeriod, encoded);
     }
+  }
+
+  /// What the Checks page reads before it lists, in one statement: its
+  /// scale, the calendar's appearance — whose week start places a week
+  /// timeframe — and the haptic switch its picks obey.
+  Future<
+    ({CheckScale scale, CalendarAppearance appearance, bool hapticFeedback})
+  >
+  getCalendarChecksSettings() async {
+    final values = await _db.userSettingsDao.getValuesFor(_calendarChecksKeys);
+    return (
+      scale: _decodeChecksScale(values[SettingsKeys.checksScale]),
+      appearance: _decodeCalendarAppearance(values),
+      hapticFeedback: _decodeBool(
+        values[SettingsKeys.hapticFeedback],
+        SettingsKeys.defaultHapticFeedback,
+      ),
+    );
+  }
+
+  Future<void> setCalendarChecksScale(CheckScale scale) async {
+    await _db.userSettingsDao.setValue(SettingsKeys.checksScale, scale.name);
   }
 
   Future<void> setCalendarReportCategories(Set<String> ids) async {

@@ -7,6 +7,7 @@ import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/report_cards.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/markdown_color_syntax.dart';
 
 import '../database/support/db_test_support.dart';
@@ -215,6 +216,46 @@ void main() {
     expect(
       (await settings.getCalendarReportSettings(today: today)).hapticFeedback,
       isTrue,
+    );
+  });
+
+  group('the Checks page (AX)', () {
+    test('opens on the week; a stored or unknown name decodes', () async {
+      final fresh = await settings.getCalendarChecksSettings();
+      expect(fresh.scale, CheckScale.week);
+      expect(fresh.appearance, const CalendarAppearance());
+      expect(fresh.hapticFeedback, SettingsKeys.defaultHapticFeedback);
+
+      await settings.setCalendarChecksScale(CheckScale.year);
+      expect(
+        await db.userSettingsDao.getValue(SettingsKeys.checksScale),
+        'year',
+      );
+      expect(
+        (await settings.getCalendarChecksSettings()).scale,
+        CheckScale.year,
+      );
+
+      await db.userSettingsDao.setValue(SettingsKeys.checksScale, 'decade');
+      expect(
+        (await settings.getCalendarChecksSettings()).scale,
+        CheckScale.week,
+      );
+    });
+
+    test(
+      'reads the week start and the haptic switch in one statement',
+      () async {
+        await settings.setCalendarWeekStart(CalendarWeekStart.sunday);
+        await settings.setHapticFeedback(false);
+        counter.reset();
+        final loaded = await settings.getCalendarChecksSettings();
+
+        expect(counter.count, 1);
+        expect(counter.selects, hasLength(1));
+        expect(loaded.appearance.weekStart, CalendarWeekStart.sunday);
+        expect(loaded.hapticFeedback, isFalse);
+      },
     );
   });
 }

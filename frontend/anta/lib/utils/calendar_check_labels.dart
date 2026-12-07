@@ -240,7 +240,8 @@ class CheckLabels {
 
   /// The word for a row's [state]: "Kept", "Missed", "Open", "On course",
   /// "Behind", "Not counted", "Paused", "Needs a category", "This pattern
-  /// cannot be read", "Made by a newer version". A section label writes it
+  /// cannot be read", "This pattern takes too long on your events", "Made by
+  /// a newer version". A section label writes it
   /// in its own capitals.
   String stateWord(CheckRowState state) => switch (state) {
     CheckRowState.kept => l10n.calendarCheckStateKept,
@@ -252,6 +253,7 @@ class CheckLabels {
     CheckRowState.paused => l10n.calendarCheckStatePaused,
     CheckRowState.needsCategory => l10n.calendarCheckNeedsCategory,
     CheckRowState.badPattern => l10n.calendarCheckPatternInvalid,
+    CheckRowState.slowPattern => l10n.calendarCheckPatternRanOut,
     CheckRowState.newerVersion => l10n.calendarCheckNewerVersion,
   };
 
@@ -427,6 +429,7 @@ class CheckLabels {
   String? _blockWord(CheckRowState? state) => switch (state) {
     CheckRowState.needsCategory ||
     CheckRowState.badPattern ||
+    CheckRowState.slowPattern ||
     CheckRowState.newerVersion => stateWord(state!),
     _ => null,
   };
@@ -602,8 +605,10 @@ class CheckLabels {
         (r) =>
             r.measure == CheckMeasure.number &&
             r.number?.mode == CheckNumberMode.pattern,
-      ))
+      )) ...[
         stateWord(CheckRowState.badPattern),
+        stateWord(CheckRowState.slowPattern),
+      ],
       line([_longestCountsFrom(today)]),
     ];
     if (form != CheckRowForm.onePeriod) {

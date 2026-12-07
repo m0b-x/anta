@@ -20,8 +20,10 @@ enum CheckHint { none, onCourse, behind }
 
 /// Why a check is not judged at all: a payload this build cannot read
 /// (§4.2), a rule whose categories are all gone (Z), a stored pattern the
-/// matcher cannot read (AI).
-enum CheckBlock { needsCategory, unreadable, pattern }
+/// matcher cannot read (AI), a pattern spent for the session (AW) — kept
+/// apart from [pattern] because nothing in it is wrong to fix: its texts
+/// take too long.
+enum CheckBlock { needsCategory, unreadable, pattern, slowPattern }
 
 /// How a check counts in the band's summary of one timeframe (the pages
 /// spec §2.2).
@@ -229,6 +231,23 @@ class CheckSummary extends Equatable {
     this.streak = 0,
     this.monthShares,
   });
+
+  /// This summary carrying [streak]: the page lists before it reads the
+  /// streaks (AX), so a streak arrives after the summary it belongs to.
+  CheckSummary withStreak(int streak) => CheckSummary(
+    check: check,
+    block: block,
+    since: since,
+    periods: periods,
+    focus: focus,
+    kept: kept,
+    missed: missed,
+    excused: excused,
+    open: open,
+    tally: tally,
+    streak: streak,
+    monthShares: monthShares,
+  );
 
   @override
   List<Object?> get props => [

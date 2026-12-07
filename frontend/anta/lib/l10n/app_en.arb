@@ -9353,6 +9353,10 @@
   "@calendarCheckPatternInvalid": {
     "description": "Number sheet problem, and a check row's caption, when the custom pattern cannot be read"
   },
+  "calendarCheckPatternRanOut": "This pattern takes too long on your events",
+  "@calendarCheckPatternRanOut": {
+    "description": "A check row's caption when its custom pattern ran out of time on too many event texts and the check stopped being judged"
+  },
   "calendarCheckPatternTooSlow": "This pattern is too big — use smaller counts",
   "@calendarCheckPatternTooSlow": {
     "description": "Number sheet problem when the custom pattern is too large to run"

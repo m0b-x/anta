@@ -118,6 +118,12 @@ abstract final class CheckMetrics {
   /// since a daily check's year holds 366 periods and a yearly one's one.
   static const int memoPeriods = 20000;
 
+  /// How long the Checks page's bloc reads streaks before it lets a frame
+  /// draw (AX): a quarter of a 60 Hz frame, so the list never waits on a
+  /// history and a step pressed meanwhile is handled within a frame. A slice
+  /// always reads one history year, however long that takes.
+  static const Duration streakSlice = Duration(milliseconds: 4);
+
   /// Texts a rule's "containing" filter keeps folded, by text: what one
   /// timeframe's periods re-read for every rule and every check.
   static const int foldedTextCacheSize = 512;

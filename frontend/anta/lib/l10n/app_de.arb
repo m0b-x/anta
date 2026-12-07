@@ -3339,6 +3339,7 @@
   "calendarCheckPatternEmpty": "Gib ein Muster ein",
   "calendarCheckPatternTooLong": "Das Muster ist länger als {max} Zeichen",
   "calendarCheckPatternInvalid": "Dieses Muster lässt sich nicht lesen",
+  "calendarCheckPatternRanOut": "Dieses Muster braucht bei deinen Ereignissen zu lange",
   "calendarCheckPatternTooSlow": "Dieses Muster ist zu groß — kleinere Zahlen verwenden",
   "calendarCheckResultSub": "Am Ende des Zeitraums",
   "calendarCheckReminderSub": "Solange noch etwas fehlt",

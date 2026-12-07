@@ -302,6 +302,12 @@ class SettingsKeys {
   /// the report reopens on the base period (D35, D18).
   static const String reportPeriod = 'calendar_report_period';
 
+  /// The Checks page's scale, a `CheckScale` name: `week`, `month` or
+  /// `year`. Absent or unknown — the default — is the week (AX); the
+  /// timeframe itself is never stored, so the page opens on the one holding
+  /// today.
+  static const String checksScale = 'calendar_checks_scale';
+
   /// The calendar report's category allowlist, stored as the overview's
   /// ([calendarOverviewCategories]): a sorted CSV, empty = every category.
   static const String reportCategoryIds = 'calendar_report_categories';

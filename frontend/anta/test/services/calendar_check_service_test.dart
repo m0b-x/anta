@@ -158,6 +158,32 @@ void main() {
     expect((await row(id)).version, version + 1);
   });
 
+  test(
+    'changes fires with the revision and never on a republish (AM)',
+    () async {
+      var fired = 0;
+      final subscription = CalendarChecks.changes.listen((_) => fired++);
+      addTearDown(subscription.cancel);
+      final list = List<CalendarCheck>.unmodifiable([cardio.copyWith(id: 'a')]);
+
+      CalendarChecks.updateCache(list);
+      await pumpEventQueue();
+      expect(fired, 1);
+
+      CalendarChecks.updateCache(List.unmodifiable([cardio.copyWith(id: 'a')]));
+      await pumpEventQueue();
+      expect(fired, 1, reason: 'the same checks again');
+
+      CalendarChecks.resetCache();
+      await pumpEventQueue();
+      expect(fired, 2);
+
+      CalendarChecks.updateCache(list);
+      await pumpEventQueue();
+      expect(fired, 3, reason: 'still heard after a reset');
+    },
+  );
+
   test('save keeps created_at and refuses a check that is not live', () async {
     final id = await save();
     final stored = CalendarChecks.byId(id)!;

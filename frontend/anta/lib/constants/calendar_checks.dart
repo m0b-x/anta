@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/calendar_check.dart';
@@ -21,6 +23,16 @@ abstract final class CalendarChecks {
   /// same checks — an unchanged save — leaves it where it was.
   static int get revision => _revision;
 
+  /// Never closed: it outlives every [resetCache], so a bloc subscribed
+  /// before a database switch still hears the new database's checks.
+  static final StreamController<void> _changes =
+      StreamController<void>.broadcast();
+
+  /// Fires whenever [revision] moves (AM): a check written from any surface
+  /// reaches every checks bloc already open, and a republish of the same
+  /// checks fires nothing.
+  static Stream<void> get changes => _changes.stream;
+
   /// Whether a readable, enabled check has a notice on — what makes a write
   /// that arms nothing else still ask for an alert pass (record §4.11).
   static bool get anyNotifying => _anyNotifying;
@@ -38,6 +50,7 @@ abstract final class CalendarChecks {
       (check) => check.isReadable && check.enabled && check.notifies,
     );
     _revision++;
+    _changes.add(null);
   }
 
   /// Drops everything. Part of the `DatabaseLifecycle` reset contract: a
@@ -48,5 +61,6 @@ abstract final class CalendarChecks {
     _byId = const {};
     _anyNotifying = false;
     _revision++;
+    _changes.add(null);
   }
 }

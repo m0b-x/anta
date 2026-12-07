@@ -14,6 +14,7 @@ import 'package:anta/models/date_range.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_report_service.dart';
 import 'package:anta/utils/calendar_check_evaluator.dart';
+import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/calendar_report_builder.dart';
 
@@ -1062,6 +1063,37 @@ void main() {
           ),
         ),
         CheckBlock.unreadable,
+      );
+    });
+
+    test('a spent pattern is a block of its own; a broken one wins (AW)', () {
+      addTearDown(CheckNumberReader.resetForTesting);
+      CheckNumberReader.resetForTesting();
+      const slow = CheckNumber(
+        mode: CheckNumberMode.pattern,
+        key: r'(\d).*x|(\d)',
+      );
+      final reader = CheckNumberReader.of(slow);
+      for (var i = 0; i < CheckMetrics.patternRanOutLimit; i++) {
+        expect(reader.read('${'1' * 1000}$i').ranOut, isTrue);
+      }
+      expect(reader.problem, CheckPatternProblem.ranOut);
+      final spent = rule(CheckMeasure.number, number: slow);
+      final broken = rule(
+        CheckMeasure.number,
+        number: const CheckNumber(mode: CheckNumberMode.pattern, key: '(?=a)'),
+      );
+      expect(blockOf(check([spent])), CheckBlock.slowPattern);
+      expect(blockOf(check([spent, broken])), CheckBlock.pattern);
+      expect(blockOf(check([broken, spent])), CheckBlock.pattern);
+      expect(
+        blockOf(
+          check([
+            spent,
+            rule(CheckMeasure.times, categories: {'gone'}),
+          ]),
+        ),
+        CheckBlock.needsCategory,
       );
     });
   });

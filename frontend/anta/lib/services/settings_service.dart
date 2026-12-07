@@ -35,6 +35,7 @@ import '../models/color_picker_mode.dart';
 import '../models/upcoming_agenda_filters.dart';
 import '../models/utility_button_config.dart';
 import '../models/vocabulary_editor_mode.dart';
+import '../utils/calendar_check_periods.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../utils/vocabulary_matcher.dart';
 import '../utils/vocabulary_trigger.dart';

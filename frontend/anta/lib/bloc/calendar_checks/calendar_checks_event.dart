@@ -1,0 +1,98 @@
+import 'package:equatable/equatable.dart';
+
+import '../../bloc/calendar/calendar_state.dart';
+import '../../utils/calendar_check_periods.dart';
+
+sealed class ChecksEvent extends Equatable {
+  const ChecksEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// The page has opened: read the scale and the appearance, wait for the
+/// checks, then list once the calendar has loaded — on the timeframe holding
+/// today, never a stored one (AX).
+final class ChecksOpened extends ChecksEvent {
+  const ChecksOpened();
+}
+
+/// The calendar bloc emitted a loaded state: a relist when its events or a
+/// revision moved, nothing otherwise. The bloc lists over the calendar's
+/// newest state, not [calendar], so a burst queued behind a fold lists once.
+final class ChecksCalendarChanged extends ChecksEvent {
+  final CalendarPageLoaded calendar;
+
+  const ChecksCalendarChanged(this.calendar);
+
+  // Identity, never a value compare: the calendar's states carry every
+  // event.
+  @override
+  List<Object?> get props => [identityHashCode(calendar)];
+}
+
+/// `CalendarChecks.changes` fired (AM): a check was written somewhere, or the
+/// database switched under the page.
+final class ChecksStoreChanged extends ChecksEvent {
+  const ChecksStoreChanged();
+}
+
+/// The band's scale menu answered: the new scale's timeframe holding the
+/// earlier of the shown timeframe's end and today (the pages spec's default
+/// B), and the scale stored once it has listed.
+final class ChecksScalePicked extends ChecksEvent {
+  final CheckScale scale;
+
+  const ChecksScalePicked(this.scale);
+
+  @override
+  List<Object?> get props => [scale];
+}
+
+/// ◄ (`direction < 0`) or ►: the neighbouring timeframe, refused before the
+/// history's floor and after the running one.
+final class ChecksStepped extends ChecksEvent {
+  final int direction;
+
+  const ChecksStepped(this.direction);
+
+  @override
+  List<Object?> get props => [direction];
+}
+
+/// The band's Today slot: back to the timeframe holding today.
+final class ChecksHomePressed extends ChecksEvent {
+  const ChecksHomePressed();
+}
+
+/// The wall clock moved to another day while the page was open: the
+/// timeframe that held the old today moves to the one holding the new one,
+/// and every verdict is asked again, since each is "as of today".
+final class ChecksDayChanged extends ChecksEvent {
+  final DateTime today;
+
+  const ChecksDayChanged(this.today);
+
+  @override
+  List<Object?> get props => [today];
+}
+
+/// The app came back to the front or a page above closed: the week start
+/// may have moved in the settings and the database may have switched, and
+/// the categories and holidays change with no calendar event.
+final class ChecksResumed extends ChecksEvent {
+  const ChecksResumed();
+}
+
+/// The bloc's own: the next slice of the streak reads begun by the fold of
+/// [generation] (AX). Queued behind a frame, so a step or a pick pressed
+/// meanwhile is handled first; a fold since makes it stale, and it reads
+/// nothing. A page never adds it.
+final class ChecksStreaksDue extends ChecksEvent {
+  final int generation;
+
+  const ChecksStreaksDue(this.generation);
+
+  @override
+  List<Object?> get props => [generation];
+}

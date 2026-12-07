@@ -46,6 +46,7 @@ void main() {
     for (final (block, state) in const [
       (CheckBlock.needsCategory, CheckRowState.needsCategory),
       (CheckBlock.pattern, CheckRowState.badPattern),
+      (CheckBlock.slowPattern, CheckRowState.slowPattern),
       (CheckBlock.unreadable, CheckRowState.newerVersion),
     ]) {
       test('$block', () {

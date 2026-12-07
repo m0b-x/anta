@@ -525,7 +525,16 @@ void main() {
       'Paused',
       'Needs a category',
       'This pattern cannot be read',
+      'This pattern takes too long on your events',
       'Made by a newer version',
+    ]);
+    expect(words['de']!.skip(8).take(2), [
+      'Dieses Muster lässt sich nicht lesen',
+      'Dieses Muster braucht bei deinen Ereignissen zu lange',
+    ]);
+    expect(words['ro']!.skip(8).take(2), [
+      'Acest tipar nu poate fi citit',
+      'Acest tipar durează prea mult pe evenimentele tale',
     ]);
     expect(words['de']!.take(7), [
       'Eingehalten',
@@ -905,6 +914,10 @@ void main() {
         for (final (block, text) in const [
           (CheckBlock.needsCategory, 'Needs a category'),
           (CheckBlock.pattern, 'This pattern cannot be read'),
+          (
+            CheckBlock.slowPattern,
+            'This pattern takes too long on your events',
+          ),
           (CheckBlock.unreadable, 'Made by a newer version'),
         ]) {
           expect(
@@ -1107,6 +1120,27 @@ void main() {
         ['Made by a newer version'],
       );
     });
+
+    test('a pattern rule reserves both pattern blocks (AW)', () {
+      final templates = labelsIn('en')
+          .captionTemplates(
+            checkOf([
+              const CheckRule(
+                measure: CheckMeasure.number,
+                number: CheckNumber(
+                  mode: CheckNumberMode.pattern,
+                  key: r'(\d+)\s*min',
+                ),
+              ),
+            ]),
+            thisWeek,
+            today: today,
+          )
+          .map(plain)
+          .toList();
+      expect(templates, contains('This pattern cannot be read'));
+      expect(templates, contains('This pattern takes too long on your events'));
+    });
   });
 
   group('K. the count line', () {
@@ -1276,6 +1310,14 @@ void main() {
           today: today,
         ),
         'Run. Needs a category.',
+      );
+      expect(
+        labelsIn('en').spoken(
+          CheckSummary(check: paused, block: CheckBlock.slowPattern),
+          thisWeek,
+          today: today,
+        ),
+        'Run. This pattern takes too long on your events.',
       );
     });
   });

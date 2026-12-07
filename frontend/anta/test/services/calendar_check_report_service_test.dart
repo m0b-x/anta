@@ -929,7 +929,7 @@ void main() {
     test('spent during a read, its check is stopped in that same answer', () {
       final service = CalendarCheckReportService();
       final both = service.summaries([byWeek, weekly], running, dear);
-      expect(both.first.block, CheckBlock.pattern);
+      expect(both.first.block, CheckBlock.slowPattern);
       expect(both.first.periods, isEmpty);
       expect(both.last.block, isNull, reason: 'the other check is judged');
       expect(both.last.streak, greaterThan(0));
@@ -977,7 +977,7 @@ void main() {
         const CheckStreakRead(streak: 0, complete: true),
       );
       expect(CheckNumberReader.spentRevision, revision + 1);
-      expect(listed().single.block, CheckBlock.pattern);
+      expect(listed().single.block, CheckBlock.slowPattern);
       expect(service.streak(capped, dear, listed: [capped]), 0);
     });
 
@@ -995,7 +995,7 @@ void main() {
       CheckNumberReader.of(number).forgive();
       expect(
         service.summaries([byWeek], running, dear).single.block,
-        CheckBlock.pattern,
+        CheckBlock.slowPattern,
         reason: 'its years are read again, never taken from the memo',
       );
       expect(CheckNumberReader.computedForTesting, computed);
@@ -1016,7 +1016,7 @@ void main() {
     test('its history is a stopped check\'s', () {
       final service = CalendarCheckReportService();
       final history = service.history(byWeek, dear);
-      expect(history.block, CheckBlock.pattern);
+      expect(history.block, CheckBlock.slowPattern);
       expect(history.years, isEmpty);
       expect(CheckNumberReader.computedForTesting, limit);
     });
