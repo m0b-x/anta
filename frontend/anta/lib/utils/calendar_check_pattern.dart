@@ -1,28 +1,54 @@
+import 'dart:math';
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../constants/calendar_check_metrics.dart';
 import '../constants/search_constants.dart';
 import 'lru_cache.dart';
 
-/// Why a custom pattern is not run (K).
-enum CheckPatternProblem { empty, tooLong, invalid, tooSlow }
+/// Why a custom pattern is not run (AI; record §4.5).
+enum CheckPatternProblem {
+  empty,
+  tooLong,
+  invalid,
+  tooSlow,
 
-/// A custom pattern (K), read and run by the app's own matcher rather than
+  /// Ran out of budget on `CheckMetrics.patternRanOutLimit` texts this
+  /// session (AW): a verdict on the pattern against this calendar, which
+  /// only a reader gives — never [CheckPattern.problemOf], whose verdict is
+  /// on the pattern's shape.
+  ranOut,
+}
+
+/// A custom pattern (AI), read and run by the app's own matcher rather than
 /// Dart's `RegExp`: that engine backtracks and cannot be interrupted, so a
 /// pattern that synced from another phone could freeze the Checks page with
 /// no guard able to promise otherwise. This one steps a compiled program over
 /// the text with every live thread in one list (the Pike VM — Thompson's
-/// construction with capture slots, as RE2 and Go's `regexp` run), so a
-/// text's cost is bounded by its length times the program's size, and a
-/// fixed budget of steps makes the verdict the same on every device.
+/// construction with capture slots, as RE2 and Go's `regexp` run), so one
+/// search takes at most a fixed number of steps per character, set by the
+/// program's size and the depth of its nested repeats. A scan is not linear
+/// in the text, though: it searches again after each match, so an optional
+/// greedy `.*` behind a number, as in `(\d+)(?:.*min)?`, costs the rest of
+/// the line once per number. What bounds a scan is its budget of steps per
+/// character of the text ([budgetFor], AT) — a count, so the verdict is the
+/// same on every device. The budget bounds one text; what bounds a pattern
+/// across a session is `CheckMetrics.patternRanOutLimit` (AW): past that
+/// many texts out of budget, its reader stops scanning for it.
 ///
-/// The grammar is JavaScript's spelling, always case-insensitive, with `^`
-/// and `$` at line edges: literals and escaped metacharacters; `\t \n \r \f
-/// \v`, `\uXXXX`, `\xHH`; `\d \D \w \W \s \S`; `\b \B`; `.`; classes with
-/// ranges and the class escapes, `[]` and `[^]`; `(…)`, `(?:…)`,
-/// `(?<name>…)`; `|`; `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}` and their lazy
-/// forms. Lookaround, back-references, `\p{…}`, `\c`, digit escapes, inline
-/// flags and a `{` that is no repeat do not read.
+/// The grammar is JavaScript's spelling without its `u` flag, always
+/// case-insensitive, with `^` and `$` at line edges: literals and escaped
+/// metacharacters; `\t \n \r \f \v`, `\uXXXX`, `\xHH`; `\d \D \w \W \s \S`;
+/// `\b \B`; `.`; classes with ranges and the class escapes, `[]` and `[^]`;
+/// `(…)`, `(?:…)`, `(?<name>…)` with an ASCII name; `|`; `*`, `+`, `?`,
+/// `{n}`, `{n,}`, `{n,m}` and their lazy forms. Without the `u` flag the
+/// text is UTF-16 units: an emoji is two units under `.`, in a class and
+/// under a repeat, and case folds as that mode folds it. Lookaround,
+/// back-references, `\p{…}`, `\u{…}`, `\c`, digit escapes, a letter escape
+/// with no meaning (`\z`, `\A`, `\Z`, `\e`, `\a`), `[\B]`, a group name
+/// outside ASCII, a cut `\xH` or `\uHHH`, inline flags and a `{` that is no
+/// repeat do not read.
 ///
 /// Accents fold as in every search of the app (AL), so the label `Durată`
 /// and its seed find `durata` alike: the reader hands a program the text
@@ -47,20 +73,50 @@ abstract final class CheckPattern {
   static CheckPatternProgram? programOf(String pattern) =>
       _compiled(pattern).program;
 
-  /// What the editor writes when "Custom pattern" is switched on: [label]
-  /// read literally, then any run of white space, `:`, `=` or `-`, then the
-  /// number as the one group — so the switch starts from what label mode
-  /// already read.
+  /// The steps a scan of a text of [length] UTF-16 units may take (AT):
+  /// `CheckMetrics.patternStepsPerChar` for each, never fewer than
+  /// `CheckMetrics.patternMinSteps`. The length is the scanned text's, after
+  /// the accent fold, which can be longer than the cut (`ß` reads as `ss`).
+  static int budgetFor(int length) => max(
+    CheckMetrics.patternMinSteps,
+    CheckMetrics.patternStepsPerChar * length,
+  );
+
+  /// What the editor writes when "Custom pattern" is switched on (AU):
+  /// label mode's two forms without the lookarounds the matcher refuses —
+  /// the label, a separator, then the number; or the number, optional white
+  /// space, then the label — so the switch starts from what label mode
+  /// already read; the label-first form alone when both would pass
+  /// `CheckMetrics.patternMaxLength`. The number's group takes every `.` or
+  /// `,` between digits, and the reader parses its text by the number
+  /// grammar, so thousands read as label mode reads them. A blank label
+  /// seeds `''`, which the sheet shows as an empty pattern.
   static String seedFrom(String label) {
+    final trimmed = label.trim();
+    if (trimmed.isEmpty) return '';
     final escaped = StringBuffer();
-    for (final unit in label.codeUnits) {
+    for (final unit in trimmed.codeUnits) {
       if (_metacharacters.contains(unit)) escaped.writeCharCode(_backslash);
       escaped.writeCharCode(unit);
     }
-    return '$escaped$_seedTail';
+    // Label mode asks that no letter or digit touch the label; `\b` asks
+    // that of a word character, and beside a `#` or `€` it would demand one.
+    // The edges are judged as the reader folds them: `ă` is a word edge.
+    final first = trimmed.codeUnitAt(0);
+    final last = trimmed.codeUnitAt(trimmed.length - 1);
+    final before = _isWord(_diacritics[first]?.codeUnitAt(0) ?? first);
+    final after = _isWord(_diacritics[last]?.codeUnits.last ?? last);
+    final labelFirst =
+        '${before ? r'\b' : ''}$escaped$_seedSeparator$_seedNumber';
+    final numberFirst = '$_seedNumber\\s*$escaped${after ? r'\b' : ''}';
+    final both = '$labelFirst|$numberFirst';
+    return both.length > CheckMetrics.patternMaxLength ? labelFirst : both;
   }
 
-  static const String _seedTail = r'[\s:=-]*(\d+(?:[.,]\d+)?)';
+  /// Label mode's separator, the en dash included.
+  static const String _seedSeparator = r'(?:\s*[:=\-–]\s*|\s+)';
+
+  static const String _seedNumber = r'(\d+(?:[.,]\d+)*)';
 
   static final Set<int> _metacharacters = r'\^$.|?*+()[]{}'.codeUnits.toSet();
 
@@ -142,16 +198,27 @@ final class CheckPatternProgram {
        _depth = depth,
        _slotCount = slotCount;
 
+  /// Per (instruction, registers at this position), the generation that
+  /// last reached it, kept from scan to scan: a pass reads thousands of
+  /// texts, and a fresh table for each was [length] × (nesting + 1) ints of
+  /// garbage a text. A generation is never reused while the table holds it.
+  Int32List? _visited;
+  int _generation = 0;
+
+  /// Moves the visited table's generation, so a test can scan across the
+  /// point where the table starts over.
+  @visibleForTesting
+  set generationForTesting(int generation) => _generation = generation;
+
   /// Instructions in the program.
   int get length => _ops.length;
 
   /// Every match in [text], left to right as `RegExp.allMatches` finds them,
-  /// unless the scan takes more than [budget] steps: then it stops and
+  /// unless the scan takes more than [budget] steps —
+  /// `CheckPattern.budgetFor(text.length)` unless given: then it stops and
   /// reports [CheckPatternScan.ranOut] with no matches.
-  CheckPatternScan scan(
-    String text, {
-    int budget = CheckMetrics.patternStepBudget,
-  }) => _Run(this, text, budget).scan();
+  CheckPatternScan scan(String text, {int? budget}) =>
+      _Run(this, text, budget ?? CheckPattern.budgetFor(text.length)).scan();
 }
 
 /// One text's scan: its matches, or none when it ran out of budget.
@@ -456,6 +523,25 @@ int _otherCase(int unit, int folded) {
   if (lower == unit || lower == folded) return -1;
   return _fold(lower) == folded ? lower : -1;
 }
+
+/// [_fold] and [_otherCase] of each non-ASCII unit seen, by pages of 256
+/// units made on first sight: both allocate a string per call, and a pass
+/// reads the same few hundred letters thousands of times. An entry is the
+/// folded unit in its low half and the other case plus one in its high
+/// half (U+FFFF is no unit's other case, so it fits); 0 is not yet
+/// computed, since a non-ASCII unit never folds to 0.
+final List<Uint32List?> _casePages = List.filled(0x100, null);
+
+int _casesOf(int unit) {
+  final page = _casePages[unit >> 8] ??= Uint32List(0x100);
+  final known = page[unit & 0xff];
+  if (known != 0) return known;
+  final folded = _fold(unit);
+  return page[unit & 0xff] = folded | ((_otherCase(unit, folded) + 1) << 16);
+}
+
+/// The largest generation the visited table holds, an [Int32List] entry.
+const int _maxGeneration = 0x7fffffff;
 
 // ---------------------------------------------------------------------------
 // The parser.
@@ -1034,11 +1120,10 @@ final class _Run {
   final Int32List _folded;
   final Int32List _other;
 
-  /// Per (instruction, registers at this position), the generation that
-  /// last reached it: a thread is added once per key per position, which is
-  /// what bounds a step and ends an empty loop.
+  /// The program's visited table: a thread is added once per key per
+  /// position, which is what bounds a step and ends an empty loop.
   final Int32List _visited;
-  int _generation = 0;
+  int _generation;
 
   int _steps = 0;
   bool _ranOut = false;
@@ -1055,29 +1140,42 @@ final class _Run {
     : _length = _text.length,
       _folded = Int32List(_text.length),
       _other = Int32List(_text.length),
-      _visited = Int32List(_program.length * (_program._depth + 1)),
+      _visited = _program._visited ??= Int32List(
+        _program.length * (_program._depth + 1),
+      ),
+      _generation = _program._generation,
       _initial = Int32List(_program._slotCount)
         ..fillRange(0, _program._slotCount, -1) {
     for (var i = 0; i < _length; i++) {
       final unit = _text.codeUnitAt(i);
-      final folded = _fold(unit);
-      _folded[i] = folded;
-      _other[i] = _otherCase(unit, folded);
+      if (unit < 0x80) {
+        final folded = _fold(unit);
+        _folded[i] = folded;
+        _other[i] = _otherCase(unit, folded);
+      } else {
+        final cases = _casesOf(unit);
+        _folded[i] = cases & 0xffff;
+        _other[i] = (cases >> 16) - 1;
+      }
     }
   }
 
   CheckPatternScan scan() {
-    final matches = <CheckPatternMatch>[];
-    var from = 0;
-    while (from <= _length) {
-      final match = _search(from);
-      if (_ranOut) return CheckPatternScan._(const [], _budget, true);
-      if (match == null) break;
-      matches.add(CheckPatternMatch._(match));
-      // Past an empty match by one unit, as `RegExp.allMatches` goes on.
-      from = match[1] > match[0] ? match[1] : match[1] + 1;
+    try {
+      final matches = <CheckPatternMatch>[];
+      var from = 0;
+      while (from <= _length) {
+        final match = _search(from);
+        if (_ranOut) return CheckPatternScan._(const [], _budget, true);
+        if (match == null) break;
+        matches.add(CheckPatternMatch._(match));
+        // Past an empty match by one unit, as `RegExp.allMatches` goes on.
+        from = match[1] > match[0] ? match[1] : match[1] + 1;
+      }
+      return CheckPatternScan._(matches, _steps, false);
+    } finally {
+      _program._generation = _generation;
     }
-    return CheckPatternScan._(matches, _steps, false);
   }
 
   /// The leftmost match starting at or after [from], the one a backtracking
@@ -1085,6 +1183,12 @@ final class _Run {
   /// drops every thread behind it.
   Int32List? _search(int from) {
     Int32List? matched;
+    // A search moves the generation on once, then once a position: when
+    // that could pass what the table holds, the table starts over.
+    if (_generation > _maxGeneration - (_length - from) - 2) {
+      _visited.fillRange(0, _visited.length, 0);
+      _generation = 0;
+    }
     _generation++;
     _currentPc.length = 0;
     _currentSlots.length = 0;

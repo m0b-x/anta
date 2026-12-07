@@ -144,9 +144,45 @@ void main() {
 
     test('a few thousand seeded random patterns on short texts', () {
       final random = Random(20261207);
-      const atoms = ['a', 'b', 'A', '.', '[ab]', '[^a]', '[a-b]', r'\w', ''];
+      // `ж` and `Ж` are a case pair outside the accent fold, so the oracle
+      // reads the same pattern the matcher compiles.
+      const atoms = [
+        'a',
+        'b',
+        'A',
+        '1',
+        'ж',
+        'Ж',
+        '.',
+        '[ab]',
+        '[^a]',
+        '[a-b]',
+        '[ж]',
+        '[0-9a]',
+        r'\w',
+        r'\W',
+        r'\d',
+        r'\D',
+        r'\s',
+        r'\S',
+        '',
+      ];
       const edges = ['^', r'$', r'\b', r'\B'];
-      const quantifiers = ['', '*', '+', '?', '{2}', '{0,2}', '{1,}', '{2,}'];
+      const quantifiers = [
+        '',
+        '*',
+        '+',
+        '?',
+        '{0}',
+        '{2}',
+        '{3}',
+        '{0,2}',
+        '{1,2}',
+        '{1,3}',
+        '{1,}',
+        '{2,}',
+      ];
+      var names = 0;
 
       String quantifier() {
         final q = quantifiers[random.nextInt(quantifiers.length)];
@@ -161,29 +197,117 @@ void main() {
           final atom = atoms[random.nextInt(atoms.length)];
           return atom.isEmpty ? atom : atom + quantifier();
         }
-        return switch (random.nextInt(6)) {
+        return switch (random.nextInt(7)) {
           0 => '(${pattern(depth - 1)})${quantifier()}',
           1 => '(?:${pattern(depth - 1)})${quantifier()}',
           2 => '${pattern(depth - 1)}|${pattern(depth - 1)}',
           3 => '(${pattern(depth - 1)}|${pattern(depth - 1)})${quantifier()}',
+          4 => '(?<g${names++}>${pattern(depth - 1)})${quantifier()}',
           _ => pattern(depth - 1) + pattern(depth - 1),
         };
       }
 
-      const alphabet = 'aAb\n ';
-      var compared = 0;
+      // Dart's engine backtracks, and on a hard enough pattern it gives up
+      // and answers "no match", which would read here as a difference. The
+      // patterns stay small by construction — three levels, eight atoms,
+      // counts of three — and the texts short, so the oracle's work stays
+      // far from that point. The bounds — groups three deep, the longest
+      // pattern the tables can spell at that depth — are checked over every
+      // case before any is compared, so a generator that grows fails here,
+      // not as a difference.
+      const maxDepth = 3;
+      const maxNesting = 3;
+      const maxPattern = 160;
+      const maxText = 12;
+      const alphabet = 'aAb1 0\n\r\u{2028}жЖ';
+      final cases = <(String, String)>[];
       for (var k = 0; k < 4000; k++) {
-        final p = pattern(1 + random.nextInt(3));
+        names = 0;
+        final p = pattern(1 + random.nextInt(maxDepth));
         // The empty pattern is refused before it runs; nothing to compare.
         if (p.isEmpty) continue;
         final text = String.fromCharCodes([
-          for (var i = random.nextInt(12); i > 0; i--)
+          for (var i = random.nextInt(maxText + 1); i > 0; i--)
             alphabet.codeUnitAt(random.nextInt(alphabet.length)),
         ]);
-        expectSame(p, text);
-        compared++;
+        cases.add((p, text));
       }
-      expect(compared, greaterThan(3500));
+      expect(cases.length, greaterThan(3500));
+      int nesting(String p) {
+        var depth = 0;
+        var deepest = 0;
+        for (var i = 0; i < p.length; i++) {
+          if (p[i] == r'\') {
+            i++;
+          } else if (p[i] == '(') {
+            deepest = max(deepest, ++depth);
+          } else if (p[i] == ')') {
+            depth--;
+          }
+        }
+        return deepest;
+      }
+
+      for (final (p, _) in cases) {
+        expect(p.length, lessThanOrEqualTo(maxPattern), reason: p);
+        expect(nesting(p), lessThanOrEqualTo(maxNesting), reason: p);
+      }
+      for (final (p, text) in cases) {
+        expectSame(p, text);
+      }
+    });
+
+    test('group offsets, which RegExp cannot show', () {
+      // Each checked against RegExp's matches and group texts; -1 is a
+      // group that took no part.
+      for (final (pattern, text, expected) in <(String, String, List<String>)>[
+        (r'(?:(a)|b){2}', 'ab', ['0-2 [-1--1]']),
+        (r'(a)?(a)?a', 'aa', ['0-2 [0-1, -1--1]']),
+        (r'x*?', 'xx', ['0-0 []', '1-1 []', '2-2 []']),
+        (r'^$', 'a\r\n\r\nb', ['2-2 []', '3-3 []', '4-4 []']),
+        (
+          r'(\d+)\s*(min|m)?',
+          '5 min 6m 7',
+          ['0-5 [0-1, 2-5]', '6-8 [6-7, 7-8]', '9-10 [9-10, -1--1]'],
+        ),
+        (r'(?:a|())*b', 'aab', ['0-3 [-1--1]']),
+        (r'.$', 'a\u{2028}b', ['0-1 []', '2-3 []']),
+      ]) {
+        final program = CheckPattern.programOf(pattern)!;
+        expect(
+          [
+            for (final m in program.scan(text).matches)
+              '${m.start}-${m.end} '
+                  '${[for (var g = 1; g <= program.groupCount; g++) '${m.startOf(g)}-${m.endOf(g)}']}',
+          ],
+          expected,
+          reason: '/$pattern/ on ${jsonish(text)}',
+        );
+        expectSame(pattern, text);
+      }
+    });
+
+    test('UTF-16 units, as JavaScript without its u flag reads them', () {
+      const emoji = '\u{1F600}';
+      for (final pattern in ['.', '[$emoji]']) {
+        expect(
+          [
+            for (final m in CheckPattern.programOf(
+              pattern,
+            )!.scan(emoji).matches)
+              m.start,
+          ],
+          [0, 1],
+          reason: pattern,
+        );
+        expectSame(pattern, emoji);
+      }
+      // A repeat takes the last unit alone: the low half, twice.
+      final repeat = CheckPattern.programOf('$emoji+')!;
+      expect(repeat.scan('$emoji\uDE00').matches.single.end, 3);
+      expect(repeat.scan('$emoji$emoji').matches, hasLength(2));
+      expectSame('$emoji+', '$emoji\uDE00');
+      expectSame('$emoji+', '$emoji$emoji');
     });
   });
 
@@ -198,50 +322,66 @@ void main() {
     final runOfA = 'a' * 2000;
 
     test('every expression the review got past the old guard ends', () {
-      final cases = <(String, String)>[
-        (r'(\w+\s?){12}x', prose),
-        (r'(\w+\s?){12}x', prose.substring(0, 300)),
-        (r'(a+){8}b', runOfA),
-        (r'[^](a+)+[x]', 'b${runOfA.substring(1)}'),
-        (r'a{0,99}a{0,99}a{0,99}a{0,99}b', runOfA),
-        (r'a+a+a+b', runOfA),
-        (r'.*.*.*x', 'b' * 2000),
-        (r'.*(\d+).*kg', lorem),
-        (r'.*(\d+).*kg', lines),
-        (r'[^](\w+\s?)+x', prose),
-        (r'(?:\w+\s){1,20}(\d+)', prose),
-        (r'(a+)+b', runOfA),
-        (r'(?:a+)+b', runOfA),
-        (r'(a|a)+b', runOfA),
-        (r'((a)+)+b', runOfA),
-        (r'(a+){2,}b', runOfA),
-        (r'(a+){1,30}b', runOfA),
-        (r'(a+?)+?b', runOfA),
-        (r'(a?){25}a{25}', runOfA),
-        (r'(?:\w?){24}\w{24}', 'b' * 2000),
-        (r'(a|aa){40}b', runOfA),
-        (r'(?:a+){10}b', runOfA),
-        (r'[]|(a+)+[a]b', runOfA),
-        (r'[^]a+a+a+a+a+[x]', 'b${runOfA.substring(1)}'),
-        (r'(\s*\S+)+x', prose),
-        (r'\d+\s*\d+\s*\d+\s*x', '1' * 2000),
-        (r'\d{1,99}\d{1,99}\d{1,99}\d{1,99}\d{1,99}x', '1' * 2000),
-        (r'(a*)*b', runOfA),
-        (r'(a|a)*b', runOfA),
-        (r'(.*)*x', 'b' * 2000),
-        (r'a.*x|a', runOfA),
-        ('${'(' * 60}a${')*' * 60}b', runOfA),
+      // Whether each runs out on 2,000 characters, at 256 steps a character.
+      final cases = <(String, String, bool)>[
+        (r'(\w+\s?){12}x', prose, false),
+        (r'(\w+\s?){12}x', prose.substring(0, 300), false),
+        (r'(a+){8}b', runOfA, false),
+        (r'[^](a+)+[x]', 'b${runOfA.substring(1)}', false),
+        (r'a{0,99}a{0,99}a{0,99}a{0,99}b', runOfA, true),
+        (r'a+a+a+b', runOfA, false),
+        (r'.*.*.*x', 'b' * 2000, false),
+        (r'.*(\d+).*kg', lorem, false),
+        (r'.*(\d+).*kg', lines, false),
+        (r'[^](\w+\s?)+x', prose, false),
+        (r'(?:\w+\s){1,20}(\d+)', prose, false),
+        (r'(a+)+b', runOfA, false),
+        (r'(?:a+)+b', runOfA, false),
+        (r'(a|a)+b', runOfA, false),
+        (r'((a)+)+b', runOfA, false),
+        (r'(a+){2,}b', runOfA, false),
+        (r'(a+){1,30}b', runOfA, true),
+        (r'(a+?)+?b', runOfA, false),
+        (r'(a?){25}a{25}', runOfA, false),
+        (r'(?:\w?){24}\w{24}', 'b' * 2000, false),
+        (r'(a|aa){40}b', runOfA, true),
+        (r'(?:a+){10}b', runOfA, false),
+        (r'[]|(a+)+[a]b', runOfA, false),
+        (r'[^]a+a+a+a+a+[x]', 'b${runOfA.substring(1)}', false),
+        (r'(\s*\S+)+x', prose, false),
+        (r'\d+\s*\d+\s*\d+\s*x', '1' * 2000, false),
+        (r'\d{1,99}\d{1,99}\d{1,99}\d{1,99}\d{1,99}x', '1' * 2000, true),
+        (r'(a*)*b', runOfA, false),
+        (r'(a|a)*b', runOfA, false),
+        (r'(.*)*x', 'b' * 2000, false),
+        (r'a.*x|a', runOfA, true),
+        ('${'(' * 60}a${')*' * 60}b', runOfA, true),
       ];
-      for (final (pattern, text) in cases) {
+      for (final (pattern, text, runsOut) in cases) {
         final program = CheckPattern.programOf(pattern);
         expect(program, isNotNull, reason: pattern);
         final first = program!.scan(text);
         final again = program.scan(text);
-        expect(
-          first.steps,
-          lessThanOrEqualTo(CheckMetrics.patternStepBudget),
-          reason: pattern,
-        );
+        expect(first.ranOut, runsOut, reason: pattern);
+        if (runsOut) {
+          expect(
+            first.steps,
+            CheckPattern.budgetFor(text.length),
+            reason: pattern,
+          );
+        } else {
+          // The count is exact: the steps it took suffice, one fewer not.
+          expect(
+            program.scan(text, budget: first.steps).ranOut,
+            isFalse,
+            reason: pattern,
+          );
+          expect(
+            program.scan(text, budget: first.steps - 1).ranOut,
+            isTrue,
+            reason: pattern,
+          );
+        }
         expect(again.steps, first.steps, reason: pattern);
         expect(again.ranOut, first.ranOut, reason: pattern);
         expect(
@@ -270,11 +410,12 @@ void main() {
         (r'.*(\d+).*kg', lorem),
         (r'\w+\s*(\d+)\s*kg', lorem),
         (r'(\d+)(?:\s*min)+', lines),
+        (CheckPattern.seedFrom('minutes'), lines),
       ]) {
         final scan = CheckPattern.programOf(pattern)!.scan(text);
         expect(
           scan.steps,
-          lessThan(CheckMetrics.patternStepBudget ~/ 10),
+          lessThan(CheckPattern.budgetFor(text.length) ~/ 8),
           reason: pattern,
         );
       }
@@ -285,11 +426,58 @@ void main() {
       final scan = program.scan(runOfA);
       expect(scan.ranOut, isTrue);
       expect(scan.matches, isEmpty);
-      expect(scan.steps, CheckMetrics.patternStepBudget);
+      expect(scan.steps, CheckPattern.budgetFor(runOfA.length));
       final small = program.scan(runOfA, budget: 1000);
       expect(small.ranOut, isTrue);
       expect(small.steps, 1000);
       expect(program.scan('a' * 20).ranOut, isFalse);
+    });
+  });
+
+  group('the budget is per character (AT)', () {
+    test('256 steps a character, never under 4,096', () {
+      expect(CheckPattern.budgetFor(0), 4096);
+      expect(CheckPattern.budgetFor(16), 4096);
+      expect(CheckPattern.budgetFor(17), 4352);
+      expect(CheckPattern.budgetFor(2000), 512000);
+      expect(CheckPattern.budgetFor(4000), 1024000);
+    });
+
+    test('a text is judged by its own length', () {
+      // A greedy `.*` behind each number costs the rest of the line once
+      // per number, so a longer line of them costs more a character.
+      final program = CheckPattern.programOf(r'(\d+)(?:.*min)?')!;
+      final long = '5 a ' * 150;
+      expect(program.scan(long).ranOut, isTrue);
+      expect(program.scan(long, budget: 1 << 30).matches, hasLength(150));
+      final short = '5 a ' * 20;
+      expect(program.scan(short).matches, hasLength(20));
+      expect(program.scan(long).ranOut, isTrue);
+      expect(program.scan(short).ranOut, isFalse);
+    });
+
+    test('the visited table carries over scans and starts over intact', () {
+      for (final (pattern, texts) in <(String, List<String>)>[
+        (r'(a|)*b', ['aab', 'ab', 'b aab']),
+        (r'(\d+)\s*(min|m)?', ['5 min 6m 7', '8 m', '9']),
+        (r'(?:x(?:a+)?)+y', ['xxaxy', 'xy', 'xaxa']),
+      ]) {
+        final program = CheckPattern.programOf(pattern)!;
+        final steps = <int>[];
+        for (final text in texts) {
+          expectSame(pattern, text);
+          steps.add(program.scan(text).steps);
+        }
+        // A mark the table can no longer hold would only cost steps: a
+        // thread added twice still loses to the first.
+        for (final from in [0x7fffffff - 3, 0x7fffffff - 40]) {
+          program.generationForTesting = from;
+          for (final (i, text) in texts.indexed) {
+            expectSame(pattern, text);
+            expect(program.scan(text).steps, steps[i], reason: text);
+          }
+        }
+      }
     });
   });
 
@@ -350,6 +538,18 @@ void main() {
         r'(?)',
         r'(?<1a>x)',
         r'(?<a>x)(?<a>y)',
+        // JavaScript without its u flag reads most of these as literals
+        // nobody meant (`\z` as `z`, `\u{1F600}` as the text `u{1F600}`); the
+        // matcher refuses them instead.
+        r'(?<durată>x)',
+        r'[\B]',
+        r'\z',
+        r'\A',
+        r'\Z',
+        r'\e',
+        r'\a',
+        r'\x4',
+        r'\u{1F600}',
       ]) {
         expect(
           CheckPattern.problemOf(unreadable),
@@ -481,41 +681,75 @@ void main() {
     }
   });
 
-  group('the seed', () {
+  group('the seed (AU)', () {
     test('reads every label literally', () {
       final labels = [
-        for (var c = 0x20; c < 0x7f; c++) String.fromCharCode(c),
+        for (var c = 0x21; c < 0x7f; c++) String.fromCharCode(c),
         '–',
         'é',
         'ß',
         '€',
         '°',
-        ' ',
-        '\t',
+        '\u{1F3C3}',
         r'()[]{}*+?.^$|\/()[]{}*+?.^$|\/()[]{}*+?.'.substring(0, 40),
+        '\\' * CheckMetrics.labelMaxLength,
+        '${'\u{1F3C3}' * 19}ab',
+        'a' * CheckMetrics.labelMaxLength,
+        'Durată antrenament de dimineață, total!',
       ];
       for (final label in labels) {
+        expect(label.length, lessThanOrEqualTo(CheckMetrics.labelMaxLength));
         final seed = CheckPattern.seedFrom(label);
         expect(CheckPattern.problemOf(seed), isNull, reason: label);
+        expect(
+          seed.length,
+          lessThanOrEqualTo(CheckMetrics.patternMaxLength),
+          reason: label,
+        );
         final text = removeDiacritics('$label: 35');
         final scan = CheckPattern.programOf(seed)!.scan(text);
         expect(scan.matches, isNotEmpty, reason: label);
         final m = scan.matches.first;
-        expect(text.substring(m.startOf(1), m.endOf(1)), '35');
+        expect(text.substring(m.startOf(1), m.endOf(1)), '35', reason: label);
       }
     });
 
-    test('reads the spellings label mode reads', () {
+    test('a blank label seeds nothing; a label is trimmed as label mode', () {
+      expect(CheckPattern.seedFrom(''), '');
+      expect(CheckPattern.seedFrom(' \t\u{a0}'), '');
+      expect(CheckPattern.seedFrom(' km '), CheckPattern.seedFrom('km'));
+    });
+
+    test('both forms, the label first; that one alone past the cap', () {
       final program = CheckPattern.programOf(CheckPattern.seedFrom('minutes'))!;
-      for (final (text, number) in [
-        ('minutes: 35', '35'),
-        ('minutes=35', '35'),
-        ('minutes - 35', '35'),
-        ('minutes 35', '35'),
-        ('Minutes: 35,5', '35,5'),
+      expect(program.groupCount, 2);
+      expect(
+        [
+          for (final m in program.scan('minutes: 5, 6 minutes').matches)
+            (m.startOf(1), m.startOf(2)),
+        ],
+        [(9, -1), (-1, 12)],
+      );
+      // Every unit a metacharacter: the escaped label is twice as long, and
+      // both forms together would pass the cap.
+      final long = CheckPattern.seedFrom('+' * CheckMetrics.labelMaxLength);
+      expect(CheckPattern.programOf(long)!.groupCount, 1);
+      expect(long, startsWith(r'\+\+'));
+    });
+
+    test('a word edge only beside a letter, digit or underscore', () {
+      for (final (label, before, after) in [
+        ('minutes', true, true),
+        ('#sets', false, true),
+        ('min.', true, false),
+        ('€', false, false),
+        ('ăla', true, true),
+        ('_x5', true, true),
+        ('жим', false, false),
       ]) {
-        final m = program.scan(text).matches.single;
-        expect(text.substring(m.startOf(1), m.endOf(1)), number, reason: text);
+        final seed = CheckPattern.seedFrom(label);
+        expect(seed.startsWith(r'\b'), before, reason: label);
+        expect(seed.endsWith(r'\b'), after, reason: label);
       }
     });
   });

@@ -27,7 +27,9 @@ abstract final class CheckMetrics {
   /// The label a number is read by ("minutes").
   static const int labelMaxLength = 40;
 
-  /// A custom pattern's length (K).
+  /// A custom pattern's length (AI). The seed of any label fits (AU): both
+  /// of its forms while the escaped label is at most 68 units — every label
+  /// without metacharacters — and the label-first form alone beyond.
   static const int patternMaxLength = 200;
 
   /// The largest count a custom pattern's repeat may name (`{n}`,
@@ -35,28 +37,50 @@ abstract final class CheckMetrics {
   /// so a count is size. A hundred covers any honest "up to so many digits".
   static const int patternMaxCount = 100;
 
-  /// Instructions a compiled custom pattern may hold. A text's scan costs
-  /// at most its length times this; the longest honest pattern compiles to
-  /// a few hundred, and two thousand still leaves the step budget, not this,
-  /// as what ends a hostile one.
+  /// Instructions a compiled custom pattern may hold. One search takes at
+  /// most a fixed number of steps per character, set by the program's size
+  /// and the depth of its nested repeats, but a scan searches again after
+  /// each match, so its cost is not linear in the text: the step budget,
+  /// not this, is what ends a hostile pattern. The longest honest pattern
+  /// compiles to a few hundred.
   static const int patternMaxProgram = 2000;
 
-  /// Matcher steps one text's scan may take before it stops with no value:
-  /// a count, never a clock, so the verdict is the same on every device.
-  /// On a full 2,000-character text a pattern like `(\d+)\s*min` takes some
-  /// thirty thousand steps and a repeat of words like `(\w+\s?){12}x` under
-  /// three hundred thousand; the worst program spends the whole budget in
-  /// about twenty milliseconds on a desktop.
-  static const int patternStepBudget = 1000000;
+  /// Matcher steps a scan may take for each character of the text it reads
+  /// before it stops with no value (AT): a count, never a clock, so the
+  /// verdict is the same on every device, and per character, so a pass
+  /// costs the text it reads. Measured on 2,000 characters of a training
+  /// note: `minutes:\s*(\d+…)` 3.5 a character, `(\d+)\s*min` 5.3, the seed
+  /// of `minutes` 9, `\w+\s*(\d+)\s*kg` 12.4, a twelve-word repeat
+  /// `(\w+\s?){12}x` 68 (137 on unbroken prose). A greedy `.*` behind each
+  /// number, `(\d+)(?:.*min)?`, costs some 3.5 a character for each number
+  /// on its line and runs out at about eighty in 300 characters. A text
+  /// that spends the whole budget takes some 14 ms per 2,000 characters on
+  /// a desktop. This bounds one text; [patternRanOutLimit] bounds a pattern.
+  static const int patternStepsPerChar = 256;
+
+  /// The fewest steps a scan is given: on a short text one position can
+  /// visit every instruction of a large program, so a budget per character
+  /// alone would judge a short text by the program's size.
+  static const int patternMinSteps = 4096;
+
+  /// Distinct texts one pattern may run out of budget on in a session
+  /// before it is judged too dear for this calendar and its check stops
+  /// being judged (AW). A pattern that runs out on every one of five years
+  /// of 2,000-character texts cost some 26 s on a desktop; at this limit
+  /// the pass scans sixteen of them, about a tenth of a second, while the
+  /// honest patterns measured above spend under an eighth of their budget.
+  static const int patternRanOutLimit = 16;
 
   /// A rule's "containing" filter.
   static const int containsMaxLength = 60;
 
-  /// The characters of one text a number is read from (K).
+  /// The characters of one text a number is read from (record §4.5).
   static const int scanMaxChars = 2000;
 
-  /// Values read from a text, memoised per (mode, key, text).
-  static const int numberCacheSize = 512;
+  /// Readings of a text, memoised per (mode, key, text) (AT): five years of
+  /// a daily event under four rules is 7,304 readings, so the whole history
+  /// of two such checks is read once a session.
+  static const int numberCacheSize = 16384;
 
   /// Left-out periods a check keeps; the oldest are dropped past it (N).
   static const int maxExcused = 400;

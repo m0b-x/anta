@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/category_profiles.dart';
 import 'package:anta/constants/event_presence.dart';
@@ -15,6 +16,7 @@ import 'package:anta/models/category_profile.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/services/calendar_report_service.dart';
+import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/calendar_report_builder.dart';
 
@@ -866,6 +868,179 @@ void main() {
         const CheckStreakRead(streak: 0, complete: true),
       );
       expect(service.scanCount, 0);
+    });
+  });
+
+  group('a pattern that keeps running out (AW)', () {
+    // A log every day since 1 October 2026: each day's text is one the
+    // pattern runs out of budget on, and no two are alike.
+    final log = CalendarEvent(
+      id: 'log',
+      title: 'Log',
+      categoryId: 'friends',
+      startDate: day(2026, 10, 1),
+      rule: const DailyRecurrence(),
+      perOccurrenceDescriptions: true,
+    );
+    final logged = List<CalendarEvent>.unmodifiable([gym, log]);
+    final texts = {
+      for (var i = 0; !day(2026, 10, 1 + i).isAfter(today); i++)
+        day(2026, 10, 1 + i): '${'1' * 1000}$i',
+    };
+    final dear = CheckReportInput(
+      events: logged,
+      today: today,
+      weekStart: CalendarWeekStart.monday,
+      isMissed: isMissed,
+      skipsFor: (_) => const {},
+      descriptionsFor: (id) => id == 'log' ? texts : const {},
+    );
+    const number = CheckNumber(
+      mode: CheckNumberMode.pattern,
+      key: r'(\d).*x|(\d)',
+    );
+    const rule = CheckRule(
+      categoryIds: {'friends'},
+      measure: CheckMeasure.number,
+      number: number,
+      target: 5,
+    );
+    final byWeek = check('dear-week', TargetPeriod.week, rule);
+    final byMonth = check('dear-month', TargetPeriod.month, rule);
+    // At most 5: a week of texts with no value totals 0 and would read as
+    // kept, nine weeks in a row.
+    final capped = check(
+      'dear-capped',
+      TargetPeriod.week,
+      const CheckRule(
+        categoryIds: {'friends'},
+        measure: CheckMeasure.number,
+        number: number,
+        comparison: CheckComparison.atMost,
+        target: 5,
+      ),
+    );
+    final running = frame(CheckScale.week, today);
+    const limit = CheckMetrics.patternRanOutLimit;
+
+    setUp(CheckNumberReader.resetForTesting);
+    tearDown(CheckNumberReader.resetForTesting);
+
+    test('spent during a read, its check is stopped in that same answer', () {
+      final service = CalendarCheckReportService();
+      final both = service.summaries([byWeek, weekly], running, dear);
+      expect(both.first.block, CheckBlock.pattern);
+      expect(both.first.periods, isEmpty);
+      expect(both.last.block, isNull, reason: 'the other check is judged');
+      expect(both.last.streak, greaterThan(0));
+      expect(
+        CheckNumberReader.computedForTesting,
+        limit,
+        reason: 'the limit-th text spent it, and none was scanned after',
+      );
+      final scans = service.scanCount;
+      expect(service.summaries([byWeek, weekly], running, dear), both);
+      expect(CheckNumberReader.computedForTesting, limit);
+      expect(service.scanCount, scans);
+    });
+
+    test('fewer texts than the limit: judged, each without a value', () {
+      // Counting from 23 November: eleven texts up to today.
+      final few = check(
+        'few',
+        TargetPeriod.week,
+        rule,
+        start: CheckStart.date,
+        startDay: day(2026, 11, 23),
+      );
+      final service = CalendarCheckReportService();
+      final summary = service.summaries([few], running, dear).single;
+      expect(summary.block, isNull);
+      expect(
+        summary.focus!.rules.single.value,
+        0,
+        reason: 'a total of texts that gave no value',
+      );
+      expect(CheckNumberReader.computedForTesting, 11);
+      expect(CheckNumberReader.of(number).problem, isNull);
+    });
+
+    test('the page\'s two steps: judged without streaks, stopped by the '
+        'streak read, which says so through the revision', () {
+      final service = CalendarCheckReportService();
+      List<CheckSummary> listed() =>
+          service.summaries([capped], running, dear, streaks: false);
+      expect(listed().single.block, isNull, reason: 'this week holds four');
+      final revision = CheckNumberReader.spentRevision;
+      expect(
+        service.streakWithin(capped, dear, listed: [capped], years: 1),
+        const CheckStreakRead(streak: 0, complete: true),
+      );
+      expect(CheckNumberReader.spentRevision, revision + 1);
+      expect(listed().single.block, CheckBlock.pattern);
+      expect(service.streak(capped, dear, listed: [capped]), 0);
+    });
+
+    test('the streak in one read: 0, never the weeks it had judged', () {
+      final service = CalendarCheckReportService();
+      expect(service.streak(capped, dear, listed: [capped]), 0);
+      expect(CheckNumberReader.computedForTesting, limit);
+    });
+
+    test('forgiven, it is counted again from what was read, and nothing is '
+        'scanned again', () {
+      final service = CalendarCheckReportService();
+      service.summaries([byWeek], running, dear);
+      final computed = CheckNumberReader.computedForTesting;
+      CheckNumberReader.of(number).forgive();
+      expect(
+        service.summaries([byWeek], running, dear).single.block,
+        CheckBlock.pattern,
+        reason: 'its years are read again, never taken from the memo',
+      );
+      expect(CheckNumberReader.computedForTesting, computed);
+    });
+
+    test('one period that holds the limit has no verdict', () {
+      final service = CalendarCheckReportService();
+      expect(service.period(byMonth, day(2026, 11, 15), dear), isNull);
+      expect(CheckNumberReader.computedForTesting, limit);
+    });
+
+    test('nor any evidence', () {
+      final service = CalendarCheckReportService();
+      expect(service.evidence(byMonth, day(2026, 11, 15), dear), isNull);
+      expect(CheckNumberReader.computedForTesting, limit);
+    });
+
+    test('its history is a stopped check\'s', () {
+      final service = CalendarCheckReportService();
+      final history = service.history(byWeek, dear);
+      expect(history.block, CheckBlock.pattern);
+      expect(history.years, isEmpty);
+      expect(CheckNumberReader.computedForTesting, limit);
+    });
+
+    test('its preview is empty, whatever it found before', () {
+      // The two newest texts give a value; the pattern runs out on every
+      // one before them.
+      final mixed = {
+        ...texts,
+        day(2026, 12, 3): 'a 4',
+        day(2026, 12, 2): 'a 5',
+      };
+      final input = CheckReportInput(
+        events: logged,
+        today: today,
+        weekStart: CalendarWeekStart.monday,
+        isMissed: isMissed,
+        skipsFor: (_) => const {},
+        descriptionsFor: (id) => id == 'log' ? mixed : const {},
+      );
+      final service = CalendarCheckReportService();
+      expect(service.preview(rule, input, rows: 2), hasLength(2));
+      expect(service.preview(rule, input, rows: 3), isEmpty);
+      expect(CheckNumberReader.computedForTesting, 2 + limit);
     });
   });
 

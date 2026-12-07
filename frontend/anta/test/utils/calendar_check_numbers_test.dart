@@ -73,14 +73,18 @@ void main() {
       );
     });
 
-    test('the lowest-numbered group that took part in that match', () {
+    test('the first group that took part and holds a number (AV)', () {
       expect(pattern(r'\d+ (?:a(\d+)|b(\d+))', '3 b7'), 7);
       expect(pattern(r'\d+ (?:a(\d+)|b(\d+))', '3 a5 and 4 b6'), 11);
-      expect(pattern(r'(km)\s*\d+', 'km 5'), isNull);
+      expect(pattern(r'(?<unit>km)\s*(\d+)', 'km 12'), 12);
+      expect(pattern(r'(km)\s*\d+\s*(\d+)', 'km 5 7'), 7);
+      expect(pattern(r'(km)\s*\d+', 'km 5'), 5, reason: 'the whole match');
+      expect(pattern(r'(km)\s*(x)?\d+', 'km 5'), 5);
     });
 
     test('a match with no number is no match', () {
       expect(pattern('km', 'ran 5 km'), isNull);
+      expect(pattern(r'(km)|(\d+)', 'km'), isNull);
     });
 
     test('accents fold as they do for a label, either way round (AL)', () {
@@ -131,6 +135,68 @@ void main() {
       }
     });
 
+    test('a seed reads what its label reads, every spelling of §4.5 (AU)', () {
+      for (final key in ['minutes', 'Durată', 'km', 'reps done', '#sets']) {
+        final seed = CheckPattern.seedFrom(key);
+        final plain = removeDiacritics(key);
+        final accented = key.replaceAll('e', 'é').replaceAll('a', 'ă');
+        for (final (text, value) in <(String, num)>[
+          ('L: 35', 35),
+          ('L 35', 35),
+          ('L=35', 35),
+          ('L - 35', 35),
+          ('L – 35', 35),
+          ('35 L', 35),
+          ('35L', 35),
+          ('L: 1,234,567', 1234567),
+          ('1,234,567 L', 1234567),
+          ('L: 1.234,5', 1234.5),
+          ('1.234,5 L', 1234.5),
+          ('L: 10,000.5', 10000.5),
+          ('10,000.5 L', 10000.5),
+          ('L: 10.000', 10000),
+          ('10.000 L', 10000),
+          ('L: 35,5', 35.5),
+          ('35,5 L', 35.5),
+          ('L: 35 L', 35),
+          ('L: 20\nL: 15', 35),
+          ('a run, L: 20 and 15 L', 35),
+        ]) {
+          for (final spelled in [key, plain, accented, key.toUpperCase()]) {
+            final written = text.replaceAll('L', spelled);
+            expect(label(key, written), value, reason: 'label: $written');
+            expect(pattern(seed, written), value, reason: 'seed: $written');
+          }
+        }
+      }
+    });
+
+    test('where the seed and its label differ, on purpose', () {
+      final seed = CheckPattern.seedFrom('minutes');
+      // An underscore is a word character to `\b`, not a letter to label
+      // mode's lookarounds.
+      expect(label('minutes', 'x_minutes: 5'), 5);
+      expect(pattern(seed, 'x_minutes: 5'), isNull);
+      expect(label('minutes', '5 minutes_x'), 5);
+      expect(pattern(seed, '5 minutes_x'), isNull);
+      // A letter outside the fold's Latin is a letter to label mode and no
+      // word character to `\b`; a label of such letters has no edge at all.
+      expect(label('minutes', 'жminutes: 5'), isNull);
+      expect(pattern(seed, 'жminutes: 5'), 5);
+      expect(label('бег', 'пробег 5'), isNull);
+      expect(pattern(CheckPattern.seedFrom('бег'), 'пробег 5'), 5);
+      // A label that starts or ends with no word character takes no `\b`
+      // there, so a letter may touch it.
+      expect(label('#sets', 'a#sets: 5'), isNull);
+      expect(pattern(CheckPattern.seedFrom('#sets'), 'a#sets: 5'), 5);
+      expect(label('min.', '5 min.x'), isNull);
+      expect(pattern(CheckPattern.seedFrom('min.'), '5 min.x'), 5);
+      // Two decimal marks before the label: label mode starts the number
+      // after the first, the seed's group takes the run and reads its start.
+      expect(label('minutes', '1.2.3 minutes'), 2.3);
+      expect(pattern(seed, '1.2.3 minutes'), 1.2);
+    });
+
     test('a refused pattern reads nothing and says so', () {
       for (final (key, problem) in [
         ('a{101}', CheckPatternProblem.tooSlow),
@@ -158,8 +224,67 @@ void main() {
       final reader = CheckNumberReader(
         const CheckNumber(mode: CheckNumberMode.pattern, key: key),
       );
-      expect(reader.valueOf('1' * 2000), isNull);
-      expect(reader.valueOf('1' * 2000), isNull, reason: 'remembered alike');
+      final reading = reader.read('1' * 2000);
+      expect(reading.ranOut, isTrue);
+      expect(reading.value, isNull);
+      expect(reader.read('1' * 20).ranOut, isFalse);
+    });
+
+    test('every reading is remembered, running out included (AT)', () {
+      CheckNumberReader.resetForTesting();
+      const number = CheckNumber(
+        mode: CheckNumberMode.pattern,
+        key: r'(\d).*x|(\d)',
+      );
+      final reader = CheckNumberReader.of(number);
+      final long = '1' * 2000;
+      expect(reader.read(long).ranOut, isTrue);
+      expect(reader.read('a 4').value, 4);
+      expect(CheckNumberReader.computedForTesting, 2);
+      // Another reader of the same number shares the cache, and an equal
+      // text built anew finds what the first one left.
+      final again = CheckNumberReader(number).read('1' * 2000);
+      expect(again.ranOut, isTrue);
+      expect(CheckNumberReader(number).valueOf(['a', '4'].join(' ')), 4);
+      expect(CheckNumberReader.computedForTesting, 2);
+    });
+
+    test('the second pass over a thousand texts reads none of them again', () {
+      // The review's pass: 12 s, and 12 s again, when 512 values were kept.
+      CheckNumberReader.resetForTesting();
+      final reader = CheckNumberReader.of(
+        const CheckNumber(
+          mode: CheckNumberMode.pattern,
+          key: r'(?:[^x]{0,49}y){0,19}x',
+        ),
+      );
+      final texts = [
+        for (var i = 0; i < 1000; i++)
+          '$i ${'day by day you say yes, ' * 13}'.substring(0, 300),
+      ];
+      // Read as the preview reads, past the limit that would stop a check.
+      for (final text in texts) {
+        expect(reader.read(text, always: true).ranOut, isTrue);
+      }
+      expect(CheckNumberReader.computedForTesting, 1000);
+      for (final text in texts) {
+        expect(reader.read(text, always: true).ranOut, isTrue);
+      }
+      expect(CheckNumberReader.computedForTesting, 1000);
+    });
+
+    test('a text past the cut is kept under itself, never a copy', () {
+      CheckNumberReader.resetForTesting();
+      final reader = CheckNumberReader(const CheckNumber(key: 'minutes'));
+      final long = 'minutes: 5 ${'x' * CheckMetrics.scanMaxChars} minutes: 7';
+      for (var i = 0; i < 3; i++) {
+        expect(reader.valueOf(long), 5);
+      }
+      expect(CheckNumberReader.computedForTesting, 1);
+      // Its first 2,000 characters read the same, as an entry of their own.
+      final cut = long.substring(0, CheckMetrics.scanMaxChars);
+      expect(reader.valueOf(cut), 5);
+      expect(CheckNumberReader.computedForTesting, 2);
     });
 
     test('only the first scanMaxChars characters are read', () {
@@ -257,6 +382,128 @@ void main() {
       // A catastrophe-only ceiling: a quadratic form took a tenth of a
       // second on a desktop; a backtracking blow-up takes minutes.
       expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+    });
+  });
+
+  group('a pattern spent for the session (AW)', () {
+    const key = r'(\d).*x|(\d)';
+    const number = CheckNumber(mode: CheckNumberMode.pattern, key: key);
+    const limit = CheckMetrics.patternRanOutLimit;
+
+    /// The [i]th of distinct texts the pattern runs out on.
+    String dear(int i) => '${'1' * 1000}$i';
+
+    /// Runs [reader] out on [count] distinct texts from the [from]th.
+    void spend(CheckNumberReader reader, int count, {int from = 0}) {
+      for (var i = from; i < from + count; i++) {
+        expect(reader.read(dear(i), always: true).ranOut, isTrue);
+      }
+    }
+
+    setUp(CheckNumberReader.resetForTesting);
+
+    test('the limit-th distinct text spends it, the revision moves once', () {
+      final reader = CheckNumberReader(number);
+      final revision = CheckNumberReader.spentRevision;
+      spend(reader, limit - 1);
+      expect(reader.read(dear(0)).ranOut, isTrue, reason: 'cached');
+      expect(CheckNumberReader.computedForTesting, limit - 1);
+      expect(reader.problem, isNull);
+      expect(CheckNumberReader.spentRevision, revision);
+      spend(reader, 1, from: limit - 1);
+      expect(reader.problem, CheckPatternProblem.ranOut);
+      expect(CheckNumberReader.spentRevision, revision + 1);
+      spend(reader, 1, from: limit);
+      expect(CheckNumberReader.spentRevision, revision + 1);
+      expect(CheckPattern.problemOf(key), isNull, reason: 'its shape is fine');
+    });
+
+    test('spent, it answers what it read and scans nothing else', () {
+      final reader = CheckNumberReader(number);
+      expect(reader.valueOf('a 4'), 4);
+      spend(reader, limit);
+      final computed = CheckNumberReader.computedForTesting;
+      expect(reader.read('b 7').ranOut, isTrue);
+      expect(reader.valueOf('a 4'), 4, reason: 'read before it was spent');
+      expect(CheckNumberReader.computedForTesting, computed);
+      // The preview still reads, and counts as usual.
+      expect(reader.read('b 7', always: true).value, 7);
+      expect(CheckNumberReader.computedForTesting, computed + 1);
+    });
+
+    test('forgiven, it is judged again; what it did not read was not kept', () {
+      final reader = CheckNumberReader(number);
+      spend(reader, limit);
+      expect(reader.read('c 9').ranOut, isTrue);
+      final revision = CheckNumberReader.spentRevision;
+      reader.forgive();
+      expect(reader.problem, isNull);
+      expect(CheckNumberReader.spentRevision, revision + 1);
+      final computed = CheckNumberReader.computedForTesting;
+      expect(reader.valueOf('c 9'), 9);
+      expect(CheckNumberReader.computedForTesting, computed + 1);
+    });
+
+    test('forgiven, the texts it still runs out on count again as they are '
+        'read, and none is scanned again', () {
+      final reader = CheckNumberReader(number);
+      spend(reader, limit);
+      reader.forgive();
+      final revision = CheckNumberReader.spentRevision;
+      final computed = CheckNumberReader.computedForTesting;
+      for (var i = 0; i < limit - 1; i++) {
+        expect(reader.read(dear(i)).ranOut, isTrue);
+      }
+      expect(reader.problem, isNull);
+      expect(CheckNumberReader.spentRevision, revision);
+      expect(reader.read(dear(limit - 1)).ranOut, isTrue);
+      expect(reader.problem, CheckPatternProblem.ranOut);
+      expect(CheckNumberReader.spentRevision, revision + 1);
+      expect(CheckNumberReader.computedForTesting, computed);
+    });
+
+    test('one text counts once, however often it is read', () {
+      final reader = CheckNumberReader(number);
+      for (var i = 0; i < limit * 2; i++) {
+        expect(reader.read(dear(0)).ranOut, isTrue);
+      }
+      expect(reader.problem, isNull);
+      expect(CheckNumberReader.computedForTesting, 1);
+    });
+
+    test('forgiving a pattern that was not spent moves nothing', () {
+      final reader = CheckNumberReader(number);
+      spend(reader, limit - 1);
+      final revision = CheckNumberReader.spentRevision;
+      reader.forgive();
+      expect(CheckNumberReader.spentRevision, revision);
+      // Its count starts over all the same.
+      spend(reader, 1, from: limit - 1);
+      expect(reader.problem, isNull);
+    });
+
+    test('every reader of the pattern shares its count; no other does', () {
+      final total = CheckNumberReader(number);
+      final average = CheckNumberReader(
+        const CheckNumber(
+          mode: CheckNumberMode.pattern,
+          key: key,
+          use: CheckNumberUse.average,
+        ),
+      );
+      spend(total, limit ~/ 2);
+      spend(average, limit - limit ~/ 2, from: limit);
+      expect(total.problem, CheckPatternProblem.ranOut);
+      expect(average.problem, CheckPatternProblem.ranOut);
+      final other = CheckNumberReader(
+        const CheckNumber(mode: CheckNumberMode.pattern, key: r'(\d+)'),
+      );
+      expect(other.problem, isNull);
+      expect(other.valueOf('a 3'), 3);
+      // A label spelled like the spent pattern is a label, never spent.
+      final label = CheckNumberReader(const CheckNumber(key: key));
+      expect(label.problem, isNull);
+      expect(label.valueOf('$key: 6'), 6);
     });
   });
 

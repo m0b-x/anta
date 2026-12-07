@@ -16,6 +16,7 @@ import '../models/calendar_report.dart';
 import '../models/category_profile.dart';
 import '../models/date_range.dart';
 import '../utils/calendar_check_evaluator.dart';
+import '../utils/calendar_check_numbers.dart';
 import '../utils/calendar_check_periods.dart';
 import '../utils/event_agenda.dart';
 import '../utils/lru_cache.dart';
@@ -107,6 +108,9 @@ class CalendarCheckReportService {
 
   /// What the last ask's memo entries were made from, today aside.
   _Data? _data;
+
+  /// `CheckNumberReader.spentRevision` as the judged years were made under.
+  int _spentSeen = CheckNumberReader.spentRevision;
   int _scanCount = 0;
 
   /// Range scans so far — the cost seam that proves one scan serves every
@@ -119,6 +123,13 @@ class CalendarCheckReportService {
   /// read again and would only hold memory until the LRU pushed them out.
   /// Another today does not clear, so a planner asking "as of" several days
   /// in one pass keeps what each day shares.
+  ///
+  /// A pattern spent or forgiven since the last ask (AW) clears the judged
+  /// years alone — a sampling holds no reading. A year judged across the
+  /// moment its pattern was spent mixes texts that were read with texts that
+  /// were refused; and a year kept from before a forgiveness would answer
+  /// without reading its texts, which is how a forgiven pattern is counted
+  /// again.
   _Scope _scopeOf(CheckReportInput input) {
     final scope = _Scope.of(input);
     if (scope.data != _data) {
@@ -126,7 +137,31 @@ class CalendarCheckReportService {
       _years.clear();
       _data = scope.data;
     }
+    final spent = CheckNumberReader.spentRevision;
+    if (spent != _spentSeen) {
+      _years.clear();
+      _spentSeen = spent;
+    }
     return scope;
+  }
+
+  /// [read]'s answer with every pattern either read or spent throughout
+  /// (AW). A pattern that becomes spent while a read runs stops its check
+  /// from then on, so the answer begun before it would still carry that
+  /// check's verdicts — the later ones made of texts that were refused, not
+  /// read. Asking again answers the check as stopped, and scans no text
+  /// twice: every reading is remembered. Each further ask takes one more
+  /// pattern becoming spent, and a database holds no more patterns than it
+  /// holds rules.
+  static T _settled<T>(T Function() read) {
+    const most = CheckMetrics.maxChecks * CheckMetrics.maxRules;
+    for (var asks = 0; ; asks++) {
+      final revision = CheckNumberReader.spentRevision;
+      final answer = read();
+      if (CheckNumberReader.spentRevision == revision || asks >= most) {
+        return answer;
+      }
+    }
   }
 
   /// [checks] in [timeframe], in their order. One sampling per distinct span
@@ -139,7 +174,7 @@ class CalendarCheckReportService {
     CheckTimeframe timeframe,
     CheckReportInput input, {
     bool streaks = true,
-  }) {
+  }) => _settled(() {
     final scope = _scopeOf(input);
     final allowlist = _allowlistOf(checks);
     final today = scope.today;
@@ -155,7 +190,7 @@ class CalendarCheckReportService {
           streaks: streaks,
         ),
     ];
-  }
+  });
 
   /// [check]'s streak exactly as [summaries] carries it on the running
   /// timeframe, sampled under the allowlist of [listed] — the checks the
@@ -165,7 +200,7 @@ class CalendarCheckReportService {
     CalendarCheck check,
     CheckReportInput input, {
     required List<CalendarCheck> listed,
-  }) => _streakRead(check, input, listed, null).streak;
+  }) => _settled(() => _streakRead(check, input, listed, null)).streak;
 
   /// [check]'s streak read from at most [years] history years, newest
   /// first from the year holding today (AT): the page's bloc asks
@@ -178,7 +213,7 @@ class CalendarCheckReportService {
     CheckReportInput input, {
     required List<CalendarCheck> listed,
     required int years,
-  }) => _streakRead(check, input, listed, math.max(1, years));
+  }) => _settled(() => _streakRead(check, input, listed, math.max(1, years)));
 
   /// The walk [CalendarCheckEvaluator.streakOf] takes, a year at a time:
   /// a year holding a missed period ends the streak inside it, so no older
@@ -381,7 +416,7 @@ class CalendarCheckReportService {
     CalendarCheck check,
     DateTime day,
     CheckReportInput input,
-  ) {
+  ) => _settled(() {
     final span = _judgedSpan(check, day, input);
     if (span == null) return null;
     final scope = _scopeOf(input);
@@ -391,7 +426,7 @@ class CalendarCheckReportService {
       _sample(span, _allowlistOf([check]), input, scope),
       today: scope.today,
     );
-  }
+  });
 
   /// What the period of [check] holding [day] counted; null where [period]
   /// is.
@@ -399,7 +434,7 @@ class CalendarCheckReportService {
     CalendarCheck check,
     DateTime day,
     CheckReportInput input,
-  ) {
+  ) => _settled(() {
     final span = _judgedSpan(check, day, input);
     if (span == null) return null;
     final scope = _scopeOf(input);
@@ -409,7 +444,7 @@ class CalendarCheckReportService {
       _sample(span, _allowlistOf([check]), input, scope),
       today: scope.today,
     );
-  }
+  });
 
   DateRange? _judgedSpan(
     CalendarCheck check,
@@ -436,7 +471,7 @@ class CalendarCheckReportService {
     CalendarCheck check,
     CheckReportInput input, {
     int? years,
-  }) {
+  }) => _settled(() {
     final block = _blockOf(check, input);
     if (block != null) return CheckHistory(check: check, block: block);
     final scope = _scopeOf(input);
@@ -487,7 +522,7 @@ class CalendarCheckReportService {
           ? CalendarCheckEvaluator.shareKept(oldestFirst)
           : null,
     );
-  }
+  });
 
   /// The calendar years a history holds, newest first: from the year
   /// holding today back to the year the first period belongs to.
@@ -603,7 +638,7 @@ class CalendarCheckReportService {
     CheckRule rule,
     CheckReportInput input, {
     required int rows,
-  }) {
+  }) => _settled(() {
     if (rule.number == null || rows <= 0) return const [];
     final scope = _scopeOf(input);
     final today = scope.today;
@@ -622,7 +657,7 @@ class CalendarCheckReportService {
       today: today,
       rows: rows,
     );
-  }
+  });
 
   /// The samples of [span] under [allowlist], from the memo when the scope
   /// has not moved; a span past the scan's cap is sampled in pieces.
