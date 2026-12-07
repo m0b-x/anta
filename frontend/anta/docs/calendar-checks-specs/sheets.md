@@ -170,7 +170,7 @@ Measured at 360 × 780 with a 300 dp keyboard: without the reveal the read-back 
 
 `lib/widgets/calendar_check_number_sheet.dart`. `static Future<CheckNumber?> show(context, {required CheckNumber? initial, required Set<String> categoryIds, required String contains, …})` — the preview reads the rule's categories and filter. Sub-sheet shape; no `FormSheetSemanticsRefresh` (it opens only menus and changes no height on their answer).
 
-Header: `close_rounded` (`check-number-close`), title `calendarCheckNumberTitle` "Number in the text", `stackTitleAtLargeText: true`, Done (`check-number-done`) null while the label is empty in label mode or the pattern has a problem in pattern mode.
+Header: `close_rounded` (`check-number-close`), title `calendarCheckNumberTitle` "Number in the text", `stackTitleAtLargeText: true`, Done (`check-number-done`) null while the label is empty in label mode or the pattern has a problem in pattern mode — and, by the record's BA, in pattern mode also while the preview of the pattern as typed has not landed or holds a text the pattern ran out on.
 
 ### 4.1 Rows — the preview first (J)
 
@@ -209,6 +209,7 @@ COUNT IT AS
 | `tooLong` | `calendarCheckPatternTooLong(max)` "The pattern is longer than 200 characters" |
 | `invalid` | `calendarCheckPatternInvalid` "This pattern cannot be read" |
 | `tooSlow` | `calendarCheckPatternTooSlow` "This pattern is too big — use smaller counts" (the record's AI: a pattern runs on the app's own matcher, so `tooSlow` is only a count or a compiled size over its cap) |
+| ran out (the record's AW and BA, after this spec) | `calendarCheckPatternRanOut` "This pattern takes too long on your events" — a landed preview that holds a text the pattern ran out of its budget on; in the error style, in place of the rows, no count on the section label, and one more candidate of the slot |
 | nothing found | `calendarCheckPreviewNothing` "Nothing found in the last year" (`AnalyticsMetrics.lookbackDays` is 366) |
 
 Measured: the preview slot is 146 dp at 1.0 and 1.3 (three 48 dp rows + hairlines), 158 at 2.0 (52 dp single-line rows); the whole sheet **603.0 dp** in all six states at en and de 1.0, 627.0 (en) / 645.0 (de) at 1.3, the clamp at 2.0.
