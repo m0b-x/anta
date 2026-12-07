@@ -398,6 +398,56 @@ void main() {
       expect(slot(month, periods(TargetPeriod.month), day(2026, 8, 1)), 0);
     });
 
+    test('slotsFor answers, start by start, what slotOf answered alone', () {
+      // slotOf as it was before it answered through the batch: one listing
+      // of the timeframe's weeks per start.
+      int alone(
+        CheckTimeframe f,
+        CalendarCheckPeriods p,
+        DateTime start, {
+        required DateTime today,
+      }) {
+        if (!CalendarCheckPeriods.isShorter(p.period, f.scale.period)) {
+          return 0;
+        }
+        return switch ((p.period, f.scale)) {
+          (TargetPeriod.day, CheckScale.month) => start.day - 1,
+          (TargetPeriod.day, _) =>
+            CalendarCheckPeriods.dayCount(f.start, start) - 1,
+          (TargetPeriod.week, _) => f.periodsIn(p, today: today).indexOf(start),
+          (TargetPeriod.month, _) => start.month - 1,
+          _ => 0,
+        };
+      }
+
+      // March 2026 lists four weeks, April five; the week of 28 December
+      // 2026 runs into 2027.
+      final frames = [
+        frame(CheckScale.month, day(2026, 3, 10)),
+        frame(CheckScale.month, day(2026, 4, 10)),
+        frame(CheckScale.week, day(2026, 12, 31)),
+        frame(CheckScale.year, day(2026, 6, 1)),
+      ];
+      for (final shown in frames) {
+        for (final now in [today, shown.start, shown.end]) {
+          for (final period in TargetPeriod.values) {
+            final p = periods(period);
+            final starts = p.periodsBetween(
+              DateTime.utc(shown.start.year, shown.start.month - 1, 1),
+              DateTime.utc(shown.end.year, shown.end.month + 1, 28),
+            );
+            expect(
+              shown.slotsFor(p, starts, today: now),
+              [for (final s in starts) alone(shown, p, s, today: now)],
+              reason:
+                  '${shown.scale.name} from ${shown.start}, '
+                  '${period.name}, today $now',
+            );
+          }
+        }
+      }
+    });
+
     group('the running week is listed where today is (AS)', () {
       const weekStarts = [DateTime.monday, DateTime.saturday, DateTime.sunday];
       CheckTimeframe holding(CheckScale scale, DateTime d, int weekStart) =>

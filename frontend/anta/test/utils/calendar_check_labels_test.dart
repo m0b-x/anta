@@ -490,6 +490,63 @@ void main() {
         'Cardio · cel puțin de 5 ori pe săptămână · +2 reguli',
       );
     });
+    test('a first rule with no category, or with every one gone, is named '
+        'without the categories\' words and with a capital (BE)', () {
+      const every = CheckRule(target: 3);
+      const gone = CheckRule(categoryIds: {'gone'}, target: 3);
+      for (final (locale, name) in const [
+        ('en', 'At least 3 times a week'),
+        ('de', 'Mindestens 3 Mal pro Woche'),
+        ('ro', 'Cel puțin de 3 ori pe săptămână'),
+      ]) {
+        final labels = labelsIn(locale);
+        for (final rule in const [every, gone]) {
+          expect(
+            plain(labels.derivedName(checkOf([rule]))),
+            name,
+            reason: '$locale ${rule.categoryIds}',
+          );
+        }
+      }
+      expect(
+        plain(en.derivedName(checkOf([gone, cardio5]))),
+        'At least 3 times a week · +1 rule',
+      );
+      expect(
+        plain(
+          en.derivedName(
+            checkOf([
+              const CheckRule(
+                measure: CheckMeasure.number,
+                target: 150,
+                number: CheckNumber(key: 'minutes'),
+                contains: 'legs',
+              ),
+            ]),
+          ),
+        ),
+        'Minutes, total · at least 150 a week · containing "legs"',
+      );
+      // The rule's own words keep their categories everywhere else.
+      expect(plain(en.sentence(every)), 'Every category · at least 3 times');
+      expect(
+        plain(en.sentenceWithPeriod(gone, TargetPeriod.week)),
+        'Needs a category · at least 3 times a week',
+      );
+      expect(plain(en.ruleCaption(every)), 'at least 3 times');
+      // A rule with a live category reads as before, a gone one beside it
+      // dropped.
+      expect(
+        plain(
+          en.derivedName(
+            checkOf([
+              const CheckRule(categoryIds: {'gone', 'running'}, target: 3),
+            ]),
+          ),
+        ),
+        'Running · at least 3 times a week',
+      );
+    });
     test('the own name wins; an unreadable check without one is "Check"', () {
       expect(en.displayName(checkOf([cardio5], name: 'Legs')), 'Legs');
       expect(
@@ -948,6 +1005,45 @@ void main() {
     });
   });
 
+  test('the streak wraps as one piece: no breaking space in the caption\'s '
+      'phrase or the template\'s, en, de, ro', () {
+    final check = checkOf([cardio5]);
+    final open = periodOf(
+      check,
+      thisWeek.start,
+      thisWeek.end,
+      state: CheckRowState.open,
+      running: true,
+      values: const [3],
+    );
+    for (final locale in const ['en', 'de', 'ro']) {
+      final labels = labelsIn(locale);
+      String bound(int n) =>
+          labels.l10n.reportGoalStreak(n).replaceAll(' ', ' ');
+      final phrase = labels.l10n.reportGoalStreak(11);
+      expect(phrase, contains(' '), reason: locale);
+      final caption = labels.caption(
+        onePeriod(check, open, streak: 11),
+        thisWeek,
+        today: today,
+      );
+      expect(caption, contains(bound(11)), reason: locale);
+      expect(caption, isNot(contains(phrase)), reason: locale);
+      final templates = labels.captionTemplates(check, thisWeek, today: today);
+      final streak = bound(ReportMetrics.goalTemplateStreak);
+      expect(templates.any((t) => t.contains(streak)), isTrue, reason: locale);
+      expect(
+        templates.any(
+          (t) => t.contains(
+            labels.l10n.reportGoalStreak(ReportMetrics.goalTemplateStreak),
+          ),
+        ),
+        isFalse,
+        reason: locale,
+      );
+    }
+  });
+
   group('J. the templates hold every caption', () {
     // Every rule shape × the states a one-period row takes, over a grid of
     // values within the target's digits: no caption is longer than the
@@ -969,6 +1065,12 @@ void main() {
         measure: CheckMeasure.number,
         target: 150,
         number: CheckNumber(key: 'minutes'),
+      ),
+      // The rule's own target is written as is (BC): a decimal one too.
+      const CheckRule(
+        measure: CheckMeasure.number,
+        target: 2.5,
+        number: CheckNumber(key: 'km'),
       ),
     ];
     const states = [
@@ -1108,17 +1210,26 @@ void main() {
       });
     }
 
-    test('a counts-from caption and a block are templates too', () {
+    const patternRule = CheckRule(
+      measure: CheckMeasure.number,
+      number: CheckNumber(mode: CheckNumberMode.pattern, key: r'(\d+)\s*min'),
+    );
+
+    test('a check stopped by what it is answers its block\'s word alone '
+        '(BC)', () {
       final en = labelsIn('en');
+      List<String> of(CalendarCheck check, CheckBlock block) =>
+          en.captionTemplates(check, thisWeek, today: today, block: block);
       final gone = checkOf([
         const CheckRule(categoryIds: {'gone'}),
       ]);
-      final templates = en
-          .captionTemplates(gone, thisWeek, today: today)
-          .map(plain)
-          .toList();
-      expect(templates, contains('Needs a category'));
-      expect(templates.any((t) => t.startsWith('Counts from ')), isTrue);
+      expect(of(gone, CheckBlock.needsCategory), ['Needs a category']);
+      expect(of(checkOf([patternRule]), CheckBlock.pattern), [
+        'This pattern cannot be read',
+      ]);
+      expect(of(checkOf([cardio5]), CheckBlock.unreadable), [
+        'Made by a newer version',
+      ]);
       expect(
         en.captionTemplates(
           checkOf(const [], readable: false),
@@ -1129,25 +1240,94 @@ void main() {
       );
     });
 
-    test('a pattern rule reserves both pattern blocks (AW)', () {
+    test('an unblocked pattern check holds the takes-too-long word and not '
+        'the cannot-be-read one, blocked by it or not (AW)', () {
+      final en = labelsIn('en');
+      final check = checkOf([patternRule]);
+      final free = en
+          .captionTemplates(check, thisWeek, today: today)
+          .map(plain)
+          .toList();
+      expect(free, contains('This pattern takes too long on your events'));
+      expect(free, isNot(contains('This pattern cannot be read')));
+      expect(free.length, greaterThan(1));
+      expect(
+        en
+            .captionTemplates(
+              check,
+              thisWeek,
+              today: today,
+              block: CheckBlock.slowPattern,
+            )
+            .map(plain),
+        free,
+        reason: 'the row holds its height when the block comes or goes',
+      );
+      expect(
+        en
+            .captionTemplates(checkOf([cardio5]), thisWeek, today: today)
+            .map(plain),
+        isNot(contains('This pattern takes too long on your events')),
+      );
+    });
+
+    test('live categories hold no needs-a-category word; a counts-from '
+        'caption is a template', () {
       final templates = labelsIn('en')
           .captionTemplates(
             checkOf([
-              const CheckRule(
-                measure: CheckMeasure.number,
-                number: CheckNumber(
-                  mode: CheckNumberMode.pattern,
-                  key: r'(\d+)\s*min',
-                ),
-              ),
+              cardio5,
+              const CheckRule(categoryIds: {'gone'}),
             ]),
             thisWeek,
             today: today,
           )
           .map(plain)
           .toList();
-      expect(templates, contains('This pattern cannot be read'));
-      expect(templates, contains('This pattern takes too long on your events'));
+      expect(templates, isNot(contains('Needs a category')));
+      expect(templates.any((t) => t.startsWith('Counts from ')), isTrue);
+    });
+
+    test('a template writes the rule\'s own target and the value in 8s', () {
+      final en = labelsIn('en');
+      List<String> of(CheckRule rule) => en
+          .captionTemplates(checkOf([rule]), thisWeek, today: today)
+          .map(plain)
+          .toList();
+      final times = of(cardio5);
+      expect(times, contains('Kept · 88 of 5'));
+      expect(
+        times.where((t) => t.contains(' of ')).every((t) => t.contains('of 5')),
+        isTrue,
+        reason: '$times',
+      );
+      final hours = of(
+        const CheckRule(measure: CheckMeasure.hours, target: 2.5),
+      );
+      expect(
+        hours.any(RegExp(r'^Kept · 88\.8+ h of 2\.5 h$').hasMatch),
+        isTrue,
+        reason: '$hours',
+      );
+      expect(
+        hours
+            .where((t) => t.contains(' of '))
+            .every((t) => t.contains('of 2.5 h')),
+        isTrue,
+        reason: '$hours',
+      );
+      final number = of(
+        const CheckRule(
+          measure: CheckMeasure.number,
+          target: 12.75,
+          number: CheckNumber(key: 'km'),
+        ),
+      );
+      expect(
+        number.any(RegExp(r'^Kept · 888\.8+ of 12\.75$').hasMatch),
+        isTrue,
+        reason: '$number',
+      );
     });
   });
 

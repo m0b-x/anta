@@ -83,6 +83,12 @@ class CheckLabels {
 
   static String _bind(String text) => text.replaceAll(_numberSpace, _noBreak);
 
+  /// The streak phrase as one piece: "11 in a row" wraps whole, never as
+  /// "11 in a / row". Every space of it is bound, here and not in
+  /// `reportGoalStreak`, which the Report shares.
+  String _streak(int count) =>
+      l10n.reportGoalStreak(count).replaceAll(' ', _noBreak);
+
   static String _join(Iterable<String> parts) =>
       parts.map(_bind).join(ReportLabels.separator);
 
@@ -216,9 +222,22 @@ class CheckLabels {
   /// The name a check reads from its rules: the first rule's sentence with
   /// the period, then how many rules more — "Cardio · at least 5 times a
   /// week", "Cardio · at least 5 times a week · +1 rule".
+  ///
+  /// A first rule that names no category, or whose every category is gone,
+  /// is named without the categories' words and with a capital — "At least
+  /// 3 times a week" (BE): the caption already says "Needs a category", and
+  /// the rule is what tells two checks apart.
   String derivedName(CalendarCheck check) {
     if (check.rules.isEmpty) return l10n.calendarCheckUnnamed;
-    final first = sentenceWithPeriod(check.rules.first, check.period);
+    final rule = check.rules.first;
+    final first = rule.categoryIds.isEmpty || needsCategory(rule)
+        ? _upperFirst(
+            _join([
+              ..._measureParts(rule, period: check.period),
+              ?filter(rule),
+            ]),
+          )
+        : sentenceWithPeriod(rule, check.period);
     final more = check.rules.length - 1;
     if (more == 0) return first;
     return '$first${ReportLabels.separator}'
@@ -380,8 +399,7 @@ class CheckLabels {
     return _join([
       if (paused) stateWord(CheckRowState.paused),
       ..._body(summary, form, timeframe, today, spoken: false, word: true),
-      if (!paused && summary.streak >= _streakFrom)
-        l10n.reportGoalStreak(summary.streak),
+      if (!paused && summary.streak >= _streakFrom) _streak(summary.streak),
     ]);
   }
 
@@ -574,19 +592,38 @@ class CheckLabels {
   }
 
   /// Every caption [check]'s row can take over [timeframe] (the pages spec
-  /// §2.5 "Templates"), from the code path [caption] takes: figures in
-  /// [ReportMetrics.goalTemplateDigit] at the check's own target's digit
-  /// count (a value one digit more), the streak as
+  /// §2.5 "Templates"), from the code path [caption] takes: the rule's own
+  /// target, the figures that vary in [ReportMetrics.goalTemplateDigit] —
+  /// the amount still needed at the target's digit count, a value one digit
+  /// more — the streak as
   /// [ReportMetrics.goalTemplateStreak], the locale's longest weekday or
   /// short date for "by …". The row reserves the lines the widest of them
   /// wraps to, so its height never follows a value.
+  ///
+  /// [block] is the check's block as the list sees it (`CheckSummary.block`,
+  /// BC). A check stopped by what it is — every category gone, a pattern
+  /// that cannot be read, a newer version — can show nothing but that word
+  /// until it is edited, so it is sized over the word alone; a check with a
+  /// custom pattern keeps the takes-too-long word among its other templates,
+  /// since the session stops and releases it (AW) and the row must hold its
+  /// height when that comes or goes. The target is the rule's own, as the
+  /// caption writes it; only what varies is in 8s.
   List<String> captionTemplates(
     CalendarCheck check,
     CheckTimeframe timeframe, {
     required DateTime today,
+    CheckBlock? block,
   }) {
-    if (!check.isReadable || check.rules.isEmpty) {
+    if (!check.isReadable ||
+        check.rules.isEmpty ||
+        block == CheckBlock.unreadable) {
       return [stateWord(CheckRowState.newerVersion)];
+    }
+    if (block == CheckBlock.needsCategory) {
+      return [stateWord(CheckRowState.needsCategory)];
+    }
+    if (block == CheckBlock.pattern) {
+      return [stateWord(CheckRowState.badPattern)];
     }
     final paused = !check.enabled;
     final holdsToday = timeframe.holdsToday(today);
@@ -594,21 +631,17 @@ class CheckLabels {
       if (paused) stateWord(CheckRowState.paused),
       ...facts,
       if (streak && holdsToday && !paused)
-        l10n.reportGoalStreak(ReportMetrics.goalTemplateStreak),
+        _streak(ReportMetrics.goalTemplateStreak),
     ]);
 
     final form = CheckTimeframe.formOf(check.period, timeframe.scale);
     final templates = [
-      if (check.rules.any(needsCategory))
-        stateWord(CheckRowState.needsCategory),
       if (check.rules.any(
         (r) =>
             r.measure == CheckMeasure.number &&
             r.number?.mode == CheckNumberMode.pattern,
-      )) ...[
-        stateWord(CheckRowState.badPattern),
+      ))
         stateWord(CheckRowState.slowPattern),
-      ],
       line([_longestCountsFrom(today)]),
     ];
     if (form != CheckRowForm.onePeriod) {
@@ -634,6 +667,8 @@ class CheckLabels {
     final digits = check.rules
         .map((r) => '${r.target.abs().floor()}'.length)
         .reduce(math.max);
+    // [_periodFacts] reads the one rule's target only where the check has
+    // one rule; several rules are captioned as a count of them.
     final rule = check.rules.first;
     num eights(int width) =>
         _counted(rule) || rule.measure == CheckMeasure.minutes
@@ -657,7 +692,7 @@ class CheckLabels {
       check,
       running: running,
       value: value ?? long,
-      target: short,
+      target: rule.target,
       planned: planned,
       satisfied: check.rules.length,
       end: end ?? ends.first,
@@ -682,8 +717,9 @@ class CheckLabels {
           streak: true,
         ),
         line(facts(CheckRowState.open, running: true, needed: 0), streak: true),
-        // Both figures at the target's width, and "one more", which is
-        // wider than "8 more"; by the longest weekday, date, or today.
+        // The value and the amount at the target's width, and "one more",
+        // which is wider than "8 more"; by the longest weekday, date, or
+        // today.
         for (final lastDay in const [false, true])
           for (final end in ends)
             for (final needed in [short, 1])

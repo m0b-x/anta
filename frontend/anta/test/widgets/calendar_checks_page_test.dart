@@ -804,6 +804,90 @@ void main() {
       expect(find.byType(FormChevron), findsNothing);
     });
 
+    testWidgets('a row keeps the caption lines its own check can take: two '
+        'rows of one group take one and two (BC)', (tester) async {
+      seed([
+        check('short'),
+        check(
+          'long',
+          rule: const CheckRule(measure: CheckMeasure.hours, target: 12.75),
+        ),
+      ]);
+      await open(tester);
+      CalendarCheckListRow rowOf(String id) => tester.widget(
+        find.byWidgetPredicate(
+          (w) => w is CalendarCheckListRow && w.summary.check.id == id,
+        ),
+      );
+      expect(rowOf('short').captionLines, 1);
+      expect(rowOf('long').captionLines, 2);
+      expect(
+        tester.getSize(byId(SemanticsIds.checksRow('short'))).height,
+        lessThan(tester.getSize(byId(SemanticsIds.checksRow('long'))).height),
+      );
+    });
+
+    // Pages §2.4's heights for a one-digit "times" check with a one-line
+    // name, 360 wide: form 1 running, a strip (form 2), form 1 paused on
+    // the running week, and form 1 on a past week. Where the build and the
+    // table disagree the cell pins the build and names the table's figure
+    // (the lead amends the table): a row is sized over its own check's
+    // templates (BC), a paused one over the running week's.
+    for (final (locale, scale, running, strip, paused, past) in const [
+      ('en', 1.0, 66.0, 78.0, 66.0, 66.0),
+      // The table: paused 77.4.
+      ('en', 1.3, 100.8, 112.8, 100.8, 77.4),
+      // The table: 144, 192, 104 and 104.
+      ('en', 2.0, 176.0, 152.0, 140.0, 140.0),
+      // The table: strip 192–228, past 140.
+      ('de', 2.0, 176.0, 188.0, 140.0, 104.0),
+    ]) {
+      testWidgets('row heights, $locale at $scale', (tester) async {
+        CalendarCheck named(
+          String id, {
+          TargetPeriod period = TargetPeriod.week,
+          bool enabled = true,
+        }) => CalendarCheck(
+          id: id,
+          name: 'Run',
+          period: period,
+          rules: const [CheckRule(target: 3)],
+          enabled: enabled,
+          sortOrder: created,
+          createdAt: DateTime.utc(2026, 1, 1).add(Duration(minutes: created++)),
+        );
+        seed([
+          named('weekly'),
+          named('daily', period: TargetPeriod.day),
+          named('paused', enabled: false),
+        ]);
+        await open(
+          tester,
+          locale: Locale(locale),
+          textScale: scale,
+          surface: const Size(360, 1600),
+        );
+        double height(String id) =>
+            tester.getSize(byId(SemanticsIds.checksRow(id))).height;
+        final measured = {
+          'running': height('weekly'),
+          'strip': height('daily'),
+          'paused': height('paused'),
+        };
+        await tester.tap(byId(SemanticsIds.checksNavPrevious));
+        await settle(tester);
+        measured['past'] = height('weekly');
+        for (final (what, table) in [
+          ('running', running),
+          ('strip', strip),
+          ('paused', paused),
+          ('past', past),
+        ]) {
+          expect(measured[what], closeTo(table, 1), reason: what);
+        }
+      });
+    }
+
     testWidgets('the group labels are level-2 headings, spoken as written', (
       tester,
     ) async {

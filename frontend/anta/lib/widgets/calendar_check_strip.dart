@@ -37,7 +37,8 @@ enum CheckMarkKind {
 }
 
 /// One slot's mark. A slot with no mark — before the check began, past a
-/// short month's length — is drawn blank.
+/// short month's length — is drawn blank; a strip with no mark at all is a
+/// row of track tiles (BD 2).
 final class CheckMark extends Equatable {
   /// [slot] counts from 0 at the strip's left.
   final int slot;
@@ -93,11 +94,12 @@ final class CheckMark extends Equatable {
       summary.check.period,
       weekStart: weekStart,
     );
+    final slots = timeframe.slotsFor(periods, [
+      for (final period in summary.periods) period.start,
+    ], today: today);
     return [
-      for (final period in summary.periods)
-        if (timeframe.slotOf(periods, period.start, today: today)
-            case final slot when slot >= 0)
-          CheckMark(slot, _kindOf(period)),
+      for (var i = 0; i < summary.periods.length; i++)
+        if (slots[i] >= 0) CheckMark(slots[i], _kindOf(summary.periods[i])),
     ];
   }
 
@@ -211,31 +213,86 @@ class CalendarCheckStripPainter extends CustomPainter {
     );
   }
 
+  /// Whether the running mark is the heavy ring at [width] (BD 3): decided
+  /// once per strip from the tile's width before it is snapped, since the
+  /// snapped width of a 31-day month's tiles falls on either side of
+  /// [CheckMetrics.ringMinTileWidth] from one slot to the next — every day
+  /// of a month must wear the same "now". Public so a suite can name the
+  /// widths on either side.
+  static bool wearsHeavyRing({required int slots, required double width}) =>
+      (width + ReportMetrics.columnGap) / slots - ReportMetrics.columnGap >=
+      CheckMetrics.ringMinTileWidth;
+
   double _snap(double logical) =>
       (logical * devicePixelRatio).roundToDouble() / devicePixelRatio;
+
+  /// [logical] rounded up to a whole physical pixel: an inset that must
+  /// clear a ring by at least its width. The small allowance keeps a width
+  /// already on a pixel (3 dp at 3.0) from rounding up a pixel more.
+  double _snapUp(double logical) =>
+      (logical * devicePixelRatio - _pixelSlack).ceilToDouble() /
+      devicePixelRatio;
+
+  static const double _pixelSlack = 1e-6;
+
+  // One paint per role for the painter's life, never one per mark.
+  late final Paint _fillPaint = Paint()
+    ..color = dimmed
+        ? primary.withValues(
+            alpha: primary.a * FormMetrics.switchedOffTextAlpha,
+          )
+        : primary;
+  late final Paint _primaryPaint = Paint()..color = primary;
+  late final Paint _stubPaint = Paint()..color = onSurfaceVariant;
+  late final Paint _outlinePaint = Paint()..color = outline;
+  late final Paint _trackPaint = Paint()..color = track;
+  late final Paint _futureRingPaint = _stroke(
+    outline,
+    CheckMetrics.futureRingWidth,
+  );
+  late final Paint _runningRingPaint = _stroke(
+    primary,
+    CheckMetrics.runningRingWidth,
+  );
+  late final Paint _thinRunningRingPaint = _stroke(
+    primary,
+    CheckMetrics.futureRingWidth,
+  );
+
+  static Paint _stroke(Color color, double width) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (slots <= 0) return;
     const radius = Radius.circular(ReportMetrics.whenCellRadius);
-    final fill = dimmed
-        ? primary.withValues(
-            alpha: primary.a * FormMetrics.switchedOffTextAlpha,
-          )
-        : primary;
+    Rect tileAt(int slot) => tileOf(
+      slot,
+      slots: slots,
+      size: size,
+      devicePixelRatio: devicePixelRatio,
+    );
+    // Nothing to judge (BD 2): a row of track tiles, the strip's own word
+    // for it, rather than a blank band that reads as a hole in the row.
+    if (marks.isEmpty) {
+      for (var slot = 0; slot < slots; slot++) {
+        final rect = tileAt(slot);
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), _trackPaint);
+      }
+      return;
+    }
+    final heavy = wearsHeavyRing(slots: slots, width: size.width);
     for (final mark in marks) {
       if (mark.slot < 0 || mark.slot >= slots) continue;
-      final rect = tileOf(
-        mark.slot,
-        slots: slots,
-        size: size,
-        devicePixelRatio: devicePixelRatio,
-      );
+      final rect = tileAt(mark.slot);
       if (rect.width <= 0 || rect.height <= 0) continue;
       final tile = RRect.fromRectAndRadius(rect, radius);
       switch (mark.kind) {
         case CheckMarkKind.kept:
-          canvas.drawRRect(tile, Paint()..color = fill);
+          canvas.drawRRect(tile, _fillPaint);
         case CheckMarkKind.missed:
           _stub(canvas, rect, radius);
         case CheckMarkKind.leftOut:
@@ -246,40 +303,69 @@ class CalendarCheckStripPainter extends CustomPainter {
           final top = _snap((rect.height - thickness) / 2);
           canvas.drawRect(
             Rect.fromLTRB(rect.left, top, rect.right, top + thickness),
-            Paint()..color = outline,
+            _outlinePaint,
           );
         case CheckMarkKind.future:
-          _ring(canvas, tile, CheckMetrics.futureRingWidth, outline);
+          _ring(canvas, tile, CheckMetrics.futureRingWidth, _futureRingPaint);
         case CheckMarkKind.running:
-          _running(canvas, rect, tile);
+          _running(canvas, rect, tile, heavy: heavy);
         case CheckMarkKind.share:
-          canvas.drawRRect(tile, Paint()..color = track);
-          if (mark.share > 0) {
-            final height = _snap(
-              math.max(
-                CheckMetrics.missedMarkHeight,
-                mark.share.clamp(0.0, 1.0) * rect.height,
-              ),
-            );
-            canvas
-              ..save()
-              ..clipRRect(tile)
-              ..drawRect(
-                Rect.fromLTRB(
-                  rect.left,
-                  rect.bottom - height,
-                  rect.right,
-                  rect.bottom,
-                ),
-                Paint()..color = fill,
-              )
-              ..restore();
-          } else if (mark.decided) {
-            _stub(canvas, rect, radius);
-          }
-          if (mark.running) _running(canvas, rect, tile);
+          _share(canvas, mark, rect, tile, heavy: heavy);
       }
     }
+  }
+
+  /// A month share: the track filled from the bottom by the kept share, or
+  /// the missed stub on it. The running month's share draws inside its ring
+  /// by the ring's width and [CheckMetrics.runningKeylineWidth] (BD 1), so
+  /// the ring stands clear of a share that is full.
+  void _share(
+    Canvas canvas,
+    CheckMark mark,
+    Rect rect,
+    RRect tile, {
+    required bool heavy,
+  }) {
+    final inset = mark.running
+        ? _snapUp(
+            (heavy
+                    ? CheckMetrics.runningRingWidth
+                    : CheckMetrics.futureRingWidth) +
+                CheckMetrics.runningKeylineWidth,
+          )
+        : 0.0;
+    final inner = rect.deflate(inset);
+    if (inner.width > 0 && inner.height > 0) {
+      final track = tile.deflate(inset);
+      canvas.drawRRect(track, _trackPaint);
+      if (mark.share > 0) {
+        final height = math.min(
+          inner.height,
+          _snap(
+            math.max(
+              CheckMetrics.missedMarkHeight,
+              mark.share.clamp(0.0, 1.0) * inner.height,
+            ),
+          ),
+        );
+        canvas
+          ..save()
+          ..clipRRect(track)
+          ..drawRect(
+            Rect.fromLTRB(
+              inner.left,
+              inner.bottom - height,
+              inner.right,
+              inner.bottom,
+            ),
+            _fillPaint,
+          )
+          ..restore();
+      } else if (mark.decided) {
+        _stub(canvas, inner, track.tlRadius);
+      }
+    }
+    if (mark.running) _running(canvas, rect, tile, heavy: heavy);
   }
 
   /// The missed stub on [rect]'s bottom edge.
@@ -293,30 +379,25 @@ class CalendarCheckStripPainter extends CustomPainter {
         rect.bottom,
         radius,
       ),
-      Paint()..color = onSurfaceVariant,
+      _stubPaint,
     );
   }
 
-  /// A ring [width] wide, stroked inside [tile].
-  void _ring(Canvas canvas, RRect tile, double width, Color color) {
-    canvas.drawRRect(
-      tile.deflate(width / 2),
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = width,
-    );
+  /// A ring [width] wide, stroked inside [tile] with [paint].
+  void _ring(Canvas canvas, RRect tile, double width, Paint paint) {
+    canvas.drawRRect(tile.deflate(width / 2), paint);
   }
 
-  /// The running period: the heavy ring, or under a tile too narrow to hold
-  /// it (31 days at 360) a thin ring and a tick in the axis gap below, which
-  /// paints past the strip's box into the row's own air.
-  void _running(Canvas canvas, Rect rect, RRect tile) {
-    if (rect.width >= CheckMetrics.ringMinTileWidth) {
-      _ring(canvas, tile, CheckMetrics.runningRingWidth, primary);
+  /// The running period: the [heavy] ring, or on a strip whose tiles are
+  /// too narrow to hold it (31 days at 360) a thin ring and a tick in the
+  /// axis gap below, which paints past the strip's box into the row's own
+  /// air.
+  void _running(Canvas canvas, Rect rect, RRect tile, {required bool heavy}) {
+    if (heavy) {
+      _ring(canvas, tile, CheckMetrics.runningRingWidth, _runningRingPaint);
       return;
     }
-    _ring(canvas, tile, CheckMetrics.futureRingWidth, primary);
+    _ring(canvas, tile, CheckMetrics.futureRingWidth, _thinRunningRingPaint);
     final top =
         rect.bottom +
         _snap(
@@ -329,7 +410,7 @@ class CalendarCheckStripPainter extends CustomPainter {
         rect.right,
         top + _snap(CheckMetrics.runningTickHeight),
       ),
-      Paint()..color = primary,
+      _primaryPaint,
     );
   }
 

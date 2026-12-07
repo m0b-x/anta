@@ -115,7 +115,7 @@ class _ChecksViewState extends State<_ChecksView>
   /// The ⋮ menu's `.ics` export, answered only when this page started it.
   final CalendarExportController _export = CalendarExportController();
 
-  /// Each group's caption lines, measured from templates.
+  /// Each row's caption lines, measured from its own check's templates.
   final CalendarCheckCaptionLines _captionLines = CalendarCheckCaptionLines();
 
   /// Whether a page covers this one: a resume underneath asks nothing, and
@@ -390,7 +390,6 @@ class _ChecksViewState extends State<_ChecksView>
   /// section label, then its rows as one keyed sliver.
   Widget _buildList(CheckLabels labels, ChecksReady ready) {
     final weekStart = ready.appearance.weekStart.weekday;
-    _captionLines.retain(ready.groups.map((group) => group.period));
     return LayoutBuilder(
       builder: (context, constraints) {
         final groupWidth = constraints.maxWidth - 2 * RowMetrics.groupInset;
@@ -427,15 +426,6 @@ class _ChecksViewState extends State<_ChecksView>
     required double groupWidth,
   }) {
     final summaries = group.summaries;
-    final lines = _captionLines.linesFor(
-      context,
-      group: group.period,
-      checks: [for (final summary in summaries) summary.check],
-      timeframe: ready.timeframe,
-      today: ready.today,
-      labels: labels,
-      groupWidth: groupWidth,
-    );
     return SliverList.builder(
       key: ValueKey<Object>(group.period ?? 'paused'),
       itemCount: summaries.length,
@@ -451,7 +441,14 @@ class _ChecksViewState extends State<_ChecksView>
             today: ready.today,
             weekStart: weekStart,
             labels: labels,
-            captionLines: lines,
+            captionLines: _captionLines.linesFor(
+              context,
+              summary: summary,
+              timeframe: ready.timeframe,
+              today: ready.today,
+              labels: labels,
+              groupWidth: groupWidth,
+            ),
             // The check's page and the editor arrive with later slices.
             onOpen: null,
             opensEditor: CalendarCheckListRow.editsOnOpen(summary),

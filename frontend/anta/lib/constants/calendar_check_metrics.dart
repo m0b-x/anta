@@ -167,6 +167,19 @@ abstract final class CheckMetrics {
   /// The running tick's height in the axis gap (`pages.md` §6).
   static const double runningTickHeight = 2;
 
+  /// Caption layouts the Checks page keeps (BC), one per distinct set of a
+  /// row's templates at one width, scale, style and direction: twice
+  /// [maxChecks], so a page of checks that all differ survives a step to a
+  /// timeframe whose templates differ again, and stepping back lays out
+  /// nothing.
+  static const int captionLayoutCacheSize = 2 * maxChecks;
+
+  /// The air between a running month share's ring and its track (BD 1): a
+  /// `primary` ring on a full `primary` fill is no ring, so the share draws
+  /// inside the ring by this much and "now" stays told on a month kept so
+  /// far.
+  static const double runningKeylineWidth = 1;
+
   /// A name's length from which its counter shows (`sheets.md` §7), as the
   /// digest's name does.
   static const int nameCounterFrom = 50;

@@ -296,19 +296,33 @@ final class CheckTimeframe extends Equatable {
     CalendarCheckPeriods periods,
     DateTime periodStart, {
     required DateTime today,
+  }) => slotsFor(periods, [periodStart], today: today).single;
+
+  /// [slotOf] for each of [periodStarts], in their order, from one listing:
+  /// a row's marks ask once rather than list the timeframe's weeks per mark.
+  List<int> slotsFor(
+    CalendarCheckPeriods periods,
+    Iterable<DateTime> periodStarts, {
+    required DateTime today,
   }) {
-    if (!CalendarCheckPeriods.isShorter(periods.period, scale.period)) return 0;
-    return switch ((periods.period, scale)) {
-      (TargetPeriod.day, CheckScale.month) => periodStart.day - 1,
-      (TargetPeriod.day, _) =>
-        CalendarCheckPeriods.dayCount(start, periodStart) - 1,
-      (TargetPeriod.week, _) => periodsIn(
-        periods,
-        today: today,
-      ).indexOf(periodStart),
-      (TargetPeriod.month, _) => periodStart.month - 1,
-      _ => 0,
-    };
+    if (!CalendarCheckPeriods.isShorter(periods.period, scale.period)) {
+      return [for (final _ in periodStarts) 0];
+    }
+    List<DateTime>? listed;
+    return [
+      for (final periodStart in periodStarts)
+        switch ((periods.period, scale)) {
+          (TargetPeriod.day, CheckScale.month) => periodStart.day - 1,
+          (TargetPeriod.day, _) =>
+            CalendarCheckPeriods.dayCount(start, periodStart) - 1,
+          (TargetPeriod.week, _) => (listed ??= periodsIn(
+            periods,
+            today: today,
+          )).indexOf(periodStart),
+          (TargetPeriod.month, _) => periodStart.month - 1,
+          _ => 0,
+        },
+    ];
   }
 
   /// The slots a strip of [period] has on [scale] (fixed so a step never

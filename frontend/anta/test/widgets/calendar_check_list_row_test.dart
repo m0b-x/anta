@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/row_metrics.dart';
@@ -20,6 +22,7 @@ import 'package:anta/widgets/form_rows.dart';
 /// strip, paused by parts, a caption whose value never moves the row, the
 /// wired and the unwired row, and its one spoken node.
 void main() {
+  setUpAll(initializeDateFormatting);
   final en = AppLocalizationsEn();
   final labels = CheckLabels(en, categories: const []);
   final light = AppTheme.light().colorScheme;
@@ -116,10 +119,11 @@ void main() {
     VoidCallback? onOpen,
     bool opensEditor = false,
     int captionLines = 1,
+    ThemeData? theme,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light(),
+        theme: theme ?? AppTheme.light(),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -480,41 +484,268 @@ void main() {
     }
   });
 
-  testWidgets('the caption lines are one count per group, measured from '
-      'templates: a new width measures again, a new value does not', (
+  testWidgets('the name wraps the same with and without a state glyph: the '
+      'label-end slot always exists', (tester) async {
+    final past = week.stepped(-1);
+    CalendarCheck named(String name) => CalendarCheck(
+      id: 'd',
+      name: name,
+      period: TargetPeriod.day,
+      rules: const [CheckRule(target: 1)],
+      createdAt: DateTime.utc(2026),
+    );
+    CheckSummary running(CalendarCheck of) {
+      final open = period(of, start: today);
+      return CheckSummary(
+        check: of,
+        since: DateTime.utc(2026),
+        periods: [open],
+        focus: open,
+        open: 1,
+      );
+    }
+
+    CheckSummary pastWeek(CalendarCheck of) {
+      final days = [
+        for (var i = 0; i < DateTime.daysPerWeek; i++)
+          period(
+            of,
+            start: DateTime.utc(
+              past.start.year,
+              past.start.month,
+              past.start.day + i,
+            ),
+            state: CheckPeriodState.kept,
+            running: false,
+          ),
+      ];
+      return CheckSummary(
+        check: of,
+        since: DateTime.utc(2026),
+        periods: days,
+        focus: days.last,
+        kept: days.length,
+      );
+    }
+
+    Size nameOf(String name) =>
+        tester.getSize(find.descendant(of: row(), matching: find.text(name)));
+
+    // The shortest name that wraps beside the glyph: one short word more
+    // than one that fits, so it fits on one line in the glyph's room.
+    await pump(tester, running(named('Stretch')));
+    final oneLine = nameOf('Stretch').height;
+    var name = 'Stretch';
+    for (var i = 0; nameOf(name).height <= oneLine; i++) {
+      expect(i, lessThan(80), reason: 'a name long enough to wrap');
+      name = '$name ${String.fromCharCode(0x61 + i % 26)}';
+      await pump(tester, running(named(name)));
+    }
+    expect(glyph(tester), isNotNull);
+    final height = tester.getSize(row()).height;
+    final box = nameOf(name);
+
+    await pump(tester, pastWeek(named(name)), timeframe: past);
+    expect(glyph(tester), isNull, reason: 'a past strip wears no glyph');
+    expect(tester.getSize(row()).height, height);
+    expect(nameOf(name), box);
+  });
+
+  testWidgets('a strip with nothing to judge is a row of track tiles: a '
+      'needs-a-category row, a "Counts from …" row', (tester) async {
+    final daily = check(id: 'd', period: TargetPeriod.day);
+    for (final of in [
+      CheckSummary(check: daily, block: CheckBlock.needsCategory),
+      CheckSummary(check: daily, since: today),
+    ]) {
+      await pump(tester, of);
+      final strip = find.descendant(
+        of: find.byType(CalendarCheckStrip),
+        matching: find.byType(CustomPaint),
+      );
+      var tiles = paints;
+      for (var slot = 0; slot < DateTime.daysPerWeek; slot++) {
+        tiles = tiles..rrect(color: light.rowDivider);
+      }
+      expect(strip, tiles, reason: '${of.block}');
+    }
+  });
+
+  testWidgets('a needs-a-category row says so once: in its caption and its '
+      'glyph, not in its name (BE)', (tester) async {
+    final handle = tester.ensureSemantics();
+    final gone = CalendarCheck(
+      id: 'w',
+      period: TargetPeriod.week,
+      rules: const [
+        CheckRule(categoryIds: {'gone'}, target: 5),
+      ],
+      createdAt: DateTime.utc(2026),
+    );
+    final of = CheckSummary(check: gone, block: CheckBlock.needsCategory);
+    await pump(tester, of);
+    final words = en.calendarCheckNeedsCategory;
+    expect(meter(tester).label, isNot(contains(words)));
+    expect(meter(tester).label.replaceAll(' ', ' '), 'At least 5 times a week');
+    expect(meter(tester).caption, words);
+    expect(glyph(tester)!.icon, Icons.link_off_rounded);
+    final spoken = tester
+        .getSemantics(find.bySemanticsIdentifier(SemanticsIds.checksRow('w')))
+        .getSemanticsData()
+        .label;
+    expect(words.allMatches(spoken), hasLength(1), reason: spoken);
+    handle.dispose();
+  });
+
+  testWidgets('a running "at most" period already lost: the missed glyph in '
+      'onSurface, the meter in onSurfaceVariant, "Missed · 2 · limit 1"', (
     tester,
   ) async {
-    late BuildContext context;
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(
-          builder: (c) {
-            context = c;
-            return const SizedBox.shrink();
-          },
+    final limit = CalendarCheck(
+      id: 'w',
+      period: TargetPeriod.week,
+      rules: const [
+        CheckRule(
+          measure: CheckMeasure.missed,
+          comparison: CheckComparison.atMost,
+          target: 1,
         ),
+      ],
+      createdAt: DateTime.utc(2026),
+    );
+    final lost = CheckPeriodResult(
+      start: week.start,
+      end: week.end,
+      state: CheckPeriodState.missed,
+      running: true,
+      rules: [
+        CheckRuleResult(
+          rule: limit.rules.single,
+          value: 2,
+          target: 1,
+          state: CheckRuleState.lost,
+        ),
+      ],
+      fraction: 1,
+    );
+    await pump(
+      tester,
+      CheckSummary(
+        check: limit,
+        since: week.start,
+        periods: [lost],
+        focus: lost,
+        missed: 1,
       ),
     );
+    final drawn = glyph(tester)!;
+    expect(drawn.icon, Icons.error_outline_rounded);
+    expect(drawn.color, light.onSurface);
+    expect(meter(tester).meterColor, light.onSurfaceVariant);
+    expect(meter(tester).caption!.replaceAll(' ', ' '), 'Missed · 2 · limit 1');
+  });
+
+  testWidgets('dark: the name in onSurface (paused at the switched-off '
+      'alpha), the caption in full onSurfaceVariant', (tester) async {
+    final dark = AppTheme.dark().colorScheme;
+    Color textColor(String text) => tester
+        .widget<Text>(find.descendant(of: row(), matching: find.text(text)))
+        .style!
+        .color!;
+    for (final enabled in [true, false]) {
+      final of = summary(check(enabled: enabled), value: 2);
+      await pump(tester, of, theme: AppTheme.dark());
+      final drawn = meter(tester);
+      expect(
+        textColor(drawn.label),
+        enabled
+            ? dark.onSurface
+            : dark.onSurface.withValues(
+                alpha: dark.onSurface.a * FormMetrics.switchedOffTextAlpha,
+              ),
+        reason: 'enabled $enabled',
+      );
+      expect(textColor(drawn.caption!), dark.onSurfaceVariant);
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+    }
+  });
+
+  testWidgets('the caption lines are laid out once per distinct template '
+      'set: two checks alike once, a step between past weeks never, a new '
+      'scale, locale or width again (BC)', (tester) async {
+    late BuildContext context;
+    Future<void> at({double scale = 1}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (c) {
+              context = c;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+    }
+
+    await at();
     final memo = CalendarCheckCaptionLines();
-    final checks = [check(), check(id: 'x')];
-    int lines(double width, List<CalendarCheck> of) => memo.linesFor(
+    int lines(
+      CalendarCheck of, {
+      CheckTimeframe? over,
+      CheckLabels? using,
+      double width = 328,
+    }) => memo.linesFor(
       context,
-      group: TargetPeriod.week,
-      checks: of,
-      timeframe: week,
+      summary: CheckSummary(check: of),
+      timeframe: over ?? week,
       today: today,
-      labels: labels,
+      labels: using ?? labels,
       groupWidth: width,
     );
-    final wide = lines(328, checks);
-    expect(wide, greaterThanOrEqualTo(1));
-    expect(lines(328, [check(), check(id: 'x')]), wide);
+
+    final one = lines(check());
+    expect(one, greaterThanOrEqualTo(1));
+    expect(lines(check(id: 'x')), one);
+    expect(memo.layoutsDone, 1, reason: 'identical templates, one layout');
+
+    lines(check(), over: week.stepped(-1));
+    final pastWeeks = memo.layoutsDone;
+    expect(lines(check(), over: week.stepped(-2)), isPositive);
     expect(
-      lines(RowMetrics.groupInset + FormMetrics.rowEndPadding + 40, checks),
-      greaterThan(wide),
+      memo.layoutsDone,
+      pastWeeks,
+      reason: 'two past weeks hold the same strings',
     );
+
+    expect(
+      lines(
+        check(),
+        width: RowMetrics.groupInset + FormMetrics.rowEndPadding + 40,
+      ),
+      greaterThan(one),
+    );
+    expect(memo.layoutsDone, pastWeeks + 1, reason: 'a new width');
+
+    lines(
+      check(),
+      using: CheckLabels(
+        lookupAppLocalizations(const Locale('de')),
+        categories: const [],
+      ),
+    );
+    expect(memo.layoutsDone, pastWeeks + 2, reason: 'a new locale');
+
+    await at(scale: 2);
+    lines(check());
+    expect(memo.layoutsDone, pastWeeks + 3, reason: 'a new text scale');
     expect(
       CalendarCheckListRow.captionWidthOf(328),
       328 - RowMetrics.groupInset - FormMetrics.rowEndPadding,

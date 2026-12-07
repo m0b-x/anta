@@ -1,6 +1,7 @@
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
+import '../constants/calendar_check_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../models/calendar_check.dart';
@@ -8,6 +9,7 @@ import '../models/calendar_check_report.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_periods.dart';
 import '../utils/calendar_check_row_state.dart';
+import '../utils/lru_cache.dart';
 import '../utils/report_labels.dart';
 import 'calendar_check_strip.dart';
 import 'form_rows.dart';
@@ -48,8 +50,9 @@ class CalendarCheckListRow extends FormDividedRow {
 
   final CheckLabels labels;
 
-  /// From [CalendarCheckCaptionLines]: one count for the whole group, so
-  /// the row's height never follows its caption's value.
+  /// From [CalendarCheckCaptionLines]: the lines this row's own check can
+  /// take (BC), so the row's height follows its definition, never its
+  /// caption's value nor another check of its group.
   final int captionLines;
 
   /// What a tap opens. Null draws no chevron, speaks no hint and is no
@@ -102,9 +105,12 @@ class CalendarCheckListRow extends FormDividedRow {
     return FormMeterRow(
       label: labels.displayName(check),
       labelColor: paused ? dim(scheme.onSurface) : null,
+      // The slot always exists: a row with no state holds the glyph's empty
+      // box, so the name wraps the same on a past timeframe as on the
+      // running one and the row never changes height with its state.
       labelTrailing: reportLabelEnd(
         state: glyph == null
-            ? null
+            ? const SizedBox.square(dimension: FormMetrics.trailingIconSize)
             : FormTrailingGlyph(icon: glyph.icon, color: glyph.colorIn(scheme)),
         opens: opens,
       ),
@@ -189,64 +195,97 @@ enum _StateGlyph {
   };
 }
 
-/// The caption lines of each group of the Checks page (§2.5 "Templates"):
-/// the most any caption its checks can take wraps to at the group's caption
-/// width, so every row of a group is as tall as its name lets it be and a
-/// value never moves it. Measured again only when something the templates
-/// read changes — the width, the text scale, the style, the locale, the
-/// timeframe (and with it the week start), today, or the group's checks —
-/// never on a value: the Goals card's memo.
+/// The caption lines of each row of the Checks page (§2.5 "Templates", BC):
+/// the most any caption the row's own check can take wraps to at the
+/// caption width, so a row is as tall as its name and its definition let
+/// it be, and neither a value nor a neighbour moves it.
+///
+/// The templates are strings built every call; what is kept is their
+/// layout, keyed on exactly what a layout reads — the width, the text
+/// scaler, the style, the direction and the strings themselves — in one
+/// bounded cache for every row. So two checks with the same templates are
+/// measured once, a step between timeframes whose templates are the same
+/// strings lays out nothing, and nothing is keyed on a timeframe, a day or
+/// a check's identity.
 class CalendarCheckCaptionLines {
-  final Map<Object?, _Measured> _groups = {};
+  final LruCache<_LayoutKey, int> _layouts = LruCache(
+    maxSize: CheckMetrics.captionLayoutCacheSize,
+  );
 
-  /// [checks]' line count over [timeframe] in a group [groupWidth] wide;
-  /// [group] names the group's entry (its period, or null for Paused).
+  int _layoutsDone = 0;
+
+  /// How many template sets this memo has laid out: a suite counts what a
+  /// step or a second row costs.
+  @visibleForTesting
+  int get layoutsDone => _layoutsDone;
+
+  /// [summary]'s row's line count over [timeframe] in a group [groupWidth]
+  /// wide.
   int linesFor(
     BuildContext context, {
-    required Object? group,
-    required List<CalendarCheck> checks,
+    required CheckSummary summary,
     required CheckTimeframe timeframe,
     required DateTime today,
     required CheckLabels labels,
     required double groupWidth,
   }) {
-    final style = reportCaptionStyleOf(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
-    final width = CalendarCheckListRow.captionWidthOf(groupWidth);
-    final key = (
-      width: width,
-      scaler: scaler,
-      style: style,
-      direction: direction,
-      locale: labels.l10n.localeName,
-      timeframe: timeframe,
-      today: today,
+    final key = _LayoutKey(
+      width: CalendarCheckListRow.captionWidthOf(groupWidth),
+      scaler: MediaQuery.textScalerOf(context),
+      style: reportCaptionStyleOf(context),
+      direction: Directionality.of(context),
+      templates: labels.captionTemplates(
+        summary.check,
+        timeframe,
+        today: today,
+        block: summary.block,
+      ),
     );
-    final kept = _groups[group];
-    if (kept != null && kept.key == key && listEquals(kept.checks, checks)) {
-      return kept.lines;
-    }
+    if (_layouts.get(key) case final lines?) return lines;
     final lines = reportCaptionLines(
-      [
-        for (final check in checks)
-          ...labels.captionTemplates(check, timeframe, today: today),
-      ],
-      style: style,
-      scaler: scaler,
-      direction: direction,
-      width: width,
+      key.templates,
+      style: key.style,
+      scaler: key.scaler,
+      direction: key.direction,
+      width: key.width,
     );
-    _groups[group] = (key: key, checks: checks, lines: lines);
+    _layoutsDone++;
+    _layouts.put(key, lines);
     return lines;
-  }
-
-  /// Forgets the groups not in [groups], so the memo never outgrows the
-  /// page's list.
-  void retain(Iterable<Object?> groups) {
-    final keep = groups.toSet();
-    _groups.removeWhere((group, _) => !keep.contains(group));
   }
 }
 
-typedef _Measured = ({Object key, List<CalendarCheck> checks, int lines});
+/// What one caption layout is a function of.
+final class _LayoutKey {
+  _LayoutKey({
+    required this.width,
+    required this.scaler,
+    required this.style,
+    required this.direction,
+    required this.templates,
+  });
+
+  final double width;
+  final TextScaler scaler;
+  final TextStyle style;
+  final TextDirection direction;
+  final List<String> templates;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _LayoutKey &&
+      other.width == width &&
+      other.scaler == scaler &&
+      other.style == style &&
+      other.direction == direction &&
+      listEquals(other.templates, templates);
+
+  @override
+  late final int hashCode = Object.hash(
+    width,
+    scaler,
+    style,
+    direction,
+    Object.hashAll(templates),
+  );
+}

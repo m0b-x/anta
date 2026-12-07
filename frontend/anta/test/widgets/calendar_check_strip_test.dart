@@ -67,6 +67,40 @@ void main() {
     const Radius.circular(ReportMetrics.whenCellRadius),
   );
 
+  CalendarCheckStripPainter stripPainter({
+    required List<CheckMark> marks,
+    int slots = 7,
+    double ratio = 3,
+  }) => CalendarCheckStripPainter(
+    marks: marks,
+    slots: slots,
+    primary: scheme.primary,
+    onSurfaceVariant: scheme.onSurfaceVariant,
+    outline: scheme.outline,
+    track: scheme.rowDivider,
+    dimmed: false,
+    devicePixelRatio: ratio,
+  );
+
+  /// The rects and rounded rects [painter] draws on a strip [width] wide,
+  /// in order, each with its paint.
+  List<({Object shape, Paint paint})> drawn(
+    CalendarCheckStripPainter painter, {
+    double width = column,
+  }) {
+    final canvas = TestRecordingCanvas();
+    painter.paint(canvas, Size(width, CheckMetrics.markHeight));
+    return [
+      for (final call in canvas.invocations)
+        if (call.invocation.memberName == #drawRect ||
+            call.invocation.memberName == #drawRRect)
+          (
+            shape: call.invocation.positionalArguments[0] as Object,
+            paint: call.invocation.positionalArguments[1] as Paint,
+          ),
+    ];
+  }
+
   group('geometry', () {
     for (final ratio in [2.625, 3.0]) {
       for (final (slots, width) in [
@@ -268,9 +302,73 @@ void main() {
       );
     });
 
-    testWidgets('a blank slot draws nothing', (tester) async {
-      await pump(tester, const [], slots: 7);
-      expect(painted(), paintsNothing);
+    testWidgets('a strip with no mark is a row of track tiles on tileOf\'s '
+        'rects, never dimmed (BD 2)', (tester) async {
+      for (final slots in [7, CheckMetrics.monthDaySlots]) {
+        await pump(tester, const [], slots: slots, dimmed: true);
+        var expected = paints;
+        for (var slot = 0; slot < slots; slot++) {
+          expected = expected
+            ..rrect(
+              rrect: rounded(tile(slot, slots)),
+              color: scheme.rowDivider,
+            );
+        }
+        expect(painted(), expected, reason: '$slots slots');
+        expect(
+          drawn(stripPainter(marks: const [], slots: slots)),
+          hasLength(slots),
+        );
+      }
+    });
+
+    test('a strip with a mark draws its blank slots blank: no track tile', () {
+      final calls = drawn(
+        stripPainter(marks: const [CheckMark(2, CheckMarkKind.kept)]),
+      );
+      expect(calls, hasLength(1));
+      expect(calls.single.paint.color.toARGB32(), scheme.primary.toARGB32());
+    });
+
+    group('the running mark is the same on every day of a month (BD 3)', () {
+      for (final (width, heavy) in [(column, false), (352.0, true)]) {
+        for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
+          test('31 slots, $width dp at $ratio: '
+              '${heavy ? 'the heavy ring' : 'the thin ring and the tick'}', () {
+            expect(
+              CalendarCheckStripPainter.wearsHeavyRing(
+                slots: CheckMetrics.monthDaySlots,
+                width: width,
+              ),
+              heavy,
+            );
+            for (var slot = 0; slot < CheckMetrics.monthDaySlots; slot++) {
+              final calls = drawn(
+                stripPainter(
+                  marks: [CheckMark(slot, CheckMarkKind.running)],
+                  slots: CheckMetrics.monthDaySlots,
+                  ratio: ratio,
+                ),
+                width: width,
+              );
+              final ring = calls.first;
+              expect(ring.paint.style, PaintingStyle.stroke, reason: '$slot');
+              expect(
+                ring.paint.strokeWidth,
+                heavy
+                    ? CheckMetrics.runningRingWidth
+                    : CheckMetrics.futureRingWidth,
+                reason: 'slot $slot',
+              );
+              expect(
+                calls.length,
+                heavy ? 1 : 2,
+                reason: 'slot $slot: the tick goes with the thin ring',
+              );
+            }
+          });
+        }
+      }
     });
   });
 
@@ -319,24 +417,108 @@ void main() {
       );
     });
 
-    testWidgets('decided with none kept: the missed stub on the track; the '
-        'running month adds its ring', (tester) async {
+    testWidgets('decided with none kept: the missed stub on the track', (
+      tester,
+    ) async {
       await pump(tester, const [
-        CheckMark.share(11, share: 0, decided: true, running: true),
+        CheckMark.share(11, share: 0, decided: true),
       ], slots: 12);
       final rect = tile(11, 12);
       expect(
         painted(),
         paints
           ..rrect(rrect: rounded(rect), color: scheme.rowDivider)
-          ..rrect(color: scheme.onSurfaceVariant)
           ..rrect(
-            rrect: rounded(rect).deflate(CheckMetrics.runningRingWidth / 2),
-            color: scheme.primary,
-            strokeWidth: CheckMetrics.runningRingWidth,
+            rrect: RRect.fromLTRBR(
+              rect.left,
+              rect.bottom - CheckMetrics.missedMarkHeight,
+              rect.right,
+              rect.bottom,
+              const Radius.circular(ReportMetrics.whenCellRadius),
+            ),
+            color: scheme.onSurfaceVariant,
           ),
       );
       expect(painted(), isNot(paints..rect(color: scheme.primary)));
+    });
+
+    group('the running month\'s share stands inside its ring (BD 1)', () {
+      const keyline =
+          CheckMetrics.runningRingWidth + CheckMetrics.runningKeylineWidth;
+      void expectInside(Rect inner, Rect rect, double ratio, String what) {
+        expect(inner.left, greaterThanOrEqualTo(rect.left + keyline - 1e-9));
+        expect(inner.top, greaterThanOrEqualTo(rect.top + keyline - 1e-9));
+        expect(inner.right, lessThanOrEqualTo(rect.right - keyline + 1e-9));
+        expect(
+          inner.bottom,
+          lessThanOrEqualTo(rect.bottom - keyline + 1e-9),
+          reason: what,
+        );
+        for (final edge in [inner.left, inner.top, inner.right, inner.bottom]) {
+          expect(
+            (edge * ratio - (edge * ratio).roundToDouble()).abs(),
+            lessThan(1e-6),
+            reason: '$what: $edge on a physical pixel at $ratio',
+          );
+        }
+      }
+
+      for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
+        test('at $ratio: a full share\'s track and fill, and a decided '
+            'month\'s stub', () {
+          final rect = tile(4, 12, ratio: ratio);
+          final full = drawn(
+            stripPainter(
+              marks: const [
+                CheckMark.share(4, share: 1, decided: true, running: true),
+              ],
+              slots: 12,
+              ratio: ratio,
+            ),
+          );
+          final track = full.firstWhere(
+            (c) => c.paint.color.toARGB32() == scheme.rowDivider.toARGB32(),
+          );
+          expectInside((track.shape as RRect).outerRect, rect, ratio, 'track');
+          final fill = full.firstWhere(
+            (c) =>
+                c.shape is Rect &&
+                c.paint.color.toARGB32() == scheme.primary.toARGB32(),
+          );
+          expectInside(fill.shape as Rect, rect, ratio, 'fill');
+          expect(
+            (fill.shape as Rect).height,
+            closeTo((track.shape as RRect).outerRect.height, 1e-9),
+            reason: 'a full share fills the inset track, never more',
+          );
+          final ring = full.last;
+          expect(ring.paint.style, PaintingStyle.stroke);
+          expect(ring.paint.strokeWidth, CheckMetrics.runningRingWidth);
+
+          final none = drawn(
+            stripPainter(
+              marks: const [
+                CheckMark.share(4, share: 0, decided: true, running: true),
+              ],
+              slots: 12,
+              ratio: ratio,
+            ),
+          );
+          final stub = none.firstWhere(
+            (c) =>
+                c.paint.color.toARGB32() == scheme.onSurfaceVariant.toARGB32(),
+          );
+          expectInside((stub.shape as RRect).outerRect, rect, ratio, 'stub');
+          expect(
+            none.where(
+              (c) =>
+                  c.shape is Rect &&
+                  c.paint.color.toARGB32() == scheme.primary.toARGB32(),
+            ),
+            isEmpty,
+          );
+        });
+      }
     });
 
     test('listOf: a month after today is the future ring, one before the '
