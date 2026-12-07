@@ -20,7 +20,7 @@ enum CheckHint { none, onCourse, behind }
 
 /// Why a check is not judged at all: a payload this build cannot read
 /// (§4.2), a rule whose categories are all gone (Z), a stored pattern the
-/// guard refuses (K).
+/// matcher cannot read (AI).
 enum CheckBlock { needsCategory, unreadable, pattern }
 
 /// How a check counts in the band's summary of one timeframe (the pages

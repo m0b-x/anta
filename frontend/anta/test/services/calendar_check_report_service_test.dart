@@ -305,7 +305,7 @@ void main() {
       // categories — this week (the weekly check's and the daily check's
       // seven days alike) and December (the monthly check's) — and each
       // streak walks back through 2026 alone, a history year sampled once
-      // per check under that check's own categories.
+      // per period type under the same union.
       expect(service.scanCount, 5);
       service.summaries([weekly, daily, monthly], running, input());
       expect(service.scanCount, 5, reason: 'the memo answers the next');
@@ -448,6 +448,424 @@ void main() {
       final history = CalendarCheckReportService().history(orphan, input());
       expect(history.block, CheckBlock.needsCategory);
       expect(history.years, isEmpty);
+    });
+  });
+
+  group('the running week is listed where today is (AS)', () {
+    // A run every day since June 2025: every closed week holds seven, the
+    // running week as many as it has had days.
+    final run = CalendarEvent(
+      id: 'run',
+      title: 'Run',
+      categoryId: 'gym',
+      startDate: day(2025, 6, 2),
+      rule: const DailyRecurrence(),
+    );
+    final runs = List<CalendarEvent>.unmodifiable([run]);
+    CheckReportInput on(DateTime d, CalendarWeekStart weekStart) =>
+        CheckReportInput(
+          events: runs,
+          today: d,
+          weekStart: weekStart,
+          isMissed: isMissed,
+          skipsFor: (_) => const {},
+          descriptionsFor: (_) => const {},
+        );
+    // Seven a week is open until the week's last day; one is secured on its
+    // first. Both from July 2025, whose first week is whole under each week
+    // start.
+    final open = check(
+      'open',
+      TargetPeriod.week,
+      const CheckRule(categoryIds: {'gym'}, target: 7),
+      start: CheckStart.date,
+      startDay: day(2025, 7, 1),
+    );
+    final secured = check(
+      'secured',
+      TargetPeriod.week,
+      const CheckRule(categoryIds: {'gym'}),
+      start: CheckStart.date,
+      startDay: day(2025, 7, 1),
+    );
+    CheckTimeframe holding(CheckScale s, DateTime d, CalendarWeekStart w) =>
+        CheckTimeframe.holding(s, d, weekStart: w.weekday);
+
+    // (A) The running week's middle day is in the next month — Monday 30
+    // November 2026 under each week start — or the next year: Tuesday 30
+    // December 2025 for a Monday start, Sunday 31 December 2028 for the
+    // other two.
+    for (final (weekStart, today, scale) in [
+      for (final w in CalendarWeekStart.values)
+        (w, day(2026, 11, 30), CheckScale.month),
+      (CalendarWeekStart.monday, day(2025, 12, 30), CheckScale.year),
+      (CalendarWeekStart.saturday, day(2028, 12, 31), CheckScale.year),
+      (CalendarWeekStart.sunday, day(2028, 12, 31), CheckScale.year),
+    ]) {
+      test('A: ${scale.name}, ${weekStart.name}, $today: last, running', () {
+        final service = CalendarCheckReportService();
+        final weeks = CalendarCheckPeriods(
+          TargetPeriod.week,
+          weekStart: weekStart.weekday,
+        );
+        final running = weeks.startOf(today);
+        final [o, s] = service.summaries(
+          [open, secured],
+          holding(scale, today, weekStart),
+          on(today, weekStart),
+        );
+        expect(o.periods.last.start, running);
+        expect(o.periods.last.running, isTrue);
+        expect(o.focus, o.periods.last);
+        expect(o.focus!.state, CheckPeriodState.open);
+        expect(o.open, 1);
+        expect(s.focus!.state, CheckPeriodState.kept);
+        expect(
+          s.streak,
+          weeks.periodsBetween(s.since!, today).length,
+          reason: 'every week kept, the running one first',
+        );
+        expect(o.streak, s.streak - 1, reason: 'the open week is passed over');
+        if (scale == CheckScale.year) {
+          final history = service.history(open, on(today, weekStart));
+          expect(history.allYears.first, today.year);
+          expect(history.years.first.periods.last.start, running);
+          expect(history.years.first.periods.last.running, isTrue);
+          expect(history.streak, o.streak);
+        }
+      });
+    }
+
+    // (B) Friday 1 January 2027: the running week's middle day is in
+    // December under each week start.
+    for (final weekStart in CalendarWeekStart.values) {
+      test('B: ${weekStart.name}: first in January, out of December', () {
+        final service = CalendarCheckReportService();
+        final today = day(2027, 1, 1);
+        final weeks = CalendarCheckPeriods(
+          TargetPeriod.week,
+          weekStart: weekStart.weekday,
+        );
+        final running = weeks.startOf(today);
+        for (final scale in [CheckScale.month, CheckScale.year]) {
+          final [o] = service.summaries(
+            [open],
+            holding(scale, today, weekStart),
+            on(today, weekStart),
+          );
+          expect(o.periods.first.start, running, reason: scale.name);
+          expect(o.focus, o.periods.first, reason: scale.name);
+          expect(o.focus!.running, isTrue, reason: scale.name);
+          // A Saturday week ends on Friday 1 January: its seventh run is
+          // today's, and the week is kept on its last day.
+          expect(
+            (o.open, o.kept),
+            weekStart == CalendarWeekStart.saturday ? (0, 1) : (1, 0),
+            reason: scale.name,
+          );
+          final [before] = service.summaries(
+            [open],
+            holding(scale, day(2026, 12, 1), weekStart),
+            on(today, weekStart),
+          );
+          expect(
+            before.periods.map((p) => p.start),
+            isNot(contains(running)),
+            reason: scale.name,
+          );
+          expect(before.periods.last.state, CheckPeriodState.kept);
+        }
+        final history = service.history(open, on(today, weekStart));
+        expect(history.allYears.first, 2027);
+        expect(history.years.first.periods.single.start, running);
+        expect(
+          history.years[1].periods.map((p) => p.start),
+          isNot(contains(running)),
+        );
+      });
+    }
+
+    test('month shares: the running week in today\'s month, never '
+        'another year\'s', () {
+      final service = CalendarCheckReportService();
+      const monday = CalendarWeekStart.monday;
+      // 30 December 2025: the running week 29 December – 4 January is
+      // secured and counts in December, not in January.
+      final [late2025] = service.summaries(
+        [secured],
+        holding(CheckScale.year, day(2025, 12, 30), monday),
+        on(day(2025, 12, 30), monday),
+      );
+      final shares2025 = late2025.monthShares!;
+      expect(
+        (shares2025[11].kept, shares2025[11].decided),
+        (5, 5),
+        reason: 'the weeks of 1, 8, 15 and 22 December, and the running one',
+      );
+      expect(shares2025[0].decided, 0);
+      expect(shares2025[0].beforeStart, isTrue);
+      // 1 January 2027: the running week 28 December – 3 January counts in
+      // January 2027, never in December 2027.
+      final [early2027] = service.summaries(
+        [secured],
+        holding(CheckScale.year, day(2027, 1, 1), monday),
+        on(day(2027, 1, 1), monday),
+      );
+      final shares2027 = early2027.monthShares!;
+      expect((shares2027[0].kept, shares2027[0].decided), (1, 1));
+      expect(shares2027[0].running, isTrue);
+      expect(shares2027[11].decided, 0);
+      // 2026 as a past year: December holds the weeks whose Thursday it
+      // holds — four while the fifth runs, five once it has closed.
+      int december(DateTime today) => service
+          .summaries(
+            [secured],
+            holding(CheckScale.year, day(2026, 6, 1), monday),
+            on(today, monday),
+          )
+          .single
+          .monthShares![11]
+          .decided;
+      expect(december(day(2027, 1, 1)), 4);
+      expect(december(day(2027, 1, 4)), 5);
+    });
+
+    test('month shares of a check whose first week is after today', () {
+      final later = check(
+        'later',
+        TargetPeriod.week,
+        const CheckRule(categoryIds: {'gym'}),
+        start: CheckStart.date,
+        startDay: day(2026, 12, 14),
+      );
+      final [w] = CalendarCheckReportService().summaries(
+        [later],
+        frame(CheckScale.year, today),
+        input(),
+      );
+      final shares = w.monthShares!;
+      expect(shares.take(11).every((m) => m.beforeStart), isTrue);
+      final december = shares[11];
+      expect(december.beforeStart, isFalse);
+      expect(december.running, isTrue);
+      expect(december.afterToday, isFalse);
+      expect((december.kept, december.decided), (0, 0));
+      expect(
+        w.periods.map((p) => p.state),
+        everyElement(CheckPeriodState.future),
+      );
+    });
+  });
+
+  group('the memo', () {
+    final running = frame(CheckScale.week, today);
+
+    test('checks of one period type share the spans, whatever their start', () {
+      final service = CalendarCheckReportService();
+      final twenty = [
+        for (var i = 0; i < 20; i++)
+          check(
+            'w$i',
+            TargetPeriod.week,
+            const CheckRule(categoryIds: {'gym'}, target: 3),
+            start: CheckStart.date,
+            startDay: day(2026, 1, 5 + 7 * i),
+          ),
+      ];
+      final year = frame(CheckScale.year, today);
+      service.summaries(twenty, year, input());
+      // The year's weeks, 29 December 2025 to 3 January 2027, are 371 days:
+      // two pieces. Every streak ends in 2026 at the week of 9 November,
+      // whose span to the running week is one piece more.
+      expect(service.scanCount, 3);
+      service.summaries(twenty, year, input());
+      expect(service.scanCount, 3, reason: 'the memo answers all twenty');
+    });
+
+    test('a rename or a pause keeps the judged years', () {
+      final service = CalendarCheckReportService();
+      final first = service.history(weekly, input());
+      final streak = service.summaries([weekly], running, input()).single;
+      final scans = service.scanCount;
+      for (final edited in [
+        weekly.copyWith(name: 'Gym three times'),
+        weekly.copyWith(enabled: false),
+      ]) {
+        final again = service.history(edited, input());
+        expect(identical(again.years.single, first.years.single), isTrue);
+        expect(again.streak, first.streak);
+        expect(
+          service.summaries([edited], running, input()).single.streak,
+          streak.streak,
+        );
+        expect(service.scanCount, scans);
+      }
+    });
+
+    test('another data clears the memos; another today does not', () {
+      final service = CalendarCheckReportService();
+      final past = frame(CheckScale.week, day(2026, 11, 18));
+      service.summaries([weekly], past, input());
+      service.summaries([weekly], past, input(on: day(2026, 12, 4)));
+      expect(service.scanCount, 2);
+      service.summaries([weekly], past, input());
+      expect(service.scanCount, 2, reason: 'today moved, nothing was cleared');
+      service.summaries([weekly], past, input(occurrenceRevision: 1));
+      service.summaries([weekly], past, input());
+      expect(service.scanCount, 4, reason: 'a write cleared the old ones');
+    });
+
+    test('no streaks: no history span is read', () {
+      final service = CalendarCheckReportService();
+      final summaries = service.summaries(
+        [weekly, daily, monthly],
+        running,
+        input(),
+        streaks: false,
+      );
+      expect(summaries.map((s) => s.streak), everyElement(0));
+      expect(service.scanCount, 2, reason: 'this week and December');
+    });
+
+    test('one check\'s streak is the summary\'s, from the shared scans', () {
+      final listed = [weekly, daily, monthly, paused, orphan];
+      final expected = CalendarCheckReportService()
+          .summaries(listed, running, input())
+          .map((s) => s.streak)
+          .toList();
+      expect(expected.take(3), everyElement(greaterThan(0)));
+      final service = CalendarCheckReportService();
+      service.summaries(listed, running, input(), streaks: false);
+      expect(service.scanCount, 2);
+      expect([
+        for (final c in listed) service.streak(c, input(), listed: listed),
+      ], expected);
+      expect(
+        service.scanCount,
+        5,
+        reason: 'a history year per period type, under the list\'s union',
+      );
+      service.summaries(listed, running, input());
+      expect(service.scanCount, 5, reason: 'the summaries read the same');
+    });
+  });
+
+  group('a streak a year at a time (AT)', () {
+    // A run every day since 2020, but for 15 October 2025.
+    final run = CalendarEvent(
+      id: 'run',
+      title: 'Run',
+      categoryId: 'gym',
+      startDate: day(2020, 1, 1),
+      rule: const DailyRecurrence(),
+    );
+    final runs = List<CalendarEvent>.unmodifiable([run]);
+    CheckReportInput runInput(Set<DateTime> Function(String) skips) =>
+        CheckReportInput(
+          events: runs,
+          today: today,
+          weekStart: CalendarWeekStart.monday,
+          isMissed: isMissed,
+          skipsFor: skips,
+          descriptionsFor: (_) => const {},
+        );
+    Set<DateTime> skipped(String _) => {day(2025, 10, 15)};
+    Set<DateTime> none(String _) => const {};
+    final every = runInput(skipped);
+    CheckStreakRead within(
+      CalendarCheckReportService service,
+      CalendarCheck c,
+      int years, {
+      CheckReportInput? on,
+    }) => service.streakWithin(c, on ?? every, listed: [c], years: years);
+
+    test('five kept years: one more year, one more scan, per read', () {
+      // Every day kept: the check starts at the floor, 3 December 2021, and
+      // its history is six calendar years.
+      final noSkip = runInput(none);
+      final daily = check(
+        'daily-run',
+        TargetPeriod.day,
+        const CheckRule(categoryIds: {'gym'}),
+      );
+      final service = CalendarCheckReportService();
+      final first = within(service, daily, 1, on: noSkip);
+      expect(first, const CheckStreakRead(streak: 337, complete: false));
+      expect(service.scanCount, 1, reason: '2026 to today alone');
+      var last = first;
+      for (var years = 2; years <= 6; years++) {
+        final before = service.scanCount;
+        final read = within(service, daily, years, on: noSkip);
+        expect(service.scanCount, before + 1, reason: '$years years');
+        expect(read.streak, greaterThan(last.streak));
+        expect(read.complete, years == 6, reason: '$years years');
+        last = read;
+      }
+      final scans = service.scanCount;
+      expect(last.streak, service.streak(daily, noSkip, listed: [daily]));
+      expect(last.streak, 1827, reason: 'five years back from today');
+      expect(service.scanCount, scans);
+      expect(within(service, daily, 0, on: noSkip), first);
+    });
+
+    test('a streak that ends in the running year is final at once', () {
+      // The week of 9 November 2026 missed its Wednesday; 2025 is never
+      // read.
+      final early = check(
+        'early',
+        TargetPeriod.week,
+        const CheckRule(categoryIds: {'gym'}, target: 3),
+        start: CheckStart.date,
+        startDay: day(2025, 12, 1),
+      );
+      final service = CalendarCheckReportService();
+      expect(
+        service.streakWithin(early, input(), listed: [early], years: 1),
+        const CheckStreakRead(streak: 2, complete: true),
+      );
+      expect(service.scanCount, 1);
+    });
+
+    test('a check begun this year is final at once', () {
+      final june = check(
+        'june',
+        TargetPeriod.day,
+        const CheckRule(categoryIds: {'gym'}),
+        start: CheckStart.date,
+        startDay: day(2026, 6, 1),
+      );
+      expect(
+        within(CalendarCheckReportService(), june, 1),
+        const CheckStreakRead(streak: 186, complete: true),
+        reason: '1 June to 3 December',
+      );
+    });
+
+    test('a weekly streak across one year edge is final at two years', () {
+      // Seven a week since 2024: the week of 13 October 2025 has six.
+      final weekly7 = check(
+        'weekly7',
+        TargetPeriod.week,
+        const CheckRule(categoryIds: {'gym'}, target: 7),
+        start: CheckStart.date,
+        startDay: day(2024, 1, 1),
+      );
+      final service = CalendarCheckReportService();
+      expect(within(service, weekly7, 1).complete, isFalse);
+      final two = within(service, weekly7, 2);
+      expect(two.complete, isTrue);
+      expect(service.scanCount, 2, reason: '2024 is never read');
+      expect(two.streak, service.streak(weekly7, every, listed: [weekly7]));
+      expect(service.scanCount, 2);
+    });
+
+    test('a blocked check: 0, final, nothing read', () {
+      final service = CalendarCheckReportService();
+      expect(
+        within(service, orphan, 3),
+        const CheckStreakRead(streak: 0, complete: true),
+      );
+      expect(service.scanCount, 0);
     });
   });
 

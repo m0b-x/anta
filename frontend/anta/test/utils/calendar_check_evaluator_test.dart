@@ -184,7 +184,9 @@ void main() {
       );
     });
 
-    test('the filter reads as far into a text as the number reader', () {
+    test('the filter reads the whole text; the cut is the number\'s', () {
+      // §4.4: the title or the day's text holds it; scanMaxChars bounds
+      // the number reader alone. A text past it is folded uncached.
       final within = 'x' * (CheckMetrics.scanMaxChars - 'Spin'.length);
       final past = 'x' * CheckMetrics.scanMaxChars;
       final long = setOf(
@@ -203,7 +205,56 @@ void main() {
         long,
         today: closedToday,
       ).rules.single.rows;
-      expect(taken.map((r) => r.day), [day(2026, 11, 30)]);
+      expect(taken.map((r) => r.day), [day(2026, 11, 30), day(2026, 12, 1)]);
+      final plain = setOf(
+        [a],
+        [s('a', day(2026, 11, 30))],
+        overrides: {
+          'a': {day(2026, 11, 30): '${past}Stretch'},
+        },
+      );
+      expect(
+        only(rule(CheckMeasure.times, contains: 'spin'), plain).value,
+        0,
+        reason: 'the same long prefix, another word: nothing is kept stale',
+      );
+    });
+
+    test('a long text is folded once, under the memo\'s bound by weight', () {
+      // One description every occurrence of a repeating event shares, its
+      // word past the number reader's cut.
+      final long = '${'y' * 4000}Spinning class ${'z' * 985}';
+      final repeating = ev('r', description: long);
+      final days = [for (var d = 0; d < 30; d++) day(2025, 3, 1 + d)];
+      final before = CalendarCheckEvaluator.foldedTextMemo;
+      final value = only(
+        rule(CheckMeasure.times, contains: 'spinning'),
+        setOf([repeating], [for (final d in days) s('r', d)]),
+        within: span(days.first, days.last),
+      ).value;
+      expect(value, 30);
+      final after = CalendarCheckEvaluator.foldedTextMemo;
+      expect(after.length, before.length + 1, reason: 'folded and kept once');
+      expect(after.weight, before.weight + long.length);
+      // More than the bound's worth of long texts, each a day's own.
+      const count = CheckMetrics.foldedTextCacheChars ~/ 5000 + 50;
+      DateTime nth(int i) => DateTime.utc(2020, 1, 1 + i);
+      final perDay = ev('p', perDay: true);
+      only(
+        rule(CheckMeasure.times, contains: 'spinning'),
+        setOf(
+          [perDay],
+          [for (var i = 0; i < count; i++) s('p', nth(i))],
+          overrides: {
+            'p': {for (var i = 0; i < count; i++) nth(i): '$i ${'w' * 5000}'},
+          },
+        ),
+        within: span(nth(0), nth(count - 1)),
+      );
+      expect(
+        CalendarCheckEvaluator.foldedTextMemo.weight,
+        lessThanOrEqualTo(CheckMetrics.foldedTextCacheChars),
+      );
     });
 
     test('a pending sample is planned, never counted; so is a later day', () {
@@ -250,6 +301,65 @@ void main() {
         today: today,
       );
       expect((days.value, days.planned), (1, 1));
+    });
+
+    group('days, planned and lost', () {
+      final thursday = day(2026, 12, 3);
+      CheckEvidence evidenceOf(
+        CheckRule r,
+        List<ReportSample> samples, {
+        DateTime? today,
+      }) => CalendarCheckEvaluator.evidence(
+        check([r]),
+        week,
+        setOf([a, b], samples),
+        today: today ?? thursday,
+      );
+      num plannedSum(CheckEvidence e) => e.rules.single.rows
+          .where((r) => r.planned)
+          .fold<num>(0, (sum, r) => sum + (r.added ?? 0));
+
+      test("a pending occurrence on a counted day plans none (AN)", () {
+        final evidence = evidenceOf(rule(CheckMeasure.days, target: 3), [
+          s('b', day(2026, 11, 30)),
+          s('b', thursday),
+          s('a', thursday, pending: true),
+        ]);
+        final result = evidence.rules.single.result;
+        expect((result.value, result.planned), (2, 0));
+        expect(result.state, CheckRuleState.open);
+        final row = evidence.rules.single.rows.singleWhere((r) => r.planned);
+        expect(row.day, thursday);
+        expect(row.added, 0);
+      });
+
+      test('two planned occurrences on one day plan one day', () {
+        final evidence = evidenceOf(rule(CheckMeasure.days, target: 3), [
+          s('a', day(2026, 12, 5)),
+          s('b', day(2026, 12, 5)),
+        ]);
+        expect(evidence.rules.single.result.planned, 1);
+        expect(plannedSum(evidence), 1);
+      });
+
+      test('lost when the days left cannot reach it, pending or not', () {
+        // Friday: Monday and Tuesday counted, Friday to Sunday left — three
+        // days, today's included while nothing on it is counted, pending or
+        // not: 2 + 3 reaches 5, never 6.
+        final friday = day(2026, 12, 4);
+        final counted = [s('b', day(2026, 11, 30)), s('b', day(2026, 12, 1))];
+        final pending = [...counted, s('a', friday, pending: true)];
+        CheckRuleState stateOf(num target, List<ReportSample> samples) =>
+            evidenceOf(
+              rule(CheckMeasure.days, target: target),
+              samples,
+              today: friday,
+            ).rules.single.result.state;
+        expect(stateOf(6, counted), CheckRuleState.lost);
+        expect(stateOf(6, pending), CheckRuleState.lost);
+        expect(stateOf(5, counted), CheckRuleState.open);
+        expect(stateOf(5, pending), CheckRuleState.open);
+      });
     });
 
     test('tasks by the Report rule: per day, or once per period', () {
@@ -384,6 +494,29 @@ void main() {
           today: today,
         );
         expect((times.value, times.planned), (0, 1));
+      });
+
+      test('the times uses count a value at the threshold, within 1e-9', () {
+        // 0.1 + 0.7 is 0.7999999999999999 and 0.1 + 0.2 is
+        // 0.30000000000000004: each is its threshold to the tolerance.
+        num? times(CheckNumberUse u, num threshold, String text) => only(
+          use(u, threshold: threshold),
+          setOf(
+            [n],
+            [s('n', day(2026, 11, 30))],
+            overrides: {
+              'n': {day(2026, 11, 30): text},
+            },
+          ),
+        ).value;
+        expect(
+          times(CheckNumberUse.timesAtLeast, 0.8, 'minutes: 0.1; minutes: 0.7'),
+          1,
+        );
+        expect(
+          times(CheckNumberUse.timesAtMost, 0.3, 'minutes: 0.1; minutes: 0.2'),
+          1,
+        );
       });
     });
   });
@@ -713,14 +846,15 @@ void main() {
       });
 
       test('any: one open at-least rule on course is enough', () {
+        // Neither the lagging rule nor the open cap reaches; `reaches` alone
+        // does, and under All the same rules read behind.
+        final rules = [lags, cap, reaches];
+        final ahead4 = [monday, ...ahead];
         expect(
-          mixed(
-            [lags, reaches],
-            [monday, ...ahead],
-            match: CheckMatch.any,
-          ).hint,
+          mixed(rules, ahead4, match: CheckMatch.any).hint,
           CheckHint.onCourse,
         );
+        expect(mixed(rules, ahead4).hint, CheckHint.behind);
       });
 
       test('behind is judged over the open rules; a lost one is out', () {
@@ -754,6 +888,102 @@ void main() {
         expect(on(15).hint, CheckHint.none);
         expect(on(16).rules.single.behind, isTrue);
         expect(on(16).hint, CheckHint.behind);
+      });
+
+      test('the pace on a 31-day month and a 365-day year', () {
+        CheckPeriodResult on(DateRange period, TargetPeriod p, DateTime d) =>
+            CalendarCheckEvaluator.judge(
+              check([rule(CheckMeasure.times, target: 10)], period: p),
+              period,
+              setOf([e], const []),
+              today: d,
+            );
+        final december = span(day(2026, 12, 1), day(2026, 12, 31));
+        DateTime dec(int date) => day(2026, 12, date);
+        expect(on(december, TargetPeriod.month, dec(15)).hint, CheckHint.none);
+        expect(
+          on(december, TargetPeriod.month, dec(16)).hint,
+          CheckHint.behind,
+        );
+        final year = span(day(2026, 1, 1), day(2026, 12, 31));
+        // The 182nd day of 2026 is 1 July, the 183rd 2 July.
+        expect(
+          on(year, TargetPeriod.year, day(2026, 7, 1)).hint,
+          CheckHint.none,
+        );
+        expect(
+          on(year, TargetPeriod.year, day(2026, 7, 2)).hint,
+          CheckHint.behind,
+        );
+      });
+
+      test('exactly at the pace is not behind; a minute under is', () {
+        // 2.45 hours on a week's Thursday: 2.45 × 4 ÷ 7 is 1.4 hours, 84
+        // minutes — which floating point reads as 1.4000000000000001.
+        CheckRuleResult hours(int minutes) => only(
+          rule(CheckMeasure.hours, target: 2.45),
+          setOf(
+            [
+              ev(
+                'h',
+                time: EventTime(startMinute: 600, durationMinutes: minutes),
+              ),
+            ],
+            [s('h', day(2026, 11, 30))],
+          ),
+          today: thursday,
+        );
+        expect(hours(84).behind, isFalse);
+        expect(hours(83).behind, isTrue);
+      });
+
+      test('behind only for measures that add up (AR)', () {
+        final friday = day(2026, 12, 4);
+        CheckHint hintOf(CheckRule r, [String? text]) =>
+            CalendarCheckEvaluator.judge(
+              check([r]),
+              week,
+              setOf(
+                [e],
+                [if (text != null) monday],
+                overrides: {
+                  'e': {day(2026, 11, 30): ?text},
+                },
+              ),
+              today: friday,
+            ).hint;
+        final highest = rule(
+          CheckMeasure.number,
+          target: 80,
+          number: const CheckNumber(key: 'kg', use: CheckNumberUse.highest),
+        );
+        expect(hintOf(highest), CheckHint.none, reason: 'nothing logged');
+        expect(hintOf(highest, 'kg: 60'), CheckHint.none);
+        expect(hintOf(highest, 'kg: 79'), CheckHint.none);
+        expect(
+          hintOf(rule(CheckMeasure.missed, target: 2)),
+          CheckHint.none,
+          reason: 'no one works toward missing',
+        );
+        expect(
+          hintOf(rule(CheckMeasure.times, target: 5)),
+          CheckHint.behind,
+          reason: 'times adds up',
+        );
+      });
+
+      test('any: behind only when every open rule adds up and lags (AR)', () {
+        // An open "at most" can still keep the week, so nothing is said.
+        expect(
+          mixed([lags, cap], [monday], match: CheckMatch.any).hint,
+          CheckHint.none,
+        );
+        // Days: 1 + Thursday to Sunday reaches 5, so open; 1 < 5 × 4 ÷ 7.
+        final lagsInDays = rule(CheckMeasure.days, target: 5);
+        expect(
+          mixed([lags, lagsInDays], [monday], match: CheckMatch.any).hint,
+          CheckHint.behind,
+        );
       });
 
       test('a daily check is never behind in the morning', () {

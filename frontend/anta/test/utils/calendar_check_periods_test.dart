@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_check_metrics.dart';
@@ -79,11 +80,18 @@ void main() {
     test('a late-evening local moment belongs to its local calendar day', () {
       // `createdAt` is read through the local day, so a check made at 23:30
       // on a DST change day starts that day — in any zone the suite runs in.
+      // The early-morning moments are the other half: a day read through
+      // UTC moves a late evening west of Greenwich and an early morning
+      // east of it, so one of the two fails in any zone but UTC itself.
       for (final at in [
         DateTime(2026, 3, 29, 23, 30),
         DateTime(2026, 10, 25, 23, 59),
         DateTime(2026, 3, 8, 23, 45),
         DateTime(2026, 11, 1, 23, 15),
+        DateTime(2026, 3, 29, 0, 30),
+        DateTime(2026, 10, 25, 0, 15),
+        DateTime(2026, 3, 8, 0, 45),
+        DateTime(2026, 11, 1, 0, 5),
       ]) {
         final made = CalendarCheck(
           id: 'c',
@@ -365,26 +373,150 @@ void main() {
         weekStart: DateTime.saturday,
       );
       final days = periods(TargetPeriod.day);
+      int slot(CheckTimeframe f, CalendarCheckPeriods p, DateTime start) =>
+          f.slotOf(p, start, today: today);
       expect(saturdayWeek.start, day(2026, 11, 28));
-      expect(saturdayWeek.slotOf(days, day(2026, 11, 28)), 0);
-      expect(saturdayWeek.slotOf(days, day(2026, 12, 4)), 6);
+      expect(slot(saturdayWeek, days, day(2026, 11, 28)), 0);
+      expect(slot(saturdayWeek, days, day(2026, 12, 4)), 6);
       final month = frame(CheckScale.month, day(2026, 8, 1));
-      expect(month.slotOf(days, day(2026, 8, 17)), 16);
+      expect(slot(month, days, day(2026, 8, 17)), 16);
       final weeks = periods(TargetPeriod.week);
       // August 2026's weeks by their Thursdays: Aug 3, 10, 17, 24.
-      expect(month.slotOf(weeks, day(2026, 8, 3)), 0);
-      expect(month.slotOf(weeks, day(2026, 8, 24)), 3);
+      expect(slot(month, weeks, day(2026, 8, 3)), 0);
+      expect(slot(month, weeks, day(2026, 8, 24)), 3);
+      expect(slot(month, weeks, day(2026, 8, 31)), -1, reason: 'September');
       final october = frame(CheckScale.month, day(2026, 10, 1));
       expect(
-        october.slotOf(weeks, day(2026, 9, 28)),
+        slot(october, weeks, day(2026, 9, 28)),
         0,
         reason: 'Sep 28 – Oct 4 has its Thursday in October',
       );
       final year = frame(CheckScale.year, day(2026, 1, 1));
-      expect(year.slotOf(weeks, day(2025, 12, 29)), 0);
-      expect(year.slotOf(weeks, day(2026, 12, 28)), 52);
-      expect(year.slotOf(periods(TargetPeriod.month), day(2026, 9, 1)), 8);
-      expect(month.slotOf(periods(TargetPeriod.month), day(2026, 8, 1)), 0);
+      expect(slot(year, weeks, day(2025, 12, 29)), 0);
+      expect(slot(year, weeks, day(2026, 12, 28)), 52);
+      expect(slot(year, periods(TargetPeriod.month), day(2026, 9, 1)), 8);
+      expect(slot(month, periods(TargetPeriod.month), day(2026, 8, 1)), 0);
+    });
+
+    group('the running week is listed where today is (AS)', () {
+      const weekStarts = [DateTime.monday, DateTime.saturday, DateTime.sunday];
+      CheckTimeframe holding(CheckScale scale, DateTime d, int weekStart) =>
+          CheckTimeframe.holding(scale, d, weekStart: weekStart);
+      DateTime after(DateTime d) => DateTime.utc(d.year, d.month, d.day + 1);
+
+      // (A) Today in a month's last days, the running week's middle day in
+      // the next month: 30 November 2026 is a Monday; 30 December 2025 a
+      // Tuesday, and 31 December 2028 a Sunday.
+      for (final (weekStart, on, scale) in [
+        for (final w in weekStarts) (w, day(2026, 11, 30), CheckScale.month),
+        (DateTime.monday, day(2025, 12, 30), CheckScale.year),
+        (DateTime.saturday, day(2028, 12, 31), CheckScale.year),
+        (DateTime.sunday, day(2028, 12, 31), CheckScale.year),
+      ]) {
+        test('A: ${scale.name}, week start $weekStart, $on: last', () {
+          final weeks = periods(TargetPeriod.week, weekStart);
+          final running = weeks.startOf(on);
+          final here = holding(scale, on, weekStart);
+          final next = holding(scale, after(here.end), weekStart);
+          expect(next.holds(weeks.middleOf(running)), isTrue, reason: 'case');
+          final listed = here.periodsIn(weeks, today: on);
+          expect(listed.last, running);
+          expect(here.slotOf(weeks, running, today: on), listed.length - 1);
+          expect(next.periodsIn(weeks, today: on), isNot(contains(running)));
+          final closed = after(weeks.endOf(running));
+          expect(
+            here.periodsIn(weeks, today: closed),
+            isNot(contains(running)),
+            reason: 'closed, it belongs to its middle day',
+          );
+          expect(next.periodsIn(weeks, today: closed).first, running);
+          expect(next.slotOf(weeks, running, today: closed), 0);
+        });
+      }
+
+      // (B) Today in a month's first days, the running week's middle day in
+      // the month before: 1 January 2027 is a Friday, so the same day is a
+      // month's and a year's edge under each week start.
+      for (final weekStart in weekStarts) {
+        for (final scale in [CheckScale.month, CheckScale.year]) {
+          test('B: ${scale.name}, week start $weekStart: first, slot 0', () {
+            final on = day(2027, 1, 1);
+            final weeks = periods(TargetPeriod.week, weekStart);
+            final running = weeks.startOf(on);
+            final here = holding(scale, on, weekStart);
+            final before = holding(scale, day(2026, 12, 1), weekStart);
+            expect(before.holds(weeks.middleOf(running)), isTrue);
+            final listed = here.periodsIn(weeks, today: on);
+            expect(listed.first, running);
+            expect(here.slotOf(weeks, running, today: on), 0);
+            if (scale == CheckScale.month) {
+              final own = [weeks.next(running)];
+              while (own.length < 4) {
+                own.add(weeks.next(own.last));
+              }
+              expect(listed, [running, ...own], reason: 'its own four after');
+            }
+            expect(
+              before.periodsIn(weeks, today: on),
+              isNot(contains(running)),
+            );
+            final closed = after(weeks.endOf(running));
+            expect(before.periodsIn(weeks, today: closed).last, running);
+            final firstOwn = weeks.next(running);
+            expect(here.periodsIn(weeks, today: closed).first, firstOwn);
+            expect(here.slotOf(weeks, firstOwn, today: closed), 0);
+          });
+        }
+      }
+
+      test('every day of 2024–2032: the slots suffice, each week once', () {
+        final failures = <String>[];
+        for (final weekStart in weekStarts) {
+          final weeks = periods(TargetPeriod.week, weekStart);
+          for (
+            var on = day(2024, 1, 1);
+            !on.isAfter(day(2032, 12, 31));
+            on = after(on)
+          ) {
+            final month = holding(CheckScale.month, on, weekStart);
+            final year = holding(CheckScale.year, on, weekStart);
+            if (month.periodsIn(weeks, today: on).length >
+                CheckMetrics.monthWeekSlots) {
+              failures.add('$weekStart $on: month slots');
+            }
+            if (year.periodsIn(weeks, today: on).length >
+                CheckMetrics.yearWeekSlots) {
+              failures.add('$weekStart $on: year slots');
+            }
+            // A check whose first week holds the day 100 days back: the
+            // timeframes from the one before that week's to the one after
+            // today's list each of its weeks up to the running one once.
+            final first = weeks.startOf(
+              DateTime.utc(on.year, on.month, on.day - 100),
+            );
+            final running = weeks.startOf(on);
+            final expected = weeks.periodsBetween(first, on);
+            for (final scale in [CheckScale.month, CheckScale.year]) {
+              final last = holding(scale, on, weekStart).stepped(1);
+              final seen = <DateTime>[];
+              for (
+                var frame = holding(scale, first, weekStart).stepped(-1);
+                !frame.start.isAfter(last.start);
+                frame = frame.stepped(1)
+              ) {
+                seen.addAll([
+                  for (final s in frame.periodsIn(weeks, today: on))
+                    if (!s.isBefore(first) && !s.isAfter(running)) s,
+                ]);
+              }
+              if (!listEquals(seen, expected)) {
+                failures.add('$weekStart $on: ${scale.name} lists $seen');
+              }
+            }
+          }
+        }
+        expect(failures, isEmpty);
+      });
     });
 
     // The pages spec §2.4's table "Which form, per group and scale", cell by

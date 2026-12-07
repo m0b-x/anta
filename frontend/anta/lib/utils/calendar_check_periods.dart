@@ -258,9 +258,13 @@ final class CheckTimeframe extends Equatable {
       start.isAfter(CalendarCheckPeriods.historyFloor(today));
 
   /// The starts of the periods of [periods] this timeframe lists, oldest
-  /// first (P): a shorter period by its middle day, the same scale the one
-  /// period, a longer one the period holding `min(end, today)` while this
-  /// timeframe holds [today], else the one holding [end].
+  /// first (P, AS): the same scale the one period; a longer one the period
+  /// holding `min(end, today)` while this timeframe holds [today], else the
+  /// one holding [end]; a shorter one by its middle day — except the running
+  /// period, the one holding [today], which is listed here exactly when
+  /// this timeframe holds [today], wherever its middle day lies. So on 30
+  /// December the week to 3 January is the year's last, not the next one's
+  /// first, and it moves to its middle day's timeframe once it closes.
   List<DateTime> periodsIn(
     CalendarCheckPeriods periods, {
     required DateTime today,
@@ -269,36 +273,42 @@ final class CheckTimeframe extends Equatable {
     if (!CalendarCheckPeriods.isShorter(periods.period, scale.period)) {
       return [periods.startOf(holds(today) ? today : end)];
     }
+    final running = periods.startOf(today);
+    final holdsToday = holds(today);
     return [
       for (final s in periods.periodsBetween(start, end))
-        if (holds(periods.middleOf(s))) s,
+        if (s == running ? holdsToday : holds(periods.middleOf(s))) s,
     ];
   }
 
   /// The slot a period of [periods] starting [periodStart] takes in this
   /// timeframe's strip (the pages spec §2.4): a week of days by the day's
   /// place from the week start, a month of days by the day of the month
-  /// less one, a month or a year of weeks by the week's index among this
-  /// timeframe's weeks, a year of months by the month less one; the one
+  /// less one, a month or a year of months by the month less one; the one
   /// period of an equal or longer check is slot 0.
-  int slotOf(CalendarCheckPeriods periods, DateTime periodStart) {
+  ///
+  /// A month or a year of weeks is the week's index among those
+  /// [periodsIn] lists as of [today], left-aligned (AS): a running week
+  /// whose middle day is in the month before takes slot 0 and pushes the
+  /// month's own weeks one along. −1 for a week this timeframe does not
+  /// list.
+  int slotOf(
+    CalendarCheckPeriods periods,
+    DateTime periodStart, {
+    required DateTime today,
+  }) {
     if (!CalendarCheckPeriods.isShorter(periods.period, scale.period)) return 0;
     return switch ((periods.period, scale)) {
       (TargetPeriod.day, CheckScale.month) => periodStart.day - 1,
       (TargetPeriod.day, _) =>
         CalendarCheckPeriods.dayCount(start, periodStart) - 1,
-      (TargetPeriod.week, _) =>
-        (CalendarCheckPeriods.dayCount(_firstWeekOf(periods), periodStart) -
-                1) ~/
-            DateTime.daysPerWeek,
+      (TargetPeriod.week, _) => periodsIn(
+        periods,
+        today: today,
+      ).indexOf(periodStart),
       (TargetPeriod.month, _) => periodStart.month - 1,
       _ => 0,
     };
-  }
-
-  DateTime _firstWeekOf(CalendarCheckPeriods periods) {
-    final first = periods.startOf(start);
-    return holds(periods.middleOf(first)) ? first : periods.next(first);
   }
 
   /// The slots a strip of [period] has on [scale] (fixed so a step never

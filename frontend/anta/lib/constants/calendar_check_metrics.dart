@@ -85,17 +85,25 @@ abstract final class CheckMetrics {
   /// as twelve month shares instead.
   static const int yearWeekSlots = 53;
 
-  /// Samplings `CalendarCheckReportService` keeps: a timeframe's spans and a
-  /// few history years.
-  static const int memoSamplings = 16;
+  /// Samplings `CalendarCheckReportService` keeps: a page reads its
+  /// timeframe and, for the streaks, the current year and five more — each
+  /// as a calendar-year span and a week-aligned one.
+  static const int memoSamplings = 32;
 
-  /// Judged calendar years it keeps: every check's whole history —
-  /// `historyYears + 1` calendar years — with one to spare.
-  static const int memoYears = maxChecks * (historyYears + 2);
+  /// Judged periods it keeps across its history years — a bound by weight,
+  /// since a daily check's year holds 366 periods and a yearly one's one.
+  static const int memoPeriods = 20000;
 
   /// Texts a rule's "containing" filter keeps folded, by text: what one
   /// timeframe's periods re-read for every rule and every check.
   static const int foldedTextCacheSize = 512;
+
+  /// The characters those folded texts may hold together. The keys are the
+  /// app's own strings, held anyway; the values are the folded copies, the
+  /// memo's whole cost — and since the filter reads a text whole, one text
+  /// can be long. About what the count bound allowed while texts were cut
+  /// to `scanMaxChars`; one text longer than this is still kept, alone.
+  static const int foldedTextCacheChars = foldedTextCacheSize * 2048;
 
   /// A strip's tile height (`pages.md` §6): the year strip's
   /// `yearTileHeight`, named for checks.

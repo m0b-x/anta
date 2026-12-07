@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../constants/analytics_metrics.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/occurrence_descriptions.dart';
@@ -72,7 +74,7 @@ typedef _Taken = ({ReportSample sample, CalendarEvent event, _Kind kind});
 abstract final class CalendarCheckEvaluator {
   /// Why [check] is not judged, or null: unreadable (§4.2); a rule whose
   /// category ids name none [isMyCategory] knows (Z); a stored pattern, or
-  /// an empty label, its reader refuses (K).
+  /// an empty label, its reader refuses (AI).
   static CheckBlock? blockOf(
     CalendarCheck check, {
     required bool Function(String categoryId) isMyCategory,
@@ -94,21 +96,30 @@ abstract final class CalendarCheckEvaluator {
   }
 
   /// Texts folded for a "containing" filter, by text: the folding depends on
-  /// the text alone, so one memo serves every set, rule and period.
+  /// the text alone, so one memo serves every set, rule and period. Bounded
+  /// by the characters it holds as well as by its count: the filter reads a
+  /// text whole, and a repeating event hands every one of its occurrences
+  /// the same long description.
   static final LruCache<String, String> _foldedTexts = LruCache(
     maxSize: CheckMetrics.foldedTextCacheSize,
+    maxWeight: CheckMetrics.foldedTextCacheChars,
+    weigh: (folded) => folded.length,
   );
 
-  /// [text] folded for a filter, its first `CheckMetrics.scanMaxChars` only
-  /// — as far as the number reader reads.
+  /// The folded-text memo's entries and characters: the seam that proves a
+  /// long text is folded once and the memo stays within its bound.
+  @visibleForTesting
+  static ({int length, int weight}) get foldedTextMemo =>
+      (length: _foldedTexts.length, weight: _foldedTexts.weight);
+
+  /// [text] folded for a filter, the whole of it (§4.4): the
+  /// `CheckMetrics.scanMaxChars` cut is the number reader's alone. Every
+  /// text is kept, a long one too, under the memo's bound by weight.
   static String _folded(String text) {
-    final scanned = text.length > CheckMetrics.scanMaxChars
-        ? text.substring(0, CheckMetrics.scanMaxChars)
-        : text;
-    final cached = _foldedTexts.get(scanned);
+    final cached = _foldedTexts.get(text);
     if (cached != null) return cached;
-    final folded = normalizeForSearch(scanned);
-    _foldedTexts.put(scanned, folded);
+    final folded = normalizeForSearch(text);
+    _foldedTexts.put(text, folded);
     return folded;
   }
 
@@ -394,25 +405,41 @@ abstract final class CalendarCheckEvaluator {
     return CheckRuleState.open;
   }
 
-  /// The goals' linear pace (§4.6, the Report's G1): a growing at-least
-  /// rule under target × elapsed ÷ days, today counted — read only once
-  /// more than `goalBehindMinElapsed` of the period has elapsed, as the
-  /// goals' insight reads it, and never in a period of one day, which would
-  /// read "behind" from midnight until it is done.
+  /// Whether [rule]'s value adds up day by day, so a pace means something
+  /// (AR): a highest is one occurrence's value, "at least n missed" is no
+  /// target anyone works toward, and an average or a lowest never grows.
+  static bool _addsUp(CheckRule rule) => switch (rule.measure) {
+    CheckMeasure.missed => false,
+    CheckMeasure.number => switch (rule.number?.use) {
+      CheckNumberUse.total ||
+      CheckNumberUse.timesAtLeast ||
+      CheckNumberUse.timesAtMost => true,
+      _ => false,
+    },
+    _ => true,
+  };
+
+  /// The goals' linear pace (§4.6, the Report's G1): an at-least rule that
+  /// adds up, under target × elapsed ÷ days by more than the tolerance,
+  /// today counted — read only once more than `goalBehindMinElapsed` of the
+  /// period has elapsed, as the goals' insight reads it, and never in a
+  /// period of one day, which would read "behind" from midnight until it is
+  /// done.
   static bool _isBehind(
     CheckRule rule,
     num? value,
     DateRange span,
     DateTime today,
   ) {
-    if (!_grows(rule) || rule.comparison != CheckComparison.atLeast) {
+    if (!_addsUp(rule) || rule.comparison != CheckComparison.atLeast) {
       return false;
     }
     final days = CalendarCheckPeriods.dayCount(span.start, span.end);
     if (days <= 1) return false;
     final elapsed = CalendarCheckPeriods.dayCount(span.start, today);
     if (elapsed / days <= AnalyticsMetrics.goalBehindMinElapsed) return false;
-    return (value ?? 0) < rule.target * elapsed / days;
+    return (value ?? 0) <
+        rule.target * elapsed / days - CheckRuleResult.tolerance;
   }
 
   /// The hint of an open running period, over the rules still open — a
@@ -420,7 +447,9 @@ abstract final class CalendarCheckEvaluator {
   /// under `all`, every open at-least rule's planned figure reaches its
   /// target, and there is one; under `any`, one does. An open at-most rule
   /// cannot be secured before the close, so it never vetoes. Behind: under
-  /// `all`, an open rule is behind; under `any`, every open rule is.
+  /// `all`, an open rule is behind; under `any`, every open rule is — so an
+  /// open at-most, average or lowest rule, never behind, silences it (AR):
+  /// that rule can still keep the period.
   static CheckHint _hintOf(List<CheckRuleResult> rules, {required bool any}) {
     final open = [
       for (final r in rules)
