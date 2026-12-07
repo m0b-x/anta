@@ -49,18 +49,20 @@ No form primitive changes and no new one: every row below is `FormMeterRow`, `Fo
 | --- | --- |
 | Title | the timeframe: week `ReportLabels.weekSpan(start, end)` ("Nov 30 – Dec 6", de "30. Nov. – 6. Dez."), month `DateFormat.yMMMM`, year `DateFormat.y`. `titleTemplates`: `ReportBand`'s list without its menu labels — the year, the twelve `yMMMM`, and per month a same-year and a cross-year week span with two-digit days — so a step or a scale change never moves the body. |
 | Title tap = the scale | `onTitleTap` opens `showFormMenu(alignment: FormMenuAlignment.center)` anchored to the title, `FormMetrics.menuWidth`, three `FormMenuChoiceItem` radio rows: Week (`Icons.view_week_rounded`, `calendarFormatWeek`, id `checks-scale-week`), Month (`Icons.calendar_view_month_rounded`, `dayListModeMonth`, `checks-scale-month`), Year (`Icons.calendar_today_rounded`, `dayListModeYear`, `checks-scale-year`). `titleTooltip` `calendarCheckScaleTooltip` "Week, month or year". A pick writes `SettingsKeys.checksScale` and opens the new scale's timeframe holding `min(shown timeframe's end, today)` (default B). |
-| Count line | the summary (default A): `calendarCheckSummary` "{kept} kept · {missed} missed · {open} open", a figure at 0 dropped ("3 kept · 2 open"); `subtitleTemplate` "88 kept · 88 missed · 88 open" in the locale; a no-break space `' '` while loading or with no check. A check counts **kept** in a timeframe when every decided period in it is kept, **missed** when any is missed, **open** when none is decided; left-out periods pass; paused, needs-a-category and newer-version checks are not counted. |
+| Count line | the summary (default A): `calendarCheckSummary` "{kept} kept · {missed} missed · {open} open", a figure at 0 dropped ("3 kept · 2 open"); `subtitleTemplate` "88 kept · 88 missed · 88 open" in the locale; a no-break space `' '` while loading or with no check. A check counts **kept** in a timeframe when every decided period in it is kept, **missed** when any is missed, **open** when none is decided; left-out periods pass; paused, needs-a-category and newer-version checks are not counted. *(Since record BF, 2026-12-07: once a read has lasted `CheckMetrics.readingCueDelay` the line reads `calendarCheckReading`, "Reading your events…", until the list lands. The nav fits its count line on one line by shrinking it, so `subtitleTemplate` does nothing without `compactSubtitle`, and the page passes none.)* |
 | ◄ | `onPrevious` null (38 %) at the timeframe holding today − `CheckMetrics.historyYears`. Tooltip `overviewPeriodPrevious`. |
 | ► | null on the running timeframe (record P) — disabled in place, never hidden. Tooltip `overviewPeriodNext`. |
 | Today slot | null on the running timeframe; else returns to it. Tooltip `overviewPeriodHome(<running timeframe's title>)`. |
 | Ids | `checks-nav-previous` / `-next` / `-today` / `-title`. |
-| Height (measured, ±1) | **52 / 97 / 146 dp** at 1.0 / 1.3 / 2.0 (the Report's band is 74 / 93 / 142; at 1.3 the render's templates were German, an en build may measure 93). The count line shrinks to fit at 2.0 as the nav's rule says (`checks_fold_de_light_2.0`). |
+| Height (measured, ±1) | **52 / 97 / 146 dp** at 1.0 / 1.3 / 2.0 (the Report's band is 74 / 93 / 142; at 1.3 the render's templates were German, an en build may measure 93). *As built (the design review, 2026-12-07): at 1.3 the band is 97 dp where a title template wraps to two lines — German — and 64 dp where none does — English.* The count line shrinks to fit at 2.0 as the nav's rule says (`checks_fold_de_light_2.0`). |
 
 ### 2.3 The body
 
 `CustomScrollView` in a `Semantics(container: true, identifier: checks-body)` → `SliverPadding(left/right RowMetrics.groupInset, top FormMetrics.bodyTop, bottom FormMetrics.bodyBottom + max(viewInsets.bottom, viewPadding.bottom))`. Per group (record R), in the order Every day · Every week · Every month · Every year · Paused, a group drawn only when it holds a check: `FormSectionLabel` (`calendarCheckEveryDay` … `calendarCheckPausedSection`) then the rows as one keyed `SliverList.builder` of `FormRowShell(first, last)` (≤ 50 rows; the group look is `FormRowGroup`'s). Groups separated by the shell's `trailingGap` (`RowMetrics.groupGap`). No `Card`, no elevation. The page answers `RouteSubscription` as the Report does.
 
-### 2.4 The check row — `CalendarCheckRow` (a composition, `lib/widgets/calendar_check_row.dart`)
+### 2.4 The check row — `CalendarCheckListRow` (a composition, `lib/widgets/calendar_check_list_row.dart`)
+
+*(Specified as `CalendarCheckRow` in `calendar_check_row.dart`; built with `List` in both names, since `CalendarCheckRow` is the `calendar_checks` table's row class. A check's page keeps §3's `CalendarCheckRuleRow`.)*
 
 One `FormMeterRow`:
 
@@ -68,7 +70,7 @@ One `FormMeterRow`:
 | --- | --- |
 | `leading` | null — a check has no avatar (a colour or icon per check is deferred, record §9); text at `RowMetrics.groupInset`, hairline at `dividerIndentPlain` (16). |
 | `label` | the check's name, else the derived name (`CheckLabels`); 15 / 500 `onSurface`, the primitive's two lines then an ellipsis. |
-| `labelTrailing` | `reportLabelEnd(state: <the row's state glyph, §5>, opens: <the row opens>)` — glyph, `ReportMetrics.cueGap`, `FormChevron`. A newer-version row opens its page (default F), so every row carries the chevron. |
+| `labelTrailing` | `reportLabelEnd(state: <the row's state glyph, §5>, opens: <the row opens>)` — glyph, `ReportMetrics.cueGap`, `FormChevron`. A newer-version row opens its page (default F), so every row carries the chevron. *(Since the design review, 2026-12-07: a row with no state — a past timeframe, record AP — keeps the glyph's slot as an empty box, so a name wraps the same with a glyph and without.)* |
 | `caption` | §2.5's words; `captionLines` from templates (§2.5), never the value. |
 | meter or marks | **form 1** — the timeframe holds one period of the check (equal scale, or the check's period is longer): `fraction` = one rule: value ÷ target (clamped; `atMost` alike, full at the limit); several rules: `all` satisfied ÷ rules, `any` the best rule's value ÷ target. **forms 2 and 3** — the timeframe holds several: `chart: CalendarCheckStrip` (§2.6) and no fraction. |
 | `meterColor` | `primary`; `onSurfaceVariant` when the row's state is missed (lost or closed missed) — a full `primary` bar on a missed "at most" read as success in the render (`checks_dark_1.0`, the mobility row). |
@@ -118,6 +120,8 @@ Separator ` · `, first figure bare where the unit is the measure's (the details
 
 **Templates.** One line count per group, at the group's caption width (`groupWidth − RowMetrics.groupInset − FormMetrics.rowEndPadding`: 300 dp at 360, 352 at 412), the most any template of the group's checks wraps to: every caption form above that the row can take, figures written in `ReportMetrics.goalTemplateDigit` with **the check's own target's digit count** (value one digit more), the streak as `ReportMetrics.goalTemplateStreak`, the locale's longest weekday name for "by {day}", the longest short date for a month or a year. Re-measured on a change of width, scale, locale, week start or the group's check definitions, never on a value — the Goals card's memo. Measured (360; 1.0 / 1.3 / 2.0): form 1 running en 1 / 2 / 2, de 1 / 2 / 3, ro 1 / 2 / 3; forms 2 / 3 en 1 / 2 / 2, de 2 / 2 / 3, ro 2 / 2 / 3; past and paused en 1 / 1 / 1, de 1 / 1 / 2. A three-digit hours template with page-wide 8s ran 2 lines at en 1.0 and left a blank line in every week row — hence the per-target digits.
 
+*(Since record BC, 2026-12-07: the count is per row, over that check's own templates — one check with a long template added a blank line to every row of its group, 84 dp where the table above says 66. A check stopped by what it is — needs a category, a pattern that cannot be read, a newer version — is sized over its block's words alone; the target is written as the caption writes it, and only what varies in 8s. The layout is memoised on the width, the text scale, the style, the direction and the template strings. The measured counts above are those of a one-digit "times" check.)*
+
 ### 2.6 The marks — `CalendarCheckStrip` + `CalendarCheckStripPainter` (`lib/widgets/calendar_check_strip.dart`, new)
 
 One widget, one painter, used by the row (forms 2 and 3) and by a check's page (§3.3). `CalendarCheckStrip({required List<CheckMark> marks, required int slots, bool dimmed = false, List<CheckStripLabel>? axis})`; `ExcludeSemantics` always — the row or the strip row speaks for it.
@@ -134,6 +138,8 @@ Geometry: height `CheckMetrics.markHeight` (16) at the text column's width; pitc
 | after today | a 1 dp ring (`CheckMetrics.futureRingWidth`) — the year strip's "ahead" | `outline` | a hollow tile with a thin edge |
 | before the check began, a blank slot | nothing | — | an empty slot |
 | a month's share (form 3) | the tile in the track colour, filled from the bottom to `max(missedMarkHeight, share × height)`; a month with decided periods and none kept draws the missed stub on the track; the running month adds the running ring; a month after today the future ring; a month before the start nothing | fill `primary`, track `rowDivider` | the fill's height |
+
+*(Since record BD, 2026-12-07, after both reviews of the build: the running month's share draws its track and fill inset by its ring's width and `CheckMetrics.runningKeylineWidth` (1), so the ring stands clear of a full share; a strip with no mark at all — a check that cannot be judged, a timeframe wholly before the check began — paints every slot as a track tile, where a strip with any mark keeps its blank slots blank; and the heavy ring or the thin ring with its tick is chosen once per paint from the unsnapped tile width, so every day of a month wears the same.)*
 
 ### 2.7 The empty state and the scoped empty state
 
@@ -255,7 +261,7 @@ The sheet: `check-period-close`, `check-period-exclude`, `checkPeriodRule(n)` �
 
 | Surface | 1.3 | 2.0 | German |
 | --- | --- | --- | --- |
-| Band | 97 dp; the title one line | 146 dp; the week span on two lines, the count line shrinks to fit (nav rule) | "30. Nov. – 6. Dez." two lines at 2.0 |
+| Band | 97 dp in German, 64 dp in English as built (§2.2); the title one line | 146 dp; the week span on two lines, the count line shrinks to fit (nav rule) | "30. Nov. – 6. Dez." two lines at 2.0 |
 | Check rows | a running timeframe's caption reserves two lines (100.8 dp) | 144 en / 176–180 de; names wrap to their two lines then ellipsize (user text) | de forms 2 / 3 need two lines already at 1.0 (96 dp) |
 | Strip | does not scale; the axis scales down to its pitch | the same | narrow letters on 53 weeks |
 | Rule rows | the avatar until `compactLeadingTextScale` (1.6), then the glyph | a long rule sentence ellipsizes at two lines (`detail_de_light_2.0`: "Cardio · mindestens 5…") — spoken whole | |
