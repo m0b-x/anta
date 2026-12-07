@@ -1,159 +1,10 @@
 import '../constants/calendar_check_metrics.dart';
 import '../models/calendar_check.dart';
 import '../services/folder_search_service.dart';
+import 'calendar_check_pattern.dart';
 import 'lru_cache.dart';
 
-/// Why a custom pattern is not run (K).
-enum CheckPatternProblem { empty, tooLong, invalid, tooSlow }
-
-/// The guard a custom pattern passes before it runs (K): Dart's engine
-/// backtracks, and the forms refused here are the ones that take minutes on
-/// a short text.
-abstract final class CheckPattern {
-  /// What stops [pattern] from running, or null when it may: empty; longer
-  /// than `CheckMetrics.patternMaxLength`; not compiling; or, from one scan
-  /// that skips escapes and character classes, a group holding a repeat or
-  /// a `|` that is itself repeated, a back-reference, or more than
-  /// `CheckMetrics.patternMaxRepeats` unbounded repeats.
-  static CheckPatternProblem? problemOf(String pattern) {
-    if (pattern.isEmpty) return CheckPatternProblem.empty;
-    if (pattern.length > CheckMetrics.patternMaxLength) {
-      return CheckPatternProblem.tooLong;
-    }
-    try {
-      RegExp(pattern, caseSensitive: false, multiLine: true, unicode: true);
-    } on FormatException {
-      return CheckPatternProblem.invalid;
-    }
-    return _isSlow(pattern) ? CheckPatternProblem.tooSlow : null;
-  }
-
-  static bool _isSlow(String p) {
-    // Per open group: whether it holds a repeat, whether it holds a `|`.
-    final groups = <({bool repeat, bool alt})>[(repeat: false, alt: false)];
-    var unbounded = 0;
-    var i = 0;
-    void mark({bool repeat = false, bool alt = false}) {
-      final top = groups.removeLast();
-      groups.add((repeat: top.repeat || repeat, alt: top.alt || alt));
-    }
-
-    while (i < p.length) {
-      final c = p[i];
-      if (c == r'\') {
-        if (i + 1 < p.length) {
-          final n = p[i + 1];
-          if (RegExp(r'[1-9]').hasMatch(n) || n == 'k') return true;
-        }
-        i += 2;
-        i = _quantified(p, i, onRepeat: mark, onUnbounded: () => unbounded++);
-        continue;
-      }
-      if (c == '[') {
-        i = _classEnd(p, i);
-        i = _quantified(p, i, onRepeat: mark, onUnbounded: () => unbounded++);
-        continue;
-      }
-      if (c == '(') {
-        groups.add((repeat: false, alt: false));
-        i = _groupBodyStart(p, i);
-        continue;
-      }
-      if (c == ')') {
-        final inner = groups.length > 1
-            ? groups.removeLast()
-            : (repeat: false, alt: false);
-        var repeated = false;
-        i = _quantified(
-          p,
-          i + 1,
-          onRepeat: ({bool repeat = false, bool alt = false}) {
-            repeated = true;
-            mark(repeat: true);
-          },
-          onUnbounded: () => unbounded++,
-        );
-        if (repeated && (inner.repeat || inner.alt)) return true;
-        // A group's repeats and alternatives are its parent's too, so a
-        // repeat two groups out still sees them.
-        mark(repeat: inner.repeat, alt: inner.alt);
-        if (unbounded > CheckMetrics.patternMaxRepeats) return true;
-        continue;
-      }
-      if (c == '|') {
-        mark(alt: true);
-        i++;
-        continue;
-      }
-      i = _quantified(p, i + 1, onRepeat: mark, onUnbounded: () => unbounded++);
-      if (unbounded > CheckMetrics.patternMaxRepeats) return true;
-    }
-    return unbounded > CheckMetrics.patternMaxRepeats;
-  }
-
-  /// Past a `(` and its `?:`, `?=`, `?!`, `?<=`, `?<!` or `?<name>` prefix.
-  static int _groupBodyStart(String p, int open) {
-    var i = open + 1;
-    if (i >= p.length || p[i] != '?') return i;
-    i++;
-    if (i < p.length && p[i] == '<') {
-      i++;
-      if (i < p.length && (p[i] == '=' || p[i] == '!')) return i + 1;
-      final close = p.indexOf('>', i);
-      return close < 0 ? p.length : close + 1;
-    }
-    return i + 1;
-  }
-
-  /// Past the character class opening at [open], escapes inside it skipped.
-  static int _classEnd(String p, int open) {
-    var i = open + 1;
-    if (i < p.length && p[i] == '^') i++;
-    if (i < p.length && p[i] == ']') i++;
-    while (i < p.length && p[i] != ']') {
-      i += p[i] == r'\' ? 2 : 1;
-    }
-    return i + 1;
-  }
-
-  static final RegExp _braces = RegExp(r'\{(\d+)(,(\d*))?\}');
-
-  /// Reads the quantifier at [i], if any, and returns the index past it (and
-  /// past a lazy `?`). A repeat is `*`, `+`, `{n,}` or `{n,m}` with m > 1;
-  /// unbounded is `*`, `+` and `{n,}`.
-  static int _quantified(
-    String p,
-    int i, {
-    required void Function({bool repeat, bool alt}) onRepeat,
-    required void Function() onUnbounded,
-  }) {
-    if (i >= p.length) return i;
-    final c = p[i];
-    var end = i;
-    if (c == '*' || c == '+') {
-      onRepeat(repeat: true);
-      onUnbounded();
-      end = i + 1;
-    } else if (c == '?') {
-      end = i + 1;
-    } else if (c == '{') {
-      final match = _braces.matchAsPrefix(p, i);
-      if (match == null) return i;
-      final hasComma = match.group(2) != null;
-      final max = match.group(3);
-      if (hasComma && (max == null || max.isEmpty)) {
-        onRepeat(repeat: true);
-        onUnbounded();
-      } else if (hasComma && int.parse(max!) > 1) {
-        onRepeat(repeat: true);
-      }
-      end = match.end;
-    } else {
-      return i;
-    }
-    return end < p.length && p[end] == '?' ? end + 1 : end;
-  }
-}
+export 'calendar_check_pattern.dart' show CheckPattern, CheckPatternProblem;
 
 /// Reads the numbers of a `number` rule from an occurrence's text (B, I;
 /// record §4.5), memoised per (mode, key, text) across every reader.
@@ -164,9 +15,13 @@ final class CheckNumberReader {
   /// guard refuses; such a reader reads nothing.
   final CheckPatternProblem? problem;
 
+  /// Label mode's expression: the app's own, so Dart's engine runs it.
   final RegExp? _regExp;
 
-  CheckNumberReader._(this.number, this.problem, this._regExp);
+  /// Pattern mode's program: the owner's, so the app's matcher runs it.
+  final CheckPatternProgram? _program;
+
+  CheckNumberReader._(this.number, this.problem, this._regExp, this._program);
 
   static final LruCache<CheckNumber, CheckNumberReader> _readers = LruCache(
     maxSize: CheckMetrics.maxChecks * CheckMetrics.maxRules,
@@ -183,35 +38,41 @@ final class CheckNumberReader {
 
   factory CheckNumberReader(CheckNumber number) {
     if (number.mode == CheckNumberMode.pattern) {
-      final problem = CheckPattern.problemOf(number.key);
       return CheckNumberReader._(
         number,
-        problem,
-        problem != null
-            ? null
-            : RegExp(
-                number.key,
-                caseSensitive: false,
-                multiLine: true,
-                unicode: true,
-              ),
+        CheckPattern.problemOf(number.key),
+        null,
+        CheckPattern.programOf(number.key),
       );
     }
     final label = normalizeForSearch(number.key.trim());
     if (label.isEmpty) {
-      return CheckNumberReader._(number, CheckPatternProblem.empty, null);
+      return CheckNumberReader._(number, CheckPatternProblem.empty, null, null);
     }
     final escaped = RegExp.escape(label);
-    return CheckNumberReader._(
-      number,
-      null,
-      RegExp(
+    // No two neighbouring repeats here can take the same characters, so a
+    // failed attempt costs one pass; form B starts only where a digit run
+    // does, since a start inside one never matches where the run's own
+    // start did not — and on a text of digits every start would rescan the
+    // rest of the run.
+    final RegExp regExp;
+    try {
+      regExp = RegExp(
         '(?<![\\p{L}\\p{N}])$escaped(?:\\s*[:=\\-–]\\s*|\\s+)'
         '(${CheckNumbers.numberSource})'
-        '|(${CheckNumbers.numberSource})\\s*$escaped(?![\\p{L}\\p{N}])',
+        '|(?<!\\d)(${CheckNumbers.numberSource})\\s*$escaped'
+        '(?![\\p{L}\\p{N}])',
         unicode: true,
-      ),
-    );
+      );
+    } on FormatException {
+      return CheckNumberReader._(
+        number,
+        CheckPatternProblem.invalid,
+        null,
+        null,
+      );
+    }
+    return CheckNumberReader._(number, null, regExp, null);
   }
 
   static final LruCache<(CheckNumberMode, String, String), _Value> _cache =
@@ -219,19 +80,24 @@ final class CheckNumberReader {
 
   /// The value of an occurrence whose text is [text]: the sum of its
   /// matches, or null with none — and always null for a reader with a
-  /// [problem]. Only the first `CheckMetrics.scanMaxChars` are read.
+  /// [problem], or for a text the pattern ran out of budget on, since a
+  /// partial sum would undercount without saying so. Only the first
+  /// `CheckMetrics.scanMaxChars` are read.
   num? valueOf(String? text) {
     final regExp = _regExp;
-    if (regExp == null || text == null || text.isEmpty) return null;
+    final program = _program;
+    if ((regExp == null && program == null) || text == null || text.isEmpty) {
+      return null;
+    }
     final scanned = text.length > CheckMetrics.scanMaxChars
         ? text.substring(0, CheckMetrics.scanMaxChars)
         : text;
     final key = (number.mode, number.key, scanned);
     final cached = _cache.get(key);
     if (cached != null) return cached.value;
-    final value = number.mode == CheckNumberMode.label
+    final value = regExp != null
         ? _labelled(regExp, normalizeForSearch(scanned))
-        : _patterned(regExp, scanned);
+        : _patterned(program!, removeDiacritics(scanned));
     _cache.put(key, _Value(value));
     return value;
   }
@@ -246,13 +112,26 @@ final class CheckNumberReader {
     return sum;
   }
 
-  static num? _patterned(RegExp regExp, String text) {
+  /// Each match's number is read from the first group that took part in it
+  /// — so `\d+ (?:a(\d+)|b(\d+))` reads 7 from `3 b7` — else from the whole
+  /// match. [text] arrives with its accents folded (AL), as the program's
+  /// literals were; digits and separators never fold, so the number reads
+  /// the same.
+  static num? _patterned(CheckPatternProgram program, String text) {
+    final scan = program.scan(text);
+    if (scan.ranOut) return null;
     num? sum;
-    for (final match in regExp.allMatches(text)) {
-      final within = match.groupCount > 0 && match.group(1) != null
-          ? match.group(1)!
-          : match.group(0)!;
-      final value = CheckNumbers.firstIn(within);
+    for (final match in scan.matches) {
+      var start = match.start;
+      var end = match.end;
+      for (var group = 1; group <= program.groupCount; group++) {
+        if (match.startOf(group) >= 0) {
+          start = match.startOf(group);
+          end = match.endOf(group);
+          break;
+        }
+      }
+      final value = CheckNumbers.firstIn(text.substring(start, end));
       if (value == null) continue;
       sum = (sum ?? 0) + value;
     }

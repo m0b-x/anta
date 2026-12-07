@@ -804,20 +804,25 @@ void main() {
     });
 
     test('a broken pattern, an unreadable payload', () {
-      expect(
-        blockOf(
-          check([
-            rule(
-              CheckMeasure.number,
-              number: const CheckNumber(
-                mode: CheckNumberMode.pattern,
-                key: '(a+)+',
-              ),
-            ),
-          ]),
-        ),
-        CheckBlock.pattern,
+      CheckBlock? patterned(String key) => blockOf(
+        check([
+          rule(
+            CheckMeasure.number,
+            number: CheckNumber(mode: CheckNumberMode.pattern, key: key),
+          ),
+        ]),
       );
+      // Outside the grammar, a count above the cap, longer than the limit.
+      for (final key in [
+        '(?=a)',
+        'a{${CheckMetrics.patternMaxCount + 1}}',
+        'a' * (CheckMetrics.patternMaxLength + 1),
+      ]) {
+        expect(patterned(key), CheckBlock.pattern, reason: key);
+      }
+      // Nested repeats were refused while Dart's engine ran the pattern;
+      // the app's own matcher runs them under its step budget (AI).
+      expect(patterned('(a+)+'), isNull);
       expect(
         blockOf(
           CalendarCheck(

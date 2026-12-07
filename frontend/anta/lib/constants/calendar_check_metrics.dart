@@ -23,10 +23,27 @@ abstract final class CheckMetrics {
   /// The label a number is read by ("minutes").
   static const int labelMaxLength = 40;
 
-  /// A custom pattern, and the unbounded repeats it may hold (K): the forms
-  /// past these are the ones Dart's backtracking engine takes minutes on.
+  /// A custom pattern's length (K).
   static const int patternMaxLength = 200;
-  static const int patternMaxRepeats = 3;
+
+  /// The largest count a custom pattern's repeat may name (`{n}`,
+  /// `{n,m}`): the matcher compiles a counted repeat as that many copies,
+  /// so a count is size. A hundred covers any honest "up to so many digits".
+  static const int patternMaxCount = 100;
+
+  /// Instructions a compiled custom pattern may hold. A text's scan costs
+  /// at most its length times this; the longest honest pattern compiles to
+  /// a few hundred, and two thousand still leaves the step budget, not this,
+  /// as what ends a hostile one.
+  static const int patternMaxProgram = 2000;
+
+  /// Matcher steps one text's scan may take before it stops with no value:
+  /// a count, never a clock, so the verdict is the same on every device.
+  /// On a full 2,000-character text a pattern like `(\d+)\s*min` takes some
+  /// thirty thousand steps and a repeat of words like `(\w+\s?){12}x` under
+  /// three hundred thousand; the worst program spends the whole budget in
+  /// about twenty milliseconds on a desktop.
+  static const int patternStepBudget = 1000000;
 
   /// A rule's "containing" filter.
   static const int containsMaxLength = 60;

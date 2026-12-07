@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/models/calendar_check.dart';
+import 'package:anta/services/folder_search_service.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
 
 /// A number in the text is the owner's own log: every spelling he writes
@@ -72,16 +73,116 @@ void main() {
       );
     });
 
+    test('the lowest-numbered group that took part in that match', () {
+      expect(pattern(r'\d+ (?:a(\d+)|b(\d+))', '3 b7'), 7);
+      expect(pattern(r'\d+ (?:a(\d+)|b(\d+))', '3 a5 and 4 b6'), 11);
+      expect(pattern(r'(km)\s*\d+', 'km 5'), isNull);
+    });
+
     test('a match with no number is no match', () {
       expect(pattern('km', 'ran 5 km'), isNull);
     });
 
+    test('accents fold as they do for a label, either way round (AL)', () {
+      for (final (key, text) in [
+        ('Durată', 'durata: 35'),
+        ('durata', 'Durată: 35'),
+        ('DURATĂ', 'durata: 35'),
+        ('DURATA', 'durată: 35'),
+        ('Länge', 'lange 35'),
+        ('lange', 'LÄNGE 35'),
+        ('distanță', 'distanţă: 35'),
+        ('distanţă', 'distanta: 35'),
+        ('Größe', 'grosse: 35'),
+      ]) {
+        expect(pattern(CheckPattern.seedFrom(key), text), 35, reason: key);
+      }
+      expect(pattern(r'durată:\s*(\d+,\d+)', 'Durata: 12,5'), 12.5);
+    });
+
+    test('a seed reads what its label reads, every spelling (AL)', () {
+      for (final key in [
+        'Durată',
+        'distanță',
+        'distanţă',
+        'Înălțime',
+        'Greutate în kg',
+        'Länge',
+        'Größe',
+        'Übungsdauer',
+      ]) {
+        final plain = removeDiacritics(key);
+        for (final spelled in [
+          key,
+          plain,
+          key.toUpperCase(),
+          key.toLowerCase(),
+          plain.toUpperCase(),
+        ]) {
+          for (final text in ['$spelled: 35', '$spelled 35', '$spelled=35']) {
+            expect(label(key, text), 35, reason: 'label: $text');
+            expect(
+              pattern(CheckPattern.seedFrom(key), text),
+              35,
+              reason: 'seed: $text',
+            );
+          }
+        }
+      }
+    });
+
     test('a refused pattern reads nothing and says so', () {
+      for (final (key, problem) in [
+        ('a{101}', CheckPatternProblem.tooSlow),
+        ('(?=a)', CheckPatternProblem.invalid),
+        ('', CheckPatternProblem.empty),
+      ]) {
+        final reader = CheckNumberReader(
+          CheckNumber(mode: CheckNumberMode.pattern, key: key),
+        );
+        expect(reader.problem, problem, reason: key);
+        expect(reader.valueOf('aaa 3'), isNull, reason: key);
+      }
+    });
+
+    test('a pattern that once took minutes reads at once', () {
+      expect(pattern('(a+)+b', '${'a' * 1990} 3'), isNull);
+      expect(pattern(r'(\d+\s?)+kg', '5 kg'), 5);
+    });
+
+    test('a text past the step budget has no value, never a part', () {
+      // Each `1` is a match of the second branch, but only after the first
+      // has run to the end of the text: quadratic on a long run.
+      const key = r'(\d).*x|(\d)';
+      expect(pattern(key, '1' * 20), 20);
       final reader = CheckNumberReader(
-        const CheckNumber(mode: CheckNumberMode.pattern, key: '(a+)+'),
+        const CheckNumber(mode: CheckNumberMode.pattern, key: key),
       );
-      expect(reader.problem, CheckPatternProblem.tooSlow);
-      expect(reader.valueOf('aaa 3'), isNull);
+      expect(reader.valueOf('1' * 2000), isNull);
+      expect(reader.valueOf('1' * 2000), isNull, reason: 'remembered alike');
+    });
+
+    test('only the first scanMaxChars characters are read', () {
+      final pad = 'x' * (CheckMetrics.scanMaxChars - 1);
+      expect(pattern(r'\d', '${pad}5'), 5);
+      expect(pattern(r'\d', '${pad}x5'), isNull);
+    });
+
+    test('one reader per number, one program per pattern', () {
+      const number = CheckNumber(mode: CheckNumberMode.pattern, key: r'(\d+)');
+      expect(
+        identical(CheckNumberReader.of(number), CheckNumberReader.of(number)),
+        isTrue,
+      );
+      expect(
+        identical(
+          CheckPattern.programOf(r'(\d+)'),
+          CheckPattern.programOf(r'(\d+)'),
+        ),
+        isTrue,
+      );
+      expect(CheckNumberReader.of(number).valueOf('a 4 b 5'), 9);
+      expect(CheckNumberReader(number).valueOf('a 4 b 5'), 9);
     });
   });
 
@@ -103,21 +204,15 @@ void main() {
   });
 
   group('the guard', () {
-    test('refuses the forms that backtrack', () {
+    test('refuses what cannot be read or costs too much', () {
       expect(CheckPattern.problemOf(''), CheckPatternProblem.empty);
-      expect(CheckPattern.problemOf('(a+)+'), CheckPatternProblem.tooSlow);
-      expect(CheckPattern.problemOf('(a|ab)*'), CheckPatternProblem.tooSlow);
-      expect(CheckPattern.problemOf(r'(a)\1'), CheckPatternProblem.tooSlow);
-      expect(
-        CheckPattern.problemOf(r'((a)*b){2,}'),
-        CheckPatternProblem.tooSlow,
-      );
-      expect(CheckPattern.problemOf('a+b+c*d+'), CheckPatternProblem.tooSlow);
+      expect(CheckPattern.problemOf(r'(a)\1'), CheckPatternProblem.invalid);
       expect(CheckPattern.problemOf('a' * 201), CheckPatternProblem.tooLong);
       expect(CheckPattern.problemOf('(a'), CheckPatternProblem.invalid);
+      expect(CheckPattern.problemOf('a{101}'), CheckPatternProblem.tooSlow);
     });
 
-    test('accepts the ordinary ones', () {
+    test('accepts the ordinary ones, and the repeats it once refused', () {
       for (final ok in [
         r'(\d+)\s*min',
         r'minutes:\s*(\d+(?:[.,]\d+)?)',
@@ -126,9 +221,42 @@ void main() {
         r'(ab){2}\d+',
         r'(\d+)?km',
         'a' * 200,
+        '(a+)+',
+        '(a|ab)*',
+        r'((a)*b){2,}',
+        'a+b+c*d+',
       ]) {
         expect(CheckPattern.problemOf(ok), isNull, reason: ok);
       }
+    });
+  });
+
+  group('label mode stays linear', () {
+    test('every printable label builds a reader', () {
+      for (var c = 0x21; c < 0x7f; c++) {
+        final key = 'a${String.fromCharCode(c)}b';
+        final reader = CheckNumberReader(CheckNumber(key: key));
+        expect(reader.problem, isNull, reason: key);
+        expect(reader.valueOf('$key: 4'), 4, reason: key);
+      }
+    });
+
+    test('its worst texts read in well under a second', () {
+      final worst = [
+        '1' * 2000,
+        '1${'.234' * 499}',
+        'minutes${' ' * 1993}',
+        'minutes${' ' * 1000}:${' ' * 992}',
+        ('minutes' * 286).substring(0, 2000),
+        ('minutes ' * 250),
+      ];
+      final watch = Stopwatch()..start();
+      for (final text in worst) {
+        expect(label('minutes', text), isNull);
+      }
+      // A catastrophe-only ceiling: a quadratic form took a tenth of a
+      // second on a desktop; a backtracking blow-up takes minutes.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
     });
   });
 
