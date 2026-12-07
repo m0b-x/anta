@@ -12,6 +12,7 @@ import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
 import 'calendar_check_periods.dart';
 import 'calendar_check_row_state.dart';
+import 'calendar_check_rule_problem.dart';
 import 'report_labels.dart';
 
 /// The one place a check becomes words (`docs/calendar-checks-roadmap.md`
@@ -121,6 +122,23 @@ class CheckLabels {
   bool needsCategory(CheckRule rule) =>
       rule.categoryIds.isNotEmpty && !rule.categoryIds.any(_rank.containsKey);
 
+  /// The ids of [rule] a category still carries: what the category picker
+  /// opens on, so its answer drops the gone ones (sheets R).
+  Set<String> liveCategoryIds(CheckRule rule) => {
+    for (final id in rule.categoryIds)
+      if (_rank.containsKey(id)) id,
+  };
+
+  /// The rule sheet's Categories value (sheets R): [categories], then how
+  /// many are gone — "Cardio · 1 deleted"; every one gone, the count alone.
+  String categoriesValue(CheckRule rule) {
+    final gone = rule.categoryIds.length - liveCategoryIds(rule).length;
+    if (gone == 0) return categories(rule);
+    final count = l10n.calendarCheckCategoriesGone(gone);
+    if (needsCategory(rule)) return count;
+    return '${categories(rule)}${ReportLabels.separator}$count';
+  }
+
   /// What a rule counts and its target: "at least 5 times", "at most 1
   /// missed", "at least 2.5 h"; the text number "minutes, total · at least
   /// 150" or "minutes at least 30 · at least 5 times".
@@ -191,6 +209,23 @@ class CheckLabels {
   List<String> _numberParts(CheckRule rule) {
     final number = rule.number ?? const CheckNumber();
     final comparison = rule.comparison.name;
+    return switch (number.use) {
+      CheckNumberUse.timesAtLeast || CheckNumberUse.timesAtMost => [
+        numberPart(number),
+        l10n.calendarCheckTimes(comparison, _int(rule.target)),
+      ],
+      _ => [
+        numberPart(number),
+        l10n.calendarCheckAmount(comparison, _decimal.format(rule.target)),
+      ],
+    };
+  }
+
+  /// The number's own part of a rule's sentence, which the rule sheet's
+  /// Number row shows as its value (sheets N): "minutes, total", "minutes
+  /// at least 30", in pattern mode "pattern, total". One definition, so the
+  /// row and the sentence never disagree.
+  String numberPart(CheckNumber number) {
     final label = switch (number.mode) {
       CheckNumberMode.pattern => l10n.calendarCheckNumberPatternName,
       CheckNumberMode.label =>
@@ -199,20 +234,15 @@ class CheckLabels {
             : number.key.trim(),
     };
     return switch (number.use) {
-      CheckNumberUse.timesAtLeast || CheckNumberUse.timesAtMost => [
-        l10n.calendarCheckNumberThreshold(
-          label,
-          number.use == CheckNumberUse.timesAtMost
-              ? CheckComparison.atMost.name
-              : CheckComparison.atLeast.name,
-          _decimal.format(number.threshold),
-        ),
-        l10n.calendarCheckTimes(comparison, _int(rule.target)),
-      ],
-      _ => [
-        l10n.calendarCheckNumberUse(label, number.use.name),
-        l10n.calendarCheckAmount(comparison, _decimal.format(rule.target)),
-      ],
+      CheckNumberUse.timesAtLeast ||
+      CheckNumberUse.timesAtMost => l10n.calendarCheckNumberThreshold(
+        label,
+        number.use == CheckNumberUse.timesAtMost
+            ? CheckComparison.atMost.name
+            : CheckComparison.atLeast.name,
+        _decimal.format(number.threshold),
+      ),
+      _ => l10n.calendarCheckNumberUse(label, number.use.name),
     };
   }
 
@@ -275,6 +305,29 @@ class CheckLabels {
     CheckRowState.slowPattern => l10n.calendarCheckPatternRanOut,
     CheckRowState.newerVersion => l10n.calendarCheckNewerVersion,
   };
+
+  /// What is wrong with a rule judged per [period], in the words the rule
+  /// sheet's read-back and the editor's rule row both show (record BB):
+  /// "Needs a category", "Choose the number to read", "A week has only 7
+  /// days".
+  String ruleProblem(CheckRuleProblem problem, TargetPeriod period) =>
+      switch (problem) {
+        CheckRuleProblem.needsCategory => l10n.calendarCheckNeedsCategory,
+        CheckRuleProblem.numberMissing => l10n.calendarCheckNumberMissing,
+        CheckRuleProblem.labelEmpty => l10n.calendarCheckLabelEmpty,
+        CheckRuleProblem.patternEmpty => l10n.calendarCheckPatternEmpty,
+        CheckRuleProblem.patternTooLong => l10n.calendarCheckPatternTooLong(
+          CheckMetrics.patternMaxLength,
+        ),
+        CheckRuleProblem.patternInvalid => l10n.calendarCheckPatternInvalid,
+        CheckRuleProblem.patternTooSlow => l10n.calendarCheckPatternTooSlow,
+        CheckRuleProblem.patternRanOut => l10n.calendarCheckPatternRanOut,
+        CheckRuleProblem.targetEmpty => l10n.calendarCheckTargetEmpty,
+        CheckRuleProblem.atLeastZero => l10n.calendarCheckAtLeastZero,
+        CheckRuleProblem.daysTooMany => l10n.calendarCheckDaysTooMany(
+          period.name,
+        ),
+      };
 
   /// The Checks page's group of the checks judged per [period]: "Every
   /// week".

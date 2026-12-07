@@ -14,6 +14,8 @@ import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/calendar_check_row_state.dart';
+import 'package:anta/utils/calendar_check_rule_problem.dart';
+import 'package:anta/utils/report_labels.dart';
 
 /// The labels with their no-break spaces made plain, so an expectation
 /// reads as the line does.
@@ -1502,6 +1504,160 @@ void main() {
         ),
         'Run. This pattern takes too long on your events.',
       );
+    });
+  });
+
+  group('N. the rule sheet\'s parts', () {
+    group('the number part is the sentence\'s own', () {
+      CheckNumber minutes(CheckNumberUse use, {bool pattern = false}) =>
+          CheckNumber(
+            mode: pattern ? CheckNumberMode.pattern : CheckNumberMode.label,
+            key: pattern ? r'(\d+)\s*min' : 'minutes',
+            use: use,
+            threshold: 30,
+          );
+      const en = {
+        CheckNumberUse.total: 'minutes, total',
+        CheckNumberUse.average: 'minutes, average',
+        CheckNumberUse.highest: 'minutes, highest',
+        CheckNumberUse.lowest: 'minutes, lowest',
+        CheckNumberUse.timesAtLeast: 'minutes at least 30',
+        CheckNumberUse.timesAtMost: 'minutes at most 30',
+      };
+      for (final MapEntry(key: use, value: text) in en.entries) {
+        test('$use, by a label and by a pattern', () {
+          final labels = labelsIn('en');
+          expect(labels.numberPart(minutes(use)), text);
+          expect(
+            labels.numberPart(minutes(use, pattern: true)),
+            text.replaceFirst('minutes', 'pattern'),
+          );
+          // The sentence opens on the same words.
+          final rule = CheckRule(
+            measure: CheckMeasure.number,
+            number: minutes(use),
+          );
+          expect(
+            plain(labels.measure(rule)),
+            startsWith(plain('$text${ReportLabels.separator}')),
+          );
+        });
+      }
+      test('a blank label reads as the text number; the threshold in the '
+          'locale', () {
+        expect(
+          labelsIn('en').numberPart(const CheckNumber()),
+          'Text number, total',
+        );
+        expect(
+          labelsIn('de').numberPart(
+            const CheckNumber(
+              key: 'km',
+              use: CheckNumberUse.timesAtLeast,
+              threshold: 2.5,
+            ),
+          ),
+          'km mindestens 2,5',
+        );
+        expect(
+          labelsIn(
+            'de',
+          ).numberPart(minutes(CheckNumberUse.total, pattern: true)),
+          'Muster, gesamt',
+        );
+        expect(
+          labelsIn('ro').numberPart(minutes(CheckNumberUse.timesAtMost)),
+          'minutes cel mult 30',
+        );
+      });
+    });
+
+    group('the Categories value', () {
+      String value(String locale, Set<String> ids) =>
+          plain(labelsIn(locale).categoriesValue(CheckRule(categoryIds: ids)));
+
+      test('none, some, some gone, all gone', () {
+        expect(value('en', {}), 'Every category');
+        expect(value('en', {'yoga', 'cardio'}), 'Cardio, Yoga');
+        expect(
+          value('en', {'gone', 'swim', 'running', 'cardio'}),
+          'Cardio, Running +1 · 1 deleted',
+        );
+        expect(value('en', {'gone', 'old'}), '2 deleted');
+      });
+      test('de and ro count the gone ones', () {
+        expect(value('de', {'gone', 'swim'}), 'Swim · 1 gelöscht');
+        expect(value('ro', {'gone'}), '1 ștearsă');
+        expect(value('ro', {'a', 'b', 'c'}), '3 șterse');
+      });
+      test('the live ids are what the picker opens on', () {
+        final labels = labelsIn('en');
+        expect(
+          labels.liveCategoryIds(
+            const CheckRule(categoryIds: {'gone', 'swim', 'cardio'}),
+          ),
+          {'swim', 'cardio'},
+        );
+        expect(
+          labels.liveCategoryIds(const CheckRule(categoryIds: {'gone'})),
+          isEmpty,
+        );
+      });
+    });
+
+    group('a rule\'s problem in words', () {
+      const en = {
+        CheckRuleProblem.needsCategory: 'Needs a category',
+        CheckRuleProblem.numberMissing: 'Choose the number to read',
+        CheckRuleProblem.labelEmpty: 'Enter a label',
+        CheckRuleProblem.patternEmpty: 'Enter a pattern',
+        CheckRuleProblem.patternTooLong:
+            'The pattern is longer than 200 characters',
+        CheckRuleProblem.patternInvalid: 'This pattern cannot be read',
+        CheckRuleProblem.patternTooSlow:
+            'This pattern is too big — use smaller counts',
+        CheckRuleProblem.patternRanOut:
+            'This pattern takes too long on your events',
+        CheckRuleProblem.targetEmpty: 'Enter a number',
+        CheckRuleProblem.atLeastZero: 'At least 0 is always kept — set more',
+        CheckRuleProblem.daysTooMany: 'A week has only 7 days',
+      };
+      test('every problem in en', () {
+        final labels = labelsIn('en');
+        expect(en.keys, CheckRuleProblem.values);
+        for (final MapEntry(key: problem, value: text) in en.entries) {
+          expect(labels.ruleProblem(problem, TargetPeriod.week), text);
+        }
+      });
+      test('days above the period name the period', () {
+        final labels = labelsIn('en');
+        expect(
+          [
+            for (final period in TargetPeriod.values)
+              labels.ruleProblem(CheckRuleProblem.daysTooMany, period),
+          ],
+          [
+            'A day is one day',
+            'A week has only 7 days',
+            'A month has at most 31 days',
+            'A year has at most 366 days',
+          ],
+        );
+      });
+      test('de and ro', () {
+        expect(
+          labelsIn(
+            'de',
+          ).ruleProblem(CheckRuleProblem.numberMissing, TargetPeriod.week),
+          'Wähle die Zahl, die gelesen wird',
+        );
+        expect(
+          labelsIn(
+            'ro',
+          ).ruleProblem(CheckRuleProblem.daysTooMany, TargetPeriod.month),
+          'O lună are cel mult 31 de zile',
+        );
+      });
     });
   });
 }

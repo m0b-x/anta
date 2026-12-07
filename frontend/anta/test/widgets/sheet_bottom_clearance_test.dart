@@ -34,6 +34,7 @@ import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/widgets/calendar_check_number_sheet.dart';
+import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
 import 'package:anta/services/category_service.dart';
@@ -890,6 +891,36 @@ void main() {
           .bottom,
       lessThanOrEqualTo(surface.height - navBar),
       reason: 'the threshold ran under the gesture bar',
+    );
+  });
+
+  testWidgets('the checks\' rule sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => CalendarCheckRuleSheet.show(
+        context,
+        initial: const CheckRule(target: 5),
+        period: TargetPeriod.week,
+        canRemove: true,
+        input: CheckReportInput(
+          events: const [],
+          today: DateTime.utc(2026, 12, 4),
+          weekStart: CalendarWeekStart.monday,
+        ),
+      ),
+    );
+
+    // Content-tall, Remove rule last: exactly what a nav bar eats.
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+    expect(
+      tester
+          .getRect(find.bySemanticsIdentifier(SemanticsIds.checkRuleRemove))
+          .bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+      reason: 'Remove rule ran under the gesture bar',
     );
   });
 
