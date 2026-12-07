@@ -8674,6 +8674,852 @@
   "@calendarCheckEmpty": {
     "description": "The Checks page's one line while no check exists: what a check is"
   },
+  "calendarCheckAddFull": "You have {max} checks — delete one to add another",
+  "@calendarCheckAddFull": {
+    "description": "Tooltip of the Checks page's disabled + button once the most checks a database may hold exist",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckSummaryKept": "{count} kept",
+  "@calendarCheckSummaryKept": {
+    "description": "Part of the Checks page's count line under the timeframe: how many checks were kept in it, e.g. 3 kept",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckSummaryMissed": "{count} missed",
+  "@calendarCheckSummaryMissed": {
+    "description": "Part of the Checks page's count line: how many checks were missed in the timeframe, e.g. 1 missed",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckSummaryOpen": "{count} open",
+  "@calendarCheckSummaryOpen": {
+    "description": "Part of the Checks page's count line: how many checks are still undecided in the timeframe, e.g. 5 open",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckScaleTooltip": "Week, month or year",
+  "@calendarCheckScaleTooltip": {
+    "description": "Tooltip of the Checks page's timeframe title, which opens the menu choosing a week, a month or a year"
+  },
+  "calendarCheckEveryDay": "Every day",
+  "@calendarCheckEveryDay": {
+    "description": "Section label on the Checks page over the checks judged per day"
+  },
+  "calendarCheckEveryWeek": "Every week",
+  "@calendarCheckEveryWeek": {
+    "description": "Section label on the Checks page over the checks judged per week"
+  },
+  "calendarCheckEveryMonth": "Every month",
+  "@calendarCheckEveryMonth": {
+    "description": "Section label on the Checks page over the checks judged per month"
+  },
+  "calendarCheckEveryYear": "Every year",
+  "@calendarCheckEveryYear": {
+    "description": "Section label on the Checks page over the checks judged per year"
+  },
+  "calendarCheckPausedSection": "Paused",
+  "@calendarCheckPausedSection": {
+    "description": "Section label on the Checks page over the paused checks"
+  },
+  "calendarCheckToday": "Today",
+  "@calendarCheckToday": {
+    "description": "On a daily check's page: the name of the running period, today"
+  },
+  "calendarCheckYears": "Years",
+  "@calendarCheckYears": {
+    "description": "Section label on a yearly check's page over its list of years"
+  },
+  "calendarCheckLeaveOut": "{period, select, day{Don't count this day} week{Don't count this week} month{Don't count this month} year{Don't count this year} other{Don't count this period}}",
+  "@calendarCheckLeaveOut": {
+    "description": "Action on a check's period sheet: leave the period out, so it is neither kept nor missed; period is day, week, month or year",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckCountAgain": "{period, select, day{Count this day again} week{Count this week again} month{Count this month again} year{Count this year again} other{Count this period again}}",
+  "@calendarCheckCountAgain": {
+    "description": "Action on a check's period sheet for a period left out: count it again; period is day, week, month or year",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckNothingCounted": "Nothing counted",
+  "@calendarCheckNothingCounted": {
+    "description": "A check's period sheet, under a rule: no event counted towards it in the period"
+  },
+  "calendarCheckOpensEditorHint": "Opens the editor",
+  "@calendarCheckOpensEditorHint": {
+    "description": "Screen reader hint of a check row that needs a category: tapping it opens the check's editor"
+  },
+  "calendarCheckOpensEventHint": "Opens the event",
+  "@calendarCheckOpensEventHint": {
+    "description": "Screen reader hint of an event row on a check's period sheet"
+  },
+  "calendarCheckUnnamed": "Check",
+  "@calendarCheckUnnamed": {
+    "description": "The name of a check made by a newer version of the app, which this one cannot read, when it has no name of its own"
+  },
+  "calendarCheckStateKept": "Kept",
+  "@calendarCheckStateKept": {
+    "description": "A check's state: its period was kept, or nothing left in the running period can undo it"
+  },
+  "calendarCheckStateOpen": "Open",
+  "@calendarCheckStateOpen": {
+    "description": "A check's state: its running period is not decided yet"
+  },
+  "calendarCheckStateOnCourse": "On course",
+  "@calendarCheckStateOnCourse": {
+    "description": "A check's state: the running period is not decided, and what is planned in it reaches the target"
+  },
+  "calendarCheckStateBehind": "Behind",
+  "@calendarCheckStateBehind": {
+    "description": "A check's state: the running period is not decided, and its pace is behind the target. Opens a caption, so capitalised"
+  },
+  "calendarCheckStateNotCounted": "Not counted",
+  "@calendarCheckStateNotCounted": {
+    "description": "A check's state: the period was left out, so it is neither kept nor missed"
+  },
+  "calendarCheckStatePaused": "Paused",
+  "@calendarCheckStatePaused": {
+    "description": "A check's state: the user paused it, so it is not judged"
+  },
+  "calendarCheckNewerVersion": "Made by a newer version",
+  "@calendarCheckNewerVersion": {
+    "description": "A check's state: it was made by a newer version of the app, which this one cannot read"
+  },
+  "calendarCheckTimes": "{comparison, select, atMost{{count, plural, =1{at most once} other{at most {count} times}}} other{{count, plural, =1{at least once} other{at least {count} times}}}}",
+  "@calendarCheckTimes": {
+    "description": "Part of a check rule's sentence: how many times the categories' events must happen, e.g. at least 5 times; comparison is atLeast or atMost",
+    "placeholders": {
+      "comparison": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "calendarCheckDays": "{comparison, select, atMost{{count, plural, =1{at most 1 day} other{at most {count} days}}} other{{count, plural, =1{at least 1 day} other{at least {count} days}}}}",
+  "@calendarCheckDays": {
+    "description": "Part of a check rule's sentence: on how many days the categories' events must happen, e.g. at least 3 days; comparison is atLeast or atMost",
+    "placeholders": {
+      "comparison": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "calendarCheckMissed": "{comparison, select, atMost{{count, plural, =1{at most 1 missed} other{at most {count} missed}}} other{{count, plural, =1{at least 1 missed} other{at least {count} missed}}}}",
+  "@calendarCheckMissed": {
+    "description": "Part of a check rule's sentence: how many sessions may be missed, e.g. at most 1 missed; comparison is atLeast or atMost",
+    "placeholders": {
+      "comparison": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "calendarCheckTasks": "{comparison, select, atMost{{count, plural, =1{at most 1 task} other{at most {count} tasks}}} other{{count, plural, =1{at least 1 task} other{at least {count} tasks}}}}",
+  "@calendarCheckTasks": {
+    "description": "Part of a check rule's sentence: how many tasks must be ticked, e.g. at least 10 tasks; comparison is atLeast or atMost",
+    "placeholders": {
+      "comparison": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "calendarCheckAmount": "{comparison, select, atMost{at most {amount}} other{at least {amount}}}",
+  "@calendarCheckAmount": {
+    "description": "Part of a check rule's sentence: an amount with its unit, or a bare number, e.g. at least 2.5 h, at least 150 min, at least 150; comparison is atLeast or atMost",
+    "placeholders": {
+      "comparison": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String",
+        "example": "2.5 h"
+      }
+    }
+  },
+  "calendarCheckNumberUse": "{use, select, average{{label}, average} highest{{label}, highest} lowest{{label}, lowest} other{{label}, total}}",
+  "@calendarCheckNumberUse": {
+    "description": "Part of a check rule's sentence for a number read from the events' text: the number's label and how the numbers combine, e.g. minutes, total; use is total, average, highest or lowest",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "minutes"
+      },
+      "use": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckNumberThreshold": "{comparison, select, atMost{{label} at most {threshold}} other{{label} at least {threshold}}}",
+  "@calendarCheckNumberThreshold": {
+    "description": "Part of a check rule's sentence that counts the events whose number passes a bar, e.g. minutes at least 30; comparison is atLeast or atMost",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "minutes"
+      },
+      "comparison": {
+        "type": "String"
+      },
+      "threshold": {
+        "type": "String",
+        "example": "30"
+      }
+    }
+  },
+  "calendarCheckPer": "{period, select, day{a day} week{a week} month{a month} year{a year} other{a period}}",
+  "@calendarCheckPer": {
+    "description": "The period a check is judged over, after the measure in a rule's sentence, e.g. (at least 5 times) a week; period is day, week, month or year",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckWithPeriod": "{measure} {per}",
+  "@calendarCheckWithPeriod": {
+    "description": "A rule's measure followed by the period, e.g. at least 5 times a week",
+    "placeholders": {
+      "measure": {
+        "type": "String",
+        "example": "at least 5 times"
+      },
+      "per": {
+        "type": "String",
+        "example": "a week"
+      }
+    }
+  },
+  "calendarCheckContaining": "containing \"{text}\"",
+  "@calendarCheckContaining": {
+    "description": "Part of a check rule's sentence: only events whose text contains this are counted, e.g. containing \"legs\"",
+    "placeholders": {
+      "text": {
+        "type": "String",
+        "example": "legs"
+      }
+    }
+  },
+  "calendarCheckCategoriesMore": "{names} +{count}",
+  "@calendarCheckCategoriesMore": {
+    "description": "A rule's categories when there are more than two: the first two names and how many more, e.g. Cardio, Running +2",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "Cardio, Running"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckMoreRules": "{count, plural, =1{+1 rule} other{+{count} rules}}",
+  "@calendarCheckMoreRules": {
+    "description": "After a check's name read from its first rule: how many more rules it has, e.g. +1 rule",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckRulesOf": "{total, plural, =1{{count} of 1 rule} other{{count} of {total} rules}}",
+  "@calendarCheckRulesOf": {
+    "description": "A check row's caption for a check of several rules: how many of its rules are met, e.g. 2 of 3 rules",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckLimit": "limit {limit}",
+  "@calendarCheckLimit": {
+    "description": "A check row's caption for an at-most rule: the most allowed, e.g. limit 1, limit 2.5 h",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "2.5 h"
+      }
+    }
+  },
+  "calendarCheckCountsFromDay": "Counts from {date}",
+  "@calendarCheckCountsFromDay": {
+    "description": "A check row's caption in a timeframe before the check began: the first day it judges, e.g. Counts from Mar 3",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Mar 3"
+      }
+    }
+  },
+  "calendarCheckKeptOf": "{total, plural, =1{Kept {kept} of 1 {period, select, day{day} week{week} month{month} year{year} other{period}}} other{Kept {kept} of {total} {period, select, day{days} week{weeks} month{months} year{years} other{periods}}}}",
+  "@calendarCheckKeptOf": {
+    "description": "A check row's caption over a timeframe holding several of its periods: how many decided periods were kept, e.g. Kept 3 of 4 days; period is day, week, month or year",
+    "placeholders": {
+      "kept": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckOpenTail": "{period, select, day{today open} week{this week open} month{this month open} year{this year open} other{open}}",
+  "@calendarCheckOpenTail": {
+    "description": "End of a check row's caption: the running period is not decided yet, e.g. (Kept 3 of 4 days ·) today open; period is day, week, month or year",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckSpokenOf": "{target, plural, =1{{value} of 1 {measure, select, days{day} tasks{task} missed{missed} other{time}}} other{{value} of {target} {measure, select, days{days} tasks{tasks} missed{missed} other{times}}}}",
+  "@calendarCheckSpokenOf": {
+    "description": "Screen reader wording of a check's progress with its unit said, e.g. 3 of 5 times; measure is times, days, tasks or missed",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "3"
+      },
+      "target": {
+        "type": "int"
+      },
+      "measure": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckSpokenKept": "{count, plural, =1{1 {period, select, day{day} week{week} month{month} year{year} other{period}} kept} other{{count} {period, select, day{days} week{weeks} month{months} year{years} other{periods}} kept}}",
+  "@calendarCheckSpokenKept": {
+    "description": "Screen reader wording of a check's marks: how many periods were kept, e.g. 2 days kept; period is day, week, month or year",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckSpokenMissed": "{count} missed",
+  "@calendarCheckSpokenMissed": {
+    "description": "Screen reader wording of a check's marks, after the kept ones: how many periods were missed, e.g. 1 missed; period is day, week, month or year",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckSpokenNotCounted": "{count} not counted",
+  "@calendarCheckSpokenNotCounted": {
+    "description": "Screen reader wording of a check's marks: how many periods were left out, e.g. 1 not counted; period is day, week, month or year",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckSpokenToCome": "{count} to come",
+  "@calendarCheckSpokenToCome": {
+    "description": "Screen reader wording of a check's marks: how many periods are still ahead, e.g. 3 to come",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckSpokenThis": "{period, select, day{Today} week{This week} month{This month} year{This year} other{Now}}",
+  "@calendarCheckSpokenThis": {
+    "description": "Screen reader wording opening a check row's marks over the running timeframe, e.g. This week: 2 days kept; period is day, week, month or year",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckNew": "New check",
+  "@calendarCheckNew": {
+    "description": "Title of the check editor for a new check"
+  },
+  "calendarCheckEdit": "Edit check",
+  "@calendarCheckEdit": {
+    "description": "Title of the check editor for an existing check, and the tooltip of a check page's edit button"
+  },
+  "calendarCheckNameHint": "Name",
+  "@calendarCheckNameHint": {
+    "description": "Hint of the check editor's name field"
+  },
+  "calendarCheckRules": "Rules",
+  "@calendarCheckRules": {
+    "description": "Section label of the check editor over the check's rules"
+  },
+  "calendarCheckAddRule": "Add rule",
+  "@calendarCheckAddRule": {
+    "description": "Row in the check editor that adds a rule"
+  },
+  "calendarCheckKeptWhen": "Kept when",
+  "@calendarCheckKeptWhen": {
+    "description": "Check editor row: whether all rules or any rule must be met for the check to be kept"
+  },
+  "calendarCheckMatchAll": "All rules",
+  "@calendarCheckMatchAll": {
+    "description": "Choice of the check editor's Kept when row: every rule must be met"
+  },
+  "calendarCheckMatchAny": "Any rule",
+  "@calendarCheckMatchAny": {
+    "description": "Choice of the check editor's Kept when row: one rule met is enough"
+  },
+  "calendarCheckCountsFrom": "Counts from",
+  "@calendarCheckCountsFrom": {
+    "description": "Check editor row: where the check's history begins"
+  },
+  "calendarCheckStartFirstEvent": "The first event",
+  "@calendarCheckStartFirstEvent": {
+    "description": "Choice of the check editor's Counts from row: from the first event of its categories"
+  },
+  "calendarCheckStartCreated": "When it was made",
+  "@calendarCheckStartCreated": {
+    "description": "Choice of the check editor's Counts from row: from the day the check was made"
+  },
+  "calendarCheckStartThisPeriod": "{period, select, day{Today} week{This week} month{This month} year{This year} other{Now}}",
+  "@calendarCheckStartThisPeriod": {
+    "description": "Choice of the check editor's Counts from row: from the running period; period is day, week, month or year",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckStartDate": "A date…",
+  "@calendarCheckStartDate": {
+    "description": "Choice of the check editor's Counts from row that opens a date picker"
+  },
+  "calendarCheckResult": "Result",
+  "@calendarCheckResult": {
+    "description": "Check editor row: the notification with the period's result"
+  },
+  "calendarCheckReminder": "Reminder",
+  "@calendarCheckReminder": {
+    "description": "Check editor row: the notification reminding while something is still to do"
+  },
+  "calendarCheckNoticeOff": "Off",
+  "@calendarCheckNoticeOff": {
+    "description": "Value of the check editor's Result or Reminder row when that notification is off"
+  },
+  "calendarCheckReminderUnavailable": "No \"at least\" rule",
+  "@calendarCheckReminderUnavailable": {
+    "description": "Value of the check editor's Reminder row when the check has no at-least rule to remind of"
+  },
+  "calendarCheckDelete": "Delete check",
+  "@calendarCheckDelete": {
+    "description": "Destructive row of the check editor and of a check page's menu"
+  },
+  "calendarCheckDeleteTitle": "Delete this check?",
+  "@calendarCheckDeleteTitle": {
+    "description": "Title of the dialog confirming a check's deletion"
+  },
+  "calendarCheckDeleteBody": "Its history goes with it. Your events stay.",
+  "@calendarCheckDeleteBody": {
+    "description": "Body of the dialog confirming a check's deletion"
+  },
+  "calendarCheckNeedsCategory": "Needs a category",
+  "@calendarCheckNeedsCategory": {
+    "description": "A check rule whose categories were all deleted: it cannot be judged until a category is picked"
+  },
+  "calendarCheckEveryCategory": "Every category",
+  "@calendarCheckEveryCategory": {
+    "description": "A check rule's categories when none is picked: every category counts"
+  },
+  "calendarCheckCategoriesGone": "{count, plural, =1{{count} deleted} other{{count} deleted}}",
+  "@calendarCheckCategoriesGone": {
+    "description": "Rule sheet's Categories value: how many of the rule's categories were deleted, e.g. Cardio · 1 deleted",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckCategoriesPickerCaption": "None ticked counts every category",
+  "@calendarCheckCategoriesPickerCaption": {
+    "description": "Caption of the rule sheet's category picker"
+  },
+  "calendarCheckRuleNew": "New rule",
+  "@calendarCheckRuleNew": {
+    "description": "Title of the rule sheet for a new rule"
+  },
+  "calendarCheckRuleEdit": "Edit rule",
+  "@calendarCheckRuleEdit": {
+    "description": "Title of the rule sheet for an existing rule"
+  },
+  "calendarCheckRuleCountedSection": "What is counted",
+  "@calendarCheckRuleCountedSection": {
+    "description": "Section label of the rule sheet over its categories, filter and measure"
+  },
+  "calendarCheckContainsHint": "Only containing…",
+  "@calendarCheckContainsHint": {
+    "description": "Hint of the rule sheet's text filter field"
+  },
+  "calendarCheckCount": "Count",
+  "@calendarCheckCount": {
+    "description": "Rule sheet row choosing what a rule counts"
+  },
+  "calendarCheckMeasureMissedItem": "Missed sessions",
+  "@calendarCheckMeasureMissedItem": {
+    "description": "Choice of the rule sheet's Count row: missed occurrences"
+  },
+  "calendarCheckMeasureTasks": "Ticked tasks",
+  "@calendarCheckMeasureTasks": {
+    "description": "Choice of the rule sheet's Count row: ticked tasks"
+  },
+  "calendarCheckMeasureNumber": "Text number",
+  "@calendarCheckMeasureNumber": {
+    "description": "Value of the rule sheet's Count row: a number read from the events' text"
+  },
+  "calendarCheckMeasureNumberItem": "A number in the text",
+  "@calendarCheckMeasureNumberItem": {
+    "description": "Choice of the rule sheet's Count row: a number read from the events' text"
+  },
+  "calendarCheckNumber": "Number",
+  "@calendarCheckNumber": {
+    "description": "Rule sheet row that opens the number sheet"
+  },
+  "calendarCheckNumberNotSet": "Not set",
+  "@calendarCheckNumberNotSet": {
+    "description": "Value of the rule sheet's Number row before a number is chosen"
+  },
+  "calendarCheckNumberPatternName": "pattern",
+  "@calendarCheckNumberPatternName": {
+    "description": "In a rule's sentence, the name of a number read by a custom pattern, e.g. pattern, total · at least 150"
+  },
+  "calendarCheckTargetSection": "Target",
+  "@calendarCheckTargetSection": {
+    "description": "Section label of the rule sheet over the comparison and the target"
+  },
+  "calendarCheckUnitValue": "Value",
+  "@calendarCheckUnitValue": {
+    "description": "Label of the target field for a number read from the text"
+  },
+  "calendarCheckRuleRemove": "Remove rule",
+  "@calendarCheckRuleRemove": {
+    "description": "Destructive row of the rule sheet"
+  },
+  "calendarCheckTargetEmpty": "Enter a number",
+  "@calendarCheckTargetEmpty": {
+    "description": "Rule sheet read-back when the target field is empty"
+  },
+  "calendarCheckAtLeastZero": "At least 0 is always kept — set more",
+  "@calendarCheckAtLeastZero": {
+    "description": "Rule sheet read-back for an at-least target of 0"
+  },
+  "calendarCheckDaysTooMany": "{period, select, day{A day is one day} week{A week has only 7 days} month{A month has at most 31 days} year{A year has at most 366 days} other{Too many days}}",
+  "@calendarCheckDaysTooMany": {
+    "description": "Rule sheet read-back when a days target is above the period's length; period is day, week, month or year",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckNumberMissing": "Choose the number to read",
+  "@calendarCheckNumberMissing": {
+    "description": "Rule sheet read-back when the text number is not set"
+  },
+  "calendarCheckNumberTitle": "Number in the text",
+  "@calendarCheckNumberTitle": {
+    "description": "Title of the number sheet"
+  },
+  "calendarCheckPreviewSection": "Found in your events",
+  "@calendarCheckPreviewSection": {
+    "description": "Section label of the number sheet's preview of numbers found"
+  },
+  "calendarCheckPreviewCount": "{count, plural, =1{{count} found} other{{count} found}}",
+  "@calendarCheckPreviewCount": {
+    "description": "Number sheet preview: how many events hold a number, e.g. 12 found",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckPreviewNothing": "Nothing found in the last year",
+  "@calendarCheckPreviewNothing": {
+    "description": "Number sheet preview when no event of the last year holds a number"
+  },
+  "calendarCheckReadBySection": "Read by",
+  "@calendarCheckReadBySection": {
+    "description": "Section label of the number sheet over the label or the pattern"
+  },
+  "calendarCheckLabelHint": "Label, like minutes",
+  "@calendarCheckLabelHint": {
+    "description": "Hint of the number sheet's label field"
+  },
+  "calendarCheckLabelEmpty": "Enter a label",
+  "@calendarCheckLabelEmpty": {
+    "description": "Number sheet problem when the label is empty"
+  },
+  "calendarCheckPatternHint": "Pattern",
+  "@calendarCheckPatternHint": {
+    "description": "Hint of the number sheet's custom pattern field"
+  },
+  "calendarCheckCustomPattern": "Custom pattern",
+  "@calendarCheckCustomPattern": {
+    "description": "Number sheet switch: read the number by a custom pattern"
+  },
+  "calendarCheckCountAsSection": "Count it as",
+  "@calendarCheckCountAsSection": {
+    "description": "Section label of the number sheet over how the numbers combine"
+  },
+  "calendarCheckUse": "Use",
+  "@calendarCheckUse": {
+    "description": "Number sheet row choosing how the numbers combine"
+  },
+  "calendarCheckUseHighest": "Highest",
+  "@calendarCheckUseHighest": {
+    "description": "Choice of the number sheet's Use row: the highest number"
+  },
+  "calendarCheckUseLowest": "Lowest",
+  "@calendarCheckUseLowest": {
+    "description": "Choice of the number sheet's Use row: the lowest number"
+  },
+  "calendarCheckUseTimesAtLeast": "Times at least",
+  "@calendarCheckUseTimesAtLeast": {
+    "description": "Choice of the number sheet's Use row: count the events whose number is at least a threshold"
+  },
+  "calendarCheckUseTimesAtMost": "Times at most",
+  "@calendarCheckUseTimesAtMost": {
+    "description": "Choice of the number sheet's Use row: count the events whose number is at most a threshold"
+  },
+  "calendarCheckThreshold": "Threshold",
+  "@calendarCheckThreshold": {
+    "description": "Label of the number sheet's threshold field"
+  },
+  "calendarCheckPatternEmpty": "Enter a pattern",
+  "@calendarCheckPatternEmpty": {
+    "description": "Number sheet problem when the custom pattern is empty"
+  },
+  "calendarCheckPatternTooLong": "The pattern is longer than {max} characters",
+  "@calendarCheckPatternTooLong": {
+    "description": "Number sheet problem when the custom pattern is too long",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckPatternInvalid": "This pattern cannot be read",
+  "@calendarCheckPatternInvalid": {
+    "description": "Number sheet problem, and a check row's caption, when the custom pattern cannot be read"
+  },
+  "calendarCheckPatternTooSlow": "This pattern is too big — use smaller counts",
+  "@calendarCheckPatternTooSlow": {
+    "description": "Number sheet problem when the custom pattern is too large to run"
+  },
+  "calendarCheckResultSub": "When the period ends",
+  "@calendarCheckResultSub": {
+    "description": "Subtitle of the notice sheet's Result switch"
+  },
+  "calendarCheckReminderSub": "While something is still to do",
+  "@calendarCheckReminderSub": {
+    "description": "Subtitle of the notice sheet's Reminder switch"
+  },
+  "calendarCheckReminderNeedsAtLeast": "Needs an \"at least\" rule",
+  "@calendarCheckReminderNeedsAtLeast": {
+    "description": "Notice sheet: the reminder is unavailable without an at-least rule"
+  },
+  "calendarCheckNoticeWhen": "When",
+  "@calendarCheckNoticeWhen": {
+    "description": "Notice sheet row choosing the day the result arrives"
+  },
+  "calendarCheckNoticeLastDay": "The last day",
+  "@calendarCheckNoticeLastDay": {
+    "description": "Choice of the notice sheet's When row: the period's last day"
+  },
+  "calendarCheckNoticeDayAfter": "The day after",
+  "@calendarCheckNoticeDayAfter": {
+    "description": "Choice of the notice sheet's When row: the day after the period"
+  },
+  "calendarCheckNoticeSameDay": "The same day",
+  "@calendarCheckNoticeSameDay": {
+    "description": "Choice of the notice sheet's When row for a daily check: the same day"
+  },
+  "calendarCheckNoticeDaysBefore": "{count, plural, =1{1 day before} other{{count} days before}}",
+  "@calendarCheckNoticeDaysBefore": {
+    "description": "Notice sheet: the reminder's days before the period's last day, e.g. 2 days before",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckReminderDaysBefore": "Days before",
+  "@calendarCheckReminderDaysBefore": {
+    "description": "Label of the notice sheet's reminder stepper"
+  },
+  "calendarCheckReminderEarlier": "Earlier",
+  "@calendarCheckReminderEarlier": {
+    "description": "Tooltip of the notice sheet's stepper button that moves the reminder earlier"
+  },
+  "calendarCheckReminderLater": "Later",
+  "@calendarCheckReminderLater": {
+    "description": "Tooltip of the notice sheet's stepper button that moves the reminder later"
+  },
+  "calendarCheckReadResultOn": "The result arrives on {day} at {time}.",
+  "@calendarCheckReadResultOn": {
+    "description": "Notice sheet read-back: when the result arrives; day is a weekday name",
+    "placeholders": {
+      "day": {
+        "type": "String",
+        "example": "Sunday"
+      },
+      "time": {
+        "type": "String",
+        "example": "20:00"
+      }
+    }
+  },
+  "calendarCheckReadResultLastDay": "The result arrives on the period's last day at {time}.",
+  "@calendarCheckReadResultLastDay": {
+    "description": "Notice sheet read-back: the result arrives on the period's last day",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "20:00"
+      }
+    }
+  },
+  "calendarCheckReadResultDayAfter": "The result arrives the day after the period at {time}.",
+  "@calendarCheckReadResultDayAfter": {
+    "description": "Notice sheet read-back: the result arrives the day after the period",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "20:00"
+      }
+    }
+  },
+  "calendarCheckReadResultDaily": "The result arrives each day at {time}.",
+  "@calendarCheckReadResultDaily": {
+    "description": "Notice sheet read-back for a daily check: the result arrives each day",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "20:00"
+      }
+    }
+  },
+  "calendarCheckReadResultDailyNext": "Each day's result arrives the next day at {time}.",
+  "@calendarCheckReadResultDailyNext": {
+    "description": "Notice sheet read-back for a daily check: each day's result arrives the next day",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "20:00"
+      }
+    }
+  },
+  "calendarCheckReadReminderOn": "A reminder on {day} at {time}, only while something is still to do.",
+  "@calendarCheckReadReminderOn": {
+    "description": "Notice sheet read-back: when the reminder comes; day is a weekday name",
+    "placeholders": {
+      "day": {
+        "type": "String",
+        "example": "Friday"
+      },
+      "time": {
+        "type": "String",
+        "example": "18:00"
+      }
+    }
+  },
+  "calendarCheckReadReminderLastDay": "A reminder on the last day at {time}, only while something is still to do.",
+  "@calendarCheckReadReminderLastDay": {
+    "description": "Notice sheet read-back: the reminder comes on the period's last day",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "18:00"
+      }
+    }
+  },
+  "calendarCheckReadReminderBefore": "{count, plural, =1{A reminder 1 day before the end at {time}, only while something is still to do.} other{A reminder {count} days before the end at {time}, only while something is still to do.}}",
+  "@calendarCheckReadReminderBefore": {
+    "description": "Notice sheet read-back: the reminder comes some days before the period's end",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String",
+        "example": "18:00"
+      }
+    }
+  },
+  "calendarCheckReadReminderDaily": "A reminder each day at {time}, only while something is still to do.",
+  "@calendarCheckReadReminderDaily": {
+    "description": "Notice sheet read-back for a daily check: the reminder comes each day",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "18:00"
+      }
+    }
+  },
+  "calendarCheckReadNothing": "Nothing is sent.",
+  "@calendarCheckReadNothing": {
+    "description": "Notice sheet read-back when both notifications are off"
+  },
+  "calendarCheckReadTen": "{max} checks already notify — this one waits until one of them stops.",
+  "@calendarCheckReadTen": {
+    "description": "Notice sheet read-back when the most checks that may notify already do",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
   "settingsHubSearchHint": "Search settings",
   "@settingsHubSearchHint": {
     "description": "Hint of the settings hub's search field, which filters its rows by title, subtitle and the sections of the page each row opens"

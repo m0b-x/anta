@@ -6898,6 +6898,744 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ein Check ist eine Regel, die du einhältst – Cardio 5-mal pro Woche zum Beispiel. Jeden Tag, jede Woche, jeden Monat oder jedes Jahr ist er eingehalten oder verfehlt.';
 
   @override
+  String calendarCheckAddFull(int max) {
+    return 'Du hast $max Checks — lösche einen, um einen neuen hinzuzufügen';
+  }
+
+  @override
+  String calendarCheckSummaryKept(int count) {
+    return '$count eingehalten';
+  }
+
+  @override
+  String calendarCheckSummaryMissed(int count) {
+    return '$count verfehlt';
+  }
+
+  @override
+  String calendarCheckSummaryOpen(int count) {
+    return '$count offen';
+  }
+
+  @override
+  String get calendarCheckScaleTooltip => 'Woche, Monat oder Jahr';
+
+  @override
+  String get calendarCheckEveryDay => 'Jeden Tag';
+
+  @override
+  String get calendarCheckEveryWeek => 'Jede Woche';
+
+  @override
+  String get calendarCheckEveryMonth => 'Jeden Monat';
+
+  @override
+  String get calendarCheckEveryYear => 'Jedes Jahr';
+
+  @override
+  String get calendarCheckPausedSection => 'Pausiert';
+
+  @override
+  String get calendarCheckToday => 'Heute';
+
+  @override
+  String get calendarCheckYears => 'Jahre';
+
+  @override
+  String calendarCheckLeaveOut(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Diesen Tag nicht zählen',
+      'week': 'Diese Woche nicht zählen',
+      'month': 'Diesen Monat nicht zählen',
+      'year': 'Dieses Jahr nicht zählen',
+      'other': 'Diesen Zeitraum nicht zählen',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckCountAgain(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Diesen Tag wieder zählen',
+      'week': 'Diese Woche wieder zählen',
+      'month': 'Diesen Monat wieder zählen',
+      'year': 'Dieses Jahr wieder zählen',
+      'other': 'Diesen Zeitraum wieder zählen',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckNothingCounted => 'Nichts gezählt';
+
+  @override
+  String get calendarCheckOpensEditorHint => 'Öffnet den Editor';
+
+  @override
+  String get calendarCheckOpensEventHint => 'Öffnet das Ereignis';
+
+  @override
+  String get calendarCheckUnnamed => 'Check';
+
+  @override
+  String get calendarCheckStateKept => 'Eingehalten';
+
+  @override
+  String get calendarCheckStateOpen => 'Offen';
+
+  @override
+  String get calendarCheckStateOnCourse => 'Auf Kurs';
+
+  @override
+  String get calendarCheckStateBehind => 'Im Rückstand';
+
+  @override
+  String get calendarCheckStateNotCounted => 'Nicht gezählt';
+
+  @override
+  String get calendarCheckStatePaused => 'Pausiert';
+
+  @override
+  String get calendarCheckNewerVersion => 'Mit einer neueren Version erstellt';
+
+  @override
+  String calendarCheckTimes(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'höchstens $countString Mal',
+      one: 'höchstens einmal',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mindestens $countString Mal',
+      one: 'mindestens einmal',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckDays(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'höchstens $countString Tage',
+      one: 'höchstens 1 Tag',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mindestens $countString Tage',
+      one: 'mindestens 1 Tag',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckMissed(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'höchstens $countString verpasst',
+      one: 'höchstens 1 verpasst',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mindestens $countString verpasst',
+      one: 'mindestens 1 verpasst',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckTasks(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'höchstens $countString Aufgaben',
+      one: 'höchstens 1 Aufgabe',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mindestens $countString Aufgaben',
+      one: 'mindestens 1 Aufgabe',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckAmount(String comparison, String amount) {
+    String _temp0 = intl.Intl.selectLogic(comparison, {
+      'atMost': 'höchstens $amount',
+      'other': 'mindestens $amount',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckNumberUse(String label, String use) {
+    String _temp0 = intl.Intl.selectLogic(use, {
+      'average': '$label, Durchschnitt',
+      'highest': '$label, Höchstwert',
+      'lowest': '$label, Tiefstwert',
+      'other': '$label, gesamt',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckNumberThreshold(
+    String label,
+    String comparison,
+    String threshold,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$label höchstens $threshold',
+      'other': '$label mindestens $threshold',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckPer(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'pro Tag',
+      'week': 'pro Woche',
+      'month': 'pro Monat',
+      'year': 'pro Jahr',
+      'other': 'pro Zeitraum',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckWithPeriod(String measure, String per) {
+    return '$measure $per';
+  }
+
+  @override
+  String calendarCheckContaining(String text) {
+    return 'mit „$text“';
+  }
+
+  @override
+  String calendarCheckCategoriesMore(String names, int count) {
+    return '$names +$count';
+  }
+
+  @override
+  String calendarCheckMoreRules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '+$count Regeln',
+      one: '+1 Regel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckRulesOf(int count, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$count von $total Regeln',
+      one: '$count von 1 Regel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckLimit(String limit) {
+    return 'max. $limit';
+  }
+
+  @override
+  String calendarCheckCountsFromDay(String date) {
+    return 'Zählt ab $date';
+  }
+
+  @override
+  String calendarCheckKeptOf(int kept, int total, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Tagen',
+      'week': 'Wochen',
+      'month': 'Monaten',
+      'year': 'Jahren',
+      'other': 'Zeiträumen',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'Tag',
+      'week': 'Woche',
+      'month': 'Monat',
+      'year': 'Jahr',
+      'other': 'Zeitraum',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$kept von $total $_temp0 eingehalten',
+      one: '$kept von 1 $_temp1 eingehalten',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckOpenTail(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'heute offen',
+      'week': 'diese Woche offen',
+      'month': 'dieser Monat offen',
+      'year': 'dieses Jahr offen',
+      'other': 'offen',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckSpokenOf(String value, int target, String measure) {
+    String _temp0 = intl.Intl.selectLogic(measure, {
+      'days': 'Tagen',
+      'tasks': 'Aufgaben',
+      'missed': 'verpasst',
+      'other': 'Mal',
+    });
+    String _temp1 = intl.Intl.selectLogic(measure, {
+      'days': 'Tag',
+      'tasks': 'Aufgabe',
+      'missed': 'verpasst',
+      'other': 'Mal',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      target,
+      locale: localeName,
+      other: '$value von $target $_temp0',
+      one: '$value von 1 $_temp1',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckSpokenKept(int count, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Tage',
+      'week': 'Wochen',
+      'month': 'Monate',
+      'year': 'Jahre',
+      'other': 'Zeiträume',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'Tag',
+      'week': 'Woche',
+      'month': 'Monat',
+      'year': 'Jahr',
+      'other': 'Zeitraum',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count $_temp0 eingehalten',
+      one: '1 $_temp1 eingehalten',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckSpokenMissed(int count, String period) {
+    return '$count verfehlt';
+  }
+
+  @override
+  String calendarCheckSpokenNotCounted(int count, String period) {
+    return '$count nicht gezählt';
+  }
+
+  @override
+  String calendarCheckSpokenToCome(int count) {
+    return '$count ausstehend';
+  }
+
+  @override
+  String calendarCheckSpokenThis(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Heute',
+      'week': 'Diese Woche',
+      'month': 'Dieser Monat',
+      'year': 'Dieses Jahr',
+      'other': 'Jetzt',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckNew => 'Neuer Check';
+
+  @override
+  String get calendarCheckEdit => 'Check bearbeiten';
+
+  @override
+  String get calendarCheckNameHint => 'Name';
+
+  @override
+  String get calendarCheckRules => 'Regeln';
+
+  @override
+  String get calendarCheckAddRule => 'Regel hinzufügen';
+
+  @override
+  String get calendarCheckKeptWhen => 'Eingehalten, wenn';
+
+  @override
+  String get calendarCheckMatchAll => 'Alle Regeln';
+
+  @override
+  String get calendarCheckMatchAny => 'Eine der Regeln';
+
+  @override
+  String get calendarCheckCountsFrom => 'Zählt ab';
+
+  @override
+  String get calendarCheckStartFirstEvent => 'Erstes Ereignis';
+
+  @override
+  String get calendarCheckStartCreated => 'Erstellung';
+
+  @override
+  String calendarCheckStartThisPeriod(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Heute',
+      'week': 'Diese Woche',
+      'month': 'Dieser Monat',
+      'year': 'Dieses Jahr',
+      'other': 'Jetzt',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckStartDate => 'Ein Datum …';
+
+  @override
+  String get calendarCheckResult => 'Ergebnis';
+
+  @override
+  String get calendarCheckReminder => 'Erinnerung';
+
+  @override
+  String get calendarCheckNoticeOff => 'Aus';
+
+  @override
+  String get calendarCheckReminderUnavailable => 'Keine „Mindestens“-Regel';
+
+  @override
+  String get calendarCheckDelete => 'Check löschen';
+
+  @override
+  String get calendarCheckDeleteTitle => 'Diesen Check löschen?';
+
+  @override
+  String get calendarCheckDeleteBody =>
+      'Sein Verlauf wird mitgelöscht. Deine Ereignisse bleiben.';
+
+  @override
+  String get calendarCheckNeedsCategory => 'Braucht eine Kategorie';
+
+  @override
+  String get calendarCheckEveryCategory => 'Jede Kategorie';
+
+  @override
+  String calendarCheckCategoriesGone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gelöscht',
+      one: '$count gelöscht',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckCategoriesPickerCaption =>
+      'Ohne Häkchen zählt jede Kategorie';
+
+  @override
+  String get calendarCheckRuleNew => 'Neue Regel';
+
+  @override
+  String get calendarCheckRuleEdit => 'Regel bearbeiten';
+
+  @override
+  String get calendarCheckRuleCountedSection => 'Was gezählt wird';
+
+  @override
+  String get calendarCheckContainsHint => 'Nur mit dem Text …';
+
+  @override
+  String get calendarCheckCount => 'Zählen';
+
+  @override
+  String get calendarCheckMeasureMissedItem => 'Verpasste Termine';
+
+  @override
+  String get calendarCheckMeasureTasks => 'Abgehakte Aufgaben';
+
+  @override
+  String get calendarCheckMeasureNumber => 'Zahl im Text';
+
+  @override
+  String get calendarCheckMeasureNumberItem => 'Eine Zahl im Text';
+
+  @override
+  String get calendarCheckNumber => 'Zahl';
+
+  @override
+  String get calendarCheckNumberNotSet => 'Nicht festgelegt';
+
+  @override
+  String get calendarCheckNumberPatternName => 'Muster';
+
+  @override
+  String get calendarCheckTargetSection => 'Ziel';
+
+  @override
+  String get calendarCheckUnitValue => 'Wert';
+
+  @override
+  String get calendarCheckRuleRemove => 'Regel entfernen';
+
+  @override
+  String get calendarCheckTargetEmpty => 'Gib eine Zahl ein';
+
+  @override
+  String get calendarCheckAtLeastZero =>
+      'Mindestens 0 ist immer erfüllt — setze mehr';
+
+  @override
+  String calendarCheckDaysTooMany(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Ein Tag ist nur ein Tag',
+      'week': 'Eine Woche hat nur 7 Tage',
+      'month': 'Ein Monat hat höchstens 31 Tage',
+      'year': 'Ein Jahr hat höchstens 366 Tage',
+      'other': 'Zu viele Tage',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckNumberMissing => 'Wähle die Zahl, die gelesen wird';
+
+  @override
+  String get calendarCheckNumberTitle => 'Zahl im Text';
+
+  @override
+  String get calendarCheckPreviewSection => 'In deinen Ereignissen';
+
+  @override
+  String calendarCheckPreviewCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gefunden',
+      one: '$count gefunden',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckPreviewNothing => 'Im letzten Jahr nichts gefunden';
+
+  @override
+  String get calendarCheckReadBySection => 'Gelesen über';
+
+  @override
+  String get calendarCheckLabelHint => 'Bezeichnung, z. B. Minuten';
+
+  @override
+  String get calendarCheckLabelEmpty => 'Gib eine Bezeichnung ein';
+
+  @override
+  String get calendarCheckPatternHint => 'Muster';
+
+  @override
+  String get calendarCheckCustomPattern => 'Eigenes Muster';
+
+  @override
+  String get calendarCheckCountAsSection => 'Gezählt als';
+
+  @override
+  String get calendarCheckUse => 'Verwenden';
+
+  @override
+  String get calendarCheckUseHighest => 'Höchstwert';
+
+  @override
+  String get calendarCheckUseLowest => 'Tiefstwert';
+
+  @override
+  String get calendarCheckUseTimesAtLeast => 'Wie oft mindestens';
+
+  @override
+  String get calendarCheckUseTimesAtMost => 'Wie oft höchstens';
+
+  @override
+  String get calendarCheckThreshold => 'Schwelle';
+
+  @override
+  String get calendarCheckPatternEmpty => 'Gib ein Muster ein';
+
+  @override
+  String calendarCheckPatternTooLong(int max) {
+    return 'Das Muster ist länger als $max Zeichen';
+  }
+
+  @override
+  String get calendarCheckPatternInvalid =>
+      'Dieses Muster lässt sich nicht lesen';
+
+  @override
+  String get calendarCheckPatternTooSlow =>
+      'Dieses Muster ist zu groß — kleinere Zahlen verwenden';
+
+  @override
+  String get calendarCheckResultSub => 'Am Ende des Zeitraums';
+
+  @override
+  String get calendarCheckReminderSub => 'Solange noch etwas fehlt';
+
+  @override
+  String get calendarCheckReminderNeedsAtLeast =>
+      'Braucht eine „Mindestens“-Regel';
+
+  @override
+  String get calendarCheckNoticeWhen => 'Wann';
+
+  @override
+  String get calendarCheckNoticeLastDay => 'Am letzten Tag';
+
+  @override
+  String get calendarCheckNoticeDayAfter => 'Am Tag danach';
+
+  @override
+  String get calendarCheckNoticeSameDay => 'Am selben Tag';
+
+  @override
+  String calendarCheckNoticeDaysBefore(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Tage vorher',
+      one: '1 Tag vorher',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckReminderDaysBefore => 'Tage vorher';
+
+  @override
+  String get calendarCheckReminderEarlier => 'Früher';
+
+  @override
+  String get calendarCheckReminderLater => 'Später';
+
+  @override
+  String calendarCheckReadResultOn(String day, String time) {
+    return 'Das Ergebnis kommt am $day um $time.';
+  }
+
+  @override
+  String calendarCheckReadResultLastDay(String time) {
+    return 'Das Ergebnis kommt am letzten Tag des Zeitraums um $time.';
+  }
+
+  @override
+  String calendarCheckReadResultDayAfter(String time) {
+    return 'Das Ergebnis kommt am Tag nach dem Zeitraum um $time.';
+  }
+
+  @override
+  String calendarCheckReadResultDaily(String time) {
+    return 'Das Ergebnis kommt jeden Tag um $time.';
+  }
+
+  @override
+  String calendarCheckReadResultDailyNext(String time) {
+    return 'Das Ergebnis eines Tages kommt am nächsten Tag um $time.';
+  }
+
+  @override
+  String calendarCheckReadReminderOn(String day, String time) {
+    return 'Eine Erinnerung am $day um $time, nur solange noch etwas fehlt.';
+  }
+
+  @override
+  String calendarCheckReadReminderLastDay(String time) {
+    return 'Eine Erinnerung am letzten Tag um $time, nur solange noch etwas fehlt.';
+  }
+
+  @override
+  String calendarCheckReadReminderBefore(int count, String time) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Eine Erinnerung $count Tage vor dem Ende um $time, nur solange noch etwas fehlt.',
+      one:
+          'Eine Erinnerung 1 Tag vor dem Ende um $time, nur solange noch etwas fehlt.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckReadReminderDaily(String time) {
+    return 'Eine Erinnerung jeden Tag um $time, nur solange noch etwas fehlt.';
+  }
+
+  @override
+  String get calendarCheckReadNothing => 'Es wird nichts gesendet.';
+
+  @override
+  String calendarCheckReadTen(int max) {
+    return 'Schon $max Checks senden Mitteilungen — dieser wartet, bis einer aufhört.';
+  }
+
+  @override
   String get settingsHubSearchHint => 'Suchen';
 
   @override

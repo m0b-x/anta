@@ -6976,6 +6976,828 @@ class AppLocalizationsRo extends AppLocalizations {
       'O verificare este o regulă pe care o respecți — cardio de 5 ori pe săptămână, de exemplu. În fiecare zi, săptămână, lună sau an, este respectată sau ratată.';
 
   @override
+  String calendarCheckAddFull(int max) {
+    return 'Ai $max de verificări — șterge una ca să adaugi alta';
+  }
+
+  @override
+  String calendarCheckSummaryKept(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de respectate',
+      few: '$count respectate',
+      one: '1 respectată',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckSummaryMissed(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de ratate',
+      few: '$count ratate',
+      one: '1 ratată',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckSummaryOpen(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count în curs',
+      few: '$count în curs',
+      one: '1 în curs',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckScaleTooltip => 'Săptămână, lună sau an';
+
+  @override
+  String get calendarCheckEveryDay => 'În fiecare zi';
+
+  @override
+  String get calendarCheckEveryWeek => 'În fiecare săptămână';
+
+  @override
+  String get calendarCheckEveryMonth => 'În fiecare lună';
+
+  @override
+  String get calendarCheckEveryYear => 'În fiecare an';
+
+  @override
+  String get calendarCheckPausedSection => 'În pauză';
+
+  @override
+  String get calendarCheckToday => 'Azi';
+
+  @override
+  String get calendarCheckYears => 'Ani';
+
+  @override
+  String calendarCheckLeaveOut(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Nu număra ziua aceasta',
+      'week': 'Nu număra săptămâna aceasta',
+      'month': 'Nu număra luna aceasta',
+      'year': 'Nu număra anul acesta',
+      'other': 'Nu număra perioada aceasta',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckCountAgain(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Numără din nou ziua aceasta',
+      'week': 'Numără din nou săptămâna aceasta',
+      'month': 'Numără din nou luna aceasta',
+      'year': 'Numără din nou anul acesta',
+      'other': 'Numără din nou perioada aceasta',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckNothingCounted => 'Nimic numărat';
+
+  @override
+  String get calendarCheckOpensEditorHint => 'Deschide editorul';
+
+  @override
+  String get calendarCheckOpensEventHint => 'Deschide evenimentul';
+
+  @override
+  String get calendarCheckUnnamed => 'Verificare';
+
+  @override
+  String get calendarCheckStateKept => 'Respectat';
+
+  @override
+  String get calendarCheckStateOpen => 'În curs';
+
+  @override
+  String get calendarCheckStateOnCourse => 'Pe drumul bun';
+
+  @override
+  String get calendarCheckStateBehind => 'În urmă';
+
+  @override
+  String get calendarCheckStateNotCounted => 'Nu se numără';
+
+  @override
+  String get calendarCheckStatePaused => 'În pauză';
+
+  @override
+  String get calendarCheckNewerVersion => 'Creată de o versiune mai nouă';
+
+  @override
+  String calendarCheckTimes(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel mult de $countString de ori',
+      few: 'cel mult de $countString ori',
+      one: 'cel mult o dată',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel puțin de $countString de ori',
+      few: 'cel puțin de $countString ori',
+      one: 'cel puțin o dată',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckDays(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel mult $countString de zile',
+      few: 'cel mult $countString zile',
+      one: 'cel mult 1 zi',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel puțin $countString de zile',
+      few: 'cel puțin $countString zile',
+      one: 'cel puțin 1 zi',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckMissed(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel mult $countString de ratate',
+      few: 'cel mult $countString ratate',
+      one: 'cel mult 1 ratată',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel puțin $countString de ratate',
+      few: 'cel puțin $countString ratate',
+      one: 'cel puțin 1 ratată',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckTasks(String comparison, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel mult $countString de sarcini',
+      few: 'cel mult $countString sarcini',
+      one: 'cel mult 1 sarcină',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'cel puțin $countString de sarcini',
+      few: 'cel puțin $countString sarcini',
+      one: 'cel puțin 1 sarcină',
+    );
+    String _temp2 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$_temp0',
+      'other': '$_temp1',
+    });
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckAmount(String comparison, String amount) {
+    String _temp0 = intl.Intl.selectLogic(comparison, {
+      'atMost': 'cel mult $amount',
+      'other': 'cel puțin $amount',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckNumberUse(String label, String use) {
+    String _temp0 = intl.Intl.selectLogic(use, {
+      'average': '$label, medie',
+      'highest': '$label, maxim',
+      'lowest': '$label, minim',
+      'other': '$label, total',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckNumberThreshold(
+    String label,
+    String comparison,
+    String threshold,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(comparison, {
+      'atMost': '$label cel mult $threshold',
+      'other': '$label cel puțin $threshold',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckPer(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'pe zi',
+      'week': 'pe săptămână',
+      'month': 'pe lună',
+      'year': 'pe an',
+      'other': 'pe perioadă',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckWithPeriod(String measure, String per) {
+    return '$measure $per';
+  }
+
+  @override
+  String calendarCheckContaining(String text) {
+    return 'cu „$text”';
+  }
+
+  @override
+  String calendarCheckCategoriesMore(String names, int count) {
+    return '$names +$count';
+  }
+
+  @override
+  String calendarCheckMoreRules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '+$count de reguli',
+      few: '+$count reguli',
+      one: '+1 regulă',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckRulesOf(int count, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$count din $total de reguli',
+      few: '$count din $total reguli',
+      one: '$count din 1 regulă',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckLimit(String limit) {
+    return 'limită $limit';
+  }
+
+  @override
+  String calendarCheckCountsFromDay(String date) {
+    return 'Se numără de la $date';
+  }
+
+  @override
+  String calendarCheckKeptOf(int kept, int total, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp2 = intl.Intl.selectLogic(period, {
+      'day': 'zi',
+      'week': 'săptămână',
+      'month': 'lună',
+      'year': 'an',
+      'other': 'perioadă',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'Respectat $kept din $total de $_temp0',
+      few: 'Respectat $kept din $total $_temp1',
+      one: 'Respectat $kept din 1 $_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckOpenTail(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'azi în curs',
+      'week': 'săptămâna aceasta în curs',
+      'month': 'luna aceasta în curs',
+      'year': 'anul acesta în curs',
+      'other': 'în curs',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckSpokenOf(String value, int target, String measure) {
+    String _temp0 = intl.Intl.selectLogic(measure, {
+      'days': 'zile',
+      'tasks': 'sarcini',
+      'missed': 'ratate',
+      'other': 'ori',
+    });
+    String _temp1 = intl.Intl.selectLogic(measure, {
+      'days': 'zile',
+      'tasks': 'sarcini',
+      'missed': 'ratate',
+      'other': 'ori',
+    });
+    String _temp2 = intl.Intl.selectLogic(measure, {
+      'days': 'zi',
+      'tasks': 'sarcină',
+      'missed': 'ratată',
+      'other': 'dată',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      target,
+      locale: localeName,
+      other: '$value din $target de $_temp0',
+      few: '$value din $target $_temp1',
+      one: '$value din 1 $_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckSpokenKept(int count, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'zile respectate',
+      'week': 'săptămâni respectate',
+      'month': 'luni respectate',
+      'year': 'ani respectați',
+      'other': 'perioade respectate',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'zile respectate',
+      'week': 'săptămâni respectate',
+      'month': 'luni respectate',
+      'year': 'ani respectați',
+      'other': 'perioade respectate',
+    });
+    String _temp2 = intl.Intl.selectLogic(period, {
+      'day': 'zi respectată',
+      'week': 'săptămână respectată',
+      'month': 'lună respectată',
+      'year': 'an respectat',
+      'other': 'perioadă respectată',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de $_temp0',
+      few: '$count $_temp1',
+      one: '1 $_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckSpokenMissed(int count, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'year': 'ratați',
+      'other': 'ratate',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'year': 'ratați',
+      'other': 'ratate',
+    });
+    String _temp2 = intl.Intl.selectLogic(period, {
+      'year': 'ratat',
+      'other': 'ratată',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de $_temp0',
+      few: '$count $_temp1',
+      one: '1 $_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckSpokenNotCounted(int count, String period) {
+    return '$count nu se numără';
+  }
+
+  @override
+  String calendarCheckSpokenToCome(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'mai urmează $count',
+      few: 'mai urmează $count',
+      one: 'mai urmează 1',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckSpokenThis(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Azi',
+      'week': 'Săptămâna aceasta',
+      'month': 'Luna aceasta',
+      'year': 'Anul acesta',
+      'other': 'Acum',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckNew => 'Verificare nouă';
+
+  @override
+  String get calendarCheckEdit => 'Editează verificarea';
+
+  @override
+  String get calendarCheckNameHint => 'Nume';
+
+  @override
+  String get calendarCheckRules => 'Reguli';
+
+  @override
+  String get calendarCheckAddRule => 'Adaugă o regulă';
+
+  @override
+  String get calendarCheckKeptWhen => 'Respectată când';
+
+  @override
+  String get calendarCheckMatchAll => 'Toate regulile';
+
+  @override
+  String get calendarCheckMatchAny => 'Oricare regulă';
+
+  @override
+  String get calendarCheckCountsFrom => 'Se numără de la';
+
+  @override
+  String get calendarCheckStartFirstEvent => 'Primul eveniment';
+
+  @override
+  String get calendarCheckStartCreated => 'Crearea ei';
+
+  @override
+  String calendarCheckStartThisPeriod(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Azi',
+      'week': 'Săptămâna aceasta',
+      'month': 'Luna aceasta',
+      'year': 'Anul acesta',
+      'other': 'Acum',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckStartDate => 'O dată…';
+
+  @override
+  String get calendarCheckResult => 'Rezultat';
+
+  @override
+  String get calendarCheckReminder => 'Memento';
+
+  @override
+  String get calendarCheckNoticeOff => 'Oprit';
+
+  @override
+  String get calendarCheckReminderUnavailable => 'Nicio regulă „cel puțin”';
+
+  @override
+  String get calendarCheckDelete => 'Șterge verificarea';
+
+  @override
+  String get calendarCheckDeleteTitle => 'Ștergi această verificare?';
+
+  @override
+  String get calendarCheckDeleteBody =>
+      'Istoricul ei dispare odată cu ea. Evenimentele rămân.';
+
+  @override
+  String get calendarCheckNeedsCategory => 'Are nevoie de o categorie';
+
+  @override
+  String get calendarCheckEveryCategory => 'Orice categorie';
+
+  @override
+  String calendarCheckCategoriesGone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de șterse',
+      few: '$count șterse',
+      one: '$count ștearsă',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckCategoriesPickerCaption =>
+      'Fără bifă se numără orice categorie';
+
+  @override
+  String get calendarCheckRuleNew => 'Regulă nouă';
+
+  @override
+  String get calendarCheckRuleEdit => 'Editează regula';
+
+  @override
+  String get calendarCheckRuleCountedSection => 'Ce se numără';
+
+  @override
+  String get calendarCheckContainsHint => 'Doar cu textul…';
+
+  @override
+  String get calendarCheckCount => 'Numără';
+
+  @override
+  String get calendarCheckMeasureMissedItem => 'Ședințe ratate';
+
+  @override
+  String get calendarCheckMeasureTasks => 'Sarcini bifate';
+
+  @override
+  String get calendarCheckMeasureNumber => 'Număr din text';
+
+  @override
+  String get calendarCheckMeasureNumberItem => 'Un număr din text';
+
+  @override
+  String get calendarCheckNumber => 'Număr';
+
+  @override
+  String get calendarCheckNumberNotSet => 'Nesetat';
+
+  @override
+  String get calendarCheckNumberPatternName => 'tipar';
+
+  @override
+  String get calendarCheckTargetSection => 'Țintă';
+
+  @override
+  String get calendarCheckUnitValue => 'Valoare';
+
+  @override
+  String get calendarCheckRuleRemove => 'Elimină regula';
+
+  @override
+  String get calendarCheckTargetEmpty => 'Introdu un număr';
+
+  @override
+  String get calendarCheckAtLeastZero =>
+      'Cel puțin 0 e mereu respectat — pune mai mult';
+
+  @override
+  String calendarCheckDaysTooMany(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'O zi e doar o zi',
+      'week': 'O săptămână are doar 7 zile',
+      'month': 'O lună are cel mult 31 de zile',
+      'year': 'Un an are cel mult 366 de zile',
+      'other': 'Prea multe zile',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckNumberMissing => 'Alege numărul de citit';
+
+  @override
+  String get calendarCheckNumberTitle => 'Număr din text';
+
+  @override
+  String get calendarCheckPreviewSection => 'Găsit în evenimente';
+
+  @override
+  String calendarCheckPreviewCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de găsite',
+      few: '$count găsite',
+      one: '$count găsit',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckPreviewNothing => 'Nimic găsit în ultimul an';
+
+  @override
+  String get calendarCheckReadBySection => 'Citit după';
+
+  @override
+  String get calendarCheckLabelHint => 'Etichetă, de ex. minute';
+
+  @override
+  String get calendarCheckLabelEmpty => 'Introdu o etichetă';
+
+  @override
+  String get calendarCheckPatternHint => 'Tipar';
+
+  @override
+  String get calendarCheckCustomPattern => 'Tipar propriu';
+
+  @override
+  String get calendarCheckCountAsSection => 'Socotit ca';
+
+  @override
+  String get calendarCheckUse => 'Folosește';
+
+  @override
+  String get calendarCheckUseHighest => 'Maxim';
+
+  @override
+  String get calendarCheckUseLowest => 'Minim';
+
+  @override
+  String get calendarCheckUseTimesAtLeast => 'De câte ori cel puțin';
+
+  @override
+  String get calendarCheckUseTimesAtMost => 'De câte ori cel mult';
+
+  @override
+  String get calendarCheckThreshold => 'Prag';
+
+  @override
+  String get calendarCheckPatternEmpty => 'Introdu un tipar';
+
+  @override
+  String calendarCheckPatternTooLong(int max) {
+    return 'Tiparul are peste $max de caractere';
+  }
+
+  @override
+  String get calendarCheckPatternInvalid => 'Acest tipar nu poate fi citit';
+
+  @override
+  String get calendarCheckPatternTooSlow =>
+      'Acest tipar este prea mare — folosește numere mai mici';
+
+  @override
+  String get calendarCheckResultSub => 'La sfârșitul perioadei';
+
+  @override
+  String get calendarCheckReminderSub => 'Cât timp mai e ceva de făcut';
+
+  @override
+  String get calendarCheckReminderNeedsAtLeast =>
+      'Are nevoie de o regulă „cel puțin”';
+
+  @override
+  String get calendarCheckNoticeWhen => 'Când';
+
+  @override
+  String get calendarCheckNoticeLastDay => 'În ultima zi';
+
+  @override
+  String get calendarCheckNoticeDayAfter => 'A doua zi';
+
+  @override
+  String get calendarCheckNoticeSameDay => 'În aceeași zi';
+
+  @override
+  String calendarCheckNoticeDaysBefore(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de zile înainte',
+      few: '$count zile înainte',
+      one: '1 zi înainte',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckReminderDaysBefore => 'Zile înainte';
+
+  @override
+  String get calendarCheckReminderEarlier => 'Mai devreme';
+
+  @override
+  String get calendarCheckReminderLater => 'Mai târziu';
+
+  @override
+  String calendarCheckReadResultOn(String day, String time) {
+    return 'Rezultatul sosește $day la $time.';
+  }
+
+  @override
+  String calendarCheckReadResultLastDay(String time) {
+    return 'Rezultatul sosește în ultima zi a perioadei la $time.';
+  }
+
+  @override
+  String calendarCheckReadResultDayAfter(String time) {
+    return 'Rezultatul sosește a doua zi după perioadă la $time.';
+  }
+
+  @override
+  String calendarCheckReadResultDaily(String time) {
+    return 'Rezultatul sosește în fiecare zi la $time.';
+  }
+
+  @override
+  String calendarCheckReadResultDailyNext(String time) {
+    return 'Rezultatul fiecărei zile sosește a doua zi la $time.';
+  }
+
+  @override
+  String calendarCheckReadReminderOn(String day, String time) {
+    return 'Un memento $day la $time, doar cât timp mai e ceva de făcut.';
+  }
+
+  @override
+  String calendarCheckReadReminderLastDay(String time) {
+    return 'Un memento în ultima zi la $time, doar cât timp mai e ceva de făcut.';
+  }
+
+  @override
+  String calendarCheckReadReminderBefore(int count, String time) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Un memento cu $count de zile înainte de sfârșit la $time, doar cât timp mai e ceva de făcut.',
+      few:
+          'Un memento cu $count zile înainte de sfârșit la $time, doar cât timp mai e ceva de făcut.',
+      one:
+          'Un memento cu 1 zi înainte de sfârșit la $time, doar cât timp mai e ceva de făcut.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckReadReminderDaily(String time) {
+    return 'Un memento în fiecare zi la $time, doar cât timp mai e ceva de făcut.';
+  }
+
+  @override
+  String get calendarCheckReadNothing => 'Nu se trimite nimic.';
+
+  @override
+  String calendarCheckReadTen(int max) {
+    return 'Deja $max verificări trimit notificări — aceasta așteaptă până se oprește una.';
+  }
+
+  @override
   String get settingsHubSearchHint => 'Caută în setări';
 
   @override

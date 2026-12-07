@@ -11167,6 +11167,808 @@ abstract class AppLocalizations {
   /// **'A check is a rule you keep — cardio 5 times a week, say. Each day, week, month or year it is kept or missed.'**
   String get calendarCheckEmpty;
 
+  /// Tooltip of the Checks page's disabled + button once the most checks a database may hold exist
+  ///
+  /// In en, this message translates to:
+  /// **'You have {max} checks — delete one to add another'**
+  String calendarCheckAddFull(int max);
+
+  /// Part of the Checks page's count line under the timeframe: how many checks were kept in it, e.g. 3 kept
+  ///
+  /// In en, this message translates to:
+  /// **'{count} kept'**
+  String calendarCheckSummaryKept(int count);
+
+  /// Part of the Checks page's count line: how many checks were missed in the timeframe, e.g. 1 missed
+  ///
+  /// In en, this message translates to:
+  /// **'{count} missed'**
+  String calendarCheckSummaryMissed(int count);
+
+  /// Part of the Checks page's count line: how many checks are still undecided in the timeframe, e.g. 5 open
+  ///
+  /// In en, this message translates to:
+  /// **'{count} open'**
+  String calendarCheckSummaryOpen(int count);
+
+  /// Tooltip of the Checks page's timeframe title, which opens the menu choosing a week, a month or a year
+  ///
+  /// In en, this message translates to:
+  /// **'Week, month or year'**
+  String get calendarCheckScaleTooltip;
+
+  /// Section label on the Checks page over the checks judged per day
+  ///
+  /// In en, this message translates to:
+  /// **'Every day'**
+  String get calendarCheckEveryDay;
+
+  /// Section label on the Checks page over the checks judged per week
+  ///
+  /// In en, this message translates to:
+  /// **'Every week'**
+  String get calendarCheckEveryWeek;
+
+  /// Section label on the Checks page over the checks judged per month
+  ///
+  /// In en, this message translates to:
+  /// **'Every month'**
+  String get calendarCheckEveryMonth;
+
+  /// Section label on the Checks page over the checks judged per year
+  ///
+  /// In en, this message translates to:
+  /// **'Every year'**
+  String get calendarCheckEveryYear;
+
+  /// Section label on the Checks page over the paused checks
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get calendarCheckPausedSection;
+
+  /// On a daily check's page: the name of the running period, today
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get calendarCheckToday;
+
+  /// Section label on a yearly check's page over its list of years
+  ///
+  /// In en, this message translates to:
+  /// **'Years'**
+  String get calendarCheckYears;
+
+  /// Action on a check's period sheet: leave the period out, so it is neither kept nor missed; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{Don\'t count this day} week{Don\'t count this week} month{Don\'t count this month} year{Don\'t count this year} other{Don\'t count this period}}'**
+  String calendarCheckLeaveOut(String period);
+
+  /// Action on a check's period sheet for a period left out: count it again; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{Count this day again} week{Count this week again} month{Count this month again} year{Count this year again} other{Count this period again}}'**
+  String calendarCheckCountAgain(String period);
+
+  /// A check's period sheet, under a rule: no event counted towards it in the period
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing counted'**
+  String get calendarCheckNothingCounted;
+
+  /// Screen reader hint of a check row that needs a category: tapping it opens the check's editor
+  ///
+  /// In en, this message translates to:
+  /// **'Opens the editor'**
+  String get calendarCheckOpensEditorHint;
+
+  /// Screen reader hint of an event row on a check's period sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Opens the event'**
+  String get calendarCheckOpensEventHint;
+
+  /// The name of a check made by a newer version of the app, which this one cannot read, when it has no name of its own
+  ///
+  /// In en, this message translates to:
+  /// **'Check'**
+  String get calendarCheckUnnamed;
+
+  /// A check's state: its period was kept, or nothing left in the running period can undo it
+  ///
+  /// In en, this message translates to:
+  /// **'Kept'**
+  String get calendarCheckStateKept;
+
+  /// A check's state: its running period is not decided yet
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get calendarCheckStateOpen;
+
+  /// A check's state: the running period is not decided, and what is planned in it reaches the target
+  ///
+  /// In en, this message translates to:
+  /// **'On course'**
+  String get calendarCheckStateOnCourse;
+
+  /// A check's state: the running period is not decided, and its pace is behind the target. Opens a caption, so capitalised
+  ///
+  /// In en, this message translates to:
+  /// **'Behind'**
+  String get calendarCheckStateBehind;
+
+  /// A check's state: the period was left out, so it is neither kept nor missed
+  ///
+  /// In en, this message translates to:
+  /// **'Not counted'**
+  String get calendarCheckStateNotCounted;
+
+  /// A check's state: the user paused it, so it is not judged
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get calendarCheckStatePaused;
+
+  /// A check's state: it was made by a newer version of the app, which this one cannot read
+  ///
+  /// In en, this message translates to:
+  /// **'Made by a newer version'**
+  String get calendarCheckNewerVersion;
+
+  /// Part of a check rule's sentence: how many times the categories' events must happen, e.g. at least 5 times; comparison is atLeast or atMost
+  ///
+  /// In en, this message translates to:
+  /// **'{comparison, select, atMost{{count, plural, =1{at most once} other{at most {count} times}}} other{{count, plural, =1{at least once} other{at least {count} times}}}}'**
+  String calendarCheckTimes(String comparison, int count);
+
+  /// Part of a check rule's sentence: on how many days the categories' events must happen, e.g. at least 3 days; comparison is atLeast or atMost
+  ///
+  /// In en, this message translates to:
+  /// **'{comparison, select, atMost{{count, plural, =1{at most 1 day} other{at most {count} days}}} other{{count, plural, =1{at least 1 day} other{at least {count} days}}}}'**
+  String calendarCheckDays(String comparison, int count);
+
+  /// Part of a check rule's sentence: how many sessions may be missed, e.g. at most 1 missed; comparison is atLeast or atMost
+  ///
+  /// In en, this message translates to:
+  /// **'{comparison, select, atMost{{count, plural, =1{at most 1 missed} other{at most {count} missed}}} other{{count, plural, =1{at least 1 missed} other{at least {count} missed}}}}'**
+  String calendarCheckMissed(String comparison, int count);
+
+  /// Part of a check rule's sentence: how many tasks must be ticked, e.g. at least 10 tasks; comparison is atLeast or atMost
+  ///
+  /// In en, this message translates to:
+  /// **'{comparison, select, atMost{{count, plural, =1{at most 1 task} other{at most {count} tasks}}} other{{count, plural, =1{at least 1 task} other{at least {count} tasks}}}}'**
+  String calendarCheckTasks(String comparison, int count);
+
+  /// Part of a check rule's sentence: an amount with its unit, or a bare number, e.g. at least 2.5 h, at least 150 min, at least 150; comparison is atLeast or atMost
+  ///
+  /// In en, this message translates to:
+  /// **'{comparison, select, atMost{at most {amount}} other{at least {amount}}}'**
+  String calendarCheckAmount(String comparison, String amount);
+
+  /// Part of a check rule's sentence for a number read from the events' text: the number's label and how the numbers combine, e.g. minutes, total; use is total, average, highest or lowest
+  ///
+  /// In en, this message translates to:
+  /// **'{use, select, average{{label}, average} highest{{label}, highest} lowest{{label}, lowest} other{{label}, total}}'**
+  String calendarCheckNumberUse(String label, String use);
+
+  /// Part of a check rule's sentence that counts the events whose number passes a bar, e.g. minutes at least 30; comparison is atLeast or atMost
+  ///
+  /// In en, this message translates to:
+  /// **'{comparison, select, atMost{{label} at most {threshold}} other{{label} at least {threshold}}}'**
+  String calendarCheckNumberThreshold(
+    String label,
+    String comparison,
+    String threshold,
+  );
+
+  /// The period a check is judged over, after the measure in a rule's sentence, e.g. (at least 5 times) a week; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{a day} week{a week} month{a month} year{a year} other{a period}}'**
+  String calendarCheckPer(String period);
+
+  /// A rule's measure followed by the period, e.g. at least 5 times a week
+  ///
+  /// In en, this message translates to:
+  /// **'{measure} {per}'**
+  String calendarCheckWithPeriod(String measure, String per);
+
+  /// Part of a check rule's sentence: only events whose text contains this are counted, e.g. containing "legs"
+  ///
+  /// In en, this message translates to:
+  /// **'containing \"{text}\"'**
+  String calendarCheckContaining(String text);
+
+  /// A rule's categories when there are more than two: the first two names and how many more, e.g. Cardio, Running +2
+  ///
+  /// In en, this message translates to:
+  /// **'{names} +{count}'**
+  String calendarCheckCategoriesMore(String names, int count);
+
+  /// After a check's name read from its first rule: how many more rules it has, e.g. +1 rule
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{+1 rule} other{+{count} rules}}'**
+  String calendarCheckMoreRules(int count);
+
+  /// A check row's caption for a check of several rules: how many of its rules are met, e.g. 2 of 3 rules
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{{count} of 1 rule} other{{count} of {total} rules}}'**
+  String calendarCheckRulesOf(int count, int total);
+
+  /// A check row's caption for an at-most rule: the most allowed, e.g. limit 1, limit 2.5 h
+  ///
+  /// In en, this message translates to:
+  /// **'limit {limit}'**
+  String calendarCheckLimit(String limit);
+
+  /// A check row's caption in a timeframe before the check began: the first day it judges, e.g. Counts from Mar 3
+  ///
+  /// In en, this message translates to:
+  /// **'Counts from {date}'**
+  String calendarCheckCountsFromDay(String date);
+
+  /// A check row's caption over a timeframe holding several of its periods: how many decided periods were kept, e.g. Kept 3 of 4 days; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{Kept {kept} of 1 {period, select, day{day} week{week} month{month} year{year} other{period}}} other{Kept {kept} of {total} {period, select, day{days} week{weeks} month{months} year{years} other{periods}}}}'**
+  String calendarCheckKeptOf(int kept, int total, String period);
+
+  /// End of a check row's caption: the running period is not decided yet, e.g. (Kept 3 of 4 days ·) today open; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{today open} week{this week open} month{this month open} year{this year open} other{open}}'**
+  String calendarCheckOpenTail(String period);
+
+  /// Screen reader wording of a check's progress with its unit said, e.g. 3 of 5 times; measure is times, days, tasks or missed
+  ///
+  /// In en, this message translates to:
+  /// **'{target, plural, =1{{value} of 1 {measure, select, days{day} tasks{task} missed{missed} other{time}}} other{{value} of {target} {measure, select, days{days} tasks{tasks} missed{missed} other{times}}}}'**
+  String calendarCheckSpokenOf(String value, int target, String measure);
+
+  /// Screen reader wording of a check's marks: how many periods were kept, e.g. 2 days kept; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 {period, select, day{day} week{week} month{month} year{year} other{period}} kept} other{{count} {period, select, day{days} week{weeks} month{months} year{years} other{periods}} kept}}'**
+  String calendarCheckSpokenKept(int count, String period);
+
+  /// Screen reader wording of a check's marks, after the kept ones: how many periods were missed, e.g. 1 missed; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{count} missed'**
+  String calendarCheckSpokenMissed(int count, String period);
+
+  /// Screen reader wording of a check's marks: how many periods were left out, e.g. 1 not counted; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{count} not counted'**
+  String calendarCheckSpokenNotCounted(int count, String period);
+
+  /// Screen reader wording of a check's marks: how many periods are still ahead, e.g. 3 to come
+  ///
+  /// In en, this message translates to:
+  /// **'{count} to come'**
+  String calendarCheckSpokenToCome(int count);
+
+  /// Screen reader wording opening a check row's marks over the running timeframe, e.g. This week: 2 days kept; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{Today} week{This week} month{This month} year{This year} other{Now}}'**
+  String calendarCheckSpokenThis(String period);
+
+  /// Title of the check editor for a new check
+  ///
+  /// In en, this message translates to:
+  /// **'New check'**
+  String get calendarCheckNew;
+
+  /// Title of the check editor for an existing check, and the tooltip of a check page's edit button
+  ///
+  /// In en, this message translates to:
+  /// **'Edit check'**
+  String get calendarCheckEdit;
+
+  /// Hint of the check editor's name field
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get calendarCheckNameHint;
+
+  /// Section label of the check editor over the check's rules
+  ///
+  /// In en, this message translates to:
+  /// **'Rules'**
+  String get calendarCheckRules;
+
+  /// Row in the check editor that adds a rule
+  ///
+  /// In en, this message translates to:
+  /// **'Add rule'**
+  String get calendarCheckAddRule;
+
+  /// Check editor row: whether all rules or any rule must be met for the check to be kept
+  ///
+  /// In en, this message translates to:
+  /// **'Kept when'**
+  String get calendarCheckKeptWhen;
+
+  /// Choice of the check editor's Kept when row: every rule must be met
+  ///
+  /// In en, this message translates to:
+  /// **'All rules'**
+  String get calendarCheckMatchAll;
+
+  /// Choice of the check editor's Kept when row: one rule met is enough
+  ///
+  /// In en, this message translates to:
+  /// **'Any rule'**
+  String get calendarCheckMatchAny;
+
+  /// Check editor row: where the check's history begins
+  ///
+  /// In en, this message translates to:
+  /// **'Counts from'**
+  String get calendarCheckCountsFrom;
+
+  /// Choice of the check editor's Counts from row: from the first event of its categories
+  ///
+  /// In en, this message translates to:
+  /// **'The first event'**
+  String get calendarCheckStartFirstEvent;
+
+  /// Choice of the check editor's Counts from row: from the day the check was made
+  ///
+  /// In en, this message translates to:
+  /// **'When it was made'**
+  String get calendarCheckStartCreated;
+
+  /// Choice of the check editor's Counts from row: from the running period; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{Today} week{This week} month{This month} year{This year} other{Now}}'**
+  String calendarCheckStartThisPeriod(String period);
+
+  /// Choice of the check editor's Counts from row that opens a date picker
+  ///
+  /// In en, this message translates to:
+  /// **'A date…'**
+  String get calendarCheckStartDate;
+
+  /// Check editor row: the notification with the period's result
+  ///
+  /// In en, this message translates to:
+  /// **'Result'**
+  String get calendarCheckResult;
+
+  /// Check editor row: the notification reminding while something is still to do
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder'**
+  String get calendarCheckReminder;
+
+  /// Value of the check editor's Result or Reminder row when that notification is off
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get calendarCheckNoticeOff;
+
+  /// Value of the check editor's Reminder row when the check has no at-least rule to remind of
+  ///
+  /// In en, this message translates to:
+  /// **'No \"at least\" rule'**
+  String get calendarCheckReminderUnavailable;
+
+  /// Destructive row of the check editor and of a check page's menu
+  ///
+  /// In en, this message translates to:
+  /// **'Delete check'**
+  String get calendarCheckDelete;
+
+  /// Title of the dialog confirming a check's deletion
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this check?'**
+  String get calendarCheckDeleteTitle;
+
+  /// Body of the dialog confirming a check's deletion
+  ///
+  /// In en, this message translates to:
+  /// **'Its history goes with it. Your events stay.'**
+  String get calendarCheckDeleteBody;
+
+  /// A check rule whose categories were all deleted: it cannot be judged until a category is picked
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a category'**
+  String get calendarCheckNeedsCategory;
+
+  /// A check rule's categories when none is picked: every category counts
+  ///
+  /// In en, this message translates to:
+  /// **'Every category'**
+  String get calendarCheckEveryCategory;
+
+  /// Rule sheet's Categories value: how many of the rule's categories were deleted, e.g. Cardio · 1 deleted
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} deleted} other{{count} deleted}}'**
+  String calendarCheckCategoriesGone(int count);
+
+  /// Caption of the rule sheet's category picker
+  ///
+  /// In en, this message translates to:
+  /// **'None ticked counts every category'**
+  String get calendarCheckCategoriesPickerCaption;
+
+  /// Title of the rule sheet for a new rule
+  ///
+  /// In en, this message translates to:
+  /// **'New rule'**
+  String get calendarCheckRuleNew;
+
+  /// Title of the rule sheet for an existing rule
+  ///
+  /// In en, this message translates to:
+  /// **'Edit rule'**
+  String get calendarCheckRuleEdit;
+
+  /// Section label of the rule sheet over its categories, filter and measure
+  ///
+  /// In en, this message translates to:
+  /// **'What is counted'**
+  String get calendarCheckRuleCountedSection;
+
+  /// Hint of the rule sheet's text filter field
+  ///
+  /// In en, this message translates to:
+  /// **'Only containing…'**
+  String get calendarCheckContainsHint;
+
+  /// Rule sheet row choosing what a rule counts
+  ///
+  /// In en, this message translates to:
+  /// **'Count'**
+  String get calendarCheckCount;
+
+  /// Choice of the rule sheet's Count row: missed occurrences
+  ///
+  /// In en, this message translates to:
+  /// **'Missed sessions'**
+  String get calendarCheckMeasureMissedItem;
+
+  /// Choice of the rule sheet's Count row: ticked tasks
+  ///
+  /// In en, this message translates to:
+  /// **'Ticked tasks'**
+  String get calendarCheckMeasureTasks;
+
+  /// Value of the rule sheet's Count row: a number read from the events' text
+  ///
+  /// In en, this message translates to:
+  /// **'Text number'**
+  String get calendarCheckMeasureNumber;
+
+  /// Choice of the rule sheet's Count row: a number read from the events' text
+  ///
+  /// In en, this message translates to:
+  /// **'A number in the text'**
+  String get calendarCheckMeasureNumberItem;
+
+  /// Rule sheet row that opens the number sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Number'**
+  String get calendarCheckNumber;
+
+  /// Value of the rule sheet's Number row before a number is chosen
+  ///
+  /// In en, this message translates to:
+  /// **'Not set'**
+  String get calendarCheckNumberNotSet;
+
+  /// In a rule's sentence, the name of a number read by a custom pattern, e.g. pattern, total · at least 150
+  ///
+  /// In en, this message translates to:
+  /// **'pattern'**
+  String get calendarCheckNumberPatternName;
+
+  /// Section label of the rule sheet over the comparison and the target
+  ///
+  /// In en, this message translates to:
+  /// **'Target'**
+  String get calendarCheckTargetSection;
+
+  /// Label of the target field for a number read from the text
+  ///
+  /// In en, this message translates to:
+  /// **'Value'**
+  String get calendarCheckUnitValue;
+
+  /// Destructive row of the rule sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Remove rule'**
+  String get calendarCheckRuleRemove;
+
+  /// Rule sheet read-back when the target field is empty
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number'**
+  String get calendarCheckTargetEmpty;
+
+  /// Rule sheet read-back for an at-least target of 0
+  ///
+  /// In en, this message translates to:
+  /// **'At least 0 is always kept — set more'**
+  String get calendarCheckAtLeastZero;
+
+  /// Rule sheet read-back when a days target is above the period's length; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{A day is one day} week{A week has only 7 days} month{A month has at most 31 days} year{A year has at most 366 days} other{Too many days}}'**
+  String calendarCheckDaysTooMany(String period);
+
+  /// Rule sheet read-back when the text number is not set
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the number to read'**
+  String get calendarCheckNumberMissing;
+
+  /// Title of the number sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Number in the text'**
+  String get calendarCheckNumberTitle;
+
+  /// Section label of the number sheet's preview of numbers found
+  ///
+  /// In en, this message translates to:
+  /// **'Found in your events'**
+  String get calendarCheckPreviewSection;
+
+  /// Number sheet preview: how many events hold a number, e.g. 12 found
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} found} other{{count} found}}'**
+  String calendarCheckPreviewCount(int count);
+
+  /// Number sheet preview when no event of the last year holds a number
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing found in the last year'**
+  String get calendarCheckPreviewNothing;
+
+  /// Section label of the number sheet over the label or the pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Read by'**
+  String get calendarCheckReadBySection;
+
+  /// Hint of the number sheet's label field
+  ///
+  /// In en, this message translates to:
+  /// **'Label, like minutes'**
+  String get calendarCheckLabelHint;
+
+  /// Number sheet problem when the label is empty
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a label'**
+  String get calendarCheckLabelEmpty;
+
+  /// Hint of the number sheet's custom pattern field
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get calendarCheckPatternHint;
+
+  /// Number sheet switch: read the number by a custom pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Custom pattern'**
+  String get calendarCheckCustomPattern;
+
+  /// Section label of the number sheet over how the numbers combine
+  ///
+  /// In en, this message translates to:
+  /// **'Count it as'**
+  String get calendarCheckCountAsSection;
+
+  /// Number sheet row choosing how the numbers combine
+  ///
+  /// In en, this message translates to:
+  /// **'Use'**
+  String get calendarCheckUse;
+
+  /// Choice of the number sheet's Use row: the highest number
+  ///
+  /// In en, this message translates to:
+  /// **'Highest'**
+  String get calendarCheckUseHighest;
+
+  /// Choice of the number sheet's Use row: the lowest number
+  ///
+  /// In en, this message translates to:
+  /// **'Lowest'**
+  String get calendarCheckUseLowest;
+
+  /// Choice of the number sheet's Use row: count the events whose number is at least a threshold
+  ///
+  /// In en, this message translates to:
+  /// **'Times at least'**
+  String get calendarCheckUseTimesAtLeast;
+
+  /// Choice of the number sheet's Use row: count the events whose number is at most a threshold
+  ///
+  /// In en, this message translates to:
+  /// **'Times at most'**
+  String get calendarCheckUseTimesAtMost;
+
+  /// Label of the number sheet's threshold field
+  ///
+  /// In en, this message translates to:
+  /// **'Threshold'**
+  String get calendarCheckThreshold;
+
+  /// Number sheet problem when the custom pattern is empty
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a pattern'**
+  String get calendarCheckPatternEmpty;
+
+  /// Number sheet problem when the custom pattern is too long
+  ///
+  /// In en, this message translates to:
+  /// **'The pattern is longer than {max} characters'**
+  String calendarCheckPatternTooLong(int max);
+
+  /// Number sheet problem, and a check row's caption, when the custom pattern cannot be read
+  ///
+  /// In en, this message translates to:
+  /// **'This pattern cannot be read'**
+  String get calendarCheckPatternInvalid;
+
+  /// Number sheet problem when the custom pattern is too large to run
+  ///
+  /// In en, this message translates to:
+  /// **'This pattern is too big — use smaller counts'**
+  String get calendarCheckPatternTooSlow;
+
+  /// Subtitle of the notice sheet's Result switch
+  ///
+  /// In en, this message translates to:
+  /// **'When the period ends'**
+  String get calendarCheckResultSub;
+
+  /// Subtitle of the notice sheet's Reminder switch
+  ///
+  /// In en, this message translates to:
+  /// **'While something is still to do'**
+  String get calendarCheckReminderSub;
+
+  /// Notice sheet: the reminder is unavailable without an at-least rule
+  ///
+  /// In en, this message translates to:
+  /// **'Needs an \"at least\" rule'**
+  String get calendarCheckReminderNeedsAtLeast;
+
+  /// Notice sheet row choosing the day the result arrives
+  ///
+  /// In en, this message translates to:
+  /// **'When'**
+  String get calendarCheckNoticeWhen;
+
+  /// Choice of the notice sheet's When row: the period's last day
+  ///
+  /// In en, this message translates to:
+  /// **'The last day'**
+  String get calendarCheckNoticeLastDay;
+
+  /// Choice of the notice sheet's When row: the day after the period
+  ///
+  /// In en, this message translates to:
+  /// **'The day after'**
+  String get calendarCheckNoticeDayAfter;
+
+  /// Choice of the notice sheet's When row for a daily check: the same day
+  ///
+  /// In en, this message translates to:
+  /// **'The same day'**
+  String get calendarCheckNoticeSameDay;
+
+  /// Notice sheet: the reminder's days before the period's last day, e.g. 2 days before
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day before} other{{count} days before}}'**
+  String calendarCheckNoticeDaysBefore(int count);
+
+  /// Label of the notice sheet's reminder stepper
+  ///
+  /// In en, this message translates to:
+  /// **'Days before'**
+  String get calendarCheckReminderDaysBefore;
+
+  /// Tooltip of the notice sheet's stepper button that moves the reminder earlier
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier'**
+  String get calendarCheckReminderEarlier;
+
+  /// Tooltip of the notice sheet's stepper button that moves the reminder later
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get calendarCheckReminderLater;
+
+  /// Notice sheet read-back: when the result arrives; day is a weekday name
+  ///
+  /// In en, this message translates to:
+  /// **'The result arrives on {day} at {time}.'**
+  String calendarCheckReadResultOn(String day, String time);
+
+  /// Notice sheet read-back: the result arrives on the period's last day
+  ///
+  /// In en, this message translates to:
+  /// **'The result arrives on the period\'s last day at {time}.'**
+  String calendarCheckReadResultLastDay(String time);
+
+  /// Notice sheet read-back: the result arrives the day after the period
+  ///
+  /// In en, this message translates to:
+  /// **'The result arrives the day after the period at {time}.'**
+  String calendarCheckReadResultDayAfter(String time);
+
+  /// Notice sheet read-back for a daily check: the result arrives each day
+  ///
+  /// In en, this message translates to:
+  /// **'The result arrives each day at {time}.'**
+  String calendarCheckReadResultDaily(String time);
+
+  /// Notice sheet read-back for a daily check: each day's result arrives the next day
+  ///
+  /// In en, this message translates to:
+  /// **'Each day\'s result arrives the next day at {time}.'**
+  String calendarCheckReadResultDailyNext(String time);
+
+  /// Notice sheet read-back: when the reminder comes; day is a weekday name
+  ///
+  /// In en, this message translates to:
+  /// **'A reminder on {day} at {time}, only while something is still to do.'**
+  String calendarCheckReadReminderOn(String day, String time);
+
+  /// Notice sheet read-back: the reminder comes on the period's last day
+  ///
+  /// In en, this message translates to:
+  /// **'A reminder on the last day at {time}, only while something is still to do.'**
+  String calendarCheckReadReminderLastDay(String time);
+
+  /// Notice sheet read-back: the reminder comes some days before the period's end
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{A reminder 1 day before the end at {time}, only while something is still to do.} other{A reminder {count} days before the end at {time}, only while something is still to do.}}'**
+  String calendarCheckReadReminderBefore(int count, String time);
+
+  /// Notice sheet read-back for a daily check: the reminder comes each day
+  ///
+  /// In en, this message translates to:
+  /// **'A reminder each day at {time}, only while something is still to do.'**
+  String calendarCheckReadReminderDaily(String time);
+
+  /// Notice sheet read-back when both notifications are off
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is sent.'**
+  String get calendarCheckReadNothing;
+
+  /// Notice sheet read-back when the most checks that may notify already do
+  ///
+  /// In en, this message translates to:
+  /// **'{max} checks already notify — this one waits until one of them stops.'**
+  String calendarCheckReadTen(int max);
+
   /// Hint of the settings hub's search field, which filters its rows by title, subtitle and the sections of the page each row opens
   ///
   /// In en, this message translates to:

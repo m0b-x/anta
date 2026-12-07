@@ -1,8 +1,12 @@
+import 'form_metrics.dart';
 import 'saved_list_name.dart';
 
-/// The data limits of calendar checks (`docs/calendar-checks-roadmap.md`
-/// §4.14): what the store, the codec, the reader of a number in the text and
-/// the notice planner bound. Geometry lives with the surfaces, never here.
+/// The limits and the named numbers of calendar checks
+/// (`docs/calendar-checks-roadmap.md` §4.14): what the store, the codec, the
+/// reader of a number in the text and the notice planner bound, and the
+/// checks' own geometry and seeds the two specs name (`pages.md` §6,
+/// `sheets.md` §7). A number the app's shared metrics already carry is read
+/// from them, never copied here.
 abstract final class CheckMetrics {
   /// Checks a database may hold; `CalendarCheckService.create` refuses past
   /// it, a restore does not (Y).
@@ -92,4 +96,100 @@ abstract final class CheckMetrics {
   /// Texts a rule's "containing" filter keeps folded, by text: what one
   /// timeframe's periods re-read for every rule and every check.
   static const int foldedTextCacheSize = 512;
+
+  /// A strip's tile height (`pages.md` §6): the year strip's
+  /// `yearTileHeight`, named for checks.
+  static const double markHeight = 16;
+
+  /// A missed mark's stub on the tile's bottom edge, and a month share's
+  /// floor (`pages.md` §6): as tall as a meter, so a missed period reads as
+  /// the meter it would have filled.
+  static const double missedMarkHeight = FormMetrics.meterHeight;
+
+  /// The left-out bar across a tile's middle (`pages.md` §6).
+  static const double excusedMarkThickness = 2;
+
+  /// The running period's ring, stroked inside its tile (`pages.md` §6).
+  static const double runningRingWidth = 2;
+
+  /// The ring of a period after today (`pages.md` §6).
+  static const double futureRingWidth = 1;
+
+  /// The narrowest tile that still holds the running ring (`pages.md` §6);
+  /// under it the running mark is a 1 dp ring and a tick in the axis gap.
+  static const double ringMinTileWidth = 8;
+
+  /// The running tick's height in the axis gap (`pages.md` §6).
+  static const double runningTickHeight = 2;
+
+  /// A name's length from which its counter shows (`sheets.md` §7), as the
+  /// digest's name does.
+  static const int nameCounterFrom = 50;
+
+  /// Lines the name field's derived hint may take (`sheets.md` §7, T).
+  static const int nameHintMaxLines = 2;
+
+  /// Lines an editor rule row's caption may take (`sheets.md` §7).
+  static const int ruleCaptionMaxLines = 2;
+
+  /// Lines the rule sheet's read-back may take (`sheets.md` §7).
+  static const int readBackMaxLines = 3;
+
+  /// Characters of a "containing" filter quoted inside a rule's sentence,
+  /// clipped with "…" past it (`sheets.md` §7, V): the whole 60 made a
+  /// four-line read-back.
+  static const int containsSentenceChars = 24;
+
+  /// The widest target or threshold, what the box is sized by
+  /// (`sheets.md` §7).
+  static const String targetTemplate = '999999.99';
+
+  /// Digits before the decimal mark of a target ([targetMax]'s).
+  static const int targetMaxDigits = 6;
+
+  /// Decimals a target of hours or of the text number keeps, and a figure
+  /// of the text number shows (`sheets.md` §7).
+  static const int targetDecimals = 2;
+
+  /// The − / + step of times, days, missed, tasks, the text number and the
+  /// threshold (`sheets.md` §7).
+  static const int targetStep = 1;
+
+  /// The − / + step of minutes.
+  static const int targetStepMinutes = 5;
+
+  /// The − / + step of hours.
+  static const double targetStepHours = 0.5;
+
+  /// A new rule's target (`sheets.md` §7).
+  static const int targetSeed = 1;
+
+  /// The target the first visit to minutes seeds.
+  static const int targetSeedMinutes = 30;
+
+  /// A new text number's threshold.
+  static const int thresholdSeed = 30;
+
+  /// Rows the number sheet's preview lists (`sheets.md` §7).
+  static const int previewRows = 3;
+
+  /// How long the number sheet's preview waits on typing before it
+  /// recomputes (`sheets.md` §7, record §4.5).
+  static const Duration previewDebounce = Duration(milliseconds: 250);
+
+  /// The local minute a result is seeded at when switched on the first time
+  /// (`sheets.md` §7): 20:00.
+  static const int resultSeedMinute = 1200;
+
+  /// The local minute a reminder is seeded at when switched on the first
+  /// time: 18:00.
+  static const int reminderSeedMinute = 1080;
+
+  /// A reminder's first days before the period's end, clamped to the period.
+  static const int reminderSeedOffset = 2;
+
+  /// The reminder's widest days before (`sheets.md` §7): a year's, and a
+  /// month's longest length less one. `CheckNotice.maxReminderOffset` reads
+  /// it.
+  static const int reminderMaxOffset = 30;
 }

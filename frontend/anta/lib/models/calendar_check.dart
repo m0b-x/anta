@@ -63,7 +63,7 @@ class CheckNotice extends Equatable {
   static int maxReminderOffset(TargetPeriod period) => switch (period) {
     TargetPeriod.day => 0,
     TargetPeriod.week => DateTime.daysPerWeek - 1,
-    TargetPeriod.month || TargetPeriod.year => 30,
+    TargetPeriod.month || TargetPeriod.year => CheckMetrics.reminderMaxOffset,
   };
 
   CheckNotice copyWith({bool? on, int? offset, int? minute}) {

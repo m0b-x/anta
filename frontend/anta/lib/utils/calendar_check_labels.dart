@@ -1,0 +1,809 @@
+import 'dart:math' as math;
+
+import 'package:intl/intl.dart';
+
+import '../constants/calendar_categories.dart';
+import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
+import '../constants/report_metrics.dart';
+import '../l10n/app_localizations.dart';
+import '../models/calendar_category.dart';
+import '../models/calendar_check.dart';
+import '../models/calendar_check_report.dart';
+import 'calendar_check_periods.dart';
+import 'calendar_check_row_state.dart';
+import 'report_labels.dart';
+
+/// The one place a check becomes words (`docs/calendar-checks-roadmap.md`
+/// §4.13): the Checks page, a check's page, the sheets' read-backs and the
+/// notifications read it, so nothing is retyped. Built once per build from
+/// the locale's strings and the user's own categories; it holds its
+/// formatters, reads no clock and no facade, and imports no widget.
+///
+/// A phrase with a number in it is one message per language, the number
+/// inside it ("at least 5 times", "cel puțin de 5 ori"), so each language
+/// orders and inflects its own words; Dart only joins whole phrases with
+/// [ReportLabels.separator] and binds every figure to its words, as the
+/// Report does.
+class CheckLabels {
+  /// [categories] are the user's own, in the catalogue's order: a rule names
+  /// them in that order and drops an id none of them carries (a deleted
+  /// category, or a partner's).
+  CheckLabels(this.l10n, {required Iterable<CalendarCategory> categories})
+    : _rank = {},
+      _names = {},
+      _count = NumberFormat.decimalPattern(l10n.localeName),
+      _decimal = NumberFormat(
+        '#,##0.${'#' * CheckMetrics.targetDecimals}',
+        l10n.localeName,
+      ) {
+    for (final category in categories) {
+      _rank[category.id] = _rank.length;
+      _names[category.id] = CalendarCategories.labelOf(category, l10n);
+    }
+  }
+
+  /// The labels over the live catalogue's categories of mine — known and
+  /// not a partner's, as the report service's default judges them: what the
+  /// notification scheduler and the widgets build.
+  factory CheckLabels.fromCatalogue(AppLocalizations l10n) => CheckLabels(
+    l10n,
+    categories: [
+      for (final category in CalendarCategories.all)
+        if (!category.fromPartner) category,
+    ],
+  );
+
+  final AppLocalizations l10n;
+
+  final Map<String, int> _rank;
+  final Map<String, String> _names;
+  final NumberFormat _count;
+  final NumberFormat _decimal;
+
+  // The end of a period in "more by …": a week's weekday, a month's or a
+  // year's date; built on first use.
+  late final DateFormat _weekday = DateFormat.EEEE(l10n.localeName);
+  late final DateFormat _dayMonth = DateFormat.MMMd(l10n.localeName);
+  late final DateFormat _dayMonthYear = DateFormat.yMMMd(l10n.localeName);
+
+  static const String _noBreak = ' ';
+
+  /// The shortest run a caption calls a streak (pages §2.5): one kept
+  /// period in a row is the period itself.
+  static const int _streakFrom = 2;
+
+  /// A space after a figure, or between a word and the figure it
+  /// introduces — `ReportLabels`' rule, so a wrapped caption never strands
+  /// a figure ("2 of 3", "limit 14").
+  static final RegExp _numberSpace = RegExp(
+    r'(?<=\d\.?) |(?<=[\p{L}.]) (?=\d)',
+    unicode: true,
+  );
+
+  static String _bind(String text) => text.replaceAll(_numberSpace, _noBreak);
+
+  static String _join(Iterable<String> parts) =>
+      parts.map(_bind).join(ReportLabels.separator);
+
+  static String _upperFirst(String phrase) => phrase.isEmpty
+      ? phrase
+      : '${phrase[0].toUpperCase()}${phrase.substring(1)}';
+
+  static int _eights(int n) => int.parse(ReportMetrics.goalTemplateDigit * n);
+
+  // ---------------------------------------------------------------------
+  // A. – E. A rule's sentence.
+
+  /// A rule's categories: "Cardio", "Cardio, Running", "Cardio, Running
+  /// +2"; none picked reads "Every category", every one gone "Needs a
+  /// category".
+  String categories(CheckRule rule) {
+    if (rule.categoryIds.isEmpty) return l10n.calendarCheckEveryCategory;
+    final live = [
+      for (final id in rule.categoryIds)
+        if (_rank.containsKey(id)) id,
+    ]..sort((a, b) => _rank[a]!.compareTo(_rank[b]!));
+    if (live.isEmpty) return l10n.calendarCheckNeedsCategory;
+    final names = live.take(2).map((id) => _names[id]!).join(', ');
+    return live.length <= 2
+        ? names
+        : l10n.calendarCheckCategoriesMore(names, live.length - 2);
+  }
+
+  /// Whether every category [rule] names is gone — what blocks it (Z).
+  bool needsCategory(CheckRule rule) =>
+      rule.categoryIds.isNotEmpty && !rule.categoryIds.any(_rank.containsKey);
+
+  /// What a rule counts and its target: "at least 5 times", "at most 1
+  /// missed", "at least 2.5 h"; the text number "minutes, total · at least
+  /// 150" or "minutes at least 30 · at least 5 times".
+  String measure(CheckRule rule) => _join(_measureParts(rule));
+
+  /// The period a check is judged over, after its measure: "a week".
+  String per(TargetPeriod period) => l10n.calendarCheckPer(period.name);
+
+  /// A rule's text filter, clipped at [CheckMetrics.containsSentenceChars]
+  /// (V): `containing "legs"`; null without one.
+  String? filter(CheckRule rule) {
+    final text = rule.contains.trim();
+    if (text.isEmpty) return null;
+    return l10n.calendarCheckContaining(_clip(text));
+  }
+
+  /// Counted in code points, so the cut never splits a surrogate pair.
+  static String _clip(String text) {
+    const max = CheckMetrics.containsSentenceChars;
+    final runes = text.runes;
+    if (runes.length <= max) return text;
+    return '${String.fromCharCodes(runes.take(max))}…';
+  }
+
+  /// A rule's sentence as a list shows it (record §4.13): "Cardio · at
+  /// least 5 times · containing "legs"".
+  String sentence(CheckRule rule) =>
+      _join([categories(rule), ..._measureParts(rule), ?filter(rule)]);
+
+  /// A rule's sentence with the period, the filter last (sheets W): the
+  /// read-back and a derived name — "Cardio, Running +2 · at least 5 times
+  /// a week · containing "legs"", "Running · minutes, total · at least 150
+  /// a week".
+  String sentenceWithPeriod(CheckRule rule, TargetPeriod period) => _join([
+    categories(rule),
+    ..._measureParts(rule, period: period),
+    ?filter(rule),
+  ]);
+
+  /// A rule's sentence without its categories, as the editor's rule row
+  /// captions it under them (sheets §2.3): "at least 5 times · containing
+  /// "legs"".
+  String ruleCaption(CheckRule rule) =>
+      _join([..._measureParts(rule), ?filter(rule)]);
+
+  List<String> _measureParts(CheckRule rule, {TargetPeriod? period}) {
+    final comparison = rule.comparison.name;
+    final target = rule.target;
+    final parts = switch (rule.measure) {
+      CheckMeasure.times => [l10n.calendarCheckTimes(comparison, _int(target))],
+      CheckMeasure.days => [l10n.calendarCheckDays(comparison, _int(target))],
+      CheckMeasure.missed => [
+        l10n.calendarCheckMissed(comparison, _int(target)),
+      ],
+      CheckMeasure.tasks => [l10n.calendarCheckTasks(comparison, _int(target))],
+      CheckMeasure.hours || CheckMeasure.minutes => [
+        l10n.calendarCheckAmount(comparison, figure(rule, target)),
+      ],
+      CheckMeasure.number => _numberParts(rule),
+    };
+    if (period == null) return parts;
+    return [
+      ...parts.take(parts.length - 1),
+      l10n.calendarCheckWithPeriod(parts.last, per(period)),
+    ];
+  }
+
+  List<String> _numberParts(CheckRule rule) {
+    final number = rule.number ?? const CheckNumber();
+    final comparison = rule.comparison.name;
+    final label = switch (number.mode) {
+      CheckNumberMode.pattern => l10n.calendarCheckNumberPatternName,
+      CheckNumberMode.label =>
+        number.key.trim().isEmpty
+            ? l10n.calendarCheckMeasureNumber
+            : number.key.trim(),
+    };
+    return switch (number.use) {
+      CheckNumberUse.timesAtLeast || CheckNumberUse.timesAtMost => [
+        l10n.calendarCheckNumberThreshold(
+          label,
+          number.use == CheckNumberUse.timesAtMost
+              ? CheckComparison.atMost.name
+              : CheckComparison.atLeast.name,
+          _decimal.format(number.threshold),
+        ),
+        l10n.calendarCheckTimes(comparison, _int(rule.target)),
+      ],
+      _ => [
+        l10n.calendarCheckNumberUse(label, number.use.name),
+        l10n.calendarCheckAmount(comparison, _decimal.format(rule.target)),
+      ],
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // F. Names.
+
+  /// The name a check reads from its rules: the first rule's sentence with
+  /// the period, then how many rules more — "Cardio · at least 5 times a
+  /// week", "Cardio · at least 5 times a week · +1 rule".
+  String derivedName(CalendarCheck check) {
+    if (check.rules.isEmpty) return l10n.calendarCheckUnnamed;
+    final first = sentenceWithPeriod(check.rules.first, check.period);
+    final more = check.rules.length - 1;
+    if (more == 0) return first;
+    return '$first${ReportLabels.separator}'
+        '${_bind(l10n.calendarCheckMoreRules(more))}';
+  }
+
+  /// What a check is called: its own name, else [derivedName]; a check this
+  /// build cannot read and that has no name reads "Check", since its rules
+  /// are placeholders.
+  String displayName(CalendarCheck check) {
+    final own = check.name.trim();
+    if (own.isNotEmpty) return own;
+    if (!check.isReadable) return l10n.calendarCheckUnnamed;
+    return derivedName(check);
+  }
+
+  // ---------------------------------------------------------------------
+  // G., L. State words and group labels.
+
+  /// The word for a row's [state]: "Kept", "Missed", "Open", "On course",
+  /// "Behind", "Not counted", "Paused", "Needs a category", "This pattern
+  /// cannot be read", "Made by a newer version". A section label writes it
+  /// in its own capitals.
+  String stateWord(CheckRowState state) => switch (state) {
+    CheckRowState.kept => l10n.calendarCheckStateKept,
+    CheckRowState.missed => l10n.reportGoalMissed,
+    CheckRowState.open => l10n.calendarCheckStateOpen,
+    CheckRowState.onCourse => l10n.calendarCheckStateOnCourse,
+    CheckRowState.behind => l10n.calendarCheckStateBehind,
+    CheckRowState.notCounted => l10n.calendarCheckStateNotCounted,
+    CheckRowState.paused => l10n.calendarCheckStatePaused,
+    CheckRowState.needsCategory => l10n.calendarCheckNeedsCategory,
+    CheckRowState.badPattern => l10n.calendarCheckPatternInvalid,
+    CheckRowState.newerVersion => l10n.calendarCheckNewerVersion,
+  };
+
+  /// The Checks page's group of the checks judged per [period]: "Every
+  /// week".
+  String periodGroup(TargetPeriod period) => switch (period) {
+    TargetPeriod.day => l10n.calendarCheckEveryDay,
+    TargetPeriod.week => l10n.calendarCheckEveryWeek,
+    TargetPeriod.month => l10n.calendarCheckEveryMonth,
+    TargetPeriod.year => l10n.calendarCheckEveryYear,
+  };
+
+  /// The Checks page's last group, the paused checks: "Paused".
+  String get pausedGroup => l10n.calendarCheckPausedSection;
+
+  // ---------------------------------------------------------------------
+  // H. Figures.
+
+  /// A value or a target of [rule] in its measure's words: counts whole
+  /// with the locale's grouping ("1,200"), hours "2.5 h", minutes "150
+  /// min", the text number with at most [CheckMetrics.targetDecimals]
+  /// decimals ("12.25", de "12,25").
+  String figure(CheckRule rule, num value) {
+    if (_counted(rule)) return _count.format(_int(value));
+    return switch (rule.measure) {
+      CheckMeasure.hours => l10n.reportHours(_decimal.format(value)),
+      CheckMeasure.minutes => l10n.eventDurationMinutes(_int(value)),
+      _ => _decimal.format(value),
+    };
+  }
+
+  /// One rule's progress over a period: "3 of 5", "2.5 h of 5 h"; an
+  /// at-most rule its value and its limit, "2 · limit 1". No value yet
+  /// reads the dash.
+  String progress(CheckRuleResult result) =>
+      _join(_progress(result.rule, result.value, result.target));
+
+  static int _int(num value) => value.round();
+
+  /// Whether [rule]'s figures are whole counts.
+  static bool _counted(CheckRule rule) => switch (rule.measure) {
+    CheckMeasure.times ||
+    CheckMeasure.days ||
+    CheckMeasure.missed ||
+    CheckMeasure.tasks => true,
+    CheckMeasure.number => switch (rule.number?.use) {
+      CheckNumberUse.timesAtLeast || CheckNumberUse.timesAtMost => true,
+      _ => false,
+    },
+    CheckMeasure.hours || CheckMeasure.minutes => false,
+  };
+
+  String _value(CheckRule rule, num? value) =>
+      value == null ? ReportLabels.nothing : figure(rule, value);
+
+  List<String> _progress(
+    CheckRule rule,
+    num? value,
+    num target, {
+    bool spoken = false,
+  }) {
+    if (rule.comparison == CheckComparison.atMost) {
+      return [
+        _value(rule, value),
+        l10n.calendarCheckLimit(figure(rule, target)),
+      ];
+    }
+    if (spoken && _counted(rule)) {
+      final unit = rule.measure == CheckMeasure.number
+          ? CheckMeasure.times
+          : rule.measure;
+      return [
+        l10n.calendarCheckSpokenOf(
+          _value(rule, value),
+          _int(target),
+          unit.name,
+        ),
+      ];
+    }
+    return [l10n.reportOfTotal(_value(rule, value), figure(rule, target))];
+  }
+
+  /// "2 more by Sunday", "2.5 h more by Dec 31", "one more today".
+  String _more(
+    CheckRule rule,
+    TargetPeriod period,
+    num amount,
+    DateTime end, {
+    required bool lastDay,
+  }) {
+    final today = lastDay || period == TargetPeriod.day;
+    final counted = _counted(rule);
+    if (today) {
+      return counted
+          ? l10n.reportGoalMoreToday(amount.ceil())
+          : l10n.reportGoalAmountMoreToday(figure(rule, amount));
+    }
+    final day = period == TargetPeriod.week
+        ? _weekday.format(end)
+        : _dayMonth.format(end);
+    return counted
+        ? l10n.reportGoalMoreBy(amount.ceil(), day)
+        : l10n.reportGoalAmountMoreBy(figure(rule, amount), day);
+  }
+
+  // ---------------------------------------------------------------------
+  // I., J., M. The row's caption, its templates and its spoken label.
+
+  /// A check row's caption on the Checks page (the pages spec §2.5) for
+  /// [summary] over [timeframe]: "3 of 5 · 2 more by Sunday · 4 in a row",
+  /// "Kept · done for the week", "Kept 3 of 4 days · today open", "Counts
+  /// from Mar 3", "Paused · Missed · 3 of 5", "Needs a category". [today]
+  /// is date-only UTC.
+  String caption(
+    CheckSummary summary,
+    CheckTimeframe timeframe, {
+    required DateTime today,
+  }) {
+    final form = CheckTimeframe.formOf(summary.check.period, timeframe.scale);
+    final state = checkRowStateOf(summary, form);
+    final block = _blockWord(state);
+    if (block != null) return block;
+    final paused = !summary.check.enabled;
+    return _join([
+      if (paused) stateWord(CheckRowState.paused),
+      ..._body(summary, form, timeframe, today, spoken: false, word: true),
+      if (!paused && summary.streak >= _streakFrom)
+        l10n.reportGoalStreak(summary.streak),
+    ]);
+  }
+
+  /// What a screen reader hears for a check row (the pages spec §7.2):
+  /// "{name}. {state}: {caption}", the units said and the marks summed —
+  /// "Cardio · at least 5 times a week. Open: 3 of 5 times, 2 more by
+  /// Sunday, 4 weeks in a row." / "Stretch. This week: 2 days kept, 1
+  /// missed, today open, 3 to come."
+  String spoken(
+    CheckSummary summary,
+    CheckTimeframe timeframe, {
+    required DateTime today,
+  }) {
+    final check = summary.check;
+    final name = displayName(check);
+    final form = CheckTimeframe.formOf(check.period, timeframe.scale);
+    final state = checkRowStateOf(summary, form);
+    final block = _blockWord(state);
+    if (block != null) return '$name. $block.';
+    final paused = !check.enabled;
+    // A strip is said by its timeframe ("This week: 2 days kept, … today
+    // open"), where its glyph's word would repeat the open tail.
+    final String? lead = paused
+        ? stateWord(CheckRowState.paused)
+        : form != CheckRowForm.onePeriod
+        ? summary.periods.any((p) => p.running)
+              ? l10n.calendarCheckSpokenThis(timeframe.scale.period.name)
+              : null
+        : state == null
+        ? null
+        : stateWord(state);
+    final facts = [
+      ..._body(summary, form, timeframe, today, spoken: true, word: paused),
+      if (!paused && summary.streak >= _streakFrom)
+        l10n.reportGoalStreakSpoken(summary.streak, check.period.name),
+    ].join(ReportLabels.spokenSeparator);
+    final text = lead == null
+        ? facts
+        : facts.isEmpty
+        ? lead
+        : '$lead: $facts';
+    return text.isEmpty ? '$name.' : '$name. $text.';
+  }
+
+  String? _blockWord(CheckRowState? state) => switch (state) {
+    CheckRowState.needsCategory ||
+    CheckRowState.badPattern ||
+    CheckRowState.newerVersion => stateWord(state!),
+    _ => null,
+  };
+
+  /// The caption's facts without a paused prefix and without the streak.
+  /// [word] keeps a one-period row's state word, which a spoken label says
+  /// once, before its colon.
+  List<String> _body(
+    CheckSummary summary,
+    CheckRowForm form,
+    CheckTimeframe timeframe,
+    DateTime today, {
+    required bool spoken,
+    required bool word,
+  }) {
+    final focus = summary.focus;
+    if (summary.periods.isEmpty || focus == null) {
+      final since = summary.since;
+      return [if (since != null) _countsFrom(since, timeframe)];
+    }
+    final check = summary.check;
+    if (form == CheckRowForm.onePeriod) {
+      final result = focus.rules.isEmpty ? null : focus.rules.first;
+      return _periodFacts(
+        checkPeriodRowState(focus),
+        check,
+        running: focus.running,
+        value: result?.value,
+        target: result?.target ?? 0,
+        planned: result?.planned,
+        satisfied: focus.rules.where(_met).length,
+        end: focus.end,
+        lastDay: focus.end == today,
+        spoken: spoken,
+        word: word,
+      );
+    }
+    final running = summary.periods.any((p) => p.running);
+    if (spoken) {
+      final ahead = summary.periods
+          .where((p) => p.state == CheckPeriodState.future)
+          .length;
+      final period = check.period.name;
+      return [
+        l10n.calendarCheckSpokenKept(summary.kept, period),
+        if (summary.missed > 0)
+          l10n.calendarCheckSpokenMissed(summary.missed, period),
+        if (summary.excused > 0)
+          l10n.calendarCheckSpokenNotCounted(summary.excused, period),
+        if (running && summary.open > 0) l10n.calendarCheckOpenTail(period),
+        if (ahead > 0) l10n.calendarCheckSpokenToCome(ahead),
+      ];
+    }
+    return _marksFacts(
+      check.period,
+      kept: summary.kept,
+      decided: summary.kept + summary.missed,
+      open: running && summary.open > 0,
+    );
+  }
+
+  static bool _met(CheckRuleResult result) =>
+      result.state == CheckRuleState.satisfied ||
+      result.state == CheckRuleState.secured;
+
+  /// One period's facts in [state], from plain numbers so the caption and
+  /// its templates are one sentence: the state word first where the row
+  /// shows one, then the progress — "Behind · 1 of 5", "3 of 5 · 2 more by
+  /// Sunday", "On course · 5 of 5 planned", "Missed · 2 · limit 1".
+  List<String> _periodFacts(
+    CheckRowState state,
+    CalendarCheck check, {
+    required bool running,
+    required num? value,
+    required num target,
+    num? planned,
+    required int satisfied,
+    required DateTime end,
+    required bool lastDay,
+    num? needed,
+    bool spoken = false,
+    bool word = true,
+  }) {
+    final said = [if (word && state != CheckRowState.open) stateWord(state)];
+    if (state == CheckRowState.kept && running) {
+      return [...said, l10n.reportGoalDone(check.period.name)];
+    }
+    if (check.rules.length != 1) {
+      return [
+        if (word) stateWord(state),
+        l10n.calendarCheckRulesOf(satisfied, check.rules.length),
+      ];
+    }
+    final rule = check.rules.single;
+    if (state == CheckRowState.onCourse) {
+      return [
+        ...said,
+        l10n.reportGoalPlanned(
+          figure(rule, (value ?? 0) + (planned ?? 0)),
+          figure(rule, target),
+        ),
+      ];
+    }
+    final progress = _progress(rule, value, target, spoken: spoken);
+    if (state != CheckRowState.open) return [...said, ...progress];
+    final amount = needed ?? target - (value ?? 0);
+    return [
+      ...progress,
+      if (rule.comparison == CheckComparison.atLeast &&
+          amount > CheckRuleResult.tolerance)
+        _more(rule, check.period, amount, end, lastDay: lastDay),
+    ];
+  }
+
+  /// A strip's facts: "Kept 3 of 4 days · today open"; nothing decided yet,
+  /// the running period alone ("Today open") or, with none running, "Not
+  /// counted".
+  List<String> _marksFacts(
+    TargetPeriod period, {
+    required int kept,
+    required int decided,
+    required bool open,
+  }) {
+    final tail = l10n.calendarCheckOpenTail(period.name);
+    if (decided == 0) {
+      return [open ? _upperFirst(tail) : stateWord(CheckRowState.notCounted)];
+    }
+    return [
+      l10n.calendarCheckKeptOf(kept, decided, period.name),
+      if (open) tail,
+    ];
+  }
+
+  /// "Counts from Mar 3", the year said when it is not the timeframe's.
+  String _countsFrom(DateTime since, CheckTimeframe timeframe) {
+    final sameYear =
+        since.year == timeframe.start.year && since.year == timeframe.end.year;
+    final date = sameYear
+        ? _dayMonth.format(since)
+        : _dayMonthYear.format(since);
+    return l10n.calendarCheckCountsFromDay(date);
+  }
+
+  /// Every caption [check]'s row can take over [timeframe] (the pages spec
+  /// §2.5 "Templates"), from the code path [caption] takes: figures in
+  /// [ReportMetrics.goalTemplateDigit] at the check's own target's digit
+  /// count (a value one digit more), the streak as
+  /// [ReportMetrics.goalTemplateStreak], the locale's longest weekday or
+  /// short date for "by …". The row reserves the lines the widest of them
+  /// wraps to, so its height never follows a value.
+  List<String> captionTemplates(
+    CalendarCheck check,
+    CheckTimeframe timeframe, {
+    required DateTime today,
+  }) {
+    if (!check.isReadable || check.rules.isEmpty) {
+      return [stateWord(CheckRowState.newerVersion)];
+    }
+    final paused = !check.enabled;
+    final holdsToday = timeframe.holdsToday(today);
+    String line(List<String> facts, {bool streak = false}) => _join([
+      if (paused) stateWord(CheckRowState.paused),
+      ...facts,
+      if (streak && holdsToday && !paused)
+        l10n.reportGoalStreak(ReportMetrics.goalTemplateStreak),
+    ]);
+
+    final form = CheckTimeframe.formOf(check.period, timeframe.scale);
+    final templates = [
+      if (check.rules.any(needsCategory))
+        stateWord(CheckRowState.needsCategory),
+      if (check.rules.any(
+        (r) =>
+            r.measure == CheckMeasure.number &&
+            r.number?.mode == CheckNumberMode.pattern,
+      ))
+        stateWord(CheckRowState.badPattern),
+      line([_longestCountsFrom(today)]),
+    ];
+    if (form != CheckRowForm.onePeriod) {
+      final most = _eights('${_mostPeriods(check.period, timeframe)}'.length);
+      List<String> marks(int decided, {required bool open}) => _marksFacts(
+        check.period,
+        kept: decided,
+        decided: decided,
+        open: open,
+      );
+      return [
+        ...templates,
+        line(marks(0, open: false)),
+        line(marks(most, open: false), streak: true),
+        if (holdsToday) ...[
+          line(marks(0, open: true), streak: true),
+          line(marks(most, open: true), streak: true),
+        ],
+      ];
+    }
+
+    final running = holdsToday || _runsPast(check.period, timeframe, today);
+    final digits = check.rules
+        .map((r) => '${r.target.abs().floor()}'.length)
+        .reduce(math.max);
+    final rule = check.rules.first;
+    num eights(int width) =>
+        _counted(rule) || rule.measure == CheckMeasure.minutes
+        ? _eights(width)
+        : _eights(width) +
+              _eights(CheckMetrics.targetDecimals) /
+                  math.pow(10, CheckMetrics.targetDecimals);
+    final short = eights(digits);
+    final long = eights(digits + 1);
+    final ends = [_longestWeekdayEnd(today), _longestDateEnd(today)];
+    List<String> facts(
+      CheckRowState state, {
+      bool running = false,
+      num? value,
+      num? planned,
+      num? needed,
+      DateTime? end,
+      bool lastDay = false,
+    }) => _periodFacts(
+      state,
+      check,
+      running: running,
+      value: value ?? long,
+      target: short,
+      planned: planned,
+      satisfied: check.rules.length,
+      end: end ?? ends.first,
+      lastDay: lastDay,
+      needed: needed,
+    );
+    return [
+      ...templates,
+      for (final state in const [
+        CheckRowState.kept,
+        CheckRowState.missed,
+        CheckRowState.notCounted,
+      ])
+        line(facts(state)),
+      if (running) ...[
+        line(facts(CheckRowState.kept, running: true), streak: true),
+        line(facts(CheckRowState.missed, running: true), streak: true),
+        line(facts(CheckRowState.notCounted, running: true), streak: true),
+        line(facts(CheckRowState.behind, running: true), streak: true),
+        line(
+          facts(CheckRowState.onCourse, running: true, planned: 0),
+          streak: true,
+        ),
+        line(facts(CheckRowState.open, running: true, needed: 0), streak: true),
+        // Both figures at the target's width, and "one more", which is
+        // wider than "8 more"; by the longest weekday, date, or today.
+        for (final lastDay in const [false, true])
+          for (final end in ends)
+            for (final needed in [short, 1])
+              line(
+                facts(
+                  CheckRowState.open,
+                  running: true,
+                  value: short,
+                  needed: needed,
+                  end: end,
+                  lastDay: lastDay,
+                ),
+                streak: true,
+              ),
+      ],
+    ];
+  }
+
+  /// Whether a past timeframe's one period can still be running: a monthly
+  /// or a yearly check's period holding the end of a shorter timeframe that
+  /// has passed while that month or year runs on.
+  static bool _runsPast(
+    TargetPeriod period,
+    CheckTimeframe timeframe,
+    DateTime today,
+  ) {
+    if (!CalendarCheckPeriods.isShorter(timeframe.scale.period, period)) {
+      return false;
+    }
+    final end = timeframe.end;
+    return switch (period) {
+      TargetPeriod.month => end.year == today.year && end.month == today.month,
+      TargetPeriod.year => end.year == today.year,
+      _ => false,
+    };
+  }
+
+  /// The most periods of [period] [timeframe] lists: what a strip's "Kept 3
+  /// of 4 …" can count up to — a day check its days, a weekly one the
+  /// strip's slots, a monthly one twelve.
+  static int _mostPeriods(TargetPeriod period, CheckTimeframe timeframe) =>
+      switch (period) {
+        TargetPeriod.day => CalendarCheckPeriods.dayCount(
+          timeframe.start,
+          timeframe.end,
+        ),
+        TargetPeriod.week =>
+          CheckTimeframe.slotsOf(period, timeframe.scale) ??
+              CheckMetrics.monthWeekSlots,
+        _ => DateTime.monthsPerYear,
+      };
+
+  /// The day the locale names longest, as a week's end: seven days from
+  /// the first of [today]'s year give every weekday.
+  DateTime _longestWeekdayEnd(DateTime today) => _longest([
+    for (var i = 0; i < DateTime.daysPerWeek; i++)
+      DateTime.utc(today.year, 1, 1 + i),
+  ], _weekday);
+
+  /// The month the locale's short date writes longest, on a two-digit day,
+  /// as a month's or a year's end.
+  DateTime _longestDateEnd(DateTime today) => _longest([
+    for (var m = 1; m <= DateTime.monthsPerYear; m++)
+      DateTime.utc(today.year, m, _twoDigitDay),
+  ], _dayMonth);
+
+  /// A day of the month every month has, written in two digits.
+  static const int _twoDigitDay = 28;
+
+  String _longestCountsFrom(DateTime today) => l10n.calendarCheckCountsFromDay(
+    _dayMonthYear.format(
+      _longest([
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          DateTime.utc(today.year, m, 28),
+      ], _dayMonthYear),
+    ),
+  );
+
+  static DateTime _longest(List<DateTime> days, DateFormat format) =>
+      days.reduce(
+        (a, b) => format.format(b).length > format.format(a).length ? b : a,
+      );
+
+  // ---------------------------------------------------------------------
+  // K. The band's count line.
+
+  /// The band's count line: "3 kept · 1 missed · 5 open", a figure at 0
+  /// dropped ("3 kept · 2 open"); with nothing to count, a no-break space,
+  /// so the line keeps its height.
+  String countLine({
+    required int kept,
+    required int missed,
+    required int open,
+  }) {
+    final parts = [
+      if (kept > 0) l10n.calendarCheckSummaryKept(kept),
+      if (missed > 0) l10n.calendarCheckSummaryMissed(missed),
+      if (open > 0) l10n.calendarCheckSummaryOpen(open),
+    ];
+    return parts.isEmpty ? _noBreak : _join(parts);
+  }
+
+  /// [countLine] over [summaries], each counted by its tally: "3 kept · 2
+  /// open".
+  String countLineOf(Iterable<CheckSummary> summaries) {
+    var kept = 0, missed = 0, open = 0;
+    for (final summary in summaries) {
+      switch (summary.tally) {
+        case CheckTally.kept:
+          kept++;
+        case CheckTally.missed:
+          missed++;
+        case CheckTally.open:
+          open++;
+        case null:
+          break;
+      }
+    }
+    return countLine(kept: kept, missed: missed, open: open);
+  }
+
+  /// The count line's template, every figure at [CheckMetrics.maxChecks]'
+  /// digits: "88 kept · 88 missed · 88 open".
+  String get countLineTemplate {
+    final most = _eights('${CheckMetrics.maxChecks}'.length);
+    return countLine(kept: most, missed: most, open: most);
+  }
+}

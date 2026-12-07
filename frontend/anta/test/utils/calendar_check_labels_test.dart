@@ -1,0 +1,1282 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/report_metrics.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_category.dart';
+import 'package:anta/models/calendar_check.dart';
+import 'package:anta/models/calendar_check_report.dart';
+import 'package:anta/utils/calendar_check_labels.dart';
+import 'package:anta/utils/calendar_check_periods.dart';
+import 'package:anta/utils/calendar_check_row_state.dart';
+
+/// The labels with their no-break spaces made plain, so an expectation
+/// reads as the line does.
+String plain(String text) => text.replaceAll(' ', ' ');
+
+CalendarCategory category(String id, String name, int order) =>
+    CalendarCategory(
+      id: id,
+      name: name,
+      colorValue: 0xFF000000,
+      iconKey: '',
+      sortOrder: order,
+      isBuiltIn: false,
+    );
+
+/// The catalogue's order: Cardio, Running, Swim, Yoga, Gym.
+final catalogue = [
+  category('cardio', 'Cardio', 0),
+  category('running', 'Running', 1),
+  category('swim', 'Swim', 2),
+  category('yoga', 'Yoga', 3),
+  category('gym', 'Gym', 4),
+];
+
+CheckLabels labelsIn(String locale) =>
+    CheckLabels(lookupAppLocalizations(Locale(locale)), categories: catalogue);
+
+final created = DateTime.utc(2026, 1, 1);
+
+CalendarCheck checkOf(
+  List<CheckRule> rules, {
+  TargetPeriod period = TargetPeriod.week,
+  bool enabled = true,
+  String name = '',
+  bool readable = true,
+}) => CalendarCheck(
+  id: 'c1',
+  name: name,
+  period: period,
+  rules: rules,
+  enabled: enabled,
+  isReadable: readable,
+  createdAt: created,
+);
+
+const cardio5 = CheckRule(categoryIds: {'cardio'}, target: 5);
+
+/// The week of Mon Nov 30 – Sun Dec 6, 2026; today is Thursday Dec 3.
+final today = DateTime.utc(2026, 12, 3);
+CheckTimeframe frame(CheckScale scale, DateTime day) =>
+    CheckTimeframe.holding(scale, day, weekStart: DateTime.monday);
+final thisWeek = frame(CheckScale.week, DateTime.utc(2026, 12, 3));
+final lastWeek = thisWeek.stepped(-1);
+
+/// A day after the week built from Nov 30, which makes that week past.
+final later = DateTime.utc(2026, 12, 20);
+
+CheckRuleState ruleStateOf(CheckRowState state, bool running) =>
+    switch (state) {
+      CheckRowState.kept =>
+        running ? CheckRuleState.secured : CheckRuleState.satisfied,
+      CheckRowState.missed =>
+        running ? CheckRuleState.lost : CheckRuleState.unsatisfied,
+      _ => CheckRuleState.open,
+    };
+
+CheckPeriodState periodStateOf(CheckRowState state) => switch (state) {
+  CheckRowState.kept => CheckPeriodState.kept,
+  CheckRowState.missed => CheckPeriodState.missed,
+  CheckRowState.notCounted => CheckPeriodState.excused,
+  _ => CheckPeriodState.open,
+};
+
+CheckHint hintOf(CheckRowState state) => switch (state) {
+  CheckRowState.onCourse => CheckHint.onCourse,
+  CheckRowState.behind => CheckHint.behind,
+  _ => CheckHint.none,
+};
+
+/// One period of [check] from [start] to [end], judged [state], its rules'
+/// values given in order.
+CheckPeriodResult periodOf(
+  CalendarCheck check,
+  DateTime start,
+  DateTime end, {
+  required CheckRowState state,
+  required bool running,
+  List<num?> values = const [],
+  num? planned,
+  int? satisfied,
+}) {
+  final rules = [
+    for (var i = 0; i < check.rules.length; i++)
+      CheckRuleResult(
+        rule: check.rules[i],
+        value: i < values.length ? values[i] : null,
+        target: check.rules[i].target,
+        planned: planned,
+        state: satisfied != null
+            ? (i < satisfied
+                  ? (running
+                        ? CheckRuleState.secured
+                        : CheckRuleState.satisfied)
+                  : CheckRuleState.open)
+            : ruleStateOf(state, running),
+      ),
+  ];
+  return CheckPeriodResult(
+    start: start,
+    end: end,
+    state: periodStateOf(state),
+    running: running,
+    hint: hintOf(state),
+    rules: rules,
+    fraction: 0,
+  );
+}
+
+/// A summary of [check] showing the one [period].
+CheckSummary onePeriod(
+  CalendarCheck check,
+  CheckPeriodResult period, {
+  int streak = 0,
+}) => CheckSummary(
+  check: check,
+  since: created,
+  periods: [period],
+  focus: period,
+  kept: period.state == CheckPeriodState.kept ? 1 : 0,
+  missed: period.state == CheckPeriodState.missed ? 1 : 0,
+  open: period.running && !period.decided ? 1 : 0,
+  streak: streak,
+);
+
+/// A daily check's week: [states] from Monday, today Thursday.
+CheckSummary dailyWeek(
+  CalendarCheck check,
+  List<CheckPeriodState> states, {
+  DateTime? todayIs,
+}) {
+  final now = todayIs ?? today;
+  final periods = [
+    for (var i = 0; i < states.length; i++)
+      CheckPeriodResult(
+        start: DateTime.utc(2026, 11, 30 + i),
+        end: DateTime.utc(2026, 11, 30 + i),
+        state: states[i],
+        running: DateTime.utc(2026, 11, 30 + i) == now,
+        rules: const [],
+        fraction: 0,
+      ),
+  ];
+  final running = periods.where((p) => p.running).firstOrNull;
+  return CheckSummary(
+    check: check,
+    since: created,
+    periods: periods,
+    focus: running ?? periods.last,
+    kept: states.where((s) => s == CheckPeriodState.kept).length,
+    missed: states.where((s) => s == CheckPeriodState.missed).length,
+    excused: states.where((s) => s == CheckPeriodState.excused).length,
+    open: running != null && !running.decided ? 1 : 0,
+  );
+}
+
+void main() {
+  setUpAll(initializeDateFormatting);
+
+  group('A. the categories part', () {
+    final en = labelsIn('en');
+    String of(Set<String> ids) => en.categories(CheckRule(categoryIds: ids));
+
+    test('none picked is every category', () {
+      expect(of({}), 'Every category');
+    });
+    test('one, two, three and five names, in the catalogue order', () {
+      expect(of({'running'}), 'Running');
+      expect(of({'running', 'cardio'}), 'Cardio, Running');
+      expect(of({'yoga', 'running', 'cardio'}), 'Cardio, Running +1');
+      expect(
+        of({'gym', 'yoga', 'swim', 'running', 'cardio'}),
+        'Cardio, Running +3',
+      );
+    });
+    test('a gone id is dropped; all gone needs a category', () {
+      expect(of({'gone', 'swim'}), 'Swim');
+      expect(of({'gone', 'yoga', 'old', 'gym', 'swim'}), 'Swim, Yoga +1');
+      expect(of({'gone', 'old'}), 'Needs a category');
+      expect(en.needsCategory(const CheckRule(categoryIds: {'gone'})), isTrue);
+      expect(en.needsCategory(const CheckRule()), isFalse);
+    });
+    test('de and ro', () {
+      expect(
+        labelsIn('de').categories(const CheckRule(categoryIds: {})),
+        'Jede Kategorie',
+      );
+      expect(
+        labelsIn('ro').categories(const CheckRule(categoryIds: {'gone'})),
+        'Are nevoie de o categorie',
+      );
+    });
+  });
+
+  group('B. the measure part, every measure × comparison', () {
+    String measure(String locale, CheckRule rule) =>
+        plain(labelsIn(locale).measure(rule));
+    const cases = <(CheckMeasure, num, String, String, String, String)>[
+      (
+        CheckMeasure.times,
+        5,
+        'at least 5 times',
+        'at most 5 times',
+        'mindestens 5 Mal',
+        'cel puțin de 5 ori',
+      ),
+      (
+        CheckMeasure.days,
+        3,
+        'at least 3 days',
+        'at most 3 days',
+        'mindestens 3 Tage',
+        'cel puțin 3 zile',
+      ),
+      (
+        CheckMeasure.hours,
+        2.5,
+        'at least 2.5 h',
+        'at most 2.5 h',
+        'mindestens 2,5 Std.',
+        'cel puțin 2,5 h',
+      ),
+      (
+        CheckMeasure.minutes,
+        150,
+        'at least 150 min',
+        'at most 150 min',
+        'mindestens 150 Min.',
+        'cel puțin 150 min',
+      ),
+      (
+        CheckMeasure.missed,
+        1,
+        'at least 1 missed',
+        'at most 1 missed',
+        'mindestens 1 verpasst',
+        'cel puțin 1 ratată',
+      ),
+      (
+        CheckMeasure.tasks,
+        10,
+        'at least 10 tasks',
+        'at most 10 tasks',
+        'mindestens 10 Aufgaben',
+        'cel puțin 10 sarcini',
+      ),
+    ];
+    for (final (m, target, atLeast, atMost, de, ro) in cases) {
+      test('$m', () {
+        final rule = CheckRule(measure: m, target: target);
+        expect(measure('en', rule), atLeast);
+        expect(
+          measure('en', rule.copyWith(comparison: CheckComparison.atMost)),
+          atMost,
+        );
+        expect(measure('de', rule), de);
+        expect(measure('ro', rule), ro);
+      });
+    }
+
+    test('once, and a count grouped by the locale', () {
+      expect(measure('en', const CheckRule(target: 1)), 'at least once');
+      expect(measure('de', const CheckRule(target: 1)), 'mindestens einmal');
+      expect(measure('ro', const CheckRule(target: 1)), 'cel puțin o dată');
+      expect(
+        measure(
+          'en',
+          const CheckRule(measure: CheckMeasure.tasks, target: 1200),
+        ),
+        'at least 1,200 tasks',
+      );
+      expect(
+        measure(
+          'de',
+          const CheckRule(measure: CheckMeasure.tasks, target: 1200),
+        ),
+        'mindestens 1.200 Aufgaben',
+      );
+    });
+
+    test('Romanian plural classes: 1, 2, 19, 20, 101 and a fraction', () {
+      String ro(CheckMeasure m, num target) =>
+          measure('ro', CheckRule(measure: m, target: target));
+      expect(ro(CheckMeasure.times, 1), 'cel puțin o dată');
+      expect(ro(CheckMeasure.times, 2), 'cel puțin de 2 ori');
+      expect(ro(CheckMeasure.times, 19), 'cel puțin de 19 ori');
+      expect(ro(CheckMeasure.times, 20), 'cel puțin de 20 de ori');
+      expect(ro(CheckMeasure.times, 101), 'cel puțin de 101 ori');
+      expect(ro(CheckMeasure.days, 1), 'cel puțin 1 zi');
+      expect(ro(CheckMeasure.days, 20), 'cel puțin 20 de zile');
+      expect(ro(CheckMeasure.tasks, 101), 'cel puțin 101 sarcini');
+      expect(ro(CheckMeasure.missed, 20), 'cel puțin 20 de ratate');
+      expect(ro(CheckMeasure.hours, 1.25), 'cel puțin 1,25 h');
+      expect(
+        measure(
+          'ro',
+          const CheckRule(
+            measure: CheckMeasure.number,
+            target: 1.5,
+            number: CheckNumber(key: 'km'),
+          ),
+        ),
+        'km, total · cel puțin 1,5',
+      );
+    });
+
+    group('the text number in its six uses and in pattern mode', () {
+      CheckRule number(CheckNumberUse use, {bool pattern = false}) => CheckRule(
+        measure: CheckMeasure.number,
+        target: use.name.startsWith('times') ? 5 : 150,
+        number: CheckNumber(
+          mode: pattern ? CheckNumberMode.pattern : CheckNumberMode.label,
+          key: pattern ? r'(\d+)\s*min' : 'minutes',
+          use: use,
+          threshold: 30,
+        ),
+      );
+      const en = {
+        CheckNumberUse.total: 'minutes, total · at least 150',
+        CheckNumberUse.average: 'minutes, average · at least 150',
+        CheckNumberUse.highest: 'minutes, highest · at least 150',
+        CheckNumberUse.lowest: 'minutes, lowest · at least 150',
+        CheckNumberUse.timesAtLeast: 'minutes at least 30 · at least 5 times',
+        CheckNumberUse.timesAtMost: 'minutes at most 30 · at least 5 times',
+      };
+      for (final MapEntry(key: use, value: text) in en.entries) {
+        test('$use', () {
+          expect(measure('en', number(use)), text);
+          expect(
+            measure('en', number(use, pattern: true)),
+            text.replaceFirst('minutes', 'pattern'),
+          );
+          expect(measure('ro', number(use)), contains('minutes'));
+        });
+      }
+      test('de and ro word the uses', () {
+        expect(
+          measure('de', number(CheckNumberUse.average)),
+          'minutes, Durchschnitt · mindestens 150',
+        );
+        expect(
+          measure('ro', number(CheckNumberUse.timesAtMost)),
+          'minutes cel mult 30 · cel puțin de 5 ori',
+        );
+        expect(
+          measure('de', number(CheckNumberUse.total, pattern: true)),
+          'Muster, gesamt · mindestens 150',
+        );
+      });
+    });
+  });
+
+  test('C. the period phrase', () {
+    final en = labelsIn('en');
+    expect(
+      [for (final p in TargetPeriod.values) en.per(p)],
+      ['a day', 'a week', 'a month', 'a year'],
+    );
+    expect(labelsIn('de').per(TargetPeriod.week), 'pro Woche');
+    expect(labelsIn('ro').per(TargetPeriod.week), 'pe săptămână');
+  });
+
+  group('D. the filter part', () {
+    test('quoted in the locale', () {
+      const rule = CheckRule(contains: 'legs');
+      expect(labelsIn('en').filter(rule), 'containing "legs"');
+      expect(labelsIn('de').filter(rule), 'mit „legs“');
+      expect(labelsIn('ro').filter(rule), 'cu „legs”');
+      expect(labelsIn('en').filter(const CheckRule()), isNull);
+    });
+    test('clipped past 24 characters', () {
+      final at24 = 'a' * CheckMetrics.containsSentenceChars;
+      expect(
+        labelsIn('en').filter(CheckRule(contains: at24)),
+        'containing "$at24"',
+      );
+      expect(
+        labelsIn('en').filter(CheckRule(contains: '${at24}b')),
+        'containing "$at24…"',
+      );
+    });
+  });
+
+  group('E. the rule sentence in its three forms', () {
+    const rule = CheckRule(
+      categoryIds: {'cardio', 'running', 'swim', 'yoga'},
+      contains: 'legs',
+    );
+    final five = rule.copyWith(target: 5);
+    test('en', () {
+      final en = labelsIn('en');
+      expect(
+        plain(en.sentence(five)),
+        'Cardio, Running +2 · at least 5 times · containing "legs"',
+      );
+      expect(
+        plain(en.sentenceWithPeriod(five, TargetPeriod.week)),
+        'Cardio, Running +2 · at least 5 times a week · containing "legs"',
+      );
+      expect(
+        plain(en.ruleCaption(five)),
+        'at least 5 times · containing "legs"',
+      );
+      expect(
+        plain(
+          en.sentenceWithPeriod(
+            const CheckRule(
+              categoryIds: {'running'},
+              measure: CheckMeasure.number,
+              target: 150,
+              number: CheckNumber(key: 'minutes'),
+            ),
+            TargetPeriod.week,
+          ),
+        ),
+        'Running · minutes, total · at least 150 a week',
+      );
+      expect(
+        plain(
+          en.sentenceWithPeriod(
+            const CheckRule(
+              categoryIds: {'cardio'},
+              measure: CheckMeasure.missed,
+              comparison: CheckComparison.atMost,
+              target: 1,
+            ),
+            TargetPeriod.month,
+          ),
+        ),
+        'Cardio · at most 1 missed a month',
+      );
+    });
+    test('de and ro', () {
+      expect(
+        plain(labelsIn('de').sentenceWithPeriod(five, TargetPeriod.week)),
+        'Cardio, Running +2 · mindestens 5 Mal pro Woche · mit „legs“',
+      );
+      expect(
+        plain(labelsIn('ro').sentenceWithPeriod(five, TargetPeriod.week)),
+        'Cardio, Running +2 · cel puțin de 5 ori pe săptămână · cu „legs”',
+      );
+    });
+    test('a figure is bound to its words', () {
+      expect(labelsIn('en').sentence(cardio5), 'Cardio · at least 5 times');
+    });
+  });
+
+  group('F. names', () {
+    final en = labelsIn('en');
+    test('derived from the first rule, with the rules after it', () {
+      expect(
+        plain(en.derivedName(checkOf([cardio5]))),
+        'Cardio · at least 5 times a week',
+      );
+      expect(
+        plain(en.derivedName(checkOf([cardio5, cardio5]))),
+        'Cardio · at least 5 times a week · +1 rule',
+      );
+      expect(
+        plain(en.derivedName(checkOf([cardio5, cardio5, cardio5]))),
+        'Cardio · at least 5 times a week · +2 rules',
+      );
+      expect(
+        plain(labelsIn('ro').derivedName(checkOf([cardio5, cardio5, cardio5]))),
+        'Cardio · cel puțin de 5 ori pe săptămână · +2 reguli',
+      );
+    });
+    test('the own name wins; an unreadable check without one is "Check"', () {
+      expect(en.displayName(checkOf([cardio5], name: 'Legs')), 'Legs');
+      expect(
+        plain(en.displayName(checkOf([cardio5]))),
+        'Cardio · at least 5 times a week',
+      );
+      expect(en.displayName(checkOf(const [], readable: false)), 'Check');
+      expect(
+        en.displayName(checkOf(const [], readable: false, name: 'Old')),
+        'Old',
+      );
+      expect(
+        labelsIn('ro').displayName(checkOf(const [], readable: false)),
+        'Verificare',
+      );
+    });
+  });
+
+  test('G. state words in the three languages', () {
+    final words = {
+      for (final locale in const ['en', 'de', 'ro'])
+        locale: [
+          for (final s in CheckRowState.values) labelsIn(locale).stateWord(s),
+        ],
+    };
+    expect(words['en'], [
+      'Kept',
+      'Missed',
+      'Open',
+      'On course',
+      'Behind',
+      'Not counted',
+      'Paused',
+      'Needs a category',
+      'This pattern cannot be read',
+      'Made by a newer version',
+    ]);
+    expect(words['de']!.take(7), [
+      'Eingehalten',
+      'Verfehlt',
+      'Offen',
+      'Auf Kurs',
+      'Im Rückstand',
+      'Nicht gezählt',
+      'Pausiert',
+    ]);
+    expect(words['ro']!.take(7), [
+      'Respectat',
+      'Ratat',
+      'În curs',
+      'Pe drumul bun',
+      'În urmă',
+      'Nu se numără',
+      'În pauză',
+    ]);
+  });
+
+  group('H. figures', () {
+    test('per measure, in the locale', () {
+      final en = labelsIn('en');
+      final de = labelsIn('de');
+      expect(en.figure(const CheckRule(), 1200), '1,200');
+      expect(de.figure(const CheckRule(), 1200), '1.200');
+      expect(
+        en.figure(const CheckRule(measure: CheckMeasure.hours), 2.5),
+        '2.5 h',
+      );
+      expect(
+        de.figure(const CheckRule(measure: CheckMeasure.hours), 2.5),
+        '2,5 Std.',
+      );
+      expect(
+        en.figure(const CheckRule(measure: CheckMeasure.minutes), 150),
+        '150 min',
+      );
+      const number = CheckRule(measure: CheckMeasure.number);
+      expect(en.figure(number, 12.25), '12.25');
+      expect(en.figure(number, 12.256), '12.26');
+      expect(en.figure(number, 12.0), '12');
+      expect(de.figure(number, 12.5), '12,5');
+    });
+    test('progress: the first figure bare where the unit is the measure', () {
+      final en = labelsIn('en');
+      CheckRuleResult result(CheckRule rule, num? value) => CheckRuleResult(
+        rule: rule,
+        value: value,
+        target: rule.target,
+        state: CheckRuleState.open,
+      );
+      expect(plain(en.progress(result(cardio5, 3))), '3 of 5');
+      expect(
+        plain(
+          en.progress(
+            result(
+              const CheckRule(measure: CheckMeasure.hours, target: 5),
+              2.5,
+            ),
+          ),
+        ),
+        '2.5 h of 5 h',
+      );
+      expect(
+        plain(
+          en.progress(
+            result(
+              const CheckRule(comparison: CheckComparison.atMost, target: 1),
+              2,
+            ),
+          ),
+        ),
+        '2 · limit 1',
+      );
+      expect(
+        plain(
+          en.progress(
+            result(
+              const CheckRule(measure: CheckMeasure.number, target: 150),
+              null,
+            ),
+          ),
+        ),
+        '— of 150',
+      );
+    });
+  });
+
+  group('I. the row caption, every line of pages §2.5', () {
+    final en = labelsIn('en');
+    String caption(
+      CheckSummary summary,
+      CheckTimeframe frame, {
+      DateTime? on,
+    }) => plain(en.caption(summary, frame, today: on ?? today));
+    final week = checkOf([cardio5]);
+    CheckPeriodResult thisWeekOf(
+      CalendarCheck check,
+      CheckRowState state, {
+      List<num?> values = const [3],
+      num? planned,
+      int? satisfied,
+    }) => periodOf(
+      check,
+      thisWeek.start,
+      thisWeek.end,
+      state: state,
+      running: true,
+      values: values,
+      planned: planned,
+      satisfied: satisfied,
+    );
+    CheckPeriodResult lastWeekOf(
+      CalendarCheck check,
+      CheckRowState state, {
+      List<num?> values = const [3],
+    }) => periodOf(
+      check,
+      lastWeek.start,
+      lastWeek.end,
+      state: state,
+      running: false,
+      values: values,
+    );
+
+    test('form 1, open, with the streak from 2 up', () {
+      final open = thisWeekOf(week, CheckRowState.open);
+      expect(
+        caption(onePeriod(week, open), thisWeek),
+        '3 of 5 · 2 more by Sunday',
+      );
+      expect(
+        caption(onePeriod(week, open, streak: 1), thisWeek),
+        '3 of 5 · 2 more by Sunday',
+      );
+      expect(
+        caption(onePeriod(week, open, streak: 4), thisWeek),
+        '3 of 5 · 2 more by Sunday · 4 in a row',
+      );
+    });
+    test('form 1, open, on the last day', () {
+      final open = thisWeekOf(week, CheckRowState.open, values: [4]);
+      expect(
+        caption(onePeriod(week, open), thisWeek, on: thisWeek.end),
+        '4 of 5 · one more today',
+      );
+    });
+    test('form 1, open, hours', () {
+      final hours = checkOf([
+        const CheckRule(measure: CheckMeasure.hours, target: 5),
+      ]);
+      final open = thisWeekOf(hours, CheckRowState.open, values: [2.5]);
+      expect(
+        caption(onePeriod(hours, open), thisWeek),
+        '2.5 h of 5 h · 2.5 h more by Sunday',
+      );
+    });
+    test('form 1, a month or a year ends on its date', () {
+      final yearly = checkOf([cardio5], period: TargetPeriod.year);
+      final open = periodOf(
+        yearly,
+        DateTime.utc(2026),
+        DateTime.utc(2026, 12, 31),
+        state: CheckRowState.open,
+        running: true,
+        values: [3],
+      );
+      expect(
+        caption(onePeriod(yearly, open), thisWeek),
+        '3 of 5 · 2 more by Dec 31',
+      );
+    });
+    test('on course, behind, kept, missed', () {
+      expect(
+        caption(
+          onePeriod(week, thisWeekOf(week, CheckRowState.onCourse, planned: 2)),
+          thisWeek,
+        ),
+        'On course · 5 of 5 planned',
+      );
+      expect(
+        caption(
+          onePeriod(week, thisWeekOf(week, CheckRowState.behind, values: [1])),
+          thisWeek,
+        ),
+        'Behind · 1 of 5',
+      );
+      expect(
+        caption(
+          onePeriod(week, thisWeekOf(week, CheckRowState.kept, values: [5])),
+          thisWeek,
+        ),
+        'Kept · done for the week',
+      );
+      expect(
+        caption(
+          onePeriod(week, lastWeekOf(week, CheckRowState.missed)),
+          lastWeek,
+        ),
+        'Missed · 3 of 5',
+      );
+      final atMost = checkOf([
+        const CheckRule(
+          measure: CheckMeasure.missed,
+          comparison: CheckComparison.atMost,
+          target: 1,
+        ),
+      ]);
+      expect(
+        caption(
+          onePeriod(
+            atMost,
+            thisWeekOf(atMost, CheckRowState.missed, values: [2]),
+          ),
+          thisWeek,
+        ),
+        'Missed · 2 · limit 1',
+      );
+      expect(
+        caption(
+          onePeriod(
+            atMost,
+            thisWeekOf(atMost, CheckRowState.open, values: [0]),
+          ),
+          thisWeek,
+        ),
+        '0 · limit 1',
+      );
+    });
+    test('a past timeframe', () {
+      expect(
+        caption(
+          onePeriod(week, lastWeekOf(week, CheckRowState.kept, values: [5])),
+          lastWeek,
+        ),
+        'Kept · 5 of 5',
+      );
+      expect(
+        caption(
+          onePeriod(
+            week,
+            lastWeekOf(week, CheckRowState.notCounted, values: [2]),
+          ),
+          lastWeek,
+        ),
+        'Not counted · 2 of 5',
+      );
+    });
+    test('several rules: the state word, then the rules met', () {
+      final two = checkOf([cardio5, cardio5]);
+      expect(
+        caption(
+          onePeriod(
+            two,
+            thisWeekOf(two, CheckRowState.behind, values: [5, 1], satisfied: 1),
+          ),
+          thisWeek,
+        ),
+        'Behind · 1 of 2 rules',
+      );
+      expect(
+        caption(
+          onePeriod(
+            two,
+            thisWeekOf(two, CheckRowState.open, values: [5, 1], satisfied: 1),
+          ),
+          thisWeek,
+        ),
+        'Open · 1 of 2 rules',
+      );
+      expect(
+        caption(
+          onePeriod(two, thisWeekOf(two, CheckRowState.kept, values: [5, 5])),
+          thisWeek,
+        ),
+        'Kept · done for the week',
+      );
+    });
+    test('forms 2 / 3, running and past', () {
+      final daily = checkOf([cardio5], period: TargetPeriod.day);
+      const k = CheckPeriodState.kept, m = CheckPeriodState.missed;
+      const o = CheckPeriodState.open, f = CheckPeriodState.future;
+      expect(
+        caption(dailyWeek(daily, [k, k, m, o, f, f, f]), thisWeek),
+        'Kept 2 of 3 days · today open',
+      );
+      expect(
+        caption(dailyWeek(daily, [k, k, m, k, f, f, f]), thisWeek),
+        'Kept 3 of 4 days',
+      );
+      final first = dailyWeek(daily, [
+        o,
+        f,
+        f,
+        f,
+        f,
+        f,
+        f,
+      ], todayIs: thisWeek.start);
+      expect(caption(first, thisWeek, on: thisWeek.start), 'Today open');
+      expect(
+        caption(
+          dailyWeek(daily, [k, k, m, k, k, k, m], todayIs: later),
+          lastWeek,
+        ),
+        'Kept 5 of 7 days',
+      );
+      expect(
+        caption(
+          dailyWeek(
+            daily,
+            List.filled(7, CheckPeriodState.excused),
+            todayIs: later,
+          ),
+          lastWeek,
+        ),
+        'Not counted',
+      );
+      expect(
+        plain(
+          labelsIn('de').caption(
+            dailyWeek(daily, [k, k, m, o, f, f, f]),
+            thisWeek,
+            today: today,
+          ),
+        ),
+        '2 von 3 Tagen eingehalten · heute offen',
+      );
+      expect(
+        plain(
+          labelsIn('ro').caption(
+            dailyWeek(daily, [k, k, m, o, f, f, f]),
+            thisWeek,
+            today: today,
+          ),
+        ),
+        'Respectat 2 din 3 zile · azi în curs',
+      );
+    });
+    test(
+      'before the check began: counts from, the year when not the shown one',
+      () {
+        CheckSummary before(DateTime since) =>
+            CheckSummary(check: week, since: since);
+        expect(
+          caption(before(DateTime.utc(2026, 12, 10)), thisWeek),
+          'Counts from Dec 10',
+        );
+        expect(
+          caption(before(DateTime.utc(2027, 3, 3)), thisWeek),
+          'Counts from Mar 3, 2027',
+        );
+      },
+    );
+    test('paused: the caption the row would read, without the streak', () {
+      final paused = checkOf([cardio5], enabled: false);
+      expect(
+        caption(
+          onePeriod(paused, thisWeekOf(paused, CheckRowState.open), streak: 4),
+          thisWeek,
+        ),
+        'Paused · 3 of 5 · 2 more by Sunday',
+      );
+      expect(
+        caption(
+          onePeriod(paused, lastWeekOf(paused, CheckRowState.missed)),
+          lastWeek,
+        ),
+        'Paused · Missed · 3 of 5',
+      );
+    });
+    test('a block reads alone, paused or not', () {
+      for (final enabled in const [true, false]) {
+        final check = checkOf([cardio5], enabled: enabled);
+        for (final (block, text) in const [
+          (CheckBlock.needsCategory, 'Needs a category'),
+          (CheckBlock.pattern, 'This pattern cannot be read'),
+          (CheckBlock.unreadable, 'Made by a newer version'),
+        ]) {
+          expect(
+            caption(CheckSummary(check: check, block: block), thisWeek),
+            text,
+          );
+        }
+      }
+    });
+    test('de and ro', () {
+      final open = onePeriod(week, thisWeekOf(week, CheckRowState.open));
+      expect(
+        plain(labelsIn('de').caption(open, thisWeek, today: today)),
+        '3 von 5 · noch 2 bis Sonntag',
+      );
+      expect(
+        plain(labelsIn('ro').caption(open, thisWeek, today: today)),
+        '3 din 5 · încă 2 până la duminică',
+      );
+    });
+  });
+
+  group('J. the templates hold every caption', () {
+    // Every rule shape × the states a one-period row takes, over a grid of
+    // values within the target's digits: no caption is longer than the
+    // longest template (character length, the proxy a pure test has).
+    final rules = <CheckRule>[
+      cardio5,
+      const CheckRule(target: 1),
+      const CheckRule(measure: CheckMeasure.days, target: 3),
+      const CheckRule(measure: CheckMeasure.hours, target: 2.5),
+      const CheckRule(measure: CheckMeasure.hours, target: 12.75),
+      const CheckRule(measure: CheckMeasure.minutes, target: 150),
+      const CheckRule(
+        measure: CheckMeasure.missed,
+        comparison: CheckComparison.atMost,
+        target: 1,
+      ),
+      const CheckRule(measure: CheckMeasure.tasks, target: 1200),
+      const CheckRule(
+        measure: CheckMeasure.number,
+        target: 150,
+        number: CheckNumber(key: 'minutes'),
+      ),
+    ];
+    const states = [
+      CheckRowState.open,
+      CheckRowState.onCourse,
+      CheckRowState.behind,
+      CheckRowState.kept,
+      CheckRowState.missed,
+      CheckRowState.notCounted,
+    ];
+    for (final locale in const ['en', 'de', 'ro']) {
+      for (final period in const [TargetPeriod.week, TargetPeriod.month]) {
+        test('$locale, one period of a ${period.name}', () {
+          final labels = labelsIn(locale);
+          for (final rule in rules) {
+            for (final rulesOf in [
+              [rule],
+              [rule, rule, rule],
+            ]) {
+              for (final enabled in const [true, false]) {
+                final check = checkOf(
+                  rulesOf,
+                  period: period,
+                  enabled: enabled,
+                );
+                final scale = period == TargetPeriod.week
+                    ? CheckScale.week
+                    : CheckScale.month;
+                for (final running in const [true, false]) {
+                  final shown = running
+                      ? frame(scale, today)
+                      : frame(scale, today).stepped(-1);
+                  final longest = labels
+                      .captionTemplates(check, shown, today: today)
+                      .map((t) => t.length)
+                      .reduce(math.max);
+                  final whole = rule.target.floor();
+                  final top = int.parse(
+                    ReportMetrics.goalTemplateDigit * ('$whole'.length + 1),
+                  );
+                  for (final state in states) {
+                    if (!running &&
+                        (state == CheckRowState.onCourse ||
+                            state == CheckRowState.behind ||
+                            state == CheckRowState.open)) {
+                      continue;
+                    }
+                    for (final value in <num>[
+                      0,
+                      1,
+                      rule.target / 2,
+                      rule.target - 1,
+                      rule.target,
+                      top,
+                    ]) {
+                      for (final lastDay in const [false, true]) {
+                        final focus = periodOf(
+                          check,
+                          shown.start,
+                          shown.end,
+                          state: state,
+                          running: running,
+                          values: [for (final _ in rulesOf) math.max(0, value)],
+                          planned: math.max(0, top - value),
+                          satisfied: state == CheckRowState.kept ? null : 1,
+                        );
+                        final summary = onePeriod(
+                          check,
+                          focus,
+                          streak: running
+                              ? ReportMetrics.goalTemplateStreak
+                              : 0,
+                        );
+                        final text = labels.caption(
+                          summary,
+                          shown,
+                          today: lastDay ? shown.end : today,
+                        );
+                        expect(
+                          text.length,
+                          lessThanOrEqualTo(longest),
+                          reason: '"$text" outgrows the templates',
+                        );
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        });
+      }
+
+      test('$locale, a strip of days over a week, a month and a year', () {
+        final labels = labelsIn(locale);
+        final daily = checkOf([cardio5], period: TargetPeriod.day);
+        for (final scale in CheckScale.values) {
+          for (final running in const [true, false]) {
+            final shown = running
+                ? frame(scale, today)
+                : frame(scale, today).stepped(-1);
+            final longest = labels
+                .captionTemplates(daily, shown, today: today)
+                .map((t) => t.length)
+                .reduce(math.max);
+            final days = CalendarCheckPeriods.dayCount(shown.start, shown.end);
+            for (final kept in [0, 1, days ~/ 2, days - 1]) {
+              final summary = CheckSummary(
+                check: daily,
+                since: created,
+                periods: [
+                  periodOf(
+                    daily,
+                    today,
+                    today,
+                    state: CheckRowState.open,
+                    running: running,
+                  ),
+                ],
+                focus: periodOf(
+                  daily,
+                  today,
+                  today,
+                  state: CheckRowState.open,
+                  running: running,
+                ),
+                kept: kept,
+                missed: days - 1 - kept,
+                open: running ? 1 : 0,
+                streak: running ? ReportMetrics.goalTemplateStreak : 0,
+              );
+              final text = labels.caption(summary, shown, today: today);
+              expect(text.length, lessThanOrEqualTo(longest), reason: text);
+            }
+          }
+        }
+      });
+    }
+
+    test('a counts-from caption and a block are templates too', () {
+      final en = labelsIn('en');
+      final gone = checkOf([
+        const CheckRule(categoryIds: {'gone'}),
+      ]);
+      final templates = en
+          .captionTemplates(gone, thisWeek, today: today)
+          .map(plain)
+          .toList();
+      expect(templates, contains('Needs a category'));
+      expect(templates.any((t) => t.startsWith('Counts from ')), isTrue);
+      expect(
+        en.captionTemplates(
+          checkOf(const [], readable: false),
+          thisWeek,
+          today: today,
+        ),
+        ['Made by a newer version'],
+      );
+    });
+  });
+
+  group('K. the count line', () {
+    test('a figure at 0 dropped; nothing at all a no-break space', () {
+      final en = labelsIn('en');
+      String line(int k, int m, int o) =>
+          plain(en.countLine(kept: k, missed: m, open: o));
+      expect(line(3, 1, 5), '3 kept · 1 missed · 5 open');
+      expect(line(3, 0, 2), '3 kept · 2 open');
+      expect(line(0, 1, 0), '1 missed');
+      expect(line(0, 0, 4), '4 open');
+      expect(en.countLine(kept: 0, missed: 0, open: 0), ' ');
+      expect(plain(en.countLineTemplate), '88 kept · 88 missed · 88 open');
+    });
+    test('by the summaries\' tallies', () {
+      final en = labelsIn('en');
+      final check = checkOf([cardio5]);
+      expect(
+        plain(
+          en.countLineOf([
+            CheckSummary(check: check, tally: CheckTally.kept),
+            CheckSummary(check: check, tally: CheckTally.kept),
+            CheckSummary(check: check, tally: CheckTally.open),
+            CheckSummary(check: check),
+          ]),
+        ),
+        '2 kept · 1 open',
+      );
+    });
+    test('de and ro', () {
+      expect(
+        plain(labelsIn('de').countLine(kept: 3, missed: 1, open: 5)),
+        '3 eingehalten · 1 verfehlt · 5 offen',
+      );
+      expect(
+        plain(labelsIn('ro').countLine(kept: 1, missed: 2, open: 20)),
+        '1 respectată · 2 ratate · 20 în curs',
+      );
+      expect(
+        plain(labelsIn('ro').countLineTemplate),
+        '88 de respectate · 88 de ratate · 88 în curs',
+      );
+    });
+  });
+
+  test('L. the group labels', () {
+    for (final (locale, words) in const [
+      (
+        'en',
+        ['Every day', 'Every week', 'Every month', 'Every year', 'Paused'],
+      ),
+      (
+        'de',
+        ['Jeden Tag', 'Jede Woche', 'Jeden Monat', 'Jedes Jahr', 'Pausiert'],
+      ),
+      (
+        'ro',
+        [
+          'În fiecare zi',
+          'În fiecare săptămână',
+          'În fiecare lună',
+          'În fiecare an',
+          'În pauză',
+        ],
+      ),
+    ]) {
+      final labels = labelsIn(locale);
+      expect([
+        for (final p in TargetPeriod.values) labels.periodGroup(p),
+        labels.pausedGroup,
+      ], words);
+    }
+  });
+
+  group('M. the spoken label', () {
+    test(
+      'one period: the state, the units said, the streak with its period',
+      () {
+        final week = checkOf([cardio5]);
+        final open = periodOf(
+          week,
+          thisWeek.start,
+          thisWeek.end,
+          state: CheckRowState.open,
+          running: true,
+          values: [3],
+        );
+        expect(
+          plain(
+            labelsIn(
+              'en',
+            ).spoken(onePeriod(week, open, streak: 4), thisWeek, today: today),
+          ),
+          'Cardio · at least 5 times a week. Open: 3 of 5 times, '
+          '2 more by Sunday, 4 weeks in a row.',
+        );
+        expect(
+          plain(
+            labelsIn(
+              'de',
+            ).spoken(onePeriod(week, open, streak: 4), thisWeek, today: today),
+          ),
+          'Cardio · mindestens 5 Mal pro Woche. Offen: 3 von 5 Mal, '
+          'noch 2 bis Sonntag, 4 Wochen in Folge.',
+        );
+        final missed = periodOf(
+          week,
+          lastWeek.start,
+          lastWeek.end,
+          state: CheckRowState.missed,
+          running: false,
+          values: [3],
+        );
+        expect(
+          plain(
+            labelsIn('en').spoken(
+              onePeriod(checkOf([cardio5], name: 'Cardio'), missed),
+              lastWeek,
+              today: today,
+            ),
+          ),
+          'Cardio. Missed: 3 of 5 times.',
+        );
+      },
+    );
+    test('a strip: the timeframe, the marks summed', () {
+      final stretch = checkOf(
+        [const CheckRule(measure: CheckMeasure.minutes, target: 10)],
+        period: TargetPeriod.day,
+        name: 'Stretch',
+      );
+      const k = CheckPeriodState.kept, m = CheckPeriodState.missed;
+      const o = CheckPeriodState.open, f = CheckPeriodState.future;
+      final summary = dailyWeek(stretch, [k, k, m, o, f, f, f]);
+      expect(
+        plain(labelsIn('en').spoken(summary, thisWeek, today: today)),
+        'Stretch. This week: 2 days kept, 1 missed, today open, 3 to come.',
+      );
+      expect(
+        plain(labelsIn('ro').spoken(summary, thisWeek, today: today)),
+        'Stretch. Săptămâna aceasta: 2 zile respectate, 1 ratată, '
+        'azi în curs, mai urmează 3.',
+      );
+    });
+    test('paused and blocked', () {
+      final paused = checkOf([cardio5], enabled: false, name: 'Run');
+      final open = periodOf(
+        paused,
+        thisWeek.start,
+        thisWeek.end,
+        state: CheckRowState.open,
+        running: true,
+        values: [3],
+      );
+      expect(
+        plain(
+          labelsIn(
+            'en',
+          ).spoken(onePeriod(paused, open, streak: 4), thisWeek, today: today),
+        ),
+        'Run. Paused: 3 of 5 times, 2 more by Sunday.',
+      );
+      expect(
+        labelsIn('en').spoken(
+          CheckSummary(check: paused, block: CheckBlock.needsCategory),
+          thisWeek,
+          today: today,
+        ),
+        'Run. Needs a category.',
+      );
+    });
+  });
+}

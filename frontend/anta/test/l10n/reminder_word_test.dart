@@ -79,6 +79,11 @@ void main() {
     'permissionExactAlarms': "Android's own name for the exact-alarm access",
     'alertsExactAlarmsOffBanner': 'quotes that name',
     'calendarGuideOpenOftenBody': 'alerts of either tier are lined up',
+    'calendarCheckReminder': "a check's reminder, not an event alert's tier",
+    'calendarCheckReadReminderOn': "a check's reminder",
+    'calendarCheckReadReminderLastDay': "a check's reminder",
+    'calendarCheckReadReminderBefore': "a check's reminder",
+    'calendarCheckReadReminderDaily': "a check's reminder",
   };
 
   test('every language the app ships has a stem here', () {

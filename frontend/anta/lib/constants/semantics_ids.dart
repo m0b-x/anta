@@ -1938,6 +1938,118 @@ abstract final class SemanticsIds {
   static const String checksEmpty = 'checks-empty';
   static const String checksEmptyAdd = 'checks-empty-add';
 
+  /// The Checks page's band: ◄, ►, Today and the title that opens the
+  /// scale menu, and the menu's three rows.
+  static const String checksNavPrevious = 'checks-nav-previous';
+  static const String checksNavNext = 'checks-nav-next';
+  static const String checksNavToday = 'checks-nav-today';
+  static const String checksNavTitle = 'checks-nav-title';
+  static const String checksScaleWeek = 'checks-scale-week';
+  static const String checksScaleMonth = 'checks-scale-month';
+  static const String checksScaleYear = 'checks-scale-year';
+
+  /// A check's row on the Checks page, by the check's id.
+  static String checksRow(String checkId) => 'checks-row-$checkId';
+
+  /// A check's page (`pages.md` §7.1): the bar, its menu's rows, the body,
+  /// the figures, the band and the strip.
+  static const String checkDetailTitle = 'check-detail-title';
+  static const String checkDetailEdit = 'check-detail-edit';
+  static const String checkDetailMore = 'check-detail-more';
+  static const String checkDetailPause = 'check-detail-pause';
+  static const String checkDetailDuplicate = 'check-detail-duplicate';
+  static const String checkDetailDelete = 'check-detail-delete';
+  static const String checkDetailBody = 'check-detail-body';
+  static const String checkDetailStreak = 'check-detail-streak';
+  static const String checkDetailKept = 'check-detail-kept';
+  static const String checkDetailSince = 'check-detail-since';
+  static const String checkDetailNavPrevious = 'check-detail-nav-previous';
+  static const String checkDetailNavNext = 'check-detail-nav-next';
+  static const String checkDetailNavToday = 'check-detail-nav-today';
+  static const String checkDetailNavTitle = 'check-detail-nav-title';
+  static const String checkDetailStrip = 'check-detail-strip';
+
+  /// A check's page's rule row, by the rule's index.
+  static String checkDetailRule(int n) => 'check-detail-rule-$n';
+
+  /// A check's page's period row, by the period's first day.
+  static String checkDetailPeriod(DateTime start) =>
+      'check-detail-period-${_isoDate(start)}';
+
+  /// The period sheet: its close and leave-out rows, a rule's section, a
+  /// sample row by its event and day, a rule's empty caption.
+  static const String checkPeriodClose = 'check-period-close';
+  static const String checkPeriodExclude = 'check-period-exclude';
+  static String checkPeriodRule(int n) => 'check-period-rule-$n';
+  static String checkPeriodSample(String eventId, DateTime day) =>
+      'check-period-sample-$eventId-${_isoDate(day)}';
+  static String checkPeriodEmpty(int n) => 'check-period-empty-$n';
+
+  /// The check editor (`sheets.md` §8); a menu item by the stored enum's
+  /// name (`all`, `week`, `firstEvent`).
+  static const String checkEditorClose = 'check-editor-close';
+  static const String checkEditorSave = 'check-editor-save';
+  static const String checkEditorBody = 'check-editor-body';
+  static const String checkEditorName = 'check-editor-name';
+  static String checkEditorRule(int n) => 'check-editor-rule-$n';
+  static const String checkEditorAddRule = 'check-editor-add-rule';
+  static const String checkEditorMatch = 'check-editor-match';
+  static String checkEditorMatchItem(String name) => 'check-editor-match-$name';
+  static const String checkEditorPeriod = 'check-editor-period';
+  static String checkEditorPeriodItem(String name) =>
+      'check-editor-period-$name';
+  static const String checkEditorStart = 'check-editor-start';
+  static String checkEditorStartItem(String name) => 'check-editor-start-$name';
+  static const String checkEditorResult = 'check-editor-result';
+  static const String checkEditorReminder = 'check-editor-reminder';
+  static const String checkEditorDelete = 'check-editor-delete';
+
+  /// The rule sheet (`sheets.md` §8); a measure by its stored name.
+  static const String checkRuleClose = 'check-rule-close';
+  static const String checkRuleDone = 'check-rule-done';
+  static const String checkRuleCategories = 'check-rule-categories';
+  static const String checkRuleCategoriesPicker =
+      'check-rule-categories-picker';
+  static const String checkRuleContains = 'check-rule-contains';
+  static const String checkRuleMeasure = 'check-rule-measure';
+  static String checkRuleMeasureItem(String name) => 'check-rule-measure-$name';
+  static const String checkRuleNumber = 'check-rule-number';
+  static const String checkRuleAtLeast = 'check-rule-at-least';
+  static const String checkRuleAtMost = 'check-rule-at-most';
+  static const String checkRuleTarget = 'check-rule-target';
+  static const String checkRuleLess = 'check-rule-less';
+  static const String checkRuleMore = 'check-rule-more';
+  static const String checkRuleReadBack = 'check-rule-read-back';
+  static const String checkRuleRemove = 'check-rule-remove';
+
+  /// The number sheet (`sheets.md` §8); a use by its stored name.
+  static const String checkNumberClose = 'check-number-close';
+  static const String checkNumberDone = 'check-number-done';
+  static const String checkNumberPreview = 'check-number-preview';
+  static const String checkNumberLabel = 'check-number-label';
+  static const String checkNumberPattern = 'check-number-pattern';
+  static const String checkNumberCustom = 'check-number-custom';
+  static const String checkNumberUse = 'check-number-use';
+  static String checkNumberUseItem(String name) => 'check-number-use-$name';
+  static const String checkNumberThreshold = 'check-number-threshold';
+  static const String checkNumberLess = 'check-number-less';
+  static const String checkNumberMore = 'check-number-more';
+
+  /// The notice sheet (`sheets.md` §8); a result's "when" by its offset.
+  static const String checkNoticeClose = 'check-notice-close';
+  static const String checkNoticeDone = 'check-notice-done';
+  static const String checkNoticeResult = 'check-notice-result';
+  static const String checkNoticeResultWhen = 'check-notice-result-when';
+  static String checkNoticeResultWhenItem(int offset) =>
+      'check-notice-result-when-$offset';
+  static const String checkNoticeResultTime = 'check-notice-result-time';
+  static const String checkNoticeReminder = 'check-notice-reminder';
+  static const String checkNoticeReminderEarlier =
+      'check-notice-reminder-earlier';
+  static const String checkNoticeReminderLater = 'check-notice-reminder-later';
+  static const String checkNoticeReminderTime = 'check-notice-reminder-time';
+  static const String checkNoticeReadBack = 'check-notice-read-back';
+
   static const String permissionsPromptContinue = 'permissions-prompt-continue';
   static const String permissionsPromptNotNow = 'permissions-prompt-not-now';
 }
