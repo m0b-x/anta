@@ -448,8 +448,22 @@ class FormStepperRow extends FormDividedRow {
   final TextEditingController? controller;
   final FocusNode? focusNode;
 
-  /// The most digits the field takes.
+  /// The most digits the field takes — before the decimal mark when
+  /// [decimals] lets one in.
   final int? maxDigits;
+
+  /// Digits the field takes after one `.` or `,`, for a value typed in
+  /// parts (a check's hours, a number read from a text); 0 keeps the field
+  /// to whole digits. Either mark is let in, since the keyboard offers the
+  /// locale's and the caller parses both.
+  final int decimals;
+
+  /// False draws the whole row at [FormMetrics.disabledOpacity] with both
+  /// buttons off and the field read-only, unfocusable and marked disabled:
+  /// a value the form keeps but does not read in its current state (a
+  /// threshold under a use that takes none), shown where it stays so
+  /// nothing below moves when it comes back.
+  final bool enabled;
 
   /// A `SemanticsIds` value for the field's own node, the one a script
   /// types into.
@@ -470,6 +484,8 @@ class FormStepperRow extends FormDividedRow {
     this.controller,
     this.focusNode,
     this.maxDigits,
+    this.decimals = 0,
+    this.enabled = true,
     this.fieldIdentifier,
   }) : assert(
          controller == null || widestValue != null,
@@ -504,15 +520,23 @@ class FormStepperRow extends FormDividedRow {
       controller: field,
       focusNode: focusNode,
       autofocus: false,
-      keyboardType: TextInputType.number,
+      // Disabled rather than only read-only, so the node says so and the
+      // focus passes it by; the row's own opacity draws the state.
+      enabled: enabled,
+      readOnly: !enabled,
+      keyboardType: decimals > 0
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : TextInputType.number,
       textInputAction: TextInputAction.done,
       textAlign: TextAlign.center,
       style: style,
-      inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        if (maxDigits case final digits?)
-          LengthLimitingTextInputFormatter(digits),
-      ],
+      inputFormatters: decimals > 0
+          ? [_DecimalFieldFormatter(maxDigits: maxDigits, decimals: decimals)]
+          : [
+              FilteringTextInputFormatter.digitsOnly,
+              if (maxDigits case final digits?)
+                LengthLimitingTextInputFormatter(digits),
+            ],
       decoration: InputDecoration(
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
@@ -520,6 +544,7 @@ class FormStepperRow extends FormDividedRow {
         ),
         border: underline(colorScheme.onSurfaceVariant, 1),
         enabledBorder: underline(colorScheme.onSurfaceVariant, 1),
+        disabledBorder: underline(colorScheme.onSurfaceVariant, 1),
         focusedBorder: underline(colorScheme.primary, 2),
       ),
       onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
@@ -529,7 +554,7 @@ class FormStepperRow extends FormDividedRow {
     input = TextFieldTapRegion(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: focusNode!.requestFocus,
+        onTap: enabled ? focusNode!.requestFocus : null,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: FormMetrics.trailingButtonSize,
@@ -539,7 +564,12 @@ class FormStepperRow extends FormDividedRow {
       ),
     );
     input = MergeSemantics(
-      child: Semantics(label: label, textField: true, child: input),
+      child: Semantics(
+        label: label,
+        textField: true,
+        enabled: enabled ? null : false,
+        child: input,
+      ),
     );
     if (fieldIdentifier case final id?) {
       input = AutomationId(identifier: id, child: input);
@@ -574,7 +604,7 @@ class FormStepperRow extends FormDividedRow {
     labelPainter.dispose();
 
     const buttons = 2 * FormMetrics.trailingButtonSize;
-    return ConstrainedBox(
+    final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: FormMetrics.rowMinHeight),
       child: Padding(
         padding: const EdgeInsets.only(left: RowMetrics.groupInset),
@@ -599,7 +629,7 @@ class FormStepperRow extends FormDividedRow {
                   tooltip: decrementTooltip,
                   color: colorScheme.primary,
                   identifier: decrementIdentifier,
-                  onPressed: onDecrement,
+                  onPressed: enabled ? onDecrement : null,
                 ),
                 ConstrainedBox(
                   constraints: widestValue == null
@@ -612,17 +642,25 @@ class FormStepperRow extends FormDividedRow {
                   tooltip: incrementTooltip,
                   color: colorScheme.primary,
                   identifier: incrementIdentifier,
-                  onPressed: onIncrement,
+                  onPressed: enabled ? onIncrement : null,
                 ),
               ],
             );
+            // A disabled row's label says so too: it is the one node of the
+            // row with no state of its own.
+            final Widget name = enabled
+                ? FormLabelValue(label: label)
+                : Semantics(
+                    enabled: false,
+                    child: FormLabelValue(label: label),
+                  );
             final beside =
                 !bounded ||
                 labelWordWidth <= constraints.maxWidth - buttons - boxWidth;
             if (beside) {
               return Row(
                 children: [
-                  Expanded(child: FormLabelValue(label: label)),
+                  Expanded(child: name),
                   stepper,
                 ],
               );
@@ -631,7 +669,7 @@ class FormStepperRow extends FormDividedRow {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                FormLabelValue(label: label),
+                name,
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: stepper,
@@ -642,5 +680,28 @@ class FormStepperRow extends FormDividedRow {
         ),
       ),
     );
+    return enabled
+        ? row
+        : Opacity(opacity: FormMetrics.disabledOpacity, child: row);
   }
+}
+
+/// The field's filter under [FormStepperRow.decimals]: digits, at most one
+/// `.` or `,`, at most [maxDigits] before it and [decimals] after it. An
+/// edit that breaks the shape is refused whole, as the digits-only filter
+/// refuses a letter, so the caret never lands in a number it rewrote.
+class _DecimalFieldFormatter extends TextInputFormatter {
+  _DecimalFieldFormatter({required int? maxDigits, required int decimals})
+    : _shape = RegExp(
+        '^\\d${maxDigits == null ? '*' : '{0,$maxDigits}'}'
+        '(?:[.,]\\d{0,$decimals})?\$',
+      );
+
+  final RegExp _shape;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) => _shape.hasMatch(newValue.text) ? newValue : oldValue;
 }

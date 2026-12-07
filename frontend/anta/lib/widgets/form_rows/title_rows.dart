@@ -23,6 +23,12 @@ class FormTitleRow extends FormDividedRow {
   /// The placeholder, and the field's accessible name whether or not it is
   /// drawn.
   final String hint;
+
+  /// Clamps the drawn [hint] — never the typed text — at this many lines
+  /// with an ellipsis, for a hint derived from other fields that can run
+  /// long (a check's name from its rules); null lets it wrap. The
+  /// accessible name stays the whole hint.
+  final int? hintMaxLines;
   final int maxLength;
 
   /// The length the counter line appears from.
@@ -52,6 +58,7 @@ class FormTitleRow extends FormDividedRow {
     required this.controller,
     this.focusNode,
     required this.hint,
+    this.hintMaxLines,
     required this.maxLength,
     required this.counterFrom,
     required this.counterLabel,
@@ -136,6 +143,7 @@ class _FormTitleRowBodyState extends State<_FormTitleRowBody> {
       ),
       decoration: InputDecoration.collapsed(
         hintText: hint,
+        hintMaxLines: row.hintMaxLines,
         // The field is as tall as what it shows. A decoration keeps its
         // hint's size by default, so a hint that wraps — a long word at a
         // large text scale — left a typed title over the blank line the

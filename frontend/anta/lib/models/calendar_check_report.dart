@@ -424,3 +424,26 @@ class CheckPreviewRow extends Equatable {
   @override
   List<Object?> get props => [day, eventId, title, value];
 }
+
+/// What the number sheet's preview answers (BA): its newest [rows], how
+/// many occurrences gave a value — the "12 found" past the rows shown — and
+/// how many texts the pattern ran out of budget on, which holds Done and
+/// says so in place of the rows.
+class CheckPreview extends Equatable {
+  /// The newest happened occurrences that gave a value, newest first.
+  final List<CheckPreviewRow> rows;
+
+  /// Happened occurrences in the span that gave a value.
+  final int found;
+
+  /// Happened occurrences in the span whose text the pattern ran out on.
+  final int ranOut;
+
+  const CheckPreview({this.rows = const [], this.found = 0, this.ranOut = 0});
+
+  /// Nothing read: no number, or a number whose shape is refused.
+  static const CheckPreview empty = CheckPreview();
+
+  @override
+  List<Object?> get props => [rows, found, ranOut];
+}

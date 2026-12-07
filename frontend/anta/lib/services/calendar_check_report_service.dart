@@ -711,14 +711,17 @@ class CalendarCheckReportService {
     return judged;
   }
 
-  /// The preview of a number [rule] (§4.5): the newest [rows] occurrences,
-  /// today back `AnalyticsMetrics.lookbackDays`, whose text gives a value.
-  List<CheckPreviewRow> preview(
+  /// The preview of a number [rule] (§4.5, BA): the newest [rows]
+  /// occurrences, today back `AnalyticsMetrics.lookbackDays`, whose text
+  /// gives a value, with how many did and how many texts the pattern ran
+  /// out on — read as a probe, so it spends no pattern (AY). The number
+  /// sheet reads it through a [CheckSlicedRead] (AZ).
+  CheckPreview preview(
     CheckRule rule,
     CheckReportInput input, {
     required int rows,
   }) => _settled(() {
-    if (rule.number == null || rows <= 0) return const [];
+    if (rule.number == null) return CheckPreview.empty;
     final scope = _scopeOf(input);
     final today = scope.today;
     final DateRange span = (

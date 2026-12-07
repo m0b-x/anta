@@ -558,10 +558,16 @@ abstract final class CalendarCheckEvaluator {
     );
   }
 
-  /// A number rule's preview (§4.5): the newest [rows] happened occurrences
-  /// of [rule]'s categories and filter in [span] whose text gives a value,
-  /// newest first. Empty for a rule with no number or a refused reader.
-  static List<CheckPreviewRow> preview(
+  /// A number rule's preview (§4.5, BA): the newest [rows] happened
+  /// occurrences of [rule]'s categories and filter in [span] whose text
+  /// gives a value, newest first, how many gave one and how many texts the
+  /// pattern ran out on. Every happened occurrence is read, as a probe
+  /// (AY): a pattern spent this session is read like any other, and no
+  /// text it runs out on here counts towards spending it — so the sheet
+  /// can see a fixed pattern read clean, and a draft typed there spends
+  /// nothing. Empty for a rule with no number or a number whose shape is
+  /// refused.
+  static CheckPreview preview(
     CheckRule rule,
     DateRange span,
     CheckSampleSet set, {
@@ -569,25 +575,41 @@ abstract final class CalendarCheckEvaluator {
     required int rows,
   }) {
     final number = rule.number;
-    if (number == null) return const [];
+    if (number == null) return CheckPreview.empty;
     final reader = CheckNumberReader.of(number);
-    if (reader.problem != null) return const [];
-    final found = <CheckPreviewRow>[];
+    final problem = reader.problem;
+    if (problem != null && problem != CheckPatternProblem.ranOut) {
+      return CheckPreview.empty;
+    }
+    final shown = <CheckPreviewRow>[];
+    var found = 0;
+    var ranOut = 0;
     for (final t in _taken(rule, span, set, today).reversed) {
       if (t.kind != _Kind.happened) continue;
-      final value = reader.valueOf(set.textFor(t.event, t.sample.day));
-      if (value == null) continue;
-      found.add(
-        CheckPreviewRow(
-          day: t.sample.day,
-          eventId: t.event.id,
-          title: t.event.title,
-          value: value,
-        ),
+      final reading = reader.read(
+        set.textFor(t.event, t.sample.day),
+        always: true,
       );
-      if (found.length == rows) break;
+      if (reading.ranOut) ranOut++;
+      final value = reading.value;
+      if (value == null) continue;
+      found++;
+      if (shown.length < rows) {
+        shown.add(
+          CheckPreviewRow(
+            day: t.sample.day,
+            eventId: t.event.id,
+            title: t.event.title,
+            value: value,
+          ),
+        );
+      }
     }
-    return found;
+    return CheckPreview(
+      rows: List.unmodifiable(shown),
+      found: found,
+      ranOut: ranOut,
+    );
   }
 
   static List<CheckEvidenceRow> _rowsOf(

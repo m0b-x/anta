@@ -294,10 +294,11 @@ final class CheckNumberReader {
   }
 }
 
-/// What a text gives a `number` rule: a value, no value, or no value
-/// because a custom pattern ran out of budget on it (AT) — the third lets
-/// a page say that the pattern gave up, where no value alone would read as
-/// a text that holds no number.
+/// What a text gives a `number` rule: a value, no value, no value because
+/// a custom pattern ran out of budget on it (AT) — which lets a page say
+/// that the pattern gave up, where no value alone would read as a text
+/// that holds no number — or, inside a slice, no value because the text
+/// was left unread for a later one (AZ).
 final class CheckReading {
   final num? value;
   final bool ranOut;

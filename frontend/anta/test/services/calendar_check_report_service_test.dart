@@ -1045,7 +1045,7 @@ void main() {
       expect(CheckNumberReader.computedForTesting, limit);
     });
 
-    test('its preview is empty, whatever it found before', () {
+    group('its preview (BA, AY)', () {
       // The two newest texts give a value; the pattern runs out on every
       // one before them.
       final mixed = {
@@ -1061,10 +1061,43 @@ void main() {
         skipsFor: (_) => const {},
         descriptionsFor: (id) => id == 'log' ? mixed : const {},
       );
-      final service = CalendarCheckReportService();
-      expect(service.preview(rule, input, rows: 2), hasLength(2));
-      expect(service.preview(rule, input, rows: 3), isEmpty);
-      expect(CheckNumberReader.computedForTesting, 2 + limit);
+
+      test('counts every text it ran out on, gives them no row, and spends '
+          'nothing', () {
+        final revision = CheckNumberReader.spentRevision;
+        final preview = CalendarCheckReportService().preview(
+          rule,
+          input,
+          rows: 3,
+        );
+        expect(preview.rows.map((r) => (r.day, r.value)), [
+          (day(2026, 12, 3), 4),
+          (day(2026, 12, 2), 5),
+        ]);
+        expect(preview.found, 2);
+        expect(preview.ranOut, mixed.length - 2);
+        expect(preview.ranOut, greaterThan(limit));
+        expect(CheckNumberReader.of(number).problem, isNull);
+        expect(CheckNumberReader.spentRevision, revision);
+      });
+
+      test('reads a pattern spent this session like any other, and leaves '
+          'it spent', () {
+        final service = CalendarCheckReportService();
+        expect(
+          service.summaries([byWeek], running, dear).single.block,
+          CheckBlock.slowPattern,
+        );
+        final revision = CheckNumberReader.spentRevision;
+        final preview = service.preview(rule, input, rows: 3);
+        expect(preview.found, 2);
+        expect(preview.ranOut, mixed.length - 2);
+        expect(
+          CheckNumberReader.of(number).problem,
+          CheckPatternProblem.ranOut,
+        );
+        expect(CheckNumberReader.spentRevision, revision);
+      });
     });
 
     test('forgiven between two reads of its history, it ends as a fresh '
@@ -1246,6 +1279,25 @@ void main() {
       expect(answer, whole((s) => s.history(byWeek, both)));
     });
 
+    test('a preview taken a text at a time is the one-piece preview, ran-out '
+        'texts and all', () {
+      final service = CalendarCheckReportService();
+      CheckPreview notesPreview(CalendarCheckReportService s) =>
+          s.preview(minutes(pattern, 60), both, rows: 3);
+      final (answer, advances) = sliced(() => notesPreview(service));
+      expect(advances, greaterThan(1));
+      expect(answer.found, greaterThan(3));
+      expect(answer, whole(notesPreview));
+
+      CheckPreview dearPreview(CalendarCheckReportService s) =>
+          s.preview(dearCapped.rules.single, both, rows: 3);
+      final (ranOut, _) = sliced(() => dearPreview(service));
+      expect(ranOut.ranOut, dearTexts.length);
+      expect(ranOut.rows, isEmpty);
+      expect(ranOut, whole(dearPreview));
+      expect(CheckNumberReader.of(dearNumber).problem, isNull);
+    });
+
     test('a streak read within years, the same', () {
       final service = CalendarCheckReportService();
       CheckStreakRead read(CalendarCheckReportService s) =>
@@ -1349,15 +1401,52 @@ void main() {
     expect(evidence.period.rules.single.value, 30);
   });
 
-  test('the preview: the newest occurrences that give a value', () {
+  test('the preview: the newest occurrences that give a value, and how many '
+      'did', () {
     final service = CalendarCheckReportService();
-    final rows = service.preview(minutesRule, input(), rows: 2);
-    expect(rows.map((r) => (r.day, r.value)), [
+    final preview = service.preview(minutesRule, input(), rows: 2);
+    expect(preview.rows.map((r) => (r.day, r.value)), [
       (day(2026, 12, 1), 30),
       (day(2026, 11, 27), 10),
     ]);
-    expect(rows.first.title, 'Walk');
-    expect(service.preview(minutesRule, input(), rows: 1), hasLength(1));
+    expect(preview.rows.first.title, 'Walk');
+    expect(preview.found, 2);
+    expect(preview.ranOut, 0);
+    final one = service.preview(minutesRule, input(), rows: 1);
+    expect(one.rows, hasLength(1));
+    expect(one.found, 2, reason: 'the count goes past the rows shown');
+  });
+
+  test('the preview never reads a partner\'s occurrence, nor one still to '
+      'come', () {
+    final theirs = CalendarEvent(
+      id: 'theirs',
+      title: 'Theirs',
+      categoryId: 'friends',
+      startDate: day(2026, 11, 20),
+      rule: const DailyRecurrence(),
+      description: 'minutes: 99',
+      fromPartner: true,
+    );
+    const everyCategory = CheckRule(
+      measure: CheckMeasure.number,
+      number: CheckNumber(key: 'minutes'),
+    );
+    final service = CalendarCheckReportService();
+    final preview = service.preview(
+      everyCategory,
+      input(from: [...events, theirs]),
+      rows: 3,
+    );
+    expect(preview.rows.map((r) => r.eventId), ['walk', 'walk']);
+    expect(preview.found, 2);
+    final before = service.preview(
+      everyCategory,
+      input(on: day(2026, 11, 30)),
+      rows: 3,
+    );
+    expect(before.rows.map((r) => r.day), [day(2026, 11, 27)]);
+    expect(before.found, 1);
   });
 
   group('parity with the Report, through the service\'s sampling', () {

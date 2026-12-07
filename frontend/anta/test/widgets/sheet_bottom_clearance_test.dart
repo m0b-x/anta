@@ -31,6 +31,9 @@ import 'package:anta/widgets/alert_offset_sheet.dart';
 import 'package:anta/widgets/alert_sound_sheet.dart';
 import 'package:anta/widgets/bar_switcher_sheet.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_check.dart';
+import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/widgets/calendar_check_number_sheet.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
 import 'package:anta/services/category_service.dart';
@@ -853,6 +856,40 @@ void main() {
           .bottom,
       lessThanOrEqualTo(surface.height - navBar),
       reason: 'Remove goal ran under the gesture bar',
+    );
+  });
+
+  testWidgets('the checks\' number sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => CalendarCheckNumberSheet.show(
+        context,
+        initial: const CheckNumber(
+          key: 'minutes',
+          use: CheckNumberUse.timesAtLeast,
+          threshold: 30,
+        ),
+        categoryIds: const {},
+        contains: '',
+        input: CheckReportInput(
+          events: const [],
+          today: DateTime.utc(2026, 12, 4),
+          weekStart: CalendarWeekStart.monday,
+        ),
+      ),
+    );
+
+    // Content-tall, the threshold last: exactly what a nav bar eats.
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+    expect(
+      tester
+          .getRect(find.bySemanticsIdentifier(SemanticsIds.checkNumberMore))
+          .bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+      reason: 'the threshold ran under the gesture bar',
     );
   });
 

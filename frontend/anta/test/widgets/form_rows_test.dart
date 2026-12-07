@@ -3524,6 +3524,130 @@ void main() {
         );
         handle.dispose();
       });
+
+      FormStepperRow typed({int decimals = 0, bool enabled = true}) =>
+          FormStepperRow(
+            label: 'Count',
+            value: '3',
+            widestValue: '999.99',
+            controller: controller,
+            focusNode: focusNode,
+            maxDigits: 3,
+            decimals: decimals,
+            enabled: enabled,
+            fieldIdentifier: 'category-goal-value',
+            decrementTooltip: 'Less',
+            incrementTooltip: 'More',
+            onDecrement: () {},
+            onIncrement: () {},
+          );
+
+      testWidgets('decimals let in one . or , and that many digits after it, '
+          'still maxDigits before it, on the decimal keyboard', (tester) async {
+        await tester.pumpWidget(host(typed(decimals: 2)));
+        final field = tester.widget<TextField>(find.byType(TextField));
+        expect(
+          field.keyboardType,
+          const TextInputType.numberWithOptions(decimal: true),
+        );
+
+        Future<String> type(String text) async {
+          await tester.enterText(find.byType(TextField), text);
+          return controller.text;
+        }
+
+        expect(await type('12.5'), '12.5');
+        expect(await type('12,25'), '12,25');
+        expect(await type('12,255'), '12,25', reason: 'a third decimal');
+        expect(await type('12,2.5'), '12,25', reason: 'a second mark');
+        expect(await type('1234'), '12,25', reason: 'a fourth digit before');
+        expect(await type('123.'), '123.');
+        expect(await type(',5'), ',5');
+        expect(await type('1a'), ',5');
+      });
+
+      testWidgets('decimals: 0 is the digits-only field', (tester) async {
+        await tester.pumpWidget(host(typed()));
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).keyboardType,
+          TextInputType.number,
+        );
+        await tester.enterText(find.byType(TextField), '12.5');
+        expect(controller.text, '125');
+      });
+
+      testWidgets('enabled: false dims the label, the field and both buttons '
+          'in place, turns the buttons off, and leaves the field read-only, '
+          'unfocusable and announced disabled', (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(host(typed(decimals: 2)));
+        final height = tester.getSize(find.byType(FormStepperRow)).height;
+        final less = tester.getRect(find.byTooltip('Less'));
+
+        await tester.pumpWidget(host(typed(decimals: 2, enabled: false)));
+        expect(tester.getSize(find.byType(FormStepperRow)).height, height);
+        expect(tester.getRect(find.byTooltip('Less')), less);
+        for (final part in [
+          find.text('Count'),
+          find.byType(EditableText),
+          find.byTooltip('Less'),
+          find.byTooltip('More'),
+        ]) {
+          final opacity = tester.widget<Opacity>(
+            find.ancestor(of: part, matching: find.byType(Opacity)).first,
+          );
+          expect(opacity.opacity, FormMetrics.disabledOpacity);
+        }
+        for (final button in tester.widgetList<IconButton>(
+          find.byType(IconButton),
+        )) {
+          expect(button.onPressed, isNull);
+        }
+        final field = tester.widget<TextField>(find.byType(TextField));
+        expect(field.readOnly, isTrue);
+        expect(field.enabled, isFalse);
+        final data = dataOf(tester, 'category-goal-value');
+        expect(data.flagsCollection.isTextField, isTrue);
+        expect(data.flagsCollection.isEnabled, Tristate.isFalse);
+        expect(data.label, contains('Count'));
+
+        await tester.tap(
+          find.bySemanticsIdentifier('category-goal-value'),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(focusNode.hasFocus, isFalse);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasFocus, isFalse);
+        handle.dispose();
+      });
+    });
+
+    testWidgets('enabled: false on a stepped value dims the text and turns the '
+        'buttons off', (tester) async {
+      await tester.pumpWidget(
+        host(
+          FormStepperRow(
+            label: 'Days',
+            value: '3',
+            enabled: false,
+            decrementTooltip: 'Less',
+            incrementTooltip: 'More',
+            onDecrement: () {},
+            onIncrement: () {},
+          ),
+        ),
+      );
+      final opacity = tester.widget<Opacity>(
+        find.ancestor(of: find.text('3'), matching: find.byType(Opacity)).first,
+      );
+      expect(opacity.opacity, FormMetrics.disabledOpacity);
+      for (final button in tester.widgetList<IconButton>(
+        find.byType(IconButton),
+      )) {
+        expect(button.onPressed, isNull);
+      }
     });
 
     testWidgets('widestLabel decides beside or stacked for every label the '
@@ -3908,6 +4032,54 @@ void main() {
       await tester.enterText(find.byType(TextField), '');
       await tester.pumpAndSettle();
       expect(dataOf(tester, 'template-name').label, 'Template name');
+    });
+
+    testWidgets('hintMaxLines clamps the drawn hint with an ellipsis, never '
+        'the typed text, and the hint stays the whole name', (tester) async {
+      const hint =
+          'Running at least five times a week and yoga at most twice a month';
+      final controller = controllerOf();
+      FormTitleRow clamped({int? hintMaxLines}) => FormTitleRow(
+        leading: const EventAvatar(
+          icon: Icons.alarm_outlined,
+          color: Colors.blue,
+        ),
+        controller: controller,
+        hint: hint,
+        hintMaxLines: hintMaxLines,
+        maxLength: 200,
+        counterFrom: 190,
+        counterLabel: (length, max) => '$length/$max',
+        identifier: 'check-name',
+      );
+      const line = FormMetrics.titleFontSize * FormMetrics.titleLineHeight;
+
+      await pumpOnNarrowPhoneAtDouble(tester, clamped());
+      final free = tester.getSize(find.byType(TextField)).height;
+      expect(free, greaterThan(line * 2.0 * 2), reason: 'unclamped it wraps');
+
+      await pumpOnNarrowPhoneAtDouble(tester, clamped(hintMaxLines: 2));
+      expect(tester.takeException(), isNull);
+      final drawn = tester.widget<Text>(find.text(hint));
+      expect(drawn.maxLines, 2);
+      expect(drawn.overflow, TextOverflow.ellipsis);
+      expect(
+        tester.getSize(find.byType(TextField)).height,
+        moreOrLessEquals(line * 2.0 * 2, epsilon: 0.5),
+      );
+      final handle = tester.ensureSemantics();
+      await tester.pump();
+      final named = dataOf(tester, 'check-name');
+      expect('${named.label} ${named.hint}', contains(hint));
+      handle.dispose();
+
+      await tester.enterText(find.byType(TextField), hint);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(TextField)).height,
+        greaterThan(line * 2.0 * 2),
+        reason: 'the typed text wraps as far as it needs',
+      );
     });
 
     testWidgets('the focus node, the capitalization and the submit callback '

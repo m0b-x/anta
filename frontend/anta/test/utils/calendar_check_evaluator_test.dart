@@ -1302,6 +1302,83 @@ void main() {
     });
   });
 
+  group('the preview (BA)', () {
+    // Today is Friday 4 December: Monday, Tuesday and today happened,
+    // Wednesday was missed, Thursday is still pending, the weekend is to
+    // come. Each day's text holds its own number.
+    final today = day(2026, 12, 4);
+    final run = ev('run', title: 'Morning run', tracked: true, perDay: true);
+    final texts = {
+      for (var d = 0; d < 7; d++) day(2026, 11, 30 + d): 'minutes: ${30 + d}',
+    };
+    final set = setOf(
+      [run],
+      [
+        for (var d = 0; d < 7; d++)
+          s('run', day(2026, 11, 30 + d), missed: d == 2, pending: d == 3),
+      ],
+      overrides: {'run': texts},
+    );
+    CheckPreview preview(CheckNumber number, {int rows = 2}) =>
+        CalendarCheckEvaluator.preview(
+          rule(CheckMeasure.number, number: number),
+          week,
+          set,
+          today: today,
+          rows: rows,
+        );
+
+    setUp(CheckNumberReader.resetForTesting);
+    tearDown(CheckNumberReader.resetForTesting);
+
+    test('the newest happened occurrences first, counted past the rows; '
+        'never a missed, pending or planned one', () {
+      final label = preview(const CheckNumber(key: 'minutes'));
+      expect(label.rows.map((r) => (r.day, r.value)), [
+        (day(2026, 12, 4), 34),
+        (day(2026, 12, 1), 31),
+      ]);
+      expect(label.rows.first.title, 'Morning run');
+      expect(label.rows.first.eventId, 'run');
+      expect(label.found, 3);
+      expect(label.ranOut, 0);
+    });
+
+    test('a pattern is read as the label is', () {
+      expect(
+        preview(
+          const CheckNumber(
+            mode: CheckNumberMode.pattern,
+            key: r'minutes:\s*(\d+)',
+          ),
+        ),
+        preview(const CheckNumber(key: 'minutes')),
+      );
+    });
+
+    test('a number whose shape is refused answers the empty preview', () {
+      for (final number in [
+        const CheckNumber(key: '  '),
+        const CheckNumber(mode: CheckNumberMode.pattern),
+        const CheckNumber(mode: CheckNumberMode.pattern, key: '(minutes'),
+        const CheckNumber(mode: CheckNumberMode.pattern, key: 'a{101}'),
+        CheckNumber(mode: CheckNumberMode.pattern, key: 'a' * 201),
+      ]) {
+        expect(preview(number), CheckPreview.empty, reason: number.key);
+      }
+      expect(
+        CalendarCheckEvaluator.preview(
+          rule(CheckMeasure.times),
+          week,
+          set,
+          today: today,
+          rows: 2,
+        ),
+        CheckPreview.empty,
+      );
+    });
+  });
+
   group('parity with the Report', () {
     final today = day(2026, 10, 15); // a Thursday
     setUp(() {
