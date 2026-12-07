@@ -122,6 +122,34 @@ void main() {
         );
       }
     });
+
+    test('Checks round-trips above the calendar, by its name', () {
+      final stack = [
+        const NavDestination(NavDestinationKind.calendar),
+        const NavDestination(NavDestinationKind.calendarChecks),
+      ];
+      final raw = NavDestination.encodeStack(stack);
+      expect(raw, contains('"k":"calendarChecks"'));
+      expect(NavDestination.decodeStack(raw), stack);
+    });
+
+    test('a stack stored before Checks decodes as it did', () {
+      final raw = jsonEncode({
+        'v': NavDestination.stackVersion,
+        'stack': [
+          {'k': 'calendar'},
+          {'k': 'calendarOverview'},
+          {'k': 'calendarReport'},
+          {'k': 'autocompleteSettings'},
+        ],
+      });
+      expect(NavDestination.decodeStack(raw), const [
+        NavDestination(NavDestinationKind.calendar),
+        NavDestination(NavDestinationKind.calendarOverview),
+        NavDestination(NavDestinationKind.calendarReport),
+        NavDestination(NavDestinationKind.autocompleteSettings),
+      ]);
+    });
   });
 
   group('degradation', () {
@@ -279,6 +307,7 @@ void main() {
           'appGuide',
           'syncGuide',
           'autocompleteSettings',
+          'calendarChecks',
         ]);
       },
     );

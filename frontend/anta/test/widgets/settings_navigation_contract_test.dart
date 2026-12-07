@@ -33,6 +33,7 @@ import 'package:anta/pages/alerts_page.dart';
 import 'package:anta/pages/autocomplete_settings_page.dart';
 import 'package:anta/pages/calendar_appearance_page.dart';
 import 'package:anta/pages/calendar_categories_page.dart';
+import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/pages/calendar_guide_page.dart';
 import 'package:anta/pages/calendar_overview_page.dart';
 import 'package:anta/pages/calendar_page.dart';
@@ -1684,6 +1685,12 @@ final _drawerRows = <_Row>[
     rowId: SemanticsIds.drawerCalendarReport,
     pageType: CalendarReportPage,
     stamp: const NavDestination(NavDestinationKind.calendarReport),
+  ),
+  _Row(
+    name: 'Checks',
+    rowId: SemanticsIds.drawerCalendarChecks,
+    pageType: CalendarChecksPage,
+    stamp: const NavDestination(NavDestinationKind.calendarChecks),
   ),
   _Row(
     name: 'Categories',

@@ -7,6 +7,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/pages/all_notes_page.dart';
+import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/models/restore_location_mode.dart';
@@ -126,6 +127,28 @@ void main() {
     );
     expect(page, isA<AllNotesPage>());
     expect((page as AllNotesPage).mode, AllNotesMode.recent);
+
+    await teardownApp(tester);
+  });
+
+  testWidgets('parked on Checks over the calendar restores both, Checks on '
+      'top', (tester) async {
+    const stack = [
+      NavDestination(NavDestinationKind.calendar),
+      NavDestination(NavDestinationKind.calendarChecks),
+    ];
+    await settings.saveLastLocationStack(stack);
+    await pumpApp(tester);
+    observer.clear();
+
+    await restore(tester);
+
+    expect(restoredDestinations(), stack);
+    final page = pageOf(
+      observer.pushed.last,
+      AppNavigator.navigatorKey.currentContext!,
+    );
+    expect(page, isA<CalendarChecksPage>());
 
     await teardownApp(tester);
   });

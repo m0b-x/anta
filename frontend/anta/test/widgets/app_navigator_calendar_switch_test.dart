@@ -7,8 +7,8 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/pages/sync_settings_page.dart';
 import 'package:anta/services/app_navigator.dart';
 
-/// The calendar and the overview are two views of one feature, so the view
-/// menu's switch never stacks them (D6 of `docs/calendar-header-roadmap.md`):
+/// The calendar's views are views of one feature, so the view menu's switch
+/// never stacks them (D6 of `docs/calendar-header-roadmap.md`):
 /// the page directly beneath is returned to with one pop, anything else is a
 /// push. The routes carry plain bodies — the decision is made from
 /// `RouteSettings.arguments` alone — so only the pop branch of the real
@@ -278,6 +278,112 @@ void main() {
     });
   });
 
+  group('four views (checks record Q)', () {
+    const report = NavDestination(NavDestinationKind.calendarReport);
+    const checks = NavDestination(NavDestinationKind.calendarChecks);
+
+    int liveRoutes() => AppNavigator.routeObserver.pageRoutes
+        .where((route) => route.isActive)
+        .length;
+
+    testWidgets('calendar → overview → report → checks → Calendar collapses '
+        'in one transition', (tester) async {
+      await pumpApp(tester);
+      final calendarRoute = await push(
+        tester,
+        pageRoute('calendar', destination: calendar),
+      );
+      await push(tester, pageRoute('overview', destination: overview));
+      await push(tester, pageRoute('report', destination: report));
+      await push(tester, pageRoute('checks', destination: checks));
+      final deepest = liveRoutes();
+      observer.clear();
+      var pushes = 0;
+
+      await AppNavigator.switchCalendarView(
+        contexts['checks']!,
+        NavDestinationKind.calendar,
+        () async => pushes++,
+      );
+      await tester.pumpAndSettle();
+      expect(pushes, 0);
+      expect(calendarRoute.isCurrent, isTrue);
+      expect(observer.popped, hasLength(1), reason: 'one transition');
+      expect(liveRoutes(), deepest - 3);
+    });
+
+    testWidgets('Checks returns to a checks page beneath, and pushes with '
+        'none', (tester) async {
+      await pumpApp(tester);
+      await push(tester, pageRoute('calendar', destination: calendar));
+      final checksRoute = await push(
+        tester,
+        pageRoute('checks', destination: checks),
+      );
+      await push(tester, pageRoute('report', destination: report));
+      var pushes = 0;
+
+      await AppNavigator.switchCalendarView(
+        contexts['report']!,
+        NavDestinationKind.calendarChecks,
+        () async => pushes++,
+      );
+      await tester.pumpAndSettle();
+      expect(pushes, 0);
+      expect(checksRoute.isCurrent, isTrue);
+
+      await AppNavigator.switchCalendarView(
+        contexts['checks']!,
+        NavDestinationKind.calendarReport,
+        () async => pushes++,
+      );
+      expect(pushes, 1, reason: 'no report beneath: a push');
+    });
+
+    testWidgets('the real wrappers return across a checks page', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      final checksRoute = await push(
+        tester,
+        pageRoute('checks', destination: checks),
+      );
+      await push(tester, pageRoute('overview', destination: overview));
+
+      await AppNavigator.switchToCalendarChecks(contexts['overview']!);
+      await tester.pumpAndSettle();
+      expect(checksRoute.isCurrent, isTrue);
+
+      final reportRoute = await push(
+        tester,
+        pageRoute('report', destination: report),
+      );
+      await push(tester, pageRoute('checks 2', destination: checks));
+      await AppNavigator.switchToCalendarReport(contexts['checks 2']!);
+      await tester.pumpAndSettle();
+      expect(reportRoute.isCurrent, isTrue);
+    });
+
+    testWidgets('a page of another kind between checks and the target still '
+        'pushes', (tester) async {
+      await pumpApp(tester);
+      await push(tester, pageRoute('checks', destination: checks));
+      await push(tester, pageRoute('hub', destination: alerts));
+      await push(tester, pageRoute('report', destination: report));
+      observer.clear();
+      var pushes = 0;
+
+      await AppNavigator.switchCalendarView(
+        contexts['report']!,
+        NavDestinationKind.calendarChecks,
+        () async => pushes++,
+      );
+      await tester.pumpAndSettle();
+      expect(pushes, 1, reason: 'the hub the user walked through survives');
+      expect(observer.popped, isEmpty);
+    });
+  });
+
   group('an alert tap (D36.1)', () {
     /// The app on the navigator the alert paths use. The calendar the tap
     /// pushes is taken off again before a frame builds it: what is checked
@@ -300,6 +406,7 @@ void main() {
     for (final kind in [
       NavDestinationKind.calendarOverview,
       NavDestinationKind.calendarReport,
+      NavDestinationKind.calendarChecks,
     ]) {
       testWidgets('over a ${kind.name} above the calendar, the calendar is '
           'pushed, named and unstamped', (tester) async {
@@ -421,6 +528,31 @@ void main() {
         expect(sharing.isActive, isFalse);
         expect(syncRoute.isActive, isFalse);
         expect(AppNavigator.pendingCalendarOccurrence.value?.eventId, 'e-run');
+      });
+
+      testWidgets('with Checks under Sync & sharing, everything over it '
+          'closes and a calendar is pushed over it, unstamped', (tester) async {
+        addTearDown(() => AppNavigator.pendingCalendarOccurrence.value = null);
+        await pumpAlertApp(tester);
+        final checksRoute = pageRoute(
+          'checks',
+          destination: const NavDestination(NavDestinationKind.calendarChecks),
+        );
+        await pushAlert(tester, checksRoute);
+        final syncRoute = pageRoute('sync', destination: sync);
+        await pushAlert(tester, syncRoute);
+        await pushAlert(tester, sharingRoute());
+        await openSheet(tester);
+        observer.clear();
+
+        unawaited(tap());
+        final pushed = observer.pushed.single;
+        expect(pushed.settings.name, AppNavigator.occurrenceCalendarRouteName);
+        expect(syncRoute.isActive, isFalse);
+        expect(checksRoute.isActive, isTrue);
+        AppNavigator.navigatorKey.currentState!.removeRoute(pushed);
+        await tester.pumpAndSettle();
+        expect(checksRoute.isCurrent, isTrue);
       });
     });
   });

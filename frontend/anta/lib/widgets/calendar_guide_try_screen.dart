@@ -236,12 +236,16 @@ class GuideScreenDemo extends GuideCardDemo {
   /// The title menu switches the body in one frame, as the app's does; the
   /// menu never hands back the view shown.
   void _openPage(CalendarViewPage page) {
+    // The stage's menu never lists Checks (`GuideCalendarBar.pages`): there
+    // is no stage for it, so the shown view stays.
+    if (page == CalendarViewPage.checks) return;
     switch (_view) {
       case CalendarViewPage.overview:
         _overview.leave();
       case CalendarViewPage.report:
         _report.leave();
       case CalendarViewPage.calendar:
+      case CalendarViewPage.checks:
         break;
     }
     _view = page;
@@ -254,6 +258,9 @@ class GuideScreenDemo extends GuideCardDemo {
         did('report');
       case CalendarViewPage.calendar:
         changed();
+      // Returned from above.
+      case CalendarViewPage.checks:
+        break;
     }
   }
 
@@ -306,6 +313,8 @@ class GuideScreenDemo extends GuideCardDemo {
                 CalendarViewPage.calendar => _calendarBody(l10n, colorScheme),
                 CalendarViewPage.overview => _overview.build(context),
                 CalendarViewPage.report => _report.build(context),
+                // Never shown: [_openPage] refuses it.
+                CalendarViewPage.checks => const SizedBox.shrink(),
               },
             ),
           ),
@@ -378,6 +387,8 @@ class GuideScreenDemo extends GuideCardDemo {
           ),
           more,
         ],
+        // Never shown: [_openPage] refuses it.
+        CalendarViewPage.checks => const [],
       },
     );
   }

@@ -270,6 +270,9 @@ class _CalendarOverviewPageState extends _OverviewState
               categoryIds: _categoryIds,
             ),
           ),
+          CalendarViewPage.checks => AppNavigator.switchToCalendarChecks(
+            context,
+          ),
           _ => AppNavigator.switchToCalendar(context),
         },
       ),

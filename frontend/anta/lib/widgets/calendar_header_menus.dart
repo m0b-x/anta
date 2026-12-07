@@ -9,14 +9,14 @@ import '../l10n/app_localizations.dart';
 import 'automation_id.dart';
 import 'form_menu_item.dart';
 
-/// The three pages of the calendar feature, which [CalendarViewMenu] switches
-/// between.
-enum CalendarViewPage { calendar, overview, report }
+/// The pages of the calendar feature, which [CalendarViewMenu] switches
+/// between. Appended to, never reordered: the menu lists them in this order.
+enum CalendarViewPage { calendar, overview, report, checks }
 
-/// The app-bar title of the calendar, the overview and the report, as a menu:
-/// the page it names, the other two one pick away and, as a second group, how
-/// the grid is looked at rather than what it shows — Month / 2 weeks / Week —
-/// which is why it lives in no filter sheet. The overview's Year / Month /
+/// The app-bar title of the calendar's views, as a menu: the page it names,
+/// the others one pick away and, as a second group, how the grid is looked
+/// at rather than what it shows — Month / 2 weeks / Week — which is why it
+/// lives in no filter sheet. The overview's Year / Month /
 /// List is not here: it is that page's primary control, so it sits on the
 /// page as chips (`docs/calendar-overview-list-roadmap.md` D12).
 ///
@@ -38,7 +38,13 @@ class CalendarViewMenu extends StatelessWidget {
     this.format,
     this.onFormatSelected,
     this.namesRoute,
+    this.pages = CalendarViewPage.values,
   });
+
+  /// The pages the menu lists, in [CalendarViewPage]'s order whatever the
+  /// order given. The guide passes the three it has stages for, so a pick
+  /// of a page it cannot show never reaches its switch.
+  final List<CalendarViewPage> pages;
 
   /// Whether the title names the route. Null is `AppBar`'s own choice per
   /// platform; the guide's practice calendar passes false, because its body
@@ -78,6 +84,25 @@ class CalendarViewMenu extends StatelessWidget {
       CalendarViewPage.calendar => l10n.calendar,
       CalendarViewPage.overview => l10n.calendarOverview,
       CalendarViewPage.report => l10n.reportTitle,
+      CalendarViewPage.checks => l10n.calendarChecks,
+    };
+  }
+
+  static IconData _pageIcon(CalendarViewPage page) {
+    return switch (page) {
+      CalendarViewPage.calendar => Icons.calendar_month_rounded,
+      CalendarViewPage.overview => Icons.grid_view_rounded,
+      CalendarViewPage.report => Icons.bar_chart_rounded,
+      CalendarViewPage.checks => Icons.fact_check_rounded,
+    };
+  }
+
+  static String _pageId(CalendarViewPage page) {
+    return switch (page) {
+      CalendarViewPage.calendar => SemanticsIds.calendarViewCalendar,
+      CalendarViewPage.overview => SemanticsIds.calendarOverviewOpen,
+      CalendarViewPage.report => SemanticsIds.calendarReportOpen,
+      CalendarViewPage.checks => SemanticsIds.calendarChecksOpen,
     };
   }
 
@@ -134,36 +159,18 @@ class CalendarViewMenu extends StatelessWidget {
   List<PopupMenuEntry<_ViewChoice>> _items(AppLocalizations l10n) {
     final format = this.format;
     return [
-      FormMenuChoiceItem<_ViewChoice>(
-        value: const _PageChoice(CalendarViewPage.calendar),
-        checked: page == CalendarViewPage.calendar,
-        child: FormMenuItemRow(
-          identifier: SemanticsIds.calendarViewCalendar,
-          icon: Icons.calendar_month_rounded,
-          label: _labelOf(l10n, CalendarViewPage.calendar),
-          checked: page == CalendarViewPage.calendar,
-        ),
-      ),
-      FormMenuChoiceItem<_ViewChoice>(
-        value: const _PageChoice(CalendarViewPage.overview),
-        checked: page == CalendarViewPage.overview,
-        child: FormMenuItemRow(
-          identifier: SemanticsIds.calendarOverviewOpen,
-          icon: Icons.grid_view_rounded,
-          label: _labelOf(l10n, CalendarViewPage.overview),
-          checked: page == CalendarViewPage.overview,
-        ),
-      ),
-      FormMenuChoiceItem<_ViewChoice>(
-        value: const _PageChoice(CalendarViewPage.report),
-        checked: page == CalendarViewPage.report,
-        child: FormMenuItemRow(
-          identifier: SemanticsIds.calendarReportOpen,
-          icon: Icons.bar_chart_rounded,
-          label: _labelOf(l10n, CalendarViewPage.report),
-          checked: page == CalendarViewPage.report,
-        ),
-      ),
+      for (final option in CalendarViewPage.values)
+        if (pages.contains(option))
+          FormMenuChoiceItem<_ViewChoice>(
+            value: _PageChoice(option),
+            checked: page == option,
+            child: FormMenuItemRow(
+              identifier: _pageId(option),
+              icon: _pageIcon(option),
+              label: _labelOf(l10n, option),
+              checked: page == option,
+            ),
+          ),
       if (format != null) ...[
         const PopupMenuDivider(height: AppTheme.menuDividerHeight),
         for (final option in CalendarFormat.values)

@@ -50,6 +50,15 @@ class GuideCalendarBar extends StatelessWidget implements PreferredSizeWidget {
   final bool primary;
   final bool automaticallyImplyLeading;
 
+  /// The views the guide's menus list: the three it has stages for. Checks
+  /// has none (`docs/calendar-checks-roadmap.md` §4.8), so its row is left
+  /// out and a pick of it never reaches a guide's switch.
+  static const List<CalendarViewPage> pages = [
+    CalendarViewPage.calendar,
+    CalendarViewPage.overview,
+    CalendarViewPage.report,
+  ];
+
   @override
   Size get preferredSize => const Size.fromHeight(AppBarMetrics.toolbarHeight);
 
@@ -101,6 +110,7 @@ class GuideCalendarBar extends StatelessWidget implements PreferredSizeWidget {
         onPageSelected: onPageSelected,
         format: format,
         onFormatSelected: onFormatSelected,
+        pages: pages,
         // The guide's own heading names the route; this title only quotes
         // the real calendar's.
         namesRoute: false,

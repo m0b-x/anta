@@ -8658,6 +8658,22 @@
   "@calendarReportRowDesc": {
     "description": "Subtitle of the drawer's Report row, which opens the calendar's report page"
   },
+  "calendarChecks": "Checks",
+  "@calendarChecks": {
+    "description": "Name of the calendar's Checks page (standing rules over categories, judged per day, week, month or year): its title, its row in the calendar's view menu and in the drawer"
+  },
+  "calendarChecksRowDesc": "Rules you keep, week by week",
+  "@calendarChecksRowDesc": {
+    "description": "Subtitle of the drawer's Checks row, which opens the calendar's Checks page"
+  },
+  "calendarCheckAdd": "Add check",
+  "@calendarCheckAdd": {
+    "description": "Tooltip of the Checks page's + button and label of the empty page's action; both create a new check"
+  },
+  "calendarCheckEmpty": "A check is a rule you keep — cardio 5 times a week, say. Each day, week, month or year it is kept or missed.",
+  "@calendarCheckEmpty": {
+    "description": "The Checks page's one line while no check exists: what a check is"
+  },
   "settingsHubSearchHint": "Search settings",
   "@settingsHubSearchHint": {
     "description": "Hint of the settings hub's search field, which filters its rows by title, subtitle and the sections of the page each row opens"

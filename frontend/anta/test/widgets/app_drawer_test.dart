@@ -54,11 +54,13 @@ void main() {
 
   final l10n = AppLocalizationsEn();
 
-  /// The nine rows of D1, top to bottom.
+  /// The nine rows of D1, top to bottom, and Checks after the Report
+  /// (`docs/calendar-checks-roadmap.md` Q).
   const rowIds = [
     SemanticsIds.drawerCalendar,
     SemanticsIds.drawerCalendarOverview,
     SemanticsIds.drawerCalendarReport,
+    SemanticsIds.drawerCalendarChecks,
     SemanticsIds.drawerCalendarCategories,
     SemanticsIds.drawerAlerts,
     SemanticsIds.drawerCounters,
@@ -209,7 +211,7 @@ void main() {
   });
 
   group('automation identifiers', () {
-    testWidgets('the nine places carry their ids, in order, and the rows '
+    testWidgets('the ten places carry their ids, in order, and the rows '
         'that moved to the hub are gone (D1)', (tester) async {
       // Unlocked, so the Developer options row that used to appear with
       // the unlock is shown absent for the right reason.
@@ -250,6 +252,20 @@ void main() {
       );
       expect(
         inRow(SemanticsIds.drawerAbout, find.text(kAppVersion)),
+        findsOneWidget,
+      );
+      for (final text in [l10n.calendarChecks, l10n.calendarChecksRowDesc]) {
+        expect(
+          inRow(SemanticsIds.drawerCalendarChecks, find.text(text)),
+          findsOneWidget,
+          reason: text,
+        );
+      }
+      expect(
+        inRow(
+          SemanticsIds.drawerCalendarChecks,
+          find.byIcon(Icons.fact_check_rounded),
+        ),
         findsOneWidget,
       );
 
@@ -561,10 +577,10 @@ void main() {
       tester.getRect(find.bySemanticsIdentifier(SemanticsIds.drawerCalendar)),
       const Rect.fromLTWH(0, 149, 304, 62),
     );
-    // The list's children are the three labels and the nine places alone,
-    // so a screen reader's "x of n" is what it always was.
+    // The list's children are the three labels and the ten places alone,
+    // so a screen reader's "x of n" counts what it shows.
     final list = scrollNodeOf(tester);
-    expect(list.scrollChildCount, 12);
+    expect(list.scrollChildCount, 13);
     expect(list.scrollIndex, 0);
 
     await tester.pumpWidget(const SizedBox.shrink());

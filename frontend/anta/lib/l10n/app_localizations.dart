@@ -11143,6 +11143,30 @@ abstract class AppLocalizations {
   /// **'How a week or a month went'**
   String get calendarReportRowDesc;
 
+  /// Name of the calendar's Checks page (standing rules over categories, judged per day, week, month or year): its title, its row in the calendar's view menu and in the drawer
+  ///
+  /// In en, this message translates to:
+  /// **'Checks'**
+  String get calendarChecks;
+
+  /// Subtitle of the drawer's Checks row, which opens the calendar's Checks page
+  ///
+  /// In en, this message translates to:
+  /// **'Rules you keep, week by week'**
+  String get calendarChecksRowDesc;
+
+  /// Tooltip of the Checks page's + button and label of the empty page's action; both create a new check
+  ///
+  /// In en, this message translates to:
+  /// **'Add check'**
+  String get calendarCheckAdd;
+
+  /// The Checks page's one line while no check exists: what a check is
+  ///
+  /// In en, this message translates to:
+  /// **'A check is a rule you keep — cardio 5 times a week, say. Each day, week, month or year it is kept or missed.'**
+  String get calendarCheckEmpty;
+
   /// Hint of the settings hub's search field, which filters its rows by title, subtitle and the sections of the page each row opens
   ///
   /// In en, this message translates to:

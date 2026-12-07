@@ -6884,6 +6884,20 @@ class AppLocalizationsDe extends AppLocalizations {
   String get calendarReportRowDesc => 'Wie eine Woche oder ein Monat lief';
 
   @override
+  String get calendarChecks => 'Checks';
+
+  @override
+  String get calendarChecksRowDesc =>
+      'Regeln, die du einhältst, Woche für Woche';
+
+  @override
+  String get calendarCheckAdd => 'Check hinzufügen';
+
+  @override
+  String get calendarCheckEmpty =>
+      'Ein Check ist eine Regel, die du einhältst – Cardio 5-mal pro Woche zum Beispiel. Jeden Tag, jede Woche, jeden Monat oder jedes Jahr ist er eingehalten oder verfehlt.';
+
+  @override
   String get settingsHubSearchHint => 'Suchen';
 
   @override

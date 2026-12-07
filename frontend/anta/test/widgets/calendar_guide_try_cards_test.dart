@@ -913,6 +913,25 @@ void main() {
       await expectNothingSaved();
     });
 
+    testWidgets('the stage\'s menu lists the three views it has stages for, '
+        'never Checks', (tester) async {
+      final robot = await open(tester, CalendarGuideTopic.screen);
+      await robot.tapId(SemanticsIds.calendarViewMenu);
+      for (final id in [
+        SemanticsIds.calendarViewCalendar,
+        SemanticsIds.calendarOverviewOpen,
+        SemanticsIds.calendarReportOpen,
+      ]) {
+        expect(find.bySemanticsIdentifier(id), findsOneWidget, reason: id);
+      }
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.calendarChecksOpen),
+        findsNothing,
+      );
+      await robot.tapId(SemanticsIds.calendarViewCalendar);
+      expect(shownView(tester), CalendarViewPage.calendar);
+    });
+
     // D77: the stage is 668 at 1.0 and grows with the panel's share to 1.3,
     // 706.4, and no further; one height in every view and format.
     for (final (locale, size, scale, height) in const [
@@ -4847,7 +4866,8 @@ void main() {
           case CalendarViewPage.report:
             await robot.tapId(SemanticsIds.calendarViewMenu);
             await robot.tapId(SemanticsIds.calendarReportOpen);
-          case CalendarViewPage.calendar:
+          // Not in the list above: the stage has no Checks view.
+          case CalendarViewPage.calendar || CalendarViewPage.checks:
             break;
         }
         final entry = tester.getSemantics(robot.card);

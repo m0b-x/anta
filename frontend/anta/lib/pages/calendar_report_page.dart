@@ -307,6 +307,8 @@ class _ReportViewState extends State<_ReportView>
         unawaited(AppNavigator.switchToCalendarOverview(context));
       case CalendarViewPage.report:
         break;
+      case CalendarViewPage.checks:
+        unawaited(AppNavigator.switchToCalendarChecks(context));
     }
   }
 

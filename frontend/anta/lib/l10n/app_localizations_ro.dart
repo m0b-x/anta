@@ -6962,6 +6962,20 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarReportRowDesc => 'Cum a mers o săptămână sau o lună';
 
   @override
+  String get calendarChecks => 'Verificări';
+
+  @override
+  String get calendarChecksRowDesc =>
+      'Reguli pe care le respecți, săptămână de săptămână';
+
+  @override
+  String get calendarCheckAdd => 'Adaugă verificare';
+
+  @override
+  String get calendarCheckEmpty =>
+      'O verificare este o regulă pe care o respecți — cardio de 5 ori pe săptămână, de exemplu. În fiecare zi, săptămână, lună sau an, ea este respectată sau ratată.';
+
+  @override
   String get settingsHubSearchHint => 'Caută în setări';
 
   @override

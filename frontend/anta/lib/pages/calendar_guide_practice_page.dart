@@ -219,6 +219,9 @@ class _CalendarGuidePracticePageState extends State<CalendarGuidePracticePage> {
         _say((l10n) => l10n.calendarGuideWouldOpen(l10n.calendarOverview));
       case CalendarViewPage.report:
         _say((l10n) => l10n.calendarGuideWouldOpen(l10n.reportTitle));
+      // The guide's menu never lists Checks (`GuideCalendarBar.pages`).
+      case CalendarViewPage.checks:
+        return;
     }
   }
 

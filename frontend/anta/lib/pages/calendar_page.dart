@@ -1027,6 +1027,9 @@ class _CalendarViewState extends State<_CalendarView> with RouteAware {
                 CalendarViewPage.report => AppNavigator.switchToCalendarReport(
                   context,
                 ),
+                CalendarViewPage.checks => AppNavigator.switchToCalendarChecks(
+                  context,
+                ),
                 _ => AppNavigator.switchToCalendarOverview(context),
               },
               format: _formatOf(state),

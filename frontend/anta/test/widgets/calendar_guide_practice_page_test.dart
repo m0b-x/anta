@@ -489,6 +489,11 @@ void main() {
     expect(robot.cellCount, 14);
 
     await robot.tapId(SemanticsIds.calendarViewMenu);
+    // The guide's menus keep their three views.
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.calendarChecksOpen),
+      findsNothing,
+    );
     await robot.tapId(SemanticsIds.calendarReportOpen);
     expect(robot.caption, en.calendarGuideWouldOpen(en.reportTitle));
     expect(find.byType(CalendarGuidePracticePage), findsOneWidget);

@@ -55,6 +55,9 @@ void main() {
   late final reportRow = find.bySemanticsIdentifier(
     SemanticsIds.calendarReportOpen,
   );
+  late final checksRow = find.bySemanticsIdentifier(
+    SemanticsIds.calendarChecksOpen,
+  );
   late final monthRow = find.bySemanticsIdentifier(
     SemanticsIds.calendarFormatMonth,
   );
@@ -339,6 +342,102 @@ void main() {
       expect(picked, [CalendarViewPage.report, CalendarViewPage.overview]);
     });
 
+    testWidgets('the four pages are listed in order, Checks last, each with '
+        'its id and glyph', (tester) async {
+      await tester.pumpWidget(host(title: calendarTitle()));
+      await open(tester, title);
+
+      final rows = [calendarRow, overviewRow, reportRow, checksRow];
+      for (var i = 1; i < rows.length; i++) {
+        expect(
+          tester.getTopLeft(rows[i]).dy,
+          greaterThan(tester.getTopLeft(rows[i - 1]).dy),
+          reason: 'row $i under row ${i - 1}',
+        );
+      }
+      expect(
+        tester.getTopLeft(checksRow).dy,
+        lessThan(tester.getTopLeft(monthRow).dy),
+        reason: 'the pages, then the formats',
+      );
+      expect(
+        find.descendant(
+          of: checksRow,
+          matching: find.byIcon(Icons.fact_check_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Checks'), findsOneWidget);
+    });
+
+    testWidgets('on Checks the title names it, its row wears the check and '
+        'the other three call back', (tester) async {
+      final handle = tester.ensureSemantics();
+      final picked = <CalendarViewPage>[];
+      await tester.pumpWidget(
+        host(
+          title: CalendarViewMenu(
+            page: CalendarViewPage.checks,
+            onPageSelected: picked.add,
+          ),
+        ),
+      );
+      expect(find.text('Checks'), findsOneWidget);
+      await open(tester, title);
+      expect(find.byType(PopupMenuDivider), findsNothing);
+      final checks = dataOf(tester, checksRow);
+      expect(checks.role, SemanticsRole.menuItemRadio);
+      expect(checks.flagsCollection.isChecked, CheckedState.isTrue);
+      expect(
+        dataOf(tester, reportRow).flagsCollection.isChecked,
+        CheckedState.isFalse,
+      );
+
+      await tester.tap(checksRow);
+      await tester.pumpAndSettle();
+      expect(picked, isEmpty, reason: 'the current page');
+      for (final row in [calendarRow, overviewRow, reportRow]) {
+        await open(tester, title);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+      }
+      expect(picked, [
+        CalendarViewPage.calendar,
+        CalendarViewPage.overview,
+        CalendarViewPage.report,
+      ]);
+      handle.dispose();
+    });
+
+    testWidgets('a menu told its pages lists only those, in the enum order', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          title: CalendarViewMenu(
+            page: CalendarViewPage.overview,
+            onPageSelected: (_) {},
+            pages: const [
+              CalendarViewPage.report,
+              CalendarViewPage.calendar,
+              CalendarViewPage.overview,
+            ],
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(checksRow, findsNothing);
+      expect(find.text('Checks'), findsNothing);
+      expect(
+        tester.getTopLeft(calendarRow).dy,
+        lessThan(tester.getTopLeft(overviewRow).dy),
+      );
+      expect(
+        tester.getTopLeft(overviewRow).dy,
+        lessThan(tester.getTopLeft(reportRow).dy),
+      );
+    });
+
     testWidgets('opening the menu drops focus, so closing it cannot raise the '
         'keyboard again', (tester) async {
       final focusNode = FocusNode();
@@ -533,7 +632,8 @@ void main() {
         await open(tester, title);
 
         final items = find.byWidgetPredicate((w) => w is PopupMenuItem);
-        expect(items, findsNWidgets(6));
+        // Four pages, three formats.
+        expect(items, findsNWidgets(7));
         for (final element in items.evaluate()) {
           final size = tester.getSize(find.byWidget(element.widget));
           expect(size.height, AppTheme.menuItemHeight);

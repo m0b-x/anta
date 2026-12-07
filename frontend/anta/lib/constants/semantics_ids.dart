@@ -146,6 +146,7 @@ abstract final class SemanticsIds {
   static const String drawerCalendar = 'drawer-calendar';
   static const String drawerCalendarOverview = 'drawer-calendar-overview';
   static const String drawerCalendarReport = 'drawer-calendar-report';
+  static const String drawerCalendarChecks = 'drawer-calendar-checks';
   static const String drawerCalendarCategories = 'drawer-calendar-categories';
   static const String drawerAlerts = 'drawer-alerts';
   static const String drawerCounters = 'drawer-counters';
@@ -631,6 +632,7 @@ abstract final class SemanticsIds {
   static const String calendarViewCalendar = 'calendar-view-calendar';
   static const String calendarOverviewOpen = 'calendar-overview-open';
   static const String calendarReportOpen = 'calendar-report-open';
+  static const String calendarChecksOpen = 'calendar-checks-open';
   static const String calendarFormatMonth = 'calendar-format-month';
   static const String calendarFormatTwoWeeks = 'calendar-format-two-weeks';
   static const String calendarFormatWeek = 'calendar-format-week';
@@ -1927,6 +1929,14 @@ abstract final class SemanticsIds {
 
   /// A goal page's footer row that opens the category's Over time page.
   static const String reportDetailOverTime = 'report-detail-over-time';
+
+  /// The Checks page (`docs/calendar-checks-specs/pages.md` §7.1): the bar's
+  /// + and ⋮, the body, and the empty page's caption and its Add check row.
+  static const String checksAdd = 'checks-add';
+  static const String checksMore = 'checks-more';
+  static const String checksBody = 'checks-body';
+  static const String checksEmpty = 'checks-empty';
+  static const String checksEmptyAdd = 'checks-empty-add';
 
   static const String permissionsPromptContinue = 'permissions-prompt-continue';
   static const String permissionsPromptNotNow = 'permissions-prompt-not-now';

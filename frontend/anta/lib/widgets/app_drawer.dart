@@ -173,6 +173,14 @@ class _AppDrawerState extends State<AppDrawer> {
                     ),
                     _buildMenuItem(
                       context: context,
+                      icon: Icons.fact_check_rounded,
+                      title: l10n.calendarChecks,
+                      subtitle: l10n.calendarChecksRowDesc,
+                      identifier: SemanticsIds.drawerCalendarChecks,
+                      onTap: () => _go(context, AppNavigator.toCalendarChecks),
+                    ),
+                    _buildMenuItem(
+                      context: context,
                       icon: Icons.category_rounded,
                       title: l10n.calendarCategories,
                       subtitle: l10n.calendarCategoriesRowDesc,

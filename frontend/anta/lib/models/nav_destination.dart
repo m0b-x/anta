@@ -59,7 +59,11 @@ enum NavDestinationKind {
 
   /// Autocomplete's own settings page, between Markdown settings and the
   /// word lists (`docs/vocabulary-autocomplete-rework-roadmap.md` D17).
-  autocompleteSettings;
+  autocompleteSettings,
+
+  /// The calendar's fourth view, Checks (`docs/calendar-checks-roadmap.md`
+  /// Q). A build before it drops the entry as a newer kind.
+  calendarChecks;
 
   /// Whether this destination belongs to the folder/note substrate rather
   /// than to the calendar or settings layered on top. Backs the "folders and

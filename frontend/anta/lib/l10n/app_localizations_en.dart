@@ -6824,6 +6824,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarReportRowDesc => 'How a week or a month went';
 
   @override
+  String get calendarChecks => 'Checks';
+
+  @override
+  String get calendarChecksRowDesc => 'Rules you keep, week by week';
+
+  @override
+  String get calendarCheckAdd => 'Add check';
+
+  @override
+  String get calendarCheckEmpty =>
+      'A check is a rule you keep — cardio 5 times a week, say. Each day, week, month or year it is kept or missed.';
+
+  @override
   String get settingsHubSearchHint => 'Search settings';
 
   @override

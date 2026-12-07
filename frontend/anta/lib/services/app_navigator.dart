@@ -34,6 +34,7 @@ import '../pages/calendar_page.dart';
 import '../pages/calendar_settings_page.dart';
 import '../pages/calendar_categories_page.dart';
 import '../pages/calendar_appearance_page.dart';
+import '../pages/calendar_checks_page.dart';
 import '../pages/calendar_guide_page.dart';
 import '../pages/calendar_guide_topic_page.dart';
 import '../pages/calendar_overview_page.dart';
@@ -698,11 +699,12 @@ abstract final class AppNavigator {
   /// other, each with its own grid, panel and scroll position, and leave the
   /// user two back gestures from where they were.
   ///
-  /// Except over the overview or the report: with either above the calendar
-  /// found, a collapse would pop it and lose its period, its search and its
-  /// place in the list, so the calendar is pushed over it and back returns
-  /// there — and so it is with no calendar beneath, an overview opened from
-  /// the drawer (review 3; the report since D36.1). That calendar is named
+  /// Except over the overview, the report or Checks: with one above the
+  /// calendar found, a collapse would pop it and lose its period, its search
+  /// and its place in the list, so the calendar is pushed over it and back
+  /// returns there — and so it is with no calendar beneath, an overview
+  /// opened from the drawer (review 3; the report since D36.1, Checks since
+  /// its record's Q). That calendar is named
   /// [occurrenceCalendarRouteName] and
   /// **unstamped**: restore records the longest stamped prefix, so the next
   /// launch reopens the overview it came from rather than replaying a
@@ -721,7 +723,8 @@ abstract final class AppNavigator {
           .any(
             (route) =>
                 _isStamped(route, NavDestinationKind.calendarOverview) ||
-                _isStamped(route, NavDestinationKind.calendarReport),
+                _isStamped(route, NavDestinationKind.calendarReport) ||
+                _isStamped(route, NavDestinationKind.calendarChecks),
           );
       if (viewAbove) {
         return navigator.push<void>(
@@ -748,7 +751,7 @@ abstract final class AppNavigator {
   /// partner's event on the Sharing page (share surfaces D33) — which
   /// closes what the tap came from first: [toCalendarOccurrence] counts
   /// pages, and a sheet left on top would be the one route it pops. With a
-  /// calendar beneath — or an overview or report above one — everything over
+  /// calendar beneath — or another calendar view above one — everything over
   /// it goes, the pages the tap came from with it, and the occurrence is
   /// served there, so no second calendar is stacked; with none, only the
   /// sheets go and the calendar opens over the page, which Back returns to.
@@ -763,7 +766,8 @@ abstract final class AppNavigator {
         (route) =>
             _isCalendar(route) ||
             _isStamped(route, NavDestinationKind.calendarOverview) ||
-            _isStamped(route, NavDestinationKind.calendarReport),
+            _isStamped(route, NavDestinationKind.calendarReport) ||
+            _isStamped(route, NavDestinationKind.calendarChecks),
       );
       if (index >= 0) {
         final target = routes[index];
@@ -964,6 +968,16 @@ abstract final class AppNavigator {
     );
   }
 
+  /// The Checks page (`docs/calendar-checks-roadmap.md` Q): the calendar's
+  /// fourth view, stamped like the report so a relaunch restores it.
+  static Future<void> toCalendarChecks(BuildContext context) {
+    return push(
+      context,
+      const CalendarChecksPage(),
+      destination: const NavDestination(NavDestinationKind.calendarChecks),
+    );
+  }
+
   static Future<void> toAlerts(BuildContext context) {
     if (_isOnTop(context, NavDestinationKind.alerts)) {
       return Future<void>.value();
@@ -975,9 +989,9 @@ abstract final class AppNavigator {
     );
   }
 
-  /// The view menu's Calendar row, on the overview or the report. The
-  /// calendar, the overview and the report are three views of one feature,
-  /// so switching between them never stacks: see [switchCalendarView].
+  /// The view menu's Calendar row, on another calendar view. The calendar,
+  /// the overview, the report and Checks are four views of one feature, so
+  /// switching between them never stacks: see [switchCalendarView].
   static Future<void> switchToCalendar(BuildContext context) {
     return switchCalendarView(
       context,
@@ -1008,10 +1022,20 @@ abstract final class AppNavigator {
     );
   }
 
+  /// The view menu's Checks row. See [switchToCalendar].
+  static Future<void> switchToCalendarChecks(BuildContext context) {
+    return switchCalendarView(
+      context,
+      NavDestinationKind.calendarChecks,
+      () => toCalendarChecks(context),
+    );
+  }
+
   static bool _isCalendarView(Route<dynamic> route) =>
       _isCalendar(route) ||
       _isStamped(route, NavDestinationKind.calendarOverview) ||
-      _isStamped(route, NavDestinationKind.calendarReport);
+      _isStamped(route, NavDestinationKind.calendarReport) ||
+      _isStamped(route, NavDestinationKind.calendarChecks);
 
   /// Returns to the [target] view when it sits beneath the page [context]
   /// belongs to with only calendar views above it (D36.1), playing one
@@ -1646,6 +1670,7 @@ abstract final class AppNavigator {
       NavDestinationKind.calendarOverview => const CalendarOverviewPage(),
       NavDestinationKind.calendarGuide => const CalendarGuidePage(),
       NavDestinationKind.calendarReport => const CalendarReportPage(),
+      NavDestinationKind.calendarChecks => const CalendarChecksPage(),
       NavDestinationKind.settingsHub => const SettingsHubPage(),
       // The page takes its shortcuts from `MarkdownBarBloc` at init and on
       // every load after, so a replay need not have them in hand.
