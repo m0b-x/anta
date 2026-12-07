@@ -158,7 +158,7 @@ Measured (360 × 780, edit, seven states: times · hours 2.5 · a text number ·
 | all categories gone | `calendarCheckNeedsCategory` "Needs a category" | `error` |
 | text number, none set | `calendarCheckNumberMissing` "Choose the number to read" | `error` |
 
-Done is null exactly while the slot shows a problem. The filter is quoted clipped at `CheckMetrics.containsSentenceChars` (24) with "…" (V). Candidates: every measure × comparison at the widest target (`999,999.99` / `999,999` in the locale), with the categories template of §3.2 and a 24-character filter, plus every problem text. Measured slot: 62 dp (three lines) at en and de 1.0, 77 at 1.3, 116 at 2.0.
+Done is null exactly while the slot shows a problem. By the record's BB, after this spec: one more problem — the number's own, in its pattern's words (§4.2's, the ran-out line among them) — and an order when several hold, the rows' own: all categories gone · number none set · the number's problem · target empty · at least 0 · days above the period; and a text number counted as "times" takes a whole target (§3.2's two decimals are for its other uses). The filter is quoted clipped at `CheckMetrics.containsSentenceChars` (24) with "…" (V). Candidates: every measure × comparison at the widest target (`999,999.99` / `999,999` in the locale), with the categories template of §3.2 and a 24-character filter, plus every problem text. Measured slot: 62 dp (three lines) at en and de 1.0, 77 at 1.3, 116 at 2.0.
 
 ### 3.5 With the keyboard
 
