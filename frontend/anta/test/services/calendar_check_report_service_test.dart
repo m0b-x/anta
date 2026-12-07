@@ -1042,6 +1042,270 @@ void main() {
       expect(service.preview(rule, input, rows: 3), isEmpty);
       expect(CheckNumberReader.computedForTesting, 2 + limit);
     });
+
+    test('forgiven between two reads of its history, it ends as a fresh '
+        'session ends (AY)', () {
+      // Ten texts it runs out on in December 2025 and ten up to today:
+      // neither year alone reaches the limit, both together do.
+      final split = CalendarEvent(
+        id: 'split',
+        title: 'Split',
+        categoryId: 'friends',
+        startDate: day(2025, 12, 15),
+        rule: const DailyRecurrence(),
+        perOccurrenceDescriptions: true,
+      );
+      final splitTexts = {
+        for (var i = 0; i < 10; i++) day(2025, 12, 15 + i): '${'1' * 1000}a$i',
+        for (var i = 0; i < 10; i++) day(2026, 11, 24 + i): '${'1' * 1000}b$i',
+      };
+      final input = CheckReportInput(
+        events: List.unmodifiable([split]),
+        today: today,
+        weekStart: CalendarWeekStart.monday,
+        isMissed: isMissed,
+        skipsFor: (_) => const {},
+        descriptionsFor: (id) => id == 'split' ? splitTexts : const {},
+      );
+      final session = CalendarCheckReportService();
+      expect(session.history(byWeek, input, years: 1).block, isNull);
+      CheckNumberReader.of(number).forgive();
+      final read = session.history(byWeek, input);
+      CheckNumberReader.resetForTesting();
+      final fresh = CalendarCheckReportService().history(byWeek, input);
+      expect(fresh.block, CheckBlock.slowPattern);
+      expect(read.block, CheckBlock.slowPattern);
+    });
+
+    test('a check with no pattern keeps its judged years when the revision '
+        'moves; a pattern check\'s are judged again (AY)', () {
+      final patterned = check(
+        'patterned',
+        TargetPeriod.week,
+        const CheckRule(
+          categoryIds: {'friends'},
+          measure: CheckMeasure.number,
+          number: CheckNumber(
+            mode: CheckNumberMode.pattern,
+            key: r'minutes:\s*(\d+)',
+          ),
+          target: 30,
+        ),
+      );
+      final service = CalendarCheckReportService();
+      final shared = input();
+      final plainBefore = service.history(weekly, shared);
+      final patternBefore = service.history(patterned, shared);
+      final revision = CheckNumberReader.spentRevision;
+      expect(
+        CheckNumberReader.of(number).read(texts.values.first).ranOut,
+        isTrue,
+      );
+      CheckNumberReader.of(number).forgive();
+      expect(CheckNumberReader.spentRevision, greaterThan(revision));
+      final plainAfter = service.history(weekly, shared);
+      final patternAfter = service.history(patterned, shared);
+      expect(plainAfter.years, isNotEmpty);
+      for (final (i, year) in plainAfter.years.indexed) {
+        expect(identical(year, plainBefore.years[i]), isTrue, reason: '$i');
+      }
+      expect(patternAfter, patternBefore);
+      expect(
+        identical(patternAfter.years.first, patternBefore.years.first),
+        isFalse,
+      );
+    });
+  });
+
+  group('read in slices (AZ)', () {
+    // A note every other day since 15 November 2025, each its own number
+    // of minutes: a pattern reads them well within its budget.
+    final notes = CalendarEvent(
+      id: 'notes',
+      title: 'Notes',
+      categoryId: 'gym',
+      startDate: day(2025, 11, 15),
+      rule: const DailyRecurrence(),
+      perOccurrenceDescriptions: true,
+    );
+    final noteTexts = {
+      for (var i = 0; !day(2025, 11, 15 + i).isAfter(today); i += 2)
+        day(2025, 11, 15 + i): 'note $i: ${i % 40 + 1} min',
+    };
+    // The AW group's shape: a text the pattern runs out on, every day
+    // since 1 October 2026.
+    final dear = CalendarEvent(
+      id: 'dear',
+      title: 'Dear',
+      categoryId: 'friends',
+      startDate: day(2026, 10, 1),
+      rule: const DailyRecurrence(),
+      perOccurrenceDescriptions: true,
+    );
+    final dearTexts = {
+      for (var i = 0; !day(2026, 10, 1 + i).isAfter(today); i++)
+        day(2026, 10, 1 + i): '${'1' * 1000}$i',
+    };
+    final both = CheckReportInput(
+      events: List.unmodifiable([notes, dear]),
+      today: today,
+      weekStart: CalendarWeekStart.monday,
+      isMissed: isMissed,
+      skipsFor: (_) => const {},
+      descriptionsFor: (id) => switch (id) {
+        'notes' => noteTexts,
+        'dear' => dearTexts,
+        _ => const {},
+      },
+    );
+    CheckRule minutes(CheckNumber number, num target) => CheckRule(
+      categoryIds: const {'gym'},
+      measure: CheckMeasure.number,
+      number: number,
+      target: target,
+    );
+    const pattern = CheckNumber(
+      mode: CheckNumberMode.pattern,
+      key: r'(\d+)\s*min',
+    );
+    final byWeek = check('notes-week', TargetPeriod.week, minutes(pattern, 60));
+    final byDay = check('notes-day', TargetPeriod.day, minutes(pattern, 10));
+    final labelled = check(
+      'notes-label',
+      TargetPeriod.week,
+      minutes(const CheckNumber(key: 'min'), 60),
+    );
+    const dearNumber = CheckNumber(
+      mode: CheckNumberMode.pattern,
+      key: r'(\d).*x|(\d)',
+    );
+    final dearCapped = check(
+      'dear-capped',
+      TargetPeriod.week,
+      const CheckRule(
+        categoryIds: {'friends'},
+        measure: CheckMeasure.number,
+        number: dearNumber,
+        comparison: CheckComparison.atMost,
+        target: 5,
+      ),
+    );
+    final running = frame(CheckScale.week, today);
+    const limit = CheckMetrics.patternRanOutLimit;
+
+    setUp(CheckNumberReader.resetForTesting);
+    tearDown(CheckNumberReader.resetForTesting);
+
+    /// [read] advanced until whole, each slice over once it has scanned a
+    /// text: the answer and the advances it took.
+    (T, int) sliced<T>(T Function() read, {int? cacheSize}) {
+      final run = CheckSlicedRead(read, cacheSize: cacheSize);
+      for (var advances = 1; advances <= 1000; advances++) {
+        if (run.advance(() => true)) return (run.answer, advances);
+      }
+      fail('the read never finished');
+    }
+
+    /// What a fresh session reads in one piece.
+    T whole<T>(T Function(CalendarCheckReportService service) read) {
+      CheckNumberReader.resetForTesting();
+      return read(CalendarCheckReportService());
+    }
+
+    test('a history taken a text at a time is a fresh session\'s', () {
+      final service = CalendarCheckReportService();
+      final run = CheckSlicedRead(() => service.history(byWeek, both));
+      expect(() => run.answer, throwsStateError);
+      final (answer, advances) = sliced(() => service.history(byWeek, both));
+      expect(advances, noteTexts.length);
+      expect(answer.years, hasLength(2));
+      expect(answer, whole((s) => s.history(byWeek, both)));
+    });
+
+    test('a streak read within years, the same', () {
+      final service = CalendarCheckReportService();
+      CheckStreakRead read(CalendarCheckReportService s) =>
+          s.streakWithin(byWeek, both, listed: [byWeek], years: 2);
+      final (answer, advances) = sliced(() => read(service));
+      expect(advances, greaterThan(1));
+      expect(answer, whole(read));
+    });
+
+    test('summaries of two checks, the same', () {
+      final service = CalendarCheckReportService();
+      final month = frame(CheckScale.month, today);
+      List<CheckSummary> read(CalendarCheckReportService s) =>
+          s.summaries([byWeek, byDay], month, both);
+      final (answer, advances) = sliced(() => read(service));
+      expect(advances, greaterThan(1));
+      expect(answer, whole(read));
+    });
+
+    test('one period, the same', () {
+      final service = CalendarCheckReportService();
+      CheckPeriodResult? read(CalendarCheckReportService s) =>
+          s.period(byWeek, day(2026, 11, 15), both);
+      final (answer, advances) = sliced(() => read(service));
+      expect(advances, greaterThan(1));
+      expect(answer, isNotNull);
+      expect(answer, whole(read));
+    });
+
+    test('a label rule is sliced the same way', () {
+      final service = CalendarCheckReportService();
+      final (answer, advances) = sliced(() => service.history(labelled, both));
+      expect(advances, noteTexts.length);
+      expect(answer, whole((s) => s.history(labelled, both)));
+    });
+
+    test('no judged year is kept from a slice that left texts unread', () {
+      final service = CalendarCheckReportService();
+      final run = CheckSlicedRead(() => service.history(byWeek, both));
+      expect(run.advance(() => true), isFalse);
+      expect(run.done, isFalse);
+      final plain = service.history(byWeek, both);
+      expect(plain, whole((s) => s.history(byWeek, both)));
+    });
+
+    test('a pattern that runs out on every text is spent after sixteen '
+        'scans spread over the advances (AW)', () {
+      final service = CalendarCheckReportService();
+      final (answer, advances) = sliced(
+        () => service.history(dearCapped, both),
+      );
+      expect(answer.block, CheckBlock.slowPattern);
+      expect(advances, limit);
+      expect(CheckNumberReader.computedForTesting, limit);
+    });
+
+    test('a slice in which a pattern becomes spent around unread texts is '
+        'not asked again', () {
+      final service = CalendarCheckReportService();
+      final reads = <int>[];
+      CheckSlice<List<CheckSummary>>? last;
+      for (var i = 0; i < limit; i++) {
+        last = CheckNumberReader.slice(
+          () => true,
+          () => service.summaries([dearCapped, byWeek], running, both),
+        );
+        reads.add(last.reads);
+      }
+      expect(CheckNumberReader.of(dearNumber).problem, isNotNull);
+      expect(last!.complete, isFalse, reason: 'the notes are left');
+      expect(reads.last, reads[limit - 2], reason: 'one ask, not two');
+    });
+
+    test('a read larger than the reader remembers is finished in one piece '
+        'by the advance that notices', () {
+      final service = CalendarCheckReportService();
+      final (answer, advances) = sliced(
+        () => service.history(byWeek, both),
+        cacheSize: 10,
+      );
+      expect(advances, 1);
+      expect(CheckNumberReader.computedForTesting, noteTexts.length);
+      expect(answer, whole((s) => s.history(byWeek, both)));
+    });
   });
 
   test('evidence lists an occurrence whose text gave no number', () {

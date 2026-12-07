@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../constants/analytics_metrics.dart';
 import '../constants/calendar_categories.dart';
@@ -83,6 +84,53 @@ final class CheckStreakRead extends Equatable {
   List<Object?> get props => [streak, complete];
 }
 
+/// One read of [CalendarCheckReportService] taken a slice at a time (AZ):
+/// a pattern that stays just under its budget is bounded by nothing but its
+/// texts, so a surface that read a year of long notes in one call would
+/// freeze for seconds. Each [advance] scans new texts only until its `over`
+/// answers true; what it scanned is remembered, so the next one gets
+/// further, and the answer is kept once a slice read every text.
+final class CheckSlicedRead<T> {
+  CheckSlicedRead(this._read, {@visibleForTesting int? cacheSize})
+    : _cacheSize = cacheSize ?? CheckMetrics.numberCacheSize;
+
+  final T Function() _read;
+
+  /// What the reader remembers: `CheckMetrics.numberCacheSize`, smaller in
+  /// a test.
+  final int _cacheSize;
+
+  bool _done = false;
+  late T _answer;
+
+  bool get done => _done;
+
+  /// The whole answer; read only once [done].
+  T get answer {
+    if (!_done) throw StateError('the read is not done');
+    return _answer;
+  }
+
+  /// Reads on under [over]; true once the answer is whole.
+  ///
+  /// A slice that asked for more readings than the reader remembers is read
+  /// again in one piece: by the time a later slice came back to its first
+  /// texts their readings would have been pushed out, so asking again would
+  /// scan the same texts again and never finish.
+  bool advance(bool Function() over) {
+    if (_done) return true;
+    final slice = CheckNumberReader.slice(over, _read);
+    if (slice.complete) {
+      _answer = slice.value;
+    } else if (slice.reads > _cacheSize) {
+      _answer = _read();
+    } else {
+      return false;
+    }
+    return _done = true;
+  }
+}
+
 /// What stored checks mean against the calendar (`docs/calendar-checks-roadmap.md`
 /// §4.7): summaries for a timeframe, one period, a history by calendar
 /// years, a period's evidence and a number rule's preview.
@@ -124,12 +172,13 @@ class CalendarCheckReportService {
   /// Another today does not clear, so a planner asking "as of" several days
   /// in one pass keeps what each day shares.
   ///
-  /// A pattern spent or forgiven since the last ask (AW) clears the judged
-  /// years alone — a sampling holds no reading. A year judged across the
-  /// moment its pattern was spent mixes texts that were read with texts that
-  /// were refused; and a year kept from before a forgiveness would answer
-  /// without reading its texts, which is how a forgiven pattern is counted
-  /// again.
+  /// A pattern spent since the last ask, or texts it ran out on dropped from
+  /// its count (AW, AY), clears the judged years of the checks that read
+  /// through a pattern — a sampling holds no reading, and no other check's
+  /// verdict depends on a count. A year judged across the moment its pattern
+  /// was spent mixes texts that were read with texts that were refused; and
+  /// a year kept from before its texts were dropped would answer without
+  /// reading them, which is how they are counted again.
   _Scope _scopeOf(CheckReportInput input) {
     final scope = _Scope.of(input);
     if (scope.data != _data) {
@@ -139,7 +188,7 @@ class CalendarCheckReportService {
     }
     final spent = CheckNumberReader.spentRevision;
     if (spent != _spentSeen) {
-      _years.clear();
+      _years.removeWhere((key, _) => key.readsPattern);
       _spentSeen = spent;
     }
     return scope;
@@ -150,14 +199,20 @@ class CalendarCheckReportService {
   /// from then on, so the answer begun before it would still carry that
   /// check's verdicts — the later ones made of texts that were refused, not
   /// read. Asking again answers the check as stopped, and scans no text
-  /// twice: every reading is remembered. Each further ask takes one more
-  /// pattern becoming spent, and a database holds no more patterns than it
-  /// holds rules.
+  /// twice while the readings the ask needs fit the reader's cache
+  /// (`CheckMetrics.numberCacheSize`): each is remembered. Each further ask
+  /// takes one more pattern becoming spent, and a database holds no more
+  /// patterns than it holds rules.
+  ///
+  /// An answer around a text a slice left unread (AZ) is returned at once:
+  /// it is not whole, the slice says so, and its caller asks again.
   static T _settled<T>(T Function() read) {
     const most = CheckMetrics.maxChecks * CheckMetrics.maxRules;
     for (var asks = 0; ; asks++) {
       final revision = CheckNumberReader.spentRevision;
+      final aside = CheckNumberReader.putAside;
       final answer = read();
+      if (CheckNumberReader.putAside != aside) return answer;
       if (CheckNumberReader.spentRevision == revision || asks >= most) {
         return answer;
       }
@@ -572,7 +627,8 @@ class CalendarCheckReportService {
   }
 
   /// One calendar year of [check]'s periods — those [_yearOf] puts in
-  /// [year], from [since] up to today's — judged once per scope.
+  /// [year], from [since] up to today's — judged once per scope, and kept
+  /// only when a slice left none of its texts unread (AZ).
   CheckHistoryYear _year(
     CalendarCheck check,
     int year,
@@ -586,6 +642,7 @@ class CalendarCheckReportService {
     final key = _YearKey(scope, check, year);
     final cached = _years.get(key);
     if (cached != null) return cached;
+    final aside = CheckNumberReader.putAside;
     final today = scope.today;
     final listed = [
       for (final start in periods.periodsBetween(
@@ -628,7 +685,7 @@ class CalendarCheckReportService {
       missed: results.where((r) => r.state == CheckPeriodState.missed).length,
       excused: results.where((r) => r.state == CheckPeriodState.excused).length,
     );
-    _years.put(key, judged);
+    if (CheckNumberReader.putAside == aside) _years.put(key, judged);
     return judged;
   }
 
@@ -848,7 +905,16 @@ final class _YearKey extends Equatable {
   final CalendarCheck check;
   final int year;
 
-  const _YearKey(this.scope, this.check, this.year);
+  /// Whether a rule reads a number through a custom pattern: only such a
+  /// year depends on what `CheckNumberReader` counted (AY).
+  final bool readsPattern;
+
+  _YearKey(this.scope, this.check, this.year)
+    : readsPattern = check.rules.any(
+        (rule) =>
+            rule.measure == CheckMeasure.number &&
+            rule.number?.mode == CheckNumberMode.pattern,
+      );
 
   @override
   List<Object?> get props => [

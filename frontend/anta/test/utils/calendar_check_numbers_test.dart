@@ -393,10 +393,11 @@ void main() {
     /// The [i]th of distinct texts the pattern runs out on.
     String dear(int i) => '${'1' * 1000}$i';
 
-    /// Runs [reader] out on [count] distinct texts from the [from]th.
+    /// Runs [reader] out on [count] distinct texts from the [from]th, read
+    /// as a check reads them: a probe counts nothing (AY).
     void spend(CheckNumberReader reader, int count, {int from = 0}) {
       for (var i = from; i < from + count; i++) {
-        expect(reader.read(dear(i), always: true).ranOut, isTrue);
+        expect(reader.read(dear(i)).ranOut, isTrue);
       }
     }
 
@@ -426,7 +427,7 @@ void main() {
       expect(reader.read('b 7').ranOut, isTrue);
       expect(reader.valueOf('a 4'), 4, reason: 'read before it was spent');
       expect(CheckNumberReader.computedForTesting, computed);
-      // The preview still reads, and counts as usual.
+      // The preview still reads, and remembers what it read.
       expect(reader.read('b 7', always: true).value, 7);
       expect(CheckNumberReader.computedForTesting, computed + 1);
     });
@@ -471,13 +472,17 @@ void main() {
       expect(CheckNumberReader.computedForTesting, 1);
     });
 
-    test('forgiving a pattern that was not spent moves nothing', () {
+    test('forgiving a pattern with counted texts moves the revision, though '
+        'it was not spent; with none it moves nothing (AY)', () {
       final reader = CheckNumberReader(number);
-      spend(reader, limit - 1);
       final revision = CheckNumberReader.spentRevision;
       reader.forgive();
+      expect(CheckNumberReader.spentRevision, revision, reason: 'none');
+      spend(reader, limit - 1);
       expect(CheckNumberReader.spentRevision, revision);
-      // Its count starts over all the same.
+      reader.forgive();
+      expect(CheckNumberReader.spentRevision, revision + 1);
+      // Its count starts over.
       spend(reader, 1, from: limit - 1);
       expect(reader.problem, isNull);
     });
@@ -504,6 +509,201 @@ void main() {
       final label = CheckNumberReader(const CheckNumber(key: key));
       expect(label.problem, isNull);
       expect(label.valueOf('$key: 6'), 6);
+    });
+  });
+
+  group('the count is exact (AY)', () {
+    const key = r'(\d).*x|(\d)';
+    const number = CheckNumber(mode: CheckNumberMode.pattern, key: key);
+    const limit = CheckMetrics.patternRanOutLimit;
+    const bound = CheckMetrics.maxChecks * CheckMetrics.maxRules;
+
+    String dear(int i) => '${'1' * 1000}$i';
+
+    /// Another pattern that runs out on the same texts.
+    CheckNumberReader other(int i) => CheckNumberReader(
+      CheckNumber(mode: CheckNumberMode.pattern, key: '$key|q$i'),
+    );
+
+    setUp(CheckNumberReader.resetForTesting);
+
+    test('a pattern the count pushes out moves the revision, and its texts, '
+        'remembered, spend it again', () {
+      final reader = CheckNumberReader(number);
+      for (var i = 0; i < limit; i++) {
+        expect(reader.read(dear(i)).ranOut, isTrue);
+      }
+      expect(reader.problem, CheckPatternProblem.ranOut);
+      final revision = CheckNumberReader.spentRevision;
+      for (var i = 0; i < bound; i++) {
+        expect(other(i).read(dear(0)).ranOut, isTrue);
+      }
+      expect(CheckNumberReader.spentRevision, greaterThan(revision));
+      expect(reader.problem, isNull, reason: 'pushed out');
+      final computed = CheckNumberReader.computedForTesting;
+      for (var i = 0; i < limit; i++) {
+        expect(reader.read(dear(i)).ranOut, isTrue);
+      }
+      expect(reader.problem, CheckPatternProblem.ranOut);
+      expect(CheckNumberReader.computedForTesting, computed);
+      // With the count full, a probe of one more pattern pushes none out.
+      final full = CheckNumberReader.spentRevision;
+      expect(other(bound).read(dear(0), always: true).ranOut, isTrue);
+      expect(CheckNumberReader.spentRevision, full);
+      expect(reader.problem, CheckPatternProblem.ranOut);
+    });
+
+    test('a probe counts no text, scanned or remembered', () {
+      final reader = CheckNumberReader(number);
+      final revision = CheckNumberReader.spentRevision;
+      for (var i = 0; i < 20; i++) {
+        expect(reader.read(dear(i), always: true).ranOut, isTrue);
+      }
+      for (var i = 0; i < 20; i++) {
+        expect(reader.read(dear(i), always: true).ranOut, isTrue);
+      }
+      expect(reader.problem, isNull);
+      expect(CheckNumberReader.spentRevision, revision);
+      final computed = CheckNumberReader.computedForTesting;
+      for (var i = 0; i < 20; i++) {
+        expect(reader.read(dear(i)).ranOut, isTrue);
+      }
+      expect(reader.problem, CheckPatternProblem.ranOut);
+      expect(CheckNumberReader.computedForTesting, computed);
+    });
+
+    test('a text counts by what was scanned of it', () {
+      final reader = CheckNumberReader(number);
+      final head = '1' * CheckMetrics.scanMaxChars;
+      for (var pass = 0; pass < 2; pass++) {
+        for (var i = 0; i < limit; i++) {
+          expect(reader.read('$head$i').ranOut, isTrue);
+        }
+      }
+      expect(CheckNumberReader.computedForTesting, limit);
+      expect(reader.problem, isNull, reason: 'one text, as scanned');
+    });
+  });
+
+  group('a read in slices (AZ)', () {
+    const number = CheckNumber(
+      mode: CheckNumberMode.pattern,
+      key: r'(\d+)\s*min',
+    );
+
+    /// [count] distinct texts, the [i]th worth i + 1.
+    List<String> textsOf(int count, {String tag = 'day'}) => [
+      for (var i = 0; i < count; i++) '$tag $i: ${i + 1} min',
+    ];
+
+    List<num?> valuesOf(CheckNumberReader reader, List<String?> texts) => [
+      for (final text in texts) reader.valueOf(text),
+    ];
+
+    setUp(CheckNumberReader.resetForTesting);
+    tearDown(CheckNumberReader.resetForTesting);
+
+    test('a slice that is over scans one new text; N texts take N slices', () {
+      final reader = CheckNumberReader.of(number);
+      final texts = textsOf(5);
+      for (var n = 1; n <= texts.length; n++) {
+        final aside = CheckNumberReader.putAside;
+        final slice = CheckNumberReader.slice(
+          () => true,
+          () => valuesOf(reader, texts),
+        );
+        expect(CheckNumberReader.computedForTesting, n);
+        expect(slice.complete, n == texts.length, reason: 'slice $n');
+        expect(CheckNumberReader.putAside, aside + texts.length - n);
+        expect(slice.reads, texts.length, reason: 'the size of the read');
+        if (slice.complete) expect(slice.value, [1, 2, 3, 4, 5]);
+      }
+    });
+
+    test('a text left unread is not remembered and says so', () {
+      final reader = CheckNumberReader.of(number);
+      late CheckReading left;
+      final slice = CheckNumberReader.slice(() => true, () {
+        expect(reader.read('a 1 min').value, 1);
+        left = reader.read('b 2 min');
+        // A probe obeys the slice too.
+        expect(reader.read('c 3 min', always: true), same(CheckReading.unread));
+      });
+      expect(slice.complete, isFalse);
+      expect(left, same(CheckReading.unread));
+      expect(left.leftUnread, isTrue);
+      expect(left.value, isNull);
+      expect(left.ranOut, isFalse);
+      expect(CheckReading.none.leftUnread, isFalse);
+      expect(CheckReading.outOfBudget.leftUnread, isFalse);
+      final computed = CheckNumberReader.computedForTesting;
+      expect(reader.valueOf('b 2 min'), 2);
+      expect(CheckNumberReader.computedForTesting, computed + 1);
+    });
+
+    test('remembered texts are answered in a slice that is over', () {
+      final reader = CheckNumberReader.of(number);
+      expect(valuesOf(reader, ['a 1 min', 'b 2 min']), [1, 2]);
+      final slice = CheckNumberReader.slice(
+        () => true,
+        () => valuesOf(reader, ['c 3 min', 'a 1 min', 'b 2 min', 'd 4 min']),
+      );
+      expect(slice.value, [3, 1, 2, null]);
+      expect(slice.complete, isFalse);
+      expect(slice.reads, 4);
+    });
+
+    test('a slice that is never over reads everything', () {
+      final reader = CheckNumberReader.of(number);
+      final texts = textsOf(40);
+      final slice = CheckNumberReader.slice(
+        () => false,
+        () => valuesOf(reader, [...texts, '', null]),
+      );
+      expect(slice.complete, isTrue);
+      expect(slice.value.take(texts.length), [for (var i = 1; i <= 40; i++) i]);
+      expect(slice.reads, texts.length, reason: 'no text asks nothing');
+      expect(CheckNumberReader.computedForTesting, texts.length);
+    });
+
+    test('a read that throws leaves no slice behind', () {
+      final reader = CheckNumberReader.of(number);
+      expect(
+        () => CheckNumberReader.slice(() => true, () {
+          reader.read('a 1 min');
+          throw StateError('the read failed');
+        }),
+        throwsStateError,
+      );
+      expect(
+        () => CheckNumberReader.slice(
+          () => true,
+          () => CheckNumberReader.slice(() => true, () => 0),
+        ),
+        throwsA(isA<AssertionError>()),
+        reason: 'a slice inside a slice',
+      );
+      final aside = CheckNumberReader.putAside;
+      expect(valuesOf(reader, textsOf(3, tag: 'after')), [1, 2, 3]);
+      expect(CheckNumberReader.putAside, aside);
+    });
+
+    test('a spent pattern\'s refusals leave the slice complete', () {
+      final reader = CheckNumberReader.of(
+        const CheckNumber(mode: CheckNumberMode.pattern, key: r'(\d).*x|(\d)'),
+      );
+      for (var i = 0; i < CheckMetrics.patternRanOutLimit; i++) {
+        expect(reader.read('${'1' * 1000}$i').ranOut, isTrue);
+      }
+      expect(reader.problem, CheckPatternProblem.ranOut);
+      final aside = CheckNumberReader.putAside;
+      final slice = CheckNumberReader.slice(
+        () => true,
+        () => [reader.read('a 1'), reader.read('b 2')],
+      );
+      expect(slice.value, everyElement(same(CheckReading.outOfBudget)));
+      expect(slice.complete, isTrue);
+      expect(CheckNumberReader.putAside, aside);
     });
   });
 

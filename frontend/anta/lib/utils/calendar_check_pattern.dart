@@ -33,9 +33,11 @@ enum CheckPatternProblem {
 /// greedy `.*` behind a number, as in `(\d+)(?:.*min)?`, costs the rest of
 /// the line once per number. What bounds a scan is its budget of steps per
 /// character of the text ([budgetFor], AT) — a count, so the verdict is the
-/// same on every device. The budget bounds one text; what bounds a pattern
-/// across a session is `CheckMetrics.patternRanOutLimit` (AW): past that
-/// many texts out of budget, its reader stops scanning for it.
+/// same on every device. The budget bounds one text, and
+/// `CheckMetrics.patternRanOutLimit` (AW) a pattern that runs out: past that
+/// many texts out of budget, its reader stops scanning for it. A pattern
+/// that stays under its budget is bounded by nothing but its texts, which
+/// is why a surface reads them in slices (AZ).
 ///
 /// The grammar is JavaScript's spelling without its `u` flag, always
 /// case-insensitive, with `^` and `$` at line edges: literals and escaped
@@ -199,16 +201,39 @@ final class CheckPatternProgram {
        _slotCount = slotCount;
 
   /// Per (instruction, registers at this position), the generation that
-  /// last reached it, kept from scan to scan: a pass reads thousands of
-  /// texts, and a fresh table for each was [length] × (nesting + 1) ints of
-  /// garbage a text. A generation is never reused while the table holds it.
-  Int32List? _visited;
-  int _generation = 0;
+  /// last reached it — one table for every program, kept from scan to scan:
+  /// a pass reads thousands of texts, and a fresh table for each was
+  /// [length] × (nesting + 1) ints of garbage a text, while a table per
+  /// program kept up to two hundred alive for good. Its size is the largest
+  /// a scan has needed, and a program is at most
+  /// `CheckMetrics.patternMaxProgram` long. One generation serves every
+  /// program, so a mark another program left is always older than the
+  /// running search's; a generation is never reused while the table holds
+  /// it.
+  static Int32List _visited = Int32List(0);
+  static int _generation = 0;
 
-  /// Moves the visited table's generation, so a test can scan across the
-  /// point where the table starts over.
+  /// The visited table, grown to hold [size] keys. A grown table starts at
+  /// 0, which no running generation is.
+  static Int32List _visitedOf(int size) {
+    if (_visited.length < size) _visited = Int32List(size);
+    return _visited;
+  }
+
+  /// Sets the visited table's generation and clears the table, so a test
+  /// can scan across the point where the table starts over without leaving
+  /// marks of a later generation behind: a lowered generation would meet
+  /// them again and skip threads it never added.
   @visibleForTesting
-  set generationForTesting(int generation) => _generation = generation;
+  static set generationForTesting(int generation) {
+    _visited.fillRange(0, _visited.length, 0);
+    _generation = generation;
+  }
+
+  /// The generation the last scan left, so a test can tell whether the
+  /// table started over.
+  @visibleForTesting
+  static int get generationForTesting => _generation;
 
   /// Instructions in the program.
   int get length => _ops.length;
@@ -442,7 +467,9 @@ final class _CharSet {
   /// member folds as the unit does: a member with three or more case forms
   /// that fold alike — `[ϑ]` against `θ`, `[µ]` against `μ` — is the one
   /// place this matcher and JavaScript differ. A single literal compares
-  /// folded forms and agrees.
+  /// folded forms and agrees: the pattern suite sweeps every unit of the
+  /// Basic Multilingual Plane as a literal against `RegExp` on the unit and
+  /// its single-unit upper and lower case.
   bool matches(int unit, int folded, int other) {
     final found =
         _contains(unit) ||
@@ -504,11 +531,25 @@ bool _isWord(int unit) =>
 /// non-ASCII unit into ASCII.
 int _fold(int unit) {
   if (unit < 0x80) return unit >= 0x61 && unit <= 0x7a ? unit - 0x20 : unit;
+  if (_iotaSubscripted(unit)) return unit;
   final upper = String.fromCharCode(unit).toUpperCase();
   if (upper.length != 1) return unit;
   final folded = upper.codeUnitAt(0);
   return folded < 0x80 ? unit : folded;
 }
+
+/// The Greek letters with a subscript iota (ypogegrammeni) and their title
+/// forms (prosgegrammeni): JavaScript's upper case of each is two units
+/// (`ᾀ` → `ἈΙ`), so it folds each to itself, while Dart's `toUpperCase`
+/// gives one (`ᾀ` → `ᾈ`) and would fold a pair JavaScript keeps apart.
+bool _iotaSubscripted(int unit) =>
+    (unit >= 0x1f80 && unit <= 0x1faf) ||
+    unit == 0x1fb3 ||
+    unit == 0x1fbc ||
+    unit == 0x1fc3 ||
+    unit == 0x1fcc ||
+    unit == 0x1ff3 ||
+    unit == 0x1ffc;
 
 /// The lower case of [folded] when it is another unit that folds back to
 /// it, else -1.
@@ -1120,7 +1161,7 @@ final class _Run {
   final Int32List _folded;
   final Int32List _other;
 
-  /// The program's visited table: a thread is added once per key per
+  /// The shared visited table: a thread is added once per key per
   /// position, which is what bounds a step and ends an empty loop.
   final Int32List _visited;
   int _generation;
@@ -1140,10 +1181,10 @@ final class _Run {
     : _length = _text.length,
       _folded = Int32List(_text.length),
       _other = Int32List(_text.length),
-      _visited = _program._visited ??= Int32List(
+      _visited = CheckPatternProgram._visitedOf(
         _program.length * (_program._depth + 1),
       ),
-      _generation = _program._generation,
+      _generation = CheckPatternProgram._generation,
       _initial = Int32List(_program._slotCount)
         ..fillRange(0, _program._slotCount, -1) {
     for (var i = 0; i < _length; i++) {
@@ -1174,7 +1215,7 @@ final class _Run {
       }
       return CheckPatternScan._(matches, _steps, false);
     } finally {
-      _program._generation = _generation;
+      CheckPatternProgram._generation = _generation;
     }
   }
 

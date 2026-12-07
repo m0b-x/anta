@@ -28,8 +28,8 @@ abstract final class CheckMetrics {
   static const int labelMaxLength = 40;
 
   /// A custom pattern's length (AI). The seed of any label fits (AU): both
-  /// of its forms while the escaped label is at most 68 units — every label
-  /// without metacharacters — and the label-first form alone beyond.
+  /// of its forms while the label is at most 68 UTF-16 units once escaped,
+  /// and the label-first form alone beyond.
   static const int patternMaxLength = 200;
 
   /// The largest count a custom pattern's repeat may name (`{n}`,
@@ -55,7 +55,10 @@ abstract final class CheckMetrics {
   /// number, `(\d+)(?:.*min)?`, costs some 3.5 a character for each number
   /// on its line and runs out at about eighty in 300 characters. A text
   /// that spends the whole budget takes some 14 ms per 2,000 characters on
-  /// a desktop. This bounds one text; [patternRanOutLimit] bounds a pattern.
+  /// a desktop. This bounds one text, and [patternRanOutLimit] a pattern
+  /// that runs out; one that stays under its budget is bounded by nothing
+  /// but its texts — `(\w+\s?){12}x` read a year of daily prose notes for
+  /// 2.3 s — which is why a surface reads in slices (AZ).
   static const int patternStepsPerChar = 256;
 
   /// The fewest steps a scan is given: on a short text one position can
@@ -67,8 +70,10 @@ abstract final class CheckMetrics {
   /// before it is judged too dear for this calendar and its check stops
   /// being judged (AW). A pattern that runs out on every one of five years
   /// of 2,000-character texts cost some 26 s on a desktop; at this limit
-  /// the pass scans sixteen of them, about a tenth of a second, while the
-  /// honest patterns measured above spend under an eighth of their budget.
+  /// the pass scans sixteen of them, about a tenth of a second. The honest
+  /// patterns measured above spend at most 12.4 steps of the 256 a
+  /// character, the twelve-word repeat 68 to 137: none ran out on the notes
+  /// measured.
   static const int patternRanOutLimit = 16;
 
   /// A rule's "containing" filter.
@@ -79,7 +84,8 @@ abstract final class CheckMetrics {
 
   /// Readings of a text, memoised per (mode, key, text) (AT): five years of
   /// a daily event under four rules is 7,304 readings, so the whole history
-  /// of two such checks is read once a session.
+  /// of two such checks is read once a session. A read taken in slices (AZ)
+  /// must fit it, or it is finished in one piece.
   static const int numberCacheSize = 16384;
 
   /// Left-out periods a check keeps; the oldest are dropped past it (N).

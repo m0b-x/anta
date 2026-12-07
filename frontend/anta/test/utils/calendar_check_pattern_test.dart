@@ -468,13 +468,66 @@ void main() {
           expectSame(pattern, text);
           steps.add(program.scan(text).steps);
         }
-        // A mark the table can no longer hold would only cost steps: a
-        // thread added twice still loses to the first.
+        // Scans that start the table over mid-pass, from a cleared table:
+        // the same matches, at the same cost.
         for (final from in [0x7fffffff - 3, 0x7fffffff - 40]) {
-          program.generationForTesting = from;
+          CheckPatternProgram.generationForTesting = from;
           for (final (i, text) in texts.indexed) {
             expectSame(pattern, text);
             expect(program.scan(text).steps, steps[i], reason: text);
+          }
+        }
+      }
+    });
+
+    test('a search that starts on the bound, and one past it (F7)', () {
+      // A search moves the generation on once, then at most once a position
+      // and once more at the end: from the last value that needs no reset
+      // it stays under the largest the table holds; one past it, the table
+      // starts over. A text with no match is one search, so where the
+      // generation ends says which.
+      const largest = 0x7fffffff;
+      for (final (pattern, text, matches) in <(String, String, bool)>[
+        (r'(a|)*b', 'aaa', false),
+        (r'(?:x(?:a+)?)+y', 'xaxa', false),
+        (r'(a|)*b', 'aab', true),
+        (r'(\d+)\s*(min|m)?', '5 min', true),
+      ]) {
+        final program = CheckPattern.programOf(pattern)!;
+        CheckPatternProgram.generationForTesting = 0;
+        final steps = program.scan(text).steps;
+        final last = largest - text.length - 2;
+        for (final start in [last, last + 1]) {
+          final reason = '/$pattern/ on $text from $start';
+          CheckPatternProgram.generationForTesting = start;
+          expect(program.scan(text).steps, steps, reason: reason);
+          if (!matches) {
+            final ended = CheckPatternProgram.generationForTesting;
+            expect(
+              ended,
+              start == last ? greaterThan(start) : lessThan(start),
+              reason: reason,
+            );
+          }
+          CheckPatternProgram.generationForTesting = start;
+          expectSame(pattern, text);
+        }
+      }
+    });
+
+    test('one table serves every program, scanned in turn across a reset', () {
+      const cases = <(String, List<String>)>[
+        (r'(a|)*b', ['aab', 'b aab', 'aaa']),
+        (r'(\d+)\s*(min|m)?', ['5 min 6m 7', '8 m']),
+        (r'(?:x(?:a+)?)+y', ['xxaxy', 'xaxa']),
+        (r'((a+)+b)*c', ['aabac', 'abc ac']),
+        (r'\b\w+\b', ['one two, three']),
+      ];
+      CheckPatternProgram.generationForTesting = 0x7fffffff - 60;
+      for (var round = 0; round < 4; round++) {
+        for (final (pattern, texts) in cases) {
+          for (final text in texts) {
+            expectSame(pattern, text);
           }
         }
       }
@@ -679,6 +732,35 @@ void main() {
         reason: 'a literal compares folded forms',
       );
     }
+  });
+
+  test('a single literal folds as JavaScript does, every BMP unit (F8)', () {
+    // Each unit as `\uXXXX` against the unit and its single-unit upper and
+    // lower case. A unit the accent fold moves is left out, as the
+    // differential tests leave it out: the matcher reads it folded and the
+    // oracle as written.
+    String hex(int unit) => unit.toRadixString(16).padLeft(4, '0');
+    final differ = <String>[];
+    for (var unit = 0; unit <= 0xffff; unit++) {
+      if (unit >= 0xd800 && unit <= 0xdfff) continue;
+      final char = String.fromCharCode(unit);
+      final forms = {
+        char,
+        for (final cased in [char.toUpperCase(), char.toLowerCase()])
+          if (cased.length == 1) cased,
+      };
+      if (forms.any((form) => removeDiacritics(form) != form)) continue;
+      final pattern = '\\u${hex(unit)}';
+      final js = RegExp(pattern, caseSensitive: false);
+      final program = CheckPattern.programOf(pattern)!;
+      for (final form in forms) {
+        final ours = program.scan(form).matches.isNotEmpty;
+        if (ours != js.hasMatch(form)) {
+          differ.add('U+${hex(unit)} on U+${hex(form.codeUnitAt(0))}');
+        }
+      }
+    }
+    expect(differ, isEmpty);
   });
 
   group('the seed (AU)', () {

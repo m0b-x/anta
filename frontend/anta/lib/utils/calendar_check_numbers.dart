@@ -39,10 +39,13 @@ final class CheckNumberReader {
   /// limit, by the pattern itself (AW): every reader of one pattern shares
   /// them, whatever the rule makes of the numbers, and they outlive the
   /// reader and the program, both of which their own caches may drop. A
-  /// text counts whenever its ran-out reading is answered, computed or
-  /// remembered, so what a pattern is judged to be follows from the texts
-  /// read and never from which of them the cache already held. A pattern
-  /// this forgets only gets its texts again.
+  /// text counts whenever a check's read answers its ran-out reading,
+  /// computed or remembered, so what a pattern is judged to be follows from
+  /// the texts read and never from which of them the cache already held; it
+  /// counts by what was scanned of it, its first `CheckMetrics.scanMaxChars`
+  /// (AY). Texts this drops — a forgiveness, or this bound pushing a pattern
+  /// out — move [spentRevision], so the verdicts judged while they counted
+  /// are judged again and their texts, remembered, count again.
   static final LruCache<String, Set<String>> _ranOut = LruCache(
     maxSize: CheckMetrics.maxChecks * CheckMetrics.maxRules,
   );
@@ -52,30 +55,37 @@ final class CheckNumberReader {
   void _ranOutOn(String text) {
     var texts = _ranOut.get(number.key);
     if (texts == null) {
+      // A set is made only to hold a text, so the one this pushes out held
+      // some.
+      if (_ranOut.length >= _ranOut.maxSize) _spentRevision++;
       texts = <String>{};
       _ranOut.put(number.key, texts);
     }
     if (texts.length >= CheckMetrics.patternRanOutLimit) return;
-    if (texts.add(text) && texts.length == CheckMetrics.patternRanOutLimit) {
+    final scanned = text.length > CheckMetrics.scanMaxChars
+        ? text.substring(0, CheckMetrics.scanMaxChars)
+        : text;
+    if (texts.add(scanned) && texts.length == CheckMetrics.patternRanOutLimit) {
       _spentRevision++;
     }
   }
 
-  /// Moves whenever a pattern becomes spent or is forgiven, so a memo of
-  /// verdicts can key on it.
+  /// Moves whenever a pattern becomes spent and whenever counted texts are
+  /// dropped (AY), so a memo of verdicts can key on it: a verdict judged
+  /// while a text counted is never kept past the moment it stops counting.
   static int get spentRevision => _spentRevision;
   static int _spentRevision = 0;
 
   /// Forgets the texts the pattern ran out on, so a check spent this session
   /// is judged again — once its preview reads clean, after its texts or its
-  /// pattern were fixed. Texts it still runs out on count again as they are
-  /// read, at no cost: their readings are remembered.
+  /// pattern were fixed — and moves [spentRevision] when there were any, so
+  /// a year judged while they counted is judged again too. Texts it still
+  /// runs out on count again as they are read, at no cost: their readings
+  /// are remembered.
   void forgive() {
     if (_program == null) return;
     final texts = _ranOut.remove(number.key);
-    if ((texts?.length ?? 0) >= CheckMetrics.patternRanOutLimit) {
-      _spentRevision++;
-    }
+    if (texts != null && texts.isNotEmpty) _spentRevision++;
   }
 
   static final LruCache<CheckNumber, CheckNumberReader> _readers = LruCache(
@@ -153,7 +163,48 @@ final class CheckNumberReader {
     _ranOut.clear();
     _spentRevision = 0;
     computedForTesting = 0;
+    _putAside = 0;
+    _asked = 0;
+    _over = null;
+    _scannedInSlice = false;
   }
+
+  /// Runs [read]; while it runs, a text not read before is scanned only until
+  /// [over] answers true — and the first such text regardless, so every slice
+  /// gets further (AZ). A text left unread reads as [CheckReading.unread] and
+  /// is not remembered: the caller asks again in a later slice, when all
+  /// that was scanned is. [over] is the caller's clock, never the reader's,
+  /// so a read made outside a slice stays a pure function of its texts.
+  static CheckSlice<T> slice<T>(bool Function() over, T Function() read) {
+    assert(_over == null, 'a slice inside a slice');
+    final aside = _putAside;
+    final asked = _asked;
+    _over = over;
+    _scannedInSlice = false;
+    try {
+      final value = read();
+      return CheckSlice._(
+        value,
+        complete: _putAside == aside,
+        reads: _asked - asked,
+      );
+    } finally {
+      _over = null;
+      _scannedInSlice = false;
+    }
+  }
+
+  /// Moves whenever a text is left unread by a slice, so a memo can tell an
+  /// answer made of every text from one made around a gap.
+  static int get putAside => _putAside;
+  static int _putAside = 0;
+
+  /// Readings asked of the cache so far, for [CheckSlice.reads].
+  static int _asked = 0;
+
+  /// The running slice's allowance, and whether it has scanned a text yet.
+  static bool Function()? _over;
+  static bool _scannedInSlice = false;
 
   /// The value of an occurrence whose text is [text] ([read]'s value).
   num? valueOf(String? text) => read(text).value;
@@ -166,21 +217,34 @@ final class CheckNumberReader {
   ///
   /// A spent pattern (AW) answers what it already read and runs out on any
   /// other text without scanning it; that answer is not kept, since nothing
-  /// was read. [always] scans regardless — the number sheet's preview, which
-  /// is how a fixed pattern or fixed texts earn [forgive].
+  /// was read. [always] is a probe — the number sheet's preview, which is
+  /// how a fixed pattern or fixed texts earn [forgive]: it scans regardless
+  /// of the spent state and remembers what it read, but counts no text and
+  /// takes no place in the count (AY), or every draft typed there would
+  /// spend the pattern or push another out. Inside a [slice], a text not
+  /// read before may be left [CheckReading.unread] (AZ), [always] or not.
   CheckReading read(String? text, {bool always = false}) {
     final regExp = _regExp;
     final program = _program;
     if ((regExp == null && program == null) || text == null || text.isEmpty) {
       return CheckReading.none;
     }
+    _asked++;
     final key = (number.mode, number.key, text);
     final cached = _cache.get(key);
     if (cached != null) {
-      if (cached.ranOut) _ranOutOn(text);
+      if (cached.ranOut && !always) _ranOutOn(text);
       return cached;
     }
     if (!always && _spent) return CheckReading.outOfBudget;
+    final over = _over;
+    if (over != null) {
+      if (_scannedInSlice && over()) {
+        _putAside++;
+        return CheckReading.unread;
+      }
+      _scannedInSlice = true;
+    }
     computedForTesting++;
     final scanned = text.length > CheckMetrics.scanMaxChars
         ? text.substring(0, CheckMetrics.scanMaxChars)
@@ -188,7 +252,7 @@ final class CheckNumberReader {
     final reading = regExp != null
         ? CheckReading(_labelled(regExp, normalizeForSearch(scanned)))
         : _patterned(program!, removeDiacritics(scanned));
-    if (reading.ranOut) _ranOutOn(text);
+    if (reading.ranOut && !always) _ranOutOn(text);
     _cache.put(key, reading);
     return reading;
   }
@@ -238,13 +302,40 @@ final class CheckReading {
   final num? value;
   final bool ranOut;
 
-  const CheckReading(this.value) : ranOut = false;
+  /// No value because a slice left the text for a later one (AZ): an answer
+  /// that holds it is not whole, so nothing may keep it.
+  final bool leftUnread;
 
-  const CheckReading._outOfBudget() : value = null, ranOut = true;
+  const CheckReading(this.value) : ranOut = false, leftUnread = false;
+
+  const CheckReading._outOfBudget()
+    : value = null,
+      ranOut = true,
+      leftUnread = false;
+
+  const CheckReading._unread()
+    : value = null,
+      ranOut = false,
+      leftUnread = true;
 
   static const CheckReading none = CheckReading(null);
 
   static const CheckReading outOfBudget = CheckReading._outOfBudget();
+
+  static const CheckReading unread = CheckReading._unread();
+}
+
+/// What [CheckNumberReader.slice] answers: the read's [value], whether it
+/// is [complete] — no text was left unread, so the value is made of every
+/// text — and the [reads] it asked of the reader's cache, remembered,
+/// scanned and left alike: the size of the read, which says whether the
+/// cache can hold all of it.
+final class CheckSlice<T> {
+  final T value;
+  final bool complete;
+  final int reads;
+
+  const CheckSlice._(this.value, {required this.complete, required this.reads});
 }
 
 /// The number grammar (§4.5): digits with an optional decimal part, no
