@@ -98,6 +98,17 @@ Heights (360, measured ±1; the row's two-line name adds one label line, 20 dp a
 | forms 2 / 3 | 78 (de 96, two lines) | 112.8 | 192 | 192–228 |
 | a past timeframe, Paused | 66 | 77.4 | 104 | 140 |
 
+*(As built since record BC — measured on `b38b2e5a` for a one-digit "times" check with a one-line name, pinned in `test/widgets/calendar_checks_page_test.dart`:)*
+
+| Row | en 1.0 | en 1.3 | en 2.0 | de 2.0 |
+| --- | --- | --- | --- | --- |
+| form 1, the running week | 66 | 100.8 | 176 (three lines) | 176 |
+| form 2, a daily check on the week | 78 | 112.8 | 152 (two) | 188 (three) |
+| form 1, paused, on the running week | 66 | 100.8 (two) | 140 | 140 |
+| form 1, a past week | 66 | 77.4 | 140 (two) | 104 (one) |
+
+*(Six cells differ from the table above, which counted a paused row as a past one and took its 2.0 column from sample captions. A row is sized over every template its check can take (§2.5): a paused row on a running timeframe keeps the running templates behind "Paused · "; at English 2.0 "On course · 88 of 3 planned · 88 in a row" takes three lines and "Counts from Jan 28, 2026" two; German's past templates fit one. Record §7.1, "The face's fix pass A as built".)*
+
 ### 2.5 The row's words and its templates
 
 Separator ` · `, first figure bare where the unit is the measure's (the details spec's F); state words are the record's (§4.13). Existing keys reused where the wording is identical: `reportOfTotal`, `reportGoalMoreBy` / `MoreToday`, `reportGoalAmountMoreBy`, `reportGoalDone`, `reportGoalPlanned`, `reportGoalLimit`, `reportGoalStreak`, `reportGoalMissed`, `reportHours`.
