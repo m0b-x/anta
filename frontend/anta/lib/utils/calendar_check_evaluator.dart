@@ -1,0 +1,559 @@
+import 'dart:math' as math;
+
+import '../constants/analytics_metrics.dart';
+import '../constants/occurrence_descriptions.dart';
+import '../models/calendar_check.dart';
+import '../models/calendar_check_report.dart';
+import '../models/calendar_event.dart';
+import '../models/calendar_report.dart';
+import '../models/category_profile.dart';
+import '../models/date_range.dart';
+import '../services/folder_search_service.dart';
+import 'calendar_check_numbers.dart';
+import 'calendar_check_periods.dart';
+import 'calendar_report_builder.dart';
+import 'category_allowlist.dart';
+import 'task_count.dart';
+
+/// The Report's sampling of one span, indexed by day for the checks
+/// (`CalendarReportService.sampling`'s output): the events in scope by id,
+/// their resolved categories, the per-day texts, the effective profiles and
+/// the samples, a partner's never among them.
+final class CheckSampleSet {
+  final Map<String, CalendarEvent> events;
+  final Map<String, String> categoryOf;
+  final Map<String, Map<DateTime, String>> overrides;
+  final Map<String, EffectiveProfile> profiles;
+  final Map<DateTime, List<ReportSample>> _byDay;
+
+  /// Folded titles, per event, the first time a filter reads one.
+  final Map<String, String> _foldedTitles = {};
+
+  CheckSampleSet({
+    required this.events,
+    required this.categoryOf,
+    required this.overrides,
+    required this.profiles,
+    required Iterable<ReportSample> samples,
+  }) : _byDay = _index(samples);
+
+  static Map<DateTime, List<ReportSample>> _index(
+    Iterable<ReportSample> samples,
+  ) {
+    final byDay = <DateTime, List<ReportSample>>{};
+    for (final sample in samples) {
+      (byDay[sample.day] ??= []).add(sample);
+    }
+    return byDay;
+  }
+
+  /// The samples of [day], in the sampler's order.
+  List<ReportSample> on(DateTime day) => _byDay[day] ?? const [];
+
+  /// What [event] shows on [day] — the builder's `_textFor`: a present
+  /// per-day text wins, `''` included.
+  String? textFor(CalendarEvent event, DateTime day) =>
+      overrides[event.id]?[day] ?? event.description;
+
+  String foldedTitleOf(CalendarEvent event) =>
+      _foldedTitles[event.id] ??= normalizeForSearch(event.title);
+}
+
+/// One occurrence a rule takes, sorted by how it counts (§4.4).
+enum _Kind { happened, missed, planned }
+
+typedef _Taken = ({ReportSample sample, CalendarEvent event, _Kind kind});
+
+/// Judges checks over periods (`docs/calendar-checks-roadmap.md` §4.4–§4.6).
+/// Pure: the sampling, today and the category reader come in, verdicts go
+/// out; no clock, no facade.
+abstract final class CalendarCheckEvaluator {
+  /// Why [check] is not judged, or null: unreadable (§4.2); a rule whose
+  /// category ids name none [isMyCategory] knows (Z); a stored pattern, or
+  /// an empty label, its reader refuses (K).
+  static CheckBlock? blockOf(
+    CalendarCheck check, {
+    required bool Function(String categoryId) isMyCategory,
+  }) {
+    if (!check.isReadable || check.rules.isEmpty) return CheckBlock.unreadable;
+    for (final rule in check.rules) {
+      if (rule.categoryIds.isNotEmpty && !rule.categoryIds.any(isMyCategory)) {
+        return CheckBlock.needsCategory;
+      }
+    }
+    for (final rule in check.rules) {
+      final number = rule.number;
+      if (rule.measure != CheckMeasure.number || number == null) continue;
+      if (CheckNumberReader.of(number).problem != null) {
+        return CheckBlock.pattern;
+      }
+    }
+    return null;
+  }
+
+  /// The occurrences [rule] takes in [span], in day order: the stored
+  /// category id admitted, the filter held by the title or that day's text
+  /// (both folded), a pending one dropped; a day after [today] planned.
+  static List<_Taken> _taken(
+    CheckRule rule,
+    DateRange span,
+    CheckSampleSet set,
+    DateTime today,
+  ) {
+    final needle = rule.contains.isEmpty
+        ? null
+        : normalizeForSearch(rule.contains);
+    final taken = <_Taken>[];
+    for (
+      var day = span.start;
+      !day.isAfter(span.end);
+      day = DateTime.utc(day.year, day.month, day.day + 1)
+    ) {
+      for (final sample in set.on(day)) {
+        if (sample.pending) continue;
+        final event = set.events[sample.eventId];
+        if (event == null) continue;
+        if (!CategoryAllowlist.admits(event, rule.categoryIds)) continue;
+        if (needle != null &&
+            !set.foldedTitleOf(event).contains(needle) &&
+            !normalizeForSearch(
+              set.textFor(event, day) ?? '',
+            ).contains(needle)) {
+          continue;
+        }
+        final kind = day.isAfter(today)
+            ? _Kind.planned
+            : sample.missed && event.tracksPresence
+            ? _Kind.missed
+            : _Kind.happened;
+        taken.add((sample: sample, event: event, kind: kind));
+      }
+    }
+    return taken;
+  }
+
+  static int _minutes(CalendarEvent event, CheckSampleSet set) =>
+      CalendarReportBuilder.minutesOf(
+        event,
+        set.profiles[set.categoryOf[event.id] ?? event.categoryId] ??
+            EffectiveProfile.unprofiled,
+      );
+
+  /// Whether the rule's value can only grow as the period runs on.
+  static bool _grows(CheckRule rule) =>
+      rule.measure != CheckMeasure.number ||
+      switch (rule.number?.use) {
+        CheckNumberUse.total ||
+        CheckNumberUse.highest ||
+        CheckNumberUse.timesAtLeast ||
+        CheckNumberUse.timesAtMost => true,
+        _ => false,
+      };
+
+  static bool _shrinks(CheckRule rule) =>
+      rule.measure == CheckMeasure.number &&
+      rule.number?.use == CheckNumberUse.lowest;
+
+  /// [rule]'s value and planned figure over [taken] (§4.4, §4.5), and
+  /// whether today already has a happened occurrence.
+  static ({num? value, num? planned, bool todayCounted}) _figures(
+    CheckRule rule,
+    List<_Taken> taken,
+    CheckSampleSet set,
+    DateTime today,
+  ) {
+    Iterable<_Taken> of(_Kind kind) => taken.where((t) => t.kind == kind);
+    final happened = of(_Kind.happened);
+    final planned = of(_Kind.planned);
+    final todayCounted = happened.any((t) => t.sample.day == today);
+    num? value;
+    num? ahead;
+    switch (rule.measure) {
+      case CheckMeasure.times:
+        value = happened.length;
+        ahead = planned.length;
+      case CheckMeasure.days:
+        value = {for (final t in happened) t.sample.day}.length;
+        ahead = {for (final t in planned) t.sample.day}.length;
+      case CheckMeasure.minutes:
+      case CheckMeasure.hours:
+        final hours = rule.measure == CheckMeasure.hours;
+        num total(Iterable<_Taken> rows) {
+          final minutes = rows.fold<int>(
+            0,
+            (s, t) => s + _minutes(t.event, set),
+          );
+          return hours ? minutes / Duration.minutesPerHour : minutes;
+        }
+        value = total(happened);
+        ahead = total(planned);
+      case CheckMeasure.missed:
+        value = of(_Kind.missed).length;
+      case CheckMeasure.tasks:
+        value = _tasks(taken, set).fold<int>(0, (s, n) => s + (n ?? 0));
+      case CheckMeasure.number:
+        final reader = CheckNumberReader.of(rule.number!);
+        List<num> valuesOf(Iterable<_Taken> rows) => [
+          for (final t in rows)
+            ?reader.valueOf(set.textFor(t.event, t.sample.day)),
+        ];
+        final number = rule.number!;
+        value = _use(number, valuesOf(happened));
+        ahead = switch (number.use) {
+          CheckNumberUse.total ||
+          CheckNumberUse.timesAtLeast ||
+          CheckNumberUse.timesAtMost => _use(number, valuesOf(planned)),
+          _ => null,
+        };
+    }
+    return (value: value, planned: ahead, todayCounted: todayCounted);
+  }
+
+  /// Ticked boxes per taken occurrence, by the Report's rule (`foldTotals`):
+  /// an event with a text per day counts each counted day's text, any other
+  /// its description once per period; missed days included.
+  static List<int?> _tasks(List<_Taken> taken, CheckSampleSet set) {
+    final shared = <String>{};
+    return [
+      for (final t in taken)
+        if (t.kind == _Kind.planned)
+          null
+        else if (OccurrenceDescriptions.appliesTo(t.event))
+          countTasks(set.textFor(t.event, t.sample.day))?.ticked
+        else if (shared.add(t.event.id))
+          countTasks(t.event.description)?.ticked
+        else
+          null,
+    ];
+  }
+
+  static num? _use(CheckNumber number, List<num> values) {
+    const tolerance = CheckRuleResult.tolerance;
+    return switch (number.use) {
+      CheckNumberUse.total => values.fold<num>(0, (s, v) => s + v),
+      CheckNumberUse.average =>
+        values.isEmpty
+            ? null
+            : values.fold<num>(0, (s, v) => s + v) / values.length,
+      CheckNumberUse.highest => values.isEmpty ? null : values.reduce(math.max),
+      CheckNumberUse.lowest => values.isEmpty ? null : values.reduce(math.min),
+      CheckNumberUse.timesAtLeast =>
+        values.where((v) => v >= number.threshold - tolerance).length,
+      CheckNumberUse.timesAtMost =>
+        values.where((v) => v <= number.threshold + tolerance).length,
+    };
+  }
+
+  /// [check]'s verdict over the period [span] as of [today] (§4.6). The
+  /// period is excused when it holds one of the check's left-out days.
+  static CheckPeriodResult judge(
+    CalendarCheck check,
+    DateRange span,
+    CheckSampleSet set, {
+    required DateTime today,
+  }) {
+    final closed = span.end.isBefore(today);
+    final future = span.start.isAfter(today);
+    final running = !closed && !future;
+    final rules = <CheckRuleResult>[];
+    for (final rule in check.rules) {
+      final taken = _taken(rule, span, set, today);
+      final (:value, :planned, :todayCounted) = _figures(
+        rule,
+        taken,
+        set,
+        today,
+      );
+      final CheckRuleState state;
+      if (closed) {
+        state = CheckRuleResult.meets(rule, value)
+            ? CheckRuleState.satisfied
+            : CheckRuleState.unsatisfied;
+      } else if (future) {
+        state = CheckRuleState.open;
+      } else {
+        state = _runningState(rule, value, span, today, todayCounted);
+      }
+      rules.add(
+        CheckRuleResult(
+          rule: rule,
+          value: value,
+          target: rule.target,
+          planned: planned,
+          state: state,
+          behind:
+              running &&
+              state == CheckRuleState.open &&
+              _isBehind(rule, value, span, today),
+        ),
+      );
+    }
+    final any = check.match == CheckMatch.any;
+    CheckPeriodState state;
+    var hint = CheckHint.none;
+    if (future) {
+      state = CheckPeriodState.future;
+    } else if (closed) {
+      final kept = any
+          ? rules.any((r) => r.satisfied)
+          : rules.every((r) => r.satisfied);
+      state = kept ? CheckPeriodState.kept : CheckPeriodState.missed;
+    } else {
+      bool isLost(CheckRuleResult r) => r.state == CheckRuleState.lost;
+      bool isSecured(CheckRuleResult r) => r.state == CheckRuleState.secured;
+      final lost = any ? rules.every(isLost) : rules.any(isLost);
+      final secured = any ? rules.any(isSecured) : rules.every(isSecured);
+      state = lost
+          ? CheckPeriodState.missed
+          : secured
+          ? CheckPeriodState.kept
+          : CheckPeriodState.open;
+      if (state == CheckPeriodState.open) hint = _hintOf(rules, any: any);
+    }
+    final excused = CalendarCheckPeriods(
+      check.period,
+      weekStart: span.start.weekday,
+    ).isExcused(span.start, check.excused);
+    if (excused) {
+      state = CheckPeriodState.excused;
+      hint = CheckHint.none;
+    }
+    return CheckPeriodResult(
+      start: span.start,
+      end: span.end,
+      state: state,
+      running: running,
+      hint: hint,
+      rules: List.unmodifiable(rules),
+      fraction: _fractionOf(rules, any: any),
+    );
+  }
+
+  /// The running period's cell of §4.6's table.
+  static CheckRuleState _runningState(
+    CheckRule rule,
+    num? value,
+    DateRange span,
+    DateTime today,
+    bool todayCounted,
+  ) {
+    final satisfied = CheckRuleResult.meets(rule, value);
+    final atLeast = rule.comparison == CheckComparison.atLeast;
+    if (_grows(rule)) {
+      if (atLeast) {
+        if (satisfied) return CheckRuleState.secured;
+        if (rule.measure == CheckMeasure.days) {
+          final left =
+              CalendarCheckPeriods.dayCount(today, span.end) -
+              (todayCounted ? 1 : 0);
+          if ((value ?? 0) + left < rule.target - CheckRuleResult.tolerance) {
+            return CheckRuleState.lost;
+          }
+        }
+        return CheckRuleState.open;
+      }
+      return satisfied ? CheckRuleState.open : CheckRuleState.lost;
+    }
+    if (_shrinks(rule)) {
+      if (!atLeast && satisfied) return CheckRuleState.secured;
+      if (atLeast && value != null && !satisfied) return CheckRuleState.lost;
+    }
+    return CheckRuleState.open;
+  }
+
+  /// The goals' linear pace (§4.6): once `goalBehindMinElapsed` of the
+  /// period has elapsed — today counted — a growing at-least rule under
+  /// target × elapsed ÷ days.
+  static bool _isBehind(
+    CheckRule rule,
+    num? value,
+    DateRange span,
+    DateTime today,
+  ) {
+    if (!_grows(rule) || rule.comparison != CheckComparison.atLeast) {
+      return false;
+    }
+    final days = CalendarCheckPeriods.dayCount(span.start, span.end);
+    final elapsed = CalendarCheckPeriods.dayCount(span.start, today);
+    if (elapsed / days < AnalyticsMetrics.goalBehindMinElapsed) return false;
+    return (value ?? 0) < rule.target * elapsed / days;
+  }
+
+  static CheckHint _hintOf(List<CheckRuleResult> rules, {required bool any}) {
+    final unsecured = [
+      for (final r in rules)
+        if (r.state != CheckRuleState.secured) r,
+    ];
+    bool onCourse(CheckRuleResult r) =>
+        r.rule.comparison == CheckComparison.atLeast &&
+        r.planned != null &&
+        (r.value ?? 0) + r.planned! >= r.target - CheckRuleResult.tolerance;
+    bool behind(CheckRuleResult r) => r.behind;
+    if (any ? unsecured.any(onCourse) : unsecured.every(onCourse)) {
+      return CheckHint.onCourse;
+    }
+    if (unsecured.isNotEmpty &&
+        (any ? unsecured.every(behind) : unsecured.any(behind))) {
+      return CheckHint.behind;
+    }
+    return CheckHint.none;
+  }
+
+  static double _fractionOf(List<CheckRuleResult> rules, {required bool any}) {
+    if (rules.isEmpty) return 0;
+    if (rules.length == 1) return rules.single.fraction;
+    if (any) return rules.map((r) => r.fraction).reduce(math.max);
+    return rules.where((r) => r.satisfied).length / rules.length;
+  }
+
+  /// Kept periods in a row back from now (O), over [newestFirst]: kept and
+  /// a secured running period add one, a missed one ends it (a lost running
+  /// period at 0), open, excused and future periods are passed over. Reads
+  /// [newestFirst] only as far as the end, so a lazy history stops there.
+  static int streakOf(Iterable<CheckPeriodResult> newestFirst) {
+    var streak = 0;
+    for (final period in newestFirst) {
+      switch (period.state) {
+        case CheckPeriodState.kept:
+          streak++;
+        case CheckPeriodState.missed:
+          return streak;
+        case CheckPeriodState.open:
+        case CheckPeriodState.excused:
+        case CheckPeriodState.future:
+          continue;
+      }
+    }
+    return streak;
+  }
+
+  /// The longest run [streakOf] would count anywhere in [oldestFirst].
+  static int bestStreakOf(Iterable<CheckPeriodResult> oldestFirst) {
+    var run = 0;
+    var best = 0;
+    for (final period in oldestFirst) {
+      if (period.state == CheckPeriodState.kept) {
+        run++;
+        if (run > best) best = run;
+      } else if (period.state == CheckPeriodState.missed) {
+        run = 0;
+      }
+    }
+    return best;
+  }
+
+  /// kept ÷ (kept + missed) over the decided periods of [periods], or null
+  /// with none decided.
+  static double? shareKept(Iterable<CheckPeriodResult> periods) {
+    var kept = 0;
+    var missed = 0;
+    for (final period in periods) {
+      if (period.state == CheckPeriodState.kept) kept++;
+      if (period.state == CheckPeriodState.missed) missed++;
+    }
+    return kept + missed == 0 ? null : kept / (kept + missed);
+  }
+
+  /// What [check]'s rules took in [span] (§4.6, Evidence): per rule its
+  /// result and every occurrence, counted or planned, with what it added.
+  static CheckEvidence evidence(
+    CalendarCheck check,
+    DateRange span,
+    CheckSampleSet set, {
+    required DateTime today,
+  }) {
+    final period = judge(check, span, set, today: today);
+    return CheckEvidence(
+      period: period,
+      rules: [
+        for (final (i, rule) in check.rules.indexed)
+          CheckRuleEvidence(
+            result: period.rules[i],
+            rows: _rowsOf(rule, _taken(rule, span, set, today), set),
+          ),
+      ],
+    );
+  }
+
+  /// A number rule's preview (§4.5): the newest [rows] happened occurrences
+  /// of [rule]'s categories and filter in [span] whose text gives a value,
+  /// newest first. Empty for a rule with no number or a refused reader.
+  static List<CheckPreviewRow> preview(
+    CheckRule rule,
+    DateRange span,
+    CheckSampleSet set, {
+    required DateTime today,
+    required int rows,
+  }) {
+    final number = rule.number;
+    if (number == null) return const [];
+    final reader = CheckNumberReader.of(number);
+    if (reader.problem != null) return const [];
+    final found = <CheckPreviewRow>[];
+    for (final t in _taken(rule, span, set, today).reversed) {
+      if (t.kind != _Kind.happened) continue;
+      final value = reader.valueOf(set.textFor(t.event, t.sample.day));
+      if (value == null) continue;
+      found.add(
+        CheckPreviewRow(
+          day: t.sample.day,
+          eventId: t.event.id,
+          title: t.event.title,
+          value: value,
+        ),
+      );
+      if (found.length == rows) break;
+    }
+    return found;
+  }
+
+  static List<CheckEvidenceRow> _rowsOf(
+    CheckRule rule,
+    List<_Taken> taken,
+    CheckSampleSet set,
+  ) {
+    final ticked = rule.measure == CheckMeasure.tasks
+        ? _tasks(taken, set)
+        : null;
+    final reader = rule.measure == CheckMeasure.number
+        ? CheckNumberReader.of(rule.number!)
+        : null;
+    final plansNumber = switch (rule.number?.use) {
+      CheckNumberUse.total ||
+      CheckNumberUse.timesAtLeast ||
+      CheckNumberUse.timesAtMost => true,
+      _ => false,
+    };
+    final daysSeen = <DateTime>{};
+    final rows = <CheckEvidenceRow>[];
+    for (final (i, t) in taken.indexed) {
+      final missed = t.kind == _Kind.missed;
+      final planned = t.kind == _Kind.planned;
+      final value = reader?.valueOf(set.textFor(t.event, t.sample.day));
+      final num? added = switch (rule.measure) {
+        CheckMeasure.times => missed ? null : 1,
+        CheckMeasure.days =>
+          missed ? null : (daysSeen.add(t.sample.day) ? 1 : 0),
+        CheckMeasure.minutes => missed ? null : _minutes(t.event, set),
+        CheckMeasure.hours =>
+          missed ? null : _minutes(t.event, set) / Duration.minutesPerHour,
+        CheckMeasure.missed => missed ? 1 : null,
+        CheckMeasure.tasks => ticked?[i],
+        CheckMeasure.number =>
+          missed || (planned && !plansNumber) ? null : value,
+      };
+      rows.add(
+        CheckEvidenceRow(
+          day: t.sample.day,
+          eventId: t.event.id,
+          title: t.event.title,
+          added: added,
+          missed: missed,
+          planned: planned,
+          noValue: reader != null && t.kind == _Kind.happened && value == null,
+        ),
+      );
+    }
+    return rows;
+  }
+}

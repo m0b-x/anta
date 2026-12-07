@@ -1574,6 +1574,12 @@ abstract final class CalendarReportBuilder {
   static DateTime _fromEpochDay(int epochDay) =>
       DateTime.utc(1970, 1, 1 + epochDay);
 
+  /// [_minutesOf]'s minutes, for the calendar checks: a check that counts
+  /// hours reads one occurrence's time by the Report's rule, so the two can
+  /// never disagree (`docs/calendar-checks-roadmap.md` §4.4).
+  static int minutesOf(CalendarEvent event, EffectiveProfile profile) =>
+      _minutesOf(event, profile).minutes;
+
   /// One occurrence's minutes under [profile]: its duration when it has one,
   /// else the confirmed counts-as (I) — never on a repeat (an Anniversary is
   /// no time spent) nor on Sleep, whose hours are its own card's.

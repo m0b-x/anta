@@ -1,0 +1,645 @@
+import 'package:equatable/equatable.dart';
+
+import '../constants/analytics_metrics.dart';
+import '../constants/calendar_categories.dart';
+import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
+import '../constants/category_profiles.dart';
+import '../constants/event_presence.dart';
+import '../constants/public_holidays.dart';
+import '../models/calendar_appearance.dart';
+import '../models/calendar_check.dart';
+import '../models/calendar_check_report.dart';
+import '../models/calendar_event.dart';
+import '../models/calendar_report.dart';
+import '../models/category_profile.dart';
+import '../models/date_range.dart';
+import '../utils/calendar_check_evaluator.dart';
+import '../utils/calendar_check_periods.dart';
+import '../utils/event_agenda.dart';
+import '../utils/lru_cache.dart';
+import 'calendar_report_service.dart';
+
+/// One ask of [CalendarCheckReportService]: what a `ReportRequest` carries —
+/// the calendar's events, today, the week start, the three revisions and the
+/// optional readers — and whose categories are mine. The service reads no
+/// clock, no settings and no bloc.
+///
+/// Deliberately not `Equatable`, as `ReportRequest` is not: the memo keys on
+/// the events list's identity, never on its values.
+final class CheckReportInput {
+  /// `CalendarPageLoaded.allEvents`; a partner's are dropped by the sampler.
+  final List<CalendarEvent> events;
+
+  /// The day the checks are judged as of, date-only UTC; another day asks
+  /// "as of" it (the notice planner's seam).
+  final DateTime today;
+
+  final CalendarWeekStart weekStart;
+  final int occurrenceRevision;
+  final int membershipRevision;
+  final int presenceRevision;
+
+  /// `ReportRequest`'s readers, each the facade's when null.
+  final bool Function(CalendarEvent event, DateTime dayUtc)? isMissed;
+  final Map<DateTime, PresenceStatus> Function(String eventId)? marksFor;
+  final Set<DateTime> Function(String eventId)? skipsFor;
+  final Map<DateTime, String> Function(String eventId)? descriptionsFor;
+  final EffectiveProfile Function(String categoryId)? profileOf;
+
+  /// Whether a stored category id is a known category of mine (Z); null
+  /// reads `CalendarCategories.byId` — known and not a partner's.
+  final bool Function(String categoryId)? isMyCategory;
+
+  const CheckReportInput({
+    required this.events,
+    required this.today,
+    required this.weekStart,
+    this.occurrenceRevision = 0,
+    this.membershipRevision = 0,
+    this.presenceRevision = 0,
+    this.isMissed,
+    this.marksFor,
+    this.skipsFor,
+    this.descriptionsFor,
+    this.profileOf,
+    this.isMyCategory,
+  });
+}
+
+/// What stored checks mean against the calendar (`docs/calendar-checks-roadmap.md`
+/// §4.7): summaries for a timeframe, one period, a history by calendar
+/// years, a period's evidence and a number rule's preview.
+///
+/// A plain class, never a singleton: one per bloc and one per scheduler
+/// pass, so its memo dies with its owner and needs no `DatabaseLifecycle`
+/// handler. Counting goes through `CalendarReportService.sampling` — the
+/// Report's own sampler — so a check's times are the Report's Events.
+class CalendarCheckReportService {
+  /// Samplings kept: a timeframe's spans and a few history years.
+  static const int memoSamplings = 16;
+
+  /// Judged calendar years kept: every check's whole history.
+  static const int memoYears =
+      CheckMetrics.maxChecks * (CheckMetrics.historyYears + 2);
+
+  CalendarCheckReportService()
+    : _samplings = LruCache(maxSize: memoSamplings),
+      _years = LruCache(maxSize: memoYears);
+
+  final LruCache<_SamplingKey, CheckSampleSet> _samplings;
+  final LruCache<_YearKey, CheckHistoryYear> _years;
+  int _scanCount = 0;
+
+  /// Range scans so far — the cost seam that proves one scan serves every
+  /// check of a call and a memo hit scans nothing.
+  int get scanCount => _scanCount;
+
+  /// [checks] in [timeframe], in their order. One sampling per distinct span
+  /// the checks' listed periods cover, shared by all of them; the streak,
+  /// read only on the running timeframe, reads history years back until it
+  /// ends.
+  List<CheckSummary> summaries(
+    List<CalendarCheck> checks,
+    CheckTimeframe timeframe,
+    CheckReportInput input,
+  ) {
+    final scope = _Scope.of(input);
+    final allowlist = _allowlistOf(checks);
+    final today = scope.today;
+    return [
+      for (final check in checks)
+        _summaryOf(check, timeframe, input, scope, allowlist, today),
+    ];
+  }
+
+  CheckSummary _summaryOf(
+    CalendarCheck check,
+    CheckTimeframe timeframe,
+    CheckReportInput input,
+    _Scope scope,
+    List<String> allowlist,
+    DateTime today,
+  ) {
+    final block = _blockOf(check, input);
+    if (block != null) return CheckSummary(check: check, block: block);
+    final periods = _periodsOf(check, input);
+    final since = periods.firstPeriodOf(
+      check,
+      events: input.events,
+      today: today,
+    );
+    final starts = [
+      for (final start in timeframe.periodsIn(periods, today: today))
+        if (!start.isBefore(since)) start,
+    ];
+    final List<CheckPeriodResult> results;
+    if (starts.isEmpty) {
+      results = const [];
+    } else {
+      final set = _sample(
+        (start: starts.first, end: periods.endOf(starts.last)),
+        allowlist,
+        input,
+        scope,
+      );
+      results = List.unmodifiable([
+        for (final start in starts)
+          CalendarCheckEvaluator.judge(
+            check,
+            periods.spanOf(start),
+            set,
+            today: today,
+          ),
+      ]);
+    }
+    var kept = 0, missed = 0, excused = 0, open = 0;
+    CheckPeriodResult? running;
+    for (final result in results) {
+      if (result.running) running = result;
+      switch (result.state) {
+        case CheckPeriodState.kept:
+          kept++;
+        case CheckPeriodState.missed:
+          missed++;
+        case CheckPeriodState.excused:
+          excused++;
+        case CheckPeriodState.open:
+          open++;
+        case CheckPeriodState.future:
+          break;
+      }
+    }
+    final CheckTally? tally = !check.enabled
+        ? null
+        : missed > 0
+        ? CheckTally.missed
+        : kept > 0
+        ? CheckTally.kept
+        : open > 0
+        ? CheckTally.open
+        : null;
+    final holdsToday = timeframe.holdsToday(today);
+    return CheckSummary(
+      check: check,
+      since: since,
+      periods: results,
+      focus: running ?? (results.isEmpty ? null : results.last),
+      kept: kept,
+      missed: missed,
+      excused: excused,
+      open: open,
+      tally: tally,
+      streak: holdsToday
+          ? CalendarCheckEvaluator.streakOf(
+              _newestFirst(check, periods, since, input, scope, allowlist),
+            )
+          : 0,
+      monthShares:
+          timeframe.scale == CheckScale.year &&
+              CalendarCheckPeriods.isShorter(check.period, TargetPeriod.month)
+          ? _monthSharesOf(timeframe, periods, results, since, today)
+          : null,
+    );
+  }
+
+  static List<CheckMonthShare> _monthSharesOf(
+    CheckTimeframe timeframe,
+    CalendarCheckPeriods periods,
+    List<CheckPeriodResult> results,
+    DateTime since,
+    DateTime today,
+  ) {
+    final year = timeframe.start.year;
+    return List.unmodifiable([
+      for (var month = 1; month <= 12; month++)
+        () {
+          var kept = 0, decided = 0;
+          for (final result in results) {
+            if (periods.middleOf(result.start).month != month) continue;
+            if (result.state == CheckPeriodState.kept) kept++;
+            if (result.decided) decided++;
+          }
+          final first = DateTime.utc(year, month);
+          final last = DateTime.utc(year, month + 1, 0);
+          return CheckMonthShare(
+            month: month,
+            kept: kept,
+            decided: decided,
+            running: !today.isBefore(first) && !today.isAfter(last),
+            afterToday: first.isAfter(today),
+            beforeStart: last.isBefore(since),
+          );
+        }(),
+    ]);
+  }
+
+  /// The period of [check] holding [day], judged as of the input's today;
+  /// null when the check is not judged or [day] is before its first period.
+  CheckPeriodResult? period(
+    CalendarCheck check,
+    DateTime day,
+    CheckReportInput input,
+  ) {
+    final span = _judgedSpan(check, day, input);
+    if (span == null) return null;
+    final scope = _Scope.of(input);
+    return CalendarCheckEvaluator.judge(
+      check,
+      span,
+      _sample(span, _allowlistOf([check]), input, scope),
+      today: scope.today,
+    );
+  }
+
+  /// What the period of [check] holding [day] counted; null where [period]
+  /// is.
+  CheckEvidence? evidence(
+    CalendarCheck check,
+    DateTime day,
+    CheckReportInput input,
+  ) {
+    final span = _judgedSpan(check, day, input);
+    if (span == null) return null;
+    final scope = _Scope.of(input);
+    return CalendarCheckEvaluator.evidence(
+      check,
+      span,
+      _sample(span, _allowlistOf([check]), input, scope),
+      today: scope.today,
+    );
+  }
+
+  DateRange? _judgedSpan(
+    CalendarCheck check,
+    DateTime day,
+    CheckReportInput input,
+  ) {
+    if (_blockOf(check, input) != null) return null;
+    final periods = _periodsOf(check, input);
+    final start = periods.startOf(day);
+    final since = periods.firstPeriodOf(
+      check,
+      events: input.events,
+      today: EventAgenda.dateOnly(input.today),
+    );
+    return start.isBefore(since) ? null : periods.spanOf(start);
+  }
+
+  /// [check]'s history, its newest [years] calendar years read (every one
+  /// when null), so a caller can yield a frame between asks: each year is
+  /// judged once and kept. The streak reads further years back only until a
+  /// missed period ends it; the best streak and the share kept wait for the
+  /// last year.
+  CheckHistory history(
+    CalendarCheck check,
+    CheckReportInput input, {
+    int? years,
+  }) {
+    final block = _blockOf(check, input);
+    if (block != null) return CheckHistory(check: check, block: block);
+    final scope = _Scope.of(input);
+    final allowlist = _allowlistOf([check]);
+    final periods = _periodsOf(check, input);
+    final since = periods.firstPeriodOf(
+      check,
+      events: input.events,
+      today: scope.today,
+    );
+    final all = _yearsOf(periods, since, scope.today);
+    final read = [
+      for (final year in all.take(years ?? all.length))
+        _year(check, year, periods, since, input, scope, allowlist),
+    ];
+    final complete = read.length == all.length;
+    final oldestFirst = [for (final year in read.reversed) ...year.periods];
+    return CheckHistory(
+      check: check,
+      since: since,
+      allYears: all,
+      years: List.unmodifiable(read),
+      streak: CalendarCheckEvaluator.streakOf(
+        _newestFirst(check, periods, since, input, scope, allowlist),
+      ),
+      bestStreak: complete
+          ? CalendarCheckEvaluator.bestStreakOf(oldestFirst)
+          : null,
+      shareKept: complete
+          ? CalendarCheckEvaluator.shareKept(oldestFirst)
+          : null,
+    );
+  }
+
+  /// The calendar years a history holds, newest first: from the year of
+  /// today's period's middle day back to that of the first period's.
+  static List<int> _yearsOf(
+    CalendarCheckPeriods periods,
+    DateTime since,
+    DateTime today,
+  ) {
+    final last = periods.middleOf(periods.startOf(today)).year;
+    final first = periods.middleOf(since).year;
+    return List.unmodifiable([for (var y = last; y >= first; y--) y]);
+  }
+
+  /// Every judged period back from today's, newest first, a year read only
+  /// when the walk reaches it.
+  Iterable<CheckPeriodResult> _newestFirst(
+    CalendarCheck check,
+    CalendarCheckPeriods periods,
+    DateTime since,
+    CheckReportInput input,
+    _Scope scope,
+    List<String> allowlist,
+  ) sync* {
+    for (final year in _yearsOf(periods, since, scope.today)) {
+      final judged = _year(
+        check,
+        year,
+        periods,
+        since,
+        input,
+        scope,
+        allowlist,
+      );
+      yield* judged.periods.reversed;
+    }
+  }
+
+  /// One calendar year of [check]'s periods — those whose middle day [year]
+  /// holds, from [since] up to today's — judged once per scope.
+  CheckHistoryYear _year(
+    CalendarCheck check,
+    int year,
+    CalendarCheckPeriods periods,
+    DateTime since,
+    CheckReportInput input,
+    _Scope scope,
+    List<String> allowlist,
+  ) {
+    final key = _YearKey(scope, check, year);
+    final cached = _years.get(key);
+    if (cached != null) return cached;
+    final today = scope.today;
+    final starts = [
+      for (final start in periods.periodsBetween(
+        DateTime.utc(year),
+        DateTime.utc(year, 12, 31),
+      ))
+        if (periods.middleOf(start).year == year &&
+            !start.isBefore(since) &&
+            !start.isAfter(today))
+          start,
+    ];
+    final results = starts.isEmpty
+        ? const <CheckPeriodResult>[]
+        : () {
+            final set = _sample(
+              (start: starts.first, end: periods.endOf(starts.last)),
+              allowlist,
+              input,
+              scope,
+            );
+            return [
+              for (final start in starts)
+                CalendarCheckEvaluator.judge(
+                  check,
+                  periods.spanOf(start),
+                  set,
+                  today: today,
+                ),
+            ];
+          }();
+    final judged = CheckHistoryYear(
+      year: year,
+      periods: List.unmodifiable(results),
+      kept: results.where((r) => r.state == CheckPeriodState.kept).length,
+      missed: results.where((r) => r.state == CheckPeriodState.missed).length,
+      excused: results.where((r) => r.state == CheckPeriodState.excused).length,
+    );
+    _years.put(key, judged);
+    return judged;
+  }
+
+  /// The preview of a number [rule] (§4.5): the newest [rows] occurrences,
+  /// today back `AnalyticsMetrics.lookbackDays`, whose text gives a value.
+  List<CheckPreviewRow> preview(
+    CheckRule rule,
+    CheckReportInput input, {
+    required int rows,
+  }) {
+    if (rule.number == null || rows <= 0) return const [];
+    final scope = _Scope.of(input);
+    final today = scope.today;
+    final DateRange span = (
+      start: DateTime.utc(
+        today.year,
+        today.month,
+        today.day - (AnalyticsMetrics.lookbackDays - 1),
+      ),
+      end: today,
+    );
+    return CalendarCheckEvaluator.preview(
+      rule,
+      span,
+      _sample(span, _allowlistFor([rule]), input, scope),
+      today: today,
+      rows: rows,
+    );
+  }
+
+  /// The samples of [span] under [allowlist], from the memo when the scope
+  /// has not moved; a span past the scan's cap is sampled in pieces.
+  CheckSampleSet _sample(
+    DateRange span,
+    List<String> allowlist,
+    CheckReportInput input,
+    _Scope scope,
+  ) {
+    final key = _SamplingKey(scope, span, allowlist);
+    final cached = _samplings.get(key);
+    if (cached != null) return cached;
+    final ids = allowlist.toSet();
+    ReportSampling? first;
+    final samples = <ReportSample>[];
+    for (
+      var start = span.start;
+      !start.isAfter(span.end);
+      start = DateTime.utc(
+        start.year,
+        start.month,
+        start.day + EventAgenda.maxRangeDays,
+      )
+    ) {
+      final pieceEnd = DateTime.utc(
+        start.year,
+        start.month,
+        start.day + EventAgenda.maxRangeDays - 1,
+      );
+      _scanCount++;
+      final sampling = CalendarReportService.sampling(
+        ReportRequest(
+          span: (
+            start: start,
+            end: pieceEnd.isAfter(span.end) ? span.end : pieceEnd,
+          ),
+          categoryIds: ids,
+          events: input.events,
+          today: scope.today,
+          weekStart: input.weekStart,
+          occurrenceRevision: input.occurrenceRevision,
+          membershipRevision: input.membershipRevision,
+          presenceRevision: input.presenceRevision,
+          isMissed: input.isMissed,
+          marksFor: input.marksFor,
+          skipsFor: input.skipsFor,
+          descriptionsFor: input.descriptionsFor,
+          profileOf: input.profileOf,
+        ),
+      );
+      first ??= sampling;
+      samples.addAll(sampling.samples);
+    }
+    final set = CheckSampleSet(
+      events: first!.events,
+      categoryOf: first.categoryOf,
+      overrides: first.overrides,
+      profiles: first.profiles,
+      samples: samples,
+    );
+    _samplings.put(key, set);
+    return set;
+  }
+
+  static CalendarCheckPeriods _periodsOf(
+    CalendarCheck check,
+    CheckReportInput input,
+  ) => CalendarCheckPeriods(check.period, weekStart: input.weekStart.weekday);
+
+  static CheckBlock? _blockOf(CalendarCheck check, CheckReportInput input) =>
+      CalendarCheckEvaluator.blockOf(
+        check,
+        isMyCategory: input.isMyCategory ?? _isMine,
+      );
+
+  static bool _isMine(String categoryId) {
+    final category = CalendarCategories.byId(categoryId);
+    return category != null && !category.fromPartner;
+  }
+
+  static List<String> _allowlistOf(List<CalendarCheck> checks) =>
+      _allowlistFor([for (final check in checks) ...check.rules]);
+
+  /// The union of [rules]' categories, sorted; empty — every category —
+  /// when one names none.
+  static List<String> _allowlistFor(Iterable<CheckRule> rules) {
+    final ids = <String>{};
+    for (final rule in rules) {
+      if (rule.categoryIds.isEmpty) return const [];
+      ids.addAll(rule.categoryIds);
+    }
+    return List.unmodifiable(ids.toList()..sort());
+  }
+}
+
+/// What every memo entry depends on: `CalendarReportService`'s scope facts —
+/// the three revisions, today, the events list's identity, the catalogue's,
+/// the holidays' and the profiles' revisions — and the week start and the
+/// readers, so a moved revision, another today or another list never serves
+/// a stale result.
+final class _Scope extends Equatable {
+  final DateTime today;
+  final CalendarWeekStart weekStart;
+  final int occurrenceRevision;
+  final int membershipRevision;
+  final int presenceRevision;
+  final _Same events;
+  final int categoriesRevision;
+  final int holidaysRevision;
+  final int profilesRevision;
+  final List<Object?> readers;
+
+  const _Scope._({
+    required this.today,
+    required this.weekStart,
+    required this.occurrenceRevision,
+    required this.membershipRevision,
+    required this.presenceRevision,
+    required this.events,
+    required this.categoriesRevision,
+    required this.holidaysRevision,
+    required this.profilesRevision,
+    required this.readers,
+  });
+
+  factory _Scope.of(CheckReportInput input) => _Scope._(
+    today: EventAgenda.dateOnly(input.today),
+    weekStart: input.weekStart,
+    occurrenceRevision: input.occurrenceRevision,
+    membershipRevision: input.membershipRevision,
+    presenceRevision: input.presenceRevision,
+    events: _Same(input.events),
+    categoriesRevision: CalendarCategories.revision,
+    holidaysRevision: PublicHolidays.revision,
+    profilesRevision: CategoryProfiles.revision,
+    readers: [
+      input.isMissed,
+      input.marksFor,
+      input.skipsFor,
+      input.descriptionsFor,
+      input.profileOf,
+      input.isMyCategory,
+    ],
+  );
+
+  @override
+  List<Object?> get props => [
+    today,
+    weekStart,
+    occurrenceRevision,
+    membershipRevision,
+    presenceRevision,
+    events,
+    categoriesRevision,
+    holidaysRevision,
+    profilesRevision,
+    readers,
+  ];
+}
+
+final class _SamplingKey extends Equatable {
+  final _Scope scope;
+  final DateRange span;
+  final List<String> allowlist;
+
+  const _SamplingKey(this.scope, this.span, this.allowlist);
+
+  @override
+  List<Object?> get props => [scope, span, allowlist];
+}
+
+/// One judged year: the check by value, so an edited check misses.
+final class _YearKey extends Equatable {
+  final _Scope scope;
+  final CalendarCheck check;
+  final int year;
+
+  const _YearKey(this.scope, this.check, this.year);
+
+  @override
+  List<Object?> get props => [scope, check, year];
+}
+
+/// Equal only to itself: a value compare would walk every event.
+final class _Same {
+  final Object value;
+
+  const _Same(this.value);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Same && identical(other.value, value);
+
+  @override
+  int get hashCode => identityHashCode(value);
+}

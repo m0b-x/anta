@@ -130,6 +130,17 @@ final class ReportRequest {
        );
 }
 
+/// What [CalendarReportService.sampling] hands out: the events in scope by
+/// id, each one's resolved category, the per-day texts, every resolved
+/// category's effective profile, and the samples of the span.
+typedef ReportSampling = ({
+  Map<String, CalendarEvent> events,
+  Map<String, String> categoryOf,
+  Map<String, Map<DateTime, String>> overrides,
+  Map<String, EffectiveProfile> profiles,
+  List<ReportSample> samples,
+});
+
 /// Turns the live calendar — the events, the presence, skip and description
 /// facades, the category catalogue — into a [ReportInput], folds it through
 /// [CalendarReportBuilder], and remembers the result, so stepping ◄ then ►
@@ -442,6 +453,28 @@ class CalendarReportService {
   /// span from it — and for tests.
   static ReportInput sampleInput(ReportRequest request) =>
       _input(request, _Window.of(request));
+
+  /// The scoped events and the samples of [request]'s span, from the very
+  /// scoping and sampler [report] folds — nothing else: no lookback, money,
+  /// compare or memo. The calendar checks count from it, so a check's times
+  /// are the Report's Events by construction
+  /// (`docs/calendar-checks-roadmap.md` §4.4). The scan's cap,
+  /// `EventAgenda.maxRangeDays`, holds: a caller asks for no longer span.
+  static ReportSampling sampling(ReportRequest request) {
+    final scoped = _Scoped.of(request);
+    return (
+      events: scoped.byId,
+      categoryOf: scoped.categoryOf,
+      overrides: scoped.overrides,
+      profiles: scoped.profiles,
+      samples: _samples(
+        scoped,
+        request.span,
+        EventAgenda.dateOnly(request.today),
+        null,
+      ),
+    );
+  }
 
   /// The spans a report of [period] folds: its own, and the one a step back
   /// that the deltas compare against (D28), or null where the period has no
