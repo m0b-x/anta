@@ -11,11 +11,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/json_keys.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/sync_binding.dart';
 import 'package:anta/services/backup_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_service.dart';
@@ -420,6 +423,19 @@ void main() {
             fault: null,
           ),
           (
+            section: 'calendarChecks',
+            rows: [
+              {'id': 'tbl-ck-ok', 'name': 'Kept', 'payload': '{"v":1}'},
+              {'id': 5, 'name': 'Damaged'},
+              {'id': '', 'name': 'Nameless'},
+            ],
+            damaged: 2,
+            landed: {
+              'calendar_checks.id': {'tbl-ck-ok'},
+            },
+            fault: null,
+          ),
+          (
             section: 'vocabularies',
             rows: [
               {
@@ -810,6 +826,16 @@ void main() {
     final calendar = await CalendarEventService.getInstance();
     final categories = await CategoryService.getInstance();
     final templates = await EventTemplateService.getInstance();
+    final checks = await CalendarCheckService.getInstance();
+    const rule = CheckRule(categoryIds: {'cardio'});
+    final keptCheck = await checks.create(
+      CalendarCheck(
+        id: '',
+        name: 'Atomic kept check',
+        rules: const [rule],
+        createdAt: DateTime(2026),
+      ),
+    );
     // A database error in the last section, after every other section was
     // written and its cache refilled inside the transaction: the holiday
     // import's wipe meets a row this trigger refuses to delete.
@@ -862,6 +888,17 @@ void main() {
       'eventTemplates': [
         {'id': 'atomic-t', 'name': 'Atomic template', 'category': 'other'},
       ],
+      'calendarChecks': [
+        {
+          'id': 'atomic-ck',
+          'name': 'Atomic check',
+          'payload': CalendarCheck(
+            id: 'atomic-ck',
+            rules: const [rule],
+            createdAt: DateTime(2026),
+          ).encodePayload(),
+        },
+      ],
       'publicHolidays': [],
     };
 
@@ -899,6 +936,17 @@ void main() {
       isNot(contains('atomic-cat')),
     );
     expect(templates.templates.map((t) => t.id), isNot(contains('atomic-t')));
+    expect(CalendarChecks.byId('atomic-ck'), isNull);
+    expect(checks.checks.map((c) => c.id), isNot(contains('atomic-ck')));
+    expect(
+      (await db.calendarCheckDao.getAll()).map((c) => c.id),
+      allOf(contains(keptCheck!.id), isNot(contains('atomic-ck'))),
+    );
+    expect(
+      CalendarChecks.byId(keptCheck.id)?.name,
+      'Atomic kept check',
+      reason: 'the check that existed before is published again',
+    );
 
     final retried = await restore(archive());
     expect(retried.success, isTrue, reason: '${retried.error}');
@@ -906,6 +954,7 @@ void main() {
     expect(await notes(), 1);
     expect(await db.userSettingsDao.getValue('safety_atomic'), 'after');
     expect(counters.counters.map((c) => c.id), ['atomic-c']);
+    expect(CalendarChecks.all.map((c) => c.id), ['atomic-ck']);
     final note = await restoredNote(db, 'Atomic note');
     expect(
       calendar.events.where((e) => e.id == 'atomic-e').map((e) => e.noteId),

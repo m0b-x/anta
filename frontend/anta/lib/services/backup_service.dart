@@ -177,7 +177,8 @@ class BackupService {
   /// flush is drained first. Offered anywhere the app is in use (settings),
   /// the write chains of `CategoryService`, `CategoryProfileService`,
   /// `FilterPresetService`, `OverviewViewService`, `EventDigestService` and
-  /// `CalendarCheckService` would have to be drained before the transaction opens too.
+  /// `CalendarCheckService` would have to be drained before the transaction
+  /// opens too.
   ///
   /// Once the unbind has run, the queue is cleared, the floor written and the
   /// calendar told whether the restore succeeded or not. After a rollback
@@ -717,6 +718,7 @@ class BackupService {
           'filter presets': ?presets?.reload,
           'overview views': ?views?.reload,
           'digests': ?digests?.reload,
+          'checks': ?checks?.reload,
           'vocabularies': ?vocabularyLists?.reload,
           if (events != null) 'events': CalendarEventService.refreshAfterSync,
           'occurrences': ?occurrences?.reload,

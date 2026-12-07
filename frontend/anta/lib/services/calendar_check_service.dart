@@ -37,7 +37,13 @@ class CalendarCheckService {
 
   late CalendarCheckDao _dao;
 
-  CalendarCheckService._();
+  /// The [_generation] and [DatabaseLifecycle.generation] this instance was
+  /// built in; once either moves, it is a leftover and [_load] publishes
+  /// nothing.
+  final int _bornIn;
+  final int _bornInLifecycle;
+
+  CalendarCheckService._(this._bornIn, this._bornInLifecycle);
 
   static Future<CalendarCheckService> getInstance() =>
       _createOnce(AppDatabase.getInstance);
@@ -80,7 +86,7 @@ class CalendarCheckService {
       try {
         final db = await open();
         if (overtaken()) return await restart();
-        final service = CalendarCheckService._();
+        final service = CalendarCheckService._(generation, lifecycle);
         service._dao = db.calendarCheckDao;
         await service._load();
         if (overtaken()) return await restart();
@@ -143,12 +149,20 @@ class CalendarCheckService {
   /// Re-reads the table and publishes it. A read that fails publishes
   /// nothing and keeps the cache it had: an empty facade would read as "no
   /// checks" to whatever plans from it.
+  ///
+  /// Nor does a read of an instance a [reset] or a database switch has
+  /// retired: a write chain of the old instance that lands after the switch
+  /// would otherwise refill the facade the switch had just cleared.
   Future<void> _load() async {
     final List<CalendarCheckRow> rows;
     try {
       rows = await _dao.getAll();
     } catch (e) {
       debugPrint('[CalendarCheckService] Load error: $e');
+      return;
+    }
+    if (_bornIn != _generation ||
+        _bornInLifecycle != DatabaseLifecycle.generation) {
       return;
     }
     _cache = List.unmodifiable(rows.map(_rowToCheck));
@@ -161,37 +175,50 @@ class CalendarCheckService {
   /// creation time are ignored.
   ///
   /// Returns `null` when the table already holds [CheckMetrics.maxChecks],
-  /// or when [draft] would store a payload this build could not read back —
-  /// refusals the caller reports.
+  /// or when [draft] cannot be stored as a payload this build reads back —
+  /// refusals the caller reports. What is stored and published is the
+  /// normalised check ([_normalised]), not the draft.
   Future<CalendarCheck?> create(CalendarCheck draft) {
     return _serialize(() async {
-      if (isFull || !_readsBack(draft)) return null;
+      if (isFull) return null;
       final id = _uuid.v4();
-      final check = draft.copyWith(
-        id: id,
-        name: draft.name.trim(),
-        sortOrder: await _dao.nextSortOrder(),
-        createdAt: DateTime.now(),
+      final check = _normalised(
+        draft.copyWith(
+          id: id,
+          name: draft.name.trim(),
+          sortOrder: await _dao.nextSortOrder(),
+          createdAt: DateTime.now(),
+        ),
       );
+      if (check == null) return null;
       await _dao.upsertCheck(_toCompanion(check));
       await _load();
       return CalendarChecks.byId(id) ?? check;
     });
   }
 
-  /// Writes [check] back in place — an edit. Keeps its `created_at`.
+  /// Writes [check] back in place — an edit. Keeps its `created_at`, and
+  /// takes `enabled` and the position from the live row: the editor's copy
+  /// can be older than a pause made while it was open, and [setEnabled] is
+  /// the one writer of `enabled`. The name is trimmed as [create] trims it.
   ///
   /// Refused (`false`) for a check no longer live — the editor may be open
   /// on a row a pull tombstones underneath it, and the upsert would
   /// resurrect it — for one whose stored row this build cannot read, and
-  /// for a draft that would not read back.
+  /// for a draft that cannot be stored readable.
   Future<bool> save(CalendarCheck check) {
     return _serialize(() async {
       final stored = _liveById(check.id);
-      if (stored == null || !stored.isReadable || !_readsBack(check)) {
-        return false;
-      }
-      await _dao.upsertCheck(_toCompanion(check));
+      if (stored == null || !stored.isReadable) return false;
+      final normalised = _normalised(
+        check.copyWith(
+          name: check.name.trim(),
+          enabled: stored.enabled,
+          sortOrder: stored.sortOrder,
+        ),
+      );
+      if (normalised == null) return false;
+      await _dao.upsertCheck(_toCompanion(normalised));
       await _load();
       return true;
     });
@@ -225,16 +252,34 @@ class CalendarCheckService {
     return null;
   }
 
-  /// Whether [check]'s payload decodes readable here: a draft with no rule,
-  /// too many, or a number rule without its number would otherwise be
-  /// stored as a row nothing may write again.
-  static bool _readsBack(CalendarCheck check) {
-    return CalendarCheck.fromRow(
+  /// [check] as this build reads it back from its own payload, or `null`
+  /// when that payload cannot be written (a NaN or infinite number) or does
+  /// not decode readable (no rule, too many, a number rule without its
+  /// number) — a row nothing could write again.
+  ///
+  /// Decoding clamps what encoding writes as given (a target, an offset, the
+  /// left-out days), so storing the draft would publish one check and keep
+  /// another: the next save of the unchanged model would rewrite the row and
+  /// bump its version, a no-op that wins merges once checks sync. Storing
+  /// the read-back makes saving a published check again the DAO's unchanged
+  /// save.
+  static CalendarCheck? _normalised(CalendarCheck check) {
+    final String payload;
+    try {
+      payload = check.encodePayload();
+    } catch (e) {
+      debugPrint('[CalendarCheckService] Not storable: $e');
+      return null;
+    }
+    final decoded = CalendarCheck.fromRow(
       id: check.id,
       name: check.name,
-      payload: check.encodePayload(),
+      payload: payload,
+      enabled: check.enabled,
+      sortOrder: check.sortOrder,
       createdAt: check.createdAt,
-    ).isReadable;
+    );
+    return decoded.isReadable ? decoded : null;
   }
 
   // ── Backup export / import ───────────────────────────────────────────

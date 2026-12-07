@@ -172,6 +172,141 @@ void main() {
     expect(await service.setEnabled(id, false), isFalse);
   });
 
+  test('save takes enabled and the position from the live row', () async {
+    final id = await save();
+    final editorCopy = CalendarChecks.byId(id)!;
+    await service.setEnabled(id, false);
+
+    expect(
+      await service.save(editorCopy.copyWith(name: 'Edited', sortOrder: 42)),
+      isTrue,
+    );
+
+    final saved = CalendarChecks.byId(id)!;
+    expect(saved.name, 'Edited');
+    expect(saved.enabled, isFalse, reason: 'a pause the editor never saw');
+    expect(saved.sortOrder, editorCopy.sortOrder);
+    final stored = await row(id);
+    expect(stored.enabled, isFalse);
+    expect(stored.sortOrder, editorCopy.sortOrder);
+  });
+
+  test('save trims the name, and a name of spaces is no name', () async {
+    final id = await save();
+
+    await service.save(CalendarChecks.byId(id)!.copyWith(name: '  Legs '));
+    expect(CalendarChecks.byId(id)!.name, 'Legs');
+    expect((await row(id)).name, 'Legs');
+
+    await service.save(CalendarChecks.byId(id)!.copyWith(name: '   '));
+    expect(CalendarChecks.byId(id)!.name, '');
+    expect((await row(id)).name, '');
+  });
+
+  group('what is stored is what is published', () {
+    CheckRule numberRule({num threshold = 30}) => CheckRule(
+      measure: CheckMeasure.number,
+      number: CheckNumber(key: 'minutes', threshold: threshold),
+    );
+    final first = DateTime.utc(2020);
+    final clamped = <String, CalendarCheck>{
+      'a target over the most': cardio.copyWith(
+        rules: const [CheckRule(target: 2000000)],
+      ),
+      'a target below 0': cardio.copyWith(
+        rules: const [
+          CheckRule(comparison: CheckComparison.atMost, target: -3),
+        ],
+      ),
+      'a threshold over the most': cardio.copyWith(
+        rules: [numberRule(threshold: 2000000)],
+      ),
+      "a reminder's offset past its period": cardio.copyWith(
+        reminder: const CheckNotice(on: true, offset: 20),
+      ),
+      "a result's offset past the day after": cardio.copyWith(
+        result: const CheckNotice(on: true, offset: 5),
+      ),
+      'more left-out days than the most': cardio.copyWith(
+        excused: {
+          for (var i = 0; i < CheckMetrics.maxExcused + 5; i++)
+            DateTime.utc(first.year, first.month, first.day + i),
+        },
+      ),
+    };
+
+    for (final MapEntry(key: what, value: draft) in clamped.entries) {
+      test('— $what', () async {
+        final created = (await service.create(draft))!;
+        expect(
+          created.encodePayload(),
+          isNot(draft.encodePayload()),
+          reason: 'the draft was stored normalised, not as given',
+        );
+
+        final stored = await row(created.id);
+        final readBack = CalendarCheck.fromRow(
+          id: stored.id,
+          name: stored.name,
+          payload: stored.payload,
+          enabled: stored.enabled,
+          sortOrder: stored.sortOrder,
+          createdAt: stored.createdAt,
+        );
+        expect(CalendarChecks.byId(created.id), readBack);
+        expect(stored.payload, readBack.encodePayload());
+
+        final before = CalendarChecks.revision;
+        expect(await service.save(CalendarChecks.byId(created.id)!), isTrue);
+        final again = await row(created.id);
+        expect(again.version, stored.version);
+        expect(again.hlcTimestamp, stored.hlcTimestamp);
+        expect(CalendarChecks.revision, before);
+      });
+    }
+
+    test('a NaN or infinite number is refused, never thrown', () async {
+      final id = await save();
+      final live = CalendarChecks.byId(id)!;
+      final version = (await row(id)).version;
+
+      for (final bad in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        for (final rule in [
+          CheckRule(target: bad),
+          numberRule(threshold: bad),
+        ]) {
+          final draft = cardio.copyWith(rules: [rule]);
+          expect(await service.create(draft), isNull, reason: '$rule');
+          expect(
+            await service.save(live.copyWith(rules: [rule])),
+            isFalse,
+            reason: '$rule',
+          );
+        }
+      }
+
+      expect(service.checks.map((c) => c.id), [id]);
+      expect((await row(id)).version, version);
+      expect(await service.setEnabled(id, false), isTrue);
+      expect(await service.exportData(), hasLength(1));
+    });
+  });
+
+  test('a read a reset overtook publishes nothing', () async {
+    final writing = service.create(cardio);
+    CalendarCheckService.reset();
+    final revision = CalendarChecks.revision;
+
+    await writing;
+
+    expect(CalendarChecks.all, isEmpty);
+    expect(CalendarChecks.revision, revision);
+  });
+
   group('an unreadable row', () {
     test('lists, disabled, and nothing but a delete writes it', () async {
       await storeUnreadable('future');

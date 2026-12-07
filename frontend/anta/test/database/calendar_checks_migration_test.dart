@@ -11,7 +11,7 @@ import 'support/db_test_support.dart';
 /// fresh one without it. The step holds that table and nothing else: a v58
 /// database's other rows, its outbox and its indexes come through untouched,
 /// a re-run keeps the checks it finds, and the frozen DDL is the table
-/// `createAll` makes, column for column.
+/// `createAll` makes, column for column and constraint for constraint.
 void main() {
   late AppDatabase db;
 
@@ -120,6 +120,54 @@ void main() {
       reason: 'notifies sits right after enabled',
     );
   });
+
+  Future<String> createSql() async {
+    final row = await db
+        .customSelect(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' "
+          "AND name = 'calendar_checks'",
+        )
+        .getSingle();
+    return row.read<String>('sql');
+  }
+
+  /// The statement SQLite keeps, its quoting and whitespace aside.
+  String normalised(String sql) => sql
+      .replaceAll('"', '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAllMapped(RegExp(r' ?([(),]) ?'), (m) => m[1]!)
+      .trim();
+
+  test('the migrated table is the created one, constraints included', () async {
+    final created = await createSql();
+
+    await db.customStatement('DROP TABLE calendar_checks');
+    await runV59();
+
+    expect(normalised(await createSql()), normalised(created));
+  });
+
+  for (final column in ['enabled', 'notifies', 'is_deleted']) {
+    for (final migrated in [false, true]) {
+      test('a $column of 2 is refused on a '
+          '${migrated ? 'migrated' : 'fresh'} table', () async {
+        if (migrated) {
+          await db.customStatement('DROP TABLE calendar_checks');
+          await runV59();
+        }
+
+        await expectLater(
+          db.customStatement(
+            'INSERT INTO calendar_checks '
+            '(id, payload, created_at, updated_at, hlc_timestamp, device_id, '
+            '$column) '
+            "VALUES ('c1', '{}', 0, 0, 'h', 'd', 2)",
+          ),
+          throwsA(anything),
+        );
+      });
+    }
+  }
 
   test(
     'a raw insert that omits the defaults relies on the frozen DDL',

@@ -4,6 +4,7 @@ import 'package:anta/constants/json_keys.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/item_label.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
 import 'package:anta/services/category_service.dart';
@@ -113,6 +114,8 @@ Future<Map<String, dynamic>> exportBackupArchive() async {
       .exportData();
   final eventDigests = await (await EventDigestService.getInstance())
       .exportData();
+  final calendarChecks = await (await CalendarCheckService.getInstance())
+      .exportData();
   final vocabularies = await (await VocabularyService.getInstance())
       .exportData();
 
@@ -161,6 +164,9 @@ Future<Map<String, dynamic>> exportBackupArchive() async {
     'overviewViews': overviewViews,
     // Purely additive (v42), self-contained.
     'eventDigests': eventDigests,
+    // Purely additive (v59), self-contained but for the category ids in a
+    // payload.
+    'calendarChecks': calendarChecks,
     // Purely additive (v32): each entry nests its own terms.
     'vocabularies': vocabularies,
   };

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -217,6 +218,68 @@ void main() {
       );
       expect(reopened.hlc.seedAhead, greaterThan(Duration.zero));
     });
+
+    // A check queues nothing until the checks' sync slice
+    // (`docs/calendar-checks-roadmap.md` W), so each of its writes has to
+    // store the clock itself.
+    CalendarChecksCompanion check(String id, String name) =>
+        CalendarChecksCompanion(
+          id: Value(id),
+          name: Value(name),
+          payload: const Value('{"v":1}'),
+        );
+    Future<String> checkStamp(AppDatabase db) async {
+      final row = await db
+          .customSelect(
+            "SELECT hlc_timestamp FROM calendar_checks WHERE id = 'c1'",
+          )
+          .getSingle();
+      return row.read<String>('hlc_timestamp');
+    }
+
+    final checkWrites = <String, Future<void> Function(AppDatabase)>{
+      'upsertCheck': (db) =>
+          db.calendarCheckDao.upsertCheck(check('c1', 'Before')),
+      'setEnabled': (db) async {
+        await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
+        await db.calendarCheckDao.setEnabled('c1', false);
+      },
+      'softDeleteById': (db) async {
+        await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
+        await db.calendarCheckDao.softDeleteById('c1');
+      },
+      'importAll': (db) => db.calendarCheckDao.importAll([
+        check('c1', 'Before').copyWith(
+          createdAt: Value(DateTime(2026)),
+          updatedAt: Value(DateTime(2026)),
+        ),
+      ]),
+    };
+    for (final MapEntry(key: name, value: write) in checkWrites.entries) {
+      test('a restart with the wall behind stamps a check above its row, '
+          'after $name', () async {
+        final first = AppDatabase.forTesting(NativeDatabase(file));
+        await write(first);
+        final stored = await checkStamp(first);
+        expect(await lastHlc(first), stored);
+        await first.close();
+
+        final reopened = AppDatabase.forTesting(
+          NativeDatabase(file),
+          wallClock: () => behind,
+        );
+        addTearDown(reopened.close);
+        await reopened.seedClockFromStore();
+        await reopened.calendarCheckDao.upsertCheck(check('c1', 'After'));
+
+        final after = await checkStamp(reopened);
+        expect(after.compareTo(stored), greaterThan(0));
+        final outbox = await reopened
+            .customSelect('SELECT COUNT(*) AS n FROM sync_outbox')
+            .getSingle();
+        expect(outbox.read<int>('n'), 0, reason: 'the clock, never the queue');
+      });
+    }
 
     test('an upgrade seeds before its first step', () async {
       final stored = await writeOnce();

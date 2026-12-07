@@ -2497,25 +2497,28 @@ class DatabaseMigrations {
   /// wire until that slice (record W).
   ///
   /// The DDL is frozen at this version and must never be re-derived from the
-  /// live Drift declaration; it equals what `createAll` makes, column for
-  /// column. Idempotent by `CREATE TABLE IF NOT EXISTS`.
+  /// live Drift declaration; it is what `createAll` makes, written as Drift
+  /// writes it — the boolean columns' `CHECK`s and the trailing primary key
+  /// included — so a migrated table is a fresh one's to the constraint.
+  /// Idempotent by `CREATE TABLE IF NOT EXISTS`.
   Future<void> _migrateV58ToV59(Migrator m, GeneratedDatabase db) async {
     await _db.customStatement('''
-      CREATE TABLE IF NOT EXISTS calendar_checks (
-        id TEXT NOT NULL PRIMARY KEY,
-        name TEXT NOT NULL DEFAULT '',
-        payload TEXT NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        notifies INTEGER NOT NULL DEFAULT 0,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        hlc_timestamp TEXT NOT NULL,
-        device_id TEXT NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1,
-        is_deleted INTEGER NOT NULL DEFAULT 0,
-        deleted_at INTEGER NULL,
-        owner_id TEXT NULL
+      CREATE TABLE IF NOT EXISTS "calendar_checks" (
+        "id" TEXT NOT NULL,
+        "name" TEXT NOT NULL DEFAULT '',
+        "payload" TEXT NOT NULL,
+        "enabled" INTEGER NOT NULL DEFAULT 1 CHECK ("enabled" IN (0, 1)),
+        "notifies" INTEGER NOT NULL DEFAULT 0 CHECK ("notifies" IN (0, 1)),
+        "sort_order" INTEGER NOT NULL DEFAULT 0,
+        "created_at" INTEGER NOT NULL,
+        "updated_at" INTEGER NOT NULL,
+        "hlc_timestamp" TEXT NOT NULL,
+        "device_id" TEXT NOT NULL,
+        "version" INTEGER NOT NULL DEFAULT 1,
+        "is_deleted" INTEGER NOT NULL DEFAULT 0 CHECK ("is_deleted" IN (0, 1)),
+        "deleted_at" INTEGER NULL,
+        "owner_id" TEXT NULL,
+        PRIMARY KEY ("id")
       )
     ''');
   }

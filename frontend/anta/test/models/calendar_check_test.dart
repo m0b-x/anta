@@ -319,6 +319,117 @@ void main() {
       expectUnreadable(jsonEncode(json), 'target text');
     });
 
+    Map<String, dynamic> withRule(
+      String key,
+      Object? value, {
+      bool remove = false,
+    }) {
+      final json = valid();
+      final rule = (json['rules'] as List).first as Map;
+      if (remove) {
+        rule.remove(key);
+      } else {
+        rule[key] = value;
+      }
+      return json;
+    }
+
+    Map<String, dynamic> withNum(
+      String key,
+      Object? value, {
+      bool remove = false,
+    }) {
+      final json = valid();
+      final number = ((json['rules'] as List).first as Map)['num'] as Map;
+      if (remove) {
+        number.remove(key);
+      } else {
+        number[key] = value;
+      }
+      return json;
+    }
+
+    test('a version of 0 or below', () {
+      expectUnreadable(jsonEncode(valid()..['v'] = 0), 'v 0');
+      expectUnreadable(jsonEncode(valid()..['v'] = -1), 'v -1');
+    });
+
+    test('a required field missing', () {
+      expectUnreadable(jsonEncode(valid()..remove('match')), 'match');
+      expectUnreadable(jsonEncode(valid()..remove('period')), 'period');
+      expectUnreadable(jsonEncode(valid()..remove('start')), 'start');
+      for (final key in ['cats', 'measure', 'cmp', 'target']) {
+        expectUnreadable(jsonEncode(withRule(key, null, remove: true)), key);
+      }
+      for (final key in ['mode', 'key', 'use']) {
+        expectUnreadable(
+          jsonEncode(withNum(key, null, remove: true)),
+          'num.$key',
+        );
+      }
+    });
+
+    test('categories that are not a list of non-empty strings', () {
+      expectUnreadable(jsonEncode(withRule('cats', 'cardio')), 'a string');
+      expectUnreadable(jsonEncode(withRule('cats', ['cardio', 5])), 'a number');
+      expectUnreadable(jsonEncode(withRule('cats', ['cardio', ''])), 'empty');
+      expectUnreadable(
+        jsonEncode(withRule('cats', ['cardio', null])),
+        'a null entry',
+      );
+    });
+
+    test('a filter, a num or a threshold of the wrong type', () {
+      expectUnreadable(jsonEncode(withRule('contains', 5)), 'contains');
+      expectUnreadable(jsonEncode(withRule('num', 'label')), 'num');
+      expectUnreadable(jsonEncode(withNum('key', 3)), 'num.key');
+      expectUnreadable(jsonEncode(withNum('threshold', '30')), 'threshold');
+    });
+
+    test('a notice, or a field of one, of the wrong type', () {
+      for (final notice in ['result', 'reminder']) {
+        expectUnreadable(jsonEncode(valid()..[notice] = 'loud'), notice);
+        for (final (key, value) in [
+          ('on', 'yes'),
+          ('on', 1),
+          ('offset', '1'),
+          ('offset', 1.5),
+          ('minute', '1200'),
+          ('minute', 1200.5),
+        ]) {
+          final json = valid();
+          (json[notice] as Map)[key] = value;
+          expectUnreadable(jsonEncode(json), '$notice.$key $value');
+        }
+      }
+    });
+
+    test('left-out days that are not a list of days', () {
+      expectUnreadable(
+        jsonEncode(valid()..['excused'] = '2026-11-23'),
+        'a string',
+      );
+      for (final entry in ['not a day', '2026-13-01', '2026-2-3', 20261123]) {
+        expectUnreadable(
+          jsonEncode(valid()..['excused'] = ['2026-11-23', entry]),
+          'entry $entry',
+        );
+      }
+    });
+
+    test('a start day that is not a day, whatever the start', () {
+      for (final day in ['tomorrow', 20260228, '2026-02-30']) {
+        expectUnreadable(
+          jsonEncode(
+            valid()
+              ..['start'] = 'firstEvent'
+              ..['startDay'] = day,
+          ),
+          'startDay $day',
+        );
+      }
+    });
+
     test('a row the stored switch says is on still decodes off', () {
       expect(decode('{"v":2}', enabled: true).enabled, isFalse);
     });
@@ -376,15 +487,47 @@ void main() {
       }
     });
 
-    test('a missing or damaged notice is off', () {
+    test('a missing notice is off', () {
       final json = payloadOf(full)
         ..remove('result')
-        ..['reminder'] = 'loud';
+        ..['reminder'] = null;
       final back = decode(jsonEncode(json));
       expect(back.isReadable, isTrue);
       expect(back.result.on, isFalse);
       expect(back.reminder.on, isFalse);
       expect(back.notifies, isFalse);
+    });
+
+    test("a notice's missing fields take their defaults", () {
+      final json = payloadOf(full)
+        ..['result'] = <String, Object?>{}
+        ..['reminder'] = {'on': true, 'offset': null};
+      final back = decode(jsonEncode(json));
+      expect(back.isReadable, isTrue);
+      expect(back.result, const CheckNotice());
+      expect(back.reminder, const CheckNotice(on: true));
+    });
+
+    test('the optional fields take their defaults when absent', () {
+      final json = payloadOf(full)
+        ..['start'] = 'firstEvent'
+        ..remove('startDay')
+        ..remove('excused');
+      final rule = (json['rules'] as List).first as Map;
+      rule.remove('contains');
+      (rule['num'] as Map).remove('threshold');
+      final last = (json['rules'] as List).last as Map;
+      last['cats'] = [];
+      last['contains'] = null;
+
+      final back = decode(jsonEncode(json));
+      expect(back.isReadable, isTrue);
+      expect(back.startDay, isNull);
+      expect(back.excused, isEmpty);
+      expect(back.rules.first.contains, '');
+      expect(back.rules.first.number!.threshold, 0);
+      expect(back.rules.last.categoryIds, isEmpty, reason: 'every category');
+      expect(back.rules.last.contains, '');
     });
 
     test('left-out days past the most keep the newest', () {
@@ -396,8 +539,6 @@ void main() {
       final json = payloadOf(full)
         ..['excused'] = [
           for (final day in days.reversed) CalendarCheck.dayKey(day),
-          'not a day',
-          '2026-13-01',
         ];
 
       final back = decode(jsonEncode(json));

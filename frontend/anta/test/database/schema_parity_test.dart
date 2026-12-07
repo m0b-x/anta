@@ -613,6 +613,49 @@ void main() {
     expect(byName['id']!.read<int>('pk'), 1);
   });
 
+  test('the checks table matches its frozen migration DDL', () async {
+    // Frozen at v59: the digests' row plus `notifies`, born with `owner_id`,
+    // so it is pinned here rather than dropped as a later ALTER's.
+    final columns = await db
+        .customSelect('PRAGMA table_info(calendar_checks)')
+        .get();
+    final byName = {for (final row in columns) row.read<String>('name'): row};
+
+    expect(byName.keys.toList(), [
+      'id',
+      'name',
+      'payload',
+      'enabled',
+      'notifies',
+      'sort_order',
+      'created_at',
+      'updated_at',
+      'hlc_timestamp',
+      'device_id',
+      'version',
+      'is_deleted',
+      'deleted_at',
+      'owner_id',
+    ]);
+
+    for (final name in byName.keys) {
+      expect(
+        byName[name]!.read<int>('notnull'),
+        name == 'deleted_at' || name == 'owner_id' ? 0 : 1,
+        reason: 'calendar_checks.$name nullability',
+      );
+    }
+    expect(byName['name']!.read<String>('dflt_value'), "''");
+    expect(byName['enabled']!.read<String>('dflt_value'), '1');
+    expect(byName['notifies']!.read<String>('dflt_value'), '0');
+    expect(byName['sort_order']!.read<String>('dflt_value'), '0');
+    expect(byName['version']!.read<String>('dflt_value'), '1');
+    expect(byName['is_deleted']!.read<String>('dflt_value'), '0');
+    expect(byName['hlc_timestamp']!.readNullable<String>('dflt_value'), isNull);
+    expect(byName['device_id']!.readNullable<String>('dflt_value'), isNull);
+    expect(byName['id']!.read<int>('pk'), 1);
+  });
+
   test('the registration table matches its frozen migration DDL', () async {
     // The one calendar table with **no** CRDT block, and that is the feature:
     // it mirrors a single device's OS scheduler, is never exported or merged,

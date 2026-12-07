@@ -223,8 +223,16 @@ void main() {
     expect(imported.hlcTimestamp, isNotEmpty);
   });
 
+  Future<int> queuedInAll() async {
+    final row = await db
+        .customSelect('SELECT COUNT(*) AS n FROM sync_outbox')
+        .getSingle();
+    return row.read<int>('n');
+  }
+
   test('no write of a check reaches sync_outbox', () async {
     final dao = db.calendarCheckDao;
+    final before = await queuedInAll();
     await dao.upsertCheck(check('c1'));
     await dao.upsertCheck(check('c1', name: 'Edited'));
     await dao.setEnabled('c1', false);
@@ -239,6 +247,11 @@ void main() {
     await dao.deleteAll();
 
     expect(await queued('calendar_checks'), 0);
+    expect(
+      await queuedInAll(),
+      before,
+      reason: 'no entry under any other name either',
+    );
     // The query is not vacuous: the digests' twin write is queued under it.
     await db.eventDigestDao.upsertDigest(
       const EventDigestsCompanion(id: Value('d1'), payload: Value('{}')),

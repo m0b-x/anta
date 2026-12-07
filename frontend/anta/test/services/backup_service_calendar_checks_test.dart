@@ -14,6 +14,8 @@ import 'package:anta/services/backup_service.dart';
 import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/counter_service.dart';
 
+import 'support/backup_archive.dart';
+
 /// `BackupService.importFromJson` reads `calendarChecks` beside
 /// `eventDigests` with the same rule (`docs/calendar-checks-roadmap.md`
 /// §4.2): present, it replaces the checks; absent, it leaves them alone.
@@ -110,6 +112,24 @@ void main() {
     expect(restored.createdAt, DateTime(2025, 6, 1));
     expect(restored.rules.single.measure, CheckMeasure.days);
     expect(CalendarChecks.anyNotifying, isTrue);
+  });
+
+  test('an archive the app wrote restores its checks as they were', () async {
+    await seed('First');
+    final paused = await seed('Paused');
+    final service = await CalendarCheckService.getInstance();
+    await service.setEnabled(paused, false);
+    final before = service.checks;
+    final exported = await exportBackupArchive();
+    await (await AppDatabase.getInstance()).calendarCheckDao.deleteAll();
+
+    final result = await backup.importFromJson(jsonEncode(exported));
+    expect(result.success, isTrue, reason: 'error: ${result.error}');
+
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    final after = (await CalendarCheckService.getInstance()).checks;
+    expect(after, before);
+    expect(after.map((c) => c.enabled), [true, false]);
   });
 
   test('an absent key leaves the checks alone', () async {

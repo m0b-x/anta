@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/database/crdt/synced_tables.dart';
+
 /// Guards the one route a synced write takes: every HLC a local write stamps
 /// comes from `CrdtWrite` (`lib/database/crdt/crdt_write.dart`), the only code
 /// that also queues the row in `sync_outbox`.
@@ -238,13 +240,19 @@ void main() {
     };
     bool queues(_Unit unit) => enqueues.hasMatch(unit.text);
 
+    // Stamped now, it joins the sync in the checks rework's last slice
+    // (`docs/calendar-checks-roadmap.md` §4.12): the exemption lasts only
+    // while the table is unregistered, so that slice's registration ends it.
+    final checksUnsynced = syncedTables.every(
+      (t) => t.name != 'calendar_checks',
+    );
     final strays = <String>[];
     for (final unit in units) {
       if (may(unit).contains(_May.clock)) continue;
-      // Stamped now, it joins the sync in the checks rework's last slice,
-      // which removes this exemption (`docs/calendar-checks-roadmap.md`
-      // §4.12).
-      if (unit.path == 'lib/database/daos/calendar_check_dao.dart') continue;
+      if (checksUnsynced &&
+          unit.path == 'lib/database/daos/calendar_check_dao.dart') {
+        continue;
+      }
       if (!RegExp(r'\b(newStamp|seedStamp) ?\(').hasMatch(unit.text)) {
         continue;
       }

@@ -15,6 +15,11 @@ part 'calendar_check_dao.g.dart';
 /// ends its run on an entry no binding answers
 /// (`docs/calendar-checks-roadmap.md` W, §4.12). That slice moves these
 /// writes to `stampLocal` and queues the rows written meanwhile.
+///
+/// Queueing is what stores the clock, so until then every write stores it
+/// itself ([CrdtWrite.persistClock], `sync_metadata` only, in the write's
+/// transaction): otherwise a restart with the wall clock set back would
+/// stamp a check's next edit below the stamp its row already carries.
 @DriftAccessor(tables: [CalendarChecks])
 class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
     with _$CalendarCheckDaoMixin {
@@ -57,6 +62,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
 
       if (existing == null) {
         final stamp = db.newStamp();
+        await db.persistClock();
         await into(calendarChecks).insert(
           entry.copyWith(
             createdAt: entry.createdAt.present ? entry.createdAt : Value(now),
@@ -73,6 +79,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
 
       if (!existing.isDeleted && db.changesNothing(existing, entry)) return;
       final stamp = db.newStamp();
+      await db.persistClock();
       await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
         entry.copyWith(
           createdAt: const Value.absent(),
@@ -101,6 +108,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
         return;
       }
       final stamp = db.newStamp();
+      await db.persistClock();
       await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
         CalendarChecksCompanion(
           enabled: Value(enabled),
@@ -122,6 +130,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
 
       final now = DateTime.now();
       final stamp = db.newStamp();
+      await db.persistClock();
       await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
         CalendarChecksCompanion(
           isDeleted: const Value(true),
@@ -152,6 +161,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
     if (entries.isEmpty) return Future.value();
     return transaction(() async {
       final stamps = [for (final _ in entries) db.newStamp()];
+      await db.persistClock();
       await batch((b) {
         for (var i = 0; i < entries.length; i++) {
           final stamp = stamps[i];

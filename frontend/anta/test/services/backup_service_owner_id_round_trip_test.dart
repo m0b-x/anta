@@ -20,6 +20,7 @@ import 'package:anta/models/category_profile.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/services/alert_gateway.dart';
 import 'package:anta/services/backup_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
 import 'package:anta/services/category_service.dart';
@@ -107,6 +108,7 @@ void main() {
     _Table('calendar_filter_presets', 'id', them: 'p-them', mine: 'p-mine'),
     _Table('overview_views', 'id', them: 'v-them', mine: 'v-mine'),
     _Table('event_digests', 'id', them: 'd-them', mine: 'd-mine'),
+    _Table('calendar_checks', 'id', them: 'ck-them', mine: 'ck-mine'),
     _Table('vocabularies', 'id', them: 'voc-them', mine: 'voc-mine'),
     _Table('vocabulary_items', 'id', them: 'i-them', mine: 'i-mine'),
   ];
@@ -236,6 +238,10 @@ void main() {
     ]);
     await (await EventDigestService.getInstance()).importData([
       for (final id in ['d-them', 'd-mine']) {'id': id, 'name': id},
+    ]);
+    await (await CalendarCheckService.getInstance()).importData([
+      for (final id in ['ck-them', 'ck-mine'])
+        {'id': id, 'name': id, 'payload': '{"v":1}'},
     ]);
     await (await VocabularyService.getInstance()).importData([
       {
@@ -393,6 +399,12 @@ void main() {
         'id',
         'd-them',
         'd-mine',
+      ),
+      'calendarChecks': (
+        exported['calendarChecks'] as List,
+        'id',
+        'ck-them',
+        'ck-mine',
       ),
       'vocabularies': (
         exported['vocabularies'] as List,

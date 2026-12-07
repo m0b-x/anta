@@ -343,15 +343,29 @@ class CalendarCheck extends Equatable {
   /// Reads [encodePayload]'s output and **never throws**, so one bad blob
   /// cannot hide the other checks.
   ///
-  /// A payload this build cannot read decodes as a placeholder with
-  /// [isReadable] and [enabled] false: one that is not a JSON object, a `v`
-  /// it does not know, an enum name it does not know or a required field
-  /// missing anywhere, no rule or more than [CheckMetrics.maxRules], a
-  /// `number` rule without its `num`, a date start without its day. A number
-  /// out of range is clamped (targets to `0..targetMax`, the minute to the
-  /// day, the offsets to their kind's range), left-out days past
-  /// [CheckMetrics.maxExcused] keep the newest, and an unknown key is
-  /// ignored.
+  /// One rule for every field this build writes, so a damaged or foreign
+  /// value can never widen a check (an entry dropped from `cats` would
+  /// leave "every category"):
+  ///
+  /// - **absent** (or JSON `null`) → its default: `startDay` none,
+  ///   `contains` no filter, `num` none, `threshold` 0, `excused` none, a
+  ///   notice off, its `on` false, `offset` 0, `minute`
+  ///   [kDefaultAlertDayMinute]. The fields without a default — `v`,
+  ///   `period`, `match`, `start`, `rules`, and per rule `cats`, `measure`,
+  ///   `cmp`, `target`, and per `num` `mode`, `key`, `use` — are required,
+  ///   and a missing one is the next case.
+  /// - **present with the wrong type, an entry of the wrong type, or an
+  ///   unknown enum name** → the check is unreadable: a placeholder with
+  ///   [isReadable] and [enabled] false, never judged, never written back,
+  ///   deletable. So are a `v` outside `1..payloadVersion`, no rule or more
+  ///   than [CheckMetrics.maxRules], a `cats` entry that is not a non-empty
+  ///   string, an `excused` entry that is not a `yyyy-MM-dd` day, a
+  ///   `number` rule without its `num`, and a date start without its day.
+  /// - **a number outside its range** → clamped, since limits may differ
+  ///   between builds: targets and thresholds to `0..targetMax`, the minute
+  ///   to the day, the offsets to their kind's range; left-out days past
+  ///   [CheckMetrics.maxExcused] keep the newest.
+  /// - **present and well-formed** → read. An unknown key is ignored.
   factory CalendarCheck.fromRow({
     required String id,
     required String name,
@@ -369,7 +383,8 @@ class CalendarCheck extends Equatable {
       }
       final period = _enum(TargetPeriod.values, json[_period]);
       final start = _enum(CheckStart.values, json[_start]);
-      final startDay = parseDay(json[_startDay]);
+      final rawStartDay = json[_startDay];
+      final startDay = rawStartDay == null ? null : _day(rawStartDay);
       if (start == CheckStart.date && startDay == null) {
         throw const _Unreadable('a date start without its day');
       }
@@ -420,16 +435,17 @@ class CalendarCheck extends Equatable {
     if (measure == CheckMeasure.number && number == null) {
       throw const _Unreadable('a number rule without its num');
     }
-    final contains = raw[_contains];
     return CheckRule(
       categoryIds: Set.unmodifiable({
         for (final id in cats)
-          if (id is String && id.isNotEmpty) id,
+          id is String && id.isNotEmpty
+              ? id
+              : throw _Unreadable('category $id'),
       }),
       measure: measure,
       comparison: _enum(CheckComparison.values, raw[_cmp]),
       target: _clampTarget(raw[_target]),
-      contains: contains is String ? contains : '',
+      contains: _optional<String>(raw[_contains], '', 'contains'),
       number: number,
     );
   }
@@ -452,24 +468,29 @@ class CalendarCheck extends Equatable {
     return raw.clamp(0, CheckMetrics.targetMax);
   }
 
-  /// An absent or damaged notice is an off one: it arms nothing.
+  /// An absent notice is an off one: it arms nothing.
   static CheckNotice _decodeNotice(Object? raw, int maxOffset) {
-    if (raw is! Map) return const CheckNotice();
-    final on = raw[_on];
-    final offset = raw[_offset];
-    final minute = raw[_minute];
+    if (raw == null) return const CheckNotice();
+    if (raw is! Map) throw const _Unreadable('a notice');
     return CheckNotice(
-      on: on is bool && on,
-      offset: offset is int ? offset.clamp(0, maxOffset) : 0,
-      minute: minute is int
-          ? minute.clamp(0, CheckNotice.lastMinute)
-          : kDefaultAlertDayMinute,
+      on: _optional<bool>(raw[_on], false, 'notice on'),
+      offset: _optional<int>(
+        raw[_offset],
+        0,
+        'notice offset',
+      ).clamp(0, maxOffset),
+      minute: _optional<int>(
+        raw[_minute],
+        kDefaultAlertDayMinute,
+        'notice minute',
+      ).clamp(0, CheckNotice.lastMinute),
     );
   }
 
   static Set<DateTime> _decodeExcused(Object? raw) {
-    if (raw is! List) return const {};
-    final days = <DateTime>{for (final entry in raw) ?parseDay(entry)};
+    if (raw == null) return const {};
+    if (raw is! List) throw const _Unreadable('excused');
+    final days = <DateTime>{for (final entry in raw) _day(entry)};
     if (days.length <= CheckMetrics.maxExcused) return Set.unmodifiable(days);
     final newest = days.toList()..sort((a, b) => b.compareTo(a));
     return Set.unmodifiable(newest.take(CheckMetrics.maxExcused));
@@ -481,6 +502,18 @@ class CalendarCheck extends Equatable {
     }
     throw _Unreadable('enum $raw');
   }
+
+  /// [raw] when it has type [T], [fallback] when it is absent.
+  static T _optional<T>(Object? raw, T fallback, String what) {
+    return switch (raw) {
+      null => fallback,
+      final T value => value,
+      _ => throw _Unreadable(what),
+    };
+  }
+
+  static DateTime _day(Object? raw) =>
+      parseDay(raw) ?? (throw _Unreadable('day $raw'));
 
   /// A date-only UTC day as the payload writes it, `yyyy-MM-dd`.
   static String dayKey(DateTime day) =>
