@@ -1,6 +1,6 @@
 # Calendar checks — design record (2026-12-06)
 
-**Status: IN PROGRESS — S0 (data) `6f3191db`, its review answered in `f298c58f`; S1 (the engine) `52432d47`, its review answered in `7b06a456` and `98fbdae3` (the matcher, which gets a review of its own); S2a (the way in) `85ef2fdd` and `72ee2ed6`, its review answered in `54b1da39`; next on `main`: S2b, the words and the constants (§7's plan of 2026-12-07). The look is specified in `docs/calendar-checks-specs/` (`pages.md`, `sheets.md`). What each slice built is in §7.1.**
+**Status: IN PROGRESS — S0 (data) `6f3191db`, its review answered in `f298c58f`; S1 (the engine) `52432d47`, its review answered in `7b06a456` and `98fbdae3`, and the reviews of those two answered in `edc9f915` (the verdicts and the listing: AR, AS) and in a pass still in its worktree (the matcher: AT, AU, AV); S2a (the way in) `85ef2fdd` and `72ee2ed6`, its review answered in `54b1da39`; S2b (the words and the constants) `b303d04e`; next on `main`: the matcher's fix pass, then S2c, the page's bloc (§7's plan of 2026-12-07). The look is specified in `docs/calendar-checks-specs/` (`pages.md`, `sheets.md`). What each slice built is in §7.1.**
 
 Asked for by the owner on 2026-12-06: "I would like to create a new mode based on analytics (but a bit separate). It is called Checks. It will essentially be a check that you configure for one or more categories for a set time. For example: I have a cardio event category and I want to check if I do cardio at least 5 times a week. Or if I go to the gym via presence 3 times a week. Or a combination. These checks should give you a report like analytics and you can see for which timeframes you respected, weekly monthly yearly like our calendars are integrated. […] Checks should be a separate option from reports and so on. […] we need […] checks to also see description like regex to check to see minutes like `minutes: 35`. […] It'd also be okay if we could configure notifications for it, to show you the check report for a configured time period."
 
@@ -138,6 +138,8 @@ The payload (`CalendarCheck.encodePayload`), version 1:
 **Timeframes** (P). The page's scale is week, month or year; a timeframe is the calendar's own week, month or year. For a check whose period is shorter than the scale, the timeframe lists the periods whose middle day (`start + (length − 1) ~/ 2`) it holds; equal scale, the one period; longer, the one period holding `min(timeframe end, today)` while the timeframe holds today, else the one holding its end. The next-timeframe control is disabled on the running timeframe; the previous one stops at `historyYears`.
 
 *(Amended by AS: the running period is listed in the timeframe that holds today, and only there — the longer-period rule above, made general; a closed period keeps the middle-day rule.)*
+
+*(AS speaks of a period shorter than the scale. A longer one is shown on every timeframe it holds: a monthly check on the week scale shows the running month on each week of that month — a timeframe inside a period has no other period to show.)*
 
 ### 4.4 What a rule counts
 
@@ -288,6 +290,8 @@ A rule's sentence: "{categories} · at least 5 times", "… · at least 3 days",
 
 *(Since AT, `patternStepBudget` is gone: `patternStepsPerChar` 256 and `patternMinSteps` 4,096 take its place, and `numberCacheSize` is 16,384.)*
 
+*(Since the engine's second review: `memoSamplings` is 32; `memoPeriods` 20,000 replaces `memoYears` — the judged years are bounded by the periods they hold; `foldedTextCacheChars` bounds the filter's folded texts by their characters as well as by their count. Since S2b the class also holds every geometry number and seed of pages §6 and sheets §7.)*
+
 ## 5. Behaviour
 
 **Must not change**
@@ -408,6 +412,27 @@ Each ends on the gate and a commit; the review follows the commit.
 - **Not readable, beyond the list above:** a letter escape with no meaning (`\z`, `\A`, `\Z`, `\e`, `\a`), `[\B]`, a group name outside ASCII (`(?<durată>…)`), a cut `\xH` or `\uHHH`.
 - **AL's "it changes lengths" is true of both folds** — `removeDiacritics` writes `ß` as `ss`, `Æ` as `AE`, `Þ` as `TH` — so the reason `normalizeForSearch` was not taken is the lowercasing alone. A match's offsets are only ever used on the folded string they were found in.
 - **Two more members of the one named difference**, both in §9: an accent typed as a combining mark folds in neither mode; a Latin title-case digraph in a class has three case forms.
+
+**The review of the engine's fixes (`7b06a456`; one `reviewer`, 2026-12-07) and its answers (`edc9f915`; the suite `+20991 ~19`) — decisions AR and AS.** No verdict was found wrong against the record. Built in a worktree, gated on `main`:
+
+- **AS in the listing, the slots, the month shares and the history.** `CheckTimeframe.periodsIn` lists the running period exactly when the timeframe holds today; `slotOf` takes `today` and answers a week's index among the listed ones (−1 for a week not listed); a month's share counts a closed period on its middle day — only when that day is in the timeframe's year — and the running one on today; a history year holds the running period in the year of today (`_yearOf`). A period longer than the scale is untouched by AS (§4.3's note).
+- **AR and the tolerance.** `_addsUp` gates the pace; at exactly the pace a rule is not behind (`CheckRuleResult.tolerance`).
+- **The memo holds across checks.** A span is sampled before the cut by the check's start, so the checks of one period type share one sampling (twenty weekly checks: 3 scans, where there were 21); a judged year is keyed on what decides its verdicts — period, match, rules, start, start day, left-out days, creation — so a rename, a pause or a notice change keeps the five years; both memos are cleared when the data moves, never for another today; the judged years are bounded by the periods they hold (`memoPeriods`).
+- **The streak apart from the summaries** (for S2c). `summaries(…, streaks: false)` reads no history year; `streak(check, input, listed:)` reads one check's streak under the page's allowlist; `streakWithin(…, years:)` answers `CheckStreakRead { streak, complete }` from at most that many years, newest first — a year judged by an earlier call comes from the memo, so one more year is one year's work. Measured at the caps (50 daily checks of four rules, six daily events since 2020, the year scale, the desktop's test VM): 369 ms cold with every streak, 55 ms without, 6 ms for one check's whole streak.
+- **The filter reads the whole text** (§4.4's note), and every folded text is kept, bounded by characters as well as by count: a repeating event hands one long description to every one of its occurrences.
+- **Tests that could not fail now can** — each was seen red against the line it guards — and the missing cases are in: a pending occurrence on a counted day, two planned on one day, the two "times" uses at the tolerance, the pace on a 31-day month and a 365-day year, Any with two lagging rules.
+- **Carried forward.** For S2d: `slotOf` takes `today`. For S3a: the number sheet's preview asks with the page's own input, or with a service of its own — the memos clear whenever the data part of an input differs from the last ask's, so two alternating inputs on one service would thrash. For S4: `history()` samples under the check's own categories, not the page's union, so a check's page scans its own spans.
+
+**S2b — the words and the constants (`b303d04e`, 2026-12-07; the suite `+20948 ~19`).** No surface draws them yet.
+
+- `CheckMetrics` carries every number of pages §6 and sheets §7; `SemanticsIds` every id of pages §7.1 and sheets §8, its dates through the file's own `_isoDate`; the three ARBs 131 keys — the 85 rows of sheets §6, 17 the pages spec names by key, 29 that `CheckLabels` needs. `calendarCheckSummary` is three part keys, so a figure at 0 is dropped; a measure's key carries its comparison and its plural in one message.
+- **`CheckLabels`** (`lib/utils/calendar_check_labels.dart`), built from `AppLocalizations` and my categories: a rule's parts and its sentence in three forms, the derived and the display name, the state words, figures and progress, the row's caption and the templates it is measured on (one code path), the band's count line and its template, the group labels, the row's spoken label. It holds no `ReportLabels`: the Report's hours keep one decimal, a check's target two.
+- **`CheckRowState` and `checkRowStateOf(summary, form)`** (AP), with `checkPeriodRowState` for one period.
+- **The words it settled** (the implementer's defaults, adopted). With several rules a caption reads the state word and "{n} of {m} rules" in every state; a secured running period reads "Kept · done for the week"; a strip with nothing decided reads its tail alone ("Today open"); a past timeframe whose periods were all left out reads "Not counted"; "Counts from" adds the year when it differs from the timeframe's; a paused row reads "Paused · " and its caption without the streak, a blocked one its block alone; the streak shows from 2; an open "at most" rule reads "{value} · limit {target}"; a filter is cut at 24 code points, never through an emoji.
+- **Romanian.** Counts agree with the feminine *verificare* ("1 respectată · 2 ratate"); the state word stays "Respectat" (X); "not counted" is "Nu se numără" — the lead's change after the build, because "necontorizat" borrows the app's word for its counters (*contor*).
+- **The gate as it ran.** Chunks 1, 3 and 4 ran before the labels file's last edit — a private constant that only the labels suite can see, in chunk 2, which was rerun; no suite outside chunk 2 imports the file or reads `lib/utils`. Chunk 2 ran once more after the Romanian change.
+- `reminder_word_test.dart` sorts five new English strings that say "reminder" as a check's reminder, not the alert tier: a later string with that word is sorted there too.
+- **For S2d.** Pages §2.4 names `reportDetailHint`; the key in the tree is `reportDetailOpensHint`. The templates test counts characters, not rendered width — the face's line counts are the real check.
 
 ## 8. Definition of done
 
