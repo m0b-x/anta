@@ -704,6 +704,30 @@ void main() {
       }
     });
 
+    test('a changed rule judges its years again', () {
+      final service = CalendarCheckReportService();
+      final first = service.history(weekly, input());
+      final edited = weekly.copyWith(
+        rules: [weekly.rules.single.copyWith(target: 2)],
+      );
+      final again = service.history(edited, input());
+      expect(identical(again.years.single, first.years.single), isFalse);
+      expect(weekly.judging, isNot(edited.judging));
+      expect(weekly.judging, weekly.copyWith(name: 'Gym').judging);
+    });
+
+    test('one check\'s summary is the list\'s, without streaks', () {
+      final service = CalendarCheckReportService();
+      final listed = [weekly, daily, monthly];
+      final whole = service.summaries(listed, running, input(), streaks: false);
+      final scans = service.scanCount;
+      expect([
+        for (final check in listed)
+          service.summary(check, running, input(), listed: listed),
+      ], whole);
+      expect(service.scanCount, scans, reason: 'the same samplings');
+    });
+
     test('another data clears the memos; another today does not', () {
       final service = CalendarCheckReportService();
       final past = frame(CheckScale.week, day(2026, 11, 18));

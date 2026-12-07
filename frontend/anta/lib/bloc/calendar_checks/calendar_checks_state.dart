@@ -15,7 +15,11 @@ sealed class ChecksState extends Equatable {
 /// Before the settings and the calendar's first loaded state have both
 /// arrived: the page draws its bar and its band, never a spinner.
 /// [timeframe] is set once the settings have loaded, so the band can title
-/// it while the calendar is still loading.
+/// it while the checks and the calendar are still loading. The band's
+/// controls are drawn disabled here: a scale pick, a step or Today added
+/// before the first list is ignored, not kept for later. A fold that threw
+/// with no list to put back for the same day and week start also lands
+/// here, and the next event that folds lists again.
 final class ChecksLoading extends ChecksState {
   final CheckTimeframe? timeframe;
 
@@ -148,7 +152,8 @@ final class ChecksReady extends ChecksShown {
   final List<ChecksGroup> groups;
 
   /// Some streaks are still being read (AX): a check whose read is not
-  /// whole shows the streak it showed before, or none.
+  /// whole shows the last whole streak read for it while it judges the
+  /// same (`CalendarCheck.judging`), or none.
   final bool streaksPending;
 
   const ChecksReady({

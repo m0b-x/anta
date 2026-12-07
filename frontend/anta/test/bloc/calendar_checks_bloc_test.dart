@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/calendar_checks/calendar_checks_bloc.dart';
+import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/category_profiles.dart';
+import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -16,6 +19,7 @@ import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
@@ -24,23 +28,26 @@ import 'package:anta/utils/calendar_check_periods.dart';
 import '../database/support/db_test_support.dart';
 
 /// The real service, recording what the bloc asks of it; set [failWith] to
-/// make every listing throw it.
+/// make every summary read throw it.
 class _RecordingService extends CalendarCheckReportService {
+  /// Lists begun: a list reads its first check's summary first.
   int listings = 0;
+  final List<String> summaryReads = [];
   final List<String> streakReads = [];
   Object? failWith;
 
   @override
-  List<CheckSummary> summaries(
-    List<CalendarCheck> checks,
+  CheckSummary summary(
+    CalendarCheck check,
     CheckTimeframe timeframe,
     CheckReportInput input, {
-    bool streaks = true,
+    required List<CalendarCheck> listed,
   }) {
     final failure = failWith;
     if (failure != null) throw failure;
-    listings++;
-    return super.summaries(checks, timeframe, input, streaks: streaks);
+    if (identical(check, listed.first)) listings++;
+    summaryReads.add(check.id);
+    return super.summary(check, timeframe, input, listed: listed);
   }
 
   @override
@@ -56,12 +63,15 @@ class _RecordingService extends CalendarCheckReportService {
 }
 
 /// Frames a case releases by hand while [hold] is on; otherwise each wait
-/// ends at once.
+/// ends at once — or fails at once with [failWith].
 class _Frames {
   bool hold = false;
+  Object? failWith;
   final List<Completer<void>> _waiting = [];
 
   Future<void> next() {
+    final failure = failWith;
+    if (failure != null) return Future.error(failure);
     if (!hold) return Future.value();
     final frame = Completer<void>();
     _waiting.add(frame);
@@ -76,6 +86,16 @@ class _Frames {
     _waiting.clear();
     for (final frame in now) {
       frame.complete();
+    }
+    await pumpEventQueue();
+  }
+
+  /// Ends every frame waited on so far with [error].
+  Future<void> fail(Object error) async {
+    final now = List.of(_waiting);
+    _waiting.clear();
+    for (final frame in now) {
+      frame.completeError(error);
     }
     await pumpEventQueue();
   }
@@ -135,8 +155,9 @@ void main() {
   void seed(List<CalendarCheck> checks) =>
       CalendarChecks.updateCache(List.unmodifiable(checks));
 
-  /// A slice clock that moves [step] at every look: [CheckMetrics.streakSlice]
-  /// ends a slice after each read, zero never ends one.
+  /// A slice clock that moves [step] at every look: [CheckMetrics.readSlice]
+  /// ends a slice after each read — and a pattern's read after one text it
+  /// had not read before — zero never ends one.
   Duration Function() ticking(Duration step) {
     var now = Duration.zero;
     return () => now += step;
@@ -164,11 +185,15 @@ void main() {
   CalendarChecksBloc build(
     CalendarCheckReportService service, {
     Duration slice = Duration.zero,
+    SettingsService? settingsFrom,
+    FutureOr<CalendarCheckService>? checks,
+    DateTime Function()? now,
   }) => CalendarChecksBloc(
     service: service,
     calendar: calendar,
-    settings: settings,
-    clock: clock,
+    settings: settingsFrom ?? settings,
+    checks: checks,
+    clock: now ?? clock,
     nextFrame: frames.next,
     sliceClock: ticking(slice),
   );
@@ -585,7 +610,7 @@ void main() {
       'nothing is emitted after close, a fold or a slice in flight',
       () async {
         final service = _RecordingService();
-        final bloc = build(service, slice: CheckMetrics.streakSlice);
+        final bloc = build(service, slice: CheckMetrics.readSlice);
         final states = await openReady(bloc);
         frames.hold = true;
         loadCalendar(loaded.copyWith(occurrenceRevision: 1));
@@ -613,17 +638,21 @@ void main() {
         final bloc = build(service);
         addTearDown(bloc.close);
         final states = await openReady(bloc);
-        expect(states.whereType<ChecksReady>(), hasLength(1));
+        expect(states.map((s) => s.runtimeType), [
+          ChecksLoading,
+          ChecksFolding,
+          ChecksReady,
+        ]);
         expect(ready(bloc).streaksPending, isFalse);
         expect(ready(bloc).summaries.single.streak, streakOf(weekly));
         expect(streakOf(weekly), greaterThan(100), reason: 'three years kept');
       },
     );
 
-    test('a slice too short: pending first, whole a frame later; never a '
+    test('a slice too short: pending first, whole frames later; never a '
         'partial count', () async {
       final service = _RecordingService();
-      final bloc = build(service, slice: CheckMetrics.streakSlice);
+      final bloc = build(service, slice: CheckMetrics.readSlice);
       addTearDown(bloc.close);
       loadCalendar();
       final states = <ChecksState>[];
@@ -635,8 +664,10 @@ void main() {
 
       expect(ready(bloc).streaksPending, isTrue);
       expect(ready(bloc).summaries.single.streak, 0);
-      expect(service.streakReads, ['weekly']);
+      expect(service.summaryReads, ['weekly']);
+      expect(service.streakReads, isEmpty, reason: 'the list took the slice');
 
+      await frames.release();
       await frames.release();
       expect(ready(bloc).streaksPending, isTrue, reason: 'a year at a time');
       expect(service.streakReads, hasLength(2));
@@ -656,7 +687,7 @@ void main() {
     });
 
     test('a refold keeps the streak shown until its read is whole', () async {
-      final bloc = build(_RecordingService(), slice: CheckMetrics.streakSlice);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
       addTearDown(bloc.close);
       final states = await openReady(bloc);
       final whole = streakOf(weekly);
@@ -673,12 +704,15 @@ void main() {
 
       await frames.release();
       await frames.release();
+      expect(ready(bloc).streaksPending, isTrue);
+      expect(ready(bloc).summaries.single.streak, whole);
+      await frames.release();
       expect(ready(bloc).streaksPending, isFalse);
       expect(ready(bloc).summaries.single.streak, whole);
     });
 
     test('an edited check starts from none, not from its old streak', () async {
-      final bloc = build(_RecordingService(), slice: CheckMetrics.streakSlice);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
       addTearDown(bloc.close);
       final states = await openReady(bloc);
       frames.hold = true;
@@ -696,7 +730,7 @@ void main() {
       'a step during the read reads nothing more for the running week',
       () async {
         final service = _RecordingService();
-        final bloc = build(service, slice: CheckMetrics.streakSlice);
+        final bloc = build(service, slice: CheckMetrics.readSlice);
         addTearDown(bloc.close);
         loadCalendar();
         frames.hold = true;
@@ -723,7 +757,7 @@ void main() {
       'a slice queued by an older fold reads nothing for the newer one',
       () async {
         final service = _RecordingService();
-        final bloc = build(service, slice: CheckMetrics.streakSlice);
+        final bloc = build(service, slice: CheckMetrics.readSlice);
         addTearDown(bloc.close);
         loadCalendar();
         frames.hold = true;
@@ -735,11 +769,15 @@ void main() {
 
         loadCalendar(loaded.copyWith(occurrenceRevision: 1));
         await pumpEventQueue();
-        final reads = service.streakReads.length;
+        final reads = (service.summaryReads.length, service.streakReads.length);
         // Ends the old slice's frame and the refold's together: the refold
-        // reads its first slice, and the old slice must read nothing.
+        // reads its first slice — its list — and the old slice must read
+        // nothing.
         await frames.release();
-        expect(service.streakReads, hasLength(reads + 1));
+        expect(
+          (service.summaryReads.length, service.streakReads.length),
+          (reads.$1 + 1, reads.$2),
+        );
         expect(ready(bloc).streaksPending, isTrue);
       },
     );
@@ -823,15 +861,648 @@ void main() {
 
     test('in a later slice: the next Ready shows it stopped', () async {
       seed([weekly, slow]);
-      final bloc = build(_RecordingService(), slice: CheckMetrics.streakSlice);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
       addTearDown(bloc.close);
       final states = await openReady(bloc, calendarState: logged);
       final readies = states.whereType<ChecksReady>().toList();
-      expect(readies, hasLength(2));
       expect(readies.first.streaksPending, isTrue);
       expect(readies.first.summaries.last.block, isNull, reason: 'four texts');
       expect(readies.last.summaries.last.block, CheckBlock.slowPattern);
       expect(readies.last.streaksPending, isFalse);
+      expect(
+        states.skipWhile((s) => s is! ChecksReady).whereType<ChecksFolding>(),
+        isEmpty,
+        reason: 'read again from its first check, the list stays on screen',
+      );
+    });
+  });
+
+  // A text on three days of each of the last two weeks, read by a pattern:
+  // under a slice of one read, a slice scans one text it has not read
+  // before, so each of those weeks takes three slices to list.
+  final notes = List<CalendarEvent>.unmodifiable([
+    for (final d in [
+      day(2026, 11, 24),
+      day(2026, 11, 25),
+      day(2026, 11, 26),
+      day(2026, 12, 1),
+      day(2026, 12, 2),
+      day(2026, 12, 3),
+    ])
+      CalendarEvent(
+        id: 'run-${d.month}-${d.day}',
+        title: 'Run',
+        categoryId: 'gym',
+        startDate: d,
+        description: 'ran ${d.day} km',
+      ),
+  ]);
+  final noted = CalendarPageLoaded(
+    allEvents: notes,
+    focusedDay: today,
+    selectedDay: today,
+  );
+  final distance = check(
+    'distance',
+    rule: const CheckRule(
+      measure: CheckMeasure.number,
+      number: CheckNumber(mode: CheckNumberMode.pattern, key: r'(\d+)'),
+      target: 5,
+    ),
+  );
+
+  /// Opens [bloc] over [noted] with every frame held, then ends the fold's
+  /// own frame: its first slice has run.
+  Future<List<ChecksState>> openHeld(CalendarChecksBloc bloc) async {
+    loadCalendar(noted);
+    final states = <ChecksState>[];
+    bloc.stream.listen(states.add);
+    frames.hold = true;
+    bloc.add(const ChecksOpened());
+    await pumpEventQueue();
+    await frames.release();
+    return states;
+  }
+
+  /// [openHeld], then the frames the week's list still needs.
+  Future<List<ChecksState>> landWeek(CalendarChecksBloc bloc) async {
+    final states = await openHeld(bloc);
+    await frames.release();
+    await frames.release();
+    expect(ready(bloc).timeframe, thisWeek);
+    expect(ready(bloc).streaksPending, isTrue);
+    return states;
+  }
+
+  /// Ends frames until a list is shown, a bounded number of times.
+  Future<void> releaseUntilReady(CalendarChecksBloc bloc) async {
+    for (var i = 0; i < 200 && bloc.state is! ChecksReady; i++) {
+      await frames.release();
+    }
+  }
+
+  /// Lets an unheld bloc read every streak.
+  Future<void> settle(CalendarChecksBloc bloc) async {
+    for (var i = 0; i < 50 && ready(bloc).streaksPending; i++) {
+      await pumpEventQueue();
+    }
+    expect(ready(bloc).streaksPending, isFalse);
+  }
+
+  Future<String?> storedScale() =>
+      db.userSettingsDao.getValue(SettingsKeys.checksScale);
+
+  group('the list in slices (AZ)', () {
+    test('a list that needs three slices stays on Folding and lands '
+        'once', () async {
+      seed([distance]);
+      final service = _RecordingService();
+      final bloc = build(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      final states = await openHeld(bloc);
+      expect(bloc.state, isA<ChecksFolding>());
+      expect((bloc.state as ChecksFolding).previous, isNull);
+      await frames.release();
+      expect(bloc.state, isA<ChecksFolding>());
+      await frames.release();
+
+      expect(states.map((s) => s.runtimeType), [
+        ChecksLoading,
+        ChecksFolding,
+        ChecksReady,
+      ]);
+      expect(service.summaryReads, ['distance', 'distance', 'distance']);
+      final whole = CalendarCheckReportService().summary(
+        distance,
+        thisWeek,
+        CheckReportInput(
+          events: notes,
+          today: today,
+          weekStart: CalendarWeekStart.monday,
+        ),
+        listed: [distance],
+      );
+      expect(ready(bloc).summaries.single, whole);
+      expect(ready(bloc).streaksPending, isTrue);
+    });
+
+    test('a step between two list slices lands on the stepped week; the old '
+        'run reads nothing more', () async {
+      seed([distance]);
+      final service = _RecordingService();
+      final bloc = build(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      final states = await openHeld(bloc);
+      expect(bloc.state, isA<ChecksFolding>());
+
+      bloc.add(const ChecksStepped(-1));
+      await pumpEventQueue();
+      final lastWeek = thisWeek.stepped(-1);
+      expect((bloc.state as ChecksFolding).timeframe, lastWeek);
+      final reads = service.summaryReads.length;
+      // Ends the old run's frame and the step's together: the step's fold
+      // reads its first slice, and the old run's queued slice reads nothing.
+      await frames.release();
+      expect(service.summaryReads, hasLength(reads + 1));
+
+      await releaseUntilReady(bloc);
+      expect(ready(bloc).timeframe, lastWeek);
+      expect(states.whereType<ChecksReady>().map((s) => s.timeframe), [
+        lastWeek,
+      ]);
+    });
+
+    test('a later slice that throws, on the first list: Loading on the '
+        'timeframe, and the next resume lists', () async {
+      seed([distance]);
+      final service = _RecordingService();
+      final bloc = build(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await openHeld(bloc);
+      expect(bloc.state, isA<ChecksFolding>());
+
+      service.failWith = StateError('boom');
+      await frames.release();
+      expect(bloc.state, ChecksLoading(timeframe: thisWeek));
+      expect(frames.waiting, 0, reason: 'the run stopped');
+
+      service.failWith = null;
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      await releaseUntilReady(bloc);
+      expect(ready(bloc).timeframe, thisWeek);
+      expect(ready(bloc).summaries.single.check, distance);
+    });
+
+    test('a pattern spent while the list is read lists again: a check '
+        'listed before it shows stopped too', () async {
+      // One pattern, two checks: the first starts late and reads eleven
+      // texts it runs out on; the second reads on from October and spends
+      // the pattern at the sixteenth, after the first was listed judged.
+      final slowRule = CheckRule(
+        measure: CheckMeasure.number,
+        number: const CheckNumber(
+          mode: CheckNumberMode.pattern,
+          key: r'(\d).*x|(\d)',
+        ),
+        comparison: CheckComparison.atMost,
+        target: 5,
+      );
+      final lateStart = check(
+        'late',
+        rule: slowRule,
+      ).copyWith(start: CheckStart.date, startDay: day(2026, 11, 25));
+      final early = check('early', rule: slowRule);
+      seed([lateStart, early]);
+      await settings.setCalendarChecksScale(CheckScale.year);
+      final logs = List<CalendarEvent>.unmodifiable([
+        for (var i = 0; !day(2026, 10, 1 + i).isAfter(today); i++)
+          CalendarEvent(
+            id: 'log$i',
+            title: 'Log',
+            categoryId: 'gym',
+            startDate: day(2026, 10, 1 + i),
+            description: '${'1' * 1000}$i',
+          ),
+      ]);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      loadCalendar(
+        CalendarPageLoaded(
+          allEvents: logs,
+          focusedDay: today,
+          selectedDay: today,
+        ),
+      );
+      final states = <ChecksState>[];
+      bloc.stream.listen(states.add);
+      frames.hold = true;
+      bloc.add(const ChecksOpened());
+      await pumpEventQueue();
+      await releaseUntilReady(bloc);
+
+      final readies = states.whereType<ChecksReady>().toList();
+      expect(readies, hasLength(1));
+      expect(readies.single.summaries.map((s) => s.block), [
+        CheckBlock.slowPattern,
+        CheckBlock.slowPattern,
+      ]);
+    });
+
+    test('nothing is emitted after close while a list is read', () async {
+      seed([distance]);
+      final service = _RecordingService();
+      final bloc = build(service, slice: CheckMetrics.readSlice);
+      final states = await openHeld(bloc);
+      expect(bloc.state, isA<ChecksFolding>());
+      expect(frames.waiting, 1);
+      final count = (states.length, service.summaryReads.length);
+
+      final closing = bloc.close();
+      await frames.release();
+      await closing;
+      await pumpEventQueue();
+      expect((states.length, service.summaryReads.length), count);
+    });
+  });
+
+  group('the scale is stored when its list lands', () {
+    test('not while the list is read; once it has landed', () async {
+      seed([distance]);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await landWeek(bloc);
+
+      bloc.add(const ChecksScalePicked(CheckScale.year));
+      await pumpEventQueue();
+      await frames.release();
+      expect(bloc.state, isA<ChecksFolding>());
+      expect(await storedScale(), isNull);
+      await frames.release();
+      expect(bloc.state, isA<ChecksFolding>());
+      expect(await storedScale(), isNull);
+      await frames.release();
+      expect(ready(bloc).scale, CheckScale.year);
+      expect(await storedScale(), 'year');
+    });
+
+    test('never when a newer fold replaced its fold', () async {
+      seed([distance]);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await landWeek(bloc);
+
+      bloc.add(const ChecksScalePicked(CheckScale.year));
+      await pumpEventQueue();
+      await frames.release();
+      expect(bloc.state, isA<ChecksFolding>());
+      bloc.add(const ChecksStepped(-1));
+      await pumpEventQueue();
+      await releaseUntilReady(bloc);
+      await frames.release();
+      expect(ready(bloc).timeframe.start, day(2025, 1, 1));
+      expect(await storedScale(), isNull);
+    });
+
+    test('never when a slice of its fold threw', () async {
+      seed([distance]);
+      final service = _RecordingService();
+      final bloc = build(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      final states = await landWeek(bloc);
+      final week = ready(bloc);
+
+      bloc.add(const ChecksScalePicked(CheckScale.year));
+      await pumpEventQueue();
+      await frames.release();
+      expect(bloc.state, isA<ChecksFolding>());
+      service.failWith = StateError('boom');
+      await frames.release();
+      expect(ready(bloc).timeframe, thisWeek);
+      expect(ready(bloc).summaries, week.summaries);
+      expect(ready(bloc).streaksPending, isFalse);
+      expect(states.last, isA<ChecksReady>());
+      expect(await storedScale(), isNull);
+    });
+
+    test('never when its fold threw at once', () async {
+      final service = _RecordingService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      service.failWith = StateError('boom');
+      bloc.add(const ChecksScalePicked(CheckScale.month));
+      await pumpEventQueue();
+      expect(ready(bloc).timeframe, thisWeek);
+      expect(await storedScale(), isNull);
+    });
+  });
+
+  group('the streak a row keeps', () {
+    test('◄ then ►: the running week shows the streak read before while its '
+        'read is pending', () async {
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      await settle(bloc);
+      final whole = streakOf(weekly);
+      expect(ready(bloc).summaries.single.streak, whole);
+
+      frames.hold = true;
+      bloc.add(const ChecksStepped(-1));
+      await pumpEventQueue();
+      await frames.release();
+      expect(ready(bloc).timeframe, thisWeek.stepped(-1));
+      expect(ready(bloc).summaries.single.streak, 0);
+
+      bloc.add(const ChecksStepped(1));
+      await pumpEventQueue();
+      await frames.release();
+      expect(ready(bloc).timeframe, thisWeek);
+      expect(ready(bloc).streaksPending, isTrue);
+      expect(ready(bloc).summaries.single.streak, whole);
+    });
+
+    test('a rename keeps it', () async {
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      await settle(bloc);
+      final whole = streakOf(weekly);
+
+      frames.hold = true;
+      seed([weekly.copyWith(name: 'Gym')]);
+      await pumpEventQueue();
+      await frames.release();
+      expect(ready(bloc).summaries.single.check.name, 'Gym');
+      expect(ready(bloc).streaksPending, isTrue);
+      expect(ready(bloc).summaries.single.streak, whole);
+    });
+
+    test('a check gone from the store and back starts from none', () async {
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      await settle(bloc);
+
+      frames.hold = true;
+      seed(const []);
+      await pumpEventQueue();
+      await frames.release();
+      expect(ready(bloc).empty, isTrue);
+      seed([weekly]);
+      await pumpEventQueue();
+      await frames.release();
+      expect(ready(bloc).streaksPending, isTrue);
+      expect(ready(bloc).summaries.single.streak, 0);
+    });
+  });
+
+  group('a fold that throws', () {
+    test('on a new day: Loading on the new week, and the next resume lists '
+        'it', () async {
+      final service = _RecordingService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      final newWeek = CheckTimeframe.holding(
+        CheckScale.week,
+        day(2026, 12, 7),
+        weekStart: DateTime.monday,
+      );
+
+      service.failWith = StateError('boom');
+      bloc.add(ChecksDayChanged(DateTime(2026, 12, 7, 6)));
+      await pumpEventQueue();
+      expect(bloc.state, ChecksLoading(timeframe: newWeek));
+
+      service.failWith = null;
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      expect(ready(bloc).timeframe, newWeek);
+      expect(ready(bloc).today, day(2026, 12, 7));
+    });
+
+    test('after a week start change: Loading on the re-anchored week, and '
+        'the next resume lists it', () async {
+      final service = _RecordingService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      final sundayWeek = CheckTimeframe.holding(
+        CheckScale.week,
+        today,
+        weekStart: DateTime.sunday,
+      );
+
+      service.failWith = StateError('boom');
+      await settings.setCalendarWeekStart(CalendarWeekStart.sunday);
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      expect(bloc.state, ChecksLoading(timeframe: sundayWeek));
+
+      service.failWith = null;
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      expect(ready(bloc).timeframe, sundayWeek);
+    });
+
+    test('a first fold that throws stays on Loading; the next resume '
+        'lists', () async {
+      final service = _RecordingService()..failWith = StateError('boom');
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      loadCalendar();
+      bloc.add(const ChecksOpened());
+      await pumpEventQueue();
+      expect(bloc.state, ChecksLoading(timeframe: thisWeek));
+
+      service.failWith = null;
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      expect(ready(bloc).timeframe, thisWeek);
+    });
+
+    test('a frame wait that throws in a fold: never left on Folding', () async {
+      final bloc = build(_RecordingService());
+      addTearDown(bloc.close);
+      frames.failWith = StateError('no frame');
+      loadCalendar();
+      bloc.add(const ChecksOpened());
+      await pumpEventQueue();
+      expect(bloc.state, ChecksLoading(timeframe: thisWeek));
+
+      frames.failWith = null;
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      final shown = ready(bloc);
+
+      frames.failWith = StateError('no frame');
+      bloc.add(const ChecksStepped(-1));
+      await pumpEventQueue();
+      expect(bloc.state, shown, reason: 'the list and its week come back');
+    });
+
+    test('a frame wait that throws before a slice: the run stops, no longer '
+        'pending', () async {
+      final service = _RecordingService();
+      final bloc = build(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      loadCalendar();
+      frames.hold = true;
+      bloc.add(const ChecksOpened());
+      await pumpEventQueue();
+      await frames.release();
+      expect(ready(bloc).streaksPending, isTrue);
+
+      await frames.fail(StateError('no frame'));
+      expect(ready(bloc).streaksPending, isFalse);
+      expect(ready(bloc).timeframe, thisWeek);
+      expect(service.streakReads, isEmpty);
+      expect(frames.waiting, 0);
+    });
+  });
+
+  group('the store and the settings', () {
+    test('a new day after a database switch waits for the new store', () async {
+      var now = DateTime(2026, 12, 3, 10);
+      final bloc = build(
+        _RecordingService(),
+        checks: CalendarCheckService.forTesting(db),
+        now: () => now,
+      );
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      final counter = StatementCounter();
+      final other = await openTestDatabase(interceptor: counter);
+      addTearDown(other.close);
+      DatabaseLifecycle.notifyDatabaseSwitching();
+      await pumpEventQueue();
+      final store = Completer<void>();
+      counter.onStatement = (_, _) => store.future;
+      final loading = CalendarCheckService.forTesting(other);
+
+      now = DateTime(2026, 12, 7, 6);
+      bloc.askAgain();
+      await pumpEventQueue();
+      expect(ready(bloc).today, today, reason: 'the new store is asked first');
+
+      store.complete();
+      await loading;
+      await pumpEventQueue();
+      expect(ready(bloc).today, day(2026, 12, 7));
+    });
+
+    test('the timeframe is titled before the store has answered', () async {
+      final store = Completer<CalendarCheckService>();
+      final bloc = build(_RecordingService(), checks: store.future);
+      addTearDown(bloc.close);
+      loadCalendar();
+      bloc.add(const ChecksOpened());
+      await pumpEventQueue();
+      expect(bloc.state, ChecksLoading(timeframe: thisWeek));
+
+      store.completeError(StateError('closed'));
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChecksReady>());
+    });
+
+    test('a checks store that fails lists what the facade holds', () async {
+      final bloc = build(
+        _RecordingService(),
+        checks: Future<CalendarCheckService>.error(StateError('no store')),
+      );
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      expect(ready(bloc).summaries.single.check, weekly);
+    });
+
+    test('a settings read that fails opens on the week', () async {
+      final counter = StatementCounter();
+      final broken = await openTestDatabase(interceptor: counter);
+      addTearDown(broken.close);
+      SettingsService.reset();
+      final unreadable = SettingsService.forTesting(broken);
+      await unreadable.setCalendarChecksScale(CheckScale.month);
+      counter.onStatement = (_, _) => Future.error(StateError('unreadable'));
+
+      final bloc = build(_RecordingService(), settingsFrom: unreadable);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      expect(ready(bloc).timeframe, thisWeek);
+    });
+
+    test('a burst of calendar states behind a fold lists once', () async {
+      final service = _RecordingService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      final before = service.listings;
+
+      frames.hold = true;
+      loadCalendar(loaded.copyWith(occurrenceRevision: 1));
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChecksFolding>());
+      loadCalendar(loaded.copyWith(occurrenceRevision: 2));
+      loadCalendar(loaded.copyWith(occurrenceRevision: 3));
+      await pumpEventQueue();
+      await frames.release();
+      await frames.release();
+      await frames.release();
+      expect(service.listings, before + 2, reason: 'the first, then the burst');
+      expect(frames.waiting, 0);
+    });
+  });
+
+  group('the fold key lists again when one field moves', () {
+    /// Opens a page, moves one thing, resumes, and counts the lists.
+    Future<void> listsAgainAfter(
+      FutureOr<void> Function() move, {
+      CheckScale scale = CheckScale.week,
+    }) async {
+      await settings.setCalendarChecksScale(scale);
+      final service = _RecordingService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      final before = service.listings;
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      expect(service.listings, before, reason: 'nothing moved yet');
+
+      await move();
+      bloc.add(const ChecksResumed());
+      await pumpEventQueue();
+      expect(service.listings, before + 1);
+    }
+
+    test(
+      'the week start alone, on a month',
+      () => listsAgainAfter(
+        () => settings.setCalendarWeekStart(CalendarWeekStart.sunday),
+        scale: CheckScale.month,
+      ),
+    );
+
+    test(
+      'the categories\' revision',
+      () => listsAgainAfter(
+        () => CalendarCategories.updateCache(CalendarCategories.all),
+      ),
+    );
+
+    test(
+      'the holidays\' revision',
+      () => listsAgainAfter(PublicHolidays.resetCache),
+    );
+
+    test(
+      'the profiles\' revision',
+      () => listsAgainAfter(CategoryProfiles.resetCache),
+    );
+
+    test(
+      'the membership revision',
+      () => listsAgainAfter(
+        () => loadCalendar(loaded.copyWith(membershipRevision: 1)),
+      ),
+    );
+
+    test('the spent revision', () {
+      return listsAgainAfter(() {
+        final reader = CheckNumberReader.of(
+          const CheckNumber(
+            mode: CheckNumberMode.pattern,
+            key: r'(\d).*x|(\d)',
+          ),
+        );
+        expect(reader.read('1' * 1000).ranOut, isTrue);
+        final spent = CheckNumberReader.spentRevision;
+        reader.forgive();
+        expect(CheckNumberReader.spentRevision, spent + 1);
+      });
     });
   });
 }

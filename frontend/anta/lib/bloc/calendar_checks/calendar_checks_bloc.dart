@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../constants/calendar_categories.dart';
 import '../../constants/calendar_check_metrics.dart';
 import '../../constants/calendar_checks.dart';
+import '../../constants/category_kinds.dart';
 import '../../constants/category_profiles.dart';
 import '../../constants/public_holidays.dart';
 import '../../database/database_lifecycle.dart';
@@ -34,9 +35,11 @@ export 'calendar_checks_state.dart';
 /// dies with the page. Read-only: a check is written elsewhere.
 ///
 /// It lists first and reads the streaks after (AX): the list never waits on
-/// a history, and the streaks are read in time slices between frames.
-/// Events are handled one at a time, so a step pressed while a fold waits
-/// for its frame starts from the timeframe that fold settled on.
+/// a history. Both are read in time slices between frames (AZ), each read a
+/// [CheckSlicedRead], so a pattern that stays just under its budget on long
+/// notes never holds a frame. Events are handled one at a time, so a step
+/// pressed while a fold waits for its frame starts from the timeframe that
+/// fold settled on.
 class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// [settings] may still be resolving — the page hands over
   /// `SettingsService.getInstance()` unawaited, so `BlocProvider.create`
@@ -45,9 +48,10 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// nothing else loads it before this page (the calendar's own load does
   /// not). Null — the suites — reads the facade as it stands; given, a
   /// database switch asks `CalendarCheckService.getInstance()` again on the
-  /// next resume. [clock] is what today is read from; [nextFrame] what a
-  /// fold waits on before it holds the isolate, and what a streak slice
-  /// waits on before the next one; [sliceClock] measures a slice. A suite
+  /// next resume or new day. [clock] is what today is read from;
+  /// [nextFrame] what a fold waits on before it holds the isolate, and what
+  /// a read slice waits on before the next one; [sliceClock] measures a
+  /// slice. A suite
   /// with no binding passes a [nextFrame] that completes at once, and a
   /// [sliceClock] that ends a slice after a known number of reads.
   CalendarChecksBloc({
@@ -97,8 +101,8 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     return () => watch.elapsed;
   }
 
-  /// A refold after a pattern became spent takes one more spent pattern
-  /// each time, and a store holds no more patterns than this.
+  /// A run started again after a pattern became spent takes one more spent
+  /// pattern each time, and a store holds no more patterns than this.
   static const int _mostRefolds =
       CheckMetrics.maxChecks * CheckMetrics.maxRules;
 
@@ -115,18 +119,26 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// The database generation [_checksReady] was asked under.
   int _checksGeneration = DatabaseLifecycle.generation;
 
-  /// What the last fold read: a context that moves none of it lists the
-  /// same, so nothing new is emitted.
+  /// What the list being read or shown was made from: a context that moves
+  /// none of it lists the same, so nothing new is emitted. Null once a fold
+  /// threw and left no whole list behind: the next fold lists again.
   _FoldKey? _lastKey;
 
-  /// The last Ready emitted: what a refold dims, what a fold that throws
-  /// falls back to, and where a streak still being read is kept from.
+  /// The last Ready emitted: what a refold dims and what a fold that throws
+  /// puts back; [_readyKey] is what it was made from.
   ChecksReady? _lastReady;
+  _FoldKey? _readyKey;
 
-  /// The fold whose streaks are being read; a streak slice queued by an
-  /// older fold reads nothing.
+  /// Each check's last whole streak, by id, with what judged it: shown while
+  /// a later read of that check is not whole and it still judges the same,
+  /// across folds — a past timeframe reads no streak, so ◄ then ► would
+  /// otherwise show none until the read is whole again.
+  final Map<String, ({CheckJudging judging, int streak})> _streaks = {};
+
+  /// The fold whose reads run; a slice queued by an older fold reads
+  /// nothing.
   int _generation = 0;
-  _StreakRun? _run;
+  _ReadRun? _run;
 
   /// The service, for a suite that proves what the page asks of it.
   @visibleForTesting
@@ -170,9 +182,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         if (shown == null || _calendar == null) return;
         final day = shown.end.isAfter(_today) ? _today : shown.end;
         _timeframe = CheckTimeframe.holding(scale, day, weekStart: _weekStart);
-        if (await _fold(emit)) {
-          await _persist((s) => s.setCalendarChecksScale(scale));
-        }
+        await _fold(emit, store: scale);
       case ChecksStepped(:final direction):
         await _step(direction, emit);
       case ChecksHomePressed():
@@ -188,12 +198,12 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         await _fold(emit);
       case ChecksDayChanged(:final today):
         _moveTo(_dayOf(today));
-        await _reread();
+        await _refresh();
         await _fold(emit);
       case ChecksResumed():
         await _resume(emit);
-      case ChecksStreaksDue(:final generation):
-        _continueStreaks(generation, emit);
+      case ChecksReadDue(:final generation):
+        await _continueReads(generation, emit);
     }
   }
 
@@ -210,15 +220,15 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       // it on Loading for good.
       debugPrint('[CalendarChecksBloc] settings read failed: $e\n$st');
     }
-    await _checksReady;
     _timeframe = CheckTimeframe.holding(scale, _today, weekStart: _weekStart);
+    // Titled before the store is waited for, so the band names its
+    // timeframe while the checks load.
+    emit(ChecksLoading(timeframe: _timeframe));
+    await _checksReady;
     _settingsLoaded = true;
     final current = _calendarBloc.state;
     if (current is CalendarPageLoaded) _calendar ??= current;
-    if (_calendar == null) {
-      emit(ChecksLoading(timeframe: _timeframe));
-      return;
-    }
+    if (_calendar == null) return;
     await _fold(emit);
   }
 
@@ -289,16 +299,18 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   }
 
   /// A week timeframe on a week start just changed: the one that held today
-  /// becomes the week holding today, any other the week holding its fourth
+  /// becomes the week holding today, any other the week holding its middle
   /// day — the one most of its days fall in. A month or a year has no week
   /// start.
   void _followWeekStart(int weekStart) {
     final shown = _timeframe;
     if (shown == null || shown.scale != CheckScale.week) return;
-    final start = shown.start;
     final day = shown.holdsToday(_today)
         ? _today
-        : DateTime.utc(start.year, start.month, start.day + 3);
+        : CalendarCheckPeriods(
+            TargetPeriod.week,
+            weekStart: _weekStart,
+          ).middleOf(shown.start);
     _timeframe = CheckTimeframe.holding(
       CheckScale.week,
       day,
@@ -306,10 +318,17 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     );
   }
 
-  Future<void> _resume(Emitter<ChecksState> emit) async {
-    if (!_settingsLoaded) return;
+  /// What a resume and a new day both ask again: the settings, and the
+  /// store after a database switch — a resume across midnight arrives as a
+  /// day change.
+  Future<void> _refresh() async {
     await _reread();
     if (_followDatabaseSwitch()) await _checksReady;
+  }
+
+  Future<void> _resume(Emitter<ChecksState> emit) async {
+    if (!_settingsLoaded) return;
+    await _refresh();
     // No Folding here: a resume usually changes nothing, and the key then
     // emits nothing at all.
     await _fold(emit, dim: false);
@@ -329,66 +348,148 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     }
   }
 
-  /// Lists the checks the current context asks for; false only when the
-  /// fold threw. A context that moved nothing the fold reads emits the last
-  /// list again under the current look — an equal state, which emit drops —
-  /// so a calendar state that changed nothing never flickers the page.
-  /// [dim] emits Folding first and waits a frame: the band titles the new
-  /// timeframe at once, and a route's first frame never waits on a fold.
-  Future<bool> _fold(Emitter<ChecksState> emit, {bool dim = true}) async {
+  /// Lists the checks the current context asks for. A context that moved
+  /// nothing the fold reads emits the last list again under the current
+  /// look — an equal state, which emit drops — so a calendar state that
+  /// changed nothing never flickers the page; while that list is still
+  /// being read, its reads go on. [dim] emits Folding first and waits a
+  /// frame: the band titles the new timeframe at once, and a route's first
+  /// frame never waits on a fold. [store] is a picked scale, stored once
+  /// this fold's list has landed — never when a newer fold replaced it or a
+  /// slice of it threw.
+  Future<void> _fold(
+    Emitter<ChecksState> emit, {
+    bool dim = true,
+    CheckScale? store,
+  }) async {
     final context = _context();
-    if (context == null) return true;
-    final last = _lastReady;
-    if (last != null && _keyOf(context) == _lastKey) {
-      emit(_lastReady = _relooked(last));
-      return true;
+    if (context == null) return;
+    if (_keyOf(context) == _lastKey) {
+      final run = _run;
+      if (run != null && !run.landed) {
+        run.store = store ?? run.store;
+        emit(_folding(run.timeframe, run.today, run.checks));
+        return;
+      }
+      final last = _lastReady;
+      if (last != null) {
+        emit(_lastReady = _relooked(last));
+        if (store != null) await _persistScale(store);
+        return;
+      }
     }
-    if (dim) {
+    final generation = ++_generation;
+    _run = null;
+    final _ReadRun run;
+    try {
+      if (dim) {
+        emit(_folding(context.timeframe, context.today, CalendarChecks.all));
+        await _nextFrame();
+        if (isClosed) return;
+      }
       final checks = CalendarChecks.all;
-      emit(
-        ChecksFolding(
-          previous: last,
+      _forgetGone(checks);
+      _lastKey = _keyOf(context);
+      run = _run = _readSlice(
+        _ReadRun(
+          generation: generation,
           timeframe: context.timeframe,
           today: context.today,
-          appearance: _appearance,
-          hapticFeedback: _hapticFeedback,
-          full: checks.length >= CheckMetrics.maxChecks,
-          empty: checks.isEmpty,
+          input: _inputOf(context),
+          checks: checks,
+          store: store,
         ),
       );
-      await _nextFrame();
-      if (isClosed) return false;
-    }
-    try {
-      _settle(emit, context);
-      return true;
     } catch (e, st) {
-      debugPrint('[CalendarChecksBloc] fold failed: $e\n$st');
-      // The pick is undone and the list it replaced comes back, so the page
-      // never stays dimmed over a fold that will not land.
-      if (last == null) {
-        emit(ChecksLoading(timeframe: _timeframe));
-      } else {
-        _timeframe = last.timeframe;
-        emit(_lastReady = _relooked(last));
-      }
-      return false;
+      _failed(emit, 'fold', e, st);
+      return;
     }
+    await _emitRun(emit, run);
   }
 
-  ChecksReady _relooked(ChecksReady ready) =>
-      ready.withLook(appearance: _appearance, hapticFeedback: _hapticFeedback);
+  /// A fold, a slice or a frame wait that threw. The list shown last comes
+  /// back — the timeframe with it, no longer pending — only when it was made
+  /// for the same day and the same week start; otherwise the timeframe stays
+  /// the one the new day or week start asked for, on Loading, and the next
+  /// event that folds lists again. Never left on Folding over a fold that
+  /// will not land.
+  void _failed(
+    Emitter<ChecksState> emit,
+    String what,
+    Object error,
+    StackTrace stack,
+  ) {
+    debugPrint('[CalendarChecksBloc] $what failed: $error\n$stack');
+    _run = null;
+    final last = _lastReady;
+    final key = _readyKey;
+    if (last != null &&
+        key != null &&
+        key.today == _today &&
+        key.weekStart == _appearance.weekStart) {
+      _timeframe = last.timeframe;
+      // A list whose streaks were still being read is read again by the
+      // next event that folds.
+      _lastKey = last.streaksPending ? null : key;
+      emit(_lastReady = _relooked(last, streaksPending: false));
+      return;
+    }
+    _lastKey = null;
+    _lastReady = null;
+    _readyKey = null;
+    emit(ChecksLoading(timeframe: _timeframe));
+  }
 
-  /// The fold proper: every live check over the timeframe without streaks,
-  /// then the first streak slice — before anything is emitted, so a cheap
-  /// page emits once, with its streaks. A pattern spent by the slice stops
-  /// its check (AW), and what was listed before it no longer holds: the fold
-  /// starts again rather than show a verdict for a stopped check.
-  void _settle(Emitter<ChecksState> emit, _Context context) {
+  ChecksFolding _folding(
+    CheckTimeframe timeframe,
+    DateTime today,
+    List<CalendarCheck> checks,
+  ) => ChecksFolding(
+    previous: _lastReady,
+    timeframe: timeframe,
+    today: today,
+    appearance: _appearance,
+    hapticFeedback: _hapticFeedback,
+    full: checks.length >= CheckMetrics.maxChecks,
+    empty: checks.isEmpty,
+  );
+
+  ChecksReady _relooked(ChecksReady ready, {bool? streaksPending}) {
+    final looked = ready.withLook(
+      appearance: _appearance,
+      hapticFeedback: _hapticFeedback,
+    );
+    if (streaksPending == null || streaksPending == ready.streaksPending) {
+      return looked;
+    }
+    return ChecksReady(
+      summaries: looked.summaries,
+      groups: looked.groups,
+      streaksPending: streaksPending,
+      timeframe: looked.timeframe,
+      today: looked.today,
+      appearance: looked.appearance,
+      hapticFeedback: looked.hapticFeedback,
+      full: looked.full,
+      empty: looked.empty,
+    );
+  }
+
+  Future<void> _persistScale(CheckScale scale) =>
+      _persist((settings) => settings.setCalendarChecksScale(scale));
+
+  /// Drops the streaks kept for checks gone from the store.
+  void _forgetGone(List<CalendarCheck> checks) {
+    if (_streaks.isEmpty) return;
+    final ids = {for (final check in checks) check.id};
+    _streaks.removeWhere((id, _) => !ids.contains(id));
+  }
+
+  // No reader closures: the service's memo keys on them, and a fresh one
+  // each fold would start a new memo generation every time.
+  static CheckReportInput _inputOf(_Context context) {
     final calendar = context.calendar;
-    // No reader closures: the service's memo keys on them, and a fresh one
-    // each fold would start a new memo generation every time.
-    final input = CheckReportInput(
+    return CheckReportInput(
       events: calendar.allEvents,
       today: context.today,
       weekStart: context.weekStart,
@@ -396,110 +497,122 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       membershipRevision: calendar.membershipRevision,
       presenceRevision: calendar.presenceRevision,
     );
-    final generation = _generation + 1;
-    final holdsToday = context.timeframe.holdsToday(context.today);
-    _StreakRun run;
-    for (var asks = 0; ; asks++) {
-      final checks = CalendarChecks.all;
-      final summaries = _service.summaries(
-        checks,
-        context.timeframe,
-        input,
-        streaks: false,
-      );
-      run = _StreakRun(
-        generation: generation,
-        timeframe: context.timeframe,
-        today: context.today,
-        input: input,
-        checks: checks,
-        summaries: summaries,
-        toRead: [
-          if (holdsToday)
-            for (final summary in summaries)
-              if (summary.check.enabled && summary.block == null) summary.check,
-        ],
-      );
-      final spent = CheckNumberReader.spentRevision;
-      _readSlice(run);
-      if (CheckNumberReader.spentRevision == spent || asks >= _mostRefolds) {
-        break;
-      }
-    }
-    _generation = generation;
-    _run = run;
-    _lastKey = _keyOf(context);
-    _emitRun(emit, run);
   }
 
-  /// The next slice of [generation]'s streaks; one from an older fold is
+  /// The next slice of [generation]'s reads; one from an older fold is
   /// stale and reads nothing.
-  void _continueStreaks(int generation, Emitter<ChecksState> emit) {
+  Future<void> _continueReads(int generation, Emitter<ChecksState> emit) async {
     final run = _run;
     if (run == null || generation != _generation || !run.pending) return;
-    try {
-      final spent = CheckNumberReader.spentRevision;
-      _readSlice(run);
-      if (CheckNumberReader.spentRevision != spent) {
-        final context = _context();
-        if (context != null) {
-          _settle(emit, context);
-          return;
-        }
-      }
-      _emitRun(emit, run);
-    } catch (e, st) {
-      // The reads stop where they are: a check not read yet keeps the
-      // streak it showed.
-      debugPrint('[CalendarChecksBloc] streak read failed: $e\n$st');
-      run.stop();
-      _emitRun(emit, run);
+    final failure = run.frameFailure;
+    if (failure != null) {
+      _failed(emit, 'frame wait', failure.error, failure.stack);
+      return;
     }
+    final _ReadRun next;
+    try {
+      next = _run = _readSlice(run);
+    } catch (e, st) {
+      _failed(emit, 'read', e, st);
+      return;
+    }
+    await _emitRun(emit, next);
   }
 
-  /// Reads streaks until the slice's time is up, at least one read: each
-  /// check in turn, a history year more per read until its read is whole.
-  /// A year read before comes from the service's memo, so a read judges
-  /// one year at most.
-  void _readSlice(_StreakRun run) {
+  /// Advances [run]'s reads until the slice's time is up, at least one —
+  /// each a [CheckSlicedRead], which scans no text past the slice but the
+  /// first new one it meets. A pattern spent meanwhile (AW) stops its check,
+  /// and what was read before no longer holds: the run starts again, once
+  /// per pattern newly spent and so [_mostRefolds] times at most. Returns
+  /// the run that reads on.
+  _ReadRun _readSlice(_ReadRun run) {
     final started = _sliceClock();
-    while (run.pending) {
-      final check = run.toRead[run.index];
-      final read = _service.streakWithin(
+    bool over() => _sliceClock() - started >= CheckMetrics.readSlice;
+    do {
+      final spent = CheckNumberReader.spentRevision;
+      _advance(run, over);
+      if (CheckNumberReader.spentRevision != spent &&
+          run.refolds < _mostRefolds) {
+        final context = _context();
+        if (context != null) _lastKey = _keyOf(context);
+        final checks = CalendarChecks.all;
+        _forgetGone(checks);
+        run = run.again(checks);
+      }
+    } while (run.pending && !over());
+    return run;
+  }
+
+  /// One read of [run] under [over]: the next check's summary while the
+  /// list is not whole, then each streak a history year deeper per read
+  /// until it is whole (AX) — a year read before comes from the service's
+  /// memo, so a read judges one year at most.
+  void _advance(_ReadRun run, bool Function() over) {
+    if (!run.listed) {
+      final check = run.checks[run.summaries.length];
+      final read = run.summaryRead ??= CheckSlicedRead(
+        () => _service.summary(
+          check,
+          run.timeframe,
+          run.input,
+          listed: run.checks,
+        ),
+      );
+      if (!read.advance(over)) return;
+      run.summaryRead = null;
+      run.summaries.add(read.answer);
+      if (run.listed && run.timeframe.holdsToday(run.today)) {
+        run.toRead = [
+          for (final summary in run.summaries)
+            if (summary.check.enabled && summary.block == null) summary.check,
+        ];
+      }
+      return;
+    }
+    if (!run.pending) return;
+    final check = run.toRead[run.index];
+    final years = run.years;
+    final read = run.streakRead ??= CheckSlicedRead(
+      () => _service.streakWithin(
         check,
         run.input,
         listed: run.checks,
-        years: run.years,
-      );
-      if (read.complete) {
-        run.done[check.id] = read.streak;
-        run.index++;
-        run.years = 1;
-      } else {
-        run.years++;
-      }
-      if (_sliceClock() - started >= CheckMetrics.streakSlice) return;
+        years: years,
+      ),
+    );
+    if (!read.advance(over)) return;
+    run.streakRead = null;
+    final streak = read.answer;
+    if (!streak.complete) {
+      run.years++;
+      return;
     }
+    run.done[check.id] = streak.streak;
+    _streaks[check.id] = (judging: check.judging, streak: streak.streak);
+    run.index++;
+    run.years = 1;
   }
 
   /// Emits [run] as it stands, and queues its next slice behind a frame
-  /// while reads are left. A check whose read is not whole keeps the streak
-  /// the last Ready showed for that very check — never a partial count,
-  /// which would grow under the user's eyes — or none.
-  void _emitRun(Emitter<ChecksState> emit, _StreakRun run) {
-    final shown = {
-      for (final summary in _lastReady?.summaries ?? const <CheckSummary>[])
-        summary.check.id: summary,
-    };
+  /// while reads are left. Until its list is whole the page stays on
+  /// Folding — or on the list it shows, when the run started again after
+  /// that list landed. A check whose streak read is not whole shows the last
+  /// whole streak read for it while it judges the same — never a partial
+  /// count, which would grow under the user's eyes — or none. A picked
+  /// scale is stored once its list has landed.
+  Future<void> _emitRun(Emitter<ChecksState> emit, _ReadRun run) async {
+    if (!run.listed) {
+      if (!run.landed) emit(_folding(run.timeframe, run.today, run.checks));
+      _queueSlice(run.generation);
+      return;
+    }
     final reading = {for (final check in run.toRead) check.id};
     final summaries = List<CheckSummary>.unmodifiable([
       for (final summary in run.summaries)
         if (run.done[summary.check.id] case final streak?)
           summary.withStreak(streak)
         else if (reading.contains(summary.check.id))
-          summary.withStreak(
-            _keptStreak(shown[summary.check.id], summary.check),
-          )
+          summary.withStreak(_keptStreak(summary.check))
         else
           summary,
     ]);
@@ -515,25 +628,37 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       empty: run.checks.isEmpty,
     );
     _lastReady = ready;
+    _readyKey = _lastKey;
+    run.landed = true;
     emit(ready);
     if (run.pending) _queueSlice(run.generation);
+    final scale = run.store;
+    if (scale != null) {
+      run.store = null;
+      await _persistScale(scale);
+    }
   }
 
-  static int _keptStreak(CheckSummary? shown, CalendarCheck check) =>
-      shown != null && shown.check == check ? shown.streak : 0;
+  int _keptStreak(CalendarCheck check) {
+    final kept = _streaks[check.id];
+    return kept != null && kept.judging == check.judging ? kept.streak : 0;
+  }
 
   /// The next slice waits for a frame outside the handler, so the events
-  /// queued meanwhile go first.
+  /// queued meanwhile go first. A frame wait that fails is handled by that
+  /// slice as a read that threw.
   void _queueSlice(int generation) {
     unawaited(
       _nextFrame().then(
         (_) {
-          if (!isClosed && generation == _generation) {
-            add(ChecksStreaksDue(generation));
-          }
+          if (!isClosed) add(ChecksReadDue(generation));
         },
         onError: (Object e, StackTrace st) {
-          debugPrint('[CalendarChecksBloc] frame wait failed: $e\n$st');
+          final run = _run;
+          if (run != null && run.generation == generation) {
+            run.frameFailure = (error: e, stack: st);
+          }
+          if (!isClosed) add(ChecksReadDue(generation));
         },
       ),
     );
@@ -587,17 +712,21 @@ typedef _Context = ({
   CalendarWeekStart weekStart,
 });
 
-/// One fold's streak reads, resumed slice by slice: [toRead] in list order,
-/// the one at [index] read [years] history years deep so far.
-class _StreakRun {
-  _StreakRun({
+/// One fold's reads, resumed slice by slice (AZ): each listed check's
+/// summary in list order, then the streaks of [toRead], the one at [index]
+/// read [years] history years deep so far. The read in flight is kept
+/// while it is not whole, so a slice that could not finish it walks only
+/// that check again.
+class _ReadRun {
+  _ReadRun({
     required this.generation,
     required this.timeframe,
     required this.today,
     required this.input,
     required this.checks,
-    required this.summaries,
-    required this.toRead,
+    this.store,
+    this.refolds = 0,
+    this.landed = false,
   });
 
   final int generation;
@@ -605,23 +734,51 @@ class _StreakRun {
   final DateTime today;
   final CheckReportInput input;
 
-  /// The list handed to `summaries`, and so to every streak read: the
-  /// checks of one page share their history scans.
+  /// The list every read samples under: the checks of one page share their
+  /// scans.
   final List<CalendarCheck> checks;
-  final List<CheckSummary> summaries;
 
-  /// The checks whose streak is read: enabled and judged, on the timeframe
-  /// holding today.
-  final List<CalendarCheck> toRead;
+  /// The scale a pick asked to store once this fold's list has landed.
+  CheckScale? store;
+
+  /// Times this fold started again after a pattern was spent.
+  final int refolds;
+
+  /// A list of this fold was emitted: a run started again after it keeps
+  /// that list on screen rather than dim it.
+  bool landed;
+
+  final List<CheckSummary> summaries = [];
+  CheckSlicedRead<CheckSummary>? summaryRead;
+
+  /// The checks whose streak is read, set once the list is whole: enabled
+  /// and judged, on the timeframe holding today.
+  List<CalendarCheck> toRead = const [];
 
   /// Each check's whole streak, by id, once read.
   final Map<String, int> done = {};
   int index = 0;
   int years = 1;
+  CheckSlicedRead<CheckStreakRead>? streakRead;
 
-  bool get pending => index < toRead.length;
+  /// What the frame the next slice waited on failed with.
+  ({Object error, StackTrace stack})? frameFailure;
 
-  void stop() => index = toRead.length;
+  bool get listed => summaries.length == checks.length;
+
+  bool get pending => !listed || index < toRead.length;
+
+  /// This fold read again from its first check, over [checks].
+  _ReadRun again(List<CalendarCheck> checks) => _ReadRun(
+    generation: generation,
+    timeframe: timeframe,
+    today: today,
+    input: input,
+    checks: checks,
+    store: store,
+    refolds: refolds + 1,
+    landed: landed,
+  );
 }
 
 /// Everything a fold reads, by identity where the calendar compares by

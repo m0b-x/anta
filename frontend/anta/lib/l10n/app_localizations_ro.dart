@@ -7689,7 +7689,7 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get calendarCheckPatternRanOut =>
-      'Acest tipar durează prea mult pe evenimentele tale';
+      'Acest tipar durează prea mult la evenimentele tale';
 
   @override
   String get calendarCheckPatternTooSlow =>

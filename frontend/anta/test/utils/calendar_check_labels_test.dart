@@ -528,14 +528,22 @@ void main() {
       'This pattern takes too long on your events',
       'Made by a newer version',
     ]);
-    expect(words['de']!.skip(8).take(2), [
-      'Dieses Muster lässt sich nicht lesen',
-      'Dieses Muster braucht bei deinen Ereignissen zu lange',
-    ]);
-    expect(words['ro']!.skip(8).take(2), [
-      'Acest tipar nu poate fi citit',
-      'Acest tipar durează prea mult pe evenimentele tale',
-    ]);
+    for (final (locale, bad, slow) in const [
+      (
+        'de',
+        'Dieses Muster lässt sich nicht lesen',
+        'Dieses Muster braucht bei deinen Ereignissen zu lange',
+      ),
+      (
+        'ro',
+        'Acest tipar nu poate fi citit',
+        'Acest tipar durează prea mult la evenimentele tale',
+      ),
+    ]) {
+      final labels = labelsIn(locale);
+      expect(labels.stateWord(CheckRowState.badPattern), bad);
+      expect(labels.stateWord(CheckRowState.slowPattern), slow);
+    }
     expect(words['de']!.take(7), [
       'Eingehalten',
       'Verfehlt',

@@ -171,6 +171,25 @@ class CheckRule extends Equatable {
   ];
 }
 
+/// [CalendarCheck.judging]: equal for two checks that judge every period
+/// alike.
+final class CheckJudging extends Equatable {
+  final CalendarCheck _check;
+
+  const CheckJudging._(this._check);
+
+  @override
+  List<Object?> get props => [
+    _check.period,
+    _check.match,
+    _check.rules,
+    _check.start,
+    _check.startDay,
+    _check.excused,
+    _check.createdAt,
+  ];
+}
+
 /// A standing rule over calendar categories, judged per calendar period
 /// (`docs/calendar-checks-roadmap.md` §4.1, **v59**).
 ///
@@ -241,6 +260,12 @@ class CalendarCheck extends Equatable {
   /// Whether either notice is on — the row's `notifies` column, whatever
   /// [enabled] says.
   bool get notifies => result.on || reminder.on;
+
+  /// What decides this check's verdicts and nothing else: the report
+  /// service keeps a judged year under it and the Checks page's bloc a row's
+  /// streak, so a rename, a pause, a re-sort or a notice change keeps both,
+  /// while a changed rule, start or left-out day starts again.
+  CheckJudging get judging => CheckJudging._(this);
 
   CalendarCheck copyWith({
     String? id,

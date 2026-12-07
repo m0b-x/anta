@@ -84,14 +84,14 @@ final class ChecksResumed extends ChecksEvent {
   const ChecksResumed();
 }
 
-/// The bloc's own: the next slice of the streak reads begun by the fold of
-/// [generation] (AX). Queued behind a frame, so a step or a pick pressed
-/// meanwhile is handled first; a fold since makes it stale, and it reads
-/// nothing. A page never adds it.
-final class ChecksStreaksDue extends ChecksEvent {
+/// The bloc's own: the next slice of the reads begun by the fold of
+/// [generation] — its list, then its streaks (AX, AZ). Queued behind a
+/// frame, so a step or a pick pressed meanwhile is handled first; a fold
+/// since makes it stale, and it reads nothing. A page never adds it.
+final class ChecksReadDue extends ChecksEvent {
   final int generation;
 
-  const ChecksStreaksDue(this.generation);
+  const ChecksReadDue(this.generation);
 
   @override
   List<Object?> get props => [generation];

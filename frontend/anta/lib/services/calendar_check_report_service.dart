@@ -247,6 +247,28 @@ class CalendarCheckReportService {
     ];
   });
 
+  /// [check] in [timeframe] exactly as [summaries] lists it among [listed]
+  /// with `streaks: false`, sampled under the allowlist of [listed]: the
+  /// unit the page's bloc reads a slice at a time (AZ), so a slice that
+  /// could not finish walks only the check it is on.
+  CheckSummary summary(
+    CalendarCheck check,
+    CheckTimeframe timeframe,
+    CheckReportInput input, {
+    required List<CalendarCheck> listed,
+  }) => _settled(() {
+    final scope = _scopeOf(input);
+    return _summaryOf(
+      check,
+      timeframe,
+      input,
+      scope,
+      _allowlistOf(listed),
+      scope.today,
+      streaks: false,
+    );
+  });
+
   /// [check]'s streak exactly as [summaries] carries it on the running
   /// timeframe, sampled under the allowlist of [listed] — the checks the
   /// page lists — so the checks of one page share their history scans. The
@@ -258,10 +280,10 @@ class CalendarCheckReportService {
   }) => _settled(() => _streakRead(check, input, listed, null)).streak;
 
   /// [check]'s streak read from at most [years] history years, newest
-  /// first from the year holding today (AT): the page's bloc asks
-  /// [summaries] with `streaks: false`, then this with one year more per
-  /// frame until the read is complete — a year judged by an earlier call
-  /// comes from the memo, so each call judges one year at most. [years]
+  /// first from the year holding today (AT): the page's bloc asks [summary]
+  /// of each listed check, then this with one year more per read until the
+  /// read is complete — a year judged by an earlier call comes from the
+  /// memo, so each call judges one year at most. [years]
   /// below 1 reads as 1; a blocked check answers 0, complete.
   CheckStreakRead streakWithin(
     CalendarCheck check,
@@ -897,9 +919,10 @@ final class _SamplingKey extends Equatable {
   List<Object?> get props => [scope, span, allowlist];
 }
 
-/// One judged year, keyed on what decides its verdicts and nothing else: a
-/// rename, a pause, a re-sort or a notice change keeps the five years
-/// judged, while a changed rule, start or left-out day misses.
+/// One judged year, keyed on what decides its verdicts and nothing else
+/// ([CalendarCheck.judging]): a rename, a pause, a re-sort or a notice
+/// change keeps the five years judged, while a changed rule, start or
+/// left-out day misses.
 final class _YearKey extends Equatable {
   final _Scope scope;
   final CalendarCheck check;
@@ -917,17 +940,7 @@ final class _YearKey extends Equatable {
       );
 
   @override
-  List<Object?> get props => [
-    scope,
-    check.period,
-    check.match,
-    check.rules,
-    check.start,
-    check.startDay,
-    check.excused,
-    check.createdAt,
-    year,
-  ];
+  List<Object?> get props => [scope, check.judging, year];
 }
 
 /// Equal only to itself: a value compare would walk every event.
