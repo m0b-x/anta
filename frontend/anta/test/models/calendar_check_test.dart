@@ -796,5 +796,65 @@ void main() {
         reason: 'switched off elsewhere, and the user never touched it',
       );
     });
+
+    // A reminder at the opened period's ceiling, Every widened and the days
+    // raised in the same edit: compared under the narrower ceiling the two
+    // read alike, and the store's days were written in place of the user's.
+    test('a reminder set in the form lands whatever Every was and became, '
+        'never the store\'s in its place', () {
+      for (final opened in TargetPeriod.values) {
+        for (final chosen in TargetPeriod.values) {
+          for (final stood in {0, CheckNotice.maxReminderOffset(opened)}) {
+            final base = full.copyWith(
+              period: opened,
+              reminder: CheckNotice(on: true, offset: stood, minute: 1080),
+            );
+            final most = CheckNotice.maxReminderOffset(chosen);
+            for (var days = 0; days <= most; days++) {
+              final set = CheckNotice(on: true, offset: days, minute: 1080);
+              if (set == base.reminder.reminderWithin(chosen)) continue;
+              final draft = base.copyWith(period: chosen, reminder: set);
+              expect(
+                draft.landOn(base, from: base).reminder,
+                set,
+                reason:
+                    '${opened.name} at $stood days, then ${chosen.name} '
+                    'at $days',
+              );
+            }
+          }
+        }
+      }
+    });
+
+    test('a reminder left alone stays the store\'s under every pair of '
+        'periods, clamped under the one that lands', () {
+      for (final opened in TargetPeriod.values) {
+        for (final chosen in TargetPeriod.values) {
+          final base = full.copyWith(
+            period: opened,
+            reminder: CheckNotice(
+              on: true,
+              offset: CheckNotice.maxReminderOffset(opened),
+              minute: 1080,
+            ),
+          );
+          // The form's draft: Every changed, the reminder clamped (CH).
+          final draft = base.copyWith(
+            period: chosen,
+            reminder: base.reminder.reminderWithin(chosen),
+          );
+          final remote = base.copyWith(
+            reminder: const CheckNotice(offset: 1, minute: 420),
+          );
+          final landed = draft.landOn(remote, from: base);
+          expect(
+            landed.reminder,
+            remote.reminder.reminderWithin(landed.period),
+            reason: '${opened.name} to ${chosen.name}',
+          );
+        }
+      }
+    });
   });
 }

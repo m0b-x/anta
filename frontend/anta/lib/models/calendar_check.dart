@@ -308,9 +308,12 @@ class CalendarCheck extends Equatable {
   /// of what was changed meanwhile; where both sides changed one unit, the
   /// editor's wins: the user saw it and chose it.
   ///
-  /// The reminders are compared under the lesser of the two periods'
-  /// ceilings — a changed period alone moves the draft's clamped offset with
-  /// the reminder untouched — and the one taken lands under the period that
+  /// The draft's reminder is compared with the opened one as this draft's
+  /// period would clamp it: a changed period alone moves the draft's clamped
+  /// offset with the reminder untouched. The draft's is never clamped under
+  /// the opened period too: a reminder raised past that ceiling, in the edit
+  /// that widened the period, would read as untouched and the store's days
+  /// be written in its place. The one taken lands under the period that
   /// results.
   ///
   /// Every field is named here, edited or kept, through the constructor and
@@ -319,9 +322,7 @@ class CalendarCheck extends Equatable {
   CalendarCheck landOn(CalendarCheck stored, {required CalendarCheck from}) {
     final keepsStart = start == from.start && startDay == from.startDay;
     final landedPeriod = period == from.period ? stored.period : period;
-    final keepsReminder =
-        reminder.reminderWithin(from.period) ==
-        from.reminder.reminderWithin(period);
+    final keepsReminder = reminder == from.reminder.reminderWithin(period);
     return CalendarCheck(
       // Edited: this draft's where its user changed it.
       name: name == from.name ? stored.name : name,
