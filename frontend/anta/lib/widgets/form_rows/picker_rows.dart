@@ -64,6 +64,11 @@ class FormPickerRow extends FormDividedRow {
   /// extents — where a row's height must never depend on its text.
   final bool singleLine;
 
+  /// [FormLabelValue.valueTemplates]: every value the row can show while it
+  /// stays open, which decide together whether the value stands beside the
+  /// label or under it.
+  final List<String>? valueTemplates;
+
   /// False draws the row at the disabled opacity — all but its [caption],
   /// which says why and stays readable — with no ink and no tap, and marks
   /// its one node disabled: a control the form has switched off, the
@@ -109,6 +114,7 @@ class FormPickerRow extends FormDividedRow {
     this.captionWraps = false,
     this.checkRowShape = false,
     this.singleLine = false,
+    this.valueTemplates,
     this.enabled = true,
     this.handle,
     double? dividerIndent,
@@ -151,6 +157,7 @@ class FormPickerRow extends FormDividedRow {
       labelWeight: labelWeight,
       valueColor: valueColor,
       wrap: !singleLine,
+      valueTemplates: valueTemplates,
     );
     // Under a leading widget the caption joins the label in one column — the
     // check row's two-line shape — so the avatar centres against both lines
@@ -469,6 +476,10 @@ class FormMenuRow<T> extends FormDividedRow {
   final String? caption;
   final int? captionMaxLines;
 
+  /// [FormPickerRow.valueTemplates] of the row it builds: the values the
+  /// menu can answer with, so the row keeps one form whichever is picked.
+  final List<String>? valueTemplates;
+
   const FormMenuRow({
     super.key,
     required this.glyph,
@@ -481,6 +492,7 @@ class FormMenuRow<T> extends FormDividedRow {
     this.identifier,
     this.caption,
     this.captionMaxLines,
+    this.valueTemplates,
   });
 
   @override
@@ -497,6 +509,7 @@ class FormMenuRow<T> extends FormDividedRow {
         identifier: identifier,
         caption: caption,
         captionMaxLines: captionMaxLines,
+        valueTemplates: valueTemplates,
         enabled: onSelected != null,
         onTap: () => _open(rowContext),
       ),

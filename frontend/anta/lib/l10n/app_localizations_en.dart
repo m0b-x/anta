@@ -7089,7 +7089,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String calendarCheckContaining(String text) {
-    return 'containing \"$text\"';
+    return 'containing “$text”';
   }
 
   @override

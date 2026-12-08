@@ -118,8 +118,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
   final FocusNode _targetFocus = FocusNode();
   final GlobalKey _readBackKey = GlobalKey();
 
-  /// The digits of the "+88" the Categories row and the read-back are sized
-  /// with (sheets §3.2).
+  /// The digits of the "+88" the read-back is sized with (sheets §3.2).
   static const int _moreTemplateDigits = 2;
 
   late Set<String> _categoryIds;
@@ -395,21 +394,10 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
                   FormSectionLabel(text: l10n.calendarCheckRuleCountedSection),
                   FormRowGroup(
                     children: [
-                      CheckSizedRow(
-                        dividerIndent: FormMetrics.dividerIndentGlyph,
-                        candidates: [
-                          for (final value in [
-                            labels.categoriesValue(rule),
-                            l10n.calendarCheckEveryCategory,
-                            categoriesTemplate,
-                          ])
-                            _buildCategories(l10n, value, live: false),
-                        ],
-                        child: _buildCategories(
-                          l10n,
-                          labels.categoriesValue(rule),
-                          live: true,
-                        ),
+                      _buildCategories(
+                        l10n,
+                        labels.categoriesValue(rule),
+                        error: problem == CheckRuleProblem.needsCategory,
                       ),
                       FormEntryRow(
                         glyph: Icons.filter_alt_outlined,
@@ -427,7 +415,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
                         ],
                         child: _buildMeasure(l10n, _measure, live: true),
                       ),
-                      _buildNumber(l10n, labels),
+                      _buildNumber(l10n, labels, problem),
                     ],
                   ),
                   FormSectionLabel(text: l10n.calendarCheckTargetSection),
@@ -482,6 +470,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
                               ? labels.sentenceWithPeriod(rule, widget.period)
                               : labels.ruleProblem(problem, widget.period),
                           error: problem != null,
+                          live: true,
                         ),
                       ),
                     ),
@@ -517,8 +506,8 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     );
   }
 
-  /// The two longest category names and "+88": the widest Categories value
-  /// a pick can bring.
+  /// The two longest category names and "+88": the widest categories a pick
+  /// can bring into the read-back's sentence.
   String _categoriesTemplate(AppLocalizations l10n) {
     final names = [
       for (final category in CalendarCategories.all)
@@ -578,23 +567,34 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     ];
   }
 
-  Widget _buildReadBack(String text, {required bool error}) => FormCaption(
+  /// The candidates are capped, so the reserve stays three lines; the [live]
+  /// sentence is not, so one the reserve did not foresee grows the slot
+  /// rather than end in an ellipsis — only Remove sits below it.
+  Widget _buildReadBack(
+    String text, {
+    required bool error,
+    bool live = false,
+  }) => FormCaption(
     text: text,
     error: error,
     padding: FormMetrics.groupCaptionPadding,
-    maxLines: CheckMetrics.readBackMaxLines,
+    maxLines: live ? null : CheckMetrics.readBackMaxLines,
   );
 
+  /// Sized by its own value: it changes only when the category picker
+  /// returns, never under the finger (BP). [error] marks the row the
+  /// read-back's problem names; the words still carry it.
   Widget _buildCategories(
     AppLocalizations l10n,
     String value, {
-    required bool live,
+    required bool error,
   }) => FormPickerRow(
     glyph: Icons.category_rounded,
     label: l10n.calendarCategories,
     value: value,
-    identifier: live ? SemanticsIds.checkRuleCategories : null,
-    onTap: live ? () => _pickCategories(l10n) : null,
+    valueColor: error ? Theme.of(context).colorScheme.error : null,
+    identifier: SemanticsIds.checkRuleCategories,
+    onTap: () => _pickCategories(l10n),
   );
 
   /// The Count row's short value (G).
@@ -625,6 +625,11 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     glyph: Icons.functions_rounded,
     label: l10n.calendarCheckCount,
     value: _measureValue(l10n, measure),
+    // Every answer decides beside or under the label together, so a short
+    // one never sits one line high in the sizer's two-line slot (BO).
+    valueTemplates: [
+      for (final each in CheckMeasure.values) _measureValue(l10n, each),
+    ],
     selected: measure,
     menuWidth: FormMetrics.menuWidth,
     identifier: live ? SemanticsIds.checkRuleMeasure : null,
@@ -639,40 +644,38 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     onSelected: live ? _selectMeasure : null,
   );
 
-  Widget _buildNumber(AppLocalizations l10n, CheckLabels labels) {
+  /// Sized by its own value, as Categories is: it changes only when the
+  /// number sheet returns (BP). Red while the read-back names the number —
+  /// none set, or its own problem — which happens only while it is enabled.
+  Widget _buildNumber(
+    AppLocalizations l10n,
+    CheckLabels labels,
+    CheckRuleProblem? problem,
+  ) {
     final number = _number;
-    final widest = num.parse(CheckMetrics.targetTemplate);
     final enabled = _measure == CheckMeasure.number;
-    FormPickerRow row(String value, {required bool live}) => FormPickerRow(
+    final error =
+        enabled &&
+        switch (problem) {
+          CheckRuleProblem.numberMissing ||
+          CheckRuleProblem.labelEmpty ||
+          CheckRuleProblem.patternEmpty ||
+          CheckRuleProblem.patternTooLong ||
+          CheckRuleProblem.patternInvalid ||
+          CheckRuleProblem.patternTooSlow ||
+          CheckRuleProblem.patternRanOut => true,
+          _ => false,
+        };
+    return FormPickerRow(
       glyph: Icons.numbers_rounded,
       label: l10n.calendarCheckNumber,
-      value: value,
+      value: number == null
+          ? l10n.calendarCheckNumberNotSet
+          : labels.numberPart(number),
+      valueColor: error ? Theme.of(context).colorScheme.error : null,
       enabled: enabled,
-      identifier: live ? SemanticsIds.checkRuleNumber : null,
-      onTap: live ? _pickNumber : null,
-    );
-    final value = number == null
-        ? l10n.calendarCheckNumberNotSet
-        : labels.numberPart(number);
-    return CheckSizedRow(
-      dividerIndent: FormMetrics.dividerIndentGlyph,
-      candidates: [
-        row(value, live: false),
-        row(l10n.calendarCheckNumberNotSet, live: false),
-        // The current label at the widest threshold — and the unnamed
-        // number's, so setting a first number in the number sheet moves
-        // nothing.
-        for (final each in {const CheckNumber(), ?number})
-          for (final use in [
-            CheckNumberUse.timesAtLeast,
-            CheckNumberUse.timesAtMost,
-          ])
-            row(
-              labels.numberPart(each.copyWith(use: use, threshold: widest)),
-              live: false,
-            ),
-      ],
-      child: row(value, live: true),
+      identifier: SemanticsIds.checkRuleNumber,
+      onTap: _pickNumber,
     );
   }
 

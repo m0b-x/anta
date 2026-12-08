@@ -6503,6 +6503,196 @@ void main() {
     });
   });
 
+  group('a pair sized by its templates (BO)', () {
+    setUpAll(loadGoldenFonts);
+
+    const label = 'Count';
+    const short = 'Times';
+    const shortToo = 'Days';
+    const long = 'Times and days together';
+    // Set per test: where the long template drops under the label and still
+    // takes one line, while both short ones stand beside it.
+    var width = 0.0;
+
+    Future<void> measure(WidgetTester tester) async {
+      late double labelWidth;
+      late double longWidth;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          // Under the Scaffold's Material, whose text style the rows inherit.
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                double widthOf(String text) {
+                  final painter = measureFormText(
+                    context,
+                    text,
+                    FormLabelValue.labelStyle(Colors.black),
+                  );
+                  final width = painter.width;
+                  painter.dispose();
+                  return width;
+                }
+
+                labelWidth = widthOf(label);
+                longWidth = widthOf(long);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      width = longWidth + (labelWidth + FormMetrics.gap) / 2;
+    }
+
+    /// [child] at [width], plus [chrome] — what a row takes around its pair.
+    Future<void> pump(
+      WidgetTester tester,
+      Widget child, {
+      double chrome = 0,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(width: width + chrome, child: child),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    Rect rectOf(WidgetTester tester, String text) =>
+        tester.getRect(find.text(text));
+
+    testWidgets('one template that drops stacks a value that fits, as tall '
+        'as the row showing that template', (tester) async {
+      await measure(tester);
+      await pump(
+        tester,
+        const FormLabelValue(
+          label: label,
+          value: short,
+          valueTemplates: [short, long],
+        ),
+      );
+      expect(
+        rectOf(tester, short).top,
+        greaterThanOrEqualTo(rectOf(tester, label).bottom),
+      );
+      final stacked = tester.getSize(find.byType(FormLabelValue)).height;
+      final valueTop = rectOf(tester, short).top;
+      await pump(
+        tester,
+        const FormLabelValue(
+          label: label,
+          value: long,
+          valueTemplates: [short, long],
+        ),
+      );
+      expect(tester.getSize(find.byType(FormLabelValue)).height, stacked);
+      // The wrap's own drop, without templates: the same geometry.
+      await pump(tester, const FormLabelValue(label: label, value: long));
+      expect(tester.getSize(find.byType(FormLabelValue)).height, stacked);
+      expect(rectOf(tester, long).top, valueTop);
+
+      // The same through the row, its pair given the same width.
+      FormPickerRow row(String value) => FormPickerRow(
+        glyph: Icons.functions_rounded,
+        label: label,
+        value: value,
+        valueTemplates: const [short, long],
+        onTap: () {},
+      );
+      await pump(tester, row(short));
+      final chrome = width - tester.getSize(find.byType(FormLabelValue)).width;
+      await pump(tester, row(short), chrome: chrome);
+      expect(tester.getSize(find.byType(FormLabelValue)).width, width);
+      expect(
+        rectOf(tester, short).top,
+        greaterThanOrEqualTo(rectOf(tester, label).bottom),
+      );
+      final rowHeight = tester.getSize(find.byType(FormPickerRow)).height;
+      await pump(tester, row(long), chrome: chrome);
+      expect(tester.getSize(find.byType(FormPickerRow)).height, rowHeight);
+    });
+
+    testWidgets('every template beside the label: the wrap, one line, the '
+        'geometry it has without templates', (tester) async {
+      await measure(tester);
+      await pump(tester, const FormLabelValue(label: label, value: short));
+      final labelRect = rectOf(tester, label);
+      final valueRect = rectOf(tester, short);
+      final height = tester.getSize(find.byType(FormLabelValue)).height;
+      expect(valueRect.top, labelRect.top);
+      expect(find.byType(Wrap), findsOneWidget);
+      await pump(
+        tester,
+        const FormLabelValue(
+          label: label,
+          value: short,
+          valueTemplates: [short, shortToo],
+        ),
+      );
+      expect(find.byType(Wrap), findsOneWidget);
+      expect(rectOf(tester, label), labelRect);
+      expect(rectOf(tester, short), valueRect);
+      expect(tester.getSize(find.byType(FormLabelValue)).height, height);
+    });
+
+    testWidgets('a single-line pair ignores its templates', (tester) async {
+      await measure(tester);
+      await pump(
+        tester,
+        FormPickerRow(
+          label: label,
+          value: short,
+          singleLine: true,
+          valueTemplates: const [short, long],
+          onTap: () {},
+        ),
+      );
+      expect(rectOf(tester, short).top, rectOf(tester, label).top);
+      expect(
+        tester.getSize(find.byType(FormPickerRow)).height,
+        FormMetrics.rowMinHeight,
+      );
+    });
+
+    testWidgets('the picker row and the menu row pass them through', (
+      tester,
+    ) async {
+      await measure(tester);
+      await pump(
+        tester,
+        FormMenuRow<int>(
+          glyph: Icons.functions_rounded,
+          label: label,
+          value: short,
+          selected: 0,
+          items: const [FormMenuItem(value: 0, label: short)],
+          onSelected: (_) {},
+          menuWidth: FormMetrics.menuWidth,
+          valueTemplates: const [short, long],
+        ),
+      );
+      expect(
+        tester.widget<FormPickerRow>(find.byType(FormPickerRow)).valueTemplates,
+        const [short, long],
+      );
+      expect(
+        tester
+            .widget<FormLabelValue>(find.byType(FormLabelValue))
+            .valueTemplates,
+        const [short, long],
+      );
+    });
+  });
+
   group('disclosure action row', () {
     Future<void> pump(WidgetTester tester, Widget row) async {
       addTearDown(tester.view.reset);

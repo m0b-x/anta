@@ -8922,7 +8922,7 @@
       }
     }
   },
-  "calendarCheckContaining": "containing \"{text}\"",
+  "calendarCheckContaining": "containing “{text}”",
   "@calendarCheckContaining": {
     "description": "Part of a check rule's sentence: only events whose text contains this are counted, e.g. containing \"legs\"",
     "placeholders": {

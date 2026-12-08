@@ -1,10 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
@@ -15,6 +19,8 @@ import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/utils/calendar_check_rule_problem.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
+import 'package:anta/widgets/calendar_check_sheet_parts.dart';
+import 'package:anta/widgets/form_rows.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/calendar_check_number_robot.dart';
@@ -242,83 +248,582 @@ void main() {
     });
   });
 
-  group('one height in every state', () {
+  group('heights (BO, BP)', () {
+    const phone = Size(360, 780);
+    // Long names, so the Categories value and the read-back reach their
+    // widest; "endurance" is never on a rule the sheet opens with.
+    final longCatalogue = [
+      category('cardio', 'Cardio', 0),
+      category('strength', 'Krafttraining im Studio', 1),
+      category('mobility', 'Mobilität und Dehnen', 2),
+      category('endurance', 'Ausdauertraining draußen', 3),
+    ];
+    const withMinutes = CheckRule(
+      categoryIds: {'cardio'},
+      target: 5,
+      number: minutes,
+    );
+
+    Finder ofSheet(Type type) => find.descendant(
+      of: find.byType(CalendarCheckRuleSheet),
+      matching: find.byType(type),
+    );
+    Finder rowOf(CheckRuleRobot robot, String id, Type type) =>
+        find.ancestor(of: robot.byId(id), matching: find.byType(type)).first;
+
+    /// Each part of the sheet, top to bottom, by its drawn height.
+    Map<String, double> partsOf(WidgetTester tester, CheckRuleRobot robot) {
+      double of(Finder finder) => tester.getSize(finder).height;
+      final labels = ofSheet(FormSectionLabel);
+      return {
+        'handle': of(ofSheet(FormSheetHandle)),
+        'header': of(ofSheet(FormSheetHeader)),
+        'counted': of(labels.at(0)),
+        'categories': of(
+          rowOf(robot, SemanticsIds.checkRuleCategories, FormPickerRow),
+        ),
+        'contains': of(
+          rowOf(robot, SemanticsIds.checkRuleContains, FormEntryRow),
+        ),
+        'count': of(rowOf(robot, SemanticsIds.checkRuleMeasure, CheckSizedRow)),
+        'number': of(rowOf(robot, SemanticsIds.checkRuleNumber, FormPickerRow)),
+        'target': of(labels.at(1)),
+        'chips': of(ofSheet(FormChipRow)),
+        'stepper': of(
+          rowOf(robot, SemanticsIds.checkRuleTarget, FormStepperRow),
+        ),
+        'read-back': robot.readBackSlotRect.height,
+        if (robot.byId(SemanticsIds.checkRuleRemove).evaluate().isNotEmpty)
+          'remove': of(
+            rowOf(robot, SemanticsIds.checkRuleRemove, FormActionRow),
+          ),
+      };
+    }
+
+    /// The sheet's content height from its parts and the named gaps: two
+    /// groups of four and two rows with their hairlines, the first one's
+    /// trailing gap, the read-back, and Remove's gap and row when editing.
+    double sumOf(Map<String, double> parts) {
+      final remove = parts['remove'];
+      return parts['handle']! +
+          parts['header']! +
+          FormMetrics.bodyTop +
+          parts['counted']! +
+          parts['categories']! +
+          parts['contains']! +
+          parts['count']! +
+          parts['number']! +
+          3 * RowMetrics.dividerThickness +
+          RowMetrics.groupGap +
+          parts['target']! +
+          parts['chips']! +
+          RowMetrics.dividerThickness +
+          parts['stepper']! +
+          parts['read-back']! +
+          (remove == null ? 0 : RowMetrics.groupGap + remove) +
+          FormMetrics.bodyBottom;
+    }
+
+    String describe(Map<String, double> parts, double sheet) => [
+      for (final MapEntry(:key, :value) in parts.entries)
+        if (key != 'handle' && key != 'header')
+          '$key ${value.toStringAsFixed(1)}',
+      'sheet ${sheet.toStringAsFixed(1)}',
+    ].join(', ');
+
+    // As built, per row (the record's table). The header and the handle are
+    // the shared chrome's and summed as drawn.
+    const built = {
+      'en 1.0 360':
+          'counted 20.0, categories 48.0, contains 48.0, count 48.0, '
+          'number 48.0, target 20.0, chips 48.0, stepper 48.0, '
+          'read-back 62.0, remove 48.0, sheet 580.0',
+      'en 1.3 360':
+          'counted 24.0, categories 48.0, contains 54.0, count 48.0, '
+          'number 48.0, target 24.0, chips 48.0, stepper 48.0, '
+          'read-back 77.0, remove 48.0, sheet 609.0',
+      'en 2.0 360':
+          'counted 34.0, categories 94.0, contains 68.0, count 94.0, '
+          'number 52.0, target 34.0, chips 48.0, stepper 100.0, '
+          'read-back 116.0, remove 52.0, sheet 717.6',
+      'de 1.0 360':
+          'counted 20.0, categories 48.0, contains 48.0, count 48.0, '
+          'number 48.0, target 20.0, chips 48.0, stepper 48.0, '
+          'read-back 62.0, remove 48.0, sheet 580.0',
+      'de 1.3 360':
+          'counted 24.0, categories 48.0, contains 54.0, count 66.0, '
+          'number 48.0, target 24.0, chips 48.0, stepper 48.0, '
+          'read-back 77.0, remove 48.0, sheet 627.0',
+      'ro 1.0 360':
+          'counted 20.0, categories 48.0, contains 48.0, count 48.0, '
+          'number 48.0, target 20.0, chips 48.0, stepper 48.0, '
+          'read-back 62.0, remove 48.0, sheet 580.0',
+      'en 1.0 412':
+          'counted 20.0, categories 48.0, contains 48.0, count 48.0, '
+          'number 48.0, target 20.0, chips 48.0, stepper 48.0, '
+          'read-back 62.0, remove 48.0, sheet 580.0',
+    };
+
     for (final (locale, scale, size) in [
-      ('en', 1.0, const Size(360, 780)),
-      ('en', 1.3, const Size(360, 780)),
-      ('de', 1.0, const Size(360, 780)),
+      ('en', 1.0, phone),
+      ('en', 1.3, phone),
+      ('en', 2.0, phone),
+      ('de', 1.0, phone),
+      ('de', 1.3, phone),
+      ('ro', 1.0, phone),
       ('en', 1.0, const Size(412, 915)),
     ]) {
-      testWidgets('$locale at $scale on ${size.width} × ${size.height}', (
-        tester,
-      ) async {
+      testWidgets('$locale at $scale on ${size.width}: the sheet is its parts, '
+          'a new rule exactly the Remove group shorter', (tester) async {
         final robot = CheckRuleRobot(tester);
+        final clamp = size.height * FormMetrics.sheetHeightFactor;
+        Future<void> open(CheckRule? initial) => robot.show(
+          initial: initial,
+          input: input,
+          locale: Locale(locale),
+          textScale: scale,
+          surface: size,
+        );
+
+        await open(cardio5);
+        final edit = partsOf(tester, robot);
+        final editHeight = robot.sheetRect.height;
+        expect(
+          editHeight,
+          moreOrLessEquals(math.min(sumOf(edit), clamp), epsilon: 0.01),
+        );
+        expect(
+          describe(edit, editHeight),
+          built['$locale $scale ${size.width.toInt()}'],
+        );
+
+        // Against the rule a new sheet starts on, edited: the same values,
+        // so the Categories row — sized by its own — is the same row.
+        await open(const CheckRule());
+        final same = partsOf(tester, robot);
+        final sameHeight = robot.sheetRect.height;
+        await open(null);
+        final fresh = partsOf(tester, robot);
+        expect(fresh.containsKey('remove'), isFalse);
+        expect(
+          robot.sheetRect.height,
+          moreOrLessEquals(math.min(sumOf(fresh), clamp), epsilon: 0.01),
+        );
+        final removeGroup = RowMetrics.groupGap + same['remove']!;
+        expect(
+          sumOf(same) - sumOf(fresh),
+          moreOrLessEquals(removeGroup, epsilon: 0.01),
+        );
+        if (sumOf(same) <= clamp) {
+          expect(
+            sameHeight - robot.sheetRect.height,
+            moreOrLessEquals(removeGroup, epsilon: 0.01),
+          );
+        }
+      });
+    }
+
+    for (final (locale, scale) in [('en', 1.0), ('de', 1.3), ('de', 2.0)]) {
+      testWidgets('$locale at $scale: one height under the finger, in one '
+          'open, with long names and a category gone', (tester) async {
+        CalendarCategories.updateCache(longCatalogue);
+        final robot = CheckRuleRobot(tester);
+        const initial = CheckRule(
+          categoryIds: {'strength', 'mobility', 'gone'},
+          target: 5,
+          number: minutes,
+        );
+        Future<void> open(CheckRule rule, {bool canRemove = true}) =>
+            robot.show(
+              initial: rule,
+              canRemove: canRemove,
+              input: input,
+              locale: Locale(locale),
+              textScale: scale,
+              surface: phone,
+            );
         final errors = await layoutErrorsDuring(() async {
-          Future<void> open(CheckRule initial) => robot.show(
-            initial: initial,
-            input: input,
-            locale: Locale(locale),
-            textScale: scale,
-            surface: size,
-          );
-
-          // Two states come only with the rule a sheet opens on: a pattern
-          // spent for the session, every category gone.
-          spend();
-          await open(
-            const CheckRule(
-              categoryIds: {'cardio'},
-              measure: CheckMeasure.number,
-              target: 5,
-              number: slow,
-            ),
-          );
-          expect(robot.readBackIsError, isTrue);
+          await open(initial);
           final height = robot.sheetRect.height;
-          await open(const CheckRule(categoryIds: {'gone', 'old'}, target: 5));
-          expect(robot.readBackIsError, isTrue);
-          expect(robot.sheetRect.height, height, reason: 'all gone');
-
-          await open(cardio5);
-          expect(robot.sheetRect.height, height, reason: 'times');
-          Future<void> expectHeight(String state, {bool error = true}) async {
+          Future<void> expectHeight(String state, {bool? error}) async {
             await tester.pumpAndSettle();
-            expect(robot.readBackIsError, error, reason: state);
+            if (error != null) {
+              expect(robot.readBackIsError, error, reason: state);
+            }
             expect(robot.sheetRect.height, height, reason: state);
           }
 
-          await robot.pickMeasure(CheckMeasure.hours);
-          await robot.typeTarget('2.5');
-          await expectHeight('hours 2.5', error: false);
-          await robot.pickMeasure(CheckMeasure.number);
-          await CheckNumberRobot(tester).close();
-          await expectHeight('a number missing');
-          await robot.tapNumber();
-          final number = CheckNumberRobot(tester);
-          await number.typeLabel('minutes');
-          await number.settle();
-          await number.done();
-          await expectHeight('a text number', error: false);
+          for (final measure in CheckMeasure.values) {
+            await robot.pickMeasure(measure);
+            await expectHeight(measure.name);
+          }
+          await robot.atMost();
+          await expectHeight('at most');
+          await robot.atLeast();
+          await expectHeight('at least');
           await robot.pickMeasure(CheckMeasure.days);
           await robot.typeTarget('10');
-          await expectHeight('days 10 refused');
+          await expectHeight('days 10 refused', error: true);
+          await robot.typeTarget('');
+          await expectHeight('target empty', error: true);
+          await robot.pickMeasure(CheckMeasure.times);
           await robot.typeTarget('0');
-          await expectHeight('at least 0');
+          await expectHeight('at least 0', error: true);
+          await robot.typeTarget('123456');
+          await expectHeight('the widest target', error: false);
+          await robot.typeContains('a filter far longer than its clip');
+          await expectHeight('a long filter', error: false);
+          await robot.typeContains('');
+          await expectHeight('no filter', error: false);
+
+          await open(initial, canRemove: false);
+          await expectHeight('Remove disabled');
+
+          // The problems that come only with the rule a sheet opens on move
+          // nothing but the two rows whose own values they are — and the
+          // read-back's reserve, whose templates read the number on show
+          // (sheets §3.4); only Remove sits below it.
+          final base = partsOf(tester, robot);
+          double rest(Map<String, double> parts) =>
+              sumOf(parts) -
+              parts['categories']! -
+              parts['number']! -
+              parts['read-back']! -
+              parts['remove']!;
+          spend();
+          for (final (state, rule) in [
+            ('all gone', const CheckRule(categoryIds: {'gone'}, target: 5)),
+            (
+              'a number missing',
+              const CheckRule(measure: CheckMeasure.number, target: 5),
+            ),
+            (
+              'a pattern spent',
+              const CheckRule(
+                measure: CheckMeasure.number,
+                target: 5,
+                number: slow,
+              ),
+            ),
+          ]) {
+            await open(rule);
+            expect(robot.readBackIsError, isTrue, reason: state);
+            expect(
+              rest(partsOf(tester, robot)),
+              moreOrLessEquals(rest(base), epsilon: 0.01),
+              reason: state,
+            );
+          }
         });
         expect(errors, isEmpty);
       });
     }
 
-    testWidgets('a new rule is the Remove group shorter', (tester) async {
+    testWidgets('a pick that wraps the Categories value grows that row and '
+        'moves nothing above it', (tester) async {
+      CalendarCategories.updateCache(longCatalogue);
       final robot = CheckRuleRobot(tester);
-      await robot.show(input: input, surface: const Size(360, 780));
-      final fresh = robot.sheetRect.height;
       await robot.show(
-        initial: cardio5,
+        initial: const CheckRule(categoryIds: {'strength'}, target: 5),
         input: input,
-        surface: const Size(360, 780),
+        surface: phone,
       );
-      expect(robot.sheetRect.height, greaterThan(fresh));
+      Rect inSheet(Finder finder) =>
+          tester.getRect(finder).shift(-robot.sheetRect.topLeft);
+      final categories = rowOf(
+        robot,
+        SemanticsIds.checkRuleCategories,
+        FormPickerRow,
+      );
+      final header = inSheet(ofSheet(FormSheetHeader));
+      final label = inSheet(ofSheet(FormSectionLabel).first);
+      final before = inSheet(categories);
+      await robot.pickCategories([
+        'Mobilität und Dehnen',
+        'Ausdauertraining draußen',
+      ]);
+      expect(robot.categories, contains('+1'));
+      expect(inSheet(categories).top, before.top);
+      expect(inSheet(categories).height, greaterThan(before.height));
+      expect(inSheet(ofSheet(FormSheetHeader)), header);
+      expect(inSheet(ofSheet(FormSectionLabel).first), label);
+    });
+
+    testWidgets('a long number label grows the Number row and moves nothing '
+        'above it', (tester) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: withMinutes.copyWith(measure: CheckMeasure.number),
+        input: input,
+        locale: const Locale('de'),
+        surface: phone,
+      );
+      Rect inSheet(Finder finder) =>
+          tester.getRect(finder).shift(-robot.sheetRect.topLeft);
+      final above = [
+        ofSheet(FormSheetHeader),
+        ofSheet(FormSectionLabel).first,
+        rowOf(robot, SemanticsIds.checkRuleCategories, FormPickerRow),
+        rowOf(robot, SemanticsIds.checkRuleContains, FormEntryRow),
+        rowOf(robot, SemanticsIds.checkRuleMeasure, CheckSizedRow),
+      ];
+      final number = rowOf(robot, SemanticsIds.checkRuleNumber, FormPickerRow);
+      final rects = [for (final finder in above) inSheet(finder)];
+      final before = inSheet(number);
+      await robot.tapNumber();
+      final sheet = CheckNumberRobot(tester);
+      await sheet.typeLabel('Körpergewicht nach dem Training');
+      await sheet.settle();
+      await sheet.done();
+      expect(robot.numberRow.value, contains('Körpergewicht'));
+      expect(inSheet(number).top, before.top);
+      expect(inSheet(number).height, greaterThan(before.height));
+      expect([for (final finder in above) inSheet(finder)], rects);
+    });
+
+    // The menu's answers decide beside or under "Count" together (BO). One
+    // answer wraps at German 2.0 — "Abgehakte Aufgaben" — and the sizer
+    // keeps its second line: every other answer is the stacked row one
+    // value line shorter, centred in the slot.
+    for (final (locale, scale, wrapping) in [
+      ('en', 1.0, const <CheckMeasure>{}),
+      ('en', 1.3, const <CheckMeasure>{}),
+      ('de', 1.3, const <CheckMeasure>{}),
+      ('de', 2.0, const {CheckMeasure.tasks}),
+      ('ro', 2.0, const <CheckMeasure>{}),
+    ]) {
+      testWidgets('$locale at $scale: the Count row fills its slot under '
+          'every measure that does not wrap', (tester) async {
+        final robot = CheckRuleRobot(tester);
+        await robot.show(
+          initial: withMinutes,
+          input: input,
+          locale: Locale(locale),
+          textScale: scale,
+          surface: phone,
+        );
+        final live = rowOf(robot, SemanticsIds.checkRuleMeasure, FormPickerRow);
+        final slot = rowOf(robot, SemanticsIds.checkRuleMeasure, CheckSizedRow);
+        final valueLine = TextScaler.linear(
+          scale,
+        ).scale(FormMetrics.labelLineHeight);
+        final forms = <bool>{};
+        for (final measure in CheckMeasure.values) {
+          await robot.pickMeasure(measure);
+          final pair = tester.widget<FormLabelValue>(
+            find.descendant(of: live, matching: find.byType(FormLabelValue)),
+          );
+          Rect textRect(String text) => tester.getRect(
+            find.descendant(of: live, matching: find.text(text)),
+          );
+          forms.add(textRect(pair.value!).top >= textRect(pair.label).bottom);
+          final height = tester.getSize(live).height;
+          final slotHeight = tester.getSize(slot).height;
+          expect(
+            height,
+            wrapping.isEmpty || wrapping.contains(measure)
+                ? slotHeight
+                : slotHeight - valueLine,
+            reason: measure.name,
+          );
+          if (locale == 'en' && scale == 1.0) {
+            expect(height, FormMetrics.rowMinHeight, reason: measure.name);
+          }
+        }
+        expect(forms, hasLength(1), reason: 'one form for every answer');
+      });
+    }
+
+    testWidgets('the read-back is never cut: a sentence past the reserve '
+        'grows the slot; at en 1.0 the slot keeps its three lines', (
+      tester,
+    ) async {
+      CalendarCategories.updateCache(longCatalogue);
+      final robot = CheckRuleRobot(tester);
+      RenderParagraph sentence() => tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: robot.byId(SemanticsIds.checkRuleReadBack),
+          matching: find.byType(RichText),
+        ),
+      );
+      await robot.show(
+        initial: const CheckRule(
+          categoryIds: {'strength', 'mobility', 'endurance'},
+          target: 5,
+          contains: 'Beine und Rücken gedehnt',
+        ),
+        input: input,
+        locale: const Locale('de'),
+        textScale: 2.0,
+        surface: phone,
+      );
+      expect(robot.readBack, endsWith('„Beine und Rücken gedehnt“'));
+      expect(sentence().didExceedMaxLines, isFalse);
+      expect(
+        robot.readBackSlotRect.height,
+        greaterThanOrEqualTo(
+          sentence().size.height + FormMetrics.groupCaptionPadding.vertical,
+        ),
+      );
+
+      CalendarCategories.updateCache(catalogue);
+      await robot.show(initial: cardio5, input: input, surface: phone);
+      expect(sentence().size.height, FormMetrics.captionLineHeight);
+      expect(
+        robot.readBackSlotRect.height,
+        FormMetrics.groupCaptionPadding.vertical +
+            CheckMetrics.readBackMaxLines * FormMetrics.captionLineHeight,
+      );
+    });
+  });
+
+  group('the row a problem names', () {
+    final scheme = AppTheme.light().colorScheme;
+
+    /// The colour [id]'s row draws its value in.
+    Color? valueColor(WidgetTester tester, CheckRuleRobot robot, String id) {
+      final row = find
+          .ancestor(of: robot.byId(id), matching: find.byType(FormPickerRow))
+          .first;
+      final value = tester
+          .widget<FormLabelValue>(
+            find.descendant(of: row, matching: find.byType(FormLabelValue)),
+          )
+          .value!;
+      return tester
+          .widget<Text>(find.descendant(of: row, matching: find.text(value)))
+          .style!
+          .color;
+    }
+
+    void expectRed(
+      WidgetTester tester,
+      CheckRuleRobot robot, {
+      required bool categories,
+      required bool number,
+      required String reason,
+    }) {
+      expect(
+        valueColor(tester, robot, SemanticsIds.checkRuleCategories),
+        categories ? scheme.error : scheme.onSurfaceVariant,
+        reason: '$reason: Categories',
+      );
+      expect(
+        valueColor(tester, robot, SemanticsIds.checkRuleNumber),
+        number ? scheme.error : scheme.onSurfaceVariant,
+        reason: '$reason: Number',
+      );
+    }
+
+    testWidgets('every category gone: Categories, until one is picked', (
+      tester,
+    ) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: const CheckRule(categoryIds: {'gone'}, target: 5),
+        input: input,
+      );
+      expect(robot.readBack, 'Needs a category');
+      expectRed(tester, robot, categories: true, number: false, reason: 'gone');
+      await robot.pickCategories(['Cardio']);
+      expect(robot.readBackIsError, isFalse);
+      expectRed(tester, robot, categories: false, number: false, reason: 'ok');
+    });
+
+    testWidgets('no number set: Number, until one is set; never while '
+        'another measure is chosen', (tester) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: const CheckRule(measure: CheckMeasure.number, target: 5),
+        input: input,
+      );
+      expect(robot.readBack, 'Choose the number to read');
+      expectRed(tester, robot, categories: false, number: true, reason: 'none');
+      await robot.pickMeasure(CheckMeasure.times);
+      expect(robot.numberRow.enabled, isFalse);
+      expectRed(tester, robot, categories: false, number: false, reason: 'off');
+      await robot.pickMeasure(CheckMeasure.number);
+      await CheckNumberRobot(tester).close();
+      expectRed(tester, robot, categories: false, number: true, reason: 'back');
+      await robot.tapNumber();
+      final sheet = CheckNumberRobot(tester);
+      await sheet.typeLabel('minutes');
+      await sheet.settle();
+      await sheet.done();
+      expect(robot.readBackIsError, isFalse);
+      expectRed(tester, robot, categories: false, number: false, reason: 'set');
+    });
+
+    testWidgets("the number's own problems: Number; the target's mark "
+        'nothing', (tester) async {
+      final robot = CheckRuleRobot(tester);
+      spend();
+      for (final (problem, number) in [
+        (CheckRuleProblem.labelEmpty, const CheckNumber(key: '')),
+        (
+          CheckRuleProblem.patternEmpty,
+          const CheckNumber(mode: CheckNumberMode.pattern, key: ''),
+        ),
+        (
+          CheckRuleProblem.patternTooLong,
+          CheckNumber(
+            mode: CheckNumberMode.pattern,
+            key: 'a' * (CheckMetrics.patternMaxLength + 1),
+          ),
+        ),
+        (
+          CheckRuleProblem.patternInvalid,
+          const CheckNumber(mode: CheckNumberMode.pattern, key: '(x'),
+        ),
+        (
+          CheckRuleProblem.patternTooSlow,
+          const CheckNumber(mode: CheckNumberMode.pattern, key: 'a{101}'),
+        ),
+        (CheckRuleProblem.patternRanOut, slow),
+      ]) {
+        await robot.show(
+          initial: CheckRule(
+            categoryIds: const {'cardio'},
+            measure: CheckMeasure.number,
+            target: 5,
+            number: number,
+          ),
+          input: input,
+        );
+        expect(robot.readBackIsError, isTrue, reason: problem.name);
+        expectRed(
+          tester,
+          robot,
+          categories: false,
+          number: true,
+          reason: problem.name,
+        );
+        // Under another measure the number is a draft: dimmed, never red.
+        await robot.pickMeasure(CheckMeasure.times);
+        expectRed(
+          tester,
+          robot,
+          categories: false,
+          number: false,
+          reason: '${problem.name} off',
+        );
+      }
+
+      await robot.show(
+        initial: const CheckRule(
+          categoryIds: {'cardio'},
+          measure: CheckMeasure.number,
+          target: 5,
+          number: minutes,
+        ),
+        input: input,
+      );
+      await robot.typeTarget('');
+      expect(robot.readBack, 'Enter a number');
+      expectRed(tester, robot, categories: false, number: false, reason: '');
+      await robot.typeTarget('0');
+      expect(robot.readBackIsError, isTrue);
+      expectRed(tester, robot, categories: false, number: false, reason: '0');
     });
   });
 
@@ -340,7 +845,7 @@ void main() {
       expect(
         robot.readBack,
         'Cardio, Running +1 · at least 5 times a week · containing '
-        '"legs and a very long tai…"',
+        '“legs and a very long tai…”',
       );
     });
 

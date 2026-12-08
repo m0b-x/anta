@@ -21,6 +21,7 @@ import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/widgets/calendar_check_number_sheet.dart';
+import 'package:anta/widgets/calendar_check_sheet_parts.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -1376,6 +1377,67 @@ void semanticsAndSizes({
       await robot.settle();
       expectNoneCut('nothing found');
     });
+
+    // The uses decide beside or under "Use" together (BO): a short one never
+    // sits one line high in the sizer's two-line slot. The two "times" uses
+    // wrap at German and Romanian 2.0 and the sizer keeps their second line:
+    // every other use is the stacked row one value line shorter.
+    const times = {CheckNumberUse.timesAtLeast, CheckNumberUse.timesAtMost};
+    for (final (locale, scale, wrapping) in [
+      ('en', 1.0, const <CheckNumberUse>{}),
+      ('en', 1.3, const <CheckNumberUse>{}),
+      ('de', 1.3, const <CheckNumberUse>{}),
+      ('de', 2.0, times),
+      ('ro', 2.0, times),
+    ]) {
+      testWidgets('$locale at $scale: the Use row fills its slot under every '
+          'use that does not wrap', (tester) async {
+        final robot = CheckNumberRobot(tester);
+        await robot.show(
+          initial: minutes,
+          input: withLog(),
+          locale: Locale(locale),
+          textScale: scale,
+          surface: phone,
+        );
+        final live = find
+            .ancestor(
+              of: robot.byId(SemanticsIds.checkNumberUse),
+              matching: find.byType(FormPickerRow),
+            )
+            .first;
+        final slot = find
+            .ancestor(of: live, matching: find.byType(CheckSizedRow))
+            .first;
+        final valueLine = TextScaler.linear(
+          scale,
+        ).scale(FormMetrics.labelLineHeight);
+        final forms = <bool>{};
+        for (final use in CheckNumberUse.values) {
+          await robot.pickUse(use);
+          final pair = tester.widget<FormLabelValue>(
+            find.descendant(of: live, matching: find.byType(FormLabelValue)),
+          );
+          Rect textRect(String text) => tester.getRect(
+            find.descendant(of: live, matching: find.text(text)),
+          );
+          forms.add(textRect(pair.value!).top >= textRect(pair.label).bottom);
+          final height = tester.getSize(live).height;
+          final slotHeight = tester.getSize(slot).height;
+          expect(
+            height,
+            wrapping.isEmpty || wrapping.contains(use)
+                ? slotHeight
+                : slotHeight - valueLine,
+            reason: use.name,
+          );
+          if (locale == 'en' && scale == 1.0) {
+            expect(height, FormMetrics.rowMinHeight, reason: use.name);
+          }
+        }
+        expect(forms, hasLength(1), reason: 'one form for every use');
+      });
+    }
   });
 }
 

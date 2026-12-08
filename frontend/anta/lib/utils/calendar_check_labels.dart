@@ -148,7 +148,7 @@ class CheckLabels {
   String per(TargetPeriod period) => l10n.calendarCheckPer(period.name);
 
   /// A rule's text filter, clipped at [CheckMetrics.containsSentenceChars]
-  /// (V): `containing "legs"`; null without one.
+  /// (V): `containing “legs”`; null without one.
   String? filter(CheckRule rule) {
     final text = rule.contains.trim();
     if (text.isEmpty) return null;
@@ -164,13 +164,13 @@ class CheckLabels {
   }
 
   /// A rule's sentence as a list shows it (record §4.13): "Cardio · at
-  /// least 5 times · containing "legs"".
+  /// least 5 times · containing “legs”".
   String sentence(CheckRule rule) =>
       _join([categories(rule), ..._measureParts(rule), ?filter(rule)]);
 
   /// A rule's sentence with the period, the filter last (sheets W): the
   /// read-back and a derived name — "Cardio, Running +2 · at least 5 times
-  /// a week · containing "legs"", "Running · minutes, total · at least 150
+  /// a week · containing “legs”", "Running · minutes, total · at least 150
   /// a week".
   String sentenceWithPeriod(CheckRule rule, TargetPeriod period) => _join([
     categories(rule),

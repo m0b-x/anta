@@ -694,6 +694,11 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     glyph: Icons.functions_rounded,
     label: l10n.calendarCheckUse,
     value: _useName(l10n, use),
+    // Every use decides beside or under the label together, so a short one
+    // never sits one line high in the sizer's two-line slot (BO).
+    valueTemplates: [
+      for (final each in CheckNumberUse.values) _useName(l10n, each),
+    ],
     selected: use,
     menuWidth: FormMetrics.menuWidth,
     identifier: live ? SemanticsIds.checkNumberUse : null,

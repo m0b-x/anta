@@ -390,7 +390,7 @@ void main() {
   group('D. the filter part', () {
     test('quoted in the locale', () {
       const rule = CheckRule(contains: 'legs');
-      expect(labelsIn('en').filter(rule), 'containing "legs"');
+      expect(labelsIn('en').filter(rule), 'containing “legs”');
       expect(labelsIn('de').filter(rule), 'mit „legs“');
       expect(labelsIn('ro').filter(rule), 'cu „legs”');
       expect(labelsIn('en').filter(const CheckRule()), isNull);
@@ -399,11 +399,11 @@ void main() {
       final at24 = 'a' * CheckMetrics.containsSentenceChars;
       expect(
         labelsIn('en').filter(CheckRule(contains: at24)),
-        'containing "$at24"',
+        'containing “$at24”',
       );
       expect(
         labelsIn('en').filter(CheckRule(contains: '${at24}b')),
-        'containing "$at24…"',
+        'containing “$at24…”',
       );
     });
   });
@@ -418,15 +418,15 @@ void main() {
       final en = labelsIn('en');
       expect(
         plain(en.sentence(five)),
-        'Cardio, Running +2 · at least 5 times · containing "legs"',
+        'Cardio, Running +2 · at least 5 times · containing “legs”',
       );
       expect(
         plain(en.sentenceWithPeriod(five, TargetPeriod.week)),
-        'Cardio, Running +2 · at least 5 times a week · containing "legs"',
+        'Cardio, Running +2 · at least 5 times a week · containing “legs”',
       );
       expect(
         plain(en.ruleCaption(five)),
-        'at least 5 times · containing "legs"',
+        'at least 5 times · containing “legs”',
       );
       expect(
         plain(
@@ -527,7 +527,7 @@ void main() {
             ]),
           ),
         ),
-        'Minutes, total · at least 150 a week · containing "legs"',
+        'Minutes, total · at least 150 a week · containing “legs”',
       );
       // The rule's own words keep their categories everywhere else.
       expect(plain(en.sentence(every)), 'Every category · at least 3 times');

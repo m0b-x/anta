@@ -7565,7 +7565,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarCheckContainsHint => 'Doar cu textul…';
 
   @override
-  String get calendarCheckCount => 'Numără';
+  String get calendarCheckCount => 'Măsură';
 
   @override
   String get calendarCheckMeasureMissedItem => 'Ședințe ratate';

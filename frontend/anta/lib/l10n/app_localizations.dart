@@ -11378,7 +11378,7 @@ abstract class AppLocalizations {
   /// Part of a check rule's sentence: only events whose text contains this are counted, e.g. containing "legs"
   ///
   /// In en, this message translates to:
-  /// **'containing \"{text}\"'**
+  /// **'containing “{text}”'**
   String calendarCheckContaining(String text);
 
   /// A rule's categories when there are more than two: the first two names and how many more, e.g. Cardio, Running +2

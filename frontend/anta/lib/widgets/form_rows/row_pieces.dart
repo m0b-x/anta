@@ -42,6 +42,14 @@ class FormLabelValue extends StatelessWidget {
   /// extents), where a row's height must never depend on its text.
   final bool wrap;
 
+  /// Every value the row can show while it stays open — a menu's answers.
+  /// When any of them would drop under the label at the width the pair is
+  /// given, the pair is drawn stacked whatever its own value, so an answer
+  /// that fits beside the label never leaves a one-line row in a slot sized
+  /// for one that does not. Null decides by the value alone; a [wrap] false
+  /// pair never stacks and ignores them.
+  final List<String>? valueTemplates;
+
   const FormLabelValue({
     super.key,
     required this.label,
@@ -51,7 +59,11 @@ class FormLabelValue extends StatelessWidget {
     this.valueColor,
     this.labelWeight = FontWeight.w400,
     this.wrap = true,
-  });
+    this.valueTemplates,
+  }) : assert(
+         valueTemplates == null || valueLeading == null,
+         'the templates are measured as text alone',
+       );
 
   /// The label's style — [FormMetrics.labelSize] on its 20 px line — as one
   /// definition, so a row that has to measure a label the way it is drawn
@@ -67,6 +79,33 @@ class FormLabelValue extends StatelessWidget {
       fontWeight: weight,
       color: color,
     );
+  }
+
+  /// Whether one of [templates] would drop under the label at [width] —
+  /// the wrap's own test, on the label and the value as they are drawn.
+  bool _anyDrops(
+    BuildContext context,
+    List<String> templates,
+    TextStyle valueStyle,
+    double width,
+  ) {
+    final labelPainter = measureFormText(
+      context,
+      label,
+      labelStyle(Colors.transparent, weight: labelWeight),
+    );
+    final labelWidth = math.min(labelPainter.width, width);
+    labelPainter.dispose();
+    for (final template in templates) {
+      final painter = measureFormText(context, template, valueStyle);
+      final valueWidth = math.min(painter.width, width);
+      painter.dispose();
+      if (labelWidth + FormMetrics.gap + valueWidth - width >
+          precisionErrorTolerance) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @override
@@ -91,17 +130,18 @@ class FormLabelValue extends StatelessWidget {
         child: labelText,
       );
     }
+    final valueStyle = TextStyle(
+      fontSize: FormMetrics.labelSize,
+      height: 20 / FormMetrics.labelSize,
+      fontWeight: FontWeight.w400,
+      color: valueColor ?? colorScheme.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     final valueText = Text(
       valueString,
       maxLines: wrap ? FormMetrics.valueMaxLines : 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: FormMetrics.labelSize,
-        height: 20 / FormMetrics.labelSize,
-        fontWeight: FontWeight.w400,
-        color: valueColor ?? colorScheme.onSurfaceVariant,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
+      style: valueStyle,
     );
     final leading = valueLeading;
     final valueCell = leading == null
@@ -135,27 +175,48 @@ class FormLabelValue extends StatelessWidget {
         ),
       );
     }
+    final templates = valueTemplates;
     return Padding(
       padding: const EdgeInsets.symmetric(
         vertical: FormMetrics.pairVerticalPadding,
       ),
       child: LayoutBuilder(
-        builder: (context, constraints) => Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: FormMetrics.gap,
-          runSpacing: FormMetrics.pairRunSpacing,
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-              child: labelText,
-            ),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-              child: valueCell,
-            ),
-          ],
-        ),
+        builder: (context, constraints) =>
+            templates != null &&
+                _anyDrops(context, templates, valueStyle, constraints.maxWidth)
+            // The geometry the wrap gives a value that dropped: the label,
+            // the run spacing, the value at the start.
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                    child: labelText,
+                  ),
+                  const SizedBox(height: FormMetrics.pairRunSpacing),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                    child: valueCell,
+                  ),
+                ],
+              )
+            : Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: FormMetrics.gap,
+                runSpacing: FormMetrics.pairRunSpacing,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                    child: labelText,
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                    child: valueCell,
+                  ),
+                ],
+              ),
       ),
     );
   }
