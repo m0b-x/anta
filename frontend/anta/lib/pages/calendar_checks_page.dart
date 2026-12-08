@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,7 +50,8 @@ class CalendarChecksPage extends StatelessWidget {
       _checks = null,
       _clock = DateTime.now,
       _nextFrame = null,
-      _sliceClock = null;
+      _sliceClock = null,
+      _onLabelsBuilt = null;
 
   /// Hands the page the [service] it lists through, so a suite can count
   /// what it asks; the [settings] it reads, `SettingsService.getInstance()`
@@ -57,7 +59,9 @@ class CalendarChecksPage extends StatelessWidget {
   /// slice wait on ([nextFrame]) and what measures a slice ([sliceClock]).
   /// [checks] is the store the bloc waits on before it lists, as the bloc
   /// takes it; null lists the facade as the suite seeded it, opening no
-  /// store.
+  /// store. [onLabelsBuilt] is called each time the page builds its labels
+  /// — one [CheckLabels] and one [ReportLabels] — so a suite proves they
+  /// are kept per locale and catalogue revision, never built per state.
   @visibleForTesting
   const CalendarChecksPage.forTesting({
     super.key,
@@ -67,19 +71,15 @@ class CalendarChecksPage extends StatelessWidget {
     DateTime Function() clock = DateTime.now,
     Future<void> Function()? nextFrame,
     Duration Function()? sliceClock,
+    VoidCallback? onLabelsBuilt,
   }) : _service = service,
        _settings = settings,
        _readsStore = false,
        _checks = checks,
        _clock = clock,
        _nextFrame = nextFrame,
-       _sliceClock = sliceClock;
-
-  /// The times the page has built its labels — one [CheckLabels] and one
-  /// [ReportLabels] — since the count was last set to 0: a suite proves
-  /// they are kept per locale and catalogue revision, never built per state.
-  @visibleForTesting
-  static int labelBuilds = 0;
+       _sliceClock = sliceClock,
+       _onLabelsBuilt = onLabelsBuilt;
 
   final CalendarCheckReportService? _service;
   final FutureOr<SettingsService>? _settings;
@@ -88,6 +88,7 @@ class CalendarChecksPage extends StatelessWidget {
   final DateTime Function() _clock;
   final Future<void> Function()? _nextFrame;
   final Duration Function()? _sliceClock;
+  final VoidCallback? _onLabelsBuilt;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +109,7 @@ class CalendarChecksPage extends StatelessWidget {
           sliceClock: _sliceClock,
         )..add(const ChecksOpened());
       },
-      child: _ChecksView(clock: _clock),
+      child: _ChecksView(clock: _clock, onLabelsBuilt: _onLabelsBuilt),
     );
   }
 }
@@ -122,10 +123,13 @@ typedef _Labels = ({
 });
 
 class _ChecksView extends StatefulWidget {
-  const _ChecksView({required this.clock});
+  const _ChecksView({required this.clock, required this.onLabelsBuilt});
 
   /// What the band's title box is measured for before the settings land.
   final DateTime Function() clock;
+
+  /// A suite's count of the labels built ([CalendarChecksPage.forTesting]).
+  final VoidCallback? onLabelsBuilt;
 
   @override
   State<_ChecksView> createState() => _ChecksViewState();
@@ -202,7 +206,7 @@ class _ChecksViewState extends State<_ChecksView>
         kept.revision == revision) {
       return kept;
     }
-    CalendarChecksPage.labelBuilds++;
+    widget.onLabelsBuilt?.call();
     return _labels = (
       l10n: l10n,
       revision: revision,
@@ -221,6 +225,24 @@ class _ChecksViewState extends State<_ChecksView>
   /// A fold runs over a list already drawn: the body dims after a delay.
   static bool _dimsOver(ChecksState state) =>
       state is ChecksFolding && state.previous != null;
+
+  /// Whether the body draws [current] otherwise than [previous]: its dim,
+  /// or what it reads of the list — the summaries, the timeframe, today,
+  /// the week start, `empty` and the catalogue's revision. The haptics
+  /// flag, `full` and `streaksPending` reach no row (RC3).
+  static bool _bodyMoves(ChecksState previous, ChecksState current) {
+    if (_dimsOver(previous) != _dimsOver(current)) return true;
+    final before = _listOf(previous);
+    final after = _listOf(current);
+    if (identical(before, after)) return false;
+    if (before == null || after == null) return true;
+    return !listEquals(before.summaries, after.summaries) ||
+        before.timeframe != after.timeframe ||
+        before.today != after.today ||
+        before.appearance.weekStart != after.appearance.weekStart ||
+        before.empty != after.empty ||
+        before.categoriesRevision != after.categoriesRevision;
+  }
 
   /// Calendar settings can delete a category, which reassigns its events in
   /// SQL and refreshes the service's cache before its route pops, so the
@@ -289,21 +311,18 @@ class _ChecksViewState extends State<_ChecksView>
       menuWidth: FormMetrics.menuWidth,
       alignment: FormMenuAlignment.center,
     );
-    // The bloc may have moved while the menu was open: a pick of the scale
-    // on screen then, or one made while nothing is shown, does nothing.
+    if (scale == null || !mounted) return;
+    // Every pick is sent: the bloc refuses one of the scale it is on when
+    // it reaches the pick, after the picks queued before it, where the
+    // state on screen may still show a scale a queued pick is leaving.
     final current = bloc.state;
-    if (scale == null ||
-        !mounted ||
-        current is! ChecksShown ||
-        current.scale == scale) {
-      return;
-    }
-    _click();
+    if (current is ChecksShown && current.scale != scale) _click();
     bloc.add(ChecksScalePicked(scale));
   }
 
   /// ◄ ([direction] -1) or ► (1), clicking only when the bloc's state, read
-  /// at the press, takes the step.
+  /// at the press, takes the step: the press is acknowledged; the bloc may
+  /// still refuse it.
   void _step(int direction) {
     final bloc = context.read<CalendarChecksBloc>();
     final state = bloc.state;
@@ -323,7 +342,8 @@ class _ChecksViewState extends State<_ChecksView>
   }
 
   /// The overview's click (◄ ►, Today and a scale pick), behind the haptics
-  /// setting.
+  /// setting. Best effort, judged from the state read at the press: the
+  /// press is acknowledged; the bloc may still refuse it.
   void _click() {
     final state = context.read<CalendarChecksBloc>().state;
     if (state is ChecksShown && state.hapticFeedback) {
@@ -361,9 +381,7 @@ class _ChecksViewState extends State<_ChecksView>
               ),
               Expanded(
                 child: BlocBuilder<CalendarChecksBloc, ChecksState>(
-                  buildWhen: (previous, current) =>
-                      _listOf(previous) != _listOf(current) ||
-                      _dimsOver(previous) != _dimsOver(current),
+                  buildWhen: _bodyMoves,
                   builder: (context, state) {
                     final list = _listOf(state);
                     return ReportRefoldDim(
@@ -675,6 +693,14 @@ class _ChecksBandState extends State<_ChecksBand> {
   Timer? _cueTimer;
   bool _cue = false;
 
+  /// The count line is a live region from the moment the cue shows until
+  /// the next read begins, so a screen reader hears "Reading…" and then
+  /// the tally that answers it; a read that ends inside the delay never
+  /// sets it, and an ordinary step stays silent (BM). Dropped in the frame
+  /// a read begins: the line goes blank there, and a node that is no longer
+  /// live announces nothing.
+  bool _live = false;
+
   @override
   void initState() {
     super.initState();
@@ -685,6 +711,7 @@ class _ChecksBandState extends State<_ChecksBand> {
   void didUpdateWidget(_ChecksBand oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.reading && !oldWidget.reading) {
+      _live = false;
       _armCue();
     } else if (!widget.reading) {
       _cueTimer?.cancel();
@@ -696,7 +723,7 @@ class _ChecksBandState extends State<_ChecksBand> {
   void _armCue() {
     _cueTimer?.cancel();
     _cueTimer = Timer(CheckMetrics.readingCueDelay, () {
-      if (mounted) setState(() => _cue = true);
+      if (mounted) setState(() => _cue = _live = true);
     });
   }
 
@@ -751,8 +778,10 @@ class _ChecksBandState extends State<_ChecksBand> {
       titleTemplates: _titleTemplates(labels, widget.year),
       // Never null: a null subtitle drops the count's line, and the band
       // would grow under the finger when the first list lands. The words
-      // of a long read take the tally's line, which shrinks to fit.
+      // of a long read take the tally's line, short enough to draw unshrunk
+      // at 2.0 (BM).
       subtitle: _cue ? l10n.calendarCheckReading : widget.countLine ?? _blank,
+      subtitleLive: _live,
       previousTooltip: l10n.overviewPeriodPrevious,
       nextTooltip: l10n.overviewPeriodNext,
       todayTooltip: home == null

@@ -11840,7 +11840,7 @@ abstract class AppLocalizations {
   /// The Checks page's count line, under the timeframe's title, while a list of checks is still being read from the events and the read has lasted a moment
   ///
   /// In en, this message translates to:
-  /// **'Reading your events…'**
+  /// **'Reading…'**
   String get calendarCheckReading;
 
   /// Number sheet problem when the custom pattern is too large to run

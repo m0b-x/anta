@@ -14,6 +14,9 @@ import '../utils/calendar_check_periods.dart';
 /// What one slot of a check's strip shows (`docs/calendar-checks-specs/
 /// pages.md` §2.6). A mark is told by its height and its outline, never by
 /// hue alone (default D), so it survives a 3.7 dp tile and colour blindness.
+/// On a paused check's strip the kinds drawn in `primary` or
+/// `onSurfaceVariant` — kept, missed, running, a share's fill — take one dim
+/// together; the outline's kinds and the track keep their ink (BN).
 enum CheckMarkKind {
   /// A period kept, or a running one already secured: a full tile.
   kept,
@@ -136,8 +139,11 @@ class CalendarCheckStrip extends StatelessWidget {
   final List<CheckMark> marks;
   final int slots;
 
-  /// A paused check (record AA): the kept and share fills at
-  /// [FormMetrics.switchedOffTextAlpha], every other mark at full ink.
+  /// A paused check (record AA, BN): the kept and share fills, the running
+  /// ring and its tick, and the missed stub at
+  /// [FormMetrics.switchedOffTextAlpha]; the track, the left-out bar and the
+  /// thin rings of periods to come keep their ink, since a pause does not
+  /// move what is still ahead.
   final bool dimmed;
 
   @override
@@ -235,15 +241,16 @@ class CalendarCheckStripPainter extends CustomPainter {
 
   static const double _pixelSlack = 1e-6;
 
+  /// [color] as a paused strip wears it: every mark a period earned takes
+  /// the same dim, so the strip reads as one state (BN).
+  Color _inked(Color color) => dimmed
+      ? color.withValues(alpha: color.a * FormMetrics.switchedOffTextAlpha)
+      : color;
+
   // One paint per role for the painter's life, never one per mark.
-  late final Paint _fillPaint = Paint()
-    ..color = dimmed
-        ? primary.withValues(
-            alpha: primary.a * FormMetrics.switchedOffTextAlpha,
-          )
-        : primary;
-  late final Paint _primaryPaint = Paint()..color = primary;
-  late final Paint _stubPaint = Paint()..color = onSurfaceVariant;
+  late final Paint _fillPaint = Paint()..color = _inked(primary);
+  late final Paint _primaryPaint = Paint()..color = _inked(primary);
+  late final Paint _stubPaint = Paint()..color = _inked(onSurfaceVariant);
   late final Paint _outlinePaint = Paint()..color = outline;
   late final Paint _trackPaint = Paint()..color = track;
   late final Paint _futureRingPaint = _stroke(
@@ -251,11 +258,11 @@ class CalendarCheckStripPainter extends CustomPainter {
     CheckMetrics.futureRingWidth,
   );
   late final Paint _runningRingPaint = _stroke(
-    primary,
+    _inked(primary),
     CheckMetrics.runningRingWidth,
   );
   late final Paint _thinRunningRingPaint = _stroke(
-    primary,
+    _inked(primary),
     CheckMetrics.futureRingWidth,
   );
 

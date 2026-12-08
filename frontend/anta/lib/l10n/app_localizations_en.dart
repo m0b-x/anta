@@ -7470,7 +7470,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This pattern takes too long on your events';
 
   @override
-  String get calendarCheckReading => 'Reading your events…';
+  String get calendarCheckReading => 'Reading…';
 
   @override
   String get calendarCheckPatternTooSlow =>

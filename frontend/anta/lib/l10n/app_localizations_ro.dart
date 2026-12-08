@@ -7692,7 +7692,7 @@ class AppLocalizationsRo extends AppLocalizations {
       'Acest tipar durează prea mult la evenimentele tale';
 
   @override
-  String get calendarCheckReading => 'Se citesc evenimentele…';
+  String get calendarCheckReading => 'Se citește…';
 
   @override
   String get calendarCheckPatternTooSlow =>

@@ -102,6 +102,12 @@ class AgendaPeriodNav extends StatelessWidget {
   /// to 0.86 and 2.0 to 0.56, de 2.0 to 0.50 — all at or above 1.0's size;
   /// ro at 1.0 (0.79) does not. Null draws [subtitle] as it always has.
   final String? subtitleTemplate;
+
+  /// Makes the count's node a polite live region, so a screen reader speaks
+  /// the line when it changes. Off by default: a nav whose count follows
+  /// every step would speak on every step; the Checks page turns it on only
+  /// while a slow read is said and answered (BM).
+  final bool subtitleLive;
   final String previousTooltip;
   final String nextTooltip;
   final String todayTooltip;
@@ -133,6 +139,7 @@ class AgendaPeriodNav extends StatelessWidget {
     this.subtitle,
     this.compactSubtitle,
     this.subtitleTemplate,
+    this.subtitleLive = false,
     required this.previousTooltip,
     required this.nextTooltip,
     required this.todayTooltip,
@@ -382,6 +389,9 @@ class AgendaPeriodNav extends StatelessWidget {
                   // 2026-10-03).
                   Semantics(
                     container: true,
+                    // Null rather than false off it: the node every other nav
+                    // builds stays exactly as it was.
+                    liveRegion: subtitleLive ? true : null,
                     child: subtitleTemplate == null
                         ? _count(context, subtitle, subtitleStyle)
                         // The box's width decides the form, so it is read

@@ -30,8 +30,10 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_de.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/l10n/app_localizations_ro.dart';
+import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
+import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
@@ -127,6 +129,18 @@ class _Frames {
     for (final frame in now) {
       frame.complete();
     }
+  }
+}
+
+/// Every event a page's bloc is handed, through the global observer, which
+/// a bloc reads as it is built: what the page sends, refused or not.
+class _ChecksEvents extends BlocObserver {
+  final List<ChecksEvent> events = [];
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    if (event is ChecksEvent) events.add(event);
   }
 }
 
@@ -252,6 +266,7 @@ void main() {
     FutureOr<SettingsService>? settings,
     Duration Function()? sliceClock,
     FutureOr<CalendarCheckService>? checks,
+    VoidCallback? onLabelsBuilt,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -300,6 +315,7 @@ void main() {
                         // Unbounded: every streak is read in the first
                         // slice, so a case never waits on one.
                         sliceClock: sliceClock ?? () => Duration.zero,
+                        onLabelsBuilt: onLabelsBuilt,
                       )
                     : Scaffold(body: Text('stub ${kind.name}')),
               ),
@@ -589,6 +605,37 @@ void main() {
         greaterThan(tester.getBottomLeft(byId(SemanticsIds.checksEmpty)).dy),
       );
       handle.dispose();
+    });
+
+    testWidgets('de at 2.0 on 360: no line of the text ends at the figure '
+        'of "5 Mal" (RD5)', (tester) async {
+      await open(tester, locale: const Locale('de'), textScale: 2.0);
+      final text = de.calendarCheckEmpty;
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: byId(SemanticsIds.checksEmpty),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(paragraph.text.toPlainText(), text);
+      // A line ends where the next offset's caret sits on a lower line.
+      double top(int offset) => paragraph
+          .getOffsetForCaret(TextPosition(offset: offset), Rect.zero)
+          .dy;
+      final lines = <String>[];
+      var start = 0;
+      for (var i = 1; i <= text.length; i++) {
+        if (i == text.length || top(i) > top(i - 1)) {
+          lines.add(text.substring(start, i).trimRight());
+          start = i;
+        }
+      }
+      expect(lines.length, greaterThan(1), reason: 'the text wraps at 2.0');
+      for (final line in lines) {
+        expect(line, isNot(endsWith('5')), reason: '$lines');
+        expect(line, isNot(endsWith('5-')), reason: '$lines');
+      }
+      expect(text, contains('5 Mal'), reason: 'a no-break space');
     });
 
     testWidgets('a stale calendar is asked to load as the page opens; a '
@@ -1330,6 +1377,45 @@ void main() {
     return () => elapsed += CheckMetrics.readSlice;
   }
 
+  /// The events every bloc built from here on is handed; set before [open].
+  _ChecksEvents watchEvents() {
+    final before = Bloc.observer;
+    final log = _ChecksEvents();
+    Bloc.observer = log;
+    addTearDown(() => Bloc.observer = before);
+    return log;
+  }
+
+  /// The scale the page's pick stored, read in real time.
+  Future<String?> storedScale(WidgetTester tester) => tester.runAsync<String?>(
+    () => db.userSettingsDao.getValue(SettingsKeys.checksScale),
+  );
+
+  /// [ready] with the fields named moved, as the bloc would emit it.
+  ChecksReady readyLike(
+    ChecksReady ready, {
+    List<CheckSummary>? summaries,
+    bool? streaksPending,
+    CheckTimeframe? timeframe,
+    DateTime? today,
+    CalendarAppearance? appearance,
+    bool? hapticFeedback,
+    bool? full,
+    bool? empty,
+    int? categoriesRevision,
+  }) => ChecksReady(
+    summaries: summaries ?? ready.summaries,
+    groups: summaries == null ? ready.groups : ChecksGroup.of(summaries),
+    streaksPending: streaksPending ?? ready.streaksPending,
+    timeframe: timeframe ?? ready.timeframe,
+    today: today ?? ready.today,
+    appearance: appearance ?? ready.appearance,
+    hapticFeedback: hapticFeedback ?? ready.hapticFeedback,
+    full: full ?? ready.full,
+    empty: empty ?? ready.empty,
+    categoriesRevision: categoriesRevision ?? ready.categoriesRevision,
+  );
+
   CalendarPageLoaded loadedCalendar() => CalendarPageLoaded(
     allEvents: [gym],
     focusedDay: DateTime.utc(2026, 12, 7),
@@ -1464,15 +1550,16 @@ void main() {
       seed([
         check('run', rule: const CheckRule(categoryIds: {'run'})),
       ]);
-      await open(tester);
-      CalendarChecksPage.labelBuilds = 0;
+      var labelBuilds = 0;
+      await open(tester, onLabelsBuilt: () => labelBuilds++);
+      labelBuilds = 0;
 
       await tester.tap(byId(SemanticsIds.checksNavPrevious));
       await settle(tester);
       await tester.tap(byId(SemanticsIds.checksNavNext));
       await settle(tester);
       expect(navOf(tester).title, thisWeek);
-      expect(CalendarChecksPage.labelBuilds, 0);
+      expect(labelBuilds, 0);
 
       CalendarCategories.updateCache([running.copyWith(name: 'Jogging')]);
       checksOf(tester).askAgain();
@@ -1484,7 +1571,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(CalendarChecksPage.labelBuilds, 1);
+      expect(labelBuilds, 1);
     });
 
     testWidgets('no state rebuilds the bar: a new list, its streaks '
@@ -1513,6 +1600,87 @@ void main() {
         identical(tester.widget<AppBar>(find.byType(AppBar)), bar),
         isTrue,
       );
+    });
+
+    testWidgets('the body: the haptics flag, full and streaksPending build '
+        'no row; a streak, a rename, a day and a week start each do (RC3)', (
+      tester,
+    ) async {
+      seed([check('weekly'), check('daily', period: TargetPeriod.day)]);
+      await open(tester);
+      final checks = checksOf(tester);
+      List<CalendarCheckListRow> rows() => tester
+          .widgetList<CalendarCheckListRow>(find.byType(CalendarCheckListRow))
+          .toList();
+      bool sameRows(List<CalendarCheckListRow> before) {
+        final after = rows();
+        return after.length == before.length &&
+            [
+              for (var i = 0; i < after.length; i++)
+                identical(after[i], before[i]),
+            ].every((same) => same);
+      }
+
+      expect(rows(), hasLength(2));
+      // Each state moves one field of the one shown, as the bloc emits it.
+      for (final (what, builds, move)
+          in <(String, bool, ChecksReady Function(ChecksReady))>[
+            (
+              'the haptics flag',
+              false,
+              (s) => readyLike(s, hapticFeedback: !s.hapticFeedback),
+            ),
+            ('full', false, (s) => readyLike(s, full: !s.full)),
+            (
+              'streaksPending',
+              false,
+              (s) => readyLike(s, streaksPending: !s.streaksPending),
+            ),
+            (
+              'a streak landing',
+              true,
+              (s) => readyLike(
+                s,
+                summaries: [
+                  for (final summary in s.summaries)
+                    summary.withStreak(summary.streak + 1),
+                ],
+              ),
+            ),
+            (
+              'a rename',
+              true,
+              (s) => readyLike(s, categoriesRevision: s.categoriesRevision + 1),
+            ),
+            (
+              'a day change',
+              true,
+              (s) => readyLike(s, today: s.today.add(const Duration(days: 1))),
+            ),
+            (
+              'a week start',
+              true,
+              (s) => readyLike(
+                s,
+                appearance: s.appearance.copyWith(
+                  weekStart: CalendarWeekStart.sunday,
+                ),
+              ),
+            ),
+          ]) {
+        final before = rows();
+        final shown = checks.state as ChecksReady;
+        final next = move(shown);
+        expect(next, isNot(shown), reason: what);
+        // ignore: invalid_use_of_visible_for_testing_member
+        checks.emit(next);
+        // The stream hands the state over in the first pump; the second
+        // draws what it built.
+        await tester.pump();
+        await tester.pump();
+        expect(checks.state, next, reason: what);
+        expect(sameRows(before), !builds, reason: what);
+      }
     });
   });
 
@@ -1712,34 +1880,208 @@ void main() {
       await tester.pump();
     });
 
-    testWidgets('de at 2.0: the words fit their line by shrinking, the band '
-        'keeps its height', (tester) async {
+    for (final (locale, l10n) in [
+      (const Locale('en'), en as AppLocalizations),
+      (const Locale('de'), de),
+      (const Locale('ro'), ro),
+    ]) {
+      testWidgets('${locale.languageCode} at 2.0: the words are drawn '
+          'unshrunk between ◄ and Today; the band is one height with the '
+          'tally, the blank and the words (BM)', (tester) async {
+        seed([check('weekly')]);
+        await open(tester, locale: locale, textScale: 2.0);
+        final tally = band(tester);
+        expect(countLine(tester), isNot(blank));
+        frames.hold = true;
+        await tester.tap(byId(SemanticsIds.checksNavPrevious));
+        await tester.pump();
+        expect(countLine(tester), blank);
+        expect(band(tester), tally, reason: 'the blank');
+        await tester.pump(CheckMetrics.readingCueDelay);
+        expect(countLine(tester), l10n.calendarCheckReading);
+        expect(tester.takeException(), isNull);
+        expect(band(tester), tally, reason: 'the words');
+        final words = find.text(l10n.calendarCheckReading);
+        // The count's FittedBox scales its child only when it is too wide:
+        // drawn at its laid-out size, the line is at the user's own size.
+        final laidOut = tester.renderObject<RenderParagraph>(words).size;
+        final drawn = tester.getRect(words);
+        const slack = 0.01;
+        expect(drawn.width, moreOrLessEquals(laidOut.width, epsilon: slack));
+        expect(drawn.height, moreOrLessEquals(laidOut.height, epsilon: slack));
+        expect(
+          drawn.left,
+          greaterThanOrEqualTo(
+            tester.getRect(byId(SemanticsIds.checksNavPrevious)).right - slack,
+          ),
+        );
+        expect(
+          drawn.right,
+          lessThanOrEqualTo(
+            tester.getRect(byId(SemanticsIds.checksNavToday)).left + slack,
+          ),
+        );
+        frames.release();
+        await settle(tester);
+      });
+    }
+
+    testWidgets('the count line is a live region from the words until the '
+        'next read begins; a quick step never makes it one (BM)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
       seed([check('weekly')]);
-      await open(tester, locale: const Locale('de'), textScale: 2.0);
-      final ready = band(tester);
+      await open(tester);
+      // The count's own node, whatever its line says: the FittedBox has no
+      // node of its own.
+      bool live() => tester
+          .getSemantics(
+            find.descendant(
+              of: find.byType(AgendaPeriodNav),
+              matching: find.byType(FittedBox),
+            ),
+          )
+          .getSemanticsData()
+          .flagsCollection
+          .isLiveRegion;
+      expect(live(), isFalse, reason: 'opened');
+
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      expect(live(), isFalse);
+      await settle(tester);
+      expect(navOf(tester).title, lastWeek);
+      expect(live(), isFalse, reason: 'a quick step speaks nothing');
+
       frames.hold = true;
       await tester.tap(byId(SemanticsIds.checksNavPrevious));
       await tester.pump();
-      await tester.pump(CheckMetrics.readingCueDelay);
-      expect(countLine(tester), de.calendarCheckReading);
-      expect(tester.takeException(), isNull);
-      expect(band(tester), ready);
-      final words = tester.getRect(find.text(de.calendarCheckReading));
-      const slack = 0.01;
-      expect(
-        words.left,
-        greaterThanOrEqualTo(
-          tester.getRect(byId(SemanticsIds.checksNavPrevious)).right - slack,
-        ),
-      );
-      expect(
-        words.right,
-        lessThanOrEqualTo(
-          tester.getRect(byId(SemanticsIds.checksNavToday)).left + slack,
-        ),
-      );
+      await tester.pump(CheckMetrics.readingCueDelay - ms);
+      expect(live(), isFalse, reason: 'before the words');
+      await tester.pump(ms);
+      expect(countLine(tester), en.calendarCheckReading);
+      expect(live(), isTrue, reason: 'the words');
+
+      frames.release();
+      await tester.pump();
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksReady>());
+      expect(countLine(tester), isNot(en.calendarCheckReading));
+      expect(countLine(tester), isNot(blank));
+      expect(live(), isTrue, reason: 'the tally that answers them');
+      await settle(tester);
+      expect(live(), isTrue, reason: 'until the next read');
+
+      frames.hold = true;
+      await tester.tap(byId(SemanticsIds.checksNavNext));
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+      expect(live(), isFalse, reason: 'the next read began');
       frames.release();
       await settle(tester);
+      expect(live(), isFalse, reason: 'that read was quick');
+      handle.dispose();
+    });
+
+    testWidgets('a pause and a resume during a read: the words keep their '
+        'wait, the read goes on, its list lands once (RC9)', (tester) async {
+      seed([check('weekly')]);
+      await open(tester);
+      final states = <ChecksState>[];
+      final subscription = checksOf(tester).stream.listen(states.add);
+      addTearDown(subscription.cancel);
+      frames.hold = true;
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+      const before = Duration(milliseconds: 200);
+      await tester.pump(before);
+
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      // The resume reads the settings again: real time for the database,
+      // none on the cue's clock.
+      for (var i = 0; i < 14; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(Duration.zero);
+      }
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+      await tester.pump(CheckMetrics.readingCueDelay - before - ms);
+      expect(countLine(tester), blank);
+      await tester.pump(ms);
+      expect(countLine(tester), en.calendarCheckReading);
+
+      frames.release();
+      await settle(tester);
+      expect(navOf(tester).title, lastWeek);
+      expect(states.whereType<ChecksReady>(), hasLength(1));
+    });
+
+    testWidgets('a scale pick during a read replaces it; the words keep '
+        'their wait (RC9)', (tester) async {
+      seed([check('a'), check('b'), check('c')]);
+      await open(tester, sliceClock: ticking());
+      final states = <ChecksState>[];
+      final subscription = checksOf(tester).stream.listen(states.add);
+      addTearDown(subscription.cancel);
+      await tester.tap(byId(SemanticsIds.checksNavTitle));
+      await tester.pumpAndSettle();
+
+      // The read begins under the open menu: a calendar state with
+      // another event. Its first slice lists one check of three, and the
+      // rest wait outside the handler, so the pick is handled at once.
+      frames.hold = true;
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(
+        CalendarPageLoaded(
+          allEvents: [
+            gym,
+            gym.copyWith(id: 'e-gym-2'),
+          ],
+          focusedDay: DateTime.utc(2026, 12, 7),
+          selectedDay: DateTime.utc(2026, 12, 7),
+        ),
+      );
+      // The calendar's stream, the bloc's and the band's: the read reaches
+      // the band in the second frame, where its cue's wait begins.
+      await tester.pump();
+      await tester.pump();
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+      frames.pass();
+      const before = Duration(milliseconds: 300);
+      await tester.pump(before);
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+
+      await tester.tap(byId(SemanticsIds.checksScaleMonth));
+      await tester.pump();
+      final picked = checksOf(tester).state;
+      expect(picked, isA<ChecksFolding>());
+      expect((picked as ChecksFolding).scale, CheckScale.month);
+      await tester.pump(CheckMetrics.readingCueDelay - before - ms);
+      expect(countLine(tester), blank);
+      await tester.pump(ms);
+      expect(countLine(tester), en.calendarCheckReading);
+
+      frames.release();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      // The month's list may land twice, its streaks after it; the week's
+      // read it replaced never lands.
+      final lists = states.whereType<ChecksReady>().toList();
+      expect(lists, isNotEmpty);
+      expect({for (final list in lists) list.scale}, {CheckScale.month});
+      expect(navOf(tester).title, isNot(thisWeek));
     });
   });
 
@@ -1775,14 +2117,24 @@ void main() {
 
     testWidgets('on: ◄, ►, Today and a scale pick click once each; a '
         'disabled control never', (tester) async {
+      final events = watchEvents();
       seed([check('weekly')]);
       await open(tester);
       final clicks = recordClicks(tester);
-      // ► and Today are disabled on the running week.
-      await tester.tap(byId(SemanticsIds.checksNavNext));
-      await tester.tap(byId(SemanticsIds.checksNavToday));
+      // ► and Today are disabled on the running week: the band hands the
+      // nav no callback, so a tap reaches nothing that clicks or steps.
+      expect(navOf(tester).onNext, isNull);
+      expect(navOf(tester).onToday, isNull);
+      await tester.tap(byId(SemanticsIds.checksNavNext), warnIfMissed: false);
+      await tester.tap(byId(SemanticsIds.checksNavToday), warnIfMissed: false);
       await settle(tester);
       expect(clicks, isEmpty);
+      expect(
+        events.events.where(
+          (e) => e is ChecksStepped || e is ChecksHomePressed,
+        ),
+        isEmpty,
+      );
 
       await walk(tester);
       expect(clicks, hasLength(6));
@@ -1801,22 +2153,119 @@ void main() {
       expect(clicks, isEmpty);
     });
 
-    testWidgets('picking the scale on screen does nothing: no click, no '
-        'pick stored', (tester) async {
+    testWidgets('picking the scale on screen: the pick is sent and the bloc '
+        'refuses it — no click, no pick stored (RC4)', (tester) async {
+      final events = watchEvents();
       seed([check('weekly')]);
       await open(tester);
       final clicks = recordClicks(tester);
-      Future<String?> stored() => tester.runAsync<String?>(
-        () => db.userSettingsDao.getValue(SettingsKeys.checksScale),
-      );
+      List<CheckScale> picks() => [
+        for (final event in events.events)
+          if (event is ChecksScalePicked) event.scale,
+      ];
 
       await pickScaleBy(tester, SemanticsIds.checksScaleWeek);
+      expect(picks(), [CheckScale.week], reason: 'the menu\'s answer');
       expect(clicks, isEmpty);
-      expect(await stored(), isNull);
+      expect(await storedScale(tester), isNull);
 
       await pickScaleBy(tester, SemanticsIds.checksScaleMonth);
+      expect(picks(), [CheckScale.week, CheckScale.month]);
       expect(clicks, hasLength(1));
-      expect(await stored(), 'month');
+      expect(await storedScale(tester), 'month');
+    });
+
+    testWidgets('a step the state read at the press refuses: no event, no '
+        'click (RC9)', (tester) async {
+      final events = watchEvents();
+      seed([check('weekly')]);
+      await open(tester);
+      final clicks = recordClicks(tester);
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await settle(tester);
+      expect(navOf(tester).title, lastWeek);
+      final checks = checksOf(tester);
+      final past = checks.state as ChecksReady;
+      final running = past.timeframe.stepped(1);
+      // The band still drawn for last week, its ◄ and ► live.
+      final previous = navOf(tester).onPrevious!;
+      final next = navOf(tester).onNext!;
+      final home = navOf(tester).onToday!;
+      clicks.clear();
+      events.events.clear();
+
+      // The bloc is on the running week before the band has drawn it: ►
+      // and Today, read at the press, go nowhere.
+      // ignore: invalid_use_of_visible_for_testing_member
+      checks.emit(readyLike(past, timeframe: running));
+      next();
+      home();
+      // No check at all: no step goes anywhere.
+      // ignore: invalid_use_of_visible_for_testing_member
+      checks.emit(readyLike(past, empty: true));
+      previous();
+      next();
+      expect(events.events, isEmpty);
+      expect(clicks, isEmpty);
+      await settle(tester);
+    });
+  });
+
+  group('a pick before its list lands (RC9)', () {
+    /// Picks [id] from the scale menu with every frame held: the pick's
+    /// fold waits on its frame, its list not landed.
+    Future<void> pickHeld(WidgetTester tester, String id) async {
+      await tester.tap(byId(SemanticsIds.checksNavTitle));
+      await tester.pumpAndSettle();
+      frames.hold = true;
+      await tester.tap(byId(id));
+      await tester.pumpAndSettle();
+      expect(checksOf(tester).state, isA<ChecksFolding>());
+    }
+
+    testWidgets('then Today: the page ends on the picked scale, which is '
+        'stored', (tester) async {
+      seed([check('weekly')]);
+      await open(tester);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(byId(SemanticsIds.checksNavPrevious));
+        await settle(tester);
+      }
+      // From Nov 23 – 29 the month picked is November, which Today leaves.
+      await pickHeld(tester, SemanticsIds.checksScaleMonth);
+      final picked = checksOf(tester).state as ChecksShown;
+      expect(picked.timeframe.start, DateTime.utc(2026, 11));
+      await tester.tap(byId(SemanticsIds.checksNavToday));
+      await tester.pump();
+
+      frames.release();
+      await settle(tester);
+      final state = checksOf(tester).state as ChecksReady;
+      expect(state.scale, CheckScale.month);
+      expect(state.timeframe.start, DateTime.utc(2026, 12));
+      expect(await storedScale(tester), 'month');
+    });
+
+    testWidgets('then a new day: the page ends on the picked scale, which '
+        'is stored', (tester) async {
+      seed([check('weekly')]);
+      await open(tester);
+      await pickHeld(tester, SemanticsIds.checksScaleMonth);
+      expect(
+        (checksOf(tester).state as ChecksShown).timeframe.start,
+        DateTime.utc(2026, 12),
+      );
+
+      now = DateTime(2027, 1, 4, 10);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      frames.release();
+      await settle(tester);
+      final state = checksOf(tester).state as ChecksReady;
+      expect(state.scale, CheckScale.month);
+      expect(state.timeframe.start, DateTime.utc(2027, 1));
+      expect(await storedScale(tester), 'month');
     });
   });
 

@@ -32,6 +32,7 @@ void main() {
     String? subtitle,
     String? compactSubtitle,
     String? subtitleTemplate,
+    bool subtitleLive = false,
     Locale locale = const Locale('en'),
     double textScale = 1.0,
     Size? size,
@@ -72,6 +73,7 @@ void main() {
                     subtitle: subtitle,
                     compactSubtitle: compactSubtitle,
                     subtitleTemplate: subtitleTemplate,
+                    subtitleLive: subtitleLive,
                     previousTooltip: 'Previous month',
                     nextTooltip: 'Next month',
                     todayTooltip: 'This month',
@@ -352,6 +354,33 @@ void main() {
     expect(dataOf(tester, 'host').label, isEmpty);
     expect(find.bySemanticsLabel(count), findsOneWidget);
     expect(dataOf(tester, titleId).label, isNot(contains(count)));
+  });
+
+  testWidgets('the count is a live region only when asked: without the '
+      'parameter its node is as before (BM)', (tester) async {
+    const count = '3 Termine · 1 verpasst';
+    final handle = tester.ensureSemantics();
+    Semantics countNode() => tester.widget<Semantics>(
+      find
+          .ancestor(of: find.text(count), matching: find.byType(Semantics))
+          .first,
+    );
+    SemanticsData countData() =>
+        tester.getSemantics(find.text(count)).getSemanticsData();
+
+    // Off, the default every other nav of the app takes: the node sets no
+    // live-region property at all, as before the parameter.
+    await pumpNav(tester, title: '2026', subtitle: count);
+    expect(countNode().container, isTrue);
+    expect(countNode().properties.liveRegion, isNull);
+    expect(countData().flagsCollection.isLiveRegion, isFalse);
+    expect(countData().label, count);
+
+    await pumpNav(tester, title: '2026', subtitle: count, subtitleLive: true);
+    expect(countNode().container, isTrue);
+    expect(countData().flagsCollection.isLiveRegion, isTrue);
+    expect(countData().label, count);
+    handle.dispose();
   });
 
   testWidgets('a count too long for its slot shrinks to fit rather than '

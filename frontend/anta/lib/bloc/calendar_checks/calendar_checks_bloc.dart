@@ -187,7 +187,12 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         await _fold(emit);
       case ChecksScalePicked(:final scale):
         final shown = _timeframe;
-        if (shown == null || _calendar == null) return;
+        // The page sends every pick and the bloc judges it here, in the
+        // order the picks arrive: a pick of the week queued behind one of
+        // the month is not the scale this timeframe is on, and lands last.
+        if (shown == null || _calendar == null || shown.scale == scale) {
+          return;
+        }
         final day = shown.end.isAfter(_today) ? _today : shown.end;
         _timeframe = CheckTimeframe.holding(scale, day, weekStart: _weekStart);
         _unstored = scale;

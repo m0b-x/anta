@@ -6895,7 +6895,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get calendarCheckEmpty =>
-      'Ein Check ist eine Regel, die du einhältst – Cardio 5-mal pro Woche zum Beispiel. Jeden Tag, jede Woche, jeden Monat oder jedes Jahr ist er eingehalten oder verfehlt.';
+      'Ein Check ist eine Regel, die du einhältst – Cardio 5 Mal pro Woche zum Beispiel. Jeden Tag, jede Woche, jeden Monat oder jedes Jahr ist er eingehalten oder verfehlt.';
 
   @override
   String calendarCheckAddFull(int max) {
@@ -7533,7 +7533,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Dieses Muster braucht bei deinen Ereignissen zu lange';
 
   @override
-  String get calendarCheckReading => 'Deine Ereignisse werden gelesen…';
+  String get calendarCheckReading => 'Wird gelesen…';
 
   @override
   String get calendarCheckPatternTooSlow =>

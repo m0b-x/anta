@@ -14,6 +14,7 @@ import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
@@ -555,13 +556,27 @@ void main() {
 
     test('a renamed category alone: askAgain emits a list that differs from '
         'the last by the catalogue\'s revision alone (C1)', () async {
+      const gymCategory = CalendarCategory(
+        id: 'gym',
+        name: 'Gym',
+        colorValue: 0xFF1E88E5,
+        iconKey: 'event',
+        sortOrder: 0,
+        isBuiltIn: false,
+      );
+      final catalogue = CalendarCategories.all;
+      addTearDown(() => CalendarCategories.updateCache(catalogue));
+      CalendarCategories.updateCache(const [gymCategory]);
       final bloc = build(_RecordingService());
       addTearDown(bloc.close);
       final states = await openReady(bloc);
       final before = ready(bloc);
       final count = states.length;
 
-      CalendarCategories.updateCache(CalendarCategories.all);
+      // Another name: a list equal to the last but for the revision would
+      // pass with the same names too, so the rename is a real one.
+      CalendarCategories.updateCache([gymCategory.copyWith(name: 'Fitness')]);
+      expect(CalendarCategories.all.single.name, isNot(gymCategory.name));
       bloc.askAgain();
       await pumpEventQueue();
       expect(states, hasLength(count + 1));
@@ -1158,6 +1173,71 @@ void main() {
     });
   });
 
+  // `Bloc.close` refuses `add` from its first step, where `Bloc.isClosed`
+  // already answers true (it reads the event controller): a frame or a
+  // stream that reaches the bloc before the close has finished adds nothing.
+  group('a close that a frame or a stream crosses', () {
+    /// Closes [bloc] without awaiting it, lets [cross] run in the same turn,
+    /// then awaits the close: nothing throws and no state follows.
+    Future<void> closeCrossedBy(
+      CalendarChecksBloc bloc,
+      List<ChecksState> states,
+      Future<void> Function() cross,
+    ) async {
+      final count = states.length;
+      final closing = bloc.close();
+      final crossing = cross();
+      await closing;
+      await crossing;
+      await pumpEventQueue();
+      expect(states, hasLength(count));
+      expect(bloc.isClosed, isTrue);
+    }
+
+    test('a slice\'s frame that ends as the close begins', () async {
+      seed([distance]);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      final states = await openHeld(bloc);
+      expect(bloc.state, isA<ChecksFolding>());
+      expect(frames.waiting, 1, reason: 'a slice waits for its frame');
+      await closeCrossedBy(bloc, states, frames.release);
+    });
+
+    test('a slice\'s frame that fails as the close begins', () async {
+      seed([distance]);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      final states = await openHeld(bloc);
+      expect(frames.waiting, 1);
+      await closeCrossedBy(
+        bloc,
+        states,
+        () => frames.fail(StateError('no frame')),
+      );
+    });
+
+    test('a calendar state delivered after the close began', () async {
+      final bloc = build(_RecordingService());
+      final states = await openReady(bloc);
+      await closeCrossedBy(bloc, states, () async {
+        loadCalendar(
+          CalendarPageLoaded(
+            allEvents: const [],
+            focusedDay: today,
+            selectedDay: today,
+          ),
+        );
+      });
+    });
+
+    test('a store change delivered after the close began', () async {
+      final bloc = build(_RecordingService());
+      final states = await openReady(bloc);
+      await closeCrossedBy(bloc, states, () async {
+        seed([weekly, check('another')]);
+      });
+    });
+  });
+
   group('the scale is stored when its list lands', () {
     test('not while the list is read; once it has landed', () async {
       seed([distance]);
@@ -1226,6 +1306,42 @@ void main() {
       expect(ready(bloc).scale, CheckScale.month);
       expect(await storedScale(), 'month');
     });
+
+    test('the month then the week, queued behind a held fold: the week '
+        'lands last and is stored (RC4)', () async {
+      seed([distance]);
+      final bloc = build(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await landWeek(bloc);
+
+      // The page sends every pick: the week is not refused for being the
+      // scale on screen while the month is still queued.
+      bloc
+        ..add(const ChecksStepped(-1))
+        ..add(const ChecksScalePicked(CheckScale.month))
+        ..add(const ChecksScalePicked(CheckScale.week));
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChecksFolding>());
+      await releaseUntilReady(bloc);
+      expect(ready(bloc).timeframe, thisWeek);
+      expect(await storedScale(), 'week');
+    });
+
+    test(
+      'a pick of the scale it is on folds nothing and stores nothing',
+      () async {
+        final service = _RecordingService();
+        final bloc = build(service);
+        addTearDown(bloc.close);
+        final states = await openReady(bloc);
+        final count = (states.length, service.listings);
+
+        bloc.add(const ChecksScalePicked(CheckScale.week));
+        await pumpEventQueue();
+        expect((states.length, service.listings), count);
+        expect(await storedScale(), isNull);
+      },
+    );
 
     test('never when a slice of its fold threw', () async {
       seed([distance]);

@@ -71,6 +71,7 @@ void main() {
     required List<CheckMark> marks,
     int slots = 7,
     double ratio = 3,
+    bool dimmed = false,
   }) => CalendarCheckStripPainter(
     marks: marks,
     slots: slots,
@@ -78,7 +79,7 @@ void main() {
     onSurfaceVariant: scheme.onSurfaceVariant,
     outline: scheme.outline,
     track: scheme.rowDivider,
-    dimmed: false,
+    dimmed: dimmed,
     devicePixelRatio: ratio,
   );
 
@@ -576,7 +577,7 @@ void main() {
   });
 
   testWidgets('dimmed draws the kept and share fills at the switched-off '
-      'alpha and every other mark at full ink', (tester) async {
+      'alpha', (tester) async {
     await pump(
       tester,
       const [
@@ -586,15 +587,136 @@ void main() {
       slots: 7,
       dimmed: true,
     );
-    final faded = scheme.primary.withValues(
-      alpha: scheme.primary.a * FormMetrics.switchedOffTextAlpha,
-    );
+    Color faded(Color color) =>
+        color.withValues(alpha: color.a * FormMetrics.switchedOffTextAlpha);
     expect(
       painted(),
       paints
-        ..rrect(rrect: rounded(tile(0, 7)), color: faded)
-        ..rrect(color: scheme.onSurfaceVariant),
+        ..rrect(rrect: rounded(tile(0, 7)), color: faded(scheme.primary))
+        ..rrect(color: faded(scheme.onSurfaceVariant)),
     );
+  });
+
+  group('paused dims every mark a period earned (BN)', () {
+    // Compared as the paint holds them: 32-bit ARGB.
+    int faded(Color color) => color
+        .withValues(alpha: color.a * FormMetrics.switchedOffTextAlpha)
+        .toARGB32();
+    final earned = {
+      scheme.primary.toARGB32(),
+      scheme.onSurfaceVariant.toARGB32(),
+    };
+    final kept = {scheme.outline.toARGB32(), scheme.rowDivider.toARGB32()};
+
+    // Every kind on a week; the shares, a missed month and the running
+    // month on a year; the thin ring and its tick on a 31-day month.
+    final strips = <(String, List<CheckMark>, int)>[
+      (
+        'a week of every kind',
+        const [
+          CheckMark(0, CheckMarkKind.kept),
+          CheckMark(1, CheckMarkKind.missed),
+          CheckMark(2, CheckMarkKind.leftOut),
+          CheckMark(3, CheckMarkKind.running),
+          CheckMark(4, CheckMarkKind.future),
+        ],
+        7,
+      ),
+      (
+        'a year of shares',
+        const [
+          CheckMark.share(0, share: 0.5, decided: true),
+          CheckMark.share(1, share: 0, decided: true),
+          CheckMark.share(2, share: 0.25, decided: true, running: true),
+          CheckMark(3, CheckMarkKind.future),
+        ],
+        12,
+      ),
+      (
+        'a month of narrow tiles',
+        const [
+          CheckMark(0, CheckMarkKind.kept),
+          CheckMark(1, CheckMarkKind.missed),
+          CheckMark(2, CheckMarkKind.running),
+          CheckMark(3, CheckMarkKind.future),
+        ],
+        31,
+      ),
+    ];
+
+    for (final (name, marks, slots) in strips) {
+      test('$name: the same shapes; primary and onSurfaceVariant dimmed, '
+          'the outline and the track at full ink', () {
+        final live = drawn(stripPainter(marks: marks, slots: slots));
+        final paused = drawn(
+          stripPainter(marks: marks, slots: slots, dimmed: true),
+        );
+        expect(paused, hasLength(live.length));
+        for (var i = 0; i < live.length; i++) {
+          final color = live[i].paint.color.toARGB32();
+          expect(paused[i].shape, live[i].shape, reason: '$i');
+          expect(paused[i].paint.style, live[i].paint.style, reason: '$i');
+          expect(
+            paused[i].paint.strokeWidth,
+            live[i].paint.strokeWidth,
+            reason: '$i',
+          );
+          expect(
+            paused[i].paint.color.toARGB32(),
+            earned.contains(color) ? faded(Color(color)) : color,
+            reason: '$i: ${color.toRadixString(16)}',
+          );
+          expect(earned.union(kept), contains(color), reason: '$i');
+        }
+      });
+    }
+
+    test('every role is drawn: fills, the stub, both running rings and the '
+        'tick, the bar, the rings to come, the track', () {
+      expect(
+        CalendarCheckStripPainter.wearsHeavyRing(slots: 31, width: column),
+        isFalse,
+      );
+      expect(
+        CalendarCheckStripPainter.wearsHeavyRing(slots: 7, width: column),
+        isTrue,
+      );
+      final calls = [
+        for (final (_, marks, slots) in strips)
+          ...drawn(stripPainter(marks: marks, slots: slots, dimmed: true)),
+      ];
+      bool any(int color, PaintingStyle style, [double? width]) => calls.any(
+        (call) =>
+            call.paint.color.toARGB32() == color &&
+            call.paint.style == style &&
+            (width == null || call.paint.strokeWidth == width),
+      );
+      final primary = faded(scheme.primary);
+      expect(any(primary, PaintingStyle.fill), isTrue, reason: 'fill, tick');
+      expect(
+        any(primary, PaintingStyle.stroke, CheckMetrics.runningRingWidth),
+        isTrue,
+        reason: 'the heavy running ring',
+      );
+      expect(
+        any(primary, PaintingStyle.stroke, CheckMetrics.futureRingWidth),
+        isTrue,
+        reason: 'the thin running ring',
+      );
+      expect(
+        any(faded(scheme.onSurfaceVariant), PaintingStyle.fill),
+        isTrue,
+        reason: 'the missed stub',
+      );
+      final outline = scheme.outline.toARGB32();
+      expect(any(outline, PaintingStyle.fill), isTrue, reason: 'the bar');
+      expect(
+        any(outline, PaintingStyle.stroke),
+        isTrue,
+        reason: 'a ring to come',
+      );
+      expect(any(scheme.rowDivider.toARGB32(), PaintingStyle.fill), isTrue);
+    });
   });
 
   testWidgets('never spoken, repaints alone', (tester) async {
