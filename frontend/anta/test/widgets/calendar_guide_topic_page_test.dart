@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
@@ -129,6 +130,16 @@ const Map<CalendarGuideTopic, List<String>> _slugs = {
     'report-categories',
     'report-missed',
     'report-digest',
+  ],
+  // The record's AO: opening, the rules, the number, the history, the
+  // notices and how a check differs from a goal.
+  CalendarGuideTopic.checks: [
+    'checks-open',
+    'checks-rules',
+    'checks-number',
+    'checks-history',
+    'checks-notices',
+    'checks-goals',
   ],
   CalendarGuideTopic.categories: [
     'categories-where',
@@ -361,6 +372,54 @@ void main() {
         );
       });
 
+      // The record's AO: every control the page names, by its own label.
+      testWidgets('${locale.languageCode}: checks', (tester) async {
+        await tester.pumpWidget(
+          _host(CalendarGuideTopic.checks, locale: locale),
+        );
+        await tester.pumpAndSettle();
+
+        for (final (slug, labels) in [
+          ('checks-open', [l10n.reportTitle, l10n.calendarChecks]),
+          (
+            'checks-rules',
+            [
+              l10n.calendarCheckAdd,
+              l10n.categoryGoalTypeAtLeast,
+              l10n.digestEvery,
+              l10n.calendarCheckKeptWhen,
+            ],
+          ),
+          (
+            'checks-number',
+            [
+              l10n.calendarCheckMeasureNumberItem,
+              l10n.calendarCheckCustomPattern,
+            ],
+          ),
+          ('checks-history', [l10n.calendarCheckLeaveOut('week')]),
+          (
+            'checks-notices',
+            [l10n.calendarCheckResult, l10n.calendarCheckReminder],
+          ),
+          ('checks-goals', [l10n.categoryGoalLabel, l10n.reportTitle]),
+        ]) {
+          await _scrollTo(tester, _row(slug));
+          for (final label in labels) {
+            expect(
+              _textsUnder(tester, _row(slug)),
+              contains(contains('$open$label$close')),
+              reason: '$slug $label',
+            );
+          }
+        }
+        // The rules' cap is the editor's, never a number typed in.
+        expect(
+          _textsUnder(tester, _row('checks-rules')),
+          contains(contains(' ${CheckMetrics.maxRules} ')),
+        );
+      });
+
       // A1: the Categories page's own row, in the drawer and the ⋮.
       testWidgets('${locale.languageCode}: categories', (tester) async {
         await tester.pumpWidget(
@@ -513,45 +572,51 @@ void main() {
     },
   );
 
-  // The report page has no card, so the stage groups never reach it: its
-  // lead and four two-sentence rows are checked here.
-  group(
-    'the report page: no overflow and no clipped label at text scale 2.0',
-    () {
-      for (final locale in const [Locale('de'), Locale('ro')]) {
-        for (final size in const [Size(360, 780), Size(412, 915)]) {
-          for (final brightness in Brightness.values) {
-            testWidgets('${locale.languageCode} ${size.width.toInt()}×'
-                '${size.height.toInt()} ${brightness.name}', (tester) async {
-              tester.view.physicalSize = size;
-              tester.view.devicePixelRatio = 1;
-              addTearDown(tester.view.reset);
+  // The report and checks pages have no card, so the stage groups never
+  // reach them: their leads and their rows are checked here.
+  for (final topic in const [
+    CalendarGuideTopic.report,
+    CalendarGuideTopic.checks,
+  ]) {
+    group(
+      'the ${topic.slug} page: no overflow and no clipped label at text scale '
+      '2.0',
+      () {
+        for (final locale in const [Locale('de'), Locale('ro')]) {
+          for (final size in const [Size(360, 780), Size(412, 915)]) {
+            for (final brightness in Brightness.values) {
+              testWidgets('${locale.languageCode} ${size.width.toInt()}×'
+                  '${size.height.toInt()} ${brightness.name}', (tester) async {
+                tester.view.physicalSize = size;
+                tester.view.devicePixelRatio = 1;
+                addTearDown(tester.view.reset);
 
-              await tester.pumpWidget(
-                _host(
-                  CalendarGuideTopic.report,
-                  locale: locale,
-                  brightness: brightness,
-                  textScaler: const TextScaler.linear(2.0),
-                ),
-              );
-              await tester.pumpAndSettle();
-              expect(tester.takeException(), isNull);
-              _expectNoClippedText(tester);
-
-              for (final slug in _slugs[CalendarGuideTopic.report]!) {
-                await _scrollTo(tester, _row(slug));
+                await tester.pumpWidget(
+                  _host(
+                    topic,
+                    locale: locale,
+                    brightness: brightness,
+                    textScaler: const TextScaler.linear(2.0),
+                  ),
+                );
                 await tester.pumpAndSettle();
-                expect(_row(slug), findsOneWidget, reason: slug);
                 expect(tester.takeException(), isNull);
                 _expectNoClippedText(tester);
-              }
-            });
+
+                for (final slug in _slugs[topic]!) {
+                  await _scrollTo(tester, _row(slug));
+                  await tester.pumpAndSettle();
+                  expect(_row(slug), findsOneWidget, reason: slug);
+                  expect(tester.takeException(), isNull);
+                  _expectNoClippedText(tester);
+                }
+              });
+            }
           }
         }
-      }
-    },
-  );
+      },
+    );
+  }
 
   // The lead names the page through its placeholder: each language's own
   // word, in its own quotes.
@@ -559,14 +624,19 @@ void main() {
     (const Locale('de'), AppLocalizationsDe() as AppLocalizations, '„', '“'),
     (const Locale('ro'), AppLocalizationsRo() as AppLocalizations, '„', '”'),
   ]) {
-    testWidgets('${locale.languageCode}: the report lead quotes the page\'s '
-        'name', (tester) async {
-      await tester.pumpWidget(_host(CalendarGuideTopic.report, locale: locale));
-      await tester.pumpAndSettle();
+    for (final (topic, name) in [
+      (CalendarGuideTopic.report, l10n.reportTitle),
+      (CalendarGuideTopic.checks, l10n.calendarChecks),
+    ]) {
+      testWidgets('${locale.languageCode}: the ${topic.slug} lead quotes the '
+          'page\'s name', (tester) async {
+        await tester.pumpWidget(_host(topic, locale: locale));
+        await tester.pumpAndSettle();
 
-      final lead = CalendarGuideTopic.report.lead(l10n)!;
-      expect(lead, startsWith('$open${l10n.reportTitle}$close'));
-      expect(find.text(lead), findsOneWidget);
-    });
+        final lead = topic.lead(l10n)!;
+        expect(lead, startsWith('$open$name$close'));
+        expect(find.text(lead), findsOneWidget);
+      });
+    }
   }
 }

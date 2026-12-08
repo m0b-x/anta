@@ -12017,6 +12017,135 @@
       }
     }
   },
+  "calendarGuidePageChecks": "Check your targets",
+  "@calendarGuidePageChecks": {
+    "description": "Calendar guide hub row and page title: the Checks page"
+  },
+  "calendarGuidePageChecksCaption": "Rules for a day, a week, a month or a year, streaks, numbers in the text, notices",
+  "@calendarGuidePageChecksCaption": {
+    "description": "Calendar guide hub row caption under the Checks page's title"
+  },
+  "calendarGuideChecksLead": "“{checks}” asks the same question of every period — did you do what you set out to do? — and answers it from your events.",
+  "@calendarGuideChecksLead": {
+    "description": "Calendar guide: the line under the Checks page's heading; checks is the Checks page's name",
+    "placeholders": {
+      "checks": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarGuideChecksOpenTitle": "Opening it",
+  "@calendarGuideChecksOpenTitle": {
+    "description": "Calendar guide row title on the Checks page: where the Checks page is opened"
+  },
+  "calendarGuideChecksOpenBody": "Open it from the title: “{calendar}” · “{overview}” · “{report}” · “{checks}”. The list shows every check for the period on screen; the arrows step back and forward, and the title between them switches between weeks, months and years.",
+  "@calendarGuideChecksOpenBody": {
+    "description": "Calendar guide paragraph: the title menu's four pages, then the Checks page's list and its period band; calendar, overview, report and checks are the pages' names",
+    "placeholders": {
+      "calendar": {
+        "type": "String"
+      },
+      "overview": {
+        "type": "String"
+      },
+      "report": {
+        "type": "String"
+      },
+      "checks": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarGuideChecksRulesTitle": "What a check asks",
+  "@calendarGuideChecksRulesTitle": {
+    "description": "Calendar guide row title on the Checks page: a check's rules"
+  },
+  "calendarGuideChecksRulesBody": "“{add}” opens the form. A check holds up to {maxRules} rules; each counts something in the categories you pick — times, days, hours, minutes, sessions missed, tasks ticked or a number written in the description — and asks for “{atLeast}” or “{atMost}” a target. “{every}” sets how often it is judged; with several rules, “{keptWhen}” says whether all of them or any one keeps it.",
+  "@calendarGuideChecksRulesBody": {
+    "description": "Calendar guide paragraph about a check's rules; add is the Checks page's add button's tooltip, maxRules the most rules a check holds, atLeast and atMost the rule sheet's two comparison chips, every and keptWhen the check editor's rows",
+    "placeholders": {
+      "add": {
+        "type": "String"
+      },
+      "maxRules": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "atLeast": {
+        "type": "String"
+      },
+      "atMost": {
+        "type": "String"
+      },
+      "every": {
+        "type": "String"
+      },
+      "keptWhen": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarGuideChecksNumberTitle": "A number in the text",
+  "@calendarGuideChecksNumberTitle": {
+    "description": "Calendar guide row title on the Checks page: a rule that reads a number from a description"
+  },
+  "calendarGuideChecksNumberBody": "A rule that counts “{numberItem}” reads numbers from your descriptions. Give the word that stands with them — “minutes” reads “minutes: 35” and “35 minutes” — or switch on “{customPattern}” and write a pattern of your own; the sheet shows what it finds in your events before you save.",
+  "@calendarGuideChecksNumberBody": {
+    "description": "Calendar guide paragraph about the number sheet; numberItem is the rule sheet's Count menu item for a number in the text, customPattern the number sheet's switch. The quoted examples are a label and two texts it reads, in the language's own words",
+    "placeholders": {
+      "numberItem": {
+        "type": "String"
+      },
+      "customPattern": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarGuideChecksHistoryTitle": "How it went",
+  "@calendarGuideChecksHistoryTitle": {
+    "description": "Calendar guide row title on the Checks page: a check's own page and its periods"
+  },
+  "calendarGuideChecksHistoryBody": "Tap a check for its page: where the running period stands, the streak, how often you kept it and every period of the year. A period opens what counted in it; “{leaveOut}” takes it out of the count — a week you were away.",
+  "@calendarGuideChecksHistoryBody": {
+    "description": "Calendar guide paragraph about a check's page and the period sheet; leaveOut is the period sheet's action on a week",
+    "placeholders": {
+      "leaveOut": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarGuideChecksNoticesTitle": "Being told",
+  "@calendarGuideChecksNoticesTitle": {
+    "description": "Calendar guide row title on the Checks page: a check's two notifications"
+  },
+  "calendarGuideChecksNoticesBody": "In the form, “{result}” tells you how a period ended and “{reminder}” warns you before it ends, while something is still to do. Both stay off until you switch them on.",
+  "@calendarGuideChecksNoticesBody": {
+    "description": "Calendar guide paragraph about a check's notifications; result and reminder are the check editor's two notification rows",
+    "placeholders": {
+      "result": {
+        "type": "String"
+      },
+      "reminder": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarGuideChecksGoalsTitle": "Checks and goals",
+  "@calendarGuideChecksGoalsTitle": {
+    "description": "Calendar guide row title on the Checks page: how a check differs from a category's goal"
+  },
+  "calendarGuideChecksGoalsBody": "A category's “{goal}” belongs to that one category and shows in “{report}”. A check stands by itself: it can take in several categories and several rules, and it keeps its own history.",
+  "@calendarGuideChecksGoalsBody": {
+    "description": "Calendar guide paragraph comparing a check with a category's goal; goal is the category editor's goal row, report the Report page's name",
+    "placeholders": {
+      "goal": {
+        "type": "String"
+      },
+      "report": {
+        "type": "String"
+      }
+    }
+  },
   "markVerbDone": "Done",
   "@markVerbDone": {
     "description": "The kept chip of a marked occurrence in the event detail sheet, for a category whose kind marks a task or a chore done"
@@ -14546,7 +14675,7 @@
       }
     }
   },
-  "appGuideMenuCalendarBody": "“{calendar}” is the month; “{calendarOverview}” lists what is coming; “{reportTitle}” counts what you did; “{calendarCategories}” and “{alertsTitle}” manage colours and alerts. The “{calendarGuideTitle}” guide, under “{howToUseAnta}”, explains them all.",
+  "appGuideMenuCalendarBody": "“{calendar}” is the month; “{calendarOverview}” lists what is coming; “{reportTitle}” counts what you did; “{checks}” tells whether you kept to what you set out to do; “{calendarCategories}” and “{alertsTitle}” manage colours and alerts. The “{calendarGuideTitle}” guide, under “{howToUseAnta}”, explains them all.",
   "@appGuideMenuCalendarBody": {
     "placeholders": {
       "calendar": {
@@ -14556,6 +14685,9 @@
         "type": "String"
       },
       "reportTitle": {
+        "type": "String"
+      },
+      "checks": {
         "type": "String"
       },
       "calendarCategories": {

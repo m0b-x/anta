@@ -85,6 +85,7 @@ void main() {
     'calendarCheckReadReminderBefore': "a check's reminder",
     'calendarCheckReadReminderDaily': "a check's reminder",
     'calendarCheckReadReminderShadowed': "a check's reminder",
+    'calendarGuideChecksNoticesBody': "a check's reminder, by its row's label",
   };
 
   test('every language the app ships has a stem here', () {

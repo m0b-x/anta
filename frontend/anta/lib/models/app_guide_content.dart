@@ -76,6 +76,7 @@ enum AppGuideTopic implements GuideTopic {
           l10n.calendar,
           l10n.calendarOverview,
           l10n.reportTitle,
+          l10n.calendarChecks,
           l10n.calendarCategories,
           l10n.alertsTitle,
           l10n.calendarGuideTitle,

@@ -1,0 +1,105 @@
+# The check editor (docs/calendar-checks-specs/sheets.md): + on the Checks
+# page opens a new check; a name typed; a first rule made in the rule sheet
+# — Strength picked, Days from the Count menu, At least, the target one step
+# up; a second rule whose Count is A number in the text, which opens the
+# number sheet at once, closed and opened again from the rule's Number row,
+# then Minutes over the built-in Gym; Kept when set to Any rule, Every to
+# Every month, Counts from to its second item; the notice sheet opened from
+# the Result row and closed; Save, and the list holds the new check.
+# - Stands on the seed's Strength (qa-cal-strength) and Gym categories and
+#   on its weekly qa-check-lift, whose row says the list has landed.
+# - The notice sheet is closed by ✕ with nothing switched on: a switch-on
+#   asks the system's notification permission, which a flow cannot answer.
+# - The new check's id is minted on the device, so its row is found by the
+#   name typed (an `expect`, which no lint restricts).
+# - The flow saves; the suite reseeds before every flow.
+tap id:calendar-view-menu
+wait id:calendar-checks-open
+tap id:calendar-checks-open
+wait id:checks-row-qa-check-lift
+tap id:checks-add
+wait id:check-editor-name
+expect id:check-editor-close id:check-editor-save id:check-editor-add-rule id:check-editor-match id:check-editor-period id:check-editor-start id:check-editor-result id:check-editor-reminder --absent id:check-editor-delete
+shot 40_editor_new
+tap id:check-editor-name
+type "QA flow check"
+tap id:check-editor-add-rule
+wait id:check-rule-close
+expect id:check-rule-categories id:check-rule-contains id:check-rule-measure id:check-rule-number id:check-rule-at-least id:check-rule-at-most id:check-rule-target id:check-rule-less id:check-rule-more id:check-rule-done
+tap id:check-rule-categories
+wait id:category-pick-qa-cal-strength
+tap id:category-pick-qa-cal-strength
+tap id:category-pick-done
+wait id:category-pick-done --gone
+tap id:check-rule-measure
+wait id:check-rule-measure-days
+expect id:check-rule-measure-times id:check-rule-measure-hours id:check-rule-measure-minutes id:check-rule-measure-missed id:check-rule-measure-tasks id:check-rule-measure-number
+tap id:check-rule-measure-days
+wait id:check-rule-measure-days --gone
+tap id:check-rule-at-least
+tap id:check-rule-more
+shot 40_rule_days
+tap id:check-rule-done
+wait id:check-rule-close --gone
+wait id:check-editor-rule-0
+tap id:check-editor-add-rule
+wait id:check-rule-close
+tap id:check-rule-categories
+wait id:category-pick-gym
+tap id:category-pick-gym
+tap id:category-pick-done
+wait id:category-pick-done --gone
+tap id:check-rule-measure
+wait id:check-rule-measure-number
+tap id:check-rule-measure-number
+wait id:check-number-close
+expect id:check-number-label id:check-number-custom id:check-number-done
+shot 40_number_sheet
+tap id:check-number-close
+wait id:check-number-close --gone
+wait id:check-rule-number
+tap id:check-rule-number
+wait id:check-number-close
+tap id:check-number-close
+wait id:check-number-close --gone
+tap id:check-rule-measure
+wait id:check-rule-measure-minutes
+tap id:check-rule-measure-minutes
+wait id:check-rule-measure-minutes --gone
+tap id:check-rule-done
+wait id:check-rule-close --gone
+wait id:check-editor-rule-1
+tap id:check-editor-match
+wait id:check-editor-match-any
+expect id:check-editor-match-all
+tap id:check-editor-match-any
+wait id:check-editor-match-any --gone
+tap id:check-editor-period
+wait id:check-editor-period-month
+expect id:check-editor-period-day id:check-editor-period-week id:check-editor-period-year
+tap id:check-editor-period-month
+wait id:check-editor-period-month --gone
+scroll-to id:check-editor-start --in id:check-editor-body
+tap id:check-editor-start
+wait id:check-editor-start-created
+expect id:check-editor-start-firstEvent id:check-editor-start-date
+tap id:check-editor-start-created
+wait id:check-editor-start-created --gone
+shot 40_editor_filled
+scroll-to id:check-editor-result --in id:check-editor-body
+tap id:check-editor-result
+wait id:check-notice-close
+expect id:check-notice-result id:check-notice-reminder id:check-notice-done
+shot 40_notice_sheet
+tap id:check-notice-close
+wait id:check-notice-close --gone
+tap id:check-editor-save
+wait id:check-editor-save --gone
+wait id:checks-row-qa-check-lift
+expect "QA flow check"
+shot 40_saved
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

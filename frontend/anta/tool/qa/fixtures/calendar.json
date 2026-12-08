@@ -451,5 +451,37 @@
       "customLabel": null,
       "suppressed": true
     }
+  ],
+  "calendarChecks": [
+    {
+      "id": "qa-check-lift",
+      "name": "Lift twice a week",
+      "payload": "{\"v\":1,\"period\":\"week\",\"match\":\"all\",\"start\":\"firstEvent\",\"startDay\":null,\"rules\":[{\"cats\":[\"qa-cal-strength\"],\"measure\":\"times\",\"cmp\":\"atLeast\",\"target\":2,\"contains\":\"\"}],\"excused\":[],\"result\":{\"on\":false,\"offset\":0,\"minute\":540},\"reminder\":{\"on\":false,\"offset\":0,\"minute\":540}}",
+      "enabled": true,
+      "notifies": false,
+      "sortOrder": 0,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    },
+    {
+      "id": "qa-check-month",
+      "name": "Active month",
+      "payload": "{\"v\":1,\"period\":\"month\",\"match\":\"all\",\"start\":\"firstEvent\",\"startDay\":null,\"rules\":[{\"cats\":[\"gym\"],\"measure\":\"days\",\"cmp\":\"atLeast\",\"target\":20,\"contains\":\"\"},{\"cats\":[\"qa-cal-strength\"],\"measure\":\"hours\",\"cmp\":\"atLeast\",\"target\":6,\"contains\":\"\"}],\"excused\":[],\"result\":{\"on\":false,\"offset\":0,\"minute\":540},\"reminder\":{\"on\":false,\"offset\":0,\"minute\":540}}",
+      "enabled": true,
+      "notifies": false,
+      "sortOrder": 1,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    },
+    {
+      "id": "qa-check-paused",
+      "name": "Few misses",
+      "payload": "{\"v\":1,\"period\":\"week\",\"match\":\"all\",\"start\":\"firstEvent\",\"startDay\":null,\"rules\":[{\"cats\":[\"qa-cal-strength\"],\"measure\":\"missed\",\"cmp\":\"atMost\",\"target\":1,\"contains\":\"\"}],\"excused\":[],\"result\":{\"on\":false,\"offset\":0,\"minute\":540},\"reminder\":{\"on\":false,\"offset\":0,\"minute\":540}}",
+      "enabled": false,
+      "notifies": false,
+      "sortOrder": 2,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    }
   ]
 }

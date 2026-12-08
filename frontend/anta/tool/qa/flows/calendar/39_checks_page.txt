@@ -1,0 +1,53 @@
+# The Checks page (docs/calendar-checks-specs/pages.md §2): opened from the
+# view menu, the seed's three checks listed — the weekly qa-check-lift, the
+# monthly qa-check-month and qa-check-paused under Paused — then the band:
+# ◄ back a timeframe, ► forward again, ◄ once more and Today home, and the
+# title's scale menu through Month, Year and back to Week.
+# - Nothing here reads a verdict, a count or a title: every check keeps its
+#   row in every timeframe and scale, so the rows are found by their ids on
+#   any day of the week or the month.
+# - ► and Today are disabled in place on the running timeframe, so each is
+#   tapped only after a ◄.
+# - The scale is a setting the reseed puts back; the flow still ends on
+#   Week, the page's first scale.
+tap id:calendar-view-menu
+wait id:calendar-checks-open
+tap id:calendar-checks-open
+wait id:checks-row-qa-check-lift
+expect id:checks-row-qa-check-month id:checks-add id:checks-more id:checks-nav-previous id:checks-nav-next id:checks-nav-today id:checks-nav-title --absent id:checks-empty
+scroll-to id:checks-row-qa-check-paused --in id:checks-body
+expect id:checks-row-qa-check-paused
+shot 39_checks_list
+tap id:checks-nav-previous
+wait id:checks-row-qa-check-lift
+shot 39_checks_previous
+tap id:checks-nav-next
+wait id:checks-row-qa-check-lift
+tap id:checks-nav-previous
+wait id:checks-row-qa-check-lift
+tap id:checks-nav-today
+wait id:checks-row-qa-check-lift
+tap id:checks-nav-title
+wait id:checks-scale-week
+expect id:checks-scale-month id:checks-scale-year
+shot 39_checks_scale_menu
+tap id:checks-scale-month
+wait id:checks-scale-month --gone
+wait id:checks-row-qa-check-month
+shot 39_checks_month
+tap id:checks-nav-title
+wait id:checks-scale-year
+tap id:checks-scale-year
+wait id:checks-scale-year --gone
+wait id:checks-row-qa-check-lift
+shot 39_checks_year
+tap id:checks-nav-title
+wait id:checks-scale-week
+tap id:checks-scale-week
+wait id:checks-scale-week --gone
+wait id:checks-row-qa-check-lift
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

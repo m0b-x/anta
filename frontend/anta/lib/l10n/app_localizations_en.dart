@@ -9388,6 +9388,85 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get calendarGuidePageChecks => 'Check your targets';
+
+  @override
+  String get calendarGuidePageChecksCaption =>
+      'Rules for a day, a week, a month or a year, streaks, numbers in the text, notices';
+
+  @override
+  String calendarGuideChecksLead(String checks) {
+    return '“$checks” asks the same question of every period — did you do what you set out to do? — and answers it from your events.';
+  }
+
+  @override
+  String get calendarGuideChecksOpenTitle => 'Opening it';
+
+  @override
+  String calendarGuideChecksOpenBody(
+    String calendar,
+    String overview,
+    String report,
+    String checks,
+  ) {
+    return 'Open it from the title: “$calendar” · “$overview” · “$report” · “$checks”. The list shows every check for the period on screen; the arrows step back and forward, and the title between them switches between weeks, months and years.';
+  }
+
+  @override
+  String get calendarGuideChecksRulesTitle => 'What a check asks';
+
+  @override
+  String calendarGuideChecksRulesBody(
+    String add,
+    int maxRules,
+    String atLeast,
+    String atMost,
+    String every,
+    String keptWhen,
+  ) {
+    final intl.NumberFormat maxRulesNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String maxRulesString = maxRulesNumberFormat.format(maxRules);
+
+    return '“$add” opens the form. A check holds up to $maxRulesString rules; each counts something in the categories you pick — times, days, hours, minutes, sessions missed, tasks ticked or a number written in the description — and asks for “$atLeast” or “$atMost” a target. “$every” sets how often it is judged; with several rules, “$keptWhen” says whether all of them or any one keeps it.';
+  }
+
+  @override
+  String get calendarGuideChecksNumberTitle => 'A number in the text';
+
+  @override
+  String calendarGuideChecksNumberBody(
+    String numberItem,
+    String customPattern,
+  ) {
+    return 'A rule that counts “$numberItem” reads numbers from your descriptions. Give the word that stands with them — “minutes” reads “minutes: 35” and “35 minutes” — or switch on “$customPattern” and write a pattern of your own; the sheet shows what it finds in your events before you save.';
+  }
+
+  @override
+  String get calendarGuideChecksHistoryTitle => 'How it went';
+
+  @override
+  String calendarGuideChecksHistoryBody(String leaveOut) {
+    return 'Tap a check for its page: where the running period stands, the streak, how often you kept it and every period of the year. A period opens what counted in it; “$leaveOut” takes it out of the count — a week you were away.';
+  }
+
+  @override
+  String get calendarGuideChecksNoticesTitle => 'Being told';
+
+  @override
+  String calendarGuideChecksNoticesBody(String result, String reminder) {
+    return 'In the form, “$result” tells you how a period ended and “$reminder” warns you before it ends, while something is still to do. Both stay off until you switch them on.';
+  }
+
+  @override
+  String get calendarGuideChecksGoalsTitle => 'Checks and goals';
+
+  @override
+  String calendarGuideChecksGoalsBody(String goal, String report) {
+    return 'A category\'s “$goal” belongs to that one category and shows in “$report”. A check stands by itself: it can take in several categories and several rules, and it keeps its own history.';
+  }
+
+  @override
   String get markVerbDone => 'Done';
 
   @override
@@ -11703,12 +11782,13 @@ class AppLocalizationsEn extends AppLocalizations {
     String calendar,
     String calendarOverview,
     String reportTitle,
+    String checks,
     String calendarCategories,
     String alertsTitle,
     String calendarGuideTitle,
     String howToUseAnta,
   ) {
-    return '“$calendar” is the month; “$calendarOverview” lists what is coming; “$reportTitle” counts what you did; “$calendarCategories” and “$alertsTitle” manage colours and alerts. The “$calendarGuideTitle” guide, under “$howToUseAnta”, explains them all.';
+    return '“$calendar” is the month; “$calendarOverview” lists what is coming; “$reportTitle” counts what you did; “$checks” tells whether you kept to what you set out to do; “$calendarCategories” and “$alertsTitle” manage colours and alerts. The “$calendarGuideTitle” guide, under “$howToUseAnta”, explains them all.';
   }
 
   @override

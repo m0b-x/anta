@@ -66,7 +66,9 @@ Map<String, GuideCardDemo> _demosFor(
   CalendarGuideTopic.finding => {topic.slug: GuideFindingDemo(now: now)},
   CalendarGuideTopic.setup => {topic.slug: GuideSetupDemo(now: now)},
   CalendarGuideTopic.fasting => {topic.slug: GuideFastingDemo(now: now)},
-  CalendarGuideTopic.report || CalendarGuideTopic.good => const {},
+  CalendarGuideTopic.report ||
+  CalendarGuideTopic.checks ||
+  CalendarGuideTopic.good => const {},
 };
 
 class _CalendarGuideTopicPageState extends State<CalendarGuideTopicPage> {

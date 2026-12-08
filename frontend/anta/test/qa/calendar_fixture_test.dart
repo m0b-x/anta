@@ -6,14 +6,17 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/event_skips.dart';
 import 'package:anta/constants/occurrence_descriptions.dart';
 import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/backup_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/calendar_palette_service.dart';
 import 'package:anta/services/category_service.dart';
@@ -193,6 +196,88 @@ void main() {
     expect(suppressed, hasLength(1));
     expect(suppressed.single.holiday, PublicHoliday.christmasDay);
     expect(suppressed.single.date, day(60));
+  });
+
+  // The checks flows open these rows by id; the payloads were printed by
+  // `encodePayload` from these very checks, so a model change that reads
+  // them differently shows here before a flow taps at a broken row.
+  test('the checks land readable, over the seed\'s categories, '
+      'none notifying, one paused', () async {
+    final built = [
+      CalendarCheck(
+        id: 'qa-check-lift',
+        name: 'Lift twice a week',
+        rules: const [
+          CheckRule(categoryIds: {'qa-cal-strength'}, target: 2),
+        ],
+        createdAt: today,
+      ),
+      CalendarCheck(
+        id: 'qa-check-month',
+        name: 'Active month',
+        period: TargetPeriod.month,
+        rules: const [
+          CheckRule(
+            categoryIds: {'gym'},
+            measure: CheckMeasure.days,
+            target: 20,
+          ),
+          CheckRule(
+            categoryIds: {'qa-cal-strength'},
+            measure: CheckMeasure.hours,
+            target: 6,
+          ),
+        ],
+        sortOrder: 1,
+        createdAt: today,
+      ),
+      CalendarCheck(
+        id: 'qa-check-paused',
+        name: 'Few misses',
+        rules: const [
+          CheckRule(
+            categoryIds: {'qa-cal-strength'},
+            measure: CheckMeasure.missed,
+            comparison: CheckComparison.atMost,
+            target: 1,
+          ),
+        ],
+        enabled: false,
+        sortOrder: 2,
+        createdAt: today,
+      ),
+    ];
+    final checks = (await CalendarCheckService.getInstance()).checks;
+    expect(checks.map((c) => c.id), built.map((c) => c.id));
+    for (final (i, check) in checks.indexed) {
+      expect(check.isReadable, isTrue, reason: check.id);
+      expect(
+        check,
+        built[i].copyWith(createdAt: check.createdAt),
+        reason: '${check.id} decodes to the check it was printed from',
+      );
+      // Judged from the first event: a date in a payload would rot.
+      expect(check.start, CheckStart.firstEvent, reason: check.id);
+      expect(check.startDay, isNull, reason: check.id);
+      expect(check.excused, isEmpty, reason: check.id);
+      // A seed arms nothing.
+      expect(check.notifies, isFalse, reason: check.id);
+      for (final rule in check.rules) {
+        expect(rule.categoryIds, isNotEmpty, reason: check.id);
+        for (final id in rule.categoryIds) {
+          expect(
+            CalendarCategories.byId(id)?.isHidden,
+            isFalse,
+            reason: '${check.id} names $id, which the seed does not show',
+          );
+        }
+      }
+    }
+    expect(checks.where((c) => !c.enabled).map((c) => c.id), [
+      'qa-check-paused',
+    ]);
+    final rows = await db.calendarCheckDao.getAll();
+    expect(rows.where((row) => row.notifies), isEmpty);
   });
 
   test('the seeded settings are what the flows assume', () async {

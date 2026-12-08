@@ -14327,6 +14327,108 @@ abstract class AppLocalizations {
     String share,
   );
 
+  /// Calendar guide hub row and page title: the Checks page
+  ///
+  /// In en, this message translates to:
+  /// **'Check your targets'**
+  String get calendarGuidePageChecks;
+
+  /// Calendar guide hub row caption under the Checks page's title
+  ///
+  /// In en, this message translates to:
+  /// **'Rules for a day, a week, a month or a year, streaks, numbers in the text, notices'**
+  String get calendarGuidePageChecksCaption;
+
+  /// Calendar guide: the line under the Checks page's heading; checks is the Checks page's name
+  ///
+  /// In en, this message translates to:
+  /// **'“{checks}” asks the same question of every period — did you do what you set out to do? — and answers it from your events.'**
+  String calendarGuideChecksLead(String checks);
+
+  /// Calendar guide row title on the Checks page: where the Checks page is opened
+  ///
+  /// In en, this message translates to:
+  /// **'Opening it'**
+  String get calendarGuideChecksOpenTitle;
+
+  /// Calendar guide paragraph: the title menu's four pages, then the Checks page's list and its period band; calendar, overview, report and checks are the pages' names
+  ///
+  /// In en, this message translates to:
+  /// **'Open it from the title: “{calendar}” · “{overview}” · “{report}” · “{checks}”. The list shows every check for the period on screen; the arrows step back and forward, and the title between them switches between weeks, months and years.'**
+  String calendarGuideChecksOpenBody(
+    String calendar,
+    String overview,
+    String report,
+    String checks,
+  );
+
+  /// Calendar guide row title on the Checks page: a check's rules
+  ///
+  /// In en, this message translates to:
+  /// **'What a check asks'**
+  String get calendarGuideChecksRulesTitle;
+
+  /// Calendar guide paragraph about a check's rules; add is the Checks page's add button's tooltip, maxRules the most rules a check holds, atLeast and atMost the rule sheet's two comparison chips, every and keptWhen the check editor's rows
+  ///
+  /// In en, this message translates to:
+  /// **'“{add}” opens the form. A check holds up to {maxRules} rules; each counts something in the categories you pick — times, days, hours, minutes, sessions missed, tasks ticked or a number written in the description — and asks for “{atLeast}” or “{atMost}” a target. “{every}” sets how often it is judged; with several rules, “{keptWhen}” says whether all of them or any one keeps it.'**
+  String calendarGuideChecksRulesBody(
+    String add,
+    int maxRules,
+    String atLeast,
+    String atMost,
+    String every,
+    String keptWhen,
+  );
+
+  /// Calendar guide row title on the Checks page: a rule that reads a number from a description
+  ///
+  /// In en, this message translates to:
+  /// **'A number in the text'**
+  String get calendarGuideChecksNumberTitle;
+
+  /// Calendar guide paragraph about the number sheet; numberItem is the rule sheet's Count menu item for a number in the text, customPattern the number sheet's switch. The quoted examples are a label and two texts it reads, in the language's own words
+  ///
+  /// In en, this message translates to:
+  /// **'A rule that counts “{numberItem}” reads numbers from your descriptions. Give the word that stands with them — “minutes” reads “minutes: 35” and “35 minutes” — or switch on “{customPattern}” and write a pattern of your own; the sheet shows what it finds in your events before you save.'**
+  String calendarGuideChecksNumberBody(String numberItem, String customPattern);
+
+  /// Calendar guide row title on the Checks page: a check's own page and its periods
+  ///
+  /// In en, this message translates to:
+  /// **'How it went'**
+  String get calendarGuideChecksHistoryTitle;
+
+  /// Calendar guide paragraph about a check's page and the period sheet; leaveOut is the period sheet's action on a week
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a check for its page: where the running period stands, the streak, how often you kept it and every period of the year. A period opens what counted in it; “{leaveOut}” takes it out of the count — a week you were away.'**
+  String calendarGuideChecksHistoryBody(String leaveOut);
+
+  /// Calendar guide row title on the Checks page: a check's two notifications
+  ///
+  /// In en, this message translates to:
+  /// **'Being told'**
+  String get calendarGuideChecksNoticesTitle;
+
+  /// Calendar guide paragraph about a check's notifications; result and reminder are the check editor's two notification rows
+  ///
+  /// In en, this message translates to:
+  /// **'In the form, “{result}” tells you how a period ended and “{reminder}” warns you before it ends, while something is still to do. Both stay off until you switch them on.'**
+  String calendarGuideChecksNoticesBody(String result, String reminder);
+
+  /// Calendar guide row title on the Checks page: how a check differs from a category's goal
+  ///
+  /// In en, this message translates to:
+  /// **'Checks and goals'**
+  String get calendarGuideChecksGoalsTitle;
+
+  /// Calendar guide paragraph comparing a check with a category's goal; goal is the category editor's goal row, report the Report page's name
+  ///
+  /// In en, this message translates to:
+  /// **'A category\'s “{goal}” belongs to that one category and shows in “{report}”. A check stands by itself: it can take in several categories and several rules, and it keeps its own history.'**
+  String calendarGuideChecksGoalsBody(String goal, String report);
+
   /// The kept chip of a marked occurrence in the event detail sheet, for a category whose kind marks a task or a chore done
   ///
   /// In en, this message translates to:
@@ -17265,11 +17367,12 @@ abstract class AppLocalizations {
   /// No description provided for @appGuideMenuCalendarBody.
   ///
   /// In en, this message translates to:
-  /// **'“{calendar}” is the month; “{calendarOverview}” lists what is coming; “{reportTitle}” counts what you did; “{calendarCategories}” and “{alertsTitle}” manage colours and alerts. The “{calendarGuideTitle}” guide, under “{howToUseAnta}”, explains them all.'**
+  /// **'“{calendar}” is the month; “{calendarOverview}” lists what is coming; “{reportTitle}” counts what you did; “{checks}” tells whether you kept to what you set out to do; “{calendarCategories}” and “{alertsTitle}” manage colours and alerts. The “{calendarGuideTitle}” guide, under “{howToUseAnta}”, explains them all.'**
   String appGuideMenuCalendarBody(
     String calendar,
     String calendarOverview,
     String reportTitle,
+    String checks,
     String calendarCategories,
     String alertsTitle,
     String calendarGuideTitle,

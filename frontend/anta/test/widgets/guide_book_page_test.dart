@@ -1201,6 +1201,9 @@ void main() {
               'backup-folder',
               l10n.shareFolder,
             ),
+            // The drawer's fourth calendar row, beside the Report it follows.
+            for (final label in [l10n.reportTitle, l10n.calendarChecks])
+              (GuideBook.app, AppGuideTopic.menu, 'menu-calendar', label),
             for (final (topic, slug, label) in [
               (SyncGuideTopic.sync, 'sync-signin', l10n.signInWithGoogle),
               (SyncGuideTopic.sync, 'sync-on', l10n.syncThisDatabase),

@@ -1,0 +1,83 @@
+# A check's page (docs/calendar-checks-specs/pages.md §3, §4): the seed's
+# weekly qa-check-lift opened from the Checks page; the top's rule row and
+# its three figures, and the year's strip; the running week opened from the
+# rule row, its rule group, the week left out and counted again; then the
+# bar — Edit opens the editor, closed unchanged; the ⋮ menu's Pause, and
+# Resume from the same item; Duplicate opens the editor on a copy, closed
+# unchanged; Delete, confirmed, takes the page back to the list without the
+# row.
+# - qa-check-lift counts Strength from its first event, the seed's
+#   qa-cal-lift four weeks back, so the running week always has a "Now".
+# - The period is the running one, opened from the Now rule row
+#   (check-detail-rule-0): a year row's id carries its week's first day,
+#   which no placeholder spells on every day. Nothing reads a verdict or a
+#   count; the action's two words are the week's ("this week").
+# - Pause and Resume share one id; the menu's word says which it is. Both
+#   leave the check's notices off, so neither asks for a permission.
+# - The flow deletes a seeded check; the suite reseeds before every flow.
+tap id:calendar-view-menu
+wait id:calendar-checks-open
+tap id:calendar-checks-open
+wait id:checks-row-qa-check-lift
+tap id:checks-row-qa-check-lift
+wait id:check-detail-rule-0
+expect id:check-detail-title id:check-detail-edit id:check-detail-more id:check-detail-streak id:check-detail-kept id:check-detail-since
+shot 41_detail_top
+scroll-to id:check-detail-strip --in id:check-detail-body
+expect id:check-detail-strip
+shot 41_detail_year
+scroll-to id:check-detail-rule-0 --in id:check-detail-body --up
+tap id:check-detail-rule-0
+wait id:check-period-rule-0
+expect id:check-period-close id:check-period-exclude
+shot 41_period
+tap id:check-period-exclude
+expect "Count this week again"
+shot 41_period_left_out
+tap id:check-period-exclude
+expect "Don't count this week"
+tap id:check-period-close
+wait id:check-period-close --gone
+tap id:check-detail-edit
+wait id:check-editor-name
+expect id:check-editor-rule-0 id:check-editor-delete
+shot 41_edit
+tap id:check-editor-close
+wait id:check-editor-close --gone
+tap id:check-detail-more
+wait id:check-detail-pause
+expect id:check-detail-duplicate id:check-detail-delete
+shot 41_menu
+tap id:check-detail-pause
+wait id:check-detail-pause --gone
+tap id:check-detail-more
+wait id:check-detail-pause
+expect "Resume"
+shot 41_menu_paused
+tap id:check-detail-pause
+wait id:check-detail-pause --gone
+tap id:check-detail-more
+wait id:check-detail-duplicate
+tap id:check-detail-duplicate
+wait id:check-editor-name
+expect id:check-editor-rule-0 --absent id:check-editor-delete
+shot 41_duplicate
+tap id:check-editor-close
+wait id:check-editor-close --gone
+wait id:check-detail-edit
+tap id:check-detail-more
+wait id:check-detail-delete
+tap id:check-detail-delete
+wait id:sheet-confirm
+expect id:sheet-cancel
+shot 41_delete_confirm
+tap id:sheet-confirm
+wait id:check-detail-edit --gone
+wait id:checks-row-qa-check-month
+expect id:checks-add --absent id:checks-row-qa-check-lift
+shot 41_deleted
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

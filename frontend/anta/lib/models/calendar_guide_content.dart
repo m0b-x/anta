@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
 import '../constants/report_metrics.dart';
 import '../constants/settings_keys.dart';
 import '../l10n/app_localizations.dart';
@@ -134,6 +136,10 @@ enum CalendarGuideTopic {
   /// Right after attendance: the report answers "what did I do" once "did I
   /// go" is understood.
   report('report', Icons.bar_chart_rounded),
+
+  /// After the report: a check asks of every period what the report only
+  /// counts. The view menu's glyph, so the page is known by it.
+  checks('checks', Icons.fact_check_rounded),
   categories('categories', Icons.category_rounded),
   finding('finding', Icons.search_rounded),
   setup('setup', Icons.tune_rounded),
@@ -153,6 +159,7 @@ enum CalendarGuideTopic {
     alerts => l10n.calendarGuidePageAlerts,
     attendance => l10n.calendarGuidePageAttendance,
     report => l10n.calendarGuidePageReport,
+    checks => l10n.calendarGuidePageChecks,
     categories => l10n.calendarGuidePageCategories,
     finding => l10n.calendarGuidePageFinding,
     setup => l10n.calendarGuidePageSetup,
@@ -171,6 +178,7 @@ enum CalendarGuideTopic {
       l10n.eventShowInDayRail,
     ),
     report => l10n.calendarGuidePageReportCaption,
+    checks => l10n.calendarGuidePageChecksCaption,
     categories => l10n.calendarGuidePageCategoriesCaption,
     finding => l10n.calendarGuidePageFindingCaption(l10n.calendarOverview),
     setup => l10n.calendarGuidePageSetupCaption,
@@ -187,6 +195,7 @@ enum CalendarGuideTopic {
     alerts => l10n.calendarGuideAlertsLead,
     attendance => l10n.calendarGuideAttendanceLead,
     report => l10n.calendarGuideReportLead(l10n.reportTitle),
+    checks => l10n.calendarGuideChecksLead(l10n.calendarChecks),
     categories => l10n.calendarGuideCategoriesLead,
     finding => l10n.calendarGuideFindingLead,
     setup => l10n.calendarGuideSetupLead,
@@ -207,8 +216,9 @@ enum CalendarGuideTopic {
   /// only said where it would lead.
   List<GuideCardSpec> get cards => switch (this) {
     // The report has no stage: a fold over her own calendar is what it
-    // shows, and a demo calendar's numbers would teach nothing.
-    report || good => const [],
+    // shows, and a demo calendar's numbers would teach nothing. Checks
+    // neither, for the same reason (record AO keeps their stage deferred).
+    report || checks || good => const [],
     _ => [
       GuideCardSpec(slug, _soleCardSteps, (l10n) => l10n.calendarGuideTryIt),
     ],
@@ -217,7 +227,7 @@ enum CalendarGuideTopic {
   /// The single card's steps of a page that has one, in the order she is
   /// asked for them.
   List<GuideCoachStep> get _soleCardSteps => switch (this) {
-    report || good => const [],
+    report || checks || good => const [],
     // The Overview's two lines name it (D85): forward and back can leave
     // her on one while the stage shows another view.
     screen => [
@@ -574,6 +584,68 @@ enum CalendarGuideTopic {
           l10n.digestShowsWeekReport,
           l10n.digestShowsMonthReport,
           l10n.reportShare,
+        ),
+      ),
+    ],
+    checks => [
+      CalendarGuideRow(
+        'checks-open',
+        Icons.swap_horiz_rounded,
+        l10n.calendarGuideChecksOpenTitle,
+        l10n.calendarGuideChecksOpenBody(
+          l10n.calendar,
+          l10n.calendarOverview,
+          l10n.reportTitle,
+          l10n.calendarChecks,
+        ),
+      ),
+      CalendarGuideRow(
+        'checks-rules',
+        Icons.rule_rounded,
+        l10n.calendarGuideChecksRulesTitle,
+        l10n.calendarGuideChecksRulesBody(
+          l10n.calendarCheckAdd,
+          CheckMetrics.maxRules,
+          l10n.categoryGoalTypeAtLeast,
+          l10n.categoryGoalTypeAtMost,
+          l10n.digestEvery,
+          l10n.calendarCheckKeptWhen,
+        ),
+      ),
+      CalendarGuideRow(
+        'checks-number',
+        Icons.numbers_rounded,
+        l10n.calendarGuideChecksNumberTitle,
+        l10n.calendarGuideChecksNumberBody(
+          l10n.calendarCheckMeasureNumberItem,
+          l10n.calendarCheckCustomPattern,
+        ),
+      ),
+      CalendarGuideRow(
+        'checks-history',
+        Icons.history_rounded,
+        l10n.calendarGuideChecksHistoryTitle,
+        // The week's wording: the example the sentence gives is a week.
+        l10n.calendarGuideChecksHistoryBody(
+          l10n.calendarCheckLeaveOut(TargetPeriod.week.name),
+        ),
+      ),
+      CalendarGuideRow(
+        'checks-notices',
+        Icons.notifications_outlined,
+        l10n.calendarGuideChecksNoticesTitle,
+        l10n.calendarGuideChecksNoticesBody(
+          l10n.calendarCheckResult,
+          l10n.calendarCheckReminder,
+        ),
+      ),
+      CalendarGuideRow(
+        'checks-goals',
+        Icons.flag_outlined,
+        l10n.calendarGuideChecksGoalsTitle,
+        l10n.calendarGuideChecksGoalsBody(
+          l10n.categoryGoalLabel,
+          l10n.reportTitle,
         ),
       ),
     ],

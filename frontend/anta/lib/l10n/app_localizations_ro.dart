@@ -9678,6 +9678,85 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get calendarGuidePageChecks => 'Verifică ce ți-ai propus';
+
+  @override
+  String get calendarGuidePageChecksCaption =>
+      'Reguli pentru o zi, o săptămână, o lună sau un an, serii, numere din text, notificări';
+
+  @override
+  String calendarGuideChecksLead(String checks) {
+    return '„$checks” pune aceeași întrebare fiecărei perioade — ai făcut ce ți-ai propus? — și răspunde pe baza evenimentelor tale.';
+  }
+
+  @override
+  String get calendarGuideChecksOpenTitle => 'Cum o deschizi';
+
+  @override
+  String calendarGuideChecksOpenBody(
+    String calendar,
+    String overview,
+    String report,
+    String checks,
+  ) {
+    return 'Deschide pagina din titlu: „$calendar” · „$overview” · „$report” · „$checks”. Lista arată toate verificările pentru perioada afișată; săgețile merg înapoi și înainte, iar titlul dintre ele comută între săptămâni, luni și ani.';
+  }
+
+  @override
+  String get calendarGuideChecksRulesTitle => 'Ce întreabă o verificare';
+
+  @override
+  String calendarGuideChecksRulesBody(
+    String add,
+    int maxRules,
+    String atLeast,
+    String atMost,
+    String every,
+    String keptWhen,
+  ) {
+    final intl.NumberFormat maxRulesNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String maxRulesString = maxRulesNumberFormat.format(maxRules);
+
+    return '„$add” deschide formularul. O verificare are cel mult $maxRulesString reguli; fiecare numără ceva din categoriile pe care le alegi — de câte ori, zile, ore, minute, ședințe ratate, sarcini bifate sau un număr scris în descriere — și îl compară cu o țintă: „$atLeast” sau „$atMost”. „$every” stabilește cât de des e evaluată; cu mai multe reguli, „$keptWhen” spune dacă trebuie respectate toate sau ajunge una.';
+  }
+
+  @override
+  String get calendarGuideChecksNumberTitle => 'Un număr din text';
+
+  @override
+  String calendarGuideChecksNumberBody(
+    String numberItem,
+    String customPattern,
+  ) {
+    return 'O regulă care numără „$numberItem” citește numere din descrierile tale. Scrie cuvântul de lângă număr — „minute” găsește „minute: 15” și „15 minute” — sau pornește „$customPattern” și scrie un tipar al tău; foaia îți arată ce găsește în evenimentele tale înainte să salvezi.';
+  }
+
+  @override
+  String get calendarGuideChecksHistoryTitle => 'Cum a mers';
+
+  @override
+  String calendarGuideChecksHistoryBody(String leaveOut) {
+    return 'Atinge o verificare ca să-i deschizi pagina: unde a ajuns perioada în curs, seria, cât de des ai respectat-o și fiecare perioadă a anului. Atinge o perioadă ca să vezi ce s-a numărat în ea; „$leaveOut” o scoate din socoteală — o săptămână în care ai lipsit.';
+  }
+
+  @override
+  String get calendarGuideChecksNoticesTitle => 'Primește vești';
+
+  @override
+  String calendarGuideChecksNoticesBody(String result, String reminder) {
+    return 'În formular, „$result” îți spune cum s-a încheiat o perioadă, iar „$reminder” te avertizează înainte de final, cât timp mai e ceva de făcut. Amândouă rămân oprite până le pornești.';
+  }
+
+  @override
+  String get calendarGuideChecksGoalsTitle => 'Verificări și obiective';
+
+  @override
+  String calendarGuideChecksGoalsBody(String goal, String report) {
+    return 'Rândul „$goal” al unei categorii ține doar de acea categorie și apare în „$report”. O verificare e de sine stătătoare: poate cuprinde mai multe categorii și mai multe reguli și își păstrează propriul istoric.';
+  }
+
+  @override
   String get markVerbDone => 'Făcut';
 
   @override
@@ -12071,12 +12150,13 @@ class AppLocalizationsRo extends AppLocalizations {
     String calendar,
     String calendarOverview,
     String reportTitle,
+    String checks,
     String calendarCategories,
     String alertsTitle,
     String calendarGuideTitle,
     String howToUseAnta,
   ) {
-    return '„$calendar” e luna; „$calendarOverview” listează ce urmează; „$reportTitle” numără ce ai făcut; „$calendarCategories” și „$alertsTitle” gestionează culorile și alertele. Ghidul „$calendarGuideTitle”, de sub „$howToUseAnta”, le explică pe toate.';
+    return '„$calendar” e luna; „$calendarOverview” listează ce urmează; „$reportTitle” numără ce ai făcut; „$checks” arată dacă ai respectat ce ți-ai propus; „$calendarCategories” și „$alertsTitle” gestionează culorile și alertele. Ghidul „$calendarGuideTitle”, de sub „$howToUseAnta”, le explică pe toate.';
   }
 
   @override
