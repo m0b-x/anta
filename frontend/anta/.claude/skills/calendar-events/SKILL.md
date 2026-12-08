@@ -41,6 +41,7 @@ Read only the `docs/calendar-events-feature.md` section you touch (§1–§13: v
 | The guide (2026-10-29): the hub, the topic pages, the "Try it" cards, the practice calendar, the sandbox seams | `docs/calendar-guide-page.md` §2 (D1–D12, the first build) and §7 (the hands-on rework: §7.1 D13–D37, §7.2 the slice specs with their as-built and review notes); its §3–§4 are the newcomer review and the proposals |
 | Categories at scale | `docs/category-scaling-roadmap.md` |
 | Sharing with the paired partner — a partner's events and categories, the Sharing page, the receiver's settings, the notices | `docs/cloud-share-surfaces-roadmap.md` (§4 the decisions, §6 the spec, §8 every case, §15 as built per slice; + `docs/cloud-sharing-foundations.md` under it) |
+| Checks — the model and its payload, the store, the engine, the Checks page, a check's page, the editor and its sheets, the notices, sync | 2026-12-08 addendum (+ `docs/calendar-checks-roadmap.md`: A–EN, §4 the spec, §5 the must-not-change list, §7.1 as built; the look `docs/calendar-checks-specs/`); `references/subsystems.md` "Calendar checks", `references/surface-rules.md` § Checks, `references/file-map.md` "Checks" |
 
 Reworks follow `ui-revamp`. **Before changing a surface, read its section in `references/subsystems.md`**.
 
@@ -266,6 +267,20 @@ Record: `docs/cloud-share-surfaces-roadmap.md` (§15 is the truth over the plan)
 - **Not paired costs nothing**: `PairingService.pairedInMemory == false` answers at once — no share service, no read, no await before an editor or a page shows. Pin it in every new surface's suite.
 - **A notice takes nothing down**: `ShareNoticeListener` waits under a dialog, a menu, a form sheet (held by a `PopScope`), an alert and someone's bar with an action, and its View never closes a form sheet. So a bar with an action is raised through `CustomSnackbar.showWithAction` (it records `actionBarUntil`), never `OverlaySnackbar` directly; a sheet that may hold a draft keeps its `PopScope`.
 
+## Checks (2026-12-08)
+
+Record: `docs/calendar-checks-roadmap.md` (A–EN; §5 the must-not-change list). Facts and whys: `references/subsystems.md` "Calendar checks"; each surface: `references/surface-rules.md` § Checks — read them before changing a `calendar_check*` file, `lib/bloc/calendar_checks/`, `check_editor_flow.dart` or a check's notice.
+
+- **Checks stand beside Goals and the Report and change neither** (A): the Report's cards, detail pages, digests and numbers stay as shipped; `CalendarReportService` and `CalendarReportBuilder` gained one additive seam each, nothing else. A check counts as the Report counts (H): a partner's rows reach no figure and no notice, pending is planned and never counted, a skip is not presence, no wall clock on a read, periods from calendar constructors.
+- **A write to a stored check decides on the row as the table holds it** (EK): through `CalendarCheckService` — `save(draft, base:)`, `leaveOut`, `setEnabled`, each a `CheckWriteOutcome` — read inside the transaction that writes it; a row gone, deleted or unreadable refuses and is never brought back or flattened. Never decide on the facade, never write a check whole from a page's copy. `CalendarChecksBloc` is the one writer (CI).
+- **An editor's Save lands field by field** (EH, EL): `CalendarCheck.landOn` takes from the form only what its user changed, and names every field of the model through the constructor — a new field is put on one side there, or the count in `calendar_check_test.dart` fails. A landed Every and rules the form would refuse land as the form's pair.
+- **The payload is versioned** (`CalendarCheck.payloadVersion`): one this build cannot read — a newer one — is read-only here: listed, never judged, armed or written back, Delete its one write; a build that adds a key or widens a limit raises the version, or an older build re-encodes the row without it. **`enabled` is written alone** (`setEnabled`), never through the payload.
+- **Every write is stamped and queued** (v60; the twentieth synced table, never shared); an unchanged write writes nothing; `syncSchemaVersion` stays 48.
+- **At most `CheckMetrics.maxNotifying` checks notify, and a check counts only when it can send** (DX, EC): `CheckNotifyingRule.counts` is the one rule — the planner, `CalendarChecks.anyNotifying`, the notice sheet and the permission ask read it, never the stored switch. A new check notifies nothing.
+- **A notice is judged as of the day it fires** (DM), rides the digests' path (`AlertKind.digest`, source `check`), is worded at arm time, and is not armed with nothing to say (DN); the registry seeds and signatures of event, category and digest entries do not move.
+- **A check's own write asks the alert pass** (the service's chain, unawaited, when the facade moved and a check notified on either side); `AlertScheduler.reportDigestOrCheckNotifies` is the one rule for a write that arms nothing (DQ). `CalendarBloc` reads the facade alone — never an eleventh awaited service (DR); a pull reads whether a checks' service is live as its page opens (EN).
+- **Appended, never reordered**: `NavDestinationKind`, `CalendarViewPage`, `AlertRegistrationSource`, every stored enum of the model; no semantics id renamed; the view menu's and the drawer's older rows keep their ids and order, the guide's stages their menu. Numbers from `CheckMetrics`, words from `CheckLabels`.
+
 ## Change-set recipes
 
 - **New persisted event field**: table + guarded migration → DAO → `CalendarEventService` mapping → model `copyWith` (+ `clearX`) → editor row → backup → `build_runner` → ARB ×3 + `gen-l10n` → upgrade-chain and parity tests.
@@ -276,14 +291,14 @@ Record: `docs/cloud-share-surfaces-roadmap.md` (§15 is the truth over the plan)
 
 ## File map
 
-The files by layer (pages, services, models, utils, widgets, constants, DAOs, QA) and by feature (the split libraries, report details, category suggestions, sharing): `references/file-map.md` — Grep the layer's or the feature's name and read that one line. A feature that adds files adds its line there, not here.
+The files by layer (pages, services, models, utils, widgets, constants, DAOs, QA) and by feature (the split libraries, report details, category suggestions, sharing, checks): `references/file-map.md` — Grep the layer's or the feature's name and read that one line. A feature that adds files adds its line there, not here.
 
 ## References
 
 | File | When to read it |
 | --- | --- |
 | `references/subsystems.md` (per heading: anatomy, contracts, whys, full rule lines) | Before changing a surface, or for a rule's why; one section |
-| `references/surface-rules.md` (the long rule lines of the Report page, the overview, the ⋮ menu, the guide and the digests, verbatim) | Before changing one of those surfaces; one section |
+| `references/surface-rules.md` (the long rule lines of the Report page, the overview, the ⋮ menu, the guide and the digests, verbatim; the Checks' seven surfaces) | Before changing one of those surfaces; one section |
 | `references/file-map.md` (the files by layer and by feature, one line each) | To find where a piece lives or which files a feature owns; one line |
 | `references/schema-lineage.md` | A migration, a backup question, which version added a column |
 | `references/context-log.md` (dated changelog since v14, ~200 KB) | To learn why; grep a version, date or class; one entry only |

@@ -8146,3 +8146,25 @@ it, the model's contract is in the doc comments of
     the chip, and the chip under the label at 2.0; `form_rows_test.dart`
     gains the two chip parameters. Rendered with real fonts at 1.0, 1.3
     and 2.0, light and dark, before the gate.
+
+## Addendum (2026-12-06 → 08): checks — rules judged per calendar period
+
+A check is a commitment set once and judged for every day, week, month or
+year since it began: one to four rules — categories, what is counted
+(times, days, hours, minutes, missed sessions, ticked tasks, or a number
+read from the text by a label or a custom pattern), at least or at most a
+target, an optional text filter — joined by All or Any, counted by the
+Report's own rules so the two never disagree. Each period is kept, missed,
+left out or still open, with a streak and the share kept; a result and a
+reminder can notify, ten checks at most. Checks are the calendar's fourth
+view, beside Goals and the Report, which they leave unchanged.
+
+- **Schema.** v59 creates `calendar_checks` (the `event_digests` row plus
+  `notifies`, the rules and notices in one versioned JSON payload, born
+  with its CRDT columns, stamped and not queued); v60 puts it on the wire
+  as the twentieth synced table, queueing every row written meanwhile.
+  Backup key `calendarChecks`, absent → untouched.
+- **Records.** The design record is `docs/calendar-checks-roadmap.md` (the
+  decisions A–EN, §4 the spec, §5 the must-not-change list, §7.1 as built
+  per slice and fix run); the look is in `docs/calendar-checks-specs/`
+  (`pages.md`, `sheets.md`).

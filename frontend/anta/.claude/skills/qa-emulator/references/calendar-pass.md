@@ -38,7 +38,7 @@ absence, an ended one-time event, an event in a hidden category, a template,
 a saved filter, a custom holiday, a suppressed German built-in (Christmas
 Day on `{{today+60}}`, for the removed-holidays sheet), one custom colour
 (#3F51B5, for the palette and the swatch menu), the German holiday profile
-and Orthodox fasting. `test/qa/calendar_fixture_test.dart` pins that every
+and Orthodox fasting. It also seeds three checks — the weekly `qa-check-lift` (Strength, at least 2 times), the monthly `qa-check-month` (Gym days and Strength hours, All) and the paused weekly `qa-check-paused` — judged from the first event with every notice off, their payloads printed by `CalendarCheck.encodePayload()`; no flow reads their verdicts. `test/qa/calendar_fixture_test.dart` pins that every
 piece imports and occurs where the flows expect it. `--setting key=value` (repeatable)
 overrides a settings key in the seed before it is pushed — `--setting
 locale=de --setting theme_mode=dark` is the matrix at launch.
@@ -68,6 +68,8 @@ confirm cancelled with Gym still above Cardio) consumes the seed too: it
 deletes Strength, so a lone re-run needs `relaunch --fresh --seed` first.
 `18_category_editor` discards its dirty create through `unsaved-discard` since
 the editor guards a draft (S3).
+`41_check_detail` (2026-12-08) consumes the seed too: it deletes
+`qa-check-lift`, so a lone re-run needs `relaunch --fresh --seed` first.
 
 Placeholders work in step files too: `tap "{{longdate+1}}"` taps tomorrow's
 day cell by the label the grid gives it.
