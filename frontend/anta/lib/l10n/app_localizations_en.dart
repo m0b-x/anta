@@ -6908,6 +6908,75 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarCheckNothingCounted => 'Nothing counted';
 
   @override
+  String get calendarCheckSoFar => 'So far';
+
+  @override
+  String get calendarCheckStreak => 'Streak';
+
+  @override
+  String get calendarCheckSince => 'Since';
+
+  @override
+  String calendarCheckPeriodCount(int count, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'days',
+      'week': 'weeks',
+      'month': 'months',
+      'year': 'years',
+      'other': 'periods',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'day',
+      'week': 'week',
+      'month': 'month',
+      'year': 'year',
+      'other': 'period',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count $_temp0',
+      one: '1 $_temp1',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckStreakBest(String streak, int best) {
+    return '$streak · best $best';
+  }
+
+  @override
+  String calendarCheckKeptOfPeriods(int kept, int total, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'days',
+      'week': 'weeks',
+      'month': 'months',
+      'year': 'years',
+      'other': 'periods',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'day',
+      'week': 'week',
+      'month': 'month',
+      'year': 'year',
+      'other': 'period',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$kept of $total $_temp0',
+      one: '$kept of 1 $_temp1',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckKeptCount(int kept, int total) {
+    return '$kept of $total kept';
+  }
+
+  @override
   String get calendarCheckOpensEditorHint => 'Opens the editor';
 
   @override

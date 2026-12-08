@@ -7068,6 +7068,91 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarCheckNothingCounted => 'Nimic numărat';
 
   @override
+  String get calendarCheckSoFar => 'Până acum';
+
+  @override
+  String get calendarCheckStreak => 'Serie';
+
+  @override
+  String get calendarCheckSince => 'Din';
+
+  @override
+  String calendarCheckPeriodCount(int count, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp2 = intl.Intl.selectLogic(period, {
+      'day': 'zi',
+      'week': 'săptămână',
+      'month': 'lună',
+      'year': 'an',
+      'other': 'perioadă',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de $_temp0',
+      few: '$count $_temp1',
+      one: '1 $_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckStreakBest(String streak, int best) {
+    return '$streak · record $best';
+  }
+
+  @override
+  String calendarCheckKeptOfPeriods(int kept, int total, String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp1 = intl.Intl.selectLogic(period, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp2 = intl.Intl.selectLogic(period, {
+      'day': 'zi',
+      'week': 'săptămână',
+      'month': 'lună',
+      'year': 'an',
+      'other': 'perioadă',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$kept din $total de $_temp0',
+      few: '$kept din $total $_temp1',
+      one: '$kept din 1 $_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckKeptCount(int kept, int total) {
+    return '$kept din $total respectate';
+  }
+
+  @override
   String get calendarCheckOpensEditorHint => 'Deschide editorul';
 
   @override

@@ -1,3 +1,4 @@
+import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
 import 'calendar_check_periods.dart';
 
@@ -55,3 +56,32 @@ CheckRowState checkPeriodRowState(CheckPeriodResult period) =>
         CheckHint.none => CheckRowState.open,
       },
     };
+
+/// The state one [rule] wears over [period] — a rule row's glyph and word on
+/// a check's page: kept or missed once its period has closed or it is
+/// secured or lost; not counted in a period left out; an open rule of the
+/// running period wears its own hint by the evaluator's test for one rule —
+/// on course when what is planned reaches an at-least target (which wins),
+/// behind on the goals' pace.
+CheckRowState checkRuleRowState(
+  CheckRuleResult rule,
+  CheckPeriodResult period,
+) {
+  if (period.state == CheckPeriodState.excused) return CheckRowState.notCounted;
+  switch (rule.state) {
+    case CheckRuleState.satisfied || CheckRuleState.secured:
+      return CheckRowState.kept;
+    case CheckRuleState.unsatisfied || CheckRuleState.lost:
+      return CheckRowState.missed;
+    case CheckRuleState.open:
+      break;
+  }
+  if (!period.running) return CheckRowState.open;
+  final planned = rule.planned;
+  if (rule.rule.comparison == CheckComparison.atLeast &&
+      planned != null &&
+      (rule.value ?? 0) + planned >= rule.target - CheckRuleResult.tolerance) {
+    return CheckRowState.onCourse;
+  }
+  return rule.behind ? CheckRowState.behind : CheckRowState.open;
+}

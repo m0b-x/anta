@@ -11257,6 +11257,48 @@ abstract class AppLocalizations {
   /// **'Nothing counted'**
   String get calendarCheckNothingCounted;
 
+  /// A check's page: the section label over the check's history in figures (streak, share kept, since when)
+  ///
+  /// In en, this message translates to:
+  /// **'So far'**
+  String get calendarCheckSoFar;
+
+  /// A check's page, the So far group: the row label of the run of kept periods back from now
+  ///
+  /// In en, this message translates to:
+  /// **'Streak'**
+  String get calendarCheckStreak;
+
+  /// A check's page, the So far group: the row label of the date the check's first period began
+  ///
+  /// In en, this message translates to:
+  /// **'Since'**
+  String get calendarCheckSince;
+
+  /// A check's page, the Streak row: a number of the check's periods, e.g. 4 weeks; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 {period, select, day{day} week{week} month{month} year{year} other{period}}} other{{count} {period, select, day{days} week{weeks} month{months} year{years} other{periods}}}}'**
+  String calendarCheckPeriodCount(int count, String period);
+
+  /// A check's page, the Streak row: the current streak (already written, e.g. 4 weeks) and the longest run ever, e.g. 4 weeks · best 11
+  ///
+  /// In en, this message translates to:
+  /// **'{streak} · best {best}'**
+  String calendarCheckStreakBest(String streak, int best);
+
+  /// A check's page, the Kept row: how many of the decided periods were kept, e.g. 31 of 40 weeks; period is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{{kept} of 1 {period, select, day{day} week{week} month{month} year{year} other{period}}} other{{kept} of {total} {period, select, day{days} week{weeks} month{months} year{years} other{periods}}}}'**
+  String calendarCheckKeptOfPeriods(int kept, int total, String period);
+
+  /// A check's page, a daily check's month label: how many of the month's days were kept, e.g. 24 of 30 kept
+  ///
+  /// In en, this message translates to:
+  /// **'{kept} of {total} kept'**
+  String calendarCheckKeptCount(int kept, int total);
+
   /// Screen reader hint of a check row that needs a category: tapping it opens the check's editor
   ///
   /// In en, this message translates to:

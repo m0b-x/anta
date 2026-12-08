@@ -37,6 +37,7 @@ import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/pages/calendar_check_detail_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
@@ -865,8 +866,16 @@ void main() {
       );
       expect(find.byType(CalendarCheckListRow), findsNWidgets(6));
       expect(find.byType(Card), findsNothing);
-      // Rows open nothing yet: no chevron, no button.
-      expect(find.byType(FormChevron), findsNothing);
+      // Every row opens its check's page but the one that needs its
+      // editor, which arrives with a later slice: no chevron there.
+      expect(find.byType(FormChevron), findsNWidgets(5));
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('blocked')),
+          matching: find.byType(FormChevron),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('a row keeps the caption lines its own check can take: two '
@@ -1079,6 +1088,51 @@ void main() {
       );
       expect(button.onPressed, isNull);
       expect(button.tooltip, en.calendarCheckAddFull(CheckMetrics.maxChecks));
+    });
+  });
+
+  group('the way in (S4b)', () {
+    testWidgets('a row opens its check\'s page over the list, under the '
+        'list\'s own bloc; Back returns to the list', (tester) async {
+      seed(everyGroup());
+      await open(tester);
+      final list = checksOf(tester);
+      await tester.tap(byId(SemanticsIds.checksRow('weekly')));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final page = find.byType(CalendarCheckDetailPage);
+      expect(page, findsOneWidget);
+      expect(tester.element(page).read<CalendarChecksBloc>(), same(list));
+      expect(byId(SemanticsIds.checkDetailBody), findsOneWidget);
+
+      AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+      expect(byId(SemanticsIds.checksRow('weekly')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a row that needs its editor pushes nothing and is no '
+        'button', (tester) async {
+      final handle = tester.ensureSemantics();
+      seed(everyGroup());
+      await open(tester);
+      final row = byId(SemanticsIds.checksRow('blocked'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      expect(
+        dataOf(
+          tester,
+          SemanticsIds.checksRow('blocked'),
+        ).flagsCollection.isButton,
+        isFalse,
+      );
+      await tester.tap(row, warnIfMissed: false);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarCheckDetailPage), findsNothing);
+      expect(AppNavigator.navigatorKey.currentState!.canPop(), isFalse);
+      handle.dispose();
     });
   });
 

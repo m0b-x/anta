@@ -8764,6 +8764,69 @@
   "@calendarCheckNothingCounted": {
     "description": "A check's period sheet, under a rule: no event counted towards it in the period"
   },
+  "calendarCheckSoFar": "So far",
+  "@calendarCheckSoFar": {
+    "description": "A check's page: the section label over the check's history in figures (streak, share kept, since when)"
+  },
+  "calendarCheckStreak": "Streak",
+  "@calendarCheckStreak": {
+    "description": "A check's page, the So far group: the row label of the run of kept periods back from now"
+  },
+  "calendarCheckSince": "Since",
+  "@calendarCheckSince": {
+    "description": "A check's page, the So far group: the row label of the date the check's first period began"
+  },
+  "calendarCheckPeriodCount": "{count, plural, =1{1 {period, select, day{day} week{week} month{month} year{year} other{period}}} other{{count} {period, select, day{days} week{weeks} month{months} year{years} other{periods}}}}",
+  "@calendarCheckPeriodCount": {
+    "description": "A check's page, the Streak row: a number of the check's periods, e.g. 4 weeks; period is day, week, month or year",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckStreakBest": "{streak} · best {best}",
+  "@calendarCheckStreakBest": {
+    "description": "A check's page, the Streak row: the current streak (already written, e.g. 4 weeks) and the longest run ever, e.g. 4 weeks · best 11",
+    "placeholders": {
+      "streak": {
+        "type": "String"
+      },
+      "best": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckKeptOfPeriods": "{total, plural, =1{{kept} of 1 {period, select, day{day} week{week} month{month} year{year} other{period}}} other{{kept} of {total} {period, select, day{days} week{weeks} month{months} year{years} other{periods}}}}",
+  "@calendarCheckKeptOfPeriods": {
+    "description": "A check's page, the Kept row: how many of the decided periods were kept, e.g. 31 of 40 weeks; period is day, week, month or year",
+    "placeholders": {
+      "kept": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckKeptCount": "{kept} of {total} kept",
+  "@calendarCheckKeptCount": {
+    "description": "A check's page, a daily check's month label: how many of the month's days were kept, e.g. 24 of 30 kept",
+    "placeholders": {
+      "kept": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "calendarCheckOpensEditorHint": "Opens the editor",
   "@calendarCheckOpensEditorHint": {
     "description": "Screen reader hint of a check row that needs a category: tapping it opens the check's editor"

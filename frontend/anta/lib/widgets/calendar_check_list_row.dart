@@ -107,7 +107,7 @@ class CalendarCheckListRow extends FormDividedRow {
     final missed = focus?.state == CheckPeriodState.missed;
     final fill = missed ? scheme.onSurfaceVariant : scheme.primary;
     final opens = onOpen != null;
-    final glyph = state == null ? null : _StateGlyph.of(state);
+    final glyph = state == null ? null : CheckStateGlyph.of(state);
     return FormMeterRow(
       label: labels.displayName(check),
       labelColor: paused ? dim(scheme.onSurface) : null,
@@ -157,8 +157,9 @@ class CalendarCheckListRow extends FormDividedRow {
 
 /// A row's state as its glyph shows it (the pages spec §5): the shape and
 /// the spoken word carry the state, the colour only follows it, and nothing
-/// is `error` red but a check that cannot be judged.
-enum _StateGlyph {
+/// is `error` red but a check that cannot be judged. Shared with a check's
+/// page, whose rows wear the same glyphs.
+enum CheckStateGlyph {
   kept(Icons.check_circle_rounded),
   missed(Icons.error_outline_rounded),
   open(Icons.radio_button_unchecked_rounded),
@@ -170,11 +171,11 @@ enum _StateGlyph {
   pattern(Icons.warning_amber_rounded),
   newerVersion(Icons.system_update_alt_rounded);
 
-  const _StateGlyph(this.icon);
+  const CheckStateGlyph(this.icon);
 
   final IconData icon;
 
-  static _StateGlyph of(CheckRowState state) => switch (state) {
+  static CheckStateGlyph of(CheckRowState state) => switch (state) {
     CheckRowState.kept => kept,
     CheckRowState.missed => missed,
     CheckRowState.open => open,

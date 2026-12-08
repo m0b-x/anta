@@ -596,17 +596,49 @@ class CheckLabels {
     bool spoken = false,
     bool word = true,
   }) {
-    final said = [if (word && state != CheckRowState.open) stateWord(state)];
-    if (state == CheckRowState.kept && running) {
-      return [...said, l10n.reportGoalDone(check.period.name)];
-    }
-    if (check.rules.length != 1) {
+    if (check.rules.length != 1 && !(state == CheckRowState.kept && running)) {
       return [
         if (word) stateWord(state),
         l10n.calendarCheckRulesOf(satisfied, check.rules.length),
       ];
     }
-    final rule = check.rules.single;
+    return _ruleFacts(
+      state,
+      check.rules.first,
+      check.period,
+      running: running,
+      value: value,
+      target: target,
+      planned: planned,
+      end: end,
+      lastDay: lastDay,
+      needed: needed,
+      spoken: spoken,
+      word: word,
+    );
+  }
+
+  /// One rule's facts over one period of [period] in [state] — a one-rule
+  /// check row's caption, and each rule row of a check's page, so the two
+  /// say a rule's progress in one sentence.
+  List<String> _ruleFacts(
+    CheckRowState state,
+    CheckRule rule,
+    TargetPeriod period, {
+    required bool running,
+    required num? value,
+    required num target,
+    num? planned,
+    required DateTime end,
+    required bool lastDay,
+    num? needed,
+    bool spoken = false,
+    bool word = true,
+  }) {
+    final said = [if (word && state != CheckRowState.open) stateWord(state)];
+    if (state == CheckRowState.kept && running) {
+      return [...said, l10n.reportGoalDone(period.name)];
+    }
     if (state == CheckRowState.onCourse) {
       return [
         ...said,
@@ -623,7 +655,7 @@ class CheckLabels {
       ...progress,
       if (rule.comparison == CheckComparison.atLeast &&
           amount > CheckRuleResult.tolerance)
-        _more(rule, check.period, amount, end, lastDay: lastDay),
+        _more(rule, period, amount, end, lastDay: lastDay),
     ];
   }
 
@@ -743,6 +775,62 @@ class CheckLabels {
     // [_periodFacts] reads the one rule's target only where the check has
     // one rule; several rules are captioned as a count of them.
     final rule = check.rules.first;
+    return [
+      ...templates,
+      ..._periodTemplates(
+        rule,
+        digits,
+        running: running,
+        today: today,
+        pick: pick,
+        line: line,
+        facts:
+            (
+              state, {
+              required value,
+              required end,
+              running = false,
+              needed,
+              lastDay = false,
+            }) => _periodFacts(
+              state,
+              check,
+              running: running,
+              value: value,
+              target: rule.target,
+              satisfied: check.rules.length,
+              end: end,
+              lastDay: lastDay,
+              needed: needed,
+            ),
+      ),
+    ];
+  }
+
+  /// The captions one period's facts can take, from the code path that
+  /// writes them ([facts]): every closed state, and while [running] every
+  /// running one — the figures that vary in 8s at [digits] (the target's)
+  /// and one more, by the locale's widest weekday or date or today. [rule]
+  /// picks whether the 8s carry decimals. [line] dresses each — the check
+  /// row's paused prefix and streak — so a check row and a rule row are
+  /// sized over one sentence.
+  List<String> _periodTemplates(
+    CheckRule rule,
+    int digits, {
+    required bool running,
+    required DateTime today,
+    required DateTime Function(List<DateTime>, DateFormat) pick,
+    required String Function(List<String> facts, {bool streak}) line,
+    required List<String> Function(
+      CheckRowState state, {
+      required num value,
+      required DateTime end,
+      bool running,
+      num? needed,
+      bool lastDay,
+    })
+    facts,
+  }) {
     num eights(int width) =>
         _counted(rule) || rule.measure == CheckMeasure.minutes
         ? _eights(width)
@@ -755,50 +843,44 @@ class CheckLabels {
       _longestWeekdayEnd(today, pick),
       _longestDateEnd(today, pick),
     ];
-    List<String> facts(
+    List<String> at(
       CheckRowState state, {
       bool running = false,
       num? value,
-      num? planned,
       num? needed,
       DateTime? end,
       bool lastDay = false,
-    }) => _periodFacts(
+    }) => facts(
       state,
-      check,
-      running: running,
       value: value ?? long,
-      target: rule.target,
-      planned: planned,
-      satisfied: check.rules.length,
       end: end ?? ends.first,
-      lastDay: lastDay,
+      running: running,
       needed: needed,
+      lastDay: lastDay,
     );
     return [
-      ...templates,
       for (final state in const [
         CheckRowState.kept,
         CheckRowState.missed,
         CheckRowState.notCounted,
       ])
-        line(facts(state)),
+        line(at(state)),
       if (running) ...[
-        line(facts(CheckRowState.kept, running: true), streak: true),
-        line(facts(CheckRowState.missed, running: true), streak: true),
-        line(facts(CheckRowState.notCounted, running: true), streak: true),
-        line(facts(CheckRowState.behind, running: true), streak: true),
+        line(at(CheckRowState.kept, running: true), streak: true),
+        line(at(CheckRowState.missed, running: true), streak: true),
+        line(at(CheckRowState.notCounted, running: true), streak: true),
+        line(at(CheckRowState.behind, running: true), streak: true),
         // An at-least rule's "On course" counts up to the target, never
         // past it: the value at the target's width, with its decimals.
         line(
-          facts(
+          at(
             CheckRowState.onCourse,
             running: true,
             value: rule.comparison == CheckComparison.atLeast ? short : long,
           ),
           streak: true,
         ),
-        line(facts(CheckRowState.open, running: true, needed: 0), streak: true),
+        line(at(CheckRowState.open, running: true, needed: 0), streak: true),
         // The value and the amount at the target's width, and "one more",
         // which is wider than "8 more"; by the longest weekday, date, or
         // today.
@@ -806,7 +888,7 @@ class CheckLabels {
           for (final end in ends)
             for (final needed in [short, 1])
               line(
-                facts(
+                at(
                   CheckRowState.open,
                   running: true,
                   value: short,
@@ -893,6 +975,195 @@ class CheckLabels {
       days.reduce(
         (a, b) => format.format(b).length > format.format(a).length ? b : a,
       );
+
+  // ---------------------------------------------------------------------
+  // N. A check's page (the pages spec §3).
+
+  /// The first of [rule]'s categories the catalogue still holds, in the
+  /// user's order — whose look its rule row wears; null for "Every
+  /// category" and for a rule whose categories are all gone.
+  String? firstCategoryId(CheckRule rule) {
+    String? first;
+    for (final id in rule.categoryIds) {
+      final rank = _rank[id];
+      if (rank == null) continue;
+      if (first == null || rank < _rank[first]!) first = id;
+    }
+    return first;
+  }
+
+  /// The Now group's label, the running period's name: "Today", "This
+  /// week", "This month", "This year".
+  String runningPeriodName(TargetPeriod period) => switch (period) {
+    TargetPeriod.day => l10n.calendarCheckToday,
+    TargetPeriod.week => l10n.overviewPeriodThisWeek,
+    TargetPeriod.month => l10n.overviewPeriodThisMonth,
+    TargetPeriod.year => l10n.upcomingPeriodWholeYear,
+  };
+
+  /// A rule row's caption: [result] over [period], one of a check judged
+  /// per [kind] — the sentence a one-rule check's row says ("3 of 5 · 2
+  /// more by Sunday", "Kept · done for the week", "Behind · 1 of 5"), said
+  /// of this rule alone. [today] is date-only UTC.
+  String ruleResultCaption(
+    CheckRuleResult result,
+    CheckPeriodResult period,
+    TargetPeriod kind, {
+    required DateTime today,
+  }) => _join(
+    _ruleResultFacts(result, period, kind, today: today, spoken: false),
+  );
+
+  /// What a screen reader hears for a rule row (the pages spec §7.2):
+  /// "{sentence}: {value} of {target}, {state}", the units said.
+  String ruleResultSpoken(
+    CheckRuleResult result,
+    CheckPeriodResult period,
+    TargetPeriod kind, {
+    required DateTime today,
+  }) => l10n.reportDetailPeriodSpoken(
+    sentence(result.rule),
+    [
+      ..._ruleResultFacts(result, period, kind, today: today, spoken: true),
+      stateWord(checkRuleRowState(result, period)),
+    ].join(ReportLabels.spokenSeparator),
+  );
+
+  List<String> _ruleResultFacts(
+    CheckRuleResult result,
+    CheckPeriodResult period,
+    TargetPeriod kind, {
+    required DateTime today,
+    required bool spoken,
+  }) => _ruleFacts(
+    checkRuleRowState(result, period),
+    result.rule,
+    kind,
+    running: period.running,
+    value: result.value,
+    target: result.target,
+    planned: _plannedUpToTarget(result),
+    end: period.end,
+    lastDay: period.end == today,
+    spoken: spoken,
+    word: !spoken,
+  );
+
+  /// Every caption [rule]'s row can take over one period of [kind], from
+  /// the path [ruleResultCaption] takes — the running forms only while
+  /// [running] — as [captionTemplates] sizes a check row; [widest] as
+  /// there.
+  List<String> ruleResultTemplates(
+    CheckRule rule,
+    TargetPeriod kind, {
+    required DateTime today,
+    required bool running,
+    DateTime Function(List<DateTime> days, DateFormat format)? widest,
+  }) => _periodTemplates(
+    rule,
+    '${rule.target.abs().floor()}'.length,
+    running: running,
+    today: today,
+    pick: widest ?? _longest,
+    line: (facts, {streak = false}) => _join(facts),
+    facts:
+        (
+          state, {
+          required value,
+          required end,
+          running = false,
+          needed,
+          lastDay = false,
+        }) => _ruleFacts(
+          state,
+          rule,
+          kind,
+          running: running,
+          value: value,
+          target: rule.target,
+          end: end,
+          lastDay: lastDay,
+          needed: needed,
+        ),
+  );
+
+  /// The Streak row's value: "4 weeks", "0 weeks" at none, and once the
+  /// longest run is known and at least one, "4 weeks · best 11".
+  String streakValue(int streak, int? best, TargetPeriod period) {
+    final run = _bind(l10n.calendarCheckPeriodCount(streak, period.name));
+    if (best == null || best < 1) return run;
+    return _bind(l10n.calendarCheckStreakBest(run, best));
+  }
+
+  /// [streakValue]'s widest form, at the most periods a history holds, so
+  /// the best part arriving moves nothing.
+  List<String> streakTemplates(TargetPeriod period) {
+    final most = _eights('${_mostInHistory(period)}'.length);
+    return [streakValue(most, most, period)];
+  }
+
+  /// The Kept row's value: "31 of 40 weeks · 78 %"; with nothing decided
+  /// yet the running period's words ("This week open"); blank while the
+  /// figures are not read — never a dash or a zero that reads as one.
+  String keptValue({
+    required int? kept,
+    required int? decided,
+    required double? share,
+    required TargetPeriod period,
+  }) {
+    if (kept == null || decided == null) return '';
+    if (decided == 0 || share == null) {
+      return _upperFirst(l10n.calendarCheckOpenTail(period.name));
+    }
+    return _join([
+      l10n.calendarCheckKeptOfPeriods(kept, decided, period.name),
+      l10n.reportPercent('${(share * _percent).round()}'),
+    ]);
+  }
+
+  /// [keptValue]'s forms at the most periods a history holds.
+  List<String> keptTemplates(TargetPeriod period) {
+    final most = _eights('${_mostInHistory(period)}'.length);
+    return [
+      keptValue(kept: most, decided: most, share: 1, period: period),
+      keptValue(kept: 0, decided: 0, share: null, period: period),
+    ];
+  }
+
+  /// A check page's date: "March 3, 2026".
+  String longDate(DateTime day) =>
+      DateFormat.yMMMMd(l10n.localeName).format(day);
+
+  /// [longDate]'s widest form in [today]'s year by [widest], on a
+  /// two-digit day.
+  List<String> longDateTemplates(
+    DateTime today, {
+    DateTime Function(List<DateTime> days, DateFormat format)? widest,
+  }) {
+    final format = DateFormat.yMMMMd(l10n.localeName);
+    return [
+      format.format(
+        (widest ?? _longest)([
+          for (var m = 1; m <= DateTime.monthsPerYear; m++)
+            DateTime.utc(today.year, m, _twoDigitDay),
+        ], format),
+      ),
+    ];
+  }
+
+  static const int _percent = 100;
+  static const int _daysInLeapYear = 366;
+
+  /// The most periods of [period] a check's history reads: what a streak
+  /// or a share can count up to.
+  static int _mostInHistory(TargetPeriod period) =>
+      (CheckMetrics.historyYears + 1) *
+      switch (period) {
+        TargetPeriod.day => _daysInLeapYear,
+        TargetPeriod.week => CheckMetrics.yearWeekSlots,
+        TargetPeriod.month => DateTime.monthsPerYear,
+        TargetPeriod.year => 1,
+      };
 
   // ---------------------------------------------------------------------
   // K. The band's count line.

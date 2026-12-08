@@ -551,8 +551,15 @@ class _ChecksViewState extends State<_ChecksView>
               labels: labels,
               groupWidth: groupWidth,
             ),
-            // The check's page and the editor arrive with later slices.
-            onOpen: null,
+            // A check that must be edited first opens the editor, which
+            // arrives with a later slice.
+            onOpen: CalendarCheckListRow.editsOnOpen(summary)
+                ? null
+                : () => AppNavigator.toCalendarCheck(
+                    context,
+                    bloc: context.read<CalendarChecksBloc>(),
+                    id: summary.check.id,
+                  ),
             opensEditor: CalendarCheckListRow.editsOnOpen(summary),
           ),
         );

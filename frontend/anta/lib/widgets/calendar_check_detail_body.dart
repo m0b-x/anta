@@ -1,0 +1,383 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../bloc/calendar_checks/calendar_check_detail_bloc.dart';
+import '../constants/calendar_check_metrics.dart';
+import '../constants/row_metrics.dart';
+import '../constants/semantics_ids.dart';
+import '../l10n/app_localizations.dart';
+import '../models/calendar_check_report.dart';
+import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_row_state.dart';
+import '../utils/report_labels.dart';
+import 'calendar_check_list_row.dart' show CheckStateGlyph;
+import 'calendar_check_rule_row.dart';
+import 'form_rows.dart';
+import 'report_detail_scroll.dart';
+
+/// A check's page's body (`docs/calendar-checks-specs/pages.md` §3), drawn
+/// from its bloc's [state] alone: the page computes no verdict and reads no
+/// service. Loading is empty, saying so once it lasts; a blocked check is
+/// its block's words; a check whose first period is still to come says from
+/// when it counts; otherwise Now, So far and a year of periods.
+///
+/// The geometry is `ReportDetailScroll`'s — the groups inset from the
+/// page's edges, padded above the larger of the keyboard and the system
+/// inset — under the page's own container id.
+class CalendarCheckDetailBody extends StatefulWidget {
+  const CalendarCheckDetailBody({
+    super.key,
+    required this.state,
+    required this.labels,
+    required this.bottomClearance,
+    this.onOpenPeriod,
+  });
+
+  /// Loading or Shown; Gone never reaches the body, which keeps its last
+  /// frame while the route leaves.
+  final CheckDetailState state;
+
+  final CheckLabels labels;
+
+  /// The larger of the keyboard and the system inset.
+  final double bottomClearance;
+
+  /// What a tap on a rule row or a period row opens — the period's sheet
+  /// (S4c). Null draws every such row with its state glyph alone, no
+  /// chevron, no button and no hint.
+  final void Function(CheckPeriodResult period)? onOpenPeriod;
+
+  @override
+  State<CalendarCheckDetailBody> createState() =>
+      _CalendarCheckDetailBodyState();
+}
+
+class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
+  /// Armed when the page starts loading: a first read that lands inside
+  /// [CheckMetrics.readingCueDelay] never shows the cue.
+  Timer? _loadingTimer;
+  bool _loadingCue = false;
+
+  final CalendarCheckRuleCaptionLines _ruleLines =
+      CalendarCheckRuleCaptionLines();
+  final ReportDetailCaptionLines _streakLines = ReportDetailCaptionLines();
+  final ReportDetailCaptionLines _keptLines = ReportDetailCaptionLines();
+  final ReportDetailCaptionLines _sinceLines = ReportDetailCaptionLines();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.state is CheckDetailLoading) _armLoading();
+  }
+
+  @override
+  void didUpdateWidget(CalendarCheckDetailBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final loading = widget.state is CheckDetailLoading;
+    if (loading && oldWidget.state is! CheckDetailLoading) {
+      _armLoading();
+    } else if (!loading) {
+      _loadingTimer?.cancel();
+      _loadingTimer = null;
+      _loadingCue = false;
+    }
+  }
+
+  void _armLoading() {
+    _loadingTimer?.cancel();
+    _loadingTimer = Timer(CheckMetrics.readingCueDelay, () {
+      if (mounted) setState(() => _loadingCue = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _loadingTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final state = widget.state;
+        final slivers = switch (state) {
+          CheckDetailShown() => _shown(context, l10n, state, constraints),
+          _ => [
+            if (_loadingCue)
+              SliverToBoxAdapter(
+                child: Semantics(
+                  liveRegion: true,
+                  child: FormCaption(
+                    text: l10n.calendarCheckReading,
+                    padding: FormMetrics.groupCaptionPadding,
+                  ),
+                ),
+              ),
+          ],
+        };
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.only(
+                left: RowMetrics.groupInset,
+                right: RowMetrics.groupInset,
+                top: FormMetrics.bodyTop,
+                bottom: FormMetrics.bodyBottom + widget.bottomClearance,
+              ),
+              sliver: SliverMainAxisGroup(slivers: slivers),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _shown(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckDetailShown state,
+    BoxConstraints constraints,
+  ) {
+    final block = state.block;
+    if (block != null) {
+      return [_group(_BlockRow(block: block, labels: widget.labels))];
+    }
+    final now = state.now;
+    final width = constraints.maxWidth;
+    if (now == null) {
+      return [_group(_countsFrom(context, l10n, state, width))];
+    }
+    return [
+      ..._now(context, state, now, width),
+      ..._soFar(context, l10n, state, now, width),
+    ];
+  }
+
+  static Widget _group(Widget row) =>
+      SliverToBoxAdapter(child: FormRowGroup(children: [row]));
+
+  /// A check whose first period is still to come: from when it counts.
+  Widget _countsFrom(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckDetailShown state,
+    double width,
+  ) {
+    final labels = widget.labels;
+    final since = state.since;
+    return ReportDetailReadRow(
+      glyph: Icons.history_rounded,
+      label: l10n.calendarCheckCountsFrom,
+      value: since == null
+          ? l10n.calendarCheckStartFirstEvent
+          : labels.longDate(since),
+      captionLines: _sinceLines.measure(
+        context,
+        width: _glyphWidth(context, width),
+        subject: (labels, state.today.year, 'countsFrom'),
+        templates: () => [
+          ...labels.longDateTemplates(state.today),
+          l10n.calendarCheckStartFirstEvent,
+        ],
+      ),
+      identifier: SemanticsIds.checkDetailSince,
+    );
+  }
+
+  /// Now (§3.2): the running period's name with the check's state word,
+  /// and one rule row per rule.
+  List<Widget> _now(
+    BuildContext context,
+    CheckDetailShown state,
+    CheckPeriodResult now,
+    double width,
+  ) {
+    final labels = widget.labels;
+    final check = state.check;
+    final paused = !check.enabled;
+    final word = labels.stateWord(
+      paused ? CheckRowState.paused : checkPeriodRowState(now),
+    );
+    final open = widget.onOpenPeriod;
+    return [
+      SliverToBoxAdapter(
+        child: CheckDetailHeading(
+          text: labels.runningPeriodName(check.period),
+          trailing: word,
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: FormRowGroup(
+          children: [
+            for (var i = 0; i < now.rules.length; i++)
+              CalendarCheckRuleRow(
+                result: now.rules[i],
+                period: now,
+                kind: check.period,
+                today: state.today,
+                labels: labels,
+                captionLines: _ruleLines.linesFor(
+                  context,
+                  result: now.rules[i],
+                  period: now,
+                  kind: check.period,
+                  today: state.today,
+                  labels: labels,
+                  bodyWidth: width,
+                ),
+                paused: paused,
+                identifier: SemanticsIds.checkDetailRule(i),
+                onTap: open == null ? null : () => open(now),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// So far (§3.3): the streak, the share kept and the first period's
+  /// start, each row sized over its templates from the first frame, so a
+  /// figure landing later moves nothing.
+  List<Widget> _soFar(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckDetailShown state,
+    CheckPeriodResult now,
+    double width,
+  ) {
+    final labels = widget.labels;
+    final period = state.check.period;
+    final glyphWidth = _glyphWidth(context, width);
+    final since = state.since;
+    return [
+      SliverToBoxAdapter(
+        child: CheckDetailHeading(text: l10n.calendarCheckSoFar),
+      ),
+      SliverToBoxAdapter(
+        child: FormRowGroup(
+          children: [
+            ReportDetailReadRow(
+              glyph: Icons.local_fire_department_rounded,
+              label: l10n.calendarCheckStreak,
+              value: labels.streakValue(state.streak, state.bestStreak, period),
+              captionLines: _streakLines.measure(
+                context,
+                width: glyphWidth,
+                subject: (labels, period),
+                templates: () => labels.streakTemplates(period),
+              ),
+              identifier: SemanticsIds.checkDetailStreak,
+            ),
+            ReportDetailReadRow(
+              glyph: Icons.pie_chart_outline_rounded,
+              label: l10n.calendarCheckStateKept,
+              value: labels.keptValue(
+                kept: state.kept,
+                decided: state.decided,
+                share: state.shareKept,
+                period: period,
+              ),
+              captionLines: _keptLines.measure(
+                context,
+                width: glyphWidth,
+                subject: (labels, period),
+                templates: () => labels.keptTemplates(period),
+              ),
+              identifier: SemanticsIds.checkDetailKept,
+            ),
+            ReportDetailReadRow(
+              glyph: Icons.history_rounded,
+              label: l10n.calendarCheckSince,
+              value: since == null ? '' : labels.longDate(since),
+              captionLines: _sinceLines.measure(
+                context,
+                width: glyphWidth,
+                subject: (labels, state.today.year),
+                templates: () => labels.longDateTemplates(state.today),
+              ),
+              identifier: SemanticsIds.checkDetailSince,
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  static double _glyphWidth(BuildContext context, double width) =>
+      ReportDetailScroll.glyphRowTextWidth(
+        width,
+        MediaQuery.textScalerOf(context),
+      );
+}
+
+/// A section label of a check's page as a level-2 heading (default K):
+/// TalkBack's heading navigation walks the groups, and the label is spoken
+/// as written, then its [trailing], rather than in its capitals. [live]
+/// makes the node a polite live region.
+class CheckDetailHeading extends StatelessWidget {
+  const CheckDetailHeading({
+    super.key,
+    required this.text,
+    this.trailing,
+    this.live = false,
+    this.singleLine = false,
+  });
+
+  final String text;
+  final String? trailing;
+  final bool live;
+
+  /// Keeps the label and its trailing on one line, for a label whose
+  /// trailing comes and goes.
+  final bool singleLine;
+
+  @override
+  Widget build(BuildContext context) {
+    final tail = trailing;
+    return Semantics(
+      container: true,
+      header: true,
+      headingLevel: 2,
+      liveRegion: live,
+      label: tail == null ? text : '$text${ReportLabels.spokenSeparator}$tail',
+      child: ExcludeSemantics(
+        child: FormSectionLabel(
+          text: text,
+          trailing: tail,
+          singleLine: singleLine,
+        ),
+      ),
+    );
+  }
+}
+
+/// A check that is not judged (§5): its block's glyph and words, as its row
+/// on the Checks page draws them, and nothing else.
+class _BlockRow extends StatelessWidget {
+  const _BlockRow({required this.block, required this.labels});
+
+  final CheckBlock block;
+  final CheckLabels labels;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = switch (block) {
+      CheckBlock.needsCategory => CheckRowState.needsCategory,
+      CheckBlock.pattern => CheckRowState.badPattern,
+      CheckBlock.slowPattern => CheckRowState.slowPattern,
+      CheckBlock.unreadable => CheckRowState.newerVersion,
+    };
+    final glyph = CheckStateGlyph.of(state);
+    return FormMeterRow(
+      label: labels.stateWord(state),
+      labelTrailing: FormTrailingGlyph(
+        icon: glyph.icon,
+        color: glyph.colorIn(Theme.of(context).colorScheme),
+      ),
+      onTap: null,
+    );
+  }
+}

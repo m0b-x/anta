@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -12,6 +13,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../services/calendar_check_report_service.dart';
 import '../utils/calendar_check_labels.dart';
+import '../widgets/calendar_check_detail_body.dart';
 import '../widgets/route_subscription.dart';
 import '../widgets/unified_app_bars.dart';
 
@@ -166,21 +168,29 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
             CheckDetailShown(:final check) => check,
             CheckDetailGone() => null,
           };
+          final labels = _labelsFor(l10n, state);
           return Scaffold(
             backgroundColor: colorScheme.pageGround,
-            // The body will pad itself by the larger of the keyboard and
-            // the system inset, as the Report's detail pages do.
+            // The body pads itself by the larger of the keyboard and the
+            // system inset, as the Report's detail pages do.
             resizeToAvoidBottomInset: false,
             appBar: SettingsAppBar(
-              title: check == null
-                  ? ''
-                  : _labelsFor(l10n, state).displayName(check),
+              title: check == null ? '' : labels.displayName(check),
               identifier: SemanticsIds.checkDetailTitle,
             ),
             body: Semantics(
               container: true,
               identifier: SemanticsIds.checkDetailBody,
-              child: const CustomScrollView(slivers: []),
+              child: CalendarCheckDetailBody(
+                state: state,
+                labels: labels,
+                bottomClearance: math.max(
+                  MediaQuery.viewInsetsOf(context).bottom,
+                  MediaQuery.viewPaddingOf(context).bottom,
+                ),
+                // The period sheet arrives with S4c.
+                onOpenPeriod: null,
+              ),
             ),
           );
         },

@@ -30,6 +30,7 @@ import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
+import 'package:anta/widgets/form_rows.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -291,6 +292,40 @@ void main() {
       await openCheck(tester, 'long');
       expect(tester.takeException(), isNull);
       expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+    });
+  });
+
+  group('the body (S4b)', () {
+    testWidgets('while the list loads: empty, then the reading line once '
+        'the wait lasts', (tester) async {
+      await openChecks(tester, settings: Completer<SettingsService>().future);
+      await openCheck(tester, 'named');
+      expect(find.text(en.calendarCheckReading), findsOneWidget);
+      expect(byId(SemanticsIds.checkDetailRule(0)), findsNothing);
+    });
+
+    testWidgets('once read: Now rule by rule, then So far', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      expect(find.text(en.calendarCheckReading), findsNothing);
+      expect(byId(SemanticsIds.checkDetailRule(0)), findsOneWidget);
+      final rule = tester.getTopLeft(byId(SemanticsIds.checkDetailRule(0)));
+      for (final id in [
+        SemanticsIds.checkDetailStreak,
+        SemanticsIds.checkDetailKept,
+        SemanticsIds.checkDetailSince,
+      ]) {
+        expect(
+          tester.getTopLeft(byId(id)).dy,
+          greaterThan(rule.dy),
+          reason: id,
+        );
+      }
+      expect(
+        find.text(FormSectionLabel.capitals(en.overviewPeriodThisWeek)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 
