@@ -35,6 +35,7 @@ import 'package:anta/models/calendar_check.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_number_sheet.dart';
+import 'package:anta/widgets/calendar_check_notice_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
 import 'package:anta/models/calendar_check_report.dart';
@@ -926,6 +927,35 @@ void main() {
           .bottom,
       lessThanOrEqualTo(surface.height - navBar),
       reason: 'Remove rule ran under the gesture bar',
+    );
+  });
+
+  testWidgets('the checks\' notice sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => CalendarCheckNoticeSheet.show(
+        context,
+        result: const CheckNotice(),
+        reminder: const CheckNotice(),
+        period: TargetPeriod.week,
+        weekStart: CalendarWeekStart.monday,
+        canRemind: true,
+        held: false,
+        waits: false,
+      ),
+    );
+
+    // Content-tall, the read-back last: exactly what a nav bar eats.
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+    expect(
+      tester
+          .getRect(find.bySemanticsIdentifier(SemanticsIds.checkNoticeReadBack))
+          .bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+      reason: 'the read-back ran under the gesture bar',
     );
   });
 

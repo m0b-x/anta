@@ -7822,6 +7822,15 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String calendarCheckReadTenFull(int max) {
+    return 'Schon $max Checks senden Mitteilungen — schalte zuerst einen aus.';
+  }
+
+  @override
+  String get calendarCheckReadReminderShadowed =>
+      'Die Erinnerung fällt auf dieselbe Zeit — nur das Ergebnis wird gesendet.';
+
+  @override
   String get settingsHubSearchHint => 'Suchen';
 
   @override

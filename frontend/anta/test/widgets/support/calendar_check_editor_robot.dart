@@ -8,7 +8,9 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/event_time_formatter.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
+import 'package:anta/widgets/calendar_check_notice_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/widgets/calendar_check_sheet_parts.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
@@ -284,6 +286,26 @@ class CheckEditorRobot {
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.datePickerCancel));
     await tester.pumpAndSettle();
   }
+
+  // --- Notifications ----------------------------------------------------------
+
+  /// The Result or the Reminder row's value, its no-break spaces made plain.
+  String noticeValue(String id) =>
+      plain(tester.widget<FormPickerRow>(pickerOf(id)).value!);
+
+  /// [minute] as the sheet writes a time.
+  String time(int minute) =>
+      EventTimeFormatter.formatMinute(minute, tester.element(_sheet));
+
+  Future<void> tapResult() => _tap(byId(SemanticsIds.checkEditorResult));
+
+  Future<void> tapReminder() => _tap(byId(SemanticsIds.checkEditorReminder));
+
+  bool get noticeSheetOpen =>
+      find.byType(CalendarCheckNoticeSheet).evaluate().isNotEmpty;
+
+  CalendarCheckNoticeSheet get noticeSheet => tester
+      .widget<CalendarCheckNoticeSheet>(find.byType(CalendarCheckNoticeSheet));
 
   // --- Leaving ----------------------------------------------------------------
 

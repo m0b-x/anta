@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../constants/alert_constants.dart';
 import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_check.dart';
 import 'alert_planner.dart';
@@ -86,6 +87,50 @@ class PlannedCheckNotice extends Equatable implements PlannedEntry {
   List<Object?> get props => [check.id, notice, periodStart, periodEnd, fireAt];
 }
 
+/// Where one check stands against the [CheckMetrics.maxNotifying] places
+/// (DX). [full]: that many *other* checks count, wherever they stand.
+/// [waits]: that many others that count stand before it in list order.
+typedef CheckNotifyingPlace = ({bool full, bool waits});
+
+/// The one rule the notifying places are taken by — the planner's, the
+/// facade's and the notice sheet's, so what the sheet refuses and what the
+/// planner arms cannot drift apart (DX).
+abstract final class CheckNotifyingRule {
+  /// Readable, enabled and with a notice on. A paused check is not counted:
+  /// ten that "notify" would not be true, and a resume past ten is left to
+  /// the planner's cap and the sheet's "waits".
+  static bool counts(CalendarCheck check) =>
+      check.isReadable && check.enabled && check.notifies;
+
+  /// The checks of [checks] that hold a place: the first
+  /// [CheckMetrics.maxNotifying] that count, in list order (the display
+  /// order the facade hands out), never by sort order.
+  static Iterable<CalendarCheck> taken(List<CalendarCheck> checks) =>
+      checks.where(counts).take(CheckMetrics.maxNotifying);
+
+  /// Where the check with [id] stands among [checks]. A check not in the
+  /// list — a new one, a copy — stands after every one, so for it
+  /// [CheckNotifyingPlace.full] and [CheckNotifyingPlace.waits] agree.
+  static CheckNotifyingPlace placeOf(String id, List<CalendarCheck> checks) {
+    var others = 0;
+    var before = 0;
+    var passed = false;
+    for (final check in checks) {
+      if (check.id == id) {
+        passed = true;
+        continue;
+      }
+      if (!counts(check)) continue;
+      others++;
+      if (!passed) before++;
+    }
+    return (
+      full: others >= CheckMetrics.maxNotifying,
+      waits: before >= CheckMetrics.maxNotifying,
+    );
+  }
+}
+
 /// Turns calendar checks into the notices the OS should hold. **Pure**: no
 /// clock, no facade, no service — `now` and the week start come in, as for
 /// the digests' planner.
@@ -96,9 +141,8 @@ class PlannedCheckNotice extends Equatable implements PlannedEntry {
 /// reminder at its result's instant for the same period, which would say
 /// what the result says ([CheckNoticeKind.reminder]).
 abstract final class CalendarCheckNoticePlanner {
-  /// Of [checks] that are readable, enabled and notifying, the first
-  /// [CheckMetrics.maxNotifying] in list order (the display order the facade
-  /// hands out); per notice that is on, its next [CheckMetrics.noticeFiresAhead]
+  /// Of [checks], those that hold a place ([CheckNotifyingRule.taken]); per
+  /// notice that is on, its next [CheckMetrics.noticeFiresAhead]
   /// instants strictly after [now], one per period, soonest first — a
   /// reminder's without those its result holds. Periods
   /// are cut as the engine cuts them, weeks on [weekStart].
@@ -107,12 +151,8 @@ abstract final class CalendarCheckNoticePlanner {
     required DateTime now,
     CalendarWeekStart weekStart = CalendarWeekStart.monday,
   }) {
-    final notifying = [
-      for (final check in checks)
-        if (check.isReadable && check.enabled && check.notifies) check,
-    ];
     final planned = <PlannedCheckNotice>[];
-    for (final check in notifying.take(CheckMetrics.maxNotifying)) {
+    for (final check in CheckNotifyingRule.taken(checks)) {
       final periods = CalendarCheckPeriods(
         check.period,
         weekStart: weekStart.weekday,
@@ -144,6 +184,24 @@ abstract final class CalendarCheckNoticePlanner {
     return planned;
   }
 
+  /// Whether [reminder] falls at [result]'s instant in every period of
+  /// [period], so that [plan] never plans it (DW): both on, the result on
+  /// the last day, the reminder zero days before the end under the period's
+  /// ceiling, one time of day. The notice sheet's read-back reads it rather
+  /// than promise a reminder (DY). A result on the day after never shadows:
+  /// a daily check's next-day result and its same-day reminder speak of two
+  /// periods.
+  static bool reminderShadowed({
+    required CheckNotice result,
+    required CheckNotice reminder,
+    required TargetPeriod period,
+  }) =>
+      result.on &&
+      reminder.on &&
+      result.offset.clamp(0, CheckNotice.maxResultOffset) == 0 &&
+      reminder.offset.clamp(0, CheckNotice.maxReminderOffset(period)) == 0 &&
+      _minuteOf(result) == _minuteOf(reminder);
+
   /// Every fire of [check]'s [notice] strictly after [now], one per period,
   /// soonest first. Lazy and endless; it starts a period back, since a
   /// result on the day after lands in the period holding today. Each
@@ -169,10 +227,10 @@ abstract final class CalendarCheckNoticePlanner {
       start = periods.next(start)
     ) {
       final end = periods.endOf(start);
-      final at = _instant(check, notice, settings, start, end);
+      final at = _instant(check, notice, settings, end);
       if (!at.isAfter(now)) continue;
       final result = shadowed
-          ? _instant(check, CheckNoticeKind.result, check.result, start, end)
+          ? _instant(check, CheckNoticeKind.result, check.result, end)
           : null;
       if (at == result) {
         // At one time of day one instant is one day, and the two share a
@@ -192,7 +250,7 @@ abstract final class CalendarCheckNoticePlanner {
     }
   }
 
-  /// When [check]'s [notice] fires for the period [start]–[end].
+  /// When [check]'s [notice] fires for the period that ends on [end].
   ///
   /// The wall-clock constructor on the fire day, never a `Duration` added to
   /// local midnight — an hour off on a DST day. A time a DST gap removes is
@@ -201,7 +259,6 @@ abstract final class CalendarCheckNoticePlanner {
     CalendarCheck check,
     CheckNoticeKind notice,
     CheckNotice settings,
-    DateTime start,
     DateTime end,
   ) {
     final day = switch (notice) {
@@ -211,7 +268,6 @@ abstract final class CalendarCheckNoticePlanner {
         end.day + settings.offset.clamp(0, CheckNotice.maxResultOffset),
       ),
       CheckNoticeKind.reminder => _reminderDay(
-        start,
         end,
         settings.offset.clamp(0, CheckNotice.maxReminderOffset(check.period)),
       ),
@@ -224,10 +280,10 @@ abstract final class CalendarCheckNoticePlanner {
   static int _minuteOf(CheckNotice settings) =>
       settings.minute.clamp(0, CheckNotice.lastMinute);
 
-  /// [offset] days before [end], never before [start]: a month's offset is
-  /// its longest month's, so a shorter one is fitted to its first day.
-  static DateTime _reminderDay(DateTime start, DateTime end, int offset) {
-    final day = DateTime.utc(end.year, end.month, end.day - offset);
-    return day.isBefore(start) ? start : day;
-  }
+  /// [offset] days before [end], with no fit to the period's first day: the
+  /// offset comes clamped under [CheckNotice.maxReminderOffset], the kind's
+  /// shortest period less one (AH), so the day is inside the period in every
+  /// month, February and a week across New Year included.
+  static DateTime _reminderDay(DateTime end, int offset) =>
+      DateTime.utc(end.year, end.month, end.day - offset);
 }

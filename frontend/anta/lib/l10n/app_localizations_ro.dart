@@ -8014,6 +8014,15 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String calendarCheckReadTenFull(int max) {
+    return 'Deja $max verificări trimit notificări — oprește mai întâi una.';
+  }
+
+  @override
+  String get calendarCheckReadReminderShadowed =>
+      'Mementoul cade la aceeași oră — se trimite doar rezultatul.';
+
+  @override
   String get settingsHubSearchHint => 'Caută în setări';
 
   @override

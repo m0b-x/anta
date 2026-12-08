@@ -302,8 +302,12 @@ abstract final class CheckMetrics {
   /// A reminder's first days before the period's end, clamped to the period.
   static const int reminderSeedOffset = 2;
 
-  /// The reminder's widest days before (`sheets.md` §7): a year's, and a
-  /// month's longest length less one. `CheckNotice.maxReminderOffset` reads
-  /// it.
+  /// The reminder's widest days before (`sheets.md` §7): a year's.
+  /// `CheckNotice.maxReminderOffset` reads it.
   static const int reminderMaxOffset = 30;
+
+  /// A month's widest days before: its shortest length, February's, less
+  /// one (AH), so every month's reminder falls inside that month — with 30,
+  /// a February reminder landed beside January's result.
+  static const int reminderMonthMaxOffset = 27;
 }

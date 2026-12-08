@@ -28,6 +28,7 @@ import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/calendar_check_editor_robot.dart';
+import 'support/calendar_check_notice_robot.dart';
 import 'support/calendar_check_rule_robot.dart';
 import 'support/layout_errors.dart';
 
@@ -129,8 +130,8 @@ void main() {
       expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Week');
       expect(robot.valueOf(SemanticsIds.checkEditorStart), 'The first event');
       expect(robot.hasDelete, isFalse);
-      expect(robot.carrier(SemanticsIds.checkEditorResult), findsNothing);
-      expect(robot.carrier(SemanticsIds.checkEditorReminder), findsNothing);
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      expect(robot.noticeValue(SemanticsIds.checkEditorReminder), 'Off');
     });
 
     testWidgets('a rule added through the rule sheet enables Save, which '
@@ -405,8 +406,8 @@ void main() {
       expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Month');
       expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Mar 3, 2026');
       expect(robot.hasDelete, isFalse);
-      expect(robot.carrier(SemanticsIds.checkEditorResult), findsNothing);
-      expect(robot.carrier(SemanticsIds.checkEditorReminder), findsNothing);
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      expect(robot.noticeValue(SemanticsIds.checkEditorReminder), 'Off');
       expect(robot.canSave, isTrue, reason: 'an untouched copy may save');
     });
 
@@ -805,6 +806,15 @@ void main() {
         );
         expect(outcome.saved!.result, stored.result);
       }
+      // A year's 30 moved to a month reads the month's ceiling, 27 (AH).
+      final yearly = withRules([cardio5]).copyWith(
+        period: TargetPeriod.year,
+        reminder: stored.reminder.copyWith(offset: 30),
+      );
+      final outcome = await robot.show(initial: yearly, input: input);
+      await robot.pickPeriod(TargetPeriod.month);
+      await robot.save();
+      expect(outcome.saved!.reminder, stored.reminder.copyWith(offset: 27));
     });
 
     testWidgets('a period tried and taken back leaves the reminder and the '
@@ -851,6 +861,213 @@ void main() {
         outcome.saved!.reminder,
         stored.reminder.copyWith(on: false, offset: 6),
       );
+    });
+  });
+
+  group('Notifications (§2.2, §5.4)', () {
+    const atMost = CheckRule(
+      categoryIds: {'cardio'},
+      comparison: CheckComparison.atMost,
+      target: 5,
+    );
+    const evening = CheckNotice(on: true, minute: 1200);
+
+    /// [count] checks that notify, before whatever the test lists.
+    List<CalendarCheck> notifying(int count) => [
+      for (var i = 0; i < count; i++)
+        CalendarCheck(
+          id: 'n$i',
+          rules: const [cardio5],
+          result: evening,
+          createdAt: today,
+        ),
+    ];
+
+    testWidgets("the rows' values off and on, in each period", (tester) async {
+      final robot = CheckEditorRobot(tester);
+      // Stored: the result the day after at 20:00, the reminder 20 days
+      // before at 18:00.
+      for (final (period, result, reminder) in [
+        (TargetPeriod.day, 'The day after', 'The same day'),
+        (TargetPeriod.week, 'Monday', 'Monday'),
+        (TargetPeriod.month, 'The day after', '20 days before'),
+        (TargetPeriod.year, 'The day after', '20 days before'),
+      ]) {
+        await robot.show(
+          initial: withRules([cardio5]).copyWith(period: period),
+          input: input,
+        );
+        expect(
+          robot.noticeValue(SemanticsIds.checkEditorResult),
+          '$result · ${robot.time(1200)}',
+          reason: period.name,
+        );
+        expect(
+          robot.noticeValue(SemanticsIds.checkEditorReminder),
+          '$reminder · ${robot.time(1080)}',
+          reason: period.name,
+        );
+      }
+
+      await robot.show(
+        initial: withRules([
+          cardio5,
+        ]).copyWith(result: const CheckNotice(), reminder: const CheckNotice()),
+        input: input,
+      );
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      expect(robot.noticeValue(SemanticsIds.checkEditorReminder), 'Off');
+
+      await robot.show(initial: withRules([atMost]), input: input);
+      expect(
+        robot.noticeValue(SemanticsIds.checkEditorReminder),
+        'No "at least" rule',
+        reason: 'a stored reminder that arms nothing says so',
+      );
+    });
+
+    testWidgets('a new check and a copy open with both off', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(input: input);
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      expect(robot.noticeValue(SemanticsIds.checkEditorReminder), 'Off');
+      final outcome = await robot.show(template: stored, input: input);
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      expect(robot.noticeValue(SemanticsIds.checkEditorReminder), 'Off');
+      await robot.save();
+      expect(outcome.saved!.result, const CheckNotice());
+      expect(outcome.saved!.reminder, const CheckNotice());
+    });
+
+    testWidgets('a notice switched on makes the form dirty and is in the '
+        'saved check', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      final outcome = await robot.show(input: input);
+      await robot.tapAddRule();
+      await CheckRuleRobot(tester).done();
+      await robot.tapResult();
+      expect(robot.noticeSheetOpen, isTrue);
+      await notices.tapResult();
+      await notices.done();
+      expect(
+        robot.noticeValue(SemanticsIds.checkEditorResult),
+        'Sunday · ${robot.time(1200)}',
+      );
+      await robot.close();
+      expect(robot.isAskingToDiscard, isTrue);
+      await robot.keepEditing();
+      await robot.save();
+      expect(outcome.saved!.result, evening);
+      expect(outcome.saved!.reminder, const CheckNotice());
+    });
+
+    testWidgets('both rows open the one sheet on the draft; a cancel of it '
+        'changes nothing', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      final outcome = await robot.show(initial: stored, input: input);
+      for (final open in [robot.tapResult, robot.tapReminder]) {
+        await open();
+        expect(robot.noticeSheet.result, stored.result);
+        expect(robot.noticeSheet.reminder, stored.reminder);
+        expect(robot.noticeSheet.period, TargetPeriod.month);
+        expect(robot.noticeSheet.canRemind, isTrue);
+        await notices.tapResult();
+        await notices.close();
+      }
+      expect(
+        robot.noticeValue(SemanticsIds.checkEditorResult),
+        'The day after · ${robot.time(1200)}',
+      );
+      await robot.close();
+      expect(robot.isAskingToDiscard, isFalse);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('Done replaces both notices in the draft; under Day the '
+        'sheet gets the clamped reminder, and Month gives the offset back '
+        '(CH)', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      final outcome = await robot.show(
+        initial: withRules([cardio5]),
+        input: input,
+      );
+      await robot.pickPeriod(TargetPeriod.day);
+      expect(
+        robot.noticeValue(SemanticsIds.checkEditorReminder),
+        'The same day · ${robot.time(1080)}',
+      );
+      await robot.tapReminder();
+      expect(robot.noticeSheet.reminder.offset, 0);
+      await notices.done();
+      await robot.pickPeriod(TargetPeriod.month);
+      expect(
+        robot.noticeValue(SemanticsIds.checkEditorReminder),
+        '20 days before · ${robot.time(1080)}',
+        reason: 'a reminder handed back unchanged keeps its offset',
+      );
+
+      await robot.tapReminder();
+      await notices.later();
+      await notices.tapResult();
+      await notices.done();
+      expect(
+        robot.noticeValue(SemanticsIds.checkEditorReminder),
+        '19 days before · ${robot.time(1080)}',
+      );
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      await robot.save();
+      expect(outcome.saved!.result, stored.result.copyWith(on: false));
+      expect(outcome.saved!.reminder, stored.reminder.copyWith(offset: 19));
+    });
+
+    testWidgets('held and waits reach the sheet from the facade (DX)', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      Future<(bool, bool)> placeOf(CalendarCheck? initial) async {
+        await robot.show(initial: initial, input: input);
+        if (initial == null) {
+          await robot.tapAddRule();
+          await CheckRuleRobot(tester).done();
+        }
+        await robot.tapResult();
+        final sheet = robot.noticeSheet;
+        return (sheet.held, sheet.waits);
+      }
+
+      final silent = withRules([
+        cardio5,
+      ]).copyWith(result: const CheckNotice(), reminder: const CheckNotice());
+      final loud = withRules([cardio5]).copyWith(enabled: true);
+
+      CalendarChecks.updateCache(List.unmodifiable(notifying(9)));
+      expect(await placeOf(null), (false, false), reason: 'nine notify');
+
+      CalendarChecks.updateCache(List.unmodifiable(notifying(10)));
+      expect(await placeOf(null), (true, true), reason: 'a new check');
+
+      CalendarChecks.updateCache(List.unmodifiable([silent, ...notifying(10)]));
+      expect(await placeOf(silent), (
+        true,
+        false,
+      ), reason: 'silent, before the ten');
+
+      CalendarChecks.updateCache(List.unmodifiable([...notifying(10), loud]));
+      expect(await placeOf(loud), (
+        false,
+        true,
+      ), reason: 'came in notifying, behind ten others');
+      // Both switched off and the sheet opened again: still live.
+      await notices.tapResult();
+      await notices.tapReminder();
+      await notices.done();
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      await robot.tapResult();
+      expect(robot.noticeSheet.held, isFalse);
     });
   });
 
@@ -1100,6 +1317,9 @@ void main() {
         'period': of(labels.at(1)),
         'every': of(robot.slotOf(SemanticsIds.checkEditorPeriod)),
         'counts from': of(robot.slotOf(SemanticsIds.checkEditorStart)),
+        'notifications': of(labels.at(2)),
+        'result': of(robot.slotOf(SemanticsIds.checkEditorResult)),
+        'reminder': of(robot.slotOf(SemanticsIds.checkEditorReminder)),
       };
     }
 
@@ -1109,14 +1329,17 @@ void main() {
     const built = {
       'new 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, add 48.0, '
-          'kept when 48.0, period 20.0, every 48.0, counts from 48.0',
+          'kept when 48.0, period 20.0, every 48.0, counts from 48.0, '
+          'notifications 20.0, result 48.0, reminder 48.0',
       'new 1.3':
           'handle 22.0, header 48.0, name 57.0, rules 24.0, add 48.0, '
-          'kept when 48.0, period 24.0, every 48.0, counts from 66.0',
+          'kept when 48.0, period 24.0, every 48.0, counts from 66.0, '
+          'notifications 24.0, result 48.0, reminder 48.0',
       'three rules 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, rule 0 62.0, '
           'rule 1 62.0, rule 2 62.0, add 48.0, kept when 48.0, period 20.0, '
-          'every 48.0, counts from 48.0',
+          'every 48.0, counts from 48.0, notifications 20.0, result 48.0, '
+          'reminder 54.0',
     };
 
     for (final (form, scale) in [
@@ -1150,7 +1373,7 @@ void main() {
           ].join(', '),
           built['$form $scale'],
         );
-        // The rows of three groups with their hairlines, two group gaps,
+        // The rows of four groups with their hairlines, three group gaps,
         // and Delete's gap and row while editing.
         final column = tester.getSize(
           find
@@ -1163,7 +1386,7 @@ void main() {
         final rows = parts.entries
             .where((part) => part.key != 'handle' && part.key != 'header')
             .fold(0.0, (sum, part) => sum + part.value);
-        final hairlines = parts.length - 2 - 5;
+        final hairlines = parts.length - 2 - 7;
         final delete = form == 'new'
             ? 0.0
             : RowMetrics.groupGap + FormMetrics.rowMinHeight;
@@ -1172,7 +1395,7 @@ void main() {
           moreOrLessEquals(
             rows +
                 hairlines * RowMetrics.dividerThickness +
-                2 * RowMetrics.groupGap +
+                3 * RowMetrics.groupGap +
                 delete,
             epsilon: 0.01,
           ),
@@ -1187,7 +1410,11 @@ void main() {
                   .first,
             )
             .position;
-        expect(position.maxScrollExtent, 0, reason: 'it fits the box');
+        // Three rules with the notices and Delete scroll, as the spec's
+        // content of 783 dp in a 647.6 box does (§9.1).
+        if (form == 'new') {
+          expect(position.maxScrollExtent, 0, reason: 'it fits the box');
+        }
       });
     }
 
@@ -1797,6 +2024,12 @@ void main() {
         find.text('Check löschen'),
       );
       expect(delete.didExceedMaxLines, isFalse);
+      for (final text in ['Ergebnis', 'Erinnerung', 'Am Tag danach']) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.textContaining(text).first,
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+      }
     });
   });
 }

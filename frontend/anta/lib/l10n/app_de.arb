@@ -3388,6 +3388,8 @@
   "calendarCheckReadReminderDaily": "Eine Erinnerung jeden Tag um {time}, nur solange noch etwas fehlt.",
   "calendarCheckReadNothing": "Es wird nichts gesendet.",
   "calendarCheckReadTen": "Schon {max} Checks senden Mitteilungen — dieser wartet, bis einer aufhört.",
+  "calendarCheckReadTenFull": "Schon {max} Checks senden Mitteilungen — schalte zuerst einen aus.",
+  "calendarCheckReadReminderShadowed": "Die Erinnerung fällt auf dieselbe Zeit — nur das Ergebnis wird gesendet.",
   "settingsHubSearchHint": "Suchen",
   "settingsSectionCalendar": "Kalender",
   "settingsSectionNotes": "Notizen",

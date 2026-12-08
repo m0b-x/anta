@@ -84,6 +84,7 @@ void main() {
     'calendarCheckReadReminderLastDay': "a check's reminder",
     'calendarCheckReadReminderBefore': "a check's reminder",
     'calendarCheckReadReminderDaily': "a check's reminder",
+    'calendarCheckReadReminderShadowed': "a check's reminder",
   };
 
   test('every language the app ships has a stem here', () {

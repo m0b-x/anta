@@ -1,0 +1,516 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_check.dart';
+import 'package:anta/widgets/form_rows.dart';
+
+import '../goldens/support/golden_fonts.dart';
+import 'support/calendar_check_notice_robot.dart';
+import 'support/layout_errors.dart';
+
+/// The notice sheet (`sheets.md` §5, record DX, DY, AH): what Done hands
+/// back, the seeds, every row's disabled state, the stepper's bounds per
+/// period, the read-back in every state, one height in all of them, and
+/// the languages, text scale and guidelines.
+void main() {
+  // Real glyphs: the heights are the spec's measurements, which the test
+  // font's square glyphs would not reproduce.
+  setUpAll(loadGoldenFonts);
+
+  const evening = CheckNotice(on: true, minute: CheckMetrics.resultSeedMinute);
+  const twoBefore = CheckNotice(
+    on: true,
+    offset: CheckMetrics.reminderSeedOffset,
+    minute: CheckMetrics.reminderSeedMinute,
+  );
+
+  group('leaving', () {
+    testWidgets('Done hands back the draft', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      final outcome = await robot.show();
+      await robot.tapResult();
+      await robot.done();
+
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, (evening, const CheckNotice()));
+    });
+
+    testWidgets('✕, the barrier and back hand back null', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final leave in [robot.close, robot.tapBarrier, robot.systemBack]) {
+        final outcome = await robot.show();
+        await robot.tapResult();
+        await leave();
+        expect(robot.isOpen, isFalse);
+        expect(outcome.returned, isTrue);
+        expect(outcome.result, isNull);
+      }
+    });
+  });
+
+  group('the seeds (§5.1)', () {
+    testWidgets('a notice never set is seeded: the result at 20:00 on the '
+        'last day, the reminder at 18:00 two days before, clamped to the '
+        'period', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (period, offset) in [
+        (TargetPeriod.day, 0),
+        (TargetPeriod.week, CheckMetrics.reminderSeedOffset),
+        (TargetPeriod.month, CheckMetrics.reminderSeedOffset),
+      ]) {
+        final outcome = await robot.show(period: period);
+        await robot.tapResult();
+        await robot.tapReminder();
+        await robot.done();
+        expect(outcome.result, (
+          evening,
+          CheckNotice(
+            on: true,
+            offset: offset,
+            minute: CheckMetrics.reminderSeedMinute,
+          ),
+        ), reason: period.name);
+      }
+    });
+
+    testWidgets('a notice that was set keeps its day and time', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      const result = CheckNotice(offset: 1, minute: 540);
+      const reminder = CheckNotice(offset: 4, minute: 420);
+      final outcome = await robot.show(
+        period: TargetPeriod.month,
+        result: result,
+        reminder: reminder,
+      );
+      await robot.tapResult();
+      await robot.tapReminder();
+      await robot.done();
+      expect(outcome.result, (
+        result.copyWith(on: true),
+        reminder.copyWith(on: true),
+      ));
+    });
+  });
+
+  group('the rows', () {
+    testWidgets('with both off the rows under each switch are disabled, not '
+        'absent', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      await robot.show();
+      expect(robot.resultSwitch.onChanged, isNotNull);
+      expect(robot.reminderSwitch.onChanged, isNotNull);
+      expect(robot.when.onSelected, isNull);
+      expect(robot.picker(SemanticsIds.checkNoticeResultTime).enabled, isFalse);
+      expect(robot.daysBefore.enabled, isFalse);
+      expect(robot.daysBefore.onDecrement, isNull);
+      expect(robot.daysBefore.onIncrement, isNull);
+      expect(
+        robot.picker(SemanticsIds.checkNoticeReminderTime).enabled,
+        isFalse,
+      );
+
+      await robot.tapResult();
+      await robot.tapReminder();
+      expect(robot.when.onSelected, isNotNull);
+      expect(robot.picker(SemanticsIds.checkNoticeResultTime).enabled, isTrue);
+      expect(robot.daysBefore.enabled, isTrue);
+      expect(
+        robot.picker(SemanticsIds.checkNoticeReminderTime).enabled,
+        isTrue,
+      );
+    });
+
+    testWidgets('with no "at least" rule the reminder\'s switch is off and '
+        'says why, its rows disabled, a stored one kept on', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      final outcome = await robot.show(reminder: twoBefore, canRemind: false);
+      expect(robot.reminderSwitch.onChanged, isNull);
+      expect(robot.reminderSwitch.value, isTrue);
+      expect(robot.reminderSwitch.subtitle, 'Needs an "at least" rule');
+      expect(robot.daysBefore.enabled, isFalse);
+      expect(
+        robot.picker(SemanticsIds.checkNoticeReminderTime).enabled,
+        isFalse,
+      );
+      expect(robot.resultSwitch.onChanged, isNotNull);
+      await robot.done();
+      expect(outcome.result, (const CheckNotice(), twoBefore));
+    });
+
+    testWidgets('held (DX): both switches disabled in place, their rows '
+        'disabled, Done hands back what came in', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      const result = CheckNotice(offset: 1, minute: 540);
+      final outcome = await robot.show(result: result, held: true);
+      expect(robot.resultSwitch.onChanged, isNull);
+      expect(robot.reminderSwitch.onChanged, isNull);
+      expect(robot.resultSwitch.subtitle, 'When the period ends');
+      expect(robot.when.onSelected, isNull);
+      expect(robot.daysBefore.enabled, isFalse);
+      await robot.tapResult();
+      expect(robot.resultSwitch.value, isFalse);
+      await robot.done();
+      expect(outcome.result, (result, const CheckNotice()));
+    });
+
+    testWidgets('the days before run 0 · 6 · 27 · 30 by period (AH); Later '
+        'and Earlier name what a tap does', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (period, most) in [
+        (TargetPeriod.day, 0),
+        (TargetPeriod.week, 6),
+        (TargetPeriod.month, 27),
+        (TargetPeriod.year, 30),
+      ]) {
+        await robot.show(
+          period: period,
+          reminder: CheckNotice(on: true, offset: most, minute: 1080),
+        );
+        final stepper = robot.daysBefore;
+        expect(stepper.value, '$most', reason: period.name);
+        expect(stepper.onIncrement, isNull, reason: period.name);
+        expect(
+          stepper.onDecrement == null,
+          most == 0,
+          reason: '${period.name}: a day has both buttons off',
+        );
+        expect(stepper.decrementTooltip, 'Later');
+        expect(stepper.incrementTooltip, 'Earlier');
+        expect(stepper.widestValue, '${CheckMetrics.reminderMaxOffset}');
+      }
+
+      await robot.show(
+        period: TargetPeriod.month,
+        reminder: const CheckNotice(on: true, minute: 1080),
+      );
+      expect(robot.daysBefore.onDecrement, isNull);
+      await robot.earlier();
+      await robot.earlier();
+      expect(robot.daysBefore.value, '2');
+      await robot.later();
+      expect(robot.daysBefore.value, '1');
+    });
+
+    testWidgets("the When row's answers per period: a daily check's last "
+        'day is the same day', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (period, last) in [
+        (TargetPeriod.day, 'The same day'),
+        (TargetPeriod.week, 'The last day'),
+        (TargetPeriod.month, 'The last day'),
+        (TargetPeriod.year, 'The last day'),
+      ]) {
+        await robot.show(period: period, result: evening);
+        expect(robot.when.value, last, reason: period.name);
+        expect(robot.when.items.map((item) => item.label), [
+          last,
+          'The day after',
+        ], reason: period.name);
+      }
+
+      final outcome = await robot.show(result: evening);
+      await robot.pickWhen(1);
+      expect(robot.when.value, 'The day after');
+      await robot.done();
+      expect(outcome.result?.$1, evening.copyWith(offset: 1));
+    });
+
+    testWidgets('a time row opens the time pad', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      await robot.show(result: evening);
+      expect(robot.picker(SemanticsIds.checkNoticeResultTime).value, '20:00');
+      await robot.tapResultTime();
+      expect(robot.timePadOpen, isTrue);
+    });
+  });
+
+  group('the read-back (§5.2)', () {
+    testWidgets('says what will be sent in every state, as a live region '
+        'under its id', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      Future<String> readBackOf({
+        CheckNotice result = const CheckNotice(),
+        CheckNotice reminder = const CheckNotice(),
+        TargetPeriod period = TargetPeriod.week,
+        bool canRemind = true,
+        bool held = false,
+        bool waits = false,
+      }) async {
+        await robot.show(
+          result: result,
+          reminder: reminder,
+          period: period,
+          canRemind: canRemind,
+          held: held,
+          waits: waits,
+        );
+        expect(robot.readBackNode.properties.liveRegion, isTrue);
+        return robot.readBack;
+      }
+
+      const sundayResult = 'The result arrives on Sunday at 20:00.';
+      const fridayReminder =
+          'A reminder on Friday at 18:00, only while something is still to '
+          'do.';
+      expect(
+        await readBackOf(result: evening, reminder: twoBefore),
+        '$sundayResult $fridayReminder',
+      );
+      expect(await readBackOf(result: evening), sundayResult);
+      expect(await readBackOf(reminder: twoBefore), fridayReminder);
+      expect(await readBackOf(), 'Nothing is sent.');
+      expect(
+        await readBackOf(
+          result: evening.copyWith(offset: 1),
+          reminder: twoBefore,
+          period: TargetPeriod.day,
+        ),
+        "Each day's result arrives the next day at 20:00. A reminder each "
+        'day at 18:00, only while something is still to do.',
+      );
+      expect(
+        await readBackOf(
+          result: evening,
+          reminder: twoBefore,
+          period: TargetPeriod.month,
+        ),
+        "The result arrives on the period's last day at 20:00. A reminder "
+        '2 days before the end at 18:00, only while something is still to '
+        'do.',
+      );
+      expect(
+        await readBackOf(
+          result: evening,
+          reminder: twoBefore,
+          canRemind: false,
+        ),
+        sundayResult,
+        reason: 'a reminder with no "at least" rule has no sentence',
+      );
+      expect(
+        await readBackOf(reminder: twoBefore, canRemind: false),
+        'Nothing is sent.',
+      );
+      expect(
+        await readBackOf(held: true),
+        '10 checks already notify — switch one off first.',
+      );
+      expect(
+        await readBackOf(result: evening, waits: true),
+        '10 checks already notify — this one waits until one of them stops.',
+      );
+      expect(
+        await readBackOf(waits: true),
+        'Nothing is sent.',
+        reason: 'waiting with nothing on is nothing sent',
+      );
+      expect(
+        await readBackOf(
+          result: evening,
+          reminder: evening.copyWith(offset: 0),
+        ),
+        '$sundayResult The reminder falls at the same time — only the '
+        'result is sent.',
+        reason: 'DY: at its result\'s instant the reminder is not planned',
+      );
+      expect(
+        await readBackOf(
+          result: evening.copyWith(offset: 1),
+          reminder: evening.copyWith(offset: 0),
+        ),
+        'The result arrives on Monday at 20:00. A reminder on Sunday at '
+        '20:00, only while something is still to do.',
+      );
+    });
+
+    testWidgets('a week that starts on Sunday names its own last day', (
+      tester,
+    ) async {
+      final robot = CheckNoticeRobot(tester);
+      await robot.show(
+        result: evening,
+        reminder: twoBefore,
+        weekStart: CalendarWeekStart.sunday,
+      );
+      expect(
+        robot.readBack,
+        'The result arrives on Saturday at 20:00. A reminder on Thursday at '
+        '18:00, only while something is still to do.',
+      );
+    });
+
+    testWidgets('switching follows at once', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      await robot.show();
+      await robot.tapResult();
+      expect(robot.readBack, 'The result arrives on Sunday at 20:00.');
+      await robot.tapResult();
+      expect(robot.readBack, 'Nothing is sent.');
+    });
+  });
+
+  group('one height', () {
+    for (final locale in ['en', 'de']) {
+      testWidgets('$locale 1.0: the same rect in every state', (tester) async {
+        final robot = CheckNoticeRobot(tester);
+        final rects = <String, Rect>{};
+        Future<void> open(
+          String name, {
+          CheckNotice result = const CheckNotice(),
+          CheckNotice reminder = const CheckNotice(),
+          TargetPeriod period = TargetPeriod.week,
+          bool canRemind = true,
+          bool held = false,
+          bool waits = false,
+        }) async {
+          await robot.show(
+            result: result,
+            reminder: reminder,
+            period: period,
+            canRemind: canRemind,
+            held: held,
+            waits: waits,
+            locale: Locale(locale),
+            surface: const Size(360, 780),
+          );
+          rects[name] = robot.sheetRect;
+        }
+
+        await open('neither');
+        await robot.tapResult();
+        rects['result'] = robot.sheetRect;
+        await robot.tapReminder();
+        rects['both'] = robot.sheetRect;
+        await robot.tapResult();
+        rects['reminder'] = robot.sheetRect;
+        await open(
+          'both, month',
+          result: evening,
+          reminder: twoBefore,
+          period: TargetPeriod.month,
+        );
+        await open(
+          'daily',
+          result: evening,
+          reminder: twoBefore,
+          period: TargetPeriod.day,
+        );
+        await open('no "at least" rule', result: evening, canRemind: false);
+        await open('held', held: true);
+        await open('waits', result: evening, waits: true);
+        await open(
+          'shadowed',
+          result: evening,
+          reminder: evening.copyWith(offset: 0),
+        );
+
+        final first = rects.values.first;
+        for (final MapEntry(:key, :value) in rects.entries) {
+          expect(value, first, reason: key);
+        }
+      });
+    }
+  });
+
+  testWidgets("the read-back's slot is the spec's 62 dp at 1.0 and 100 at "
+      '1.3, on a 24-hour and a 12-hour clock (§5.2)', (tester) async {
+    final robot = CheckNoticeRobot(tester);
+    for (final (scale, height) in [(1.0, 62.0), (1.3, 100.0)]) {
+      for (final use24Hour in [true, false]) {
+        await robot.show(
+          textScale: scale,
+          surface: const Size(360, 780),
+          use24Hour: use24Hour,
+        );
+        final slot = find
+            .ancestor(
+              of: robot.byId(SemanticsIds.checkNoticeReadBack),
+              matching: find.byType(FormCaptionSlot),
+            )
+            .first;
+        expect(
+          tester.getSize(slot).height,
+          height,
+          reason: '$scale, 24-hour $use24Hour',
+        );
+      }
+    }
+  });
+
+  group('languages and scale', () {
+    testWidgets('de and ro titles and rows', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (locale, title, result, reminder, read) in [
+        (
+          'de',
+          'Mitteilungen',
+          'Ergebnis',
+          'Erinnerung',
+          'Es wird nichts gesendet.',
+        ),
+        ('ro', 'Notificări', 'Rezultat', 'Memento', 'Nu se trimite nimic.'),
+      ]) {
+        await robot.show(locale: Locale(locale));
+        expect(find.text(title), findsOneWidget, reason: locale);
+        expect(robot.resultSwitch.label, result, reason: locale);
+        expect(robot.reminderSwitch.label, reminder, reason: locale);
+        expect(robot.readBack, read, reason: locale);
+      }
+    });
+
+    testWidgets('de at 2.0 on 360 × 780: nothing overflows, no label is '
+        'cut', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      final errors = await layoutErrorsDuring(() async {
+        await robot.show(
+          result: evening,
+          reminder: twoBefore,
+          period: TargetPeriod.month,
+          locale: const Locale('de'),
+          textScale: 2.0,
+          surface: const Size(360, 780),
+        );
+      });
+      expect(errors, isEmpty);
+      for (final text in [
+        'Mitteilungen',
+        'Ergebnis',
+        'Erinnerung',
+        'Tage vorher',
+        'Am letzten Tag',
+      ]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(text).first,
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+      }
+    });
+  });
+
+  group('semantics', () {
+    for (final dark in [false, true]) {
+      testWidgets('the guidelines, ${dark ? 'dark' : 'light'}', (tester) async {
+        final handle = tester.ensureSemantics();
+        final robot = CheckNoticeRobot(tester);
+        // Every control live: a disabled row is 38 % by design, which the
+        // contrast guideline would flag.
+        await robot.show(
+          result: evening,
+          reminder: twoBefore,
+          period: TargetPeriod.month,
+          surface: const Size(360, 780),
+          dark: dark,
+        );
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        handle.dispose();
+      });
+    }
+  });
+}

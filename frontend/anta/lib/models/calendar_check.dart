@@ -57,13 +57,15 @@ class CheckNotice extends Equatable {
   }) : assert(offset >= 0),
        assert(minute >= 0 && minute <= lastMinute);
 
-  /// The widest reminder offset over [period]: its longest length less one,
-  /// 30 for a year. A month takes its longest too, so a decoded offset never
-  /// loses what a 31-day month allowed; the planner fits a shorter month.
+  /// The widest reminder offset over [period]: its shortest length less
+  /// one, so the reminder's day is inside every period of the kind — a
+  /// month's 27 (AH) — and 30 for a year. A decoded offset above it reads
+  /// as it.
   static int maxReminderOffset(TargetPeriod period) => switch (period) {
     TargetPeriod.day => 0,
     TargetPeriod.week => DateTime.daysPerWeek - 1,
-    TargetPeriod.month || TargetPeriod.year => CheckMetrics.reminderMaxOffset,
+    TargetPeriod.month => CheckMetrics.reminderMonthMaxOffset,
+    TargetPeriod.year => CheckMetrics.reminderMaxOffset,
   };
 
   CheckNotice copyWith({bool? on, int? offset, int? minute}) {

@@ -9701,6 +9701,19 @@
       }
     }
   },
+  "calendarCheckReadTenFull": "{max} checks already notify — switch one off first.",
+  "@calendarCheckReadTenFull": {
+    "description": "Notice sheet read-back, and the disabled switches' hint, when a check that does not notify cannot be switched on because the most checks that may notify already do",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckReadReminderShadowed": "The reminder falls at the same time — only the result is sent.",
+  "@calendarCheckReadReminderShadowed": {
+    "description": "Notice sheet read-back's second sentence when the reminder would fire at the result's own time, so only the result is sent"
+  },
   "settingsHubSearchHint": "Search settings",
   "@settingsHubSearchHint": {
     "description": "Hint of the settings hub's search field, which filters its rows by title, subtitle and the sections of the page each row opens"

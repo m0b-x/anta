@@ -203,24 +203,63 @@ void main() {
       ]);
     });
 
-    test("at a month's ceiling a 31-day month fires on its 1st, and a "
-        'shorter one would fall before its first day and is fitted to it', () {
+    test("at a month's ceiling, 27 (AH), February's 28 days fire on its 1st "
+        'and a longer month later in its first week', () {
       final offset = CheckNotice.maxReminderOffset(TargetPeriod.month);
-      // September's 30 days less 30 is 31 August: fitted to 1 September,
-      // behind now. October's 31 less 30 is its 1st; November's 30 less 30
-      // is 31 October, fitted to 1 November.
+      expect(offset, 27);
+      // September's 30 less 27 is the 3rd, behind now; October's 31 less 27
+      // is the 4th, November's 30 less 27 the 3rd.
       expect(firesOf(reminding(TargetPeriod.month, offset)), [
-        DateTime(2026, 10, 1, 20),
-        DateTime(2026, 11, 1, 20),
+        DateTime(2026, 10, 4, 20),
+        DateTime(2026, 11, 3, 20),
       ]);
-      expect(
-        firesOf(
-          reminding(TargetPeriod.month, offset),
-          at: DateTime(2027, 1, 30),
-        ),
-        [DateTime(2027, 2, 1, 20), DateTime(2027, 3, 1, 20)],
-        reason: 'February less 30 days is in January',
+      final february = firesOf(
+        reminding(TargetPeriod.month, offset),
+        at: DateTime(2027, 1, 30),
       );
+      expect(february, [DateTime(2027, 2, 1, 20), DateTime(2027, 3, 4, 20)]);
+      expect(
+        february.where((fire) => fire.month == DateTime.january),
+        isEmpty,
+        reason: "February's reminder never fires in January",
+      );
+    });
+
+    test("at each kind's ceiling the reminder's day is never before its "
+        "period's first day: February of 28 and of 29 days, a week across "
+        "New Year on every week start", () {
+      final starts = [
+        DateTime(2026, 12, 20),
+        DateTime(2027, 1, 20),
+        DateTime(2027, 2, 10),
+        DateTime(2028, 1, 20),
+        DateTime(2028, 2, 10),
+        DateTime(2027, 12, 26),
+      ];
+      for (final period in TargetPeriod.values) {
+        final offset = CheckNotice.maxReminderOffset(period);
+        for (final weekStart in CalendarWeekStart.values) {
+          for (final at in starts) {
+            for (final fire in planOf(
+              [reminding(period, offset)],
+              at: at,
+              weekStart: weekStart,
+            )) {
+              final day = DateTime.utc(
+                fire.fireAt.year,
+                fire.fireAt.month,
+                fire.fireAt.day,
+              );
+              expect(
+                day.isBefore(fire.periodStart),
+                isFalse,
+                reason: '$period at $offset from $at on $weekStart: $day',
+              );
+              expect(day.isAfter(fire.periodEnd), isFalse);
+            }
+          }
+        }
+      }
     });
 
     test("at a year's ceiling is 1 December", () {
@@ -245,6 +284,68 @@ void main() {
     List<CheckNoticeKind> noticesOf(List<PlannedCheckNotice> plan) => [
       for (final fire in plan) fire.notice,
     ];
+
+    group('reminderShadowed (DY)', () {
+      const result = CheckNotice(on: true, minute: evening);
+
+      bool shadowed(
+        CheckNotice reminder, {
+        CheckNotice result = result,
+        TargetPeriod period = TargetPeriod.week,
+      }) => CalendarCheckNoticePlanner.reminderShadowed(
+        result: result,
+        reminder: reminder,
+        period: period,
+      );
+
+      test('true for offsets 0 and 0 at one minute, in every period, and '
+          "agrees with what the plan leaves out", () {
+        for (final period in TargetPeriod.values) {
+          expect(shadowed(reminderOf(0), period: period), isTrue);
+          final plan = planOf([
+            checkOf(period: period, reminder: reminderOf(0)),
+          ]);
+          expect(
+            plan.where((fire) => fire.notice == CheckNoticeKind.reminder),
+            isEmpty,
+            reason: period.name,
+          );
+        }
+      });
+
+      test("true for a day's reminder at any offset: its ceiling is 0", () {
+        expect(shadowed(reminderOf(3), period: TargetPeriod.day), isTrue);
+      });
+
+      test('false at another minute, another offset, the day after, or a '
+          'notice off', () {
+        expect(shadowed(reminderOf(0, minute: evening + 1)), isFalse);
+        expect(shadowed(reminderOf(1)), isFalse);
+        expect(
+          shadowed(
+            reminderOf(0),
+            result: const CheckNotice(on: true, offset: 1, minute: evening),
+          ),
+          isFalse,
+        );
+        expect(
+          shadowed(
+            reminderOf(0),
+            result: const CheckNotice(on: true, offset: 1, minute: evening),
+            period: TargetPeriod.day,
+          ),
+          isFalse,
+          reason:
+              "a daily check's next-day result and same-day reminder are "
+              'two periods',
+        );
+        expect(
+          shadowed(reminderOf(0), result: const CheckNotice(minute: evening)),
+          isFalse,
+        );
+        expect(shadowed(const CheckNotice(minute: evening)), isFalse);
+      });
+    });
 
     test('is not planned, for a week, a month, a year and a day: the '
         'result alone, its two fires ahead still planned', () {
@@ -560,6 +661,85 @@ void main() {
       expect(planned, {
         for (final check in notifying.take(CheckMetrics.maxNotifying)) check.id,
       });
+      expect(
+        CheckNotifyingRule.taken(checks).map((check) => check.id).toSet(),
+        planned,
+        reason: 'the plan takes its checks by the shared rule',
+      );
+    });
+  });
+
+  group('the notifying places (DX)', () {
+    const max = CheckMetrics.maxNotifying;
+    const off = CheckNotice(minute: evening);
+
+    List<CalendarCheck> notifyingRun(int count, {String prefix = 'n'}) => [
+      for (var i = 0; i < count; i++) checkOf(id: '$prefix$i'),
+    ];
+
+    CheckNotifyingPlace placeOf(String id, List<CalendarCheck> checks) =>
+        CheckNotifyingRule.placeOf(id, checks);
+
+    test('counts a readable, enabled check with a notice on; never a paused, '
+        'an unreadable or a silent one', () {
+      expect(CheckNotifyingRule.counts(checkOf()), isTrue);
+      expect(
+        CheckNotifyingRule.counts(
+          checkOf(result: off, reminder: reminderOf(2)),
+        ),
+        isTrue,
+      );
+      expect(CheckNotifyingRule.counts(checkOf(enabled: false)), isFalse);
+      expect(CheckNotifyingRule.counts(checkOf(isReadable: false)), isFalse);
+      expect(CheckNotifyingRule.counts(checkOf(result: off)), isFalse);
+    });
+
+    test('a new check beside nine is neither full nor waiting; beside ten '
+        'it is both', () {
+      expect(placeOf('', notifyingRun(max - 1)), (full: false, waits: false));
+      expect(placeOf('', notifyingRun(max)), (full: true, waits: true));
+      expect(placeOf('', notifyingRun(max + 1)), (full: true, waits: true));
+    });
+
+    test('a paused and an unreadable check among ten take no place', () {
+      final checks = [
+        ...notifyingRun(max - 1),
+        checkOf(id: 'paused', enabled: false),
+        checkOf(id: 'unreadable', isReadable: false),
+      ];
+      expect(placeOf('', checks), (full: false, waits: false));
+      expect(CheckNotifyingRule.taken(checks).length, max - 1);
+    });
+
+    test('a check counts the others only, wherever they stand: the tenth '
+        'of ten is not full, the eleventh of eleven is', () {
+      final ten = notifyingRun(max);
+      expect(placeOf('n${max - 1}', ten), (full: false, waits: false));
+      final eleven = notifyingRun(max + 1);
+      expect(placeOf('n$max', eleven), (full: true, waits: true));
+    });
+
+    test('a silent check with ten others after it is full and does not wait; '
+        'with ten before it, it waits', () {
+      final first = [checkOf(id: 'me', result: off), ...notifyingRun(max)];
+      expect(placeOf('me', first), (full: true, waits: false));
+      final last = [...notifyingRun(max), checkOf(id: 'me', result: off)];
+      expect(placeOf('me', last), (full: true, waits: true));
+    });
+
+    test('a notifying check at each side of the tenth place: inside it '
+        'neither waits; behind ten others it waits', () {
+      final checks = notifyingRun(max + 2);
+      expect(placeOf('n${max - 1}', checks), (full: true, waits: false));
+      expect(
+        CheckNotifyingRule.taken(checks).map((check) => check.id),
+        contains('n${max - 1}'),
+      );
+      expect(placeOf('n$max', checks), (full: true, waits: true));
+      expect(
+        CheckNotifyingRule.taken(checks).map((check) => check.id),
+        isNot(contains('n$max')),
+      );
     });
   });
 }

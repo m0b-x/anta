@@ -12125,6 +12125,18 @@ abstract class AppLocalizations {
   /// **'{max} checks already notify — this one waits until one of them stops.'**
   String calendarCheckReadTen(int max);
 
+  /// Notice sheet read-back, and the disabled switches' hint, when a check that does not notify cannot be switched on because the most checks that may notify already do
+  ///
+  /// In en, this message translates to:
+  /// **'{max} checks already notify — switch one off first.'**
+  String calendarCheckReadTenFull(int max);
+
+  /// Notice sheet read-back's second sentence when the reminder would fire at the result's own time, so only the result is sent
+  ///
+  /// In en, this message translates to:
+  /// **'The reminder falls at the same time — only the result is sent.'**
+  String get calendarCheckReadReminderShadowed;
+
   /// Hint of the settings hub's search field, which filters its rows by title, subtitle and the sections of the page each row opens
   ///
   /// In en, this message translates to:

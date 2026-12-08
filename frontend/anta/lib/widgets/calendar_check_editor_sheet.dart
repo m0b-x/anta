@@ -15,9 +15,12 @@ import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_check.dart';
 import '../services/calendar_check_report_service.dart';
+import '../services/event_time_formatter.dart';
 import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_notice_planner.dart';
 import '../utils/calendar_check_rule_problem.dart';
 import 'app_dialogs.dart';
+import 'calendar_check_notice_sheet.dart';
 import 'calendar_check_rule_sheet.dart';
 import 'calendar_check_sheet_parts.dart';
 import 'calendar_date_picker_sheet.dart';
@@ -36,8 +39,8 @@ sealed class CalendarCheckEditorResult {
 
 /// The check as the sheet left it: a new one with the id `''` and the day
 /// it was opened as its creation — the store gives both when it creates —
-/// or an edit with its id, switch, position, left-out days and notices as
-/// they were stored.
+/// or an edit with its id, switch, position and left-out days as they were
+/// stored.
 final class CalendarCheckEditorSaved extends CalendarCheckEditorResult {
   final CalendarCheck check;
 
@@ -52,7 +55,8 @@ final class CalendarCheckEditorDeleted extends CalendarCheckEditorResult {
 }
 
 /// The form a whole check is made or changed in (`sheets.md` §2): its name,
-/// its rules and how they combine, its period and where its history starts.
+/// its rules and how they combine, its period and where its history starts,
+/// and its two notices.
 ///
 /// Writes nothing and waits for nothing: the caller's bloc writes the result
 /// (record AM), as the Alerts hub does a digest's. A form sheet on
@@ -146,6 +150,8 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   late CheckStart _start;
   DateTime? _startDay;
 
+  late CheckNotice _result;
+
   /// The reminder as stored, its offset never lowered here: the draft clamps
   /// it under the period's ceiling, so a period tried and taken back leaves
   /// the offset — and the form — as they were.
@@ -194,6 +200,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     _period = _base.period;
     _start = _base.start;
     _startDay = _base.startDay;
+    _result = _base.result;
     _reminder = _base.reminder;
     _initialDraft = _buildDraft();
   }
@@ -216,6 +223,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     start: _start,
     startDay: _startDay,
     clearStartDay: _startDay == null,
+    result: _result,
     reminder: _reminder.copyWith(
       offset: math.min(
         _reminder.offset,
@@ -354,6 +362,50 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         setState(() {});
     }
   }
+
+  /// The notice sheet on the draft's notices — the reminder as the draft
+  /// clamps it. Done replaces what changed in the form's memory, a cancel
+  /// keeps both; a reminder handed back as it went in keeps the offset the
+  /// period clamped (CH).
+  ///
+  /// Whether a notice may be switched on is read here, from the list as it
+  /// stands, by the planner's rule (DX): a check that came into the editor
+  /// silent while ten others notify is held; one that came in notifying
+  /// keeps live switches all session, since its stored row still holds its
+  /// place.
+  Future<void> _openNotices() async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final draft = _buildDraft();
+    final place = CheckNotifyingRule.placeOf(_base.id, CalendarChecks.all);
+    final (CheckNotice, CheckNotice)? picked;
+    try {
+      picked = await CalendarCheckNoticeSheet.show(
+        context,
+        result: draft.result,
+        reminder: draft.reminder,
+        period: _period,
+        weekStart: widget.input.weekStart,
+        canRemind: _canRemind,
+        held: place.full && !_base.notifies,
+        waits: place.waits,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (!mounted || picked == null) return;
+    final (result, reminder) = picked;
+    setState(() {
+      _result = result;
+      if (reminder != draft.reminder) _reminder = reminder;
+    });
+  }
+
+  /// Some rule is "at least": a reminder speaks only while something is
+  /// still to do (§5.3).
+  bool get _canRemind =>
+      _rules.any((rule) => rule.comparison == CheckComparison.atLeast);
 
   /// A period re-judges every rule against its length (a days target can
   /// become refused); the draft clamps the reminder under its ceiling.
@@ -696,6 +748,61 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     onSelected: live ? _selectStart : null,
   );
 
+  /// The Result or the Reminder row's value (§5.4) under [period], the
+  /// reminder's offset read under that period's ceiling as the draft clamps
+  /// it.
+  String _noticeValue(
+    CheckLabels labels,
+    TargetPeriod period, {
+    required bool reminder,
+  }) {
+    final notice = reminder ? _reminder : _result;
+    final weekStart = widget.input.weekStart.weekday;
+    final time = EventTimeFormatter.formatMinute(notice.minute, context);
+    return reminder
+        ? labels.reminderValue(
+            notice,
+            period,
+            weekStart: weekStart,
+            time: time,
+            canRemind: _canRemind,
+          )
+        : labels.resultValue(notice, period, weekStart: weekStart, time: time);
+  }
+
+  /// The Result or the Reminder row (§2.2): either opens the notice sheet.
+  /// Its value follows the Every row, so the row is sized over the value
+  /// each period gives it and an answer there moves nothing below.
+  Widget _buildNotice(
+    AppLocalizations l10n,
+    CheckLabels labels, {
+    required bool reminder,
+  }) {
+    final templates = {
+      for (final period in TargetPeriod.values)
+        _noticeValue(labels, period, reminder: reminder),
+    }.toList();
+    Widget row(String value, {required bool live}) => FormPickerRow(
+      glyph: reminder
+          ? Icons.notifications_outlined
+          : Icons.fact_check_outlined,
+      label: reminder ? l10n.calendarCheckReminder : l10n.calendarCheckResult,
+      value: value,
+      valueTemplates: templates,
+      identifier: !live
+          ? null
+          : reminder
+          ? SemanticsIds.checkEditorReminder
+          : SemanticsIds.checkEditorResult,
+      onTap: live ? _openNotices : null,
+    );
+    return CheckSizedRow(
+      dividerIndent: FormMetrics.dividerIndentGlyph,
+      candidates: [for (final value in templates) row(value, live: false)],
+      child: row(_noticeValue(labels, _period, reminder: reminder), live: true),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -807,7 +914,6 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
                       ),
                       FormSectionLabel(text: l10n.overviewPeriod),
                       FormRowGroup(
-                        trailingGap: false,
                         children: [
                           CheckSizedRow(
                             dividerIndent: FormMetrics.dividerIndentGlyph,
@@ -835,6 +941,14 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
                               live: true,
                             ),
                           ),
+                        ],
+                      ),
+                      FormSectionLabel(text: l10n.alertsNotifications),
+                      FormRowGroup(
+                        trailingGap: false,
+                        children: [
+                          for (final reminder in [false, true])
+                            _buildNotice(l10n, labels, reminder: reminder),
                         ],
                       ),
                       if (_isEditing) ...[

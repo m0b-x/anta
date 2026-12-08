@@ -24,6 +24,7 @@ import 'package:anta/constants/report_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/controllers/check_editor_flow.dart';
 import 'package:anta/database/database.dart' show AppDatabase;
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -66,6 +67,7 @@ import 'package:anta/widgets/report_refold_dim.dart';
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import 'support/calendar_check_editor_robot.dart';
+import 'support/calendar_check_notice_robot.dart';
 import 'support/calendar_check_rule_robot.dart';
 
 /// A calendar bloc that counts the whole loads and records the view
@@ -1498,6 +1500,103 @@ void main() {
         expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
         await hideMessage(tester);
       });
+    });
+  });
+
+  group('the permission check after a save (§2.1)', () {
+    const evening = CheckNotice(on: true, minute: 1200);
+
+    /// A flow with a counting check, opened as the page opens it, on the
+    /// page's own context: [editing] or a new check.
+    Future<({int asked})> run(
+      WidgetTester tester, {
+      String? editing,
+      required Future<void> Function(CheckEditorRobot robot) act,
+    }) async {
+      var asked = 0;
+      final flow = CheckEditorFlow(
+        afterSave: (_) async {
+          asked++;
+          return false;
+        },
+      );
+      unawaited(
+        flow.open(
+          tester.element(byId(SemanticsIds.checksBody)),
+          editing: editing,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await act(CheckEditorRobot(tester));
+      await settle(tester);
+      return (asked: asked);
+    }
+
+    Future<void> rename(CheckEditorRobot robot) async {
+      await robot.typeName('Renamed');
+      await robot.save();
+    }
+
+    testWidgets('asked once after a save of a check that is on with a notice '
+        'on, a new one switched on in the editor included', (tester) async {
+      seed([check('loud').copyWith(result: evening)]);
+      await open(tester, checks: _PublishingStore());
+      expect((await run(tester, editing: 'loud', act: rename)).asked, 1);
+
+      final made = await run(
+        tester,
+        act: (robot) async {
+          await robot.tapAddRule();
+          await CheckRuleRobot(tester).done();
+          await robot.tapResult();
+          final notices = CheckNoticeRobot(tester);
+          await notices.tapResult();
+          await notices.done();
+          await robot.save();
+        },
+      );
+      expect(made.asked, 1);
+      expect(CalendarChecks.all.last.result, evening);
+    });
+
+    testWidgets('never asked after a save with both notices off, a paused '
+        "check's save, a delete or a cancel", (tester) async {
+      seed([
+        check('silent'),
+        check('paused', enabled: false).copyWith(result: evening),
+        check('gone').copyWith(result: evening),
+      ]);
+      await open(tester, checks: _PublishingStore());
+      expect((await run(tester, editing: 'silent', act: rename)).asked, 0);
+      expect((await run(tester, editing: 'paused', act: rename)).asked, 0);
+      expect(
+        (await run(
+          tester,
+          editing: 'gone',
+          act: (robot) => robot.delete(),
+        )).asked,
+        0,
+      );
+      expect(CalendarChecks.byId('gone'), isNull);
+      expect(
+        (await run(
+          tester,
+          editing: 'paused',
+          act: (robot) async {
+            await robot.close();
+          },
+        )).asked,
+        0,
+      );
+    });
+
+    testWidgets('never asked after a refused write', (tester) async {
+      seed([check('loud').copyWith(result: evening)]);
+      await open(tester);
+      expect((await run(tester, editing: 'loud', act: rename)).asked, 0);
+      expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+      OverlaySnackbar.hide();
+      await tester.pumpAndSettle();
     });
   });
 

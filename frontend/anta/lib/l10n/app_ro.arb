@@ -2263,6 +2263,8 @@
   "calendarCheckReadReminderDaily": "Un memento în fiecare zi la {time}, doar cât timp mai e ceva de făcut.",
   "calendarCheckReadNothing": "Nu se trimite nimic.",
   "calendarCheckReadTen": "Deja {max} verificări trimit notificări — aceasta așteaptă până se oprește una.",
+  "calendarCheckReadTenFull": "Deja {max} verificări trimit notificări — oprește mai întâi una.",
+  "calendarCheckReadReminderShadowed": "Mementoul cade la aceeași oră — se trimite doar rezultatul.",
   "settingsHubSearchHint": "Caută în setări",
   "settingsSectionCalendar": "Calendar",
   "settingsSectionNotes": "Notițe",

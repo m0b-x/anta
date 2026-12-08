@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/calendar_check.dart';
+import '../utils/calendar_check_notice_planner.dart';
 
 /// Synchronous, in-memory facade over the live rows of `calendar_checks`
 /// (**v59**), published by `CalendarCheckService` — `EventDigests`' shape:
@@ -46,9 +47,7 @@ abstract final class CalendarChecks {
     if (listEquals(_all, checks)) return;
     _all = checks;
     _byId = {for (final check in checks) check.id: check};
-    _anyNotifying = checks.any(
-      (check) => check.isReadable && check.enabled && check.notifies,
-    );
+    _anyNotifying = CheckNotifyingRule.taken(checks).isNotEmpty;
     _revision++;
     _changes.add(null);
   }

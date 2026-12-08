@@ -11,6 +11,7 @@ import '../models/calendar_category.dart';
 import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
 import 'calendar_check_evaluator.dart';
+import 'calendar_check_notice_planner.dart';
 import 'calendar_check_periods.dart';
 import 'calendar_check_row_state.dart';
 import 'calendar_check_rule_problem.dart';
@@ -1713,4 +1714,225 @@ class CheckLabels {
     sentence(result.rule),
     ruleResultCaption(result, period, kind, today: today),
   ]);
+
+  // ---------------------------------------------------------------------
+  // P. A check's notices: the editor's two rows and the notice sheet's
+  // read-back (sheets §5.2, §5.4). Times come in formatted: the clock's
+  // format is the device's, which only a widget can read.
+
+  /// 1 January 2024 was a Monday: a `DateTime` weekday names its day from
+  /// here.
+  static final DateTime _aMonday = DateTime.utc(2024);
+
+  String _weekdayName(int weekday) =>
+      _weekday.format(DateTime.utc(_aMonday.year, _aMonday.month, weekday));
+
+  /// The last weekday of a week that starts on [weekStart].
+  static int _weekLastDay(int weekStart) =>
+      (weekStart + DateTime.daysPerWeek - 2) % DateTime.daysPerWeek + 1;
+
+  /// The weekday a weekly result fires on: the week's last day, or the next
+  /// week's first.
+  static int _resultWeekday(CheckNotice result, int weekStart) =>
+      _resultOffset(result) == 0 ? _weekLastDay(weekStart) : weekStart;
+
+  /// The weekday a weekly reminder fires on, so many days before the end.
+  static int _reminderWeekday(CheckNotice reminder, int weekStart) =>
+      (_weekLastDay(weekStart) -
+              1 -
+              _reminderOffset(reminder, TargetPeriod.week)) %
+          DateTime.daysPerWeek +
+      1;
+
+  /// Read clamped as the planner reads them.
+  static int _resultOffset(CheckNotice result) =>
+      result.offset.clamp(0, CheckNotice.maxResultOffset);
+
+  static int _reminderOffset(CheckNotice reminder, TargetPeriod period) =>
+      reminder.offset.clamp(0, CheckNotice.maxReminderOffset(period));
+
+  /// The notice sheet's When item for a result [offset]: a daily check's
+  /// last day is "The same day".
+  String resultWhen(int offset, TargetPeriod period) => offset == 0
+      ? (period == TargetPeriod.day
+            ? l10n.calendarCheckNoticeSameDay
+            : l10n.calendarCheckNoticeLastDay)
+      : l10n.calendarCheckNoticeDayAfter;
+
+  /// The editor's Result row's value (sheets §5.4, X): "Off", or the day it
+  /// fires and [time] — "Sunday · 20:00", "The day after · 08:00". A week's
+  /// day is named as a value stands alone, its first letter raised.
+  String resultValue(
+    CheckNotice result,
+    TargetPeriod period, {
+    required int weekStart,
+    required String time,
+  }) {
+    if (!result.on) return l10n.calendarCheckNoticeOff;
+    final when = period == TargetPeriod.week
+        ? _upperFirst(_weekdayName(_resultWeekday(result, weekStart)))
+        : resultWhen(_resultOffset(result), period);
+    return _join([when, time]);
+  }
+
+  /// The editor's Reminder row's value: "Off"; on with no "at least" rule,
+  /// the reason it arms nothing (§5.3); else "Friday · 18:00", "The last
+  /// day · 18:00", "2 days before · 18:00".
+  String reminderValue(
+    CheckNotice reminder,
+    TargetPeriod period, {
+    required int weekStart,
+    required String time,
+    required bool canRemind,
+  }) {
+    if (!reminder.on) return l10n.calendarCheckNoticeOff;
+    if (!canRemind) return l10n.calendarCheckReminderUnavailable;
+    final offset = _reminderOffset(reminder, period);
+    final when = switch (period) {
+      TargetPeriod.day => l10n.calendarCheckNoticeSameDay,
+      TargetPeriod.week => _upperFirst(
+        _weekdayName(_reminderWeekday(reminder, weekStart)),
+      ),
+      TargetPeriod.month || TargetPeriod.year =>
+        offset == 0
+            ? l10n.calendarCheckNoticeLastDay
+            : l10n.calendarCheckNoticeDaysBefore(offset),
+    };
+    return _join([when, time]);
+  }
+
+  String _resultSentence(
+    CheckNotice result,
+    TargetPeriod period,
+    int weekStart,
+    String time,
+  ) {
+    final dayAfter = _resultOffset(result) == 1;
+    return switch (period) {
+      TargetPeriod.day =>
+        dayAfter
+            ? l10n.calendarCheckReadResultDailyNext(time)
+            : l10n.calendarCheckReadResultDaily(time),
+      TargetPeriod.week => l10n.calendarCheckReadResultOn(
+        _weekdayName(_resultWeekday(result, weekStart)),
+        time,
+      ),
+      TargetPeriod.month || TargetPeriod.year =>
+        dayAfter
+            ? l10n.calendarCheckReadResultDayAfter(time)
+            : l10n.calendarCheckReadResultLastDay(time),
+    };
+  }
+
+  String _reminderSentence(
+    CheckNotice reminder,
+    TargetPeriod period,
+    int weekStart,
+    String time,
+  ) {
+    final offset = _reminderOffset(reminder, period);
+    return switch (period) {
+      TargetPeriod.day => l10n.calendarCheckReadReminderDaily(time),
+      TargetPeriod.week => l10n.calendarCheckReadReminderOn(
+        _weekdayName(_reminderWeekday(reminder, weekStart)),
+        time,
+      ),
+      TargetPeriod.month || TargetPeriod.year =>
+        offset == 0
+            ? l10n.calendarCheckReadReminderLastDay(time)
+            : l10n.calendarCheckReadReminderBefore(offset, time),
+    };
+  }
+
+  /// The notice sheet's read-back (sheets §5.2): what will be sent, in
+  /// sentences. [held] — ten others notify and this check came in silent —
+  /// says the switches are off for that (DX); [waits] with a notice on says
+  /// ten others before it take the places. A reminder that cannot be sent
+  /// has no sentence: with no "at least" rule it arms nothing (§5.3), and
+  /// at its result's instant the plan leaves it out (DW), which is said in
+  /// its place (DY).
+  String noticeReadBack({
+    required CheckNotice result,
+    required CheckNotice reminder,
+    required TargetPeriod period,
+    required int weekStart,
+    required bool canRemind,
+    required bool held,
+    required bool waits,
+    required String resultTime,
+    required String reminderTime,
+  }) {
+    if (held) return l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying);
+    if (waits && (result.on || reminder.on)) {
+      return l10n.calendarCheckReadTen(CheckMetrics.maxNotifying);
+    }
+    final sentences = [
+      if (result.on) _resultSentence(result, period, weekStart, resultTime),
+      if (reminder.on && canRemind)
+        CalendarCheckNoticePlanner.reminderShadowed(
+              result: result,
+              reminder: reminder,
+              period: period,
+            )
+            ? l10n.calendarCheckReadReminderShadowed
+            : _reminderSentence(reminder, period, weekStart, reminderTime),
+    ];
+    return sentences.isEmpty
+        ? l10n.calendarCheckReadNothing
+        : sentences.map(_bind).join(' ');
+  }
+
+  /// Every read-back the notice sheet can show, for its slot: each
+  /// period's sentences at the locale's longest weekday and [time] — the
+  /// widest clock, 23:59 as the device writes it — every count form of the
+  /// days before, and the lines that stand alone. Every period's, so a
+  /// sheet is one height whatever its check counts by.
+  List<String> noticeReadBackTemplates({required String time}) {
+    var widestDay = DateTime.monday;
+    for (var day = DateTime.monday; day <= DateTime.sunday; day++) {
+      if (_weekdayName(day).length > _weekdayName(widestDay).length) {
+        widestDay = day;
+      }
+    }
+    // A weekly notice's day is named from its week start and offset: these
+    // land the result's and the reminder's on the widest day.
+    final resultWeekStart = widestDay % DateTime.daysPerWeek + 1;
+    final templates = <String>{
+      l10n.calendarCheckReadNothing,
+      l10n.calendarCheckReadTen(CheckMetrics.maxNotifying),
+      l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying),
+    };
+    for (final period in TargetPeriod.values) {
+      final most = CheckNotice.maxReminderOffset(period);
+      final reminders = [
+        for (final offset in {0, 1, _manyDays, most})
+          if (offset <= most)
+            _reminderSentence(
+              CheckNotice(on: true, offset: offset),
+              period,
+              resultWeekStart,
+              time,
+            ),
+        l10n.calendarCheckReadReminderShadowed,
+      ];
+      for (final offset in [0, CheckNotice.maxResultOffset]) {
+        final result = _resultSentence(
+          CheckNotice(on: true, offset: offset),
+          period,
+          offset == 0 ? resultWeekStart : widestDay,
+          time,
+        );
+        templates.add(_bind(result));
+        for (final reminder in reminders) {
+          templates.add('${_bind(result)} ${_bind(reminder)}');
+        }
+      }
+      templates.addAll(reminders.map(_bind));
+    }
+    return templates.toList();
+  }
+
+  /// A count Romanian words apart from 1 and from 20 on ("19 zile", "20 de
+  /// zile"), so every plural form of the days before is measured.
+  static const int _manyDays = 19;
 }

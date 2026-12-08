@@ -477,14 +477,29 @@ void main() {
       for (final (period, most) in [
         (TargetPeriod.day, 0),
         (TargetPeriod.week, 6),
-        (TargetPeriod.month, 30),
+        (TargetPeriod.month, 27),
         (TargetPeriod.year, 30),
       ]) {
+        expect(CheckNotice.maxReminderOffset(period), most);
         final json = payloadOf(full)
           ..['period'] = period.name
           ..['reminder'] = {'on': true, 'offset': 400, 'minute': 0};
         expect(decode(jsonEncode(json)).reminder.offset, most);
       }
+    });
+
+    test("a month's reminder stored at 28, 29 or 30 reads 27, February's "
+        'last day less one (AH); a year keeps 30', () {
+      for (final stored in [28, 29, 30]) {
+        final json = payloadOf(full)
+          ..['period'] = TargetPeriod.month.name
+          ..['reminder'] = {'on': true, 'offset': stored, 'minute': 0};
+        expect(decode(jsonEncode(json)).reminder.offset, 27, reason: '$stored');
+      }
+      final json = payloadOf(full)
+        ..['period'] = TargetPeriod.year.name
+        ..['reminder'] = {'on': true, 'offset': 30, 'minute': 0};
+      expect(decode(jsonEncode(json)).reminder.offset, 30);
     });
 
     test('a missing notice is off', () {

@@ -2322,4 +2322,177 @@ void main() {
       });
     });
   });
+
+  group("P. a check's notices (sheets §5.2, §5.4)", () {
+    const result = CheckNotice(on: true, minute: 1200);
+    const reminder = CheckNotice(on: true, offset: 2, minute: 1080);
+
+    String resultValue(
+      CheckNotice notice,
+      TargetPeriod period, {
+      int weekStart = DateTime.monday,
+      String locale = 'en',
+    }) => plain(
+      labelsIn(
+        locale,
+      ).resultValue(notice, period, weekStart: weekStart, time: '20:00'),
+    );
+
+    String reminderValue(
+      CheckNotice notice,
+      TargetPeriod period, {
+      int weekStart = DateTime.monday,
+      bool canRemind = true,
+      String locale = 'en',
+    }) => plain(
+      labelsIn(locale).reminderValue(
+        notice,
+        period,
+        weekStart: weekStart,
+        time: '18:00',
+        canRemind: canRemind,
+      ),
+    );
+
+    test("the editor's Result row: off, then when and time per period", () {
+      for (final period in TargetPeriod.values) {
+        expect(resultValue(const CheckNotice(), period), 'Off');
+        expect(
+          resultValue(result.copyWith(on: false), period),
+          'Off',
+          reason: 'a stored result that is off',
+        );
+      }
+      final dayAfter = result.copyWith(offset: 1);
+      expect(resultValue(result, TargetPeriod.day), 'The same day · 20:00');
+      expect(resultValue(dayAfter, TargetPeriod.day), 'The day after · 20:00');
+      expect(resultValue(result, TargetPeriod.week), 'Sunday · 20:00');
+      expect(resultValue(dayAfter, TargetPeriod.week), 'Monday · 20:00');
+      expect(
+        resultValue(result, TargetPeriod.week, weekStart: DateTime.sunday),
+        'Saturday · 20:00',
+      );
+      for (final period in [TargetPeriod.month, TargetPeriod.year]) {
+        expect(resultValue(result, period), 'The last day · 20:00');
+        expect(resultValue(dayAfter, period), 'The day after · 20:00');
+      }
+    });
+
+    test("the editor's Reminder row: off, no \"at least\" rule, then when "
+        'and time per period', () {
+      expect(reminderValue(const CheckNotice(), TargetPeriod.week), 'Off');
+      expect(
+        reminderValue(reminder, TargetPeriod.week, canRemind: false),
+        'No "at least" rule',
+      );
+      expect(
+        reminderValue(const CheckNotice(), TargetPeriod.week, canRemind: false),
+        'Off',
+      );
+      expect(reminderValue(reminder, TargetPeriod.day), 'The same day · 18:00');
+      expect(reminderValue(reminder, TargetPeriod.week), 'Friday · 18:00');
+      expect(
+        reminderValue(
+          reminder.copyWith(offset: 6),
+          TargetPeriod.week,
+          weekStart: DateTime.saturday,
+        ),
+        'Saturday · 18:00',
+        reason: "six days before a Friday's end is the week's first day",
+      );
+      for (final period in [TargetPeriod.month, TargetPeriod.year]) {
+        expect(
+          reminderValue(reminder.copyWith(offset: 0), period),
+          'The last day · 18:00',
+        );
+        expect(reminderValue(reminder, period), '2 days before · 18:00');
+        expect(
+          reminderValue(reminder.copyWith(offset: 1), period),
+          '1 day before · 18:00',
+        );
+      }
+      expect(
+        reminderValue(reminder.copyWith(offset: 30), TargetPeriod.month),
+        '27 days before · 18:00',
+        reason: "read clamped under a month's ceiling (AH)",
+      );
+    });
+
+    test('a weekday value is sentence-cased where the locale writes it '
+        'small', () {
+      expect(
+        resultValue(result, TargetPeriod.week, locale: 'ro'),
+        'Duminică · 20:00',
+      );
+      expect(
+        resultValue(result, TargetPeriod.week, locale: 'de'),
+        'Sonntag · 20:00',
+      );
+    });
+
+    String readBack({
+      CheckNotice result = const CheckNotice(),
+      CheckNotice reminder = const CheckNotice(),
+      TargetPeriod period = TargetPeriod.week,
+      bool canRemind = true,
+      bool held = false,
+      bool waits = false,
+    }) => plain(
+      labelsIn('en').noticeReadBack(
+        result: result,
+        reminder: reminder,
+        period: period,
+        weekStart: DateTime.monday,
+        canRemind: canRemind,
+        held: held,
+        waits: waits,
+        resultTime: '20:00',
+        reminderTime: '18:00',
+      ),
+    );
+
+    test('the read-back: a reminder that cannot be sent has no sentence', () {
+      expect(
+        readBack(result: result, reminder: reminder, canRemind: false),
+        'The result arrives on Sunday at 20:00.',
+      );
+      expect(
+        readBack(reminder: reminder, canRemind: false),
+        'Nothing is sent.',
+      );
+      expect(
+        readBack(result: result, reminder: result),
+        'The result arrives on Sunday at 20:00. The reminder falls at the '
+        'same time — only the result is sent.',
+      );
+    });
+
+    test('the read-back: held and waits stand alone', () {
+      expect(readBack(held: true), contains('switch one off first'));
+      expect(readBack(result: result, waits: true), contains('this one waits'));
+      expect(readBack(waits: true), 'Nothing is sent.');
+    });
+
+    test("the read-back's templates hold every line it can say, at the "
+        'widest weekday and time', () {
+      final labels = labelsIn('en');
+      final templates = labels.noticeReadBackTemplates(time: '23:59');
+      expect(
+        templates.map(plain),
+        containsAll([
+          'Nothing is sent.',
+          '10 checks already notify — switch one off first.',
+          '10 checks already notify — this one waits until one of them '
+              'stops.',
+          'The result arrives on Wednesday at 23:59. A reminder on '
+              'Wednesday at 23:59, only while something is still to do.',
+          'The result arrives on Wednesday at 23:59. The reminder falls at '
+              'the same time — only the result is sent.',
+          "The result arrives on the period's last day at 23:59. A reminder "
+              '27 days before the end at 23:59, only while something is '
+              'still to do.',
+        ]),
+      );
+    });
+  });
 }

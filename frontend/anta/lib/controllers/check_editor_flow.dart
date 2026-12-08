@@ -11,6 +11,7 @@ import '../constants/calendar_checks.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/calendar_check_editor_sheet.dart';
+import 'alert_permission_check.dart';
 
 /// A check's trip through its editor, for both pages that open one: the
 /// Checks page (its +, the empty page's action, a row that must be edited
@@ -23,6 +24,16 @@ import '../widgets/calendar_check_editor_sheet.dart';
 /// back goes to the `CalendarChecksBloc` above that page — the one writer
 /// (`docs/calendar-checks-roadmap.md` CI).
 class CheckEditorFlow {
+  /// [afterSave] is asked once the store took a check that is on and has a
+  /// notice on (`sheets.md` §2.1): what the Report page asks after a digest,
+  /// [AlertPermissionCheck.afterSave]. A test hands one that counts.
+  CheckEditorFlow({
+    Future<bool> Function(BuildContext context) afterSave =
+        AlertPermissionCheck.afterSave,
+  }) : _afterSave = afterSave;
+
+  final Future<bool> Function(BuildContext context) _afterSave;
+
   /// Whether an editor this flow asked for is opening or open: a second
   /// press meanwhile — two taps in one frame — opens nothing.
   bool _editing = false;
@@ -100,6 +111,14 @@ class CheckEditorFlow {
     }
     final written = await done.future;
     if (!bloc.isClosed) bloc.askAgain();
+    // A paused check arms nothing, so nothing is asked for it yet.
+    if (written &&
+        context.mounted &&
+        result is CalendarCheckEditorSaved &&
+        result.check.enabled &&
+        result.check.notifies) {
+      unawaited(_afterSave(context));
+    }
     if (written || !context.mounted) return written;
     final l10n = AppLocalizations.of(context)!;
     CustomSnackbar.showError(
