@@ -50,7 +50,7 @@ final class CheckYearMarks {
     CheckHistoryYear year, {
     required String locale,
   }) {
-    final kind = state.check.period;
+    final kind = state.kind;
     final today = state.today;
     final open = year.periods.any(
       (p) => p.running && p.state == CheckPeriodState.open,
@@ -249,7 +249,7 @@ class CalendarCheckYearStripRow extends FormDividedRow {
 
   @override
   Widget build(BuildContext context) {
-    final kind = state.check.period;
+    final kind = state.kind;
     final marks = CheckYearMarks.of(
       state,
       year,

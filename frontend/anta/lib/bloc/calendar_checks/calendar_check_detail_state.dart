@@ -39,6 +39,15 @@ final class CheckDetailShown extends CheckDetailState {
   /// reads nothing, since neither changes how a period is judged.
   final CalendarCheck check;
 
+  /// What the drawn figures were judged per: the period of the check the
+  /// drawn read was made for, where [check] is the store's newest. Between
+  /// an edit that changes the period and the read under the new one the two
+  /// differ, and everything drawn per period — the running period's name,
+  /// the rules' "by …", So far's units, the year's slots and labels, the
+  /// period sheet — follows this one, or the old figures would be drawn in
+  /// the new period's words and shapes.
+  final TargetPeriod kind;
+
   /// The day the list is on, date-only UTC: the running period holds it.
   /// On a state marked [reading], or put back after a read that threw,
   /// [now] and the history may still be judged as of an earlier day.
@@ -126,6 +135,7 @@ final class CheckDetailShown extends CheckDetailState {
 
   const CheckDetailShown({
     required this.check,
+    required this.kind,
     required this.today,
     required this.appearance,
     required this.hapticFeedback,
@@ -168,13 +178,14 @@ final class CheckDetailShown extends CheckDetailState {
   /// The running year is shown: the Today slot has nowhere to go.
   bool get isHome => !hasYearNav || yearShown == runningYear;
 
-  /// A yearly check: its rows are its years, and it has no nav.
-  bool get isYearly => check.period == TargetPeriod.year;
+  /// A yearly check, as drawn: its rows are its years, and it has no nav.
+  bool get isYearly => kind == TargetPeriod.year;
 
-  /// [clearFigures] drops the four figures, for a check whose rules
-  /// changed since they were read; [clearEvidence] drops [evidence] and
-  /// [evidenceFor], unless an [evidenceFor] is given with it: a period
-  /// answered with nothing.
+  /// [kind] is never given: it is the drawn read's, and only a read's
+  /// result sets it. [clearFigures] drops the four figures, for a check
+  /// whose rules changed since they were read; [clearEvidence] drops
+  /// [evidence] and [evidenceFor], unless an [evidenceFor] is given with
+  /// it: a period answered with nothing.
   CheckDetailShown copyWith({
     CalendarCheck? check,
     DateTime? today,
@@ -190,6 +201,7 @@ final class CheckDetailShown extends CheckDetailState {
     bool clearEvidence = false,
   }) => CheckDetailShown(
     check: check ?? this.check,
+    kind: kind,
     today: today ?? this.today,
     appearance: appearance ?? this.appearance,
     hapticFeedback: hapticFeedback ?? this.hapticFeedback,
@@ -214,6 +226,7 @@ final class CheckDetailShown extends CheckDetailState {
   @override
   List<Object?> get props => [
     check,
+    kind,
     today,
     appearance,
     hapticFeedback,

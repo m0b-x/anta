@@ -163,6 +163,7 @@ class CalendarCheckPeriodRow extends FormDividedRow {
     super.key,
     required this.period,
     required this.check,
+    required this.kind,
     required this.labels,
     required this.captionLines,
     this.height,
@@ -171,6 +172,10 @@ class CalendarCheckPeriodRow extends FormDividedRow {
 
   final CheckPeriodResult period;
   final CalendarCheck check;
+
+  /// What [period] was judged per: the drawn read's
+  /// ([CheckDetailShown.kind]), which [check] may no longer be.
+  final TargetPeriod kind;
   final CheckLabels labels;
 
   /// From [CalendarCheckYearList]: every row of the year is one height.
@@ -199,7 +204,7 @@ class CalendarCheckPeriodRow extends FormDividedRow {
     final quiet = !check.enabled || period.state == CheckPeriodState.excused;
     final opens = onTap != null;
     final row = FormMeterRow(
-      label: labels.periodLabel(period, check.period),
+      label: labels.periodLabel(period, kind),
       labelColor: period.running ? scheme.primary : null,
       labelTrailing: reportLabelEnd(
         state: FormTrailingGlyph(
@@ -213,10 +218,10 @@ class CalendarCheckPeriodRow extends FormDividedRow {
       reserveUnderLabel: true,
       fraction: period.fraction,
       meterColor: quiet
-          ? fill.withValues(alpha: fill.a * FormMetrics.switchedOffTextAlpha)
+          ? fill.withValues(alpha: fill.a * CheckMetrics.quietMeterAlpha)
           : fill,
       onTap: onTap,
-      semanticsLabel: labels.periodSpoken(period, check),
+      semanticsLabel: labels.periodSpoken(period, check, kind: kind),
       semanticsHint: reportDetailHint(ReportLabels(labels.l10n), opens: opens),
       identifier: SemanticsIds.checkDetailPeriod(period.start),
     );
@@ -292,10 +297,11 @@ class CalendarCheckYearList {
   }) {
     final l10n = labels.l10n;
     final check = state.check;
-    final kind = check.period;
+    final kind = state.kind;
     final extents = _extentsOf(
       context,
       check: check,
+      kind: kind,
       today: state.today,
       labels: labels,
       width: width,
@@ -365,6 +371,7 @@ class CalendarCheckYearList {
             child: CalendarCheckPeriodRow(
               period: period,
               check: check,
+              kind: kind,
               labels: labels,
               captionLines: extents.captionLines,
               height: extents.row,
@@ -411,6 +418,7 @@ class CalendarCheckYearList {
   _Extents _extentsOf(
     BuildContext context, {
     required CalendarCheck check,
+    required TargetPeriod kind,
     required DateTime today,
     required CheckLabels labels,
     required double width,
@@ -430,7 +438,7 @@ class CalendarCheckYearList {
       labelStyle: labelStyle,
       sectionStyle: sectionStyle,
       locale: labels.l10n.localeName,
-      kind: check.period,
+      kind: kind,
       year: today.year,
       opens: opens,
       captions: captions.join('\n'),
@@ -444,7 +452,7 @@ class CalendarCheckYearList {
         FormMetrics.trailingIconSize -
         (opens ? ReportMetrics.cueGap + FormMetrics.chevronSize : 0);
     final widest = ReportTagCaptions.widestOf(
-      labels.periodLabelTemplates(check.period, today),
+      labels.periodLabelTemplates(kind, today),
       labelStyle,
       scaler,
       direction,
@@ -458,7 +466,14 @@ class CalendarCheckYearList {
     );
     final row =
         RowMetrics.twoLinePadding.vertical +
-        _height(widest, labelStyle, scaler, direction, labelWidth, lines: 2) +
+        _height(
+          widest,
+          labelStyle,
+          scaler,
+          direction,
+          labelWidth,
+          lines: FormMetrics.meterLabelMaxLines,
+        ) +
         scaler.scale(FormMetrics.captionLineHeight) * captionLines +
         FormMetrics.meterGap +
         FormMetrics.meterHeight;

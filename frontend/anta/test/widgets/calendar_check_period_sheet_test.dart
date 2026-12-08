@@ -5,7 +5,9 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -18,7 +20,9 @@ import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/utils/report_labels.dart';
+import 'package:anta/widgets/calendar_check_list_row.dart' show CheckStateGlyph;
 import 'package:anta/widgets/calendar_check_period_sheet.dart';
 import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -156,8 +160,10 @@ void main() {
     CalendarCheck? check,
     bool reading = false,
     DateTime? evidenceFor,
+    TargetPeriod? kind,
   }) => CheckDetailShown(
     check: check ?? weekly,
+    kind: kind ?? (check ?? weekly).period,
     today: today,
     appearance: const CalendarAppearance(),
     hapticFeedback: false,
@@ -362,6 +368,28 @@ void main() {
       states.set(shown(null, evidenceFor: thisWeek));
       await tester.pumpAndSettle();
       expect(robot.sheet, findsOneWidget);
+    });
+
+    testWidgets('an edit to the period: open and a week\'s sheet while the '
+        'read runs, closed once it lands under the new kind', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept());
+      final monthly = weekly.copyWith(period: TargetPeriod.month);
+      final title = labelsOf(
+        en,
+      ).periodTitle(kept().period, TargetPeriod.week, today: today);
+      states.set(
+        shown(kept(), check: monthly, kind: TargetPeriod.week, reading: true),
+      );
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsOneWidget);
+      expect(find.text(title), findsOneWidget);
+      expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+
+      states.set(shown(kept(), check: monthly));
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsNothing);
+      expect(outcome.returned, isTrue);
     });
   });
 
@@ -619,7 +647,7 @@ void main() {
         ).colorScheme.primary;
         final expected = quiet
             ? primary.withValues(
-                alpha: primary.a * FormMetrics.switchedOffTextAlpha,
+                alpha: primary.a * CheckMetrics.quietMeterAlpha,
               )
             : primary;
         for (var i = 0; i < 2; i++) {
@@ -894,6 +922,105 @@ void main() {
       handle.dispose();
     });
 
+    group('a missed and a planned occurrence wear their glyph', () {
+      final rules = [result(three, 1, CheckRuleState.unsatisfied)];
+      final evidence = CheckEvidence(
+        period: period(rules, state: CheckPeriodState.missed),
+        rules: [
+          CheckRuleEvidence(
+            result: rules[0],
+            rows: [
+              sample('e1', 1),
+              sample('e2', 2, added: null, missed: true),
+              sample('gone', 8, planned: true, title: 'Swim'),
+            ],
+          ),
+        ],
+      );
+      String idOf(String eventId, int day) => SemanticsIds.checkPeriodSample(
+        0,
+        eventId,
+        DateTime.utc(2026, 12, day),
+      );
+
+      testWidgets('counted: the chevron alone; missed: its glyph and the '
+          'chevron; planned with its event gone: its glyph alone', (
+        tester,
+      ) async {
+        final robot = CheckPeriodRobot(tester);
+        await open(tester, evidence);
+        Finder within(String id, Finder finder) =>
+            find.descendant(of: robot.byId(id), matching: finder);
+
+        final counted = idOf('e1', 1);
+        expect(robot.row(counted).labelTrailing, isA<FormChevron>());
+        expect(within(counted, find.byType(FormTrailingGlyph)), findsNothing);
+
+        final missed = idOf('e2', 2);
+        expect(
+          within(missed, find.byIcon(CheckStateGlyph.missed.icon)),
+          findsOneWidget,
+        );
+        expect(within(missed, find.byType(FormChevron)), findsOneWidget);
+
+        final planned = idOf('gone', 8);
+        expect(
+          within(planned, find.byIcon(Icons.schedule_rounded)),
+          findsOneWidget,
+        );
+        expect(within(planned, find.byType(FormChevron)), findsNothing);
+        expect(robot.row(planned).onTap, isNull);
+      });
+
+      for (final dark in [false, true]) {
+        testWidgets('their colours keep 3 : 1 on the row\'s ground, and no '
+            'node is added, ${dark ? 'dark' : 'light'}', (tester) async {
+          final handle = tester.ensureSemantics();
+          final robot = CheckPeriodRobot(tester);
+          await open(
+            tester,
+            evidence,
+            surface: const Size(360, 780),
+            dark: dark,
+          );
+          final scheme = Theme.of(tester.element(robot.sheet)).colorScheme;
+          for (final (glyph, id) in [
+            (CheckStateGlyph.missed, idOf('e2', 2)),
+            (CheckStateGlyph.planned, idOf('gone', 8)),
+          ]) {
+            final drawn = tester.widget<FormTrailingGlyph>(
+              find.descendant(
+                of: robot.byId(id),
+                matching: find.byType(FormTrailingGlyph),
+              ),
+            );
+            expect(drawn.icon, glyph.icon);
+            expect(drawn.color, glyph.colorIn(scheme));
+            expect(
+              MarkerContrast.contrastRatio(
+                drawn.color!.computeLuminance(),
+                scheme.rowGroup.computeLuminance(),
+              ),
+              greaterThanOrEqualTo(3),
+              reason: glyph.name,
+            );
+          }
+          // The spoken label already says missed or planned: the glyph is
+          // inside the row's one node.
+          expect(
+            tester
+                .getSemantics(robot.byId(idOf('e2', 2)))
+                .getSemanticsData()
+                .label,
+            labelsOf(en).sampleSpoken(three, evidence.rules[0].rows[1]),
+          );
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          handle.dispose();
+        });
+      }
+    });
+
     testWidgets('a 400-row period builds a screenful', (tester) async {
       final robot = CheckPeriodRobot(tester);
       final rule = result(three, 400, CheckRuleState.satisfied);
@@ -976,6 +1103,71 @@ void main() {
         findsNWidgets(2),
         reason: 'the live row and its sizer\'s candidate',
       );
+    });
+
+    testWidgets('German at 2.0 on 360 × 780: a rule\'s sentence, short or '
+        'long, is never cut (T2)', (tester) async {
+      CalendarCategories.updateCache(const [
+        gym,
+        CalendarCategory(
+          id: 'strength',
+          name: 'Krafttraining im Studio',
+          colorValue: 0xFF884400,
+          iconKey: 'fitness_center',
+          sortOrder: 1,
+          isBuiltIn: false,
+        ),
+        CalendarCategory(
+          id: 'swim',
+          name: 'Schwimmen',
+          colorValue: 0xFF006688,
+          iconKey: 'fitness_center',
+          sortOrder: 2,
+          isBuiltIn: false,
+        ),
+      ]);
+      const long = CheckRule(
+        categoryIds: {'gym', 'strength', 'swim'},
+        measure: CheckMeasure.number,
+        number: CheckNumber(key: 'Gewicht', use: CheckNumberUse.timesAtLeast),
+        target: 5,
+        contains: 'Beine und Rücken, schwer',
+      );
+      final rules = [
+        result(three, 3, CheckRuleState.satisfied),
+        result(long, 5, CheckRuleState.satisfied),
+      ];
+      final errors = await layoutErrorsDuring(() async {
+        await open(
+          tester,
+          CheckEvidence(
+            period: period(rules),
+            rules: [
+              for (final r in rules)
+                CheckRuleEvidence(result: r, rows: const []),
+            ],
+          ),
+          check: weekly.copyWith(rules: const [three, long]),
+          locale: const Locale('de'),
+          textScale: 2.0,
+          surface: const Size(360, 780),
+        );
+      });
+      expect(errors, isEmpty);
+      final labels = CheckLabels.fromCatalogue(de);
+      for (final (i, rule) in [(0, three), (1, long)]) {
+        await tester.ensureVisible(
+          find.bySemanticsIdentifier(SemanticsIds.checkPeriodRule(i)),
+        );
+        await tester.pumpAndSettle();
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.bySemanticsIdentifier(SemanticsIds.checkPeriodRule(i)),
+            matching: find.text(labels.sentence(rule)),
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: 'rule $i');
+      }
     });
 
     testWidgets('a day\'s title at German 2.0 is whole', (tester) async {

@@ -174,8 +174,10 @@ void main() {
     bool haptics = false,
     int? kept = 30,
     int? decided = 40,
+    TargetPeriod? kind,
   }) => CheckDetailShown(
     check: of,
+    kind: kind ?? of.period,
     today: today,
     appearance: const CalendarAppearance(),
     hapticFeedback: haptics,
@@ -189,7 +191,7 @@ void main() {
     shareKept: kept == null ? null : kept / decided!,
     complete: true,
     allYears: const [2026, 2025],
-    yearShown: of.period == TargetPeriod.year ? null : yearShown,
+    yearShown: (kind ?? of.period) == TargetPeriod.year ? null : yearShown,
     year: year ?? weeks,
     reading: reading,
   );
@@ -362,6 +364,44 @@ void main() {
         CheckMetrics.historyYears + 1,
       );
     });
+
+    testWidgets('a weekly year under a check just made yearly, before its '
+        'read: the nav, the week slots and labels it was read under (Y3)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        shown(
+          check(period: TargetPeriod.year),
+          kind: TargetPeriod.week,
+          reading: true,
+        ),
+      );
+      expect(byId(SemanticsIds.checkDetailNavTitle), findsOneWidget);
+      final strip = tester.widget<CalendarCheckStrip>(
+        find.byType(CalendarCheckStrip),
+      );
+      expect(strip.slots, CheckMetrics.yearWeekSlots);
+      expect(strip.marks.map((m) => m.slot).toSet(), hasLength(10));
+      final row = meterRow(tester, SemanticsIds.checkDetailStrip);
+      expect(plain(row.label), 'Kept 4 of 6 weeks');
+      expect(
+        find.text(FormSectionLabel.capitals(en.reportDetailWeeks)),
+        findsOneWidget,
+      );
+      await scrollTo(tester, byId(periodId(2026, 11, 9)));
+      final missed = meterRow(tester, periodId(2026, 11, 9));
+      expect(plain(missed.label), 'Nov 9 – 15');
+      expect(
+        tester
+            .getSemantics(byId(periodId(2026, 11, 9)))
+            .getSemanticsData()
+            .label,
+        labelsOf(en).periodSpoken(weeks.periods[2], check()),
+      );
+      handle.dispose();
+    });
   });
 
   group('the strip row', () {
@@ -452,7 +492,7 @@ void main() {
       expect(plain(leftOut.caption!), '1 of 5 · Not counted');
       expect(
         leftOut.meterColor!.a,
-        closeTo(scheme.primary.a * FormMetrics.switchedOffTextAlpha, 1e-6),
+        closeTo(scheme.primary.a * CheckMetrics.quietMeterAlpha, 1e-6),
       );
       expect(plain(missed.label), 'Nov 9 – 15');
     });
@@ -575,6 +615,7 @@ void main() {
                             CalendarCheckPeriodRow(
                               period: p,
                               check: first.check,
+                              kind: first.kind,
                               labels: first.labels,
                               captionLines: first.captionLines,
                             ),
@@ -753,6 +794,7 @@ void main() {
         tester,
         CheckDetailShown(
           check: check(),
+          kind: TargetPeriod.week,
           today: today,
           appearance: const CalendarAppearance(),
           hapticFeedback: false,
@@ -766,6 +808,7 @@ void main() {
         tester,
         CheckDetailShown(
           check: check(),
+          kind: TargetPeriod.week,
           today: today,
           appearance: const CalendarAppearance(),
           hapticFeedback: false,

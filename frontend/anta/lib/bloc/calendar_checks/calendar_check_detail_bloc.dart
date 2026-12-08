@@ -491,6 +491,7 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     final figures = block == null ? _figuresFor(check) : null;
     return CheckDetailShown(
       check: check,
+      kind: run.check.period,
       today: run.today,
       appearance: list.appearance,
       hapticFeedback: list.hapticFeedback,

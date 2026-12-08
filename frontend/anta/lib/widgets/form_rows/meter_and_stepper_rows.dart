@@ -107,6 +107,12 @@ class FormMeterRow extends FormDividedRow {
   /// they shipped with. Without [captionLines] it changes nothing.
   final bool reserveUnderLabel;
 
+  /// The lines [label] takes before it ellipsizes; null takes every line
+  /// it needs, for a label that is the only place its words are spelled out
+  /// (a check's rule sentence), where cut words are worse than a taller
+  /// row. A row's height then still follows its label and never its value.
+  final int? labelMaxLines;
+
   const FormMeterRow({
     super.key,
     this.leading,
@@ -128,6 +134,7 @@ class FormMeterRow extends FormDividedRow {
     this.semanticsHint,
     this.reserveUnderLabel = false,
     this.captionColor,
+    this.labelMaxLines = FormMetrics.meterLabelMaxLines,
   }) : assert(
          fraction == null || chart == null,
          'a meter row draws a meter or a chart, not both',
@@ -186,8 +193,9 @@ class FormMeterRow extends FormDividedRow {
         fontWeight: FontWeight.w500,
         color: labelColor ?? colorScheme.onSurface,
       ),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
+      maxLines: labelMaxLines,
+      // An ellipsis with no line cap would cut the label after one line.
+      overflow: labelMaxLines == null ? null : TextOverflow.ellipsis,
     );
     if (labelTrailing case final end?) {
       labelLine = Row(

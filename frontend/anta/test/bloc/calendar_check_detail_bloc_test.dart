@@ -449,7 +449,39 @@ void main() {
       expect(shown(bloc).check, renamed);
       expect(shown(bloc).reading, isFalse);
       expect(shown(bloc), before.copyWith(check: renamed));
+      expect(shown(bloc).kind, TargetPeriod.week);
       expect(service.asks, hasLength(asks));
+    });
+
+    test('an edit to the period: the state re-marked while the read runs '
+        'carries the newest check and the drawn read\'s kind; the read '
+        'under the new period lands with its own', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      final states = await open(bloc);
+      await frames.drain();
+      expect(shown(bloc).kind, TargetPeriod.week);
+      expect(shown(bloc).reading, isFalse);
+
+      final from = states.length;
+      final monthly = weekly.copyWith(period: TargetPeriod.month);
+      seed([monthly, other]);
+      await pumpEventQueue();
+      final remarked = states.sublist(from).cast<CheckDetailShown>();
+      expect(remarked, isNotEmpty);
+      for (final state in remarked) {
+        expect(state.reading, isTrue);
+        expect(state.check.period, TargetPeriod.month);
+        expect(state.kind, TargetPeriod.week);
+        expect(state.isYearly, isFalse);
+      }
+
+      await frames.drain();
+      expect(shown(bloc).reading, isFalse);
+      expect(shown(bloc).check, monthly);
+      expect(shown(bloc).kind, TargetPeriod.month);
     });
 
     test('a pause at rest: one state, the paused check, reading '

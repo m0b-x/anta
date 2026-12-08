@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -72,7 +73,20 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   final ReportDetailCaptionLines _streakLines = ReportDetailCaptionLines();
   final ReportDetailCaptionLines _keptLines = ReportDetailCaptionLines();
   final ReportDetailCaptionLines _sinceLines = ReportDetailCaptionLines();
+  final CheckDetailHeadingHeight _nowHeading = CheckDetailHeadingHeight();
   final CalendarCheckYearList _yearList = CalendarCheckYearList();
+
+  /// Every state the Now heading can name: a paused check's, then each a
+  /// running period can wear.
+  static const List<CheckRowState> _nowStates = [
+    CheckRowState.paused,
+    CheckRowState.kept,
+    CheckRowState.missed,
+    CheckRowState.open,
+    CheckRowState.onCourse,
+    CheckRowState.behind,
+    CheckRowState.notCounted,
+  ];
 
   /// Armed when a read over a shown page begins, cancelled when it lands:
   /// past [CheckMetrics.readingCueDelay] the period list's label says so
@@ -242,7 +256,10 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
         width: _glyphWidth(context, width),
         subject: (labels, state.today.year, 'countsFrom'),
         templates: () => [
-          ...labels.longDateTemplates(state.today),
+          ...labels.longDateTemplates(
+            state.today,
+            widest: _ruleLines.widestIn(context),
+          ),
           l10n.calendarCheckStartFirstEvent,
         ],
       ),
@@ -259,17 +276,26 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     double width,
   ) {
     final labels = widget.labels;
-    final check = state.check;
-    final paused = !check.enabled;
+    final kind = state.kind;
+    final paused = !state.check.enabled;
     final word = labels.stateWord(
       paused ? CheckRowState.paused : checkPeriodRowState(now),
     );
+    final name = labels.runningPeriodName(kind);
     final open = widget.onOpenPeriod;
     return [
       SliverToBoxAdapter(
         child: CheckDetailHeading(
-          text: labels.runningPeriodName(check.period),
+          text: name,
           trailing: word,
+          minHeight: _nowHeading.heightOf(
+            context,
+            width: width - 2 * RowMetrics.groupInset,
+            text: name,
+            trailings: [
+              for (final state in _nowStates) labels.stateWord(state),
+            ],
+          ),
         ),
       ),
       SliverToBoxAdapter(
@@ -279,14 +305,14 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
               CalendarCheckRuleRow(
                 result: now.rules[i],
                 period: now,
-                kind: check.period,
+                kind: kind,
                 today: state.today,
                 labels: labels,
                 captionLines: _ruleLines.linesFor(
                   context,
                   result: now.rules[i],
                   period: now,
-                  kind: check.period,
+                  kind: kind,
                   today: state.today,
                   labels: labels,
                   bodyWidth: width,
@@ -312,7 +338,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     double width,
   ) {
     final labels = widget.labels;
-    final period = state.check.period;
+    final period = state.kind;
     final glyphWidth = _glyphWidth(context, width);
     final since = state.since;
     return [
@@ -360,7 +386,10 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
                 context,
                 width: glyphWidth,
                 subject: (labels, state.today.year),
-                templates: () => labels.longDateTemplates(state.today),
+                templates: () => labels.longDateTemplates(
+                  state.today,
+                  widest: _ruleLines.widestIn(context),
+                ),
               ),
               identifier: SemanticsIds.checkDetailSince,
             ),
@@ -390,11 +419,17 @@ class CheckDetailHeading extends StatelessWidget {
     this.singleLine = false,
     this.wrapTrailing = false,
     this.level = 2,
+    this.minHeight,
   });
 
   final String text;
   final String? trailing;
   final bool live;
+
+  /// From [CheckDetailHeadingHeight]: the tallest the heading takes over
+  /// every trailing it can show, the words set on its foot, by the group
+  /// they head. Null lays the heading out at its own height.
+  final double? minHeight;
 
   /// Keeps the label and its trailing on one line, for a label whose
   /// trailing comes and goes.
@@ -411,6 +446,13 @@ class CheckDetailHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tail = trailing;
+    final height = minHeight;
+    final label = FormSectionLabel(
+      text: text,
+      trailing: tail,
+      singleLine: singleLine,
+      wrapTrailing: wrapTrailing,
+    );
     return Semantics(
       container: true,
       header: true,
@@ -418,14 +460,82 @@ class CheckDetailHeading extends StatelessWidget {
       liveRegion: live,
       label: tail == null ? text : '$text${ReportLabels.spokenSeparator}$tail',
       child: ExcludeSemantics(
-        child: FormSectionLabel(
-          text: text,
-          trailing: tail,
-          singleLine: singleLine,
-          wrapTrailing: wrapTrailing,
-        ),
+        child: height == null
+            ? label
+            : ConstrainedBox(
+                constraints: BoxConstraints(minHeight: height),
+                child: Align(
+                  alignment: AlignmentDirectional.bottomStart,
+                  heightFactor: 1,
+                  child: label,
+                ),
+              ),
       ),
     );
+  }
+}
+
+/// The height of a [CheckDetailHeading] over every trailing it can show
+/// (the look review's finding 3): German at 2.0 wraps "DIESER MONAT" beside
+/// "NICHT GEZÄHLT" and not beside "OFFEN", so a heading that followed the
+/// word shown moved the whole page when a period was left out. Measured as
+/// [FormSectionLabel] lays a label and its trailing out on one row, once
+/// per width, scale, style, direction and set of words — the memo shape of
+/// [ReportDetailCaptionLines] — and kept by the body across rebuilds.
+class CheckDetailHeadingHeight {
+  ({Object key, double height})? _kept;
+
+  /// The tallest [text] with each of [trailings] takes in a heading
+  /// [width] wide, its bottom padding included.
+  double heightOf(
+    BuildContext context, {
+    required double width,
+    required String text,
+    required List<String> trailings,
+  }) {
+    final theme = Theme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    // As `Text` draws it: the ambient style merged in, bold under the
+    // bold-text setting.
+    var style = DefaultTextStyle.of(
+      context,
+    ).style.merge(FormSectionLabel.textStyle(theme));
+    if (MediaQuery.boldTextOf(context)) {
+      style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    final key = (
+      width: width,
+      scaler: scaler,
+      style: style,
+      direction: direction,
+      locale: locale,
+      text: text,
+      trailings: trailings.join('\n'),
+    );
+    final kept = _kept;
+    if (kept != null && kept.key == key) return kept.height;
+    TextPainter painter(String words) => TextPainter(
+      text: TextSpan(text: FormSectionLabel.capitals(words), style: style),
+      textDirection: direction,
+      textScaler: scaler,
+      locale: locale,
+    );
+    final inner = width - 2 * RowMetrics.sectionLabelInset;
+    var tallest = 0.0;
+    for (final trailing in trailings) {
+      final count = painter(trailing)..layout();
+      final label = painter(
+        text,
+      )..layout(maxWidth: math.max(0.0, inner - FormMetrics.gap - count.width));
+      tallest = math.max(tallest, math.max(label.height, count.height));
+      count.dispose();
+      label.dispose();
+    }
+    final height = tallest + RowMetrics.sectionLabelBottomPadding;
+    _kept = (key: key, height: height);
+    return height;
   }
 }
 

@@ -19,6 +19,7 @@ import 'form_rows.dart';
 import 'report_category_group.dart'
     show ReportTagCaptions, reportCaptionLines, reportCaptionStyleOf;
 import 'report_detail_cues.dart';
+import 'report_detail_scroll.dart' show ReportDetailScroll;
 
 /// One rule of a check over one period (`docs/calendar-checks-specs/pages.md`
 /// §3.2): the look of the rule's first category, its sentence, the state
@@ -111,6 +112,8 @@ class CalendarCheckRuleRow extends FormDividedRow {
       leading: leading,
       compactLeading: compactLeading,
       label: labels.sentence(rule),
+      // The one place the rule is spelled out: never cut (T2).
+      labelMaxLines: null,
       labelTrailing: reportLabelEnd(
         state: FormTrailingGlyph(
           icon: glyph.icon,
@@ -123,7 +126,7 @@ class CalendarCheckRuleRow extends FormDividedRow {
       reserveUnderLabel: true,
       fraction: result.fraction,
       meterColor: quiet
-          ? fill.withValues(alpha: fill.a * FormMetrics.switchedOffTextAlpha)
+          ? fill.withValues(alpha: fill.a * CheckMetrics.quietMeterAlpha)
           : fill,
       onTap: onTap,
       semanticsLabel: labels.ruleResultSpoken(
@@ -162,14 +165,19 @@ class CalendarCheckRuleCaptionLines {
   /// The caption's width in a body [bodyWidth] wide at [scaler]: the text
   /// column of a row with a glyph in its leading box.
   static double widthOf(double bodyWidth, TextScaler scaler) =>
-      bodyWidth -
-      2 * RowMetrics.groupInset -
-      RowMetrics.groupInset -
-      FormMetrics.rowEndPadding -
-      (FormMeterRow.isCompact(scaler)
-          ? RowMetrics.glyphSize
-          : FormMetrics.rowLeadingSize) -
-      FormMetrics.gap;
+      ReportDetailScroll.glyphRowTextWidth(bodyWidth, scaler);
+
+  /// [CheckLabels]' `widest:` for dates drawn in [context]'s caption style,
+  /// so a row sized over dates picks its widest by drawn width rather than
+  /// by characters — the page's read rows share it with the rule rows.
+  DateTime Function(List<DateTime> days, DateFormat format) widestIn(
+    BuildContext context,
+  ) {
+    final style = reportCaptionStyleOf(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    return (days, format) => _widestDay(days, format, style, scaler, direction);
+  }
 
   /// [result]'s row's line count over [period] in a body [bodyWidth] wide;
   /// [context] gives the caption's style, the scaler and the direction.

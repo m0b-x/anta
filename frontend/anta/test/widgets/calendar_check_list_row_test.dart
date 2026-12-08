@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -6,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -290,7 +293,7 @@ void main() {
       tester,
     ) async {
       final quiet = light.primary.withValues(
-        alpha: light.primary.a * FormMetrics.switchedOffTextAlpha,
+        alpha: light.primary.a * CheckMetrics.quietMeterAlpha,
       );
       for (final (enabled, state, fill) in [
         (true, CheckPeriodState.kept, light.primary),
@@ -305,6 +308,31 @@ void main() {
         );
         expect(meter(tester).meterColor, fill, reason: '$enabled $state');
         if (enabled) expect(meter(tester).labelColor, isNull);
+      }
+    });
+
+    test('a quiet fill keeps 3 : 1 against its track in both themes, and '
+        'reads lighter than a full one', () {
+      double ratio(Color a, Color b) {
+        final la = a.computeLuminance(), lb = b.computeLuminance();
+        return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+      }
+
+      for (final scheme in [AppTheme.lightScheme, AppTheme.darkScheme]) {
+        final track = scheme.rowDivider;
+        for (final fill in [scheme.primary, scheme.onSurfaceVariant]) {
+          final quiet = Color.alphaBlend(
+            fill.withValues(alpha: fill.a * CheckMetrics.quietMeterAlpha),
+            track,
+          );
+          final reason = '${scheme.brightness.name} $fill';
+          expect(ratio(quiet, track), greaterThanOrEqualTo(3), reason: reason);
+          expect(
+            ratio(quiet, track),
+            lessThan(ratio(fill, track)),
+            reason: reason,
+          );
+        }
       }
     });
 
@@ -381,7 +409,7 @@ void main() {
       expect(
         drawn.meterColor,
         light.primary.withValues(
-          alpha: light.primary.a * FormMetrics.switchedOffTextAlpha,
+          alpha: light.primary.a * CheckMetrics.quietMeterAlpha,
         ),
       );
       expect(

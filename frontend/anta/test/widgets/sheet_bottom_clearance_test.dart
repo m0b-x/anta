@@ -957,6 +957,7 @@ void main() {
           rules: const [rule],
           createdAt: DateTime.utc(2026),
         ),
+        kind: TargetPeriod.week,
         today: DateTime.utc(2026, 12, 9),
         appearance: const CalendarAppearance(),
         hapticFeedback: false,

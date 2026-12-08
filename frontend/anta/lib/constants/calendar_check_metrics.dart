@@ -184,6 +184,14 @@ abstract final class CheckMetrics {
   /// The running tick's height in the axis gap (`pages.md` §6).
   static const double runningTickHeight = 2;
 
+  /// A meter's fill when quiet — a paused check's, a period left out — on
+  /// the Checks page's rows, a rule row and a year's period rows. Text's
+  /// [FormMetrics.switchedOffTextAlpha] (0.72) leaves `primary` over the
+  /// track at 2.96 : 1 in light, under the 3 : 1 a graphic needs; 0.76 is
+  /// the lowest step of 0.02 that reads 3.1 : 1 in both themes (3.18 light,
+  /// 4.88 dark) and still lighter than a full fill (4.97 and 7.20).
+  static const double quietMeterAlpha = 0.76;
+
   /// Caption layouts the Checks page keeps (BC), one per distinct set of a
   /// row's templates at one width, scale, style and direction: twice
   /// [maxChecks], so a page of checks that all differ survives a step to a

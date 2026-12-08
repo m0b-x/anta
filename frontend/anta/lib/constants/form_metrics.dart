@@ -363,6 +363,11 @@ abstract final class FormMetrics {
   /// row's numbers, so it sits a little apart from the words above it.
   static const double meterGap = 6;
 
+  /// The lines `FormMeterRow`'s label takes before it ellipsizes: a name
+  /// wraps once and no further. A list that sizes its rows from the widest
+  /// label (a check's year) lays that label out on the same count.
+  static const int meterLabelMaxLines = 2;
+
   /// The width of a meter's marker — a second share drawn upright across
   /// the track, last year's beside this one's: thin enough to read as a
   /// mark, never as a second bar.

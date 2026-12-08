@@ -5868,6 +5868,49 @@ void main() {
       tester.element(find.byType(FormMeterRow)),
     ).colorScheme.rowDivider;
 
+    testWidgets('the label: two lines by default, cut there; no limit takes '
+        'every line it needs', (tester) async {
+      const words =
+          'A label long enough to need more lines than two at this scale, '
+          'so the cap shows whether it holds';
+      RenderParagraph label() =>
+          tester.renderObject<RenderParagraph>(find.text(words));
+      int linesOf(RenderParagraph paragraph) => paragraph
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: words.length),
+          )
+          .map((box) => box.top)
+          .toSet()
+          .length;
+
+      await pump(
+        tester,
+        const FormMeterRow(label: words, fraction: 0.5, onTap: null),
+        textScale: 2.0,
+      );
+      expect(FormMetrics.meterLabelMaxLines, 2);
+      expect(label().didExceedMaxLines, isTrue);
+      expect(linesOf(label()), FormMetrics.meterLabelMaxLines);
+      final capped = tester.getSize(find.byType(FormMeterRow)).height;
+
+      await pump(
+        tester,
+        const FormMeterRow(
+          label: words,
+          labelMaxLines: null,
+          fraction: 0.5,
+          onTap: null,
+        ),
+        textScale: 2.0,
+      );
+      expect(label().didExceedMaxLines, isFalse);
+      expect(linesOf(label()), greaterThan(FormMetrics.meterLabelMaxLines));
+      expect(
+        tester.getSize(find.byType(FormMeterRow)).height,
+        greaterThan(capped),
+      );
+    });
+
     testWidgets('one node carries the label, the expanded flag, the id and '
         'the tap', (tester) async {
       final handle = tester.ensureSemantics();

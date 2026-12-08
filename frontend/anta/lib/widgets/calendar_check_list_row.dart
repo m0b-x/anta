@@ -124,7 +124,9 @@ class CalendarCheckListRow extends FormDividedRow {
       captionLines: captionLines,
       reserveUnderLabel: true,
       fraction: form == CheckRowForm.onePeriod ? focus?.fraction ?? 0 : null,
-      meterColor: quiet ? dim(fill) : fill,
+      meterColor: quiet
+          ? fill.withValues(alpha: fill.a * CheckMetrics.quietMeterAlpha)
+          : fill,
       chart: form == CheckRowForm.onePeriod
           ? null
           : CalendarCheckStrip(
@@ -169,7 +171,12 @@ enum CheckStateGlyph {
   paused(Icons.pause_circle_outline_rounded),
   needsCategory(Icons.link_off_rounded),
   pattern(Icons.warning_amber_rounded),
-  newerVersion(Icons.system_update_alt_rounded);
+  newerVersion(Icons.system_update_alt_rounded),
+
+  /// No row state: a period sheet's event row for an occurrence still to
+  /// come, told by its shape beside the missed one's rather than by a word
+  /// in its caption alone.
+  planned(Icons.schedule_rounded);
 
   const CheckStateGlyph(this.icon);
 
@@ -199,7 +206,8 @@ enum CheckStateGlyph {
     behind ||
     notCounted ||
     paused ||
-    newerVersion => scheme.onSurfaceVariant,
+    newerVersion ||
+    planned => scheme.onSurfaceVariant,
   };
 }
 

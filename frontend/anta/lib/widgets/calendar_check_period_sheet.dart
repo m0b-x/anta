@@ -19,6 +19,7 @@ import '../services/day_summary_resolver.dart' show EventSummaryProvider;
 import '../utils/calendar_check_labels.dart';
 import '../utils/lru_cache.dart';
 import 'automation_id.dart';
+import 'calendar_check_list_row.dart' show CheckStateGlyph;
 import 'calendar_check_rule_row.dart';
 import 'calendar_check_sheet_parts.dart';
 import 'event_avatar.dart';
@@ -26,6 +27,7 @@ import 'form_rows.dart';
 import 'overlay_snackbar.dart';
 import 'report_category_group.dart'
     show ReportTagCaptions, reportCaptionLines, reportCaptionStyleOf;
+import 'report_detail_cues.dart' show reportLabelEnd;
 
 /// What one period of a check counted (`docs/calendar-checks-specs/pages.md`
 /// §4): rule by rule, each rule's row as the page draws it, then the events
@@ -57,7 +59,10 @@ class CalendarCheckPeriodSheet extends StatefulWidget {
   /// before the evidence lands.
   final CheckPeriodResult period;
 
-  /// What the check is judged per, as the page opened the sheet.
+  /// What [period] was judged per, as the page drew it when it opened the
+  /// sheet ([CheckDetailShown.kind]). The sheet is one period of one kind:
+  /// its title, its action's words and its rule rows read this, never the
+  /// check's newest period, and a read landed under another kind closes it.
   final TargetPeriod kind;
 
   /// The calendar's event of an id; null for one it no longer holds, whose
@@ -169,6 +174,12 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       state.evidenceFor == widget.period.start &&
       _evidenceIn(state) == null;
 
+  /// Whether a read under another period has landed — an edit changed what
+  /// the check is judged per: a week's sheet must not turn into a month's
+  /// under its title. While that read runs the state keeps the sheet's kind.
+  bool _otherKind(CheckDetailState state) =>
+      state is CheckDetailShown && !state.reading && state.kind != widget.kind;
+
   CheckLabels _labelsFor(AppLocalizations l10n, CheckDetailState state) {
     final revision = state is CheckDetailShown
         ? state.categoriesRevision
@@ -218,7 +229,9 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
   }
 
   void _heard(BuildContext context, CheckDetailState state) {
-    if (state is CheckDetailGone || _answeredNothing(state)) {
+    if (state is CheckDetailGone ||
+        _answeredNothing(state) ||
+        _otherKind(state)) {
       _close();
       return;
     }
@@ -345,9 +358,8 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
   ) {
     final evidence = _evidenceIn(state);
     if (state is! CheckDetailShown || evidence == null) return const [];
-    final check = state.check;
     return [
-      SliverToBoxAdapter(child: _action(l10n, check, evidence)),
+      SliverToBoxAdapter(child: _action(l10n, evidence)),
       for (var i = 0; i < evidence.rules.length; i++)
         ..._rule(context, l10n, labels, state, evidence, i, width),
     ];
@@ -355,13 +367,9 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
 
   /// "Don't count this week" / "Count this week again", sized over both
   /// forms so the flip never moves the groups below (default I).
-  Widget _action(
-    AppLocalizations l10n,
-    CalendarCheck check,
-    CheckEvidence evidence,
-  ) {
+  Widget _action(AppLocalizations l10n, CheckEvidence evidence) {
     final excused = evidence.period.state == CheckPeriodState.excused;
-    final kind = check.period.name;
+    final kind = widget.kind.name;
     final leaveOut = FormActionRow(
       glyph: Icons.remove_circle_outline_rounded,
       label: l10n.calendarCheckLeaveOut(kind),
@@ -412,14 +420,14 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     final header = CalendarCheckRuleRow(
       result: rule.result,
       period: evidence.period,
-      kind: check.period,
+      kind: widget.kind,
       today: state.today,
       labels: labels,
       captionLines: _ruleLines.linesFor(
         context,
         result: rule.result,
         period: evidence.period,
-        kind: check.period,
+        kind: widget.kind,
         today: state.today,
         labels: labels,
         bodyWidth: width,
@@ -505,11 +513,27 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       compactLeading = FormGlyph(icon: icon, color: color);
     }
     final opens = event != null;
+    // A missed or a planned occurrence wears its shape at the title's end,
+    // as a counted one would look the same but for a word in the caption.
+    // Decoration: the spoken label already says missed or planned.
+    final state = row.missed
+        ? CheckStateGlyph.missed
+        : row.planned
+        ? CheckStateGlyph.planned
+        : null;
     return FormMeterRow(
       leading: leading,
       compactLeading: compactLeading,
       label: row.title,
-      labelTrailing: opens ? const FormChevron() : null,
+      labelTrailing: reportLabelEnd(
+        state: state == null
+            ? null
+            : FormTrailingGlyph(
+                icon: state.icon,
+                color: state.colorIn(Theme.of(context).colorScheme),
+              ),
+        opens: opens,
+      ),
       caption: caption,
       captionLines: _sampleLines.linesFor(
         context,

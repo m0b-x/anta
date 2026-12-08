@@ -388,7 +388,7 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
         context,
         states: _bloc,
         period: period,
-        kind: state.check.period,
+        kind: state.kind,
         eventOf: _eventOf,
         onLeaveOut: (leaveOut) => _leaveOut(period, leaveOut: leaveOut),
         onOpenEvent: (event, day) => unawaited(_openEvent(event, day)),

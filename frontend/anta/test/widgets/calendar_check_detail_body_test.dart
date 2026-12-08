@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -46,18 +47,35 @@ void main() {
     sortOrder: 0,
     isBuiltIn: false,
   );
+  // Two more, so a rule can name two categories and a "+1".
+  const strength = CalendarCategory(
+    id: 'strength',
+    name: 'Krafttraining im Studio',
+    colorValue: 0xFF884400,
+    iconKey: 'fitness_center',
+    sortOrder: 1,
+    isBuiltIn: false,
+  );
+  const swim = CalendarCategory(
+    id: 'swim',
+    name: 'Schwimmen',
+    colorValue: 0xFF006688,
+    iconKey: 'fitness_center',
+    sortOrder: 2,
+    isBuiltIn: false,
+  );
 
   setUpAll(() async {
     await initializeDateFormatting();
     await loadGoldenFonts();
   });
 
-  setUp(() => CalendarCategories.updateCache(const [gym]));
+  setUp(() => CalendarCategories.updateCache(const [gym, strength, swim]));
 
   final labelsBy = <String, CheckLabels>{};
   CheckLabels labelsOf(AppLocalizations l10n) => labelsBy.putIfAbsent(
     l10n.localeName,
-    () => CheckLabels(l10n, categories: const [gym]),
+    () => CheckLabels(l10n, categories: const [gym, strength, swim]),
   );
 
   CalendarCheck check({
@@ -115,8 +133,10 @@ void main() {
     int? kept,
     int? decided,
     double? shareKept,
+    TargetPeriod? kind,
   }) => CheckDetailShown(
     check: of,
+    kind: kind ?? of.period,
     today: today,
     appearance: const CalendarAppearance(),
     hapticFeedback: false,
@@ -228,6 +248,13 @@ void main() {
       await pump(tester, shown(check()));
       await tester.pump(CheckMetrics.readingCueDelay * 2);
       expect(find.text(en.calendarCheckReading), findsNothing);
+      // A Shown state draws no cue whatever the timer did, so the proof is
+      // a Loading after it: the cue is armed afresh, not set by the first
+      // Loading's timer, which landing must have cancelled.
+      await pump(tester, const CheckDetailLoading());
+      expect(find.text(en.calendarCheckReading), findsNothing);
+      await tester.pump(CheckMetrics.readingCueDelay);
+      expect(find.text(en.calendarCheckReading), findsOneWidget);
     });
 
     for (final (block, icon, word) in [
@@ -511,12 +538,26 @@ void main() {
       final primary = AppTheme.light().colorScheme.primary;
       expect(
         row.meterColor!.a,
-        closeTo(primary.a * FormMetrics.switchedOffTextAlpha, 1e-6),
+        closeTo(primary.a * CheckMetrics.quietMeterAlpha, 1e-6),
       );
       expect(row.labelColor, isNull);
       expect(
         captionOf(tester, SemanticsIds.checkDetailRule(0)),
         '3 of 5 · 2 more by Sunday',
+      );
+      // The caption is drawn in its own role at full alpha, under no
+      // Opacity: dimmed by parts, the fill alone.
+      final caption = find.descendant(
+        of: byId(SemanticsIds.checkDetailRule(0)),
+        matching: find.text(row.caption!),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(caption).text.style!.color,
+        AppTheme.light().colorScheme.onSurfaceVariant,
+      );
+      expect(
+        find.ancestor(of: caption, matching: find.byType(Opacity)),
+        findsNothing,
       );
     });
 
@@ -532,7 +573,7 @@ void main() {
       final primary = AppTheme.light().colorScheme.primary;
       expect(
         meterRow(tester, SemanticsIds.checkDetailRule(0)).meterColor,
-        primary.withValues(alpha: primary.a * FormMetrics.switchedOffTextAlpha),
+        primary.withValues(alpha: primary.a * CheckMetrics.quietMeterAlpha),
       );
     });
 
@@ -716,13 +757,15 @@ void main() {
   // counted a taller label line; at 2.0 it is the spec's upper bound. A
   // read row is 130 at 2.0 where its widest template takes two lines and
   // 94 where it keeps one — the English streak ("888 weeks · best 888"),
-  // the date in both — sized by its templates, as the spec's 130 is.
+  // the date in both — sized by its templates, as the spec's 130 is. The
+  // German rule row is 220 at 2.0: "Gym · mindestens 5 Mal" takes three
+  // lines there, which the label's old two-line cap cut (T2).
   group('heights (§3.2, §3.3 at 360 × 780)', () {
     for (final (locale, scale, rule, streak, kept, since) in [
       (const Locale('en'), 1.0, 66.0, 62.0, 62.0, 62.0),
       (const Locale('en'), 1.3, 100.8, 67.4, 67.4, 67.4),
       (const Locale('en'), 2.0, 180.0, 94.0, 130.0, 94.0),
-      (const Locale('de'), 2.0, 180.0, 130.0, 130.0, 94.0),
+      (const Locale('de'), 2.0, 220.0, 130.0, 130.0, 94.0),
     ]) {
       testWidgets('${locale.languageCode} at $scale', (tester) async {
         await pump(
@@ -753,6 +796,202 @@ void main() {
           );
         }
         expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  group('after an edit to the period, before its read (T11)', () {
+    testWidgets('the old figures keep the old period\'s words: the heading, '
+        'the rule\'s "by …", So far\'s units', (tester) async {
+      await pump(
+        tester,
+        shown(check(period: TargetPeriod.month), kind: TargetPeriod.week),
+      );
+      expect(heading(en.overviewPeriodThisWeek), findsOneWidget);
+      expect(heading(en.overviewPeriodThisMonth), findsNothing);
+      expect(
+        captionOf(tester, SemanticsIds.checkDetailRule(0)),
+        '3 of 5 · 2 more by Sunday',
+      );
+      expect(captionOf(tester, SemanticsIds.checkDetailStreak), '4 weeks');
+    });
+  });
+
+  group('a rule\'s sentence is never cut (T2)', () {
+    // Two categories and a "+1", a number read from a label, a filter: as
+    // long as a sentence gets but for the user's own words' length.
+    const long = CheckRule(
+      categoryIds: {'gym', 'strength', 'swim'},
+      measure: CheckMeasure.number,
+      number: CheckNumber(key: 'Gewicht', use: CheckNumberUse.timesAtLeast),
+      target: 5,
+      contains: 'Beine und Rücken, schwer',
+    );
+    const short = CheckRule(categoryIds: {'gym'}, target: 5);
+
+    Finder sentence(int i, CheckRule rule) => find.descendant(
+      of: byId(SemanticsIds.checkDetailRule(i)),
+      matching: find.text(labelsOf(de).sentence(rule)),
+    );
+
+    testWidgets('German at 2.0 on 360 × 780: the shortest and the longest '
+        'draw whole', (tester) async {
+      final of = check(rules: const [short, long]);
+      await pump(
+        tester,
+        shown(of, now: running([for (final r in of.rules) result(r)])),
+        locale: const Locale('de'),
+        scale: 2.0,
+      );
+      expect(tester.takeException(), isNull);
+      expect(plain(labelsOf(de).sentence(short)), 'Gym · mindestens 5 Mal');
+      for (final (i, rule) in [(0, short), (1, long)]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          sentence(i, rule),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: 'rule $i');
+      }
+      final lines = tester
+          .renderObject<RenderParagraph>(sentence(1, long))
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: labelsOf(de).sentence(long).length,
+            ),
+          )
+          .map((box) => box.top)
+          .toSet()
+          .length;
+      expect(lines, greaterThan(2), reason: 'a sentence past the old cap');
+    });
+
+    testWidgets('one rule\'s row is one height across its states, its meter '
+        'where the caption\'s reserve leaves it', (tester) async {
+      final of = check(rules: const [long]);
+      final heights = <String, double>{};
+      final meters = <String, double>{};
+      for (final (name, now) in [
+        ('open', running([result(long)])),
+        (
+          'on course',
+          running([result(long, planned: 4)], hint: CheckHint.onCourse),
+        ),
+        ('behind', running([result(long, value: 1, behind: true)])),
+        (
+          'kept',
+          running([
+            result(long, value: 5, state: CheckRuleState.secured),
+          ], state: CheckPeriodState.kept),
+        ),
+        (
+          'missed',
+          running([
+            result(long, value: 0, state: CheckRuleState.lost),
+          ], state: CheckPeriodState.missed),
+        ),
+        (
+          'not counted',
+          running([result(long)], state: CheckPeriodState.excused),
+        ),
+      ]) {
+        await pump(
+          tester,
+          shown(of, now: now),
+          locale: const Locale('de'),
+          scale: 2.0,
+        );
+        final row = byId(SemanticsIds.checkDetailRule(0));
+        heights[name] = tester.getSize(row).height;
+        // The meter is the primitive's own private box: found by its type's
+        // name, its top measured from the row's.
+        final meter = find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_FormMeter',
+          ),
+        );
+        meters[name] = tester.getTopLeft(meter).dy - tester.getTopLeft(row).dy;
+      }
+      expect(heights.values.toSet(), hasLength(1), reason: '$heights');
+      expect(meters.values.toSet(), hasLength(1), reason: '$meters');
+    });
+  });
+
+  group('the Now heading reserves its lines (look review 3)', () {
+    double headingHeight(WidgetTester tester, String name) =>
+        tester.getSize(find.bySemanticsLabel(RegExp('^$name, '))).height;
+
+    testWidgets('German at 2.0, a monthly check: one height whatever word '
+        'it shows', (tester) async {
+      final handle = tester.ensureSemantics();
+      final monthly = check(period: TargetPeriod.month);
+      final rule = monthly.rules.single;
+      final month = (
+        start: DateTime.utc(2026, 12),
+        end: DateTime.utc(2026, 12, 31),
+      );
+      CheckPeriodResult inMonth(CheckPeriodState state) => CheckPeriodResult(
+        start: month.start,
+        end: month.end,
+        state: state,
+        running: true,
+        rules: [result(rule)],
+        fraction: 0.6,
+      );
+      final heights = <String, double>{};
+      for (final (word, state) in [
+        (
+          de.calendarCheckStateOpen,
+          shown(monthly, now: inMonth(CheckPeriodState.open)),
+        ),
+        (
+          de.calendarCheckStateNotCounted,
+          shown(monthly, now: inMonth(CheckPeriodState.excused)),
+        ),
+        (
+          de.calendarCheckStatePaused,
+          shown(
+            check(period: TargetPeriod.month, enabled: false),
+            now: inMonth(CheckPeriodState.open),
+          ),
+        ),
+        (
+          de.calendarCheckStateKept,
+          shown(monthly, now: inMonth(CheckPeriodState.kept)),
+        ),
+        (
+          de.reportGoalMissed,
+          shown(monthly, now: inMonth(CheckPeriodState.missed)),
+        ),
+      ]) {
+        await pump(tester, state, locale: const Locale('de'), scale: 2.0);
+        expect(find.text(FormSectionLabel.capitals(word)), findsOneWidget);
+        heights[word] = headingHeight(tester, de.overviewPeriodThisMonth);
+      }
+      expect(heights.values.toSet(), hasLength(1), reason: '$heights');
+      handle.dispose();
+    });
+
+    // One line is the label's 14 dp line scaled, over its 6 dp foot: 20 at
+    // 1.0, 34 at 2.0; German's two at 2.0 are 62.
+    for (final (scale, height) in [(1.0, 20.0), (2.0, 34.0)]) {
+      testWidgets('English at $scale stays one line', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pump(
+          tester,
+          shown(
+            check(period: TargetPeriod.month),
+            now: running([
+              result(check().rules.single),
+            ], state: CheckPeriodState.excused),
+          ),
+          scale: scale,
+        );
+        expect(
+          headingHeight(tester, en.overviewPeriodThisMonth),
+          moreOrLessEquals(height, epsilon: 0.01),
+        );
+        handle.dispose();
       });
     }
   });
@@ -806,6 +1045,17 @@ void main() {
         scale: 2.0,
       );
       expect(tester.takeException(), isNull);
+      for (var i = 0; i < of.rules.length; i++) {
+        final sentence = find.descendant(
+          of: byId(SemanticsIds.checkDetailRule(i)),
+          matching: find.text(labelsOf(de).sentence(long)),
+        );
+        expect(
+          tester.renderObject<RenderParagraph>(sentence).didExceedMaxLines,
+          isFalse,
+          reason: 'rule $i',
+        );
+      }
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

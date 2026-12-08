@@ -1278,19 +1278,24 @@ class CheckLabels {
   /// of {target}, {state}", the units said and the period in words, as the
   /// Report's period rows say theirs — "from 7 December to 13 December",
   /// "Monday, December 7" — never the drawn label's dash and short month.
-  String periodSpoken(CheckPeriodResult period, CalendarCheck check) =>
-      l10n.reportDetailPeriodSpoken(
-        switch (check.period) {
-          TargetPeriod.day => _dayTitle.format(period.start),
-          TargetPeriod.week => _report.yearSpanSpoken(period.start, period.end),
-          _ => periodLabel(period, check.period),
-        },
-        _periodRowFacts(
-          period,
-          check,
-          spoken: true,
-        ).join(ReportLabels.spokenSeparator),
-      );
+  /// [kind] is what [period] was judged per where [check] has since moved
+  /// to another period (a check's page between an edit and its read).
+  String periodSpoken(
+    CheckPeriodResult period,
+    CalendarCheck check, {
+    TargetPeriod? kind,
+  }) => l10n.reportDetailPeriodSpoken(
+    switch (kind ?? check.period) {
+      TargetPeriod.day => _dayTitle.format(period.start),
+      TargetPeriod.week => _report.yearSpanSpoken(period.start, period.end),
+      _ => periodLabel(period, kind ?? check.period),
+    },
+    _periodRowFacts(
+      period,
+      check,
+      spoken: true,
+    ).join(ReportLabels.spokenSeparator),
+  );
 
   List<String> _periodRowFacts(
     CheckPeriodResult period,
