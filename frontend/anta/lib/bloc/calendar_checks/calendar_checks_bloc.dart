@@ -264,7 +264,51 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
           (store) => store.setEnabled(id, enabled),
         );
         done?.complete(written);
+      case ChecksLeaveOutRequested(:final done):
+        var outcome = CheckLeaveOutOutcome.refused;
+        await _write('leave out', (store) async {
+          outcome = await _leaveOut(store, event);
+          return outcome != CheckLeaveOutOutcome.refused;
+        });
+        done?.complete(outcome);
     }
+  }
+
+  /// [request] applied to its check as stored now, in this one-at-a-time
+  /// handler (EI): an edit queued before the press has landed, so its
+  /// period is the one judged and its fields are the ones kept. Left out,
+  /// the period's start joins the set; counted again, every stored day the
+  /// period holds leaves it, since a stored day need not be its start once
+  /// the week start has moved. Counting again is never past the cap.
+  Future<CheckLeaveOutOutcome> _leaveOut(
+    CalendarCheckService store,
+    ChecksLeaveOutRequested request,
+  ) async {
+    final check = CalendarChecks.byId(request.id);
+    if (check == null || !check.isReadable) {
+      return CheckLeaveOutOutcome.refused;
+    }
+    // The sheet's figures and words were a [request.kind]'s: under another
+    // period its start would leave out a whole month under a week's words
+    // (DZ). Nothing is said — the read under the new period closes it.
+    if (check.period != request.kind) return CheckLeaveOutOutcome.nothingToSend;
+    final excused = request.leaveOut
+        ? {...check.excused, request.start}
+        : {
+            for (final day in check.excused)
+              if (day.isBefore(request.start) || day.isAfter(request.end)) day,
+          };
+    // Past the cap the store keeps the newest days, and would drop this one
+    // or the oldest unsaid (CV).
+    if (excused.length > CheckMetrics.maxExcused) {
+      return CheckLeaveOutOutcome.refused;
+    }
+    if (setEquals(excused, check.excused)) {
+      return CheckLeaveOutOutcome.nothingToSend;
+    }
+    return await _save(store, check.copyWith(excused: excused))
+        ? CheckLeaveOutOutcome.written
+        : CheckLeaveOutOutcome.refused;
   }
 
   /// Runs [write] against the store once it has resolved; `false` with no

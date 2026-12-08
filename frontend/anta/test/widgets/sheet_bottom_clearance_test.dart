@@ -38,6 +38,8 @@ import 'package:anta/widgets/calendar_check_number_sheet.dart';
 import 'package:anta/widgets/calendar_check_notice_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
+import 'package:anta/bloc/calendar_checks/calendar_checks_event.dart'
+    show CheckLeaveOutOutcome;
 import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/widgets/calendar_check_period_sheet.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
@@ -1018,7 +1020,7 @@ void main() {
         period: period,
         kind: TargetPeriod.week,
         eventOf: (_) => null,
-        onLeaveOut: (_) async => true,
+        onLeaveOut: (_) async => CheckLeaveOutOutcome.written,
         onOpenEvent: (_, _) {},
       ),
     );

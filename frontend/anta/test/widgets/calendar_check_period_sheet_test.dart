@@ -320,6 +320,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(titleOf(tester), endsWith('2026'));
     });
+
+    testWidgets('a week of another year keeps its year while the sheet closes '
+        'on the check gone', (tester) async {
+      final start = DateTime.utc(2025, 12, 8);
+      final end = DateTime.utc(2025, 12, 14);
+      final rules = [result(three, 3, CheckRuleState.satisfied)];
+      await open(
+        tester,
+        CheckEvidence(
+          period: period(rules, start: start, end: end),
+          rules: [CheckRuleEvidence(result: rules[0], rows: const [])],
+        ),
+      );
+      final title = plain(
+        en.calendarCheckSpanOfYear(
+          ReportLabels(en).weekSpan(start, end),
+          '2025',
+        ),
+      );
+      expect(titleOf(tester), title);
+      states.set(const CheckDetailGone());
+      await tester.pump();
+      expect(titleOf(tester), title);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(CheckPeriodRobot(tester).sheet, findsOneWidget);
+      expect(titleOf(tester), title);
+      await tester.pumpAndSettle();
+      expect(CheckPeriodRobot(tester).sheet, findsNothing);
+    });
   });
 
   group('closing', () {
@@ -567,6 +596,38 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+    });
+
+    testWidgets('nothing sent gives the row back at once and says nothing; a '
+        'second press asks again', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept());
+      await robot.tapExclude();
+      expect(robot.action.onTap, isNull);
+      outcome.answerNothingSent();
+      await tester.pump();
+      expect(robot.action.onTap, isNotNull);
+      expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      await robot.tapExclude();
+      expect(outcome.writes, [true, true]);
+    });
+
+    // The review's case (R3, point 2): the store moved to another period
+    // and back before the page's bloc heard the first move, so its re-read
+    // found the check it had and emitted nothing — no state follows the
+    // press that sent nothing.
+    testWidgets('nothing sent, and the page\'s bloc emits nothing after: the '
+        'row is not left held', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept());
+      await robot.tapExclude();
+      outcome.answerNothingSent();
+      // The same state again: the bloc's re-read found the check it had.
+      states.set(shown(kept()));
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsOneWidget);
+      expect(robot.action.onTap, isNotNull);
     });
 
     group('held while the check is not judged per the sheet\'s kind (DZ)', () {

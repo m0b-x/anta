@@ -15,7 +15,13 @@ final RegExp _weakBind = RegExp(r'(?<=[\p{L}.]) (?=\d)', unicode: true);
 /// cannot fit its line the paragraph has no break to take and breaks inside
 /// a word ("mindestens 15|0 Min."), which reads worse than the binds'
 /// stranded figure. A run gives back its word→figure binds first, then,
-/// for each piece still too wide, every bind of that piece.
+/// for each piece still too wide, every bind of that piece — the one
+/// before a separator's dot (`ReportLabels.separator`) included, so a word
+/// wider than its line on its own can start the next line with the dot.
+///
+/// It gives back U+00A0 alone, the one bind the checks' labels use: a run
+/// bound with another no-break character (U+202F, U+2060) is kept whole,
+/// however wide.
 ///
 /// [widthOf] measures a run as it is drawn — the caller's style and scale.
 /// A run that fits is kept as it was, and no character but a no-break space

@@ -5,6 +5,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bloc/calendar_checks/calendar_check_detail_state.dart';
+import '../bloc/calendar_checks/calendar_checks_event.dart'
+    show CheckLeaveOutOutcome;
 import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
@@ -70,13 +72,12 @@ class CalendarCheckPeriodSheet extends StatefulWidget {
   /// row then opens nothing.
   final CalendarEvent? Function(String eventId) eventOf;
 
-  /// Leaves the period out (`true`) or counts it again. `false` is a
-  /// refusal the sheet says aloud and gives the row back after. `true` is a
-  /// write the store took, or one the page did not send because the check
-  /// is no longer judged per [kind] (DZ): either way the row stays held
-  /// until a settled state shows where the period stands — the new kind's,
-  /// which closes the sheet, or its own kind's put back, which releases it.
-  final Future<bool> Function(bool leaveOut) onLeaveOut;
+  /// Leaves the period out (`true`) or counts it again. A refusal is said
+  /// aloud and gives the row back after; nothing sent gives it back at once
+  /// — under another kind the state itself holds it (DZ), and the read
+  /// under that kind closes the sheet; a write the store took holds it
+  /// until a settled state shows where the period stands.
+  final Future<CheckLeaveOutOutcome> Function(bool leaveOut) onLeaveOut;
 
   /// Opens [event]'s detail sheet on [day], over this sheet.
   final void Function(CalendarEvent event, DateTime day) onOpenEvent;
@@ -88,7 +89,7 @@ class CalendarCheckPeriodSheet extends StatefulWidget {
     required CheckPeriodResult period,
     required TargetPeriod kind,
     required CalendarEvent? Function(String eventId) eventOf,
-    required Future<bool> Function(bool leaveOut) onLeaveOut,
+    required Future<CheckLeaveOutOutcome> Function(bool leaveOut) onLeaveOut,
     required void Function(CalendarEvent event, DateTime day) onOpenEvent,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -145,12 +146,12 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
   ModalRoute<dynamic>? _route;
 
   /// From the press until the write's outcome shows: the action row is
-  /// disabled in place. Released by a refusal, by evidence that shows what
-  /// was asked for, or — once the write was taken — by a later state no
-  /// longer reading, whose read ended without showing it. A read landing
-  /// before the write has answered releases nothing: it may be one that
-  /// has nothing to do with the write, and a second press would send a
-  /// second write.
+  /// disabled in place. Released by a refusal, by an answer that nothing
+  /// was sent, by evidence that shows what was asked for, or — once the
+  /// write was taken — by a later state no longer reading, whose read
+  /// ended without showing it. A read landing before the write has
+  /// answered releases nothing: it may be one that has nothing to do with
+  /// the write, and a second press would send a second write.
   bool _writing = false;
 
   /// The write was taken: a later state no longer reading has seen it.
@@ -189,20 +190,31 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       ? state.categoriesRevision
       : CalendarCategories.revision;
 
+  /// The title last drawn from a shown state.
+  ({DateTime today, int revision})? _shownTitle;
+
   /// What the title reads of [state], so the header rebuilds when the day
   /// moves — a closed week starts naming its year at New Year — and on no
-  /// other state. Before a read the period's middle day stands for today:
-  /// the title then names no year it might drop a frame later.
-  ({DateTime today, int revision}) _titleOf(CheckDetailState state) => (
-    today: switch (state) {
-      CheckDetailShown(:final today) => today,
-      _ => CalendarCheckPeriods(
-        widget.kind,
-        weekStart: widget.period.start.weekday,
-      ).middleOf(widget.period.start),
-    },
-    revision: _revisionOf(state),
-  );
+  /// other state. Before the first shown state the period's middle day
+  /// stands for today: the title then names no year it might drop a frame
+  /// later. After it a state that shows nothing — the check gone, the
+  /// sheet closing — keeps the title last drawn, its year included.
+  ({DateTime today, int revision}) _titleOf(CheckDetailState state) {
+    if (state is CheckDetailShown) {
+      return _shownTitle = (
+        today: state.today,
+        revision: state.categoriesRevision,
+      );
+    }
+    return _shownTitle ??
+        (
+          today: CalendarCheckPeriods(
+            widget.kind,
+            weekStart: widget.period.start.weekday,
+          ).middleOf(widget.period.start),
+          revision: CalendarCategories.revision,
+        );
+  }
 
   CheckLabels _labelsFor(AppLocalizations l10n, int revision) {
     final kept = _labels;
@@ -277,18 +289,26 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       _taken = false;
       _leavingOut = leaveOut;
     });
-    bool taken;
+    CheckLeaveOutOutcome outcome;
     try {
-      taken = await widget.onLeaveOut(leaveOut);
+      outcome = await widget.onLeaveOut(leaveOut);
     } catch (e, st) {
       debugPrint('[CalendarCheckPeriodSheet] write failed: $e\n$st');
-      taken = false;
+      outcome = CheckLeaveOutOutcome.refused;
     }
     if (!mounted || _closed) return;
-    if (!taken) {
-      OverlaySnackbar.show(context, l10n.calendarCheckSaveFailed);
-      setState(() => _writing = false);
-      return;
+    switch (outcome) {
+      case CheckLeaveOutOutcome.refused:
+        OverlaySnackbar.show(context, l10n.calendarCheckSaveFailed);
+        setState(() => _writing = false);
+        return;
+      // Nothing was written, so no read owes the sheet a state: a hold
+      // waiting on one could last for good (CU).
+      case CheckLeaveOutOutcome.nothingToSend:
+        setState(() => _writing = false);
+        return;
+      case CheckLeaveOutOutcome.written:
+        break;
     }
     _taken = true;
     // The read after the write may already have landed.

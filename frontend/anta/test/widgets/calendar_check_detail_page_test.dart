@@ -143,6 +143,18 @@ class _PublishingStore implements CalendarCheckService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// A [_PublishingStore] whose saves wait on [gate] while it is set: a write
+/// held in the list's bloc, as an editor's Save still being written.
+class _HeldStore extends _PublishingStore {
+  Completer<void>? gate;
+
+  @override
+  Future<bool> save(CalendarCheck check) async {
+    await gate?.future;
+    return super.save(check);
+  }
+}
+
 /// Every event the list's bloc is handed, in order.
 class _ChecksEvents extends BlocObserver {
   final List<Object?> events = [];
@@ -731,13 +743,15 @@ void main() {
       expect(CalendarChecks.byId('named')!.excused, {outside});
     });
 
-    testWidgets('a gone check answers false', (tester) async {
+    testWidgets('a gone check is refused', (tester) async {
       await openChecks(tester, checks: _PublishingStore());
       await openCheck(tester, 'named');
       await openPeriodRow(tester, lastWeek);
       final opened = tester.widget<CalendarCheckPeriodSheet>(sheet());
       seed([unnamed]);
-      expect(await opened.onLeaveOut(true), isFalse);
+      final answer = opened.onLeaveOut(true);
+      await settle(tester);
+      expect(await answer, CheckLeaveOutOutcome.refused);
       await settle(tester);
       await tester.pumpAndSettle();
       expect(sheet(), findsNothing);
@@ -757,7 +771,7 @@ void main() {
       ),
     );
 
-    testWidgets('at the cap of left-out days, leaving out sends nothing, is '
+    testWidgets('at the cap of left-out days, leaving out writes nothing, is '
         'refused once and gives the row back', (tester) async {
       final log = _ChecksEvents();
       final previous = Bloc.observer;
@@ -773,7 +787,7 @@ void main() {
       await tester.tap(byId(SemanticsIds.checkPeriodExclude));
       await settle(tester);
       await tester.pump();
-      expect(log.events.whereType<ChecksSaveRequested>(), isEmpty);
+      expect(log.events.whereType<ChecksLeaveOutRequested>(), hasLength(1));
       expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
       expect(action(tester).onTap, isNotNull);
       expect(action(tester).label, en.calendarCheckLeaveOut('week'));
@@ -909,6 +923,50 @@ void main() {
       expect(sheet(), findsNothing);
       expect((states.state as CheckDetailShown).kind, TargetPeriod.month);
       expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+    });
+
+    // The review's probe (R3, point 1): the press is queued behind an edit
+    // the store has not taken yet, so at the press the store still says a
+    // week and the sheet's row is live.
+    testWidgets('a press queued behind an edit to the period still being '
+        'written is judged after it: the check ends monthly with nothing '
+        'left out (EI)', (tester) async {
+      final store = _HeldStore();
+      await openChecks(tester, checks: store);
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      final gate = store.gate = Completer<void>();
+      final done = Completer<bool>();
+      tester
+          .element(find.byType(CalendarCheckDetailPage))
+          .read<CalendarChecksBloc>()
+          .add(
+            ChecksSaveRequested(
+              CalendarChecks.byId(
+                'named',
+              )!.copyWith(period: TargetPeriod.month),
+              done: done,
+            ),
+          );
+      await tester.pump();
+      expect(
+        action(tester).onTap,
+        isNotNull,
+        reason: 'the store has not moved',
+      );
+      await tester.tap(byId(SemanticsIds.checkPeriodExclude));
+      await tester.pump();
+
+      store.gate = null;
+      gate.complete();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(done.isCompleted, isTrue);
+      final stored = CalendarChecks.byId('named')!;
+      expect(stored.period, TargetPeriod.month);
+      expect(stored.excused, isEmpty);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      expect(sheet(), findsNothing);
     });
 
     for (final overEvent in [false, true]) {

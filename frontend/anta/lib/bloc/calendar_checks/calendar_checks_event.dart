@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 
 import '../../bloc/calendar/calendar_state.dart';
+import '../../constants/calendar_check_metrics.dart';
+import '../../constants/category_kinds.dart';
 import '../../models/calendar_check.dart';
 import '../../utils/calendar_check_periods.dart';
 
@@ -94,8 +96,8 @@ final class ChecksResumed extends ChecksEvent {
 ///
 /// [base] is the draft an edit's form opened with: given, the save lands on
 /// the check as the store holds it when the bloc reaches it, carrying only
-/// the units [check] changed from [base] (EH). A check page's writes,
-/// read from the store at the press, send none and are written whole.
+/// the units [check] changed from [base] (EH). A save with none is written
+/// whole.
 final class ChecksSaveRequested extends ChecksEvent {
   final CalendarCheck check;
   final CalendarCheck? base;
@@ -132,6 +134,47 @@ final class ChecksEnabledRequested extends ChecksEvent {
 
   @override
   List<Object?> get props => [id, enabled];
+}
+
+/// What a period sheet's press came to ([ChecksLeaveOutRequested]).
+enum CheckLeaveOutOutcome {
+  /// The store took the new set of left-out days.
+  written,
+
+  /// Nothing was sent: the check is judged per another period than the
+  /// sheet's now (DZ), or its set would not change.
+  nothingToSend,
+
+  /// The check is gone or unreadable, the set would pass
+  /// [CheckMetrics.maxExcused] (CV), or the store refused the write.
+  refused,
+}
+
+/// A period sheet's press (N): the period from [start] to [end] of the
+/// check with [id] left out ([leaveOut]) or counted again, as the sheet
+/// showed it — judged per [kind]. It carries what is wanted, never a copy
+/// of the check: the bloc reads the check as stored when it reaches the
+/// request, behind any write queued before it, and writes only the
+/// left-out days onto it (EI). [done] answers once, never with an error.
+final class ChecksLeaveOutRequested extends ChecksEvent {
+  final String id;
+  final DateTime start;
+  final DateTime end;
+  final bool leaveOut;
+  final TargetPeriod kind;
+  final Completer<CheckLeaveOutOutcome>? done;
+
+  const ChecksLeaveOutRequested(
+    this.id, {
+    required this.start,
+    required this.end,
+    required this.leaveOut,
+    required this.kind,
+    this.done,
+  });
+
+  @override
+  List<Object?> get props => [id, start, end, leaveOut, kind];
 }
 
 /// The bloc's own: the next slice of the reads begun by the fold of

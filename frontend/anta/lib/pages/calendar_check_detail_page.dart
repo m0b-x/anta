@@ -422,39 +422,28 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
     }
   }
 
-  /// The period sheet's one write (N): the live check with [period]'s
-  /// start left out, or — counted again — with every stored day the period
-  /// holds dropped, since a stored day need not be its start once the week
-  /// start has moved. The list's bloc writes it (BX); this page's bloc
-  /// hears it through the store, as every other write. False when the
-  /// check is gone or this build cannot read it, and — with nothing sent —
-  /// for a day past [CheckMetrics.maxExcused]: the check keeps the newest
-  /// left-out days, so the write would drop this one or the oldest unsaid.
-  /// Counting again is never refused. True with nothing sent when the live
-  /// check is no longer judged per [kind], the sheet's (DZ): the store is
-  /// ahead of this page's bloc, so the sheet may still show [kind]'s words
-  /// and a write would leave out a whole month under a week's. Nothing is
-  /// said: the read under the new kind closes the sheet.
-  Future<bool> _leaveOut(
+  /// The period sheet's one write (N), sent as what is wanted — never a
+  /// copy of the check made at the press, which, queued behind an edit
+  /// still being written, would be written last and undo it (EI). The
+  /// list's bloc applies it to the check as stored when it gets there
+  /// (BX); this page's bloc hears it through the store, as every other
+  /// write.
+  Future<CheckLeaveOutOutcome> _leaveOut(
     CheckPeriodResult period, {
     required TargetPeriod kind,
     required bool leaveOut,
   }) {
-    final check = CalendarChecks.byId(widget.id);
-    if (check == null || !check.isReadable || _checks.isClosed) {
-      return Future.value(false);
-    }
-    if (check.period != kind) return Future.value(true);
-    final excused = leaveOut
-        ? {...check.excused, period.start}
-        : {
-            for (final day in check.excused)
-              if (day.isBefore(period.start) || day.isAfter(period.end)) day,
-          };
-    if (excused.length > CheckMetrics.maxExcused) return Future.value(false);
-    final done = Completer<bool>();
+    if (_checks.isClosed) return Future.value(CheckLeaveOutOutcome.refused);
+    final done = Completer<CheckLeaveOutOutcome>();
     _checks.add(
-      ChecksSaveRequested(check.copyWith(excused: excused), done: done),
+      ChecksLeaveOutRequested(
+        widget.id,
+        start: period.start,
+        end: period.end,
+        leaveOut: leaveOut,
+        kind: kind,
+        done: done,
+      ),
     );
     return done.future;
   }

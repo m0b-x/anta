@@ -2352,6 +2352,183 @@ void main() {
       });
     });
 
+    // A period sheet's press, applied to the check as this bloc finds it
+    // stored when it reaches the press (EI).
+    group('a period left out or counted again (EI)', () {
+      final lastWeek = day(2026, 11, 23);
+      final lastWeekEnd = day(2026, 11, 29);
+
+      ChecksLeaveOutRequested press(
+        String id, {
+        bool leaveOut = true,
+        TargetPeriod kind = TargetPeriod.week,
+        Completer<CheckLeaveOutOutcome>? done,
+      }) => ChecksLeaveOutRequested(
+        id,
+        start: lastWeek,
+        end: lastWeekEnd,
+        leaveOut: leaveOut,
+        kind: kind,
+        done: done,
+      );
+
+      /// Hands [bloc] the press and waits for its answer and the relist it
+      /// queued.
+      Future<CheckLeaveOutOutcome> pressed(
+        CalendarChecksBloc bloc,
+        String id, {
+        bool leaveOut = true,
+        TargetPeriod kind = TargetPeriod.week,
+      }) async {
+        final done = Completer<CheckLeaveOutOutcome>();
+        bloc.add(press(id, leaveOut: leaveOut, kind: kind, done: done));
+        final outcome = await done.future;
+        await pumpEventQueue();
+        return outcome;
+      }
+
+      test('written: left out, the period\'s start joins the set; counted '
+          'again, every day the period holds leaves it', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        expect(await pressed(bloc, opened.id), CheckLeaveOutOutcome.written);
+        expect(CalendarChecks.byId(opened.id)!.excused, {lastWeek});
+
+        final outside = day(2026, 10, 1);
+        await store.save(
+          CalendarChecks.byId(
+            opened.id,
+          )!.copyWith(excused: {lastWeek, day(2026, 11, 25), outside}),
+        );
+        await pumpEventQueue();
+        expect(
+          await pressed(bloc, opened.id, leaveOut: false),
+          CheckLeaveOutOutcome.written,
+        );
+        expect(CalendarChecks.byId(opened.id)!.excused, {outside});
+      });
+
+      test('an edit queued before the press lands first, and the press is '
+          'judged against it: a new period sends nothing, another field '
+          'stays', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        final monthly = Completer<bool>();
+        final weekPressed = Completer<CheckLeaveOutOutcome>();
+        bloc
+          ..add(
+            ChecksSaveRequested(
+              opened.copyWith(period: TargetPeriod.month),
+              done: monthly,
+            ),
+          )
+          ..add(press(opened.id, done: weekPressed));
+        expect(await monthly.future, isTrue);
+        expect(await weekPressed.future, CheckLeaveOutOutcome.nothingToSend);
+        await pumpEventQueue();
+        var stored = CalendarChecks.byId(opened.id)!;
+        expect(stored.period, TargetPeriod.month);
+        expect(stored.excused, isEmpty);
+
+        final renamed = Completer<bool>();
+        final monthPressed = Completer<CheckLeaveOutOutcome>();
+        bloc
+          ..add(
+            ChecksSaveRequested(
+              CalendarChecks.byId(opened.id)!.copyWith(name: 'Legs'),
+              done: renamed,
+            ),
+          )
+          ..add(press(opened.id, kind: TargetPeriod.month, done: monthPressed));
+        expect(await renamed.future, isTrue);
+        expect(await monthPressed.future, CheckLeaveOutOutcome.written);
+        await pumpEventQueue();
+        stored = CalendarChecks.byId(opened.id)!;
+        expect(stored.name, 'Legs');
+        expect(stored.excused, {lastWeek});
+      });
+
+      test('nothing to send: the check judged per another period, or a set '
+          'that would not change — nothing written', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        await store.save(opened.copyWith(excused: {lastWeek}));
+        await pumpEventQueue();
+        final revision = CalendarChecks.revision;
+
+        expect(
+          await pressed(bloc, opened.id, kind: TargetPeriod.month),
+          CheckLeaveOutOutcome.nothingToSend,
+        );
+        expect(
+          await pressed(bloc, opened.id),
+          CheckLeaveOutOutcome.nothingToSend,
+        );
+        expect(CalendarChecks.revision, revision);
+        expect(CalendarChecks.byId(opened.id)!.excused, {lastWeek});
+
+        expect(
+          await pressed(bloc, opened.id, leaveOut: false),
+          CheckLeaveOutOutcome.written,
+        );
+        final counted = CalendarChecks.revision;
+        expect(
+          await pressed(bloc, opened.id, leaveOut: false),
+          CheckLeaveOutOutcome.nothingToSend,
+        );
+        expect(CalendarChecks.revision, counted);
+      });
+
+      test('refused past the cap (CV), nothing written', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        final full = {
+          for (var i = 0; i < CheckMetrics.maxExcused; i++)
+            day(2020, 1, 1).add(Duration(days: i)),
+        };
+        await store.save(opened.copyWith(excused: full));
+        await pumpEventQueue();
+        final revision = CalendarChecks.revision;
+
+        expect(await pressed(bloc, opened.id), CheckLeaveOutOutcome.refused);
+        expect(CalendarChecks.revision, revision);
+        expect(CalendarChecks.byId(opened.id)!.excused, full);
+      });
+
+      test('refused for a check gone or unreadable', () async {
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        seed([check('old', readable: false)]);
+        await pumpEventQueue();
+
+        expect(await pressed(bloc, 'ghost'), CheckLeaveOutOutcome.refused);
+        expect(await pressed(bloc, 'old'), CheckLeaveOutOutcome.refused);
+      });
+
+      test('refused when the store throws', () async {
+        captureLog();
+        seed([weekly]);
+        final failing = _FakeStore()..failWith = StateError('disk');
+        final bloc = build(_RecordingService(), checks: failing);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        expect(await pressed(bloc, weekly.id), CheckLeaveOutOutcome.refused);
+        expect(CalendarChecks.byId(weekly.id)!.excused, isEmpty);
+      });
+    });
+
     test('a create at the cap is refused', () async {
       for (var i = 0; i < CheckMetrics.maxChecks; i++) {
         expect(await store.create(draft('Check $i')), isNotNull);

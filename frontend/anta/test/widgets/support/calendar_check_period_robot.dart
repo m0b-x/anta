@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
+import 'package:anta/bloc/calendar_checks/calendar_checks_event.dart'
+    show CheckLeaveOutOutcome;
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -28,13 +30,19 @@ class CheckPeriodOutcome {
 
   /// Each write asked, `true` to leave out; answered through [answer].
   final List<bool> writes = [];
-  Completer<bool>? _pending;
+  Completer<CheckLeaveOutOutcome>? _pending;
 
   /// The events opened, with their days.
   final List<(CalendarEvent, DateTime)> opened = [];
 
-  /// Answers the write in flight.
-  void answer(bool taken) => _pending!.complete(taken);
+  /// Answers the write in flight: written when [taken], else refused.
+  void answer(bool taken) => _pending!.complete(
+    taken ? CheckLeaveOutOutcome.written : CheckLeaveOutOutcome.refused,
+  );
+
+  /// Answers the write in flight with nothing sent.
+  void answerNothingSent() =>
+      _pending!.complete(CheckLeaveOutOutcome.nothingToSend);
 }
 
 /// Drives the period sheet — [CalendarCheckPeriodSheet] — through its static
@@ -114,7 +122,9 @@ class CheckPeriodRobot {
                   eventOf: (id) => events[id],
                   onLeaveOut: (leaveOut) {
                     outcome.writes.add(leaveOut);
-                    return (outcome._pending = Completer<bool>()).future;
+                    return (outcome._pending =
+                            Completer<CheckLeaveOutOutcome>())
+                        .future;
                   },
                   onOpenEvent: (event, day) => outcome.opened.add((event, day)),
                 );
