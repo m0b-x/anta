@@ -109,6 +109,23 @@ Heights (360, measured ±1; the row's two-line name adds one label line, 20 dp a
 
 *(Six cells differ from the table above, which counted a paused row as a past one and took its 2.0 column from sample captions. A row is sized over every template its check can take (§2.5): a paused row on a running timeframe keeps the running templates behind "Paused · "; at English 2.0 "On course · 88 of 3 planned · 88 in a row" takes three lines and "Counts from Jan 28, 2026" two; German's past templates fit one. Record §7.1, "The face's fix pass A as built".)*
 
+*(As built since the record's BK, BL and BN — `3a350a97`: a row is as tall as its name and the caption lines it reserves, or the caption it shows when that is taller, so a two-line name no longer takes its second line out of the reserve and no caption is cut. Measured for the running week, forms 1 / 2 / 3:)*
+
+| Locale, scale, width | a one-line name | a two-line name |
+| --- | --- | --- |
+| en 1.0, both widths | 66 / 78 / 78 | 86 / 98 / 98 |
+| en 1.3, 360 | 100.8 / 112.8 / 112.8 | 126.8 / 138.8 / 138.8 |
+| en 1.3, 412 | 77.4 / 89.4 / 112.8 | 103.4 / 115.4 / 138.8 |
+| en 2.0, 360 | 176 / 152 / 152 | 216 / 192 / 192 |
+| en 2.0, 412 | 140 / 152 / 152 | 180 / 192 / 192 |
+| de 1.0, 360 | 66 / 96 / 96 | 86 / 116 / 116 |
+| de 1.0, 412 | 66 / 78 / 78 | 86 / 98 / 98 |
+| de 1.3 | 100.8 / 112.8 / 112.8 | 126.8 / 138.8 / 138.8 |
+| de 2.0, 360 | 176 / 188 / 188 | 216 / 228 / 228 |
+| de 2.0, 412 | 140 / 152 / 188 | 180 / 192 / 228 |
+
+*(A paused row and a period not counted wear the quiet meter (BN); "On course" counts no further than the target (BK). Record §7.1, "The face's third fix pass as built".)*
+
 ### 2.5 The row's words and its templates
 
 Separator ` · `, first figure bare where the unit is the measure's (the details spec's F); state words are the record's (§4.13). Existing keys reused where the wording is identical: `reportOfTotal`, `reportGoalMoreBy` / `MoreToday`, `reportGoalAmountMoreBy`, `reportGoalDone`, `reportGoalPlanned`, `reportGoalLimit`, `reportGoalStreak`, `reportGoalMissed`, `reportHours`.

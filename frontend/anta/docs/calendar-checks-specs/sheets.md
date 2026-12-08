@@ -145,6 +145,8 @@ TARGET
 
 Measured (360 × 780, edit, seven states: times · hours 2.5 · a text number · days 10 refused · at least 0 · all categories gone · a number missing): **596.0 dp** in every state at en 1.0, 661.0 at 1.3, the 717.6 clamp at 2.0; de 602.0 / 687.0 / clamp; 412 × 915: 596.0. A new rule (no Remove group) is 66 dp shorter, per open. What holds it: the sizers on Categories, Count and Number; the stepper's `widestValue` and `widestLabel`; the read-back slot; Remove disabled, never hidden. Without the sizers the de 1.3 sheet changed height on a menu answer (the number sheet's Use row, 48 → 66 dp, first run).
 
+*(As built since the record's BO, BP and BQ — `1e0b8fe7`: **580.0 dp** at en, de and ro 1.0 and on 412 × 915, 609.0 at en 1.3, 627.0 at de 1.3 (Count stacks, 66 dp), the 717.6 clamp at 2.0; a new rule is 66 dp shorter. What holds it now: the Count row's `valueTemplates` — one form in every state, stacked when any template drops (BO); Categories and Number as plain picker rows, as tall as the value an open brings (BP); the read-back's reserve of three lines (BQ); the stepper's `widestValue` and `widestLabel`; Remove disabled, never hidden. One height in every state of one open; an open that brings another number, or every category gone, changes only Categories, Number, the read-back's reserve and Remove. The suite pins the parts, not the sum. At 2.0 in German and Romanian a value that takes two lines under its label makes the slot 134 dp, and the other values sit centred in it — the record's §9.)*
+
 ### 3.4 The read-back
 
 `FormCaptionSlot(candidates: [...], child: FormCaption(text, error: <a problem>, padding: groupCaptionPadding, maxLines: CheckMetrics.readBackMaxLines (3)))`, `Semantics(liveRegion: true, identifier: check-rule-read-back)` around the child only.
@@ -214,9 +216,13 @@ COUNT IT AS
 
 Measured: the preview slot is 146 dp at 1.0 and 1.3 (three 48 dp rows + hairlines), 158 at 2.0 (52 dp single-line rows); the whole sheet **603.0 dp** in all six states at en and de 1.0, 627.0 (en) / 645.0 (de) at 1.3, the clamp at 2.0.
 
+*(As built — measured on `ad1c9122`; English 1.0 read 605.0 on the first build `1ffd852f` too: **605.0 dp** at en and de 1.0 and on 412 × 915, 629.0 at en 1.3, 647.0 at de 1.3, the clamp at 2.0. The preview's label reads "In your events" and keeps room for the counts 1, 19, 99, 119, 999, 1019 and 9999 — the record's BH.)*
+
 ### 4.3 With the keyboard
 
 At 360 × 780 with a 300 dp keyboard, typing the label: the preview is whole above the keyboard (160–306) and the field at 344–392; typing the pattern: preview 160–306 whole, field 393–441 (1.0; 1.3 alike, field bottom 461). At 2.0 the label field sits at 412–480 with the preview whole; the pattern field's caret is revealed by the framework on the device, which then scrolls the preview's section label off first (§9.4). At 412 × 915 / 336 dp everything shows with room to spare.
+
+*(As built — `ad1c9122`: at 1.0 the label row sits at 344.4–392.4 and the pattern row at 393.4–441.4 with the preview whole (160.4–306.4); at 1.3 the pattern row at 407.4–461.4. At 2.0 the label row is at 471.4–539.4, under a keyboard top at 480 — not the 412–480 above. Until the sheet reveals its focused field itself (the record's BY), a field at 2.0 is under the keyboard in a widget test; what the device's own reveal does there is the device pass's to see.)*
 
 ## 5. The notice sheet — `CalendarCheckNoticeSheet` (S5)
 
@@ -418,6 +424,8 @@ Nodes and words:
 | Notice (5 states) | 518.0 | 593.0 | clamp | 532.0 | 593.0 | 518.0 |
 
 No sheet changed height between its states in any cell.
+
+*(As built: **Rule, edit** 580.0 · 609.0 · clamp · 580.0 · 627.0 · 580.0 since `1e0b8fe7` (the record's BO, BP, BQ), and **Rule, new** 66 dp shorter in each; **Number** 605.0 · 629.0 · clamp · 605.0 · 647.0 · 605.0. The suites pin the parts — each row's height, the read-back's slot, the gap and the Remove row — not these sums; a sum moves with the number an open brings (BP). In §9.2, "Picker and menu rows": a sized menu row now takes one form in every state, so a choice adds neither air nor height at 1.0 and 1.3; what is left at 2.0 is in the record's §9.)*
 
 ### 9.2 What wraps, stacks or clamps
 
