@@ -17,6 +17,8 @@ import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/settings_reorder.dart';
 import 'package:anta/widgets/value_change_highlight.dart';
 
+import '../goldens/support/golden_fonts.dart';
+
 /// The grouped-row primitives every calendar sheet is built from. These pin
 /// the contract the `calendar-ui` skill states: an `identifier` lands on the
 /// row's own node together with its label and its tap, a two-target row keeps
@@ -6324,6 +6326,180 @@ void main() {
         ),
         throwsAssertionError,
       );
+    });
+  });
+
+  group('meter row reserving under its label', () {
+    setUpAll(loadGoldenFonts);
+
+    const oneLine = 'Gym';
+    // Two lines at 360 dp from 1.0 up, cut at two at 2.0.
+    const twoLines =
+        'Cardio, running and swimming at least five times every single week';
+    // Wraps past three lines at every scale, so it fills captionLines.
+    final full = List.filled(40, 'kept').join(' ');
+    const chartHeight = FormMetrics.rowLeadingSize;
+
+    FormMeterRow row({
+      required String label,
+      required String caption,
+      required int lines,
+      required bool chart,
+      bool reserve = true,
+    }) => FormMeterRow(
+      label: label,
+      caption: caption,
+      captionLines: lines,
+      fraction: chart ? null : 0.5,
+      chart: chart
+          ? const SizedBox(height: chartHeight, width: double.infinity)
+          : null,
+      reserveUnderLabel: reserve,
+      onTap: () {},
+      semanticsLabel: 'spoken',
+      identifier: 'reserving-row',
+    );
+
+    Future<double> heightOf(
+      WidgetTester tester,
+      FormMeterRow of, {
+      required double scale,
+    }) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 780);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ListView(
+              children: [
+                FormRowGroup(trailingGap: false, children: [of]),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      return tester.getSize(find.byType(FormMeterRow)).height;
+    }
+
+    testWidgets('the row is as tall as its label as laid out plus its '
+        'caption lines and its meter or chart, whatever the caption says', (
+      tester,
+    ) async {
+      for (final scale in const [1.0, 1.3, 2.0]) {
+        final scaler = TextScaler.linear(scale);
+        for (final (label, labelLines) in const [(oneLine, 1), (twoLines, 2)]) {
+          for (final chart in const [false, true]) {
+            for (var lines = 1; lines <= 3; lines++) {
+              final at =
+                  '$scale, $labelLines-line label, chart $chart, '
+                  '$lines lines';
+              final short = await heightOf(
+                tester,
+                row(label: label, caption: 'Kept', lines: lines, chart: chart),
+                scale: scale,
+              );
+              expect(
+                tester.getSize(find.text(label)).height,
+                closeTo(
+                  labelLines * scaler.scale(FormMetrics.labelLineHeight),
+                  0.01,
+                ),
+                reason: at,
+              );
+              final whole = await heightOf(
+                tester,
+                row(label: label, caption: full, lines: lines, chart: chart),
+                scale: scale,
+              );
+              expect(whole, closeTo(short, 0.01), reason: at);
+              final expected =
+                  RowMetrics.twoLinePadding.vertical +
+                  labelLines * scaler.scale(FormMetrics.labelLineHeight) +
+                  lines * scaler.scale(FormMetrics.captionLineHeight) +
+                  FormMetrics.meterGap +
+                  (chart ? chartHeight : FormMetrics.meterHeight);
+              expect(
+                short,
+                closeTo(
+                  expected < FormMetrics.twoLineRowMinHeight
+                      ? FormMetrics.twoLineRowMinHeight
+                      : expected,
+                  0.01,
+                ),
+                reason: at,
+              );
+            }
+          }
+        }
+      }
+    });
+
+    testWidgets('one node: the reserve adds none', (tester) async {
+      final handle = tester.ensureSemantics();
+      await heightOf(
+        tester,
+        row(label: twoLines, caption: 'Kept', lines: 3, chart: false),
+        scale: 1.3,
+      );
+      final node = tester.getSemantics(
+        find.bySemanticsIdentifier('reserving-row'),
+      );
+      expect(node.childrenCount, 0, reason: 'the row is one node');
+      expect(node.getSemanticsData().label, 'spoken');
+      handle.dispose();
+    });
+
+    testWidgets('without the flag the row keeps the heights it shipped '
+        'with', (tester) async {
+      final measured = <String>[];
+      for (final scale in const [1.0, 1.3, 2.0]) {
+        for (final label in const [oneLine, twoLines]) {
+          for (final chart in const [false, true]) {
+            for (final caption in ['Kept', full]) {
+              for (var lines = 1; lines <= 3; lines++) {
+                final height = await heightOf(
+                  tester,
+                  row(
+                    label: label,
+                    caption: caption,
+                    lines: lines,
+                    chart: chart,
+                    reserve: false,
+                  ),
+                  scale: scale,
+                );
+                measured.add(height.toStringAsFixed(1));
+              }
+            }
+          }
+        }
+      }
+      // Measured on the tree before the flag existed: scale × label × meter
+      // or chart × a short or a full caption × captionLines 1 to 3.
+      const shipped = [
+        '66.0', '84.0', '102.0', '66.0', '84.0', '102.0', //
+        '102.0', '120.0', '138.0', '102.0', '120.0', '138.0', //
+        '86.0', '86.0', '102.0', '86.0', '104.0', '122.0', //
+        '122.0', '122.0', '138.0', '122.0', '140.0', '158.0', //
+        '77.4', '100.8', '124.2', '77.4', '100.8', '124.2', //
+        '113.4', '136.8', '160.2', '113.4', '136.8', '160.2', //
+        '103.0', '103.0', '124.2', '103.0', '126.0', '149.0', //
+        '139.0', '139.0', '160.2', '139.0', '162.0', '185.0', //
+        '104.0', '140.0', '176.0', '104.0', '140.0', '176.0', //
+        '140.0', '176.0', '212.0', '140.0', '176.0', '212.0', //
+        '144.0', '144.0', '176.0', '144.0', '180.0', '216.0', //
+        '180.0', '180.0', '212.0', '180.0', '216.0', '252.0', //
+      ];
+      expect(measured, shipped);
     });
   });
 

@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/calendar_check_metrics.dart';
@@ -14,7 +17,7 @@ import '../utils/report_labels.dart';
 import 'calendar_check_strip.dart';
 import 'form_rows.dart';
 import 'report_category_group.dart'
-    show reportCaptionLines, reportCaptionStyleOf;
+    show ReportTagCaptions, reportCaptionLines, reportCaptionStyleOf;
 import 'report_detail_cues.dart';
 
 /// A check's row on the Checks page (`docs/calendar-checks-specs/pages.md`
@@ -94,12 +97,15 @@ class CalendarCheckListRow extends FormDividedRow {
     final form = formFor(check, timeframe.scale);
     final state = checkRowStateOf(summary, form);
     final paused = !check.enabled;
-    Color dim(Color color) => paused
-        ? color.withValues(alpha: color.a * FormMetrics.switchedOffTextAlpha)
-        : color;
     final focus = summary.focus;
+    // A period left out wears a paused check's fill, once: a bar at full
+    // ink under "Not counted" reads as progress where there is none.
+    final quiet = paused || focus?.state == CheckPeriodState.excused;
+    Color dim(Color color) =>
+        color.withValues(alpha: color.a * FormMetrics.switchedOffTextAlpha);
     // A full primary bar on a missed "at most" read as success (default E).
     final missed = focus?.state == CheckPeriodState.missed;
+    final fill = missed ? scheme.onSurfaceVariant : scheme.primary;
     final opens = onOpen != null;
     final glyph = state == null ? null : _StateGlyph.of(state);
     return FormMeterRow(
@@ -116,8 +122,9 @@ class CalendarCheckListRow extends FormDividedRow {
       ),
       caption: labels.caption(summary, timeframe, today: today),
       captionLines: captionLines,
+      reserveUnderLabel: true,
       fraction: form == CheckRowForm.onePeriod ? focus?.fraction ?? 0 : null,
-      meterColor: dim(missed ? scheme.onSurfaceVariant : scheme.primary),
+      meterColor: quiet ? dim(fill) : fill,
       chart: form == CheckRowForm.onePeriod
           ? null
           : CalendarCheckStrip(
@@ -197,30 +204,53 @@ enum _StateGlyph {
 
 /// The caption lines of each row of the Checks page (§2.5 "Templates", BC):
 /// the most any caption the row's own check can take wraps to at the
-/// caption width, so a row is as tall as its name and its definition let
-/// it be, and neither a value nor a neighbour moves it.
+/// caption width, or the caption it shows where a value the templates did
+/// not foresee wraps further — a row is as tall as its templates or its
+/// caption, whichever is more, since cut words are worse than a row that
+/// grows. Within its templates neither a value nor a neighbour moves it.
 ///
-/// The templates are strings built every call; what is kept is their
-/// layout, keyed on exactly what a layout reads — the width, the text
-/// scaler, the style, the direction and the strings themselves — in one
-/// bounded cache for every row. So two checks with the same templates are
-/// measured once, a step between timeframes whose templates are the same
-/// strings lays out nothing, and nothing is keyed on a timeframe, a day or
-/// a check's identity.
+/// The templates' answer is kept on the check instance with what the
+/// strings are a function of — its block, the timeframe, the day, the
+/// labels — and the layout's inputs, so a rebuild with the same checks
+/// builds no string. Below it the layouts are kept by the strings
+/// themselves in one bounded cache for every row: two checks with the same
+/// templates are measured once, and a step between timeframes whose
+/// templates are the same strings lays out nothing.
 class CalendarCheckCaptionLines {
   final LruCache<_LayoutKey, int> _layouts = LruCache(
     maxSize: CheckMetrics.captionLayoutCacheSize,
   );
 
-  int _layoutsDone = 0;
+  /// The captions shown, by the same key: one per row, a page and the step
+  /// before it.
+  final LruCache<_LayoutKey, int> _shown = LruCache(
+    maxSize: CheckMetrics.captionLayoutCacheSize,
+  );
 
-  /// How many template sets this memo has laid out: a suite counts what a
-  /// step or a second row costs.
+  /// Each check's last templates' answer, replaced when what it was a
+  /// function of changes; it lives as long as the check instance does.
+  final Expando<_KeptLines> _kept = Expando();
+
+  /// The widest of a list of dates' names, by the names joined: the
+  /// locale is in the names, the rest in [_widestIn].
+  final Map<String, String> _widest = {};
+  ({TextScaler scaler, TextStyle style, TextDirection direction})? _widestIn;
+
+  int _layoutsDone = 0;
+  int _templatesBuilt = 0;
+
+  /// How many template sets and captions this memo has laid out: a suite
+  /// counts what a step or a second row costs.
   @visibleForTesting
   int get layoutsDone => _layoutsDone;
 
+  /// How many times this memo has built a check's templates.
+  @visibleForTesting
+  int get templatesBuilt => _templatesBuilt;
+
   /// [summary]'s row's line count over [timeframe] in a group [groupWidth]
-  /// wide.
+  /// wide. [context] sits under the page's theme and `MediaQuery`: the
+  /// caption's style, the text scaler and the direction are read from it.
   int linesFor(
     BuildContext context, {
     required CheckSummary summary,
@@ -229,19 +259,73 @@ class CalendarCheckCaptionLines {
     required CheckLabels labels,
     required double groupWidth,
   }) {
-    final key = _LayoutKey(
-      width: CalendarCheckListRow.captionWidthOf(groupWidth),
-      scaler: MediaQuery.textScalerOf(context),
-      style: reportCaptionStyleOf(context),
-      direction: Directionality.of(context),
-      templates: labels.captionTemplates(
-        summary.check,
-        timeframe,
-        today: today,
+    final check = summary.check;
+    final width = CalendarCheckListRow.captionWidthOf(groupWidth);
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = reportCaptionStyleOf(context);
+    final direction = Directionality.of(context);
+    final kept = _kept[check];
+    final int templateLines;
+    if (kept != null &&
+        kept.block == summary.block &&
+        kept.timeframe == timeframe &&
+        kept.today == today &&
+        identical(kept.labels, labels) &&
+        kept.width == width &&
+        kept.scaler == scaler &&
+        kept.style == style &&
+        kept.direction == direction) {
+      templateLines = kept.lines;
+    } else {
+      _templatesBuilt++;
+      templateLines = _linesOf(
+        _layouts,
+        _LayoutKey(
+          width: width,
+          scaler: scaler,
+          style: style,
+          direction: direction,
+          templates: labels.captionTemplates(
+            check,
+            timeframe,
+            today: today,
+            block: summary.block,
+            widest: (days, format) =>
+                _widestDay(days, format, style, scaler, direction),
+          ),
+        ),
+      );
+      _kept[check] = _KeptLines(
         block: summary.block,
+        timeframe: timeframe,
+        today: today,
+        labels: labels,
+        width: width,
+        scaler: scaler,
+        style: style,
+        direction: direction,
+        lines: templateLines,
+      );
+    }
+    final caption = labels.caption(summary, timeframe, today: today);
+    if (caption.isEmpty) return templateLines;
+    return math.max(
+      templateLines,
+      _linesOf(
+        _shown,
+        _LayoutKey(
+          width: width,
+          scaler: scaler,
+          style: style,
+          direction: direction,
+          templates: [caption],
+        ),
       ),
     );
-    if (_layouts.get(key) case final lines?) return lines;
+  }
+
+  int _linesOf(LruCache<_LayoutKey, int> cache, _LayoutKey key) {
+    if (cache.get(key) case final lines?) return lines;
     final lines = reportCaptionLines(
       key.templates,
       style: key.style,
@@ -250,9 +334,56 @@ class CalendarCheckCaptionLines {
       width: key.width,
     );
     _layoutsDone++;
-    _layouts.put(key, lines);
+    cache.put(key, lines);
     return lines;
   }
+
+  /// The day of [days] whose date in [format] draws widest in the caption's
+  /// style (L1), each list measured once per scale, style and direction.
+  DateTime _widestDay(
+    List<DateTime> days,
+    DateFormat format,
+    TextStyle style,
+    TextScaler scaler,
+    TextDirection direction,
+  ) {
+    final measuredIn = (scaler: scaler, style: style, direction: direction);
+    if (measuredIn != _widestIn) {
+      _widestIn = measuredIn;
+      _widest.clear();
+    }
+    final names = [for (final day in days) format.format(day)];
+    final widest = _widest.putIfAbsent(
+      names.join('\n'),
+      () => ReportTagCaptions.widestOf(names, style, scaler, direction),
+    );
+    return days[names.indexOf(widest)];
+  }
+}
+
+/// What a check's templates' answer is a function of, and the answer.
+final class _KeptLines {
+  _KeptLines({
+    required this.block,
+    required this.timeframe,
+    required this.today,
+    required this.labels,
+    required this.width,
+    required this.scaler,
+    required this.style,
+    required this.direction,
+    required this.lines,
+  });
+
+  final CheckBlock? block;
+  final CheckTimeframe timeframe;
+  final DateTime today;
+  final CheckLabels labels;
+  final double width;
+  final TextScaler scaler;
+  final TextStyle style;
+  final TextDirection direction;
+  final int lines;
 }
 
 /// What one caption layout is a function of.

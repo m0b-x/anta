@@ -530,7 +530,7 @@ class CheckLabels {
         running: focus.running,
         value: result?.value,
         target: result?.target ?? 0,
-        planned: result?.planned,
+        planned: result == null ? null : _plannedUpToTarget(result),
         satisfied: focus.rules.where(_met).length,
         end: focus.end,
         lastDay: focus.end == today,
@@ -560,6 +560,18 @@ class CheckLabels {
       decided: summary.kept + summary.missed,
       open: running && summary.open > 0,
     );
+  }
+
+  /// What "On course" adds to the value: what is planned, up to an at-least
+  /// rule's target — "10 of 10 planned" where 31 are, since a plan past the
+  /// target adds nothing to the verdict, and the templates are sized at the
+  /// target's width. An at-most rule's figure is left as it is.
+  static num? _plannedUpToTarget(CheckRuleResult result) {
+    final planned = result.planned;
+    if (planned == null || result.rule.comparison != CheckComparison.atLeast) {
+      return planned;
+    }
+    return math.min(planned, result.target - (result.value ?? 0));
   }
 
   static bool _met(CheckRuleResult result) =>
@@ -647,11 +659,17 @@ class CheckLabels {
   /// Every caption [check]'s row can take over [timeframe] (the pages spec
   /// §2.5 "Templates"), from the code path [caption] takes: the rule's own
   /// target, the figures that vary in [ReportMetrics.goalTemplateDigit] —
-  /// the amount still needed at the target's digit count, a value one digit
-  /// more — the streak as
-  /// [ReportMetrics.goalTemplateStreak], the locale's longest weekday or
+  /// the amount still needed and "On course"'s figure at the target's digit
+  /// count, a value one digit more — the streak as
+  /// [ReportMetrics.goalTemplateStreak], the locale's widest weekday or
   /// short date for "by …". The row reserves the lines the widest of them
   /// wraps to, so its height never follows a value.
+  ///
+  /// [widest] picks the day of a list whose date in a format draws widest;
+  /// by default the one with the most characters, the proxy a caller with
+  /// no layout has. The Checks page hands in a measure of the drawn width
+  /// (L1): "May 28" is wider than "Jan 28", and Romanian "miercuri" and
+  /// "duminică" tie in characters.
   ///
   /// [block] is the check's block as the list sees it (`CheckSummary.block`,
   /// BC). A check stopped by what it is — every category gone, a pattern
@@ -666,7 +684,9 @@ class CheckLabels {
     CheckTimeframe timeframe, {
     required DateTime today,
     CheckBlock? block,
+    DateTime Function(List<DateTime> days, DateFormat format)? widest,
   }) {
+    final pick = widest ?? _longest;
     if (!check.isReadable ||
         check.rules.isEmpty ||
         block == CheckBlock.unreadable) {
@@ -695,7 +715,7 @@ class CheckLabels {
             r.number?.mode == CheckNumberMode.pattern,
       ))
         stateWord(CheckRowState.slowPattern),
-      line([_longestCountsFrom(today)]),
+      line([_longestCountsFrom(today, pick)]),
     ];
     if (form != CheckRowForm.onePeriod) {
       final most = _eights('${_mostPeriods(check.period, timeframe)}'.length);
@@ -731,7 +751,10 @@ class CheckLabels {
                   math.pow(10, CheckMetrics.targetDecimals);
     final short = eights(digits);
     final long = eights(digits + 1);
-    final ends = [_longestWeekdayEnd(today), _longestDateEnd(today)];
+    final ends = [
+      _longestWeekdayEnd(today, pick),
+      _longestDateEnd(today, pick),
+    ];
     List<String> facts(
       CheckRowState state, {
       bool running = false,
@@ -765,8 +788,14 @@ class CheckLabels {
         line(facts(CheckRowState.missed, running: true), streak: true),
         line(facts(CheckRowState.notCounted, running: true), streak: true),
         line(facts(CheckRowState.behind, running: true), streak: true),
+        // An at-least rule's "On course" counts up to the target, never
+        // past it: the value at the target's width, with its decimals.
         line(
-          facts(CheckRowState.onCourse, running: true, planned: 0),
+          facts(
+            CheckRowState.onCourse,
+            running: true,
+            value: rule.comparison == CheckComparison.atLeast ? short : long,
+          ),
           streak: true,
         ),
         line(facts(CheckRowState.open, running: true, needed: 0), streak: true),
@@ -825,16 +854,22 @@ class CheckLabels {
         _ => DateTime.monthsPerYear,
       };
 
-  /// The day the locale names longest, as a week's end: seven days from
-  /// the first of [today]'s year give every weekday.
-  DateTime _longestWeekdayEnd(DateTime today) => _longest([
+  /// The day the locale names widest by [pick], as a week's end: seven days
+  /// from the first of [today]'s year give every weekday.
+  DateTime _longestWeekdayEnd(
+    DateTime today,
+    DateTime Function(List<DateTime>, DateFormat) pick,
+  ) => pick([
     for (var i = 0; i < DateTime.daysPerWeek; i++)
       DateTime.utc(today.year, 1, 1 + i),
   ], _weekday);
 
-  /// The month the locale's short date writes longest, on a two-digit day,
-  /// as a month's or a year's end.
-  DateTime _longestDateEnd(DateTime today) => _longest([
+  /// The month the locale's short date writes widest by [pick], on a
+  /// two-digit day, as a month's or a year's end.
+  DateTime _longestDateEnd(
+    DateTime today,
+    DateTime Function(List<DateTime>, DateFormat) pick,
+  ) => pick([
     for (var m = 1; m <= DateTime.monthsPerYear; m++)
       DateTime.utc(today.year, m, _twoDigitDay),
   ], _dayMonth);
@@ -842,11 +877,14 @@ class CheckLabels {
   /// A day of the month every month has, written in two digits.
   static const int _twoDigitDay = 28;
 
-  String _longestCountsFrom(DateTime today) => l10n.calendarCheckCountsFromDay(
+  String _longestCountsFrom(
+    DateTime today,
+    DateTime Function(List<DateTime>, DateFormat) pick,
+  ) => l10n.calendarCheckCountsFromDay(
     _dayMonthYear.format(
-      _longest([
+      pick([
         for (var m = 1; m <= DateTime.monthsPerYear; m++)
-          DateTime.utc(today.year, m, 28),
+          DateTime.utc(today.year, m, _twoDigitDay),
       ], _dayMonthYear),
     ),
   );

@@ -93,6 +93,14 @@ class FormMeterRow extends FormDividedRow {
   /// scale.
   final Widget? compactLeading;
 
+  /// Whether the row reserves [captionLines] under its label as laid out —
+  /// one line or two — rather than under one label line. A name that wraps
+  /// then never uses up a reserved caption line, so the row keeps one height
+  /// whatever its caption says (the Checks page, where a check's name is
+  /// the user's own). Off by default: the Report's rows keep the reserve
+  /// they shipped with. Without [captionLines] it changes nothing.
+  final bool reserveUnderLabel;
+
   const FormMeterRow({
     super.key,
     this.leading,
@@ -112,6 +120,7 @@ class FormMeterRow extends FormDividedRow {
     this.chart,
     this.labelColor,
     this.semanticsHint,
+    this.reserveUnderLabel = false,
   }) : assert(
          fraction == null || chart == null,
          'a meter row draws a meter or a chart, not both',
@@ -210,13 +219,42 @@ class FormMeterRow extends FormDividedRow {
           ),
         ),
     ];
+    final reserved = reserveUnderLabel && lines != null;
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // The words as laid out plus the air the caption leaves of its
+        // lines, split above and below: one block, centred, as tall as the
+        // label and every reserved line whatever the caption says.
+        if (reserved)
+          LayoutBuilder(
+            builder: (context, constraints) => Padding(
+              padding: EdgeInsets.symmetric(
+                vertical:
+                    math.max(
+                      0.0,
+                      scaler.scale(FormMetrics.captionLineHeight) * lines -
+                          _captionHeight(
+                            context,
+                            captionText,
+                            captionStyle,
+                            lines,
+                            constraints.maxWidth,
+                          ),
+                    ) /
+                    2,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: words,
+              ),
+            ),
+          )
         // Under a chart no constant knows the row's height, so the reserved
         // caption lines are held around the words themselves, centred.
-        if (graphic != null && lines != null)
+        else if (graphic != null && lines != null)
           ConstrainedBox(
             constraints: BoxConstraints(
               minHeight:
@@ -251,7 +289,7 @@ class FormMeterRow extends FormDividedRow {
     );
     // A caption shorter than its lines leaves the spare one as air around
     // the centred content, never as a hole under it.
-    final minHeight = lines == null || graphic != null
+    final minHeight = lines == null || graphic != null || reserved
         ? FormMetrics.twoLineRowMinHeight
         : math.max(
             FormMetrics.twoLineRowMinHeight,
@@ -304,6 +342,42 @@ class FormMeterRow extends FormDividedRow {
         child: InkWell(onTap: onTap, child: row),
       ),
     );
+  }
+
+  /// [caption]'s height as its `Text` draws it [width] wide — the ambient
+  /// style merged as `Text` merges it, bold under the bold-text setting, the
+  /// same scale, direction, locale and line cap — so the air
+  /// [reserveUnderLabel] leaves around the words makes the row exactly its
+  /// reserve. A sizer laid out under the words would draw the name twice
+  /// in the tree, its state glyph with it.
+  static double _captionHeight(
+    BuildContext context,
+    String? caption,
+    TextStyle style,
+    int lines,
+    double width,
+  ) {
+    if (caption == null) return 0;
+    final ambient = DefaultTextStyle.of(context);
+    var effective = ambient.style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: caption, style: effective),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: lines,
+      ellipsis: '…',
+      locale: Localizations.maybeLocaleOf(context),
+      textWidthBasis: ambient.textWidthBasis,
+      textHeightBehavior:
+          ambient.textHeightBehavior ??
+          DefaultTextHeightBehavior.maybeOf(context),
+    )..layout(maxWidth: width);
+    final height = painter.height;
+    painter.dispose();
+    return height;
   }
 }
 

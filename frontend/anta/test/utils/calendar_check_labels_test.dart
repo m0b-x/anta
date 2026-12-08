@@ -1290,6 +1290,112 @@ void main() {
       expect(templates.any((t) => t.startsWith('Counts from ')), isTrue);
     });
 
+    CheckSummary onCourse(
+      CheckRule rule, {
+      required num value,
+      required num planned,
+    }) {
+      final check = checkOf([rule]);
+      return onePeriod(
+        check,
+        periodOf(
+          check,
+          thisWeek.start,
+          thisWeek.end,
+          state: CheckRowState.onCourse,
+          running: true,
+          values: [value],
+          planned: planned,
+        ),
+        streak: ReportMetrics.goalTemplateStreak,
+      );
+    }
+
+    test('"On course" counts up to the target, never past it, in the '
+        'caption and the spoken label; an "at most" rule is untouched', () {
+      final en = labelsIn('en');
+      String captionOf(CheckSummary summary) =>
+          plain(en.caption(summary, thisWeek, today: today));
+      String spokenOf(CheckSummary summary) =>
+          plain(en.spoken(summary, thisWeek, today: today));
+      const ten = CheckRule(target: 10);
+      final over = onCourse(ten, value: 0, planned: 31);
+      expect(captionOf(over), startsWith('On course · 10 of 10 planned'));
+      expect(spokenOf(over), contains('10 of 10 planned'));
+      expect(spokenOf(over), isNot(contains('31')));
+      expect(
+        captionOf(onCourse(ten, value: 3, planned: 4)),
+        startsWith('On course · 7 of 10 planned'),
+      );
+      const hours = CheckRule(measure: CheckMeasure.hours, target: 2.5);
+      expect(
+        captionOf(onCourse(hours, value: 1, planned: 1.25)),
+        startsWith('On course · 2.25 h of 2.5 h planned'),
+      );
+      expect(
+        captionOf(onCourse(hours, value: 1, planned: 4)),
+        startsWith('On course · 2.5 h of 2.5 h planned'),
+      );
+      const limit = CheckRule(
+        measure: CheckMeasure.missed,
+        comparison: CheckComparison.atMost,
+        target: 2,
+      );
+      expect(
+        captionOf(onCourse(limit, value: 1, planned: 3)),
+        startsWith('On course · 4 of 2 planned'),
+      );
+    });
+
+    test('no real "On course" caption is longer than its template, for '
+        'targets of one to three digits, whole and decimal', () {
+      for (final locale in const ['en', 'de', 'ro']) {
+        final labels = labelsIn(locale);
+        final course = labels.stateWord(CheckRowState.onCourse);
+        for (final rule in const [
+          CheckRule(target: 1),
+          CheckRule(target: 9),
+          CheckRule(target: 10),
+          CheckRule(target: 99),
+          CheckRule(target: 100),
+          CheckRule(target: 999),
+          CheckRule(measure: CheckMeasure.hours, target: 2.5),
+          CheckRule(measure: CheckMeasure.hours, target: 9.75),
+          CheckRule(measure: CheckMeasure.hours, target: 12.5),
+          CheckRule(measure: CheckMeasure.minutes, target: 150),
+          CheckRule(
+            measure: CheckMeasure.number,
+            target: 99.5,
+            number: CheckNumber(key: 'km'),
+          ),
+          CheckRule(
+            measure: CheckMeasure.number,
+            target: 999.25,
+            number: CheckNumber(key: 'km'),
+          ),
+        ]) {
+          final template = labels
+              .captionTemplates(checkOf([rule]), thisWeek, today: today)
+              .singleWhere((t) => t.startsWith(course));
+          final target = rule.target;
+          for (final value in <num>[0, 1, target / 3, target - 0.25, target]) {
+            for (final planned in <num>[0, 0.75, target / 3, target, 1000]) {
+              final text = labels.caption(
+                onCourse(rule, value: value, planned: planned),
+                thisWeek,
+                today: today,
+              );
+              expect(
+                text.length,
+                lessThanOrEqualTo(template.length),
+                reason: '"$text" outgrows "$template"',
+              );
+            }
+          }
+        }
+      }
+    });
+
     test('a template writes the rule\'s own target and the value in 8s', () {
       final en = labelsIn('en');
       List<String> of(CheckRule rule) => en

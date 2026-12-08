@@ -1,5 +1,7 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
@@ -16,6 +18,10 @@ import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/widgets/calendar_check_list_row.dart';
 import 'package:anta/widgets/calendar_check_strip.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/report_category_group.dart'
+    show reportCaptionLines, reportCaptionStyleOf;
+
+import '../goldens/support/golden_fonts.dart';
 
 /// A check's row on the Checks page (`docs/calendar-checks-specs/pages.md`
 /// §2.4, §5, §7.2): each state's glyph and colour role, the meter and the
@@ -277,6 +283,29 @@ void main() {
         summary(weekly, state: CheckPeriodState.missed, running: false),
       );
       expect(meter(tester).meterColor, light.onSurfaceVariant);
+    });
+
+    testWidgets('a period not counted wears a paused check\'s fill, dimmed '
+        'once when the check is paused too; the name keeps full ink', (
+      tester,
+    ) async {
+      final quiet = light.primary.withValues(
+        alpha: light.primary.a * FormMetrics.switchedOffTextAlpha,
+      );
+      for (final (enabled, state, fill) in [
+        (true, CheckPeriodState.kept, light.primary),
+        (true, CheckPeriodState.missed, light.onSurfaceVariant),
+        (true, CheckPeriodState.excused, quiet),
+        (false, CheckPeriodState.open, quiet),
+        (false, CheckPeriodState.excused, quiet),
+      ]) {
+        await pump(
+          tester,
+          summary(check(enabled: enabled), state: state, running: false),
+        );
+        expect(meter(tester).meterColor, fill, reason: '$enabled $state');
+        if (enabled) expect(meter(tester).labelColor, isNull);
+      }
     });
 
     testWidgets('a newer version\'s row is form 1 on a bare track, even in '
@@ -750,5 +779,831 @@ void main() {
       CalendarCheckListRow.captionWidthOf(328),
       328 - RowMetrics.groupInset - FormMetrics.rowEndPadding,
     );
+  });
+
+  group('laid out with real fonts', () {
+    setUpAll(loadGoldenFonts);
+
+    CheckLabels labelsIn(String locale) => CheckLabels(
+      lookupAppLocalizations(Locale(locale)),
+      categories: const [],
+    );
+
+    /// A phone [phone] wide less the page's margins, as the page measures.
+    double groupOf(double phone) => phone - 2 * RowMetrics.groupInset;
+
+    late BuildContext context;
+    Future<void> app(
+      WidgetTester tester, {
+      String locale = 'en',
+      double scale = 1,
+      double phone = 360,
+      List<Widget> rows = const [],
+    }) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = Size(phone, 2000);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          locale: Locale(locale),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (c) {
+                context = c;
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: RowMetrics.groupInset,
+                  ),
+                  child: Column(children: rows),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    Widget rowOf(
+      CheckSummary of,
+      int lines, {
+      required CheckLabels using,
+      CheckTimeframe? over,
+    }) => FormRowShell(
+      first: true,
+      last: true,
+      child: CalendarCheckListRow(
+        summary: of,
+        timeframe: over ?? week,
+        today: today,
+        weekStart: DateTime.monday,
+        labels: using,
+        captionLines: lines,
+      ),
+    );
+
+    /// Each row's caption paragraph, found in one walk of the tree.
+    List<(CalendarCheckListRow, RenderParagraph)> captions(
+      WidgetTester tester,
+    ) => [
+      for (final element in find.byType(CalendarCheckListRow).evaluate())
+        (
+          element.widget as CalendarCheckListRow,
+          () {
+            final row = element.widget as CalendarCheckListRow;
+            final text = row.labels.caption(
+              row.summary,
+              row.timeframe,
+              today: row.today,
+            );
+            RenderParagraph? found;
+            void visit(Element child) {
+              if (found != null) return;
+              final widget = child.widget;
+              if (widget is RichText && widget.text.toPlainText() == text) {
+                found = child.renderObject! as RenderParagraph;
+                return;
+              }
+              child.visitChildren(visit);
+            }
+
+            element.visitChildren(visit);
+            return found!;
+          }(),
+        ),
+    ];
+
+    /// The caption of [row] is drawn whole, on no more than its lines.
+    void expectWhole(
+      CalendarCheckListRow row,
+      RenderParagraph paragraph,
+      TextScaler scaler,
+      String at,
+    ) {
+      final text = row.labels.caption(
+        row.summary,
+        row.timeframe,
+        today: row.today,
+      );
+      expect(paragraph.didExceedMaxLines, isFalse, reason: '$at: "$text"');
+      expect(
+        (paragraph.size.height / scaler.scale(FormMetrics.captionLineHeight))
+            .round(),
+        lessThanOrEqualTo(row.captionLines),
+        reason: '$at: "$text"',
+      );
+    }
+
+    CheckSummary judged(
+      CalendarCheck of, {
+      required CheckPeriodState state,
+      required bool running,
+      CheckTimeframe? over,
+      CheckHint hint = CheckHint.none,
+      num? value,
+      num? planned,
+      int streak = 0,
+    }) {
+      final frame = over ?? week;
+      final rule = of.rules.single;
+      final end = switch (of.period) {
+        TargetPeriod.day => frame.start,
+        TargetPeriod.week => frame.end,
+        TargetPeriod.month => DateTime.utc(
+          frame.end.year,
+          frame.end.month + 1,
+          0,
+        ),
+        _ => DateTime.utc(frame.end.year, 12, 31),
+      };
+      final focus = CheckPeriodResult(
+        start: frame.start,
+        end: end,
+        state: state,
+        running: running,
+        hint: hint,
+        rules: [
+          CheckRuleResult(
+            rule: rule,
+            value: value,
+            target: rule.target,
+            planned: planned,
+            state: switch (state) {
+              CheckPeriodState.kept =>
+                running ? CheckRuleState.secured : CheckRuleState.satisfied,
+              CheckPeriodState.missed =>
+                running ? CheckRuleState.lost : CheckRuleState.unsatisfied,
+              _ => CheckRuleState.open,
+            },
+          ),
+        ],
+        fraction: 0,
+      );
+      return CheckSummary(
+        check: of,
+        since: DateTime.utc(2026),
+        periods: [focus],
+        focus: focus,
+        kept: state == CheckPeriodState.kept ? 1 : 0,
+        missed: state == CheckPeriodState.missed ? 1 : 0,
+        excused: state == CheckPeriodState.excused ? 1 : 0,
+        open: state == CheckPeriodState.open ? 1 : 0,
+        streak: streak,
+      );
+    }
+
+    CalendarCheck ruled(
+      CheckRule rule, {
+      String id = 'c',
+      String name = '',
+      TargetPeriod period = TargetPeriod.week,
+      bool enabled = true,
+    }) => CalendarCheck(
+      id: id,
+      name: name,
+      period: period,
+      rules: [rule],
+      enabled: enabled,
+      createdAt: DateTime.utc(2026),
+    );
+
+    testWidgets('a text number a hundred times its target, or far past it, '
+        'is drawn whole: its row takes a line more only where that caption '
+        'wraps further (item 2)', (tester) async {
+      final en = labelsIn('en');
+      final past = week.stepped(-1);
+      final number = ruled(
+        const CheckRule(
+          measure: CheckMeasure.number,
+          target: 12.5,
+          number: CheckNumber(key: 'km'),
+        ),
+      );
+      CheckSummary kept(num value) => judged(
+        number,
+        state: CheckPeriodState.kept,
+        running: false,
+        over: past,
+        value: value,
+      );
+      final small = kept(3);
+      await app(tester, scale: 1.3);
+      final scaler = MediaQuery.textScalerOf(context);
+      final memo = CalendarCheckCaptionLines();
+      int linesOf(CheckSummary of, double group) => memo.linesFor(
+        context,
+        summary: of,
+        timeframe: past,
+        today: today,
+        labels: en,
+        groupWidth: group,
+      );
+      for (final (value, wrapsFurther) in const [
+        (1250, false),
+        (125000000.25, true),
+      ]) {
+        final shownOf = kept(value);
+        var grows = 0;
+        for (var group = 120.0; group <= groupOf(412); group += 2) {
+          final within = linesOf(small, group);
+          final shown = reportCaptionLines(
+            [en.caption(shownOf, past, today: today)],
+            style: reportCaptionStyleOf(context),
+            scaler: scaler,
+            direction: TextDirection.ltr,
+            width: CalendarCheckListRow.captionWidthOf(group),
+          );
+          final lines = linesOf(shownOf, group);
+          expect(
+            lines,
+            within > shown ? within : shown,
+            reason: '$value at $group',
+          );
+          if (lines > within) grows++;
+        }
+        if (wrapsFurther) {
+          expect(grows, isPositive, reason: 'a width where it wraps further');
+        }
+
+        await app(
+          tester,
+          scale: 1.3,
+          rows: [
+            rowOf(
+              shownOf,
+              linesOf(shownOf, groupOf(360)),
+              using: en,
+              over: past,
+            ),
+          ],
+        );
+        final [(row, paragraph)] = captions(tester);
+        expectWhole(row, paragraph, scaler, 'en 1.3, $value');
+      }
+
+      final layouts = memo.layoutsDone;
+      linesOf(kept(4), groupOf(360));
+      linesOf(kept(4), groupOf(360));
+      expect(
+        memo.layoutsDone,
+        layouts + 1,
+        reason: 'a value inside the templates lays out once, then never',
+      );
+    });
+
+    testWidgets('the templates are built once per check instance: a second '
+        'build and a new summary build none, an edited check its own '
+        '(item 3)', (tester) async {
+      final en = labelsIn('en');
+      await app(tester);
+      final memo = CalendarCheckCaptionLines();
+      final checks = [
+        for (final (i, period) in TargetPeriod.values.indexed)
+          ruled(const CheckRule(target: 5), id: '$i', period: period),
+      ];
+      List<CheckSummary> list() => [
+        for (final of in checks)
+          judged(of, state: CheckPeriodState.open, running: true, value: 2),
+      ];
+      void build(List<CheckSummary> summaries) {
+        for (final of in summaries) {
+          memo.linesFor(
+            context,
+            summary: of,
+            timeframe: week,
+            today: today,
+            labels: en,
+            groupWidth: groupOf(360),
+          );
+        }
+      }
+
+      final first = list();
+      build(first);
+      expect(memo.templatesBuilt, checks.length);
+      final layouts = memo.layoutsDone;
+      build(first);
+      expect(memo.templatesBuilt, checks.length, reason: 'a second build');
+      expect(memo.layoutsDone, layouts, reason: 'a second build');
+      build(list());
+      expect(memo.templatesBuilt, checks.length, reason: 'new summaries');
+      expect(memo.layoutsDone, layouts, reason: 'new summaries');
+      checks[0] = checks[0].copyWith(name: checks[0].name);
+      build(list());
+      expect(
+        memo.templatesBuilt,
+        checks.length + 1,
+        reason: 'an edited check is a new instance',
+      );
+      expect(memo.layoutsDone, layouts, reason: 'its strings are known');
+    });
+
+    testWidgets('a "by …" template names the drawn-widest date and weekday '
+        '(L1), and every real ending fits the lines reserved', (tester) async {
+      for (final (locale, format, of, widest, year) in [
+        // Every month ties at three letters; Jan 28 came first.
+        (
+          'en',
+          DateFormat.MMMd('en'),
+          ruled(const CheckRule(target: 5), period: TargetPeriod.month),
+          'May 28',
+          2026,
+        ),
+        // "miercuri" and "duminică" tie at eight letters; in a year that
+        // begins on a Wednesday "miercuri" came first.
+        (
+          'ro',
+          DateFormat.EEEE('ro'),
+          ruled(const CheckRule(target: 5)),
+          'duminică',
+          2025,
+        ),
+      ]) {
+        final labels = labelsIn(locale);
+        final day = DateTime.utc(year, 12, 3);
+        final frame = CheckTimeframe.holding(
+          CheckScale.week,
+          day,
+          weekStart: DateTime.monday,
+        );
+        await app(tester, locale: locale, scale: 1.3);
+        final style = reportCaptionStyleOf(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        double drawn(DateTime of) {
+          final painter = TextPainter(
+            text: TextSpan(text: format.format(of), style: style),
+            textScaler: scaler,
+            textDirection: TextDirection.ltr,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+
+        final candidates = of.period == TargetPeriod.week
+            ? [
+                for (var i = 0; i < DateTime.daysPerWeek; i++)
+                  DateTime.utc(year, 1, 1 + i),
+              ]
+            : [
+                for (var m = 1; m <= DateTime.monthsPerYear; m++)
+                  DateTime.utc(year, m, 28),
+              ];
+        final byWidth = candidates.reduce(
+          (a, b) => drawn(b) > drawn(a) ? b : a,
+        );
+        expect(format.format(byWidth), widest, reason: locale);
+        final byLength = candidates.reduce(
+          (a, b) => format.format(b).length > format.format(a).length ? b : a,
+        );
+        expect(byLength, isNot(byWidth), reason: '$locale: the case L1 fixes');
+
+        List<String> templatesWith(DateTime pick) => labels.captionTemplates(
+          of,
+          frame,
+          today: day,
+          widest: (_, _) => pick,
+        );
+        final memo = CalendarCheckCaptionLines();
+        var told = 0;
+        for (var group = 120.0; group <= groupOf(412); group += 0.5) {
+          int linesOf(List<String> templates) => reportCaptionLines(
+            templates,
+            style: style,
+            scaler: scaler,
+            direction: TextDirection.ltr,
+            width: CalendarCheckListRow.captionWidthOf(group),
+          );
+          final wide = linesOf(templatesWith(byWidth));
+          if (wide == linesOf(templatesWith(byLength))) continue;
+          told++;
+          expect(
+            memo.linesFor(
+              context,
+              summary: CheckSummary(check: of),
+              timeframe: frame,
+              today: day,
+              labels: labels,
+              groupWidth: group,
+            ),
+            wide,
+            reason: '$locale at $group',
+          );
+        }
+        expect(told, isPositive, reason: '$locale: a width that tells');
+
+        // Every real ending at 360: no caption wraps past the reserve.
+        final reserved = memo.linesFor(
+          context,
+          summary: CheckSummary(check: of),
+          timeframe: frame,
+          today: day,
+          labels: labels,
+          groupWidth: groupOf(360),
+        );
+        for (final end in [
+          for (var i = 0; i < DateTime.daysPerWeek; i++)
+            DateTime.utc(year, 1, 1 + i),
+          for (var m = 1; m <= DateTime.monthsPerYear; m++)
+            DateTime.utc(year, m, 28),
+        ]) {
+          for (final value in const [1, 4]) {
+            final open = CheckPeriodResult(
+              start: frame.start,
+              end: end,
+              state: CheckPeriodState.open,
+              running: true,
+              rules: [
+                CheckRuleResult(
+                  rule: of.rules.single,
+                  value: value,
+                  target: 5,
+                  state: CheckRuleState.open,
+                ),
+              ],
+              fraction: 0,
+            );
+            final text = labels.caption(
+              CheckSummary(
+                check: of,
+                since: DateTime.utc(year),
+                periods: [open],
+                focus: open,
+                open: 1,
+                streak: 88,
+              ),
+              frame,
+              today: day,
+            );
+            expect(
+              reportCaptionLines(
+                [text],
+                style: style,
+                scaler: scaler,
+                direction: TextDirection.ltr,
+                width: CalendarCheckListRow.captionWidthOf(groupOf(360)),
+              ),
+              lessThanOrEqualTo(reserved),
+              reason: '$locale: "$text"',
+            );
+          }
+        }
+      }
+    });
+
+    testWidgets('a two-line name keeps one height across every state of its '
+        'row, forms 1 to 3, at en 1.3 and de 2.0 (item 4)', (tester) async {
+      const name = 'Cardio, running and swimming at least five times';
+      for (final (locale, scale) in const [('en', 1.3), ('de', 2.0)]) {
+        final labels = labelsIn(locale);
+        await app(tester, locale: locale, scale: scale);
+        final memo = CalendarCheckCaptionLines();
+        int lines(CheckSummary of, CheckTimeframe over) => memo.linesFor(
+          context,
+          summary: of,
+          timeframe: over,
+          today: today,
+          labels: labels,
+          groupWidth: groupOf(360),
+        );
+        final weekly = ruled(const CheckRule(target: 5), name: name);
+        final daily = ruled(
+          const CheckRule(target: 1),
+          name: name,
+          period: TargetPeriod.day,
+        );
+        CheckSummary strip(
+          CalendarCheck of, {
+          required int kept,
+          required int missed,
+          required bool running,
+        }) {
+          final open = CheckPeriodResult(
+            start: today,
+            end: today,
+            state: CheckPeriodState.open,
+            running: running,
+            rules: const [],
+            fraction: 0,
+          );
+          return CheckSummary(
+            check: of,
+            since: DateTime.utc(2026),
+            periods: [open],
+            focus: open,
+            monthShares: const [],
+            kept: kept,
+            missed: missed,
+            open: running ? 1 : 0,
+            streak: running ? 4 : 0,
+          );
+        }
+
+        for (final (form, over, states) in [
+          (
+            1,
+            week,
+            [
+              for (final value in const [0, 1, 3])
+                judged(
+                  weekly,
+                  state: CheckPeriodState.open,
+                  running: true,
+                  value: value,
+                  streak: 4,
+                ),
+              judged(
+                weekly,
+                state: CheckPeriodState.open,
+                running: true,
+                hint: CheckHint.onCourse,
+                value: 2,
+                planned: 9,
+                streak: 4,
+              ),
+              judged(
+                weekly,
+                state: CheckPeriodState.open,
+                running: true,
+                hint: CheckHint.behind,
+                value: 1,
+              ),
+              judged(
+                weekly,
+                state: CheckPeriodState.kept,
+                running: true,
+                value: 5,
+                streak: 12,
+              ),
+              judged(weekly, state: CheckPeriodState.excused, running: true),
+              CheckSummary(check: weekly, since: today),
+            ],
+          ),
+          (
+            2,
+            week,
+            [
+              strip(daily, kept: 0, missed: 0, running: true),
+              strip(daily, kept: 1, missed: 1, running: true),
+              strip(daily, kept: 2, missed: 0, running: false),
+            ],
+          ),
+          (
+            3,
+            year,
+            [
+              strip(daily, kept: 0, missed: 0, running: true),
+              strip(daily, kept: 120, missed: 200, running: true),
+              strip(daily, kept: 300, missed: 0, running: false),
+            ],
+          ),
+        ]) {
+          double? height;
+          for (final of in states) {
+            await app(
+              tester,
+              locale: locale,
+              scale: scale,
+              rows: [rowOf(of, lines(of, over), using: labels, over: over)],
+            );
+            final label = tester.getSize(
+              find.descendant(of: row(), matching: find.text(name)),
+            );
+            expect(
+              label.height,
+              closeTo(
+                2 *
+                    MediaQuery.textScalerOf(
+                      context,
+                    ).scale(FormMetrics.labelLineHeight),
+                0.01,
+              ),
+              reason: 'a two-line name',
+            );
+            final drawn = tester.getSize(row()).height;
+            height ??= drawn;
+            expect(
+              drawn,
+              height,
+              reason:
+                  '$locale $scale, '
+                  'form $form: "${meter(tester).caption}"',
+            );
+          }
+        }
+      }
+    });
+
+    testWidgets('no caption is cut: every measure × at least / at most × '
+        'each period × each scale, in every state a row can reach, at en '
+        '1.0, ro 1.3 and de 2.0 on 360 and 412 (item 6)', (tester) async {
+      final clock = Stopwatch()..start();
+      const rules = [
+        CheckRule(target: 5),
+        CheckRule(measure: CheckMeasure.days, target: 3),
+        CheckRule(measure: CheckMeasure.hours, target: 2.5),
+        CheckRule(measure: CheckMeasure.minutes, target: 90),
+        CheckRule(measure: CheckMeasure.missed, target: 1),
+        CheckRule(measure: CheckMeasure.tasks, target: 12),
+        CheckRule(
+          measure: CheckMeasure.number,
+          target: 12.5,
+          number: CheckNumber(key: 'km'),
+        ),
+      ];
+      final checks = [
+        for (final rule in rules)
+          for (final comparison in CheckComparison.values)
+            for (final period in TargetPeriod.values)
+              for (final enabled in const [true, false])
+                ruled(
+                  rule.copyWith(comparison: comparison),
+                  id:
+                      '${rule.measure.name}-${comparison.name}-'
+                      '${period.name}-$enabled',
+                  period: period,
+                  enabled: enabled,
+                ),
+      ];
+      List<(CheckSummary, CheckTimeframe)> casesOf(CheckScale scale) {
+        final running = CheckTimeframe.holding(
+          scale,
+          today,
+          weekStart: DateTime.monday,
+        );
+        final past = running.stepped(-1);
+        return [
+          for (final of in checks) ...[
+            (CheckSummary(check: of, since: today), running),
+            (CheckSummary(check: of, block: CheckBlock.needsCategory), running),
+            for (final over in [running, past])
+              if (CheckTimeframe.formOf(of.period, scale) ==
+                  CheckRowForm.onePeriod) ...[
+                for (final (state, hint) in [
+                  (CheckPeriodState.kept, CheckHint.none),
+                  (CheckPeriodState.missed, CheckHint.none),
+                  (CheckPeriodState.excused, CheckHint.none),
+                  if (over == running) ...[
+                    (CheckPeriodState.open, CheckHint.none),
+                    (CheckPeriodState.open, CheckHint.onCourse),
+                    (CheckPeriodState.open, CheckHint.behind),
+                  ],
+                ])
+                  for (final value in <num>[
+                    of.rules.single.target / 2,
+                    of.rules.single.target * 100,
+                  ])
+                    (
+                      judged(
+                        of,
+                        state: state,
+                        running: over == running,
+                        over: over,
+                        hint: hint,
+                        value: value,
+                        planned: hint == CheckHint.onCourse
+                            ? of.rules.single.target * 100
+                            : null,
+                        streak: over == running ? 150 : 0,
+                      ),
+                      over,
+                    ),
+              ] else
+                for (final (kept, missed) in const [(0, 0), (3, 1), (300, 60)])
+                  (
+                    CheckSummary(
+                      check: of,
+                      since: DateTime.utc(2026),
+                      periods: [
+                        CheckPeriodResult(
+                          start: over.start,
+                          end: over.start,
+                          state: CheckPeriodState.open,
+                          running: over == running,
+                          rules: const [],
+                          fraction: 0,
+                        ),
+                      ],
+                      monthShares: const [],
+                      kept: kept,
+                      missed: missed,
+                      open: over == running ? 1 : 0,
+                      streak: over == running ? 150 : 0,
+                    ),
+                    over,
+                  ),
+          ],
+        ];
+      }
+
+      var laidOut = 0;
+      for (final (locale, scale, phone) in const [
+        ('en', 1.0, 360.0),
+        ('en', 1.0, 412.0),
+        ('ro', 1.3, 360.0),
+        ('ro', 1.3, 412.0),
+        ('de', 2.0, 360.0),
+        ('de', 2.0, 412.0),
+      ]) {
+        final labels = labelsIn(locale);
+        await app(tester, locale: locale, scale: scale, phone: phone);
+        final memo = CalendarCheckCaptionLines();
+        final scaler = MediaQuery.textScalerOf(context);
+        for (final timeframeScale in CheckScale.values) {
+          final cases = casesOf(timeframeScale);
+          final rows = [
+            for (final (of, over) in cases)
+              rowOf(
+                of,
+                memo.linesFor(
+                  context,
+                  summary: of,
+                  timeframe: over,
+                  today: today,
+                  labels: labels,
+                  groupWidth: groupOf(phone),
+                ),
+                using: labels,
+                over: over,
+              ),
+          ];
+          await app(
+            tester,
+            locale: locale,
+            scale: scale,
+            phone: phone,
+            rows: rows,
+          );
+          for (final (row, paragraph) in captions(tester)) {
+            expectWhole(
+              row,
+              paragraph,
+              scaler,
+              '$locale $scale $phone ${timeframeScale.name} '
+              '${row.summary.check.id}',
+            );
+          }
+          laidOut += rows.length;
+        }
+      }
+      // ignore: avoid_print
+      print('item 6: $laidOut rows in ${clock.elapsedMilliseconds} ms');
+    });
+
+    testWidgets('the reviewer\'s two: "On course" on a check of 5 a year '
+        'with 150 planned, at 412 en 1.5 and 360 en 1.8', (tester) async {
+      final en = labelsIn('en');
+      final yearly = ruled(
+        const CheckRule(target: 5),
+        period: TargetPeriod.year,
+      );
+      final of = judged(
+        yearly,
+        state: CheckPeriodState.open,
+        running: true,
+        over: year,
+        hint: CheckHint.onCourse,
+        value: 0,
+        planned: 150,
+        streak: 88,
+      );
+      for (final (phone, scale) in const [(412.0, 1.5), (360.0, 1.8)]) {
+        await app(tester, scale: scale, phone: phone);
+        final lines = CalendarCheckCaptionLines().linesFor(
+          context,
+          summary: of,
+          timeframe: year,
+          today: today,
+          labels: en,
+          groupWidth: groupOf(phone),
+        );
+        await app(
+          tester,
+          scale: scale,
+          phone: phone,
+          rows: [rowOf(of, lines, using: en, over: year)],
+        );
+        final [(row, paragraph)] = captions(tester);
+        expectWhole(
+          row,
+          paragraph,
+          MediaQuery.textScalerOf(context),
+          '$phone en $scale',
+        );
+        expect(
+          paragraph.text.toPlainText().replaceAll(' ', ' '),
+          startsWith('On course · 5 of 5 planned'),
+        );
+      }
+    });
   });
 }
