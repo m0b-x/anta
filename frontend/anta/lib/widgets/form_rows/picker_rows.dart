@@ -526,7 +526,9 @@ class FormMenuRow<T> extends FormDividedRow {
       selected: selected,
       menuWidth: menuWidth,
     );
-    if (picked == null) return;
+    // The row can leave the tree while its menu is up — a sheet closed by a
+    // sync, a group folded — and its caller with it.
+    if (picked == null || !context.mounted) return;
     select(picked);
   }
 }

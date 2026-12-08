@@ -134,10 +134,28 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
   final Map<CheckMeasure, String> _typed = {};
 
   /// The target as the field writes it: the locale's decimal mark, never a
-  /// grouping separator, which the field would refuse back.
+  /// grouping separator, which the field would refuse back. Built once, in
+  /// the locale the sheet opens in: a locale changed under an open sheet
+  /// keeps the decimal mark the field already shows (SC9).
   NumberFormat? _plain;
 
   double? _inset;
+
+  /// The target's last readable value: what − and + step from while the
+  /// field is unreadable, and what it takes back when the focus leaves it
+  /// so (BS) — what was typed last, not what the sheet opened with.
+  late num _lastTarget;
+
+  /// Whether the read-back has named a problem since it last said a
+  /// sentence, and the first sentence it said after one (BT).
+  bool _problemShown = false;
+  String? _clearedSentence;
+
+  /// The sizers' unseen candidates and what each set was built for (SC8).
+  Object? _readBackFor;
+  List<Widget> _readBackCandidates = const [];
+  String? _countFor;
+  List<Widget> _countCandidates = const [];
 
   @override
   void initState() {
@@ -165,7 +183,8 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
       _target.text = initial == null
           ? _seed(_measure)
           : _format(initial.target, _decimals(_measure));
-      _target.addListener(_onChanged);
+      _lastTarget = _targetValue ?? 0;
+      _target.addListener(_onTargetChanged);
     }
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     if (inset != _inset) {
@@ -177,7 +196,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
   @override
   void dispose() {
     _contains.removeListener(_onChanged);
-    _target.removeListener(_onChanged);
+    _target.removeListener(_onTargetChanged);
     _targetFocus.removeListener(_onTargetFocus);
     _contains.dispose();
     _target.dispose();
@@ -188,6 +207,11 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
   }
 
   void _onChanged() => setState(() {});
+
+  void _onTargetChanged() {
+    if (_targetValue case final value?) _lastTarget = value;
+    setState(() {});
+  }
 
   static bool _isTimes(CheckNumberUse? use) =>
       use == CheckNumberUse.timesAtLeast || use == CheckNumberUse.timesAtMost;
@@ -266,16 +290,34 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     return mark < 0 ? text : text.substring(0, mark);
   }
 
+  /// [_fit] into a field that has lost the focus: a held ".5" cut for a
+  /// whole measure leaves nothing, and the field takes its last readable
+  /// value, cut as well (BS).
+  void _setFitted(String text) {
+    _setTarget(_fit(text));
+    if (!_targetFocus.hasFocus) _restoreTarget();
+  }
+
+  /// Gives an unreadable target back its last readable value, written for
+  /// the measure on show, once nothing more is being typed into it: an
+  /// emptied field holds Done only while it has the focus (BS).
+  void _restoreTarget() {
+    if (_targetValue != null) return;
+    _setTarget(_format(_lastTarget, _decimals(_measure)));
+  }
+
   void _step(num by) {
-    final next = ((_targetValue ?? 0) + by).clamp(0, _max);
+    final next = ((_targetValue ?? _lastTarget) + by).clamp(0, _max);
     _setTarget(_format(next, _decimals(_measure)));
   }
 
   void _selectMeasure(CheckMeasure measure) {
     if (measure == _measure) return;
+    // The menu dropped the focus before it opened, so an emptied field has
+    // already taken its value back.
     _typed[_measure] = _target.text;
     setState(() => _measure = measure);
-    _setTarget(_fit(_typed[measure] ?? _seed(measure)));
+    _setFitted(_typed[measure] ?? _seed(measure));
     // A text number to count with none to read opens where it is chosen
     // (sheets H).
     if (measure == CheckMeasure.number && _number == null) _pickNumber();
@@ -289,8 +331,12 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
       caption: l10n.calendarCheckCategoriesPickerCaption,
       identifier: SemanticsIds.checkRuleCategoriesPicker,
     );
-    if (!mounted || picked == null) return;
-    setState(() => _categoryIds = {...picked});
+    if (!mounted) return;
+    // Drawn again with an answer or without: the catalogue may have changed
+    // while the picker was up — a rename, a delete, a sync (SC2).
+    setState(() {
+      if (picked != null) _categoryIds = {...picked};
+    });
   }
 
   Future<void> _pickNumber() async {
@@ -308,16 +354,29 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     setState(() {
       if (picked != null) _number = picked;
     });
-    _setTarget(_fit(_target.text));
+    _setFitted(_target.text);
   }
 
-  void _done(CheckRule rule) {
+  /// The rule and its problem are judged at the press, not taken from the
+  /// last build: the catalogue can change under the sheet with nothing to
+  /// rebuild it (SC6). A problem found then is drawn, and the sheet stays.
+  void _done() {
+    final rule = _rule;
+    final labels = CheckLabels.fromCatalogue(AppLocalizations.of(context)!);
+    if (_problemOf(rule, labels) != null) {
+      setState(() {});
+      return;
+    }
     _blur();
     Navigator.of(context).pop(CheckRuleSaved(rule));
   }
 
   void _onTargetFocus() {
-    if (_targetFocus.hasFocus) _revealAfterFrame();
+    if (_targetFocus.hasFocus) {
+      _revealAfterFrame();
+    } else {
+      _restoreTarget();
+    }
   }
 
   /// Scrolls the read-back above the keyboard (sheets §3.5, I). Not
@@ -351,7 +410,14 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     );
     final rule = _rule;
     final problem = _problemOf(rule, labels);
-    final categoriesTemplate = _categoriesTemplate(l10n);
+    // An emptied target is asked for while it is being typed, not refused
+    // (BS); unfocused, it has already taken its last value back.
+    final asking =
+        problem == CheckRuleProblem.targetEmpty && _targetFocus.hasFocus;
+    final error = problem != null && !asking;
+    final readBack = problem == null
+        ? labels.sentenceWithPeriod(rule, widget.period)
+        : labels.ruleProblem(problem, widget.period);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -374,7 +440,8 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
           trailing: FormHeaderTextButton(
             label: l10n.eventDescriptionDone,
             identifier: SemanticsIds.checkRuleDone,
-            onPressed: problem == null ? () => _done(rule) : null,
+            semanticsHint: problem == null ? null : readBack,
+            onPressed: problem == null ? _done : null,
           ),
         ),
         Flexible(
@@ -409,10 +476,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
                       ),
                       CheckSizedRow(
                         dividerIndent: FormMetrics.dividerIndentGlyph,
-                        candidates: [
-                          for (final measure in CheckMeasure.values)
-                            _buildMeasure(l10n, measure, live: false),
-                        ],
+                        candidates: _countCandidatesFor(l10n),
                         child: _buildMeasure(l10n, _measure, live: true),
                       ),
                       _buildNumber(l10n, labels, problem),
@@ -449,27 +513,16 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
                   KeyedSubtree(
                     key: _readBackKey,
                     child: FormCaptionSlot(
-                      candidates: [
-                        for (final text in _sentenceTemplates(
-                          l10n,
-                          labels,
-                          categoriesTemplate,
-                        ))
-                          _buildReadBack(text, error: false),
-                        for (final each in CheckRuleProblem.values)
-                          _buildReadBack(
-                            labels.ruleProblem(each, widget.period),
-                            error: true,
-                          ),
-                      ],
+                      candidates: _readBackCandidatesFor(l10n, labels),
                       child: Semantics(
-                        liveRegion: true,
+                        liveRegion:
+                            _spoken(readBack, error: error, asking: asking)
+                            ? true
+                            : null,
                         identifier: SemanticsIds.checkRuleReadBack,
                         child: _buildReadBack(
-                          problem == null
-                              ? labels.sentenceWithPeriod(rule, widget.period)
-                              : labels.ruleProblem(problem, widget.period),
-                          error: problem != null,
+                          readBack,
+                          error: error,
                           live: true,
                         ),
                       ),
@@ -504,6 +557,71 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
         ),
       ],
     );
+  }
+
+  /// Whether the read-back is a live region in this build (BT): while it
+  /// names a problem, and for the first sentence after one until that
+  /// sentence changes — so a screen reader hears a problem come and go,
+  /// never each digit. The ask of an emptied target is never spoken and
+  /// does not end a problem's turn. Kept across builds, because it depends
+  /// on what was shown before, which the rule does not hold.
+  bool _spoken(String text, {required bool error, required bool asking}) {
+    if (error) {
+      _problemShown = true;
+      _clearedSentence = null;
+      return true;
+    }
+    if (asking) return false;
+    if (_problemShown) {
+      _problemShown = false;
+      _clearedSentence = text;
+    } else if (text != _clearedSentence) {
+      _clearedSentence = null;
+    }
+    return _clearedSentence != null;
+  }
+
+  /// Every sentence at its widest and every problem, built again only for
+  /// what they read — the number on show, the locale, the catalogue, the
+  /// period — never per keystroke: they sort every category's name and
+  /// lay out some thirty captions (SC8). The same widgets handed back are
+  /// not rebuilt.
+  List<Widget> _readBackCandidatesFor(
+    AppLocalizations l10n,
+    CheckLabels labels,
+  ) {
+    final key = (
+      _number,
+      l10n.localeName,
+      CalendarCategories.revision,
+      widget.period,
+    );
+    if (key != _readBackFor) {
+      _readBackFor = key;
+      _readBackCandidates = [
+        for (final text in _sentenceTemplates(
+          l10n,
+          labels,
+          _categoriesTemplate(l10n),
+        ))
+          _buildReadBack(text, error: false),
+        for (final each in CheckRuleProblem.values)
+          _buildReadBack(labels.ruleProblem(each, widget.period), error: true),
+      ];
+    }
+    return _readBackCandidates;
+  }
+
+  /// The Count row's every answer, which read only the locale.
+  List<Widget> _countCandidatesFor(AppLocalizations l10n) {
+    if (l10n.localeName != _countFor) {
+      _countFor = l10n.localeName;
+      _countCandidates = [
+        for (final measure in CheckMeasure.values)
+          _buildMeasure(l10n, measure, live: false),
+      ];
+    }
+    return _countCandidates;
   }
 
   /// The two longest category names and "+88": the widest categories a pick
@@ -694,7 +812,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
       };
 
   Widget _buildTarget(AppLocalizations l10n) {
-    final value = _targetValue ?? 0;
+    final value = _targetValue ?? _lastTarget;
     final step = _stepSize;
     return FormStepperRow(
       label: _unit(l10n, _measure),

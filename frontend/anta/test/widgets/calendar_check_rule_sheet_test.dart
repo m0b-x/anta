@@ -10,6 +10,7 @@ import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
@@ -18,6 +19,7 @@ import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/utils/calendar_check_rule_problem.dart';
+import 'package:anta/widgets/calendar_check_number_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/widgets/calendar_check_sheet_parts.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -198,6 +200,21 @@ void main() {
       await robot.done();
       expect(outcome.saved, const CheckRule());
       expect(outcome.saved!.number, isNull);
+    });
+
+    testWidgets('judges the rule at the press: a category deleted with no '
+        'rebuild keeps the sheet and is named', (tester) async {
+      // A sync can change the catalogue under the sheet without drawing it
+      // again (SC6).
+      final robot = CheckRuleRobot(tester);
+      final outcome = await robot.show(initial: cardio5, input: input);
+      CalendarCategories.updateCache([catalogue[1], catalogue[2]]);
+      await robot.done();
+      expect(outcome.returned, isFalse);
+      expect(robot.isOpen, isTrue);
+      expect(robot.readBack, 'Needs a category');
+      expect(robot.readBackIsError, isTrue);
+      expect(robot.canDone, isFalse);
     });
 
     testWidgets('Remove returns the removal', (tester) async {
@@ -465,7 +482,7 @@ void main() {
           await robot.typeTarget('10');
           await expectHeight('days 10 refused', error: true);
           await robot.typeTarget('');
-          await expectHeight('target empty', error: true);
+          await expectHeight('target emptied, asked for', error: false);
           await robot.pickMeasure(CheckMeasure.times);
           await robot.typeTarget('0');
           await expectHeight('at least 0', error: true);
@@ -861,8 +878,12 @@ void main() {
         expect(robot.canDone, isFalse);
       }
 
+      // An emptied target is asked for, not refused (BS), and holds Done.
       await robot.typeTarget('');
-      await expectProblem('Enter a number');
+      await tester.pumpAndSettle();
+      expect(robot.readBack, 'Enter a number');
+      expect(robot.readBackIsError, isFalse);
+      expect(robot.canDone, isFalse);
       await robot.typeTarget('0');
       await expectProblem('At least 0 is always kept — set more');
       await robot.atMost();
@@ -888,6 +909,7 @@ void main() {
       expect(robot.readBack, 'Needs a category');
       await robot.typeTarget('');
       expect(robot.readBack, 'Needs a category');
+      expect(robot.readBackIsError, isTrue, reason: 'refused, never asked');
       expect(robot.canDone, isFalse);
     });
 
@@ -902,6 +924,7 @@ void main() {
       expect(robot.readBack, 'Choose the number to read');
       await robot.typeTarget('');
       expect(robot.readBack, 'Choose the number to read');
+      expect(robot.readBackIsError, isTrue, reason: 'refused, never asked');
       expect(robot.canDone, isFalse);
     });
 
@@ -920,22 +943,226 @@ void main() {
       expect(robot.canDone, isFalse);
     });
 
-    testWidgets('a live region, one node', (tester) async {
+    testWidgets('the 999999.99 hours typed are read back as Done stores '
+        'them', (tester) async {
+      // The field takes two decimals past the six digits; the most a target
+      // can be has none (SC4).
+      final robot = CheckRuleRobot(tester);
+      final outcome = await robot.show(initial: cardio5, input: input);
+      await robot.pickMeasure(CheckMeasure.hours);
+      await robot.typeTarget('999999.99');
+      expect(robot.targetText, '999999.99');
+      expect(robot.readBack, 'Cardio · at least 999,999 h a week');
+      await robot.done();
+      expect(outcome.saved!.target, CheckMetrics.targetMax);
+    });
+  });
+
+  group('spoken (BT)', () {
+    void expectSpoken(
+      WidgetTester tester,
+      CheckRuleRobot robot,
+      String label, {
+      required bool live,
+      required String reason,
+    }) {
+      expect(robot.byId(SemanticsIds.checkRuleReadBack), findsOneWidget);
+      final data = tester
+          .getSemantics(robot.byId(SemanticsIds.checkRuleReadBack))
+          .getSemanticsData();
+      expect(data.label.replaceAll(' ', ' '), label, reason: reason);
+      expect(data.flagsCollection.isLiveRegion, live, reason: reason);
+    }
+
+    String doneHint(WidgetTester tester, CheckRuleRobot robot) => tester
+        .getSemantics(robot.byId(SemanticsIds.checkRuleDone))
+        .getSemanticsData()
+        .hint;
+
+    testWidgets('never per keystroke; a problem is, and so is the first '
+        'sentence after it', (tester) async {
       final handle = tester.ensureSemantics();
       final robot = CheckRuleRobot(tester);
       await robot.show(initial: cardio5, input: input);
-      expect(
-        tester.getSemantics(robot.byId(SemanticsIds.checkRuleReadBack)),
-        isSemantics(isLiveRegion: true),
-      );
-      expect(
-        tester
-            .getSemantics(robot.byId(SemanticsIds.checkRuleReadBack))
-            .label
-            .replaceAll(' ', ' '),
+      expectSpoken(
+        tester,
+        robot,
         'Cardio · at least 5 times a week',
+        live: false,
+        reason: 'opened healthy',
+      );
+      expect(doneHint(tester, robot), isEmpty);
+      for (final digits in ['6', '60']) {
+        await robot.typeTarget(digits);
+        expectSpoken(
+          tester,
+          robot,
+          'Cardio · at least $digits times a week',
+          live: false,
+          reason: digits,
+        );
+      }
+      await robot.typeTarget('0');
+      const zero = 'At least 0 is always kept — set more';
+      expectSpoken(tester, robot, zero, live: true, reason: 'a problem');
+      expect(doneHint(tester, robot), zero);
+      await robot.typeTarget('8');
+      expectSpoken(
+        tester,
+        robot,
+        'Cardio · at least 8 times a week',
+        live: true,
+        reason: 'it cleared',
+      );
+      expect(doneHint(tester, robot), isEmpty);
+      await robot.typeTarget('9');
+      expectSpoken(
+        tester,
+        robot,
+        'Cardio · at least 9 times a week',
+        live: false,
+        reason: 'one keystroke more',
       );
       handle.dispose();
+    });
+
+    testWidgets('a sheet that opens on a problem speaks it at once, and its '
+        'Done says why', (tester) async {
+      final handle = tester.ensureSemantics();
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: const CheckRule(categoryIds: {'gone'}, target: 5),
+        input: input,
+      );
+      expectSpoken(tester, robot, 'Needs a category', live: true, reason: '');
+      expect(doneHint(tester, robot), 'Needs a category');
+      handle.dispose();
+    });
+
+    testWidgets('the ask is never spoken; the sentence after a problem and an '
+        'ask is, once', (tester) async {
+      final handle = tester.ensureSemantics();
+      final robot = CheckRuleRobot(tester);
+      await robot.show(initial: cardio5, input: input);
+      await robot.typeTarget('');
+      expectSpoken(tester, robot, 'Enter a number', live: false, reason: 'ask');
+      expect(doneHint(tester, robot), 'Enter a number');
+      await robot.typeTarget('6');
+      expectSpoken(
+        tester,
+        robot,
+        'Cardio · at least 6 times a week',
+        live: false,
+        reason: 'no problem was shown',
+      );
+      await robot.typeTarget('0');
+      await robot.typeTarget('');
+      expectSpoken(
+        tester,
+        robot,
+        'Enter a number',
+        live: false,
+        reason: 'ask after a problem',
+      );
+      await robot.typeTarget('7');
+      expectSpoken(
+        tester,
+        robot,
+        'Cardio · at least 7 times a week',
+        live: true,
+        reason: 'the problem is gone',
+      );
+      await robot.typeTarget('8');
+      expectSpoken(
+        tester,
+        robot,
+        'Cardio · at least 8 times a week',
+        live: false,
+        reason: 'once',
+      );
+      handle.dispose();
+    });
+  });
+
+  group('an emptied target (BS)', () {
+    testWidgets('asks while it has the focus: the caption ink, Done held', (
+      tester,
+    ) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(initial: cardio5, input: input);
+      await robot.typeTarget('');
+      expect(robot.readBack, 'Enter a number');
+      expect(robot.readBackIsError, isFalse);
+      expect(robot.canDone, isFalse);
+    });
+
+    testWidgets('takes back what was typed last when the focus leaves — for '
+        'the filter, and for the Count menu before the measure keeps it', (
+      tester,
+    ) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(initial: cardio5, input: input);
+      await robot.typeTarget('7');
+      await robot.typeTarget('');
+      await robot.tapContains();
+      expect(robot.targetText, '7', reason: 'typed last, not the opening 5');
+      expect(robot.readBack, 'Cardio · at least 7 times a week');
+      expect(robot.readBackIsError, isFalse);
+      expect(robot.canDone, isTrue);
+
+      await robot.typeTarget('');
+      await robot.pickMeasure(CheckMeasure.minutes);
+      expect(robot.targetText, '30');
+      await robot.pickMeasure(CheckMeasure.times);
+      expect(robot.targetText, '7', reason: 'restored before it was kept');
+    });
+
+    testWidgets('− and + step from the last readable value and are held by '
+        'it', (tester) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(initial: cardio5, input: input);
+      await robot.typeTarget('');
+      expect(robot.target.onDecrement, isNotNull);
+      // A screen reader's activation moves no pointer, so the field keeps
+      // the focus and stays empty until the step writes it.
+      robot.target.onIncrement!();
+      await tester.pump();
+      expect(robot.targetText, '6');
+      await robot.typeTarget('');
+      robot.target.onDecrement!();
+      await tester.pump();
+      expect(robot.targetText, '5');
+      // A tap is a tap outside the field: it takes its value back first.
+      await robot.typeTarget('');
+      await robot.more();
+      expect(robot.targetText, '6');
+      await robot.typeTarget('0');
+      await robot.typeTarget('');
+      expect(robot.target.onDecrement, isNull);
+      expect(robot.target.onIncrement, isNotNull);
+    });
+
+    testWidgets('a held ".5" cut by a "times" use takes the last value cut', (
+      tester,
+    ) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: const CheckRule(
+          categoryIds: {'cardio'},
+          measure: CheckMeasure.number,
+          target: 5,
+          number: minutes,
+        ),
+        input: input,
+      );
+      await robot.typeTarget('.5');
+      expect(robot.targetText, '.5');
+      await robot.tapNumber();
+      final number = CheckNumberRobot(tester);
+      await number.pickUse(CheckNumberUse.timesAtLeast);
+      await number.done();
+      expect(robot.targetText, '0');
+      expect(robot.readBack, 'At least 0 is always kept — set more');
     });
   });
 
@@ -954,6 +1181,9 @@ void main() {
       );
       expect(robot.readBack, 'This pattern takes too long on your events');
       expect(robot.canDone, isFalse);
+      // Typed first, so the target's rewrite on the way back changes
+      // nothing and cannot be what draws the sheet again (SC3).
+      await robot.typeTarget('5');
       await robot.tapNumber();
       final number = CheckNumberRobot(tester);
       await number.settle();
@@ -1099,6 +1329,154 @@ void main() {
       await robot.done();
       expect(outcome.saved!.target, 2.25);
     });
+
+    testWidgets('Romanian reads "2,5", writes it back with the comma and says '
+        'it its own way', (tester) async {
+      final robot = CheckRuleRobot(tester);
+      final outcome = await robot.show(
+        initial: const CheckRule(
+          categoryIds: {'cardio'},
+          measure: CheckMeasure.hours,
+          target: 1,
+        ),
+        input: input,
+        locale: const Locale('ro'),
+      );
+      await robot.typeTarget('2,5');
+      expect(robot.readBack, contains('2,5'));
+      expect(robot.readBack, isNot(contains('2.5')));
+      await robot.more();
+      await robot.less();
+      expect(robot.targetText, '2,5');
+      await robot.done();
+      expect(outcome.saved!.target, 2.5);
+    });
+
+    testWidgets('a value off the step steps by the step from where it is, '
+        'never to the step\'s grid', (tester) async {
+      // Pinned as built (SC10): `sheets.md` §3.2 names the steps and says
+      // nothing of a value between them.
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: const CheckRule(measure: CheckMeasure.hours, target: 1),
+        input: input,
+      );
+      await robot.typeTarget('2.25');
+      await robot.more();
+      expect(robot.targetText, '2.75');
+      await robot.less();
+      await robot.less();
+      expect(robot.targetText, '1.75');
+    });
+  });
+
+  group('the templates (SC8)', () {
+    List<Widget> readBackCandidates(
+      WidgetTester tester,
+      CheckRuleRobot robot,
+    ) => tester
+        .widget<FormCaptionSlot>(
+          find
+              .ancestor(
+                of: robot.byId(SemanticsIds.checkRuleReadBack),
+                matching: find.byType(FormCaptionSlot),
+              )
+              .first,
+        )
+        .candidates;
+
+    List<Widget> countCandidates(WidgetTester tester, CheckRuleRobot robot) =>
+        tester
+            .widget<CheckSizedRow>(
+              find
+                  .ancestor(
+                    of: robot.byId(SemanticsIds.checkRuleMeasure),
+                    matching: find.byType(CheckSizedRow),
+                  )
+                  .first,
+            )
+            .candidates;
+
+    bool same(List<Widget> a, List<Widget> b) =>
+        a.length == b.length &&
+        [
+          for (var i = 0; i < a.length; i++) identical(a[i], b[i]),
+        ].every((each) => each);
+
+    testWidgets('a keystroke builds none of them again', (tester) async {
+      final robot = CheckRuleRobot(tester);
+      await robot.show(initial: cardio5, input: input);
+      final readBack = readBackCandidates(tester, robot);
+      final count = countCandidates(tester, robot);
+      await robot.typeTarget('6');
+      await robot.typeContains('legs');
+      await robot.atMost();
+      expect(same(readBackCandidates(tester, robot), readBack), isTrue);
+      expect(same(countCandidates(tester, robot), count), isTrue);
+    });
+
+    testWidgets('a new number, a catalogue change and a locale change each '
+        'build them again', (tester) async {
+      final locale = ValueNotifier(const Locale('en'));
+      addTearDown(locale.dispose);
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (context, value, _) => MaterialApp(
+            theme: AppTheme.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: value,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => CalendarCheckRuleSheet.show(
+                    context,
+                    initial: const CheckRule(
+                      categoryIds: {'cardio'},
+                      measure: CheckMeasure.number,
+                      target: 5,
+                      number: minutes,
+                    ),
+                    period: TargetPeriod.week,
+                    canRemove: true,
+                    input: input,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final robot = CheckRuleRobot(tester);
+
+      var before = readBackCandidates(tester, robot);
+      await robot.tapNumber();
+      final number = CheckNumberRobot(tester);
+      await number.pickUse(CheckNumberUse.highest);
+      await number.done();
+      expect(same(readBackCandidates(tester, robot), before), isFalse);
+
+      before = readBackCandidates(tester, robot);
+      CalendarCategories.updateCache([...catalogue]);
+      await robot.typeTarget('6');
+      expect(
+        same(readBackCandidates(tester, robot), before),
+        isFalse,
+        reason: 'a catalogue change',
+      );
+
+      before = readBackCandidates(tester, robot);
+      final count = countCandidates(tester, robot);
+      locale.value = const Locale('de');
+      await tester.pumpAndSettle();
+      expect(robot.measure, 'Zahl im Text');
+      expect(same(readBackCandidates(tester, robot), before), isFalse);
+      expect(same(countCandidates(tester, robot), count), isFalse);
+    });
   });
 
   group('the rows', () {
@@ -1142,6 +1520,55 @@ void main() {
       expect(robot.categories, 'Cardio, Swim');
       await robot.done();
       expect(outcome.saved!.categoryIds, {'cardio', 'swim'});
+    });
+
+    testWidgets('a cancelled picker still draws the catalogue it changed '
+        'under it', (tester) async {
+      // A rename and a delete while the picker is up — a sync (SC2).
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: const CheckRule(categoryIds: {'cardio', 'swim'}, target: 5),
+        input: input,
+      );
+      expect(robot.categories, 'Cardio, Swim');
+      await robot.tapCategories();
+      CalendarCategories.updateCache([
+        category('cardio', 'Endurance', 0),
+        catalogue[1],
+      ]);
+      await robot.systemBack();
+      expect(robot.categories, 'Endurance · 1 deleted');
+      expect(robot.readBack, startsWith('Endurance'));
+    });
+
+    testWidgets('the number sheet is handed the stored ids, the gone ones '
+        'kept, and the filter trimmed', (tester) async {
+      // An empty set would mean every category: the gone ones are never
+      // dropped on the way (SC7).
+      final robot = CheckRuleRobot(tester);
+      for (final ids in [
+        {'gone', 'cardio'},
+        {'gone'},
+        <String>{},
+      ]) {
+        await robot.show(
+          initial: CheckRule(
+            categoryIds: ids,
+            measure: CheckMeasure.number,
+            target: 5,
+            number: minutes,
+            contains: ' legs  ',
+          ),
+          input: input,
+        );
+        await robot.tapNumber();
+        final sheet = tester.widget<CalendarCheckNumberSheet>(
+          find.byType(CalendarCheckNumberSheet),
+        );
+        expect(sheet.categoryIds, ids);
+        expect(sheet.contains, 'legs');
+        await CheckNumberRobot(tester).close();
+      }
     });
 
     testWidgets('the Count menu: seven items by id, the short value against '

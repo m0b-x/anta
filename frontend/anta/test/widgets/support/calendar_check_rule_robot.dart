@@ -176,6 +176,9 @@ class CheckRuleRobot {
     await tester.pump();
   }
 
+  /// Moves the focus to the filter, as a tap on it does.
+  Future<void> tapContains() => _tap(_field(SemanticsIds.checkRuleContains));
+
   Future<void> openMeasureMenu() => _tap(byId(SemanticsIds.checkRuleMeasure));
 
   Future<void> pickMeasure(CheckMeasure measure) async {

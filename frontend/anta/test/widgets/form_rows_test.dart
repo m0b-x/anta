@@ -1053,6 +1053,70 @@ void main() {
       );
     });
 
+    testWidgets('a header text button without a hint or a name draws its word '
+        'alone, as before the hint', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FormHeaderTextButton(label: 'Done', onPressed: () {}),
+          ),
+        ),
+      );
+      expect(
+        tester.widget<TextButton>(find.byType(TextButton)).child,
+        isA<Text>(),
+      );
+    });
+
+    testWidgets("a held header text button says why on its own node, with or "
+        'without a semantics label', (tester) async {
+      // The rule sheet's Done, held while its read-back names a problem.
+      Future<void> pump({String? name, required bool enabled}) =>
+          tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: FormHeaderTextButton(
+                  label: 'Done',
+                  semanticsLabel: name,
+                  semanticsHint: 'Needs a category',
+                  identifier: 'rule-done',
+                  onPressed: enabled ? () {} : null,
+                ),
+              ),
+            ),
+          );
+
+      for (final enabled in [false, true]) {
+        await pump(enabled: enabled);
+        expect(
+          tester.getSemantics(find.bySemanticsIdentifier('rule-done')),
+          isSemantics(
+            label: 'Done',
+            hint: 'Needs a category',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: enabled,
+            hasTapAction: enabled,
+          ),
+          reason: 'enabled: $enabled',
+        );
+      }
+
+      await pump(name: 'Keep the rule', enabled: false);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('rule-done')),
+        isSemantics(
+          label: 'Keep the rule',
+          hint: 'Needs a category',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+        ),
+      );
+      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Keep the rule'), findsNothing);
+    });
+
     testWidgets("a picker row's caption sits inside the row's own node", (
       tester,
     ) async {
@@ -2477,6 +2541,38 @@ void main() {
       await tester.tap(find.bySemanticsIdentifier('filter-repeat'));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('a menu row gone while its menu is up is not answered', (
+      tester,
+    ) async {
+      // A sheet closed by a sync while its Count menu is up: the pick has no
+      // caller left to reach.
+      var shown = true;
+      late StateSetter setShown;
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setShown = setState;
+                return shown
+                    ? FormRowGroup(
+                        children: [repeatRow(onSelected: (_) => calls++)],
+                      )
+                    : const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      await openMenu(tester);
+      setShown(() => shown = false);
+      await tester.pump();
+      await tester.tap(find.bySemanticsIdentifier('filter-repeat-all'));
+      await tester.pumpAndSettle();
+      expect(calls, 0);
+    });
 
     testWidgets("a menu row's items are radio nodes with ids and the current "
         'one checked', (tester) async {

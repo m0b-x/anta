@@ -447,6 +447,12 @@ class FormHeaderTextButton extends StatelessWidget {
   /// in the node and draws nothing.
   final String? semanticsLabel;
 
+  /// What a held button waits for — the rule sheet's Done names the problem
+  /// that holds it — read after the name on the button's own node: a dimmed
+  /// button gives a screen reader's user no reason, and there is no tooltip
+  /// beside the word to say it.
+  final String? semanticsHint;
+
   /// The label's colour role while enabled — `error` for a destructive
   /// commit (the delete sheet's Delete); `primary` when null. Disabled
   /// draws the theme's disabled colour whatever this says.
@@ -458,6 +464,7 @@ class FormHeaderTextButton extends StatelessWidget {
     required this.onPressed,
     this.identifier,
     this.semanticsLabel,
+    this.semanticsHint,
     this.color,
   });
 
@@ -470,6 +477,7 @@ class FormHeaderTextButton extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
     );
     final name = semanticsLabel;
+    final hint = semanticsHint;
     final button = TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
@@ -481,11 +489,12 @@ class FormHeaderTextButton extends StatelessWidget {
           fontWeight: FontWeight.w500,
         ),
       ),
-      child: name == null
+      child: name == null && hint == null
           ? text
           : Semantics(
               label: name,
-              child: ExcludeSemantics(child: text),
+              hint: hint,
+              child: name == null ? text : ExcludeSemantics(child: text),
             ),
     );
     if (identifier case final id?) {
