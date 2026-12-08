@@ -572,4 +572,229 @@ void main() {
       expect(CalendarCheck.parseDay(20240229), isNull);
     });
   });
+
+  // An editor's Save lands on the check as it is now, field by field (EH):
+  // [full] is the draft the form opened with, [stored] the check as the
+  // store holds it at the Save, [changed] a draft with every unit changed.
+  group('landOn (EH)', () {
+    final stored = CalendarCheck(
+      id: 'c1',
+      name: 'Remote',
+      period: TargetPeriod.year,
+      match: CheckMatch.any,
+      rules: const [
+        CheckRule(categoryIds: {'swim'}, target: 4),
+      ],
+      startDay: DateTime.utc(2025, 5, 5),
+      excused: {DateTime.utc(2026, 10, 5)},
+      result: const CheckNotice(minute: 600),
+      reminder: const CheckNotice(offset: 9, minute: 700),
+      sortOrder: 2,
+      createdAt: DateTime(2025),
+    );
+    final changed = CalendarCheck(
+      id: 'c1',
+      name: 'Mine',
+      period: TargetPeriod.week,
+      rules: const [CheckRule(measure: CheckMeasure.hours, target: 6)],
+      start: CheckStart.created,
+      excused: {DateTime.utc(2026, 1, 5)},
+      result: const CheckNotice(on: true, minute: 900),
+      reminder: const CheckNotice(on: true, offset: 5, minute: 900),
+      enabled: false,
+      sortOrder: 11,
+      createdAt: DateTime(2027),
+    );
+
+    // [CalendarCheck.props] in order. The edited units are the form's, the
+    // kept fields everything the form never shows.
+    const fields = [
+      'id',
+      'name',
+      'period',
+      'match',
+      'rules',
+      'start',
+      'startDay',
+      'excused',
+      'result',
+      'reminder',
+      'enabled',
+      'sortOrder',
+      'createdAt',
+    ];
+    const edited = {
+      'name',
+      'period',
+      'match',
+      'rules',
+      'start',
+      'startDay',
+      'result',
+      'reminder',
+    };
+    const kept = {'id', 'excused', 'enabled', 'sortOrder', 'createdAt'};
+
+    test('every field is named, edited or kept: a field the model gains '
+        'fails here until landOn puts it on one side', () {
+      expect(
+        full.props,
+        hasLength(fields.length),
+        reason:
+            'CalendarCheck gained a field: name it in landOn, edited or '
+            'kept, and in these lists',
+      );
+      expect({...edited, ...kept}, fields.toSet());
+      expect(edited.intersection(kept), isEmpty);
+      for (var i = 1; i < fields.length; i++) {
+        expect(
+          changed.props[i],
+          isNot(stored.props[i]),
+          reason: '${fields[i]} tells the two sides apart',
+        );
+      }
+
+      final landed = changed.landOn(stored, from: full);
+      for (var i = 0; i < fields.length; i++) {
+        expect(
+          landed.props[i],
+          edited.contains(fields[i]) ? changed.props[i] : stored.props[i],
+          reason: fields[i],
+        );
+      }
+      expect(landed.isReadable, isTrue);
+    });
+
+    test('an untouched draft lands as the store holds it', () {
+      expect(full.landOn(stored, from: full), stored);
+    });
+
+    group('each unit is the draft\'s when changed, the store\'s when not', () {
+      final units = <String, CalendarCheck Function(CalendarCheck)>{
+        'the name': (c) => c.copyWith(name: 'Mine'),
+        'Every': (c) => c.copyWith(period: TargetPeriod.week),
+        'Kept when': (c) => c.copyWith(match: CheckMatch.all),
+        'the rules': (c) => c.copyWith(
+          rules: const [CheckRule(measure: CheckMeasure.hours, target: 6)],
+        ),
+        'the start': (c) =>
+            c.copyWith(start: CheckStart.created, clearStartDay: true),
+        'its day alone': (c) => c.copyWith(startDay: DateTime.utc(2026, 3, 1)),
+        'the Result': (c) => c.copyWith(result: const CheckNotice()),
+        'the Reminder': (c) => c.copyWith(
+          reminder: const CheckNotice(on: true, offset: 2, minute: 600),
+        ),
+      };
+      // The same check the store holds, every unit its own: what the draft
+      // did not change must come out as this.
+      final remote = full.copyWith(
+        name: 'Remote',
+        match: CheckMatch.any,
+        rules: const [CheckRule(target: 9)],
+        start: CheckStart.firstEvent,
+        result: const CheckNotice(on: true, minute: 60),
+        reminder: const CheckNotice(on: true, offset: 1, minute: 60),
+      );
+
+      for (final MapEntry(key: unit, value: change) in units.entries) {
+        test(unit, () {
+          final draft = change(full);
+          final landed = draft.landOn(remote, from: full);
+          final expected = switch (unit) {
+            'the name' => remote.copyWith(name: draft.name),
+            'Every' => remote.copyWith(period: draft.period),
+            'Kept when' => remote.copyWith(match: draft.match),
+            'the rules' => remote.copyWith(rules: draft.rules),
+            'the start' => remote.copyWith(
+              start: draft.start,
+              clearStartDay: true,
+            ),
+            'its day alone' => remote.copyWith(
+              start: draft.start,
+              startDay: draft.startDay,
+            ),
+            'the Result' => remote.copyWith(result: draft.result),
+            _ => remote.copyWith(reminder: draft.reminder),
+          };
+          expect(landed, expected);
+        });
+      }
+    });
+
+    test('what the form never shows is always the store\'s, the draft\'s '
+        'copy of it older', () {
+      final paused = full.copyWith(
+        excused: {DateTime.utc(2026, 11, 30)},
+        enabled: true,
+        sortOrder: 0,
+      );
+      final draft = full.copyWith(name: 'Mine');
+      final landed = draft.landOn(paused, from: full);
+      expect(landed.excused, paused.excused);
+      expect(landed.enabled, isTrue);
+      expect(landed.sortOrder, 0);
+      expect(landed.createdAt, paused.createdAt);
+      expect(landed.name, 'Mine');
+    });
+
+    test('both sides changed one unit: the editor\'s wins', () {
+      final draft = full.copyWith(
+        name: 'Mine',
+        result: const CheckNotice(on: true, minute: 1),
+      );
+      final remote = full.copyWith(
+        name: 'Remote',
+        result: const CheckNotice(on: true, offset: 1, minute: 2),
+      );
+      final landed = draft.landOn(remote, from: full);
+      expect(landed.name, 'Mine');
+      expect(landed.result, draft.result);
+    });
+
+    test('a reminder taken from the draft is clamped under a period that '
+        'came from the store', () {
+      final monthly = full.copyWith(
+        reminder: const CheckNotice(on: true, offset: 20, minute: 1080),
+      );
+      final draft = monthly.copyWith(
+        reminder: const CheckNotice(on: true, offset: 20, minute: 600),
+      );
+      final weekly = monthly.copyWith(period: TargetPeriod.week);
+      final landed = draft.landOn(weekly, from: monthly);
+      expect(landed.period, TargetPeriod.week);
+      expect(
+        landed.reminder,
+        CheckNotice(
+          on: true,
+          offset: CheckNotice.maxReminderOffset(TargetPeriod.week),
+          minute: 600,
+        ),
+      );
+    });
+
+    test('a changed period alone leaves the reminder the store\'s, clamped '
+        'under the new period', () {
+      final monthly = full.copyWith(
+        reminder: const CheckNotice(on: true, offset: 20, minute: 1080),
+      );
+      // The editor's draft: Every set to week, the reminder clamped (CH).
+      final draft = monthly.copyWith(
+        period: TargetPeriod.week,
+        reminder: monthly.reminder.reminderWithin(TargetPeriod.week),
+      );
+      final remote = monthly.copyWith(
+        reminder: const CheckNotice(offset: 10, minute: 1080),
+      );
+      final landed = draft.landOn(remote, from: monthly);
+      expect(landed.period, TargetPeriod.week);
+      expect(
+        landed.reminder,
+        CheckNotice(
+          offset: CheckNotice.maxReminderOffset(TargetPeriod.week),
+          minute: 1080,
+        ),
+        reason: 'switched off elsewhere, and the user never touched it',
+      );
+    });
+  });
 }

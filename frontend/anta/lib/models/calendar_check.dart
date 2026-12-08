@@ -89,6 +89,14 @@ class CheckNotice extends Equatable {
     minute: CheckMetrics.reminderSeedMinute,
   );
 
+  /// This reminder with its days before under [period]'s ceiling, on or
+  /// off (CH): what an editor's draft carries and what its Save lands, since
+  /// a higher offset is not storable.
+  CheckNotice reminderWithin(TargetPeriod period) {
+    final most = maxReminderOffset(period);
+    return offset <= most ? this : copyWith(offset: most);
+  }
+
   CheckNotice copyWith({bool? on, int? offset, int? minute}) {
     return CheckNotice(
       on: on ?? this.on,
@@ -289,6 +297,52 @@ class CalendarCheck extends Equatable {
   /// streak, so a rename, a pause, a re-sort or a notice change keeps both,
   /// while a changed rule, start or left-out day starts again.
   CheckJudging get judging => CheckJudging._(this);
+
+  /// What an editor's Save writes when this is its draft, [from] the draft
+  /// it opened with and [stored] the check as the store holds it at the
+  /// Save (EH). Each unit the form edits — the name, the period, the match,
+  /// the rules, the start with its day, the result, the reminder — is this
+  /// draft's only where it differs from [from]; every other unit, and every
+  /// field the form never shows, is [stored]'s. An editor that stood open
+  /// over a pull, or under a second editor, so never writes back its copy
+  /// of what was changed meanwhile; where both sides changed one unit, the
+  /// editor's wins: the user saw it and chose it.
+  ///
+  /// The reminders are compared under the lesser of the two periods'
+  /// ceilings — a changed period alone moves the draft's clamped offset with
+  /// the reminder untouched — and the one taken lands under the period that
+  /// results.
+  ///
+  /// Every field is named here, edited or kept, through the constructor and
+  /// never a `copyWith`: a field the model gains must be put on one side,
+  /// or the count in `calendar_check_test.dart` fails.
+  CalendarCheck landOn(CalendarCheck stored, {required CalendarCheck from}) {
+    final keepsStart = start == from.start && startDay == from.startDay;
+    final landedPeriod = period == from.period ? stored.period : period;
+    final keepsReminder =
+        reminder.reminderWithin(from.period) ==
+        from.reminder.reminderWithin(period);
+    return CalendarCheck(
+      // Edited: this draft's where its user changed it.
+      name: name == from.name ? stored.name : name,
+      period: landedPeriod,
+      match: match == from.match ? stored.match : match,
+      rules: listEquals(rules, from.rules) ? stored.rules : rules,
+      start: keepsStart ? stored.start : start,
+      startDay: keepsStart ? stored.startDay : startDay,
+      result: result == from.result ? stored.result : result,
+      reminder: (keepsReminder ? stored.reminder : reminder).reminderWithin(
+        landedPeriod,
+      ),
+      // Kept: what the form never shows.
+      id: stored.id,
+      excused: stored.excused,
+      enabled: stored.enabled,
+      sortOrder: stored.sortOrder,
+      createdAt: stored.createdAt,
+      isReadable: stored.isReadable,
+    );
+  }
 
   CalendarCheck copyWith({
     String? id,

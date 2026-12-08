@@ -1560,8 +1560,9 @@ void main() {
         expect(find.text(en.calendarCheckSaveFailed), findsNothing);
       });
 
-      testWidgets('Edit open, Save: sent, nothing said, the list asked again '
-          'once', (tester) async {
+      testWidgets('Edit open, Save: sent and refused, nothing comes back, '
+          'nothing said with no page left to say it on (CT), the list asked '
+          'again once', (tester) async {
         await openChecks(tester, checks: _PublishingStore());
         await openCheck(tester, 'named');
         await tester.tap(byId(SemanticsIds.checkDetailEdit));
@@ -1577,10 +1578,57 @@ void main() {
         await settle(tester);
         await tester.pumpAndSettle();
         expect(sent<ChecksSaveRequested>().single.check.id, 'named');
+        expect(CalendarChecks.byId('named'), isNull);
         expect(log.asks - before, 1);
         expect(find.text(en.calendarCheckSaveFailed), findsNothing);
         expect(editor(), findsNothing);
       });
+    });
+
+    testWidgets('a rename pulled while the editor is open: the form keeps what '
+        'it shows, and a Save with Every changed keeps the rename (EH)', (
+      tester,
+    ) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await tester.tap(byId(SemanticsIds.checkDetailEdit));
+      await tester.pumpAndSettle();
+      final robot = CheckEditorRobot(tester);
+      seed([named.copyWith(name: 'Leg day, heavy'), unnamed]);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(robot.name, 'Leg day', reason: 'nothing moves under the finger');
+
+      await robot.pickPeriod(TargetPeriod.month);
+      await robot.save();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final save = sent<ChecksSaveRequested>().single;
+      expect(save.base, named);
+      final stored = CalendarChecks.byId('named')!;
+      expect(stored.name, 'Leg day, heavy');
+      expect(stored.period, TargetPeriod.month);
+      expect(page(), findsOneWidget);
+    });
+
+    testWidgets('the ⋮ menu open when the check goes: the page leaves from '
+        'under it, and a row picked then sends nothing', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openMenu(tester);
+      seed([unnamed]);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(page(), findsNothing);
+      expect(byId(SemanticsIds.checkDetailPause), findsOneWidget);
+      await tester.tap(byId(SemanticsIds.checkDetailPause));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(byId(SemanticsIds.checkDetailPause), findsNothing);
+      expect(sent<ChecksEnabledRequested>(), isEmpty);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the Delete dialog open when the check goes: nothing sent, '

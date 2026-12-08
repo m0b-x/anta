@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,6 +19,7 @@ import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
@@ -581,6 +583,72 @@ void main() {
       expect(shown(bloc).check, edited);
       expect(shown(bloc).now!.rules.single.target, 8);
       expect(shown(bloc).complete, isTrue);
+    });
+  });
+
+  // The cases above seed the facade by hand; these reach it as a pull does:
+  // the row stored past the service, then the reload the apply hooks run
+  // (`app_sync_apply_hooks_scope_test.dart` pins the hooks to the reload).
+  group('a pull, through the store\'s reload (S6b)', () {
+    late CalendarCheckService store;
+    late CalendarCheck stored;
+
+    setUp(() async {
+      store = await CalendarCheckService.forTesting(db);
+      stored = (await store.create(
+        CalendarCheck(
+          id: '',
+          name: 'Weekly',
+          rules: const [CheckRule(target: 3)],
+          createdAt: today,
+        ),
+      ))!;
+    });
+
+    Future<void> pull(CalendarChecksCompanion row) async {
+      await db.calendarCheckDao.upsertCheck(row.copyWith(id: Value(stored.id)));
+      await store.reload();
+      await pumpEventQueue();
+    }
+
+    test('a rename is taken at once, reading nothing', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, id: stored.id);
+      addTearDown(bloc.close);
+      await open(bloc);
+      final asks = service.asks.length;
+      await pull(const CalendarChecksCompanion(name: Value('Legs')));
+      expect(shown(bloc).check.name, 'Legs');
+      expect(service.asks, hasLength(asks));
+    });
+
+    test('a rule change reads again, and the answer follows it', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, id: stored.id);
+      addTearDown(bloc.close);
+      await open(bloc);
+      final asks = service.asks.length;
+      await pull(
+        CalendarChecksCompanion(
+          payload: Value(
+            stored
+                .copyWith(rules: const [CheckRule(target: 8)])
+                .encodePayload(),
+          ),
+        ),
+      );
+      expect(service.asks.length, greaterThan(asks));
+      expect(shown(bloc).now!.rules.single.target, 8);
+    });
+
+    test('a tombstone is Gone', () async {
+      final bloc = detail(_RecordingService(), id: stored.id);
+      addTearDown(bloc.close);
+      await open(bloc);
+      await db.calendarCheckDao.softDeleteById(stored.id);
+      await store.reload();
+      await pumpEventQueue();
+      expect(bloc.state, const CheckDetailGone());
     });
   });
 

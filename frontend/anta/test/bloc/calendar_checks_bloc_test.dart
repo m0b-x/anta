@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2134,6 +2135,221 @@ void main() {
       expect(written, isFalse);
       expect(await db.calendarCheckDao.getAll(), isEmpty);
       expect(CalendarChecks.all, isEmpty);
+    });
+
+    // An editor's Save lands on the check as the store holds it when this
+    // bloc reaches it, carrying only what its user changed (EH).
+    group('an edit with its base (EH)', () {
+      /// What another device wrote, stored past the service as a merge
+      /// stores it, then the reload a pull's apply hooks run.
+      Future<void> pull(
+        String id,
+        CalendarChecksCompanion Function() row,
+      ) async {
+        await db.calendarCheckDao.upsertCheck(row().copyWith(id: Value(id)));
+        await store.reload();
+        await pumpEventQueue();
+      }
+
+      CalendarChecksCompanion payloadOf(CalendarCheck check) =>
+          CalendarChecksCompanion(
+            name: Value(check.name),
+            payload: Value(check.encodePayload()),
+          );
+
+      test('two editors on one check, the older saved last: the newer one\'s '
+          'edit of another field stands (P2)', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        expect(
+          await answer(
+            bloc,
+            (done) => ChecksSaveRequested(
+              opened.copyWith(name: 'Legs'),
+              base: opened,
+              done: done,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          await answer(
+            bloc,
+            (done) => ChecksSaveRequested(
+              opened.copyWith(period: TargetPeriod.month),
+              base: opened,
+              done: done,
+            ),
+          ),
+          isTrue,
+        );
+        final stored = CalendarChecks.byId(opened.id)!;
+        expect(stored.name, 'Legs');
+        expect(stored.period, TargetPeriod.month);
+        expect(listed(bloc), ['Legs']);
+      });
+
+      test('a period left out while the editor stood open stays left out '
+          '(F5)', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        final lastWeek = day(2026, 11, 23);
+
+        // The check's page sends the live check whole, with no base.
+        expect(
+          await answer(
+            bloc,
+            (done) => ChecksSaveRequested(
+              CalendarChecks.byId(opened.id)!.copyWith(excused: {lastWeek}),
+              done: done,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          await answer(
+            bloc,
+            (done) => ChecksSaveRequested(
+              opened.copyWith(name: 'Legs'),
+              base: opened,
+              done: done,
+            ),
+          ),
+          isTrue,
+        );
+        final stored = CalendarChecks.byId(opened.id)!;
+        expect(stored.excused, {lastWeek});
+        expect(stored.name, 'Legs');
+      });
+
+      test('a rename pulled while the editor is open, saved with another '
+          'field changed: both stand', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        await pull(
+          opened.id,
+          () => const CalendarChecksCompanion(name: Value('Remote')),
+        );
+        expect(listed(bloc), ['Remote']);
+        expect(
+          await answer(
+            bloc,
+            (done) => ChecksSaveRequested(
+              opened.copyWith(match: CheckMatch.any),
+              base: opened,
+              done: done,
+            ),
+          ),
+          isTrue,
+        );
+        final stored = CalendarChecks.byId(opened.id)!;
+        expect(stored.name, 'Remote');
+        expect(stored.match, CheckMatch.any);
+      });
+
+      test('nothing is written when the landing equals the store, and the '
+          'answer is an unchanged save\'s', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        await pull(
+          opened.id,
+          () => payloadOf(
+            opened.copyWith(name: 'Legs', period: TargetPeriod.month),
+          ),
+        );
+        final rows = await db.calendarCheckDao.getAll();
+
+        expect(
+          await answer(
+            bloc,
+            (done) => ChecksSaveRequested(
+              opened.copyWith(name: 'Legs'),
+              base: opened,
+              done: done,
+            ),
+          ),
+          isTrue,
+        );
+        expect(await db.calendarCheckDao.getAll(), rows);
+        expect(CalendarChecks.byId(opened.id)!.period, TargetPeriod.month);
+      });
+
+      test('a check deleted by a pull while its editor stood open: the save '
+          'is refused and nothing comes back', () async {
+        final opened = (await store.create(draft('Cardio')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        await db.calendarCheckDao.softDeleteById(opened.id);
+        await store.reload();
+        await pumpEventQueue();
+        expect(ready(bloc).empty, isTrue);
+
+        expect(
+          await answer(
+            bloc,
+            (done) => ChecksSaveRequested(
+              opened.copyWith(name: 'Legs'),
+              base: opened,
+              done: done,
+            ),
+          ),
+          isFalse,
+        );
+        expect(CalendarChecks.all, isEmpty);
+        expect((await db.calendarCheckDao.getAll()), isEmpty);
+      });
+
+      test('a pull through the store\'s reload lists a new check, redraws an '
+          'edited one and drops a tombstone, heard as the store\'s '
+          'change', () async {
+        final edited = (await store.create(draft('Cardio')))!;
+        final gone = (await store.create(draft('Swim')))!;
+        final bloc = build(_RecordingService(), checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        expect(listed(bloc), ['Cardio', 'Swim']);
+        transitions.all.clear();
+
+        final pulled = CalendarCheck(
+          id: 'pulled',
+          name: 'Row',
+          rules: const [CheckRule(target: 2)],
+          sortOrder: 9,
+          createdAt: today,
+        );
+        await db.calendarCheckDao.upsertCheck(
+          payloadOf(
+            pulled,
+          ).copyWith(id: const Value('pulled'), sortOrder: const Value(9)),
+        );
+        await db.calendarCheckDao.upsertCheck(
+          payloadOf(
+            edited.copyWith(name: 'Legs', period: TargetPeriod.month),
+          ).copyWith(id: Value(edited.id)),
+        );
+        await db.calendarCheckDao.softDeleteById(gone.id);
+        await store.reload();
+        await pumpEventQueue();
+
+        expect(listed(bloc), ['Legs', 'Row']);
+        final legs = ready(bloc).summaries.first.check;
+        expect(legs.period, TargetPeriod.month);
+        expect(
+          transitions.all.where((t) => t.event is ChecksStoreChanged),
+          isNotEmpty,
+        );
+      });
     });
 
     test('a create at the cap is refused', () async {

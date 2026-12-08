@@ -91,14 +91,20 @@ final class ChecksResumed extends ChecksEvent {
 /// other is written in place. [done] answers once, with whether the store
 /// took it — `false` for a refusal or a failure, never an error — so the
 /// page says the outcome it got; it is no part of the event's identity.
+///
+/// [base] is the draft an edit's form opened with: given, the save lands on
+/// the check as the store holds it when the bloc reaches it, carrying only
+/// the units [check] changed from [base] (EH). A check page's writes,
+/// read from the store at the press, send none and are written whole.
 final class ChecksSaveRequested extends ChecksEvent {
   final CalendarCheck check;
+  final CalendarCheck? base;
   final Completer<bool>? done;
 
-  const ChecksSaveRequested(this.check, {this.done});
+  const ChecksSaveRequested(this.check, {this.base, this.done});
 
   @override
-  List<Object?> get props => [check];
+  List<Object?> get props => [check, base];
 }
 
 /// The editor's Delete or a check page's, already confirmed there; [done] as

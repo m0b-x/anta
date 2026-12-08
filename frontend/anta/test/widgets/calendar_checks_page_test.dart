@@ -1406,6 +1406,35 @@ void main() {
       expect(find.text(en.calendarCheckSaveFailed), findsNothing);
     });
 
+    testWidgets('a check deleted elsewhere while its editor stands open: Save '
+        'is refused and said once, and nothing comes back (EH, CJ)', (
+      tester,
+    ) async {
+      catalogueWithRunning();
+      final weekly = check('weekly');
+      seed([weekly, blocked]);
+      await open(tester, checks: _PublishingStore());
+      await tester.tap(byId(SemanticsIds.checksRow('blocked')));
+      await tester.pumpAndSettle();
+      seed([weekly]);
+      await settle(tester);
+      expect(sheet(), findsOneWidget, reason: 'the form stays');
+
+      final robot = CheckEditorRobot(tester);
+      await robot.tapRule(0);
+      final rule = CheckRuleRobot(tester);
+      await rule.pickCategories([running.name]);
+      await rule.done();
+      await robot.save();
+      await settle(tester);
+      expect(sheet(), findsNothing);
+      expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+      expect(CalendarChecks.byId('blocked'), isNull);
+      expect(byId(SemanticsIds.checksRow('blocked')), findsNothing);
+      expect(byId(SemanticsIds.checksRow('weekly')), findsOneWidget);
+      await hideMessage(tester);
+    });
+
     group('once it has closed the list is asked again', () {
       const slow = CheckNumber(
         mode: CheckNumberMode.pattern,
@@ -1588,6 +1617,25 @@ void main() {
         )).asked,
         0,
       );
+    });
+
+    testWidgets('an edit is judged as it landed: paused elsewhere while its '
+        'editor stood open, its save asks nothing (EH)', (tester) async {
+      final loud = check('loud').copyWith(result: evening);
+      seed([loud]);
+      await open(tester, checks: _PublishingStore());
+      final asked = await run(
+        tester,
+        editing: 'loud',
+        act: (robot) async {
+          seed([loud.copyWith(enabled: false)]);
+          await settle(tester);
+          await rename(robot);
+        },
+      );
+      expect(asked.asked, 0);
+      expect(CalendarChecks.byId('loud')!.enabled, isFalse);
+      expect(CalendarChecks.byId('loud')!.name, 'Renamed');
     });
 
     testWidgets('never asked after a save of a check that cannot send: a '

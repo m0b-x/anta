@@ -45,7 +45,12 @@ sealed class CalendarCheckEditorResult {
 final class CalendarCheckEditorSaved extends CalendarCheckEditorResult {
   final CalendarCheck check;
 
-  const CalendarCheckEditorSaved(this.check);
+  /// An edit's draft as the form opened, null for a new check: what [check]
+  /// is told apart from, so the Save lands on the check as it is by then
+  /// and carries only what its user changed (EH, [CalendarCheck.landOn]).
+  final CalendarCheck? base;
+
+  const CalendarCheckEditorSaved(this.check, {this.base});
 }
 
 /// The check with [id] is to go — already confirmed inside the sheet.
@@ -240,12 +245,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     startDay: _startDay,
     clearStartDay: _startDay == null,
     result: _result,
-    reminder: _reminder.copyWith(
-      offset: math.min(
-        _reminder.offset,
-        CheckNotice.maxReminderOffset(_period),
-      ),
-    ),
+    reminder: _reminder.reminderWithin(_period),
   );
 
   /// The form's fingerprint: [CalendarCheck] compares by every stored field.
@@ -302,9 +302,11 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     }
     if (_isEditing) {
       _saved = true;
-      Navigator.of(
-        context,
-      ).pop(draft != _initialDraft ? CalendarCheckEditorSaved(draft) : null);
+      Navigator.of(context).pop(
+        draft != _initialDraft
+            ? CalendarCheckEditorSaved(draft, base: _initialDraft)
+            : null,
+      );
       return;
     }
     if (CalendarChecks.all.length >= CheckMetrics.maxChecks) {

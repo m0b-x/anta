@@ -106,19 +106,24 @@ class CheckEditorFlow {
     // copy the user then saved must not be thrown away unsaid.
     final done = Completer<bool>();
     switch (result) {
-      case CalendarCheckEditorSaved(:final check):
-        bloc.add(ChecksSaveRequested(check, done: done));
+      case CalendarCheckEditorSaved(:final check, :final base):
+        bloc.add(ChecksSaveRequested(check, base: base, done: done));
       case CalendarCheckEditorDeleted(:final id):
         bloc.add(ChecksDeleteRequested(id, done: done));
     }
     final written = await done.future;
     if (!bloc.isClosed) bloc.askAgain();
     // A paused check arms nothing, and neither does one with nothing it can
-    // send (EC), so nothing is asked for either yet.
+    // send (EC), so nothing is asked for either yet. An edit is judged as it
+    // landed (EH): paused elsewhere meanwhile, it is paused.
     if (written &&
         context.mounted &&
         result is CalendarCheckEditorSaved &&
-        CheckNotifyingRule.counts(result.check)) {
+        CheckNotifyingRule.counts(
+          result.base == null
+              ? result.check
+              : CalendarChecks.byId(result.check.id) ?? result.check,
+        )) {
       unawaited(_afterSave(context));
     }
     if (written || !context.mounted) return written;

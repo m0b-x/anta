@@ -237,6 +237,38 @@ void main() {
       expect(outcome.result, isNull);
     });
 
+    testWidgets('a changed Save hands back, beside the draft, the draft the '
+        'form opened with: its reminder under the period\'s ceiling, as the '
+        'draft clamps it (EH); a new check and a copy hand back none', (
+      tester,
+    ) async {
+      final weekly = withRules([cardio5]).copyWith(period: TargetPeriod.week);
+      final robot = CheckEditorRobot(tester);
+      var outcome = await robot.show(initial: weekly, input: input);
+      await robot.typeName('Gym days');
+      await robot.save();
+      final edit = outcome.result! as CalendarCheckEditorSaved;
+      expect(
+        edit.base,
+        weekly.copyWith(
+          reminder: weekly.reminder.copyWith(
+            offset: CheckNotice.maxReminderOffset(TargetPeriod.week),
+          ),
+        ),
+      );
+      expect(edit.check, edit.base!.copyWith(name: 'Gym days'));
+
+      outcome = await robot.show(template: stored, input: input);
+      await robot.save();
+      expect((outcome.result! as CalendarCheckEditorSaved).base, isNull);
+
+      outcome = await robot.show(input: input);
+      await robot.tapAddRule();
+      await CheckRuleRobot(tester).done();
+      await robot.save();
+      expect((outcome.result! as CalendarCheckEditorSaved).base, isNull);
+    });
+
     final changes =
         <
           String,

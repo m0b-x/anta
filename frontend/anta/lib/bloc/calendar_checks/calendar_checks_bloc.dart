@@ -246,8 +246,11 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         await _continueReads(generation, emit);
       // Each write is awaited before `?.`: a null [done] would skip its
       // argument, and the write with it.
-      case ChecksSaveRequested(:final check, :final done):
-        final written = await _write('save', (store) => _save(store, check));
+      case ChecksSaveRequested(:final check, :final base, :final done):
+        final written = await _write(
+          'save',
+          (store) => _save(store, check, base: base),
+        );
         done?.complete(written);
       case ChecksDeleteRequested(:final id, :final done):
         final written = await _write('delete', (store) async {
@@ -301,7 +304,18 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// another device. The DAO skips an unchanged upsert too; this answers
   /// before the write chain and the re-read, and leans on no store's own
   /// guard.
-  Future<bool> _save(CalendarCheckService store, CalendarCheck check) async {
+  ///
+  /// An edit with its form's [base] lands on the live check as read here,
+  /// in this one-at-a-time handler, so a save queued behind another — or
+  /// behind a pull — reads what that one left (EH); what is written, and
+  /// compared, is that landing. One whose check is gone or no longer
+  /// readable goes to the store as it came, which refuses it.
+  Future<bool> _save(
+    CalendarCheckService store,
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async {
+    var written = check;
     final CalendarCheck stored;
     if (check.id.isEmpty) {
       final created = await store.create(check);
@@ -309,15 +323,19 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       stored = created;
       _created = created.id;
     } else {
-      if (CalendarChecks.byId(check.id) == check) return true;
-      if (!await store.save(check)) return false;
+      final live = CalendarChecks.byId(check.id);
+      if (base != null && live != null && live.isReadable) {
+        written = check.landOn(live, from: base);
+      }
+      if (live == written) return true;
+      if (!await store.save(written)) return false;
       // The store normalises what it writes, and a reader is keyed on the
       // number as stored.
-      stored = CalendarChecks.byId(check.id) ?? check;
+      stored = CalendarChecks.byId(check.id) ?? written;
     }
     try {
       final numbers = {
-        for (final rule in [...stored.rules, ...check.rules]) ?rule.number,
+        for (final rule in [...stored.rules, ...written.rules]) ?rule.number,
       };
       numbers.forEach(_service.forgive);
     } catch (e, st) {
