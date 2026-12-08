@@ -38,6 +38,12 @@ class FormSwitchRow extends FormDividedRow {
   /// disabled row's node.
   final String? onDisabledTapHint;
 
+  /// Read after the row's words on its one node: why a switch cannot be
+  /// turned on where its subtitle does not say it — a live region below
+  /// speaks on a change, never when the sheet opens. Unread while
+  /// [onDisabledTap] runs, whose [onDisabledTapHint] says where a tap goes.
+  final String? semanticsHint;
+
   @override
   final double dividerIndent;
 
@@ -54,6 +60,7 @@ class FormSwitchRow extends FormDividedRow {
     this.subtitleFitsTemplates = false,
     this.onDisabledTap,
     this.onDisabledTapHint,
+    this.semanticsHint,
   });
 
   /// The most lines any of [templates] wraps to at [width], as a [Text] in
@@ -200,6 +207,9 @@ class FormSwitchRow extends FormDividedRow {
         onTap: disabledTap,
         child: ExcludeSemantics(child: well),
       );
+    } else if (semanticsHint != null) {
+      // Inside the merge below, so the hint lands on the row's one node.
+      well = Semantics(hint: semanticsHint, child: well);
     }
     return MergeSemantics(
       child: identifier == null

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
@@ -67,6 +68,26 @@ class CheckNotice extends Equatable {
     TargetPeriod.month => CheckMetrics.reminderMonthMaxOffset,
     TargetPeriod.year => CheckMetrics.reminderMaxOffset,
   };
+
+  /// What a result never set — still `const CheckNotice()` — becomes the
+  /// first time it is switched on (`sheets.md` §5.1): the last day at 20:00.
+  /// Shown before that under its off switch (EG), so switching it on changes
+  /// nothing on screen but the switch.
+  static const CheckNotice resultSeed = CheckNotice(
+    on: true,
+    minute: CheckMetrics.resultSeedMinute,
+  );
+
+  /// The reminder's like [resultSeed]: two days before at 18:00, the days
+  /// clamped under [period]'s ceiling.
+  static CheckNotice reminderSeed(TargetPeriod period) => CheckNotice(
+    on: true,
+    offset: math.min(
+      CheckMetrics.reminderSeedOffset,
+      maxReminderOffset(period),
+    ),
+    minute: CheckMetrics.reminderSeedMinute,
+  );
 
   CheckNotice copyWith({bool? on, int? offset, int? minute}) {
     return CheckNotice(

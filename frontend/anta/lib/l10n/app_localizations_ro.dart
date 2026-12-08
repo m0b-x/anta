@@ -8019,6 +8019,10 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get calendarCheckReadPaused =>
+      'Cât timp verificarea e în pauză, nu se trimite nimic.';
+
+  @override
   String get calendarCheckReadReminderShadowed =>
       'Mementoul cade la aceeași oră — se trimite doar rezultatul.';
 

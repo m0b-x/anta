@@ -3389,6 +3389,7 @@
   "calendarCheckReadNothing": "Es wird nichts gesendet.",
   "calendarCheckReadTen": "Schon {max} Checks senden Mitteilungen — dieser wartet, bis einer aufhört.",
   "calendarCheckReadTenFull": "Schon {max} Checks senden Mitteilungen — schalte zuerst einen aus.",
+  "calendarCheckReadPaused": "Solange der Check pausiert ist, wird nichts gesendet.",
   "calendarCheckReadReminderShadowed": "Die Erinnerung fällt auf dieselbe Zeit — nur das Ergebnis wird gesendet.",
   "settingsHubSearchHint": "Suchen",
   "settingsSectionCalendar": "Kalender",

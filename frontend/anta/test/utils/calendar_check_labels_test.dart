@@ -2476,15 +2476,18 @@ void main() {
       CheckNotice reminder = const CheckNotice(),
       TargetPeriod period = TargetPeriod.week,
       bool canRemind = true,
+      bool paused = false,
       bool held = false,
       bool waits = false,
+      String locale = 'en',
     }) => plain(
-      labelsIn('en').noticeReadBack(
+      labelsIn(locale).noticeReadBack(
         result: result,
         reminder: reminder,
         period: period,
         weekStart: DateTime.monday,
         canRemind: canRemind,
+        paused: paused,
         held: held,
         waits: waits,
         resultTime: '20:00',
@@ -2514,6 +2517,35 @@ void main() {
       expect(readBack(waits: true), 'Nothing is sent.');
     });
 
+    test('the read-back: paused says only that nothing is sent, over every '
+        'other line (ED)', () {
+      for (final (locale, line) in [
+        ('en', 'Nothing is sent while the check is paused.'),
+        ('de', 'Solange der Check pausiert ist, wird nichts gesendet.'),
+        ('ro', 'Cât timp verificarea e în pauză, nu se trimite nimic.'),
+      ]) {
+        for (final (held, waits) in [
+          (false, false),
+          (true, false),
+          (false, true),
+        ]) {
+          expect(
+            readBack(
+              result: result,
+              reminder: reminder,
+              paused: true,
+              held: held,
+              waits: waits,
+              locale: locale,
+            ),
+            line,
+            reason: '$locale held $held waits $waits',
+          );
+        }
+        expect(readBack(paused: true, locale: locale), line, reason: locale);
+      }
+    });
+
     test("the read-back's templates hold every line it can say, at the "
         'widest weekday and time', () {
       final labels = labelsIn('en');
@@ -2522,6 +2554,7 @@ void main() {
         templates.map(plain),
         containsAll([
           'Nothing is sent.',
+          'Nothing is sent while the check is paused.',
           '10 checks already notify — switch one off first.',
           '10 checks already notify — this one waits until one of them '
               'stops.',

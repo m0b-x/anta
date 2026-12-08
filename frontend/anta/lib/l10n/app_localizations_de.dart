@@ -7827,6 +7827,10 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get calendarCheckReadPaused =>
+      'Solange der Check pausiert ist, wird nichts gesendet.';
+
+  @override
   String get calendarCheckReadReminderShadowed =>
       'Die Erinnerung fällt auf dieselbe Zeit — nur das Ergebnis wird gesendet.';
 

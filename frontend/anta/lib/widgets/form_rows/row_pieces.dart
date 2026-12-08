@@ -50,6 +50,13 @@ class FormLabelValue extends StatelessWidget {
   /// pair never stacks and ignores them.
   final List<String>? valueTemplates;
 
+  /// The labels of the rows this pair shares its form with: whether a value
+  /// drops under the label is judged against the widest of [label] and
+  /// these, so rows with a short and a long label stand stacked or beside
+  /// together. Null judges by [label] alone; with no [valueTemplates] the
+  /// pair's own value is the one judged. A [wrap] false pair ignores them.
+  final List<String>? labelTemplates;
+
   const FormLabelValue({
     super.key,
     required this.label,
@@ -60,8 +67,10 @@ class FormLabelValue extends StatelessWidget {
     this.labelWeight = FontWeight.w400,
     this.wrap = true,
     this.valueTemplates,
+    this.labelTemplates,
   }) : assert(
-         valueTemplates == null || valueLeading == null,
+         (valueTemplates == null && labelTemplates == null) ||
+             valueLeading == null,
          'the templates are measured as text alone',
        );
 
@@ -81,21 +90,25 @@ class FormLabelValue extends StatelessWidget {
     );
   }
 
-  /// Whether one of [templates] would drop under the label at [width] —
-  /// the wrap's own test, on the label and the value as they are drawn.
+  /// Whether one of [templates] would drop under the label — the widest of
+  /// [label] and [labelTemplates] — at [width]: the wrap's own test, on the
+  /// label and the value as they are drawn.
   bool _anyDrops(
     BuildContext context,
     List<String> templates,
     TextStyle valueStyle,
     double width,
   ) {
-    final labelPainter = measureFormText(
-      context,
-      label,
-      labelStyle(Colors.transparent, weight: labelWeight),
-    );
-    final labelWidth = math.min(labelPainter.width, width);
-    labelPainter.dispose();
+    var labelWidth = 0.0;
+    for (final text in [label, ...?labelTemplates]) {
+      final labelPainter = measureFormText(
+        context,
+        text,
+        labelStyle(Colors.transparent, weight: labelWeight),
+      );
+      labelWidth = math.max(labelWidth, math.min(labelPainter.width, width));
+      labelPainter.dispose();
+    }
     for (final template in templates) {
       final painter = measureFormText(context, template, valueStyle);
       final valueWidth = math.min(painter.width, width);
@@ -175,7 +188,8 @@ class FormLabelValue extends StatelessWidget {
         ),
       );
     }
-    final templates = valueTemplates;
+    final templates =
+        valueTemplates ?? (labelTemplates == null ? null : [valueString]);
     return Padding(
       padding: const EdgeInsets.symmetric(
         vertical: FormMetrics.pairVerticalPadding,

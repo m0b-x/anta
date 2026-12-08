@@ -15,6 +15,7 @@ import '../constants/calendar_check_metrics.dart';
 import '../constants/calendar_checks.dart';
 import '../constants/category_kinds.dart';
 import '../constants/semantics_ids.dart';
+import '../controllers/alert_permission_check.dart';
 import '../controllers/check_editor_flow.dart';
 import '../controllers/event_sheets_flow.dart';
 import '../l10n/app_localizations.dart';
@@ -26,6 +27,7 @@ import '../services/alert_keep_notice.dart';
 import '../services/calendar_check_report_service.dart';
 import '../services/settings_service.dart';
 import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_notice_planner.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../utils/sheet_guard.dart';
@@ -69,11 +71,13 @@ class CalendarCheckDetailPage extends StatefulWidget {
   const CalendarCheckDetailPage({super.key, required this.id})
     : _service = null,
       _nextFrame = null,
-      _sliceClock = null;
+      _sliceClock = null,
+      _afterSave = null;
 
   /// Hands the page's bloc the [service] it reads through, so a suite can
   /// count what it asks; what a slice waits on ([nextFrame]) and what
-  /// measures one ([sliceClock]).
+  /// measures one ([sliceClock]); and what a save or a resume of a check
+  /// that counts asks in place of the permission check ([afterSave]).
   @visibleForTesting
   const CalendarCheckDetailPage.forTesting({
     super.key,
@@ -81,9 +85,11 @@ class CalendarCheckDetailPage extends StatefulWidget {
     required CalendarCheckReportService service,
     Future<void> Function()? nextFrame,
     Duration Function()? sliceClock,
+    Future<bool> Function(BuildContext context)? afterSave,
   }) : _service = service,
        _nextFrame = nextFrame,
-       _sliceClock = sliceClock;
+       _sliceClock = sliceClock,
+       _afterSave = afterSave;
 
   /// The check shown.
   final String id;
@@ -91,6 +97,7 @@ class CalendarCheckDetailPage extends StatefulWidget {
   final CalendarCheckReportService? _service;
   final Future<void> Function()? _nextFrame;
   final Duration Function()? _sliceClock;
+  final Future<bool> Function(BuildContext context)? _afterSave;
 
   @override
   State<CalendarCheckDetailPage> createState() =>
@@ -123,9 +130,14 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// tap.
   final SheetGuard _sheetGuard = SheetGuard();
 
+  /// What a taken save or resume of a check that counts asks:
+  /// [AlertPermissionCheck.afterSave] outside a suite.
+  late final Future<bool> Function(BuildContext context) _afterSave =
+      widget._afterSave ?? AlertPermissionCheck.afterSave;
+
   /// Edit's and Duplicate's trip through the check editor, the Checks
   /// page's own sequence; its latch holds one editor between the two.
-  final CheckEditorFlow _editor = CheckEditorFlow();
+  late final CheckEditorFlow _editor = CheckEditorFlow(afterSave: _afterSave);
 
   /// How many Keeps this page has heard of; an event's trip compares it at
   /// its start and after each step, as on the calendar.
@@ -250,13 +262,22 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   }
 
   /// Asks for [enabled], the opposite of what the menu showed, while the
-  /// live check is there and readable at the press.
+  /// live check is there and readable at the press. A taken resume of a
+  /// check that counts asks for the permission as a save does (S5): a
+  /// paused check's save asked nothing, so this is the first moment its
+  /// notices can arm.
   Future<void> _setEnabled(bool enabled) async {
     final check = CalendarChecks.byId(widget.id);
     if (check == null || !check.isReadable || _checks.isClosed) return;
     final done = Completer<bool>();
     _checks.add(ChecksEnabledRequested(check.id, enabled, done: done));
     final written = await done.future;
+    if (written &&
+        enabled &&
+        mounted &&
+        CheckNotifyingRule.counts(check.copyWith(enabled: true))) {
+      unawaited(_afterSave(context));
+    }
     if (written || !mounted) return;
     CustomSnackbar.showError(
       context,

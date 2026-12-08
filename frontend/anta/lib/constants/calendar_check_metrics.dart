@@ -310,4 +310,10 @@ abstract final class CheckMetrics {
   /// one (AH), so every month's reminder falls inside that month — with 30,
   /// a February reminder landed beside January's result.
   static const int reminderMonthMaxOffset = 27;
+
+  /// A count of days before that the notice sheet's read-back templates
+  /// measure besides 0, 1 and each ceiling: Romanian words a count apart
+  /// from 1 and from 20 on ("19 zile", "20 de zile"), so every plural form
+  /// of the days before sizes the read-back's slot.
+  static const int reminderManyDays = 19;
 }

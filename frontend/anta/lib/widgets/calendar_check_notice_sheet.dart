@@ -35,16 +35,23 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
   final CalendarWeekStart weekStart;
 
   /// Some rule is "at least": with none there is nothing still to do, so a
-  /// reminder arms nothing (§5.3) and its switch is off.
+  /// reminder arms nothing (§5.3) and its switch cannot be turned on — one
+  /// that is on can still be turned off.
   final bool canRemind;
 
-  /// Ten other checks notify and this one came into the editor silent: both
-  /// switches are off and the read-back says why (DX).
+  /// Ten other checks count and this one came into the editor without a
+  /// place (`CheckNotifyingRule.counts`, EC): a switch that is off is
+  /// disabled and the read-back says why (DX); one that is on can still be
+  /// turned off.
   final bool held;
 
   /// Ten others that notify stand before this check: with a notice on, the
   /// read-back says it waits for a place (DX).
   final bool waits;
+
+  /// The check is paused: the read-back says nothing is sent, in place of
+  /// every other sentence (ED), while the rows still show what is set.
+  final bool paused;
 
   const CalendarCheckNoticeSheet({
     super.key,
@@ -55,6 +62,7 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
     required this.canRemind,
     required this.held,
     required this.waits,
+    this.paused = false,
   });
 
   static Future<(CheckNotice result, CheckNotice reminder)?> show(
@@ -66,6 +74,7 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
     required bool canRemind,
     required bool held,
     required bool waits,
+    bool paused = false,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<(CheckNotice, CheckNotice)>(
@@ -95,6 +104,7 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
             canRemind: canRemind,
             held: held,
             waits: waits,
+            paused: paused,
           ),
         ),
       ),
@@ -133,17 +143,13 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
   /// one that was set keeps its day and time.
   void _switchResult(bool on) => setState(() {
     _result = on && _result == const CheckNotice()
-        ? const CheckNotice(on: true, minute: CheckMetrics.resultSeedMinute)
+        ? CheckNotice.resultSeed
         : _result.copyWith(on: on);
   });
 
   void _switchReminder(bool on) => setState(() {
     _reminder = on && _reminder == const CheckNotice()
-        ? CheckNotice(
-            on: true,
-            offset: math.min(CheckMetrics.reminderSeedOffset, _maxOffset),
-            minute: CheckMetrics.reminderSeedMinute,
-          )
+        ? CheckNotice.reminderSeed(widget.period)
         : _reminder.copyWith(on: on);
   });
 
@@ -249,14 +255,29 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
       context,
     );
     final live = !widget.held;
+    // Held and a missing "at least" rule refuse only turning a switch on:
+    // one that is on can always be turned off (S1).
+    final resultLive = _result.on || live;
+    final reminderLive = _reminder.on || (live && widget.canRemind);
+    final tenFull = l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying);
     final reminding = _reminder.on && widget.canRemind;
     final offset = _offset;
+    // A notice never set shows the values its switch-on gives (EG), so
+    // nothing changes under the switch; Done still hands it back untouched.
+    final shownResult = _result == const CheckNotice()
+        ? CheckNotice.resultSeed
+        : _result;
+    final shownReminder = _reminder == const CheckNotice()
+        ? CheckNotice.reminderSeed(widget.period)
+        : _reminder;
+    final shownOffset = math.min(shownReminder.offset, _maxOffset);
     final readBack = labels.noticeReadBack(
       result: _result,
       reminder: _reminder.copyWith(offset: offset),
       period: widget.period,
       weekStart: widget.weekStart.weekday,
       canRemind: widget.canRemind,
+      paused: widget.paused,
       held: widget.held,
       waits: widget.waits,
       resultTime: EventTimeFormatter.formatMinute(_result.minute, context),
@@ -306,7 +327,8 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
                         subtitleTemplates: [l10n.calendarCheckResultSub],
                         value: _result.on,
                         identifier: SemanticsIds.checkNoticeResult,
-                        onChanged: live ? _switchResult : null,
+                        onChanged: resultLive ? _switchResult : null,
+                        semanticsHint: resultLive ? null : tenFull,
                       ),
                       CheckSizedRow(
                         dividerIndent: FormMetrics.dividerIndentGlyph,
@@ -316,13 +338,16 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
                         ],
                         child: _buildWhen(
                           labels,
-                          math.min(_result.offset, CheckNotice.maxResultOffset),
+                          math.min(
+                            shownResult.offset,
+                            CheckNotice.maxResultOffset,
+                          ),
                           live: true,
                         ),
                       ),
                       _buildTime(
                         l10n,
-                        _result.minute,
+                        shownResult.minute,
                         widestTime,
                         enabled: _result.on,
                         result: true,
@@ -344,13 +369,15 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
                         ],
                         value: _reminder.on,
                         identifier: SemanticsIds.checkNoticeReminder,
-                        onChanged: live && widget.canRemind
-                            ? _switchReminder
-                            : null,
+                        onChanged: reminderLive ? _switchReminder : null,
+                        // A missing "at least" rule is said by the subtitle
+                        // on this node already; a hint would say it twice.
+                        semanticsHint: reminderLive || live ? null : tenFull,
                       ),
                       FormStepperRow(
                         label: l10n.calendarCheckReminderDaysBefore,
-                        value: '$offset',
+                        value: '$shownOffset',
+                        valueInLabelNode: true,
                         widestValue: '${CheckMetrics.reminderMaxOffset}',
                         enabled: reminding,
                         onDecrement: reminding && offset > 0
@@ -378,7 +405,7 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
                       ),
                       _buildTime(
                         l10n,
-                        _reminder.minute,
+                        shownReminder.minute,
                         widestTime,
                         enabled: reminding,
                         result: false,

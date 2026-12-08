@@ -9703,12 +9703,16 @@
   },
   "calendarCheckReadTenFull": "{max} checks already notify — switch one off first.",
   "@calendarCheckReadTenFull": {
-    "description": "Notice sheet read-back, and the disabled switches' hint, when a check that does not notify cannot be switched on because the most checks that may notify already do",
+    "description": "Notice sheet read-back when a check that does not notify cannot be switched on because the most checks that may notify already do; also the screen-reader hint of a switch of that sheet that is off and cannot be turned on for that reason",
     "placeholders": {
       "max": {
         "type": "int"
       }
     }
+  },
+  "calendarCheckReadPaused": "Nothing is sent while the check is paused.",
+  "@calendarCheckReadPaused": {
+    "description": "Notice sheet read-back of a paused check, in place of every other sentence"
   },
   "calendarCheckReadReminderShadowed": "The reminder falls at the same time — only the result is sent.",
   "@calendarCheckReadReminderShadowed": {

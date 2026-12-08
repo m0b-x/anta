@@ -3376,6 +3376,57 @@ void main() {
       expect(value, 46);
     });
 
+    testWidgets('by default the label and the value are nodes of their own '
+        'beside the two buttons', (tester) async {
+      await tester.pumpWidget(
+        host(stepper(onDecrement: () {}, onIncrement: () {})),
+      );
+      expect(stepper().valueInLabelNode, isFalse);
+      expect(find.bySemanticsLabel('Minutes'), findsOneWidget);
+      expect(find.bySemanticsLabel('45'), findsOneWidget);
+      expect(find.bySemanticsLabel('Minutes\n45'), findsNothing);
+    });
+
+    testWidgets('valueInLabelNode: the label\'s node says the value after it, '
+        'the value has no node, the buttons keep theirs; disabled, the node '
+        'says so', (tester) async {
+      for (final enabled in [true, false]) {
+        await tester.pumpWidget(
+          host(
+            FormStepperRow(
+              label: 'Minutes',
+              value: '45',
+              decrementTooltip: 'Less time before',
+              incrementTooltip: 'More time before',
+              decrementIdentifier: less,
+              incrementIdentifier: more,
+              onDecrement: () {},
+              onIncrement: () {},
+              enabled: enabled,
+              valueInLabelNode: true,
+            ),
+          ),
+        );
+        final name = find.bySemanticsLabel('Minutes\n45');
+        expect(name, findsOneWidget, reason: 'enabled $enabled');
+        expect(find.bySemanticsLabel('Minutes'), findsNothing);
+        expect(find.bySemanticsLabel('45'), findsNothing);
+        expect(
+          tester
+              .getSemantics(name)
+              .getSemanticsData()
+              .flagsCollection
+              .isEnabled,
+          enabled ? Tristate.none : Tristate.isFalse,
+          reason: 'enabled $enabled',
+        );
+        expect(dataOf(tester, less).tooltip, 'Less time before');
+        expect(dataOf(tester, more).tooltip, 'More time before');
+        expect(dataOf(tester, less).label, isEmpty);
+        expect(dataOf(tester, more).label, isEmpty);
+      }
+    });
+
     testWidgets('each button is disabled on its own, in place', (tester) async {
       await tester.pumpWidget(
         host(stepper(onDecrement: () {}, onIncrement: () {})),
@@ -6968,6 +7019,128 @@ void main() {
       );
     });
 
+    group('labelTemplates', () {
+      const longLabel = 'Count of every kind';
+
+      /// Sets [width] so [short] fits beside [label] and drops beside
+      /// [longLabel].
+      Future<void> measureLabels(WidgetTester tester) async {
+        late double labelWidth;
+        late double longLabelWidth;
+        late double valueWidth;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  double widthOf(String text) {
+                    final painter = measureFormText(
+                      context,
+                      text,
+                      FormLabelValue.labelStyle(Colors.black),
+                    );
+                    final width = painter.width;
+                    painter.dispose();
+                    return width;
+                  }
+
+                  labelWidth = widthOf(label);
+                  longLabelWidth = widthOf(longLabel);
+                  valueWidth = widthOf(short);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        width =
+            valueWidth + FormMetrics.gap + (labelWidth + longLabelWidth) / 2;
+      }
+
+      bool stacked(WidgetTester tester, String label) =>
+          rectOf(tester, short).top >= rectOf(tester, label).bottom;
+
+      testWidgets('null keeps the tree and the form the label alone gives', (
+        tester,
+      ) async {
+        await measureLabels(tester);
+        await pump(
+          tester,
+          const FormLabelValue(
+            label: label,
+            value: short,
+            valueTemplates: [short],
+          ),
+        );
+        expect(find.byType(Wrap), findsOneWidget);
+        expect(stacked(tester, label), isFalse);
+        final labelRect = rectOf(tester, label);
+        final valueRect = rectOf(tester, short);
+        await pump(tester, const FormLabelValue(label: label, value: short));
+        expect(find.byType(Wrap), findsOneWidget);
+        expect(rectOf(tester, label), labelRect);
+        expect(rectOf(tester, short), valueRect);
+
+        await pump(
+          tester,
+          const FormLabelValue(
+            label: longLabel,
+            value: short,
+            valueTemplates: [short],
+          ),
+        );
+        expect(stacked(tester, longLabel), isTrue);
+      });
+
+      testWidgets('two rows with a short and a long label take one form, '
+          'through the picker row too', (tester) async {
+        await measureLabels(tester);
+        for (final each in [label, longLabel]) {
+          await pump(
+            tester,
+            FormLabelValue(
+              label: each,
+              value: short,
+              valueTemplates: const [short],
+              labelTemplates: const [label, longLabel],
+            ),
+          );
+          expect(find.byType(Wrap), findsNothing, reason: each);
+          expect(stacked(tester, each), isTrue, reason: each);
+        }
+        // Without value templates the pair's own value is judged.
+        await pump(
+          tester,
+          const FormLabelValue(
+            label: label,
+            value: short,
+            labelTemplates: [label, longLabel],
+          ),
+        );
+        expect(stacked(tester, label), isTrue);
+
+        FormPickerRow row(String text) => FormPickerRow(
+          glyph: Icons.functions_rounded,
+          label: text,
+          value: short,
+          valueTemplates: const [short],
+          labelTemplates: const [label, longLabel],
+          onTap: () {},
+        );
+        await pump(tester, row(label));
+        final chrome =
+            width - tester.getSize(find.byType(FormLabelValue)).width;
+        final heights = <double>[];
+        for (final each in [label, longLabel]) {
+          await pump(tester, row(each), chrome: chrome);
+          expect(stacked(tester, each), isTrue, reason: each);
+          heights.add(tester.getSize(find.byType(FormPickerRow)).height);
+        }
+        expect(heights.first, heights.last);
+      });
+    });
+
     testWidgets('the picker row and the menu row pass them through', (
       tester,
     ) async {
@@ -7375,6 +7548,41 @@ void main() {
         expect(data.flagsCollection.isToggled, Tristate.isTrue);
         expect(data.flagsCollection.isEnabled, Tristate.isFalse);
         expect(data.flagsCollection.isButton, isFalse);
+        handle.dispose();
+      });
+
+      testWidgets('semanticsHint lands on the row\'s one node beside its '
+          'label and its state; left out, the node has no hint', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        SemanticsData node() => tester
+            .getSemantics(find.bySemanticsIdentifier('category-editor-share'))
+            .getSemanticsData();
+        await pumpRows(tester, [
+          const FormSwitchRow(
+            glyph: Icons.group_rounded,
+            label: 'Share with Maria',
+            subtitle: needsSync,
+            subtitleTemplates: templates,
+            value: false,
+            identifier: 'category-editor-share',
+            onChanged: null,
+            semanticsHint: 'Ten already share',
+          ),
+        ]);
+        expect(node().hint, 'Ten already share');
+        expect(node().label, 'Share with Maria\n$needsSync');
+        expect(node().flagsCollection.isEnabled, Tristate.isFalse);
+        expect(node().flagsCollection.isToggled, Tristate.isFalse);
+
+        for (final onChanged in [null, (bool _) {}]) {
+          await pumpRows(tester, [
+            share(subtitle: needsSync, onChanged: onChanged),
+          ]);
+          expect(node().hint, isEmpty);
+          expect(node().label, 'Share with Maria\n$needsSync');
+        }
         handle.dispose();
       });
 

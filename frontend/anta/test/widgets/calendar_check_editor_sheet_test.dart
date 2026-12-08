@@ -1069,6 +1069,196 @@ void main() {
       await robot.tapResult();
       expect(robot.noticeSheet.held, isFalse);
     });
+
+    testWidgets('a reminder on under "at most" rules alone holds no place: '
+        'with ten others counting it opens held, and its switch turns off '
+        '(EC)', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      final mute = withRules([
+        atMost,
+      ]).copyWith(result: const CheckNotice(), enabled: true);
+      CalendarChecks.updateCache(List.unmodifiable([mute, ...notifying(10)]));
+      final outcome = await robot.show(initial: mute, input: input);
+      await robot.tapReminder();
+      expect(robot.noticeSheet.held, isTrue);
+      expect(notices.reminderSwitch.value, isTrue);
+      expect(notices.reminderSwitch.onChanged, isNotNull);
+      await notices.tapReminder();
+      await notices.done();
+      expect(robot.noticeValue(SemanticsIds.checkEditorReminder), 'Off');
+      await robot.save();
+      expect(outcome.saved!.reminder, stored.reminder.copyWith(on: false));
+    });
+
+    testWidgets("a paused check's sheet reads the paused line; a running "
+        "one's and a new one's do not (ED)", (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      for (final (initial, paused) in [
+        (stored, true),
+        (stored.copyWith(enabled: true), false),
+        (null, false),
+      ]) {
+        await robot.show(initial: initial, input: input);
+        await robot.tapResult();
+        expect(robot.noticeSheet.paused, paused);
+        expect(
+          notices.readBack == en.calendarCheckReadPaused,
+          paused,
+          reason: notices.readBack,
+        );
+      }
+    });
+
+    testWidgets('a reminder touched under a shorter period keeps its days '
+        'for the longer one (CH, S3); an offset changed there is taken', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      // The review's path: a month's 20 days, Every set to Week, the
+      // reminder switched off in the sheet, back to Month.
+      var outcome = await robot.show(
+        initial: withRules([cardio5]),
+        input: input,
+      );
+      await robot.pickPeriod(TargetPeriod.week);
+      await robot.tapReminder();
+      expect(robot.noticeSheet.reminder.offset, 6);
+      await notices.tapReminder();
+      await notices.done();
+      await robot.pickPeriod(TargetPeriod.month);
+      await robot.save();
+      expect(outcome.saved!.reminder, stored.reminder.copyWith(on: false));
+
+      // A day fewer under Week replaces the memory.
+      outcome = await robot.show(initial: withRules([cardio5]), input: input);
+      await robot.pickPeriod(TargetPeriod.week);
+      await robot.tapReminder();
+      await notices.later();
+      await notices.done();
+      await robot.pickPeriod(TargetPeriod.month);
+      expect(
+        robot.noticeValue(SemanticsIds.checkEditorReminder),
+        '5 days before · ${robot.time(1080)}',
+      );
+      await robot.save();
+      expect(outcome.saved!.reminder, stored.reminder.copyWith(offset: 5));
+    });
+
+    /// The Result and the Reminder rows' slot heights and whether each
+    /// stands stacked.
+    ({double result, double reminder, bool resultStacked, bool reminderStacked})
+    rowsOf(WidgetTester tester, CheckEditorRobot robot) => (
+      result: tester
+          .getSize(robot.slotOf(SemanticsIds.checkEditorResult))
+          .height,
+      reminder: tester
+          .getSize(robot.slotOf(SemanticsIds.checkEditorReminder))
+          .height,
+      resultStacked: robot.stacked(SemanticsIds.checkEditorResult),
+      reminderStacked: robot.stacked(SemanticsIds.checkEditorReminder),
+    );
+
+    for (final (locale, scale) in [('en', 1.0), ('en', 1.5), ('de', 2.0)]) {
+      testWidgets('$locale at $scale on 360 × 780: Result and Reminder keep '
+          'one height and one form off and on, under every period (EE)', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        final notices = CheckNoticeRobot(tester);
+        await robot.show(
+          initial: withRules([cardio5]).copyWith(
+            result: const CheckNotice(),
+            reminder: const CheckNotice(),
+            enabled: true,
+          ),
+          input: input,
+          locale: Locale(locale),
+          textScale: scale,
+          surface: const Size(360, 780),
+        );
+        final first = rowsOf(tester, robot);
+        expect(first.reminder, first.result, reason: 'one height');
+        expect(first.resultStacked, first.reminderStacked, reason: 'one form');
+        if (locale == 'en' && scale == 1.0) {
+          expect(first.resultStacked, isTrue);
+          expect(first.result, 54);
+        }
+        Future<void> everyPeriod(String state) async {
+          for (final period in TargetPeriod.values) {
+            await robot.pickPeriod(period);
+            expect(rowsOf(tester, robot), first, reason: '$state, $period');
+          }
+        }
+
+        await everyPeriod('off');
+        await robot.tapResult();
+        await notices.tapResult();
+        await notices.tapReminder();
+        await notices.done();
+        expect(
+          robot.noticeValue(SemanticsIds.checkEditorReminder),
+          isNot('Off'),
+        );
+        expect(rowsOf(tester, robot), first, reason: 'switched on');
+        await everyPeriod('on');
+      });
+    }
+
+    testWidgets('en at 1.0 on 412 × 915: both values stand beside their '
+        'labels, off and on (EE)', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(
+        initial: withRules([cardio5]).copyWith(result: const CheckNotice()),
+        input: input,
+        surface: const Size(412, 915),
+      );
+      final rows = rowsOf(tester, robot);
+      expect(rows.resultStacked, isFalse);
+      expect(rows.reminderStacked, isFalse);
+      expect(rows.reminder, rows.result);
+    });
+
+    testWidgets('the two rows are built once per set of strings: the same '
+        'widgets while the keyboard slides, new ones with a new value', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(
+        initial: withRules([
+          cardio5,
+        ]).copyWith(result: const CheckNotice(on: true)),
+        input: input,
+      );
+      List<Widget> slots() => [
+        for (final id in [
+          SemanticsIds.checkEditorResult,
+          SemanticsIds.checkEditorReminder,
+        ])
+          tester.widget(robot.slotOf(id)),
+      ];
+      final before = slots();
+      addTearDown(tester.view.resetViewInsets);
+      for (final inset in [120.0, 300.0]) {
+        tester.view.viewInsets = FakeViewPadding(
+          bottom: inset * tester.view.devicePixelRatio,
+        );
+        await tester.pump();
+        final during = slots();
+        expect(during[0], same(before[0]), reason: 'Result at $inset');
+        expect(during[1], same(before[1]), reason: 'Reminder at $inset');
+      }
+      tester.view.resetViewInsets();
+      await tester.pump();
+      final notices = CheckNoticeRobot(tester);
+      await robot.tapResult();
+      await notices.tapResult();
+      await notices.done();
+      expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
+      expect(slots()[0], isNot(same(before[0])));
+    });
   });
 
   group('Counts from', () {
@@ -1325,20 +1515,21 @@ void main() {
 
     // As built, per part (the spec's §2.4 and §9.1). "The first event" is
     // drawn under its label from en 1.3 on a 360 phone, so Counts from is
-    // the stacked 66 there.
+    // the stacked 66 there; Result and Reminder stand stacked on a 360
+    // phone whatever their notices say (EE).
     const built = {
       'new 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, add 48.0, '
           'kept when 48.0, period 20.0, every 48.0, counts from 48.0, '
-          'notifications 20.0, result 48.0, reminder 48.0',
+          'notifications 20.0, result 54.0, reminder 54.0',
       'new 1.3':
           'handle 22.0, header 48.0, name 57.0, rules 24.0, add 48.0, '
           'kept when 48.0, period 24.0, every 48.0, counts from 66.0, '
-          'notifications 24.0, result 48.0, reminder 48.0',
+          'notifications 24.0, result 66.0, reminder 66.0',
       'three rules 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, rule 0 62.0, '
           'rule 1 62.0, rule 2 62.0, add 48.0, kept when 48.0, period 20.0, '
-          'every 48.0, counts from 48.0, notifications 20.0, result 48.0, '
+          'every 48.0, counts from 48.0, notifications 20.0, result 54.0, '
           'reminder 54.0',
     };
 

@@ -613,6 +613,14 @@ class FormStepperRow extends FormDividedRow {
   /// types into.
   final String? fieldIdentifier;
 
+  /// The label's node says the value after it ("Days before", then "2")
+  /// and the value has no node of its own, so the row is three nodes —
+  /// that one and the two buttons — where a bare number would otherwise
+  /// stand between the buttons with nothing naming it. Off, every stepper
+  /// keeps the four nodes its sheet's flows were read against. A typeable
+  /// value is its own field node and takes no part in it.
+  final bool valueInLabelNode;
+
   const FormStepperRow({
     super.key,
     required this.label,
@@ -631,6 +639,7 @@ class FormStepperRow extends FormDividedRow {
     this.decimals = 0,
     this.enabled = true,
     this.fieldIdentifier,
+    this.valueInLabelNode = false,
   }) : assert(
          controller == null || widestValue != null,
          'A field needs the fixed box widestValue gives it.',
@@ -638,6 +647,10 @@ class FormStepperRow extends FormDividedRow {
        assert(
          controller == null || focusNode != null,
          'A tap on the field\'s box focuses it through its node.',
+       ),
+       assert(
+         controller == null || !valueInLabelNode,
+         'A typeable value is its own field node.',
        );
 
   @override
@@ -654,7 +667,8 @@ class FormStepperRow extends FormDividedRow {
   Widget _buildValue(TextStyle style, ColorScheme colorScheme) {
     final field = controller;
     if (field == null) {
-      return Text(value, textAlign: TextAlign.center, style: style);
+      final text = Text(value, textAlign: TextAlign.center, style: style);
+      return valueInLabelNode ? ExcludeSemantics(child: text) : text;
     }
     UnderlineInputBorder underline(Color color, double width) =>
         UnderlineInputBorder(
@@ -794,7 +808,16 @@ class FormStepperRow extends FormDividedRow {
             );
             // A disabled row's label says so too: it is the one node of the
             // row with no state of its own.
-            final Widget name = enabled
+            final Widget name = valueInLabelNode
+                ? Semantics(
+                    container: true,
+                    label: '$label\n$value',
+                    enabled: enabled ? null : false,
+                    child: ExcludeSemantics(
+                      child: FormLabelValue(label: label),
+                    ),
+                  )
+                : enabled
                 ? FormLabelValue(label: label)
                 : Semantics(
                     enabled: false,

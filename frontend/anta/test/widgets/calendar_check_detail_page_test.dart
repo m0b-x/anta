@@ -348,11 +348,13 @@ void main() {
 
   /// Pushes [id]'s page over the Checks page as the route does, with the
   /// bloc's seams: frames that end at once, slices that never end — or
-  /// [read]'s, which a case can hold mid-read.
+  /// [read]'s, which a case can hold mid-read — and [afterSave] in place of
+  /// the permission check.
   Future<void> openCheck(
     WidgetTester tester,
     String id, {
     _HeldRead? read,
+    Future<bool> Function(BuildContext context)? afterSave,
   }) async {
     final list = listOf(tester);
     unawaited(
@@ -365,6 +367,7 @@ void main() {
               service: CalendarCheckReportService(),
               nextFrame: read?.nextFrame ?? () => Future.value(),
               sliceClock: read?.sliceClock ?? () => Duration.zero,
+              afterSave: afterSave,
             ),
           ),
         ),
@@ -1211,6 +1214,68 @@ void main() {
       expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
       expect(page(), findsOneWidget);
       await hideMessage(tester);
+    });
+
+    group('a resume asks for the permission as a save does (S5)', () {
+      const evening = CheckNotice(on: true, minute: 1200);
+
+      /// The bar's Pause or Resume on [stored], seeded first, through
+      /// [checks]; how many times the permission was asked.
+      Future<int> toggle(
+        WidgetTester tester,
+        CalendarCheck stored, {
+        required CalendarCheckService checks,
+      }) async {
+        seed([stored, unnamed]);
+        var asked = 0;
+        await openChecks(tester, checks: checks);
+        await openCheck(
+          tester,
+          stored.id,
+          afterSave: (_) async {
+            asked++;
+            return false;
+          },
+        );
+        await pick(tester, SemanticsIds.checkDetailPause);
+        return asked;
+      }
+
+      testWidgets('asked once after a taken resume of a check that counts', (
+        tester,
+      ) async {
+        final paused = named.copyWith(enabled: false, result: evening);
+        expect(await toggle(tester, paused, checks: _PublishingStore()), 1);
+        expect(CalendarChecks.byId('named')!.enabled, isTrue);
+      });
+
+      testWidgets('never asked for a pause', (tester) async {
+        final loud = named.copyWith(result: evening);
+        expect(await toggle(tester, loud, checks: _PublishingStore()), 0);
+        expect(CalendarChecks.byId('named')!.enabled, isFalse);
+      });
+
+      testWidgets('never asked for a resume of a check that cannot send: a '
+          'reminder alone under "at most" rules (EC)', (tester) async {
+        final mute = named.copyWith(
+          enabled: false,
+          rules: const [
+            CheckRule(target: 3, comparison: CheckComparison.atMost),
+          ],
+          reminder: evening,
+        );
+        expect(await toggle(tester, mute, checks: _PublishingStore()), 0);
+        expect(CalendarChecks.byId('named')!.enabled, isTrue);
+      });
+
+      testWidgets('never asked after a refused resume, which is said once', (
+        tester,
+      ) async {
+        final paused = named.copyWith(enabled: false, result: evening);
+        expect(await toggle(tester, paused, checks: _RefusingStore()), 0);
+        expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+        await hideMessage(tester);
+      });
     });
 
     testWidgets('Duplicate opens "New check" filled from the check; a taken '

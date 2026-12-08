@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart' show SemanticsData;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,6 +42,7 @@ class CheckNoticeRobot {
     bool canRemind = true,
     bool held = false,
     bool waits = false,
+    bool paused = false,
     Locale locale = const Locale('en'),
     double? textScale,
     Size? surface,
@@ -84,6 +86,7 @@ class CheckNoticeRobot {
                   canRemind: canRemind,
                   held: held,
                   waits: waits,
+                  paused: paused,
                 );
                 outcome.returned = true;
               },
@@ -172,6 +175,10 @@ class CheckNoticeRobot {
 
   Future<void> tapResultTime() =>
       _tap(byId(SemanticsIds.checkNoticeResultTime));
+
+  /// The semantics node of the row under [id].
+  SemanticsData nodeOf(String id) =>
+      tester.getSemantics(byId(id)).getSemanticsData();
 
   bool get timePadOpen => find.byType(TimePadSheet).evaluate().isNotEmpty;
 

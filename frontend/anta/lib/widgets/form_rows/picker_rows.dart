@@ -74,6 +74,10 @@ class FormPickerRow extends FormDividedRow {
   /// label or under it.
   final List<String>? valueTemplates;
 
+  /// [FormLabelValue.labelTemplates]: the labels of the rows this row
+  /// shares its form with, so they stand stacked or beside together.
+  final List<String>? labelTemplates;
+
   /// False draws the row at the disabled opacity — all but its [caption],
   /// which says why and stays readable — with no ink and no tap, and marks
   /// its one node disabled: a control the form has switched off, the
@@ -121,6 +125,7 @@ class FormPickerRow extends FormDividedRow {
     this.checkRowShape = false,
     this.singleLine = false,
     this.valueTemplates,
+    this.labelTemplates,
     this.enabled = true,
     this.handle,
     double? dividerIndent,
@@ -164,6 +169,7 @@ class FormPickerRow extends FormDividedRow {
       valueColor: valueColor,
       wrap: !singleLine,
       valueTemplates: valueTemplates,
+      labelTemplates: labelTemplates,
     );
     // Under a leading widget the caption joins the label in one column — the
     // check row's two-line shape — so the avatar centres against both lines

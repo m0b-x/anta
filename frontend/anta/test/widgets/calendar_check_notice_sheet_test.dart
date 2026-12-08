@@ -12,6 +12,7 @@ import 'package:anta/widgets/form_rows.dart';
 import '../goldens/support/golden_fonts.dart';
 import 'support/calendar_check_notice_robot.dart';
 import 'support/layout_errors.dart';
+import 'support/time_pad_support.dart';
 
 /// The notice sheet (`sheets.md` §5, record DX, DY, AH): what Done hands
 /// back, the seeds, every row's disabled state, the stepper's bounds per
@@ -78,6 +79,43 @@ void main() {
       }
     });
 
+    testWidgets('a notice never set shows its seed under the off switch '
+        '(EG), Done hands it back untouched; one set and off shows its '
+        'own', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (period, days) in [
+        (TargetPeriod.day, '0'),
+        (TargetPeriod.month, '${CheckMetrics.reminderSeedOffset}'),
+      ]) {
+        final outcome = await robot.show(period: period);
+        expect(
+          robot.picker(SemanticsIds.checkNoticeResultTime).value,
+          '20:00',
+          reason: period.name,
+        );
+        expect(
+          robot.picker(SemanticsIds.checkNoticeReminderTime).value,
+          '18:00',
+          reason: period.name,
+        );
+        expect(robot.daysBefore.value, days, reason: period.name);
+        await robot.done();
+        expect(outcome.result, (
+          const CheckNotice(),
+          const CheckNotice(),
+        ), reason: period.name);
+      }
+
+      await robot.show(
+        period: TargetPeriod.month,
+        result: const CheckNotice(minute: 420),
+        reminder: const CheckNotice(offset: 5, minute: 450),
+      );
+      expect(robot.picker(SemanticsIds.checkNoticeResultTime).value, '07:00');
+      expect(robot.picker(SemanticsIds.checkNoticeReminderTime).value, '07:30');
+      expect(robot.daysBefore.value, '5');
+    });
+
     testWidgets('a notice that was set keeps its day and time', (tester) async {
       final robot = CheckNoticeRobot(tester);
       const result = CheckNotice(offset: 1, minute: 540);
@@ -125,11 +163,12 @@ void main() {
       );
     });
 
-    testWidgets('with no "at least" rule the reminder\'s switch is off and '
-        'says why, its rows disabled, a stored one kept on', (tester) async {
+    testWidgets('with no "at least" rule a stored reminder stays on with its '
+        'switch live, says why, its rows disabled, and is handed back '
+        'on', (tester) async {
       final robot = CheckNoticeRobot(tester);
       final outcome = await robot.show(reminder: twoBefore, canRemind: false);
-      expect(robot.reminderSwitch.onChanged, isNull);
+      expect(robot.reminderSwitch.onChanged, isNotNull);
       expect(robot.reminderSwitch.value, isTrue);
       expect(robot.reminderSwitch.subtitle, 'Needs an "at least" rule');
       expect(robot.daysBefore.enabled, isFalse);
@@ -156,6 +195,55 @@ void main() {
       expect(robot.resultSwitch.value, isFalse);
       await robot.done();
       expect(outcome.result, (result, const CheckNotice()));
+    });
+
+    testWidgets('held with both notices on (S1): each switch stays live, '
+        'turned off it cannot be turned on again, Done hands both back '
+        'off', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      final outcome = await robot.show(
+        result: evening,
+        reminder: twoBefore,
+        held: true,
+      );
+      expect(robot.resultSwitch.onChanged, isNotNull);
+      expect(robot.reminderSwitch.onChanged, isNotNull);
+      expect(robot.when.onSelected, isNotNull);
+      expect(robot.daysBefore.enabled, isTrue);
+
+      await robot.tapResult();
+      await robot.tapReminder();
+      expect(robot.resultSwitch.onChanged, isNull);
+      expect(robot.reminderSwitch.onChanged, isNull);
+      expect(robot.when.onSelected, isNull);
+      expect(robot.daysBefore.enabled, isFalse);
+      await robot.tapResult();
+      await robot.tapReminder();
+      expect(robot.resultSwitch.value, isFalse);
+      expect(robot.reminderSwitch.value, isFalse);
+
+      await robot.done();
+      expect(outcome.result, (
+        evening.copyWith(on: false),
+        twoBefore.copyWith(on: false),
+      ));
+    });
+
+    testWidgets('a reminder on with no "at least" rule (S1): turned off it '
+        'cannot be turned on again, Done hands it back off', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      final outcome = await robot.show(reminder: twoBefore, canRemind: false);
+      await robot.tapReminder();
+      expect(robot.reminderSwitch.value, isFalse);
+      expect(robot.reminderSwitch.onChanged, isNull);
+      await robot.tapReminder();
+      expect(robot.reminderSwitch.value, isFalse);
+
+      await robot.done();
+      expect(outcome.result, (
+        const CheckNotice(),
+        twoBefore.copyWith(on: false),
+      ));
     });
 
     testWidgets('the days before run 0 · 6 · 27 · 30 by period (AH); Later '
@@ -226,6 +314,21 @@ void main() {
       expect(robot.picker(SemanticsIds.checkNoticeResultTime).value, '20:00');
       await robot.tapResultTime();
       expect(robot.timePadOpen, isTrue);
+    });
+
+    testWidgets("a pick in the time pad reaches the draft and Done's "
+        'answer', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      // The 12-hour pad: the one the shared typing helper drives.
+      final outcome = await robot.show(result: evening, use24Hour: false);
+      await robot.tapResultTime();
+      await typeOnTimePad(tester, const TimeOfDay(hour: 19, minute: 30));
+      expect(robot.timePadOpen, isFalse);
+      await robot.done();
+      expect(outcome.result, (
+        evening.copyWith(minute: 19 * 60 + 30),
+        const CheckNotice(),
+      ));
     });
   });
 
@@ -344,6 +447,38 @@ void main() {
       );
     });
 
+    testWidgets('paused (ED): one line in place of every other, in en, de '
+        'and ro; the rows above still show what is set, live', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (locale, line) in [
+        ('en', 'Nothing is sent while the check is paused.'),
+        ('de', 'Solange der Check pausiert ist, wird nichts gesendet.'),
+        ('ro', 'Cât timp verificarea e în pauză, nu se trimite nimic.'),
+      ]) {
+        await robot.show(
+          result: evening,
+          reminder: twoBefore,
+          paused: true,
+          locale: Locale(locale),
+        );
+        expect(robot.readBack, line, reason: locale);
+        expect(robot.readBackNode.properties.liveRegion, isTrue);
+        expect(robot.resultSwitch.value, isTrue, reason: locale);
+        expect(robot.resultSwitch.onChanged, isNotNull, reason: locale);
+        expect(robot.when.onSelected, isNotNull, reason: locale);
+        expect(robot.daysBefore.value, '2', reason: locale);
+        expect(robot.daysBefore.enabled, isTrue, reason: locale);
+      }
+      await robot.show(paused: true, held: true, waits: true);
+      expect(robot.readBack, 'Nothing is sent while the check is paused.');
+      await robot.tapResult();
+      expect(
+        robot.readBack,
+        'Nothing is sent while the check is paused.',
+        reason: 'a switch moved under a paused check says the same',
+      );
+    });
+
     testWidgets('switching follows at once', (tester) async {
       final robot = CheckNoticeRobot(tester);
       await robot.show();
@@ -367,6 +502,7 @@ void main() {
           bool canRemind = true,
           bool held = false,
           bool waits = false,
+          bool paused = false,
         }) async {
           await robot.show(
             result: result,
@@ -375,6 +511,7 @@ void main() {
             canRemind: canRemind,
             held: held,
             waits: waits,
+            paused: paused,
             locale: Locale(locale),
             surface: const Size(360, 780),
           );
@@ -407,6 +544,12 @@ void main() {
           'shadowed',
           result: evening,
           reminder: evening.copyWith(offset: 0),
+        );
+        await open(
+          'paused',
+          result: evening,
+          reminder: twoBefore,
+          paused: true,
         );
 
         final first = rects.values.first;
@@ -512,5 +655,67 @@ void main() {
         handle.dispose();
       });
     }
+
+    testWidgets('a switch that cannot be turned on says why on its own node '
+        '(EF); a live one carries no hint', (tester) async {
+      final handle = tester.ensureSemantics();
+      final robot = CheckNoticeRobot(tester);
+      const tenFull = '10 checks already notify — switch one off first.';
+      String hintOf(String id) =>
+          robot.nodeOf(id).hint.replaceAll('\u{a0}', ' ');
+
+      await robot.show(held: true);
+      expect(hintOf(SemanticsIds.checkNoticeResult), tenFull);
+      expect(hintOf(SemanticsIds.checkNoticeReminder), tenFull);
+
+      // Held outranks a missing "at least" rule: the subtitle says only the
+      // rule, so the hold is still the hint's.
+      await robot.show(held: true, canRemind: false);
+      expect(hintOf(SemanticsIds.checkNoticeReminder), tenFull);
+
+      // The subtitle on the same node already says why; a hint would say it
+      // twice.
+      await robot.show(canRemind: false);
+      expect(hintOf(SemanticsIds.checkNoticeResult), isEmpty);
+      expect(hintOf(SemanticsIds.checkNoticeReminder), isEmpty);
+      expect(
+        robot
+            .nodeOf(SemanticsIds.checkNoticeReminder)
+            .label
+            .replaceAll('\u{a0}', ' '),
+        contains('Needs an "at least" rule'),
+      );
+
+      await robot.show(result: evening, reminder: twoBefore, held: true);
+      expect(hintOf(SemanticsIds.checkNoticeResult), isEmpty);
+      expect(hintOf(SemanticsIds.checkNoticeReminder), isEmpty);
+
+      await robot.show();
+      expect(hintOf(SemanticsIds.checkNoticeResult), isEmpty);
+      expect(hintOf(SemanticsIds.checkNoticeReminder), isEmpty);
+      handle.dispose();
+    });
+
+    testWidgets('the days before are three nodes (§8): the label with the '
+        'value, and the two buttons under their ids', (tester) async {
+      final handle = tester.ensureSemantics();
+      final robot = CheckNoticeRobot(tester);
+      await robot.show(reminder: twoBefore);
+      expect(find.bySemanticsLabel('Days before\n2'), findsOneWidget);
+      expect(find.bySemanticsLabel('Days before'), findsNothing);
+      expect(find.bySemanticsLabel('2'), findsNothing);
+      expect(
+        robot.nodeOf(SemanticsIds.checkNoticeReminderLater).tooltip,
+        'Later',
+      );
+      expect(
+        robot.nodeOf(SemanticsIds.checkNoticeReminderEarlier).tooltip,
+        'Earlier',
+      );
+
+      await robot.earlier();
+      expect(find.bySemanticsLabel('Days before\n3'), findsOneWidget);
+      handle.dispose();
+    });
   });
 }

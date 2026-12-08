@@ -1843,23 +1843,27 @@ class CheckLabels {
   }
 
   /// The notice sheet's read-back (sheets §5.2): what will be sent, in
-  /// sentences. [held] — ten others notify and this check came in silent —
-  /// says the switches are off for that (DX); [waits] with a notice on says
-  /// ten others before it take the places. A reminder that cannot be sent
-  /// has no sentence: with no "at least" rule it arms nothing (§5.3), and
-  /// at its result's instant the plan leaves it out (DW), which is said in
-  /// its place (DY).
+  /// sentences. [paused] says nothing is sent, in place of every other
+  /// sentence (ED): what is set would read as a promise a paused check does
+  /// not keep. [held] — ten others notify and this check came in silent —
+  /// says why its switches cannot be turned on (DX); [waits] with a notice
+  /// on says ten others before it take the places. A reminder that cannot
+  /// be sent has no sentence: with no "at least" rule it arms nothing
+  /// (§5.3), and at its result's instant the plan leaves it out (DW), which
+  /// is said in its place (DY).
   String noticeReadBack({
     required CheckNotice result,
     required CheckNotice reminder,
     required TargetPeriod period,
     required int weekStart,
     required bool canRemind,
+    required bool paused,
     required bool held,
     required bool waits,
     required String resultTime,
     required String reminderTime,
   }) {
+    if (paused) return l10n.calendarCheckReadPaused;
     if (held) return l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying);
     if (waits && (result.on || reminder.on)) {
       return l10n.calendarCheckReadTen(CheckMetrics.maxNotifying);
@@ -1897,13 +1901,14 @@ class CheckLabels {
     final resultWeekStart = widestDay % DateTime.daysPerWeek + 1;
     final templates = <String>{
       l10n.calendarCheckReadNothing,
+      l10n.calendarCheckReadPaused,
       l10n.calendarCheckReadTen(CheckMetrics.maxNotifying),
       l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying),
     };
     for (final period in TargetPeriod.values) {
       final most = CheckNotice.maxReminderOffset(period);
       final reminders = [
-        for (final offset in {0, 1, _manyDays, most})
+        for (final offset in {0, 1, CheckMetrics.reminderManyDays, most})
           if (offset <= most)
             _reminderSentence(
               CheckNotice(on: true, offset: offset),
@@ -1929,8 +1934,4 @@ class CheckLabels {
     }
     return templates.toList();
   }
-
-  /// A count Romanian words apart from 1 and from 20 on ("19 zile", "20 de
-  /// zile"), so every plural form of the days before is measured.
-  static const int _manyDays = 19;
 }
