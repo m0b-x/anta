@@ -8165,6 +8165,6 @@ view, beside Goals and the Report, which they leave unchanged.
   as the twentieth synced table, queueing every row written meanwhile.
   Backup key `calendarChecks`, absent → untouched.
 - **Records.** The design record is `docs/calendar-checks-roadmap.md` (the
-  decisions A–EN, §4 the spec, §5 the must-not-change list, §7.1 as built
+  decisions A–ER, §4 the spec, §5 the must-not-change list, §7.1 as built
   per slice and fix run); the look is in `docs/calendar-checks-specs/`
   (`pages.md`, `sheets.md`).

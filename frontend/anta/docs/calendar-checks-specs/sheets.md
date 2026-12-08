@@ -436,7 +436,7 @@ No sheet changed height between its states in any cell. The notice sheet's sum c
 | Sheet headers | one row | the title stacks under ✕ · action (`stackTitleAtLargeText`) | "Check bearbeiten", "Regel bearbeiten" stack at 2.0 |
 | Name | one line hint en (57); 125 dp with a two-line derived hint | the derived hint clamps at two lines (T); measured unclamped: 231 en / 283 de dp | |
 | Editor rule rows | 67.4 | the avatar becomes the glyph from 1.6; label two lines, caption two lines then an ellipsis: 130–170 | "mindestens 5-mal · mit „Beine“" two lines at 2.0 |
-| Picker and menu rows | one line | the value drops under the label (94 dp); sizers reserve the tallest value, so a choice adds air, never height | Count, Use sized: "Wie oft mindestens" is the tallest |
+| Picker and menu rows | one line. Exception: the check editor's Result and Reminder rows reserve the height of their tallest value (EJ, EP) — where the widest value of any period wraps, from 1.3 on a 12-hour clock in English at 360, they stand two value lines high whatever they show; a row that grew with its value would move Delete under the thumb. | the value drops under the label (94 dp); sizers reserve the tallest value, so a choice adds air, never height | Count, Use sized: "Wie oft mindestens" is the tallest |
 | Comparison chips | one row | stack in German (96 dp), one row in English | "Mindestens" / "Höchstens" |
 | Steppers | beside the label | the stepper drops under the label, end-aligned (100 dp), decided by the widest unit label, never by the value | |
 | Read-backs | rule 77, notice 100 | rule 116, notice 224 | |
