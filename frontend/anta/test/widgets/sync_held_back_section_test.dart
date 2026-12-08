@@ -334,8 +334,15 @@ void main() {
 
   test('Romanian agrees "synced" with the kind', () {
     final ro = lookupAppLocalizations(const Locale('ro'));
-    for (final kind in const ['note', 'category', 'view', 'vocabulary']) {
+    for (final kind in const [
+      'note',
+      'category',
+      'view',
+      'vocabulary',
+      'check',
+    ]) {
       expect(ro.syncHeldBackSynced(kind), 'Sincronizată', reason: kind);
+      expect(ro.syncHeldBackDeleted(kind, ''), 'Ștearsă · ', reason: kind);
     }
     for (final kind in const ['folder', 'event', 'counter', 'other']) {
       expect(ro.syncHeldBackSynced(kind), 'Sincronizat', reason: kind);
@@ -351,6 +358,7 @@ void main() {
       SyncHeldKind.counter,
       SyncHeldKind.vocabulary,
       SyncHeldKind.other,
+      SyncHeldKind.check,
     ];
     final robot = await open(
       tester,
@@ -387,6 +395,8 @@ void main() {
         Icons.pin_rounded,
         Icons.format_list_bulleted_rounded,
         Icons.sync_rounded,
+        // The Checks' own glyph, as the view menu and the drawer draw it.
+        Icons.fact_check_rounded,
       ],
     );
     for (final (index, kind) in kinds.indexed) {
@@ -394,6 +404,15 @@ void main() {
     }
     expect(l10n.syncHeldBackKind('note'), 'A note');
     expect(l10n.syncHeldBackKind('folder'), 'A folder');
+    expect(l10n.syncHeldBackKind('check'), 'A check');
+    expect(
+      lookupAppLocalizations(const Locale('de')).syncHeldBackKind('check'),
+      'Ein Check',
+    );
+    expect(
+      lookupAppLocalizations(const Locale('ro')).syncHeldBackKind('check'),
+      'O verificare',
+    );
     expect(robot.shows(rowId(kinds.length), l10n.untitledNote), isTrue);
     await close(tester);
   });

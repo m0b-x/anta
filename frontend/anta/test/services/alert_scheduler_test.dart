@@ -7367,6 +7367,19 @@ void main() {
       }
     });
 
+    test('a reorder dropped back in place asks no pass', () async {
+      final categories = await CategoryService.getInstance();
+      await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      gateway.armContextReads = 0;
+
+      final ids = [for (final category in CalendarCategories.all) category.id];
+      expect(await categories.reorder(ids), isFalse);
+      await pumpEventQueue();
+
+      expect(gateway.armContextReads, 0);
+    });
+
     test("a new week start moves a weekly check's armed result to the new "
         'week\'s last day', () async {
       await seedCheck(

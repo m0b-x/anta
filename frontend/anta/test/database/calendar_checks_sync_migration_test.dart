@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/database/database.dart';
@@ -29,8 +32,10 @@ void main() {
     return row.read<int>('user_version');
   }
 
-  Future<Map<String, (String, String, int)>> queuedChecks() async {
-    final rows = await db
+  Future<Map<String, (String, String, int)>> queuedChecks([
+    AppDatabase? on,
+  ]) async {
+    final rows = await (on ?? db)
         .customSelect(
           'SELECT row_key, hlc, op, enqueued_at FROM sync_outbox '
           "WHERE table_name = 'calendar_checks'",
@@ -46,13 +51,26 @@ void main() {
     };
   }
 
-  Future<List<Map<String, Object?>>> checkRows() async => [
+  Future<List<int>> republished([AppDatabase? on]) async => [
     for (final row
-        in await db
+        in await (on ?? db)
+            .customSelect(
+              'SELECT republish FROM sync_outbox '
+              "WHERE table_name = 'calendar_checks'",
+            )
+            .get())
+      row.read<int>('republish'),
+  ];
+
+  Future<List<Map<String, Object?>>> checkRows([AppDatabase? on]) async => [
+    for (final row
+        in await (on ?? db)
             .customSelect('SELECT * FROM calendar_checks ORDER BY id')
             .get())
       row.data,
   ];
+
+  int nowSeconds() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
   CalendarChecksCompanion check(String id) => CalendarChecksCompanion(
     id: Value(id),
@@ -63,20 +81,21 @@ void main() {
 
   /// A v59 database: a live, a paused and a deleted check, written while
   /// their writes queued nothing, beside a digest's entry that is queued.
-  Future<void> seedV59() async {
-    final dao = db.calendarCheckDao;
+  Future<void> seedV59([AppDatabase? on]) async {
+    final target = on ?? db;
+    final dao = target.calendarCheckDao;
     await dao.upsertCheck(check('live'));
     await dao.upsertCheck(check('paused'));
     await dao.setEnabled('paused', false);
     await dao.upsertCheck(check('deleted'));
     await dao.softDeleteById('deleted');
-    await db.eventDigestDao.upsertDigest(
+    await target.eventDigestDao.upsertDigest(
       const EventDigestsCompanion(id: Value('d1'), payload: Value('{}')),
     );
-    await db.customStatement(
+    await target.customStatement(
       "DELETE FROM sync_outbox WHERE table_name = 'calendar_checks'",
     );
-    await db.customStatement(
+    await target.customStatement(
       'PRAGMA user_version = ${DatabaseSchema.v59CalendarChecks}',
     );
   }
@@ -95,10 +114,17 @@ void main() {
         row['id']! as String: row['hlc_timestamp']! as String,
     };
 
+    final before = nowSeconds();
     await runV60();
+    final after = nowSeconds();
 
     expect(await userVersion(), DatabaseSchema.v60CalendarChecksSync);
     final queued = await queuedChecks();
+    // v49's shape: unix seconds, and nothing yet to republish.
+    for (final (_, _, enqueuedAt) in queued.values) {
+      expect(enqueuedAt, inInclusiveRange(before, after));
+    }
+    expect(await republished(), [0, 0, 0]);
     expect(
       {
         for (final MapEntry(:key, :value) in queued.entries)
@@ -127,5 +153,93 @@ void main() {
     await runV60();
 
     expect(await queuedChecks(), first);
+  });
+
+  group('upgraded by opening', () {
+    late Directory tempDir;
+    late File file;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('anta_checks_v60');
+      file = File('${tempDir.path}/checks.sqlite');
+    });
+    tearDown(() async => tempDir.delete(recursive: true));
+
+    test('a database stored at v59 opens at v60 with its checks '
+        'queued', () async {
+      final stored = AppDatabase.forTesting(NativeDatabase(file));
+      await seedV59(stored);
+      final rows = await checkRows(stored);
+      await stored.close();
+
+      final before = nowSeconds();
+      final opened = AppDatabase.forTesting(NativeDatabase(file));
+      addTearDown(opened.close);
+      final version = await opened
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+      final after = nowSeconds();
+
+      expect(
+        version.read<int>('user_version'),
+        DatabaseSchema.v60CalendarChecksSync,
+      );
+      final queued = await queuedChecks(opened);
+      expect(
+        {
+          for (final MapEntry(:key, :value) in queued.entries)
+            key: (value.$1, value.$2),
+        },
+        {
+          for (final row in rows)
+            row['id']! as String: (
+              row['hlc_timestamp']! as String,
+              row['id'] == 'deleted' ? 'tombstone' : 'upsert',
+            ),
+        },
+      );
+      for (final (_, _, enqueuedAt) in queued.values) {
+        expect(enqueuedAt, inInclusiveRange(before, after));
+      }
+      expect(await republished(opened), [0, 0, 0]);
+      expect(await checkRows(opened), rows, reason: 'no row is written');
+    });
+
+    test('a database stored at v58 jumps to v60: the table is made and '
+        'nothing is queued for it', () async {
+      final stored = AppDatabase.forTesting(NativeDatabase(file));
+      await stored.eventDigestDao.upsertDigest(
+        const EventDigestsCompanion(id: Value('d1'), payload: Value('{}')),
+      );
+      // A v58 database has no checks table.
+      await stored.customStatement('DROP TABLE calendar_checks');
+      await stored.customStatement(
+        'PRAGMA user_version = ${DatabaseSchema.v58VocabularyByNameOnly}',
+      );
+      await stored.close();
+
+      final opened = AppDatabase.forTesting(NativeDatabase(file));
+      addTearDown(opened.close);
+      final version = await opened
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+
+      expect(
+        version.read<int>('user_version'),
+        DatabaseSchema.v60CalendarChecksSync,
+      );
+      expect(await checkRows(opened), isEmpty);
+      expect(await queuedChecks(opened), isEmpty);
+      final digest = await opened
+          .customSelect(
+            'SELECT COUNT(*) AS n FROM sync_outbox '
+            "WHERE table_name = 'event_digests'",
+          )
+          .getSingle();
+      expect(digest.read<int>('n'), 1, reason: 'other entries stay');
+      // The checks' writes queue from the first one on.
+      await opened.calendarCheckDao.upsertCheck(check('new'));
+      expect((await queuedChecks(opened)).keys, ['new']);
+    });
   });
 }

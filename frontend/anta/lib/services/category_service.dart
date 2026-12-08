@@ -484,7 +484,9 @@ class CategoryService {
   ///
   /// An order that names a partner's category writes nothing and answers
   /// false: its row would keep the partner's order while the rest were
-  /// numbered around a slot it never took. True once the order is written.
+  /// numbered around a slot it never took. So does the order the catalogue
+  /// already holds — a drag dropped back in place — which writes nothing
+  /// and asks no pass. True once the order is written.
   ///
   /// A written order asks for an alert pass as [updateCategory] does: the
   /// order decides an unnamed check's title and which category's tint and
@@ -501,6 +503,11 @@ class CategoryService {
 
   Future<bool> _persistReorder(List<String> idsInOrder) async {
     if (idsInOrder.any(_isPartners)) return false;
+    final held = [
+      for (final c in CalendarCategories.all)
+        if (!c.fromPartner) c.id,
+    ];
+    if (listEquals(idsInOrder, held)) return false;
     await _dao.reorder(idsInOrder);
     await _load();
     return true;

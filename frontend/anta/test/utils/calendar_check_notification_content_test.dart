@@ -347,6 +347,32 @@ void main() {
       );
     });
 
+    test('the title is trimmed after the fold: a blank beside a dropped '
+        'character goes too', () {
+      expect(checkNoticeTitle('\u{200b} Gym'), 'Gym');
+      expect(checkNoticeTitle('Gym \u{feff}'), 'Gym');
+      expect(checkNoticeTitle('\u{200b} \u{200b}'), '');
+    });
+
+    test('a name that folds to nothing is no name: the title is the derived '
+        'one, as for a check with no name', () {
+      final labels = labelsIn('en');
+      for (final name in ['\u{200b}', '\u{200b} \u{feff}', '\u{feff}\n']) {
+        final named = checkOf([cardio5], name: name);
+        final content = calendarCheckNotificationContent(
+          fireOf(named, CheckNoticeKind.result),
+          labels,
+          period: closedOf(named, [5], [true], kept: true),
+        );
+        expect(
+          content.title,
+          labels.displayName(checkOf([cardio5])),
+          reason: name.codeUnits.map((unit) => unit.toRadixString(16)).join(),
+        );
+        expect(content.title, isNotEmpty);
+      }
+    });
+
     test('a streak of exactly two is said; of one it is not', () {
       String textWith(int streak) => plain(
         calendarCheckNotificationContent(

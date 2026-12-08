@@ -1171,7 +1171,8 @@ void main() {
         // 283 before the count accounted for what is not held: the held rows
         // and the records, read in two statements per table, are one now —
         // 277, and 283 again since `calendar_checks` joined the pull (v60):
-        // the twentieth table's own cursor and settle reads.
+        // the six statements every table adds to a quiet sync — four reads
+        // of the binding, then the table's cursor and its settle key.
         expect(partner().statements.count, 283);
       },
     );

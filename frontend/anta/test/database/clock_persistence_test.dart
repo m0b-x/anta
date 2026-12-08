@@ -236,6 +236,19 @@ void main() {
       return row.read<String>('hlc_timestamp');
     }
 
+    /// The queue's entry for the check: its stamp and op, or null.
+    Future<(String, String)?> checkEntry(AppDatabase db) async {
+      final row = await db
+          .customSelect(
+            'SELECT hlc, op FROM sync_outbox '
+            "WHERE table_name = 'calendar_checks' AND row_key = 'c1'",
+          )
+          .getSingleOrNull();
+      return row == null
+          ? null
+          : (row.read<String>('hlc'), row.read<String>('op'));
+    }
+
     final checkWrites = <String, Future<void> Function(AppDatabase)>{
       'upsertCheck': (db) =>
           db.calendarCheckDao.upsertCheck(check('c1', 'Before')),
@@ -270,6 +283,10 @@ void main() {
         await write(first);
         final stored = await checkStamp(first);
         expect(await lastHlc(first), stored);
+        expect(await checkEntry(first), (
+          stored,
+          name == 'softDeleteById' ? 'tombstone' : 'upsert',
+        ));
         await first.close();
 
         final reopened = AppDatabase.forTesting(
@@ -282,6 +299,7 @@ void main() {
 
         final after = await checkStamp(reopened);
         expect(after.compareTo(stored), greaterThan(0));
+        expect(await checkEntry(reopened), (after, 'upsert'));
       });
     }
 

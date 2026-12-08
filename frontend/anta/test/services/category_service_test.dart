@@ -246,6 +246,19 @@ void main() {
       expect(currentIds(), reversed);
     });
 
+    test('the order the catalogue already holds — a drag dropped back in '
+        'place — writes nothing, republishes nothing and answers '
+        'false', () async {
+      await service.reorder(currentIds().reversed.toList());
+      final rows = await db.select(db.calendarCategories).get();
+      final revision = CalendarCategories.revision;
+
+      expect(await service.reorder(currentIds()), isFalse);
+
+      expect(await db.select(db.calendarCategories).get(), rows);
+      expect(CalendarCategories.revision, revision);
+    });
+
     test('reordering nothing leaves the order alone', () async {
       final before = currentIds();
       await service.reorder(const []);

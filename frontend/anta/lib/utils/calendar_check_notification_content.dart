@@ -1,4 +1,5 @@
 import '../constants/alert_constants.dart';
+import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
 import 'calendar_check_labels.dart';
 import 'calendar_check_notice_planner.dart';
@@ -39,7 +40,7 @@ DigestNotificationContent calendarCheckNotificationContent(
     streak: period.state == CheckPeriodState.kept ? streak : 0,
   );
   return DigestNotificationContent(
-    title: checkNoticeTitle(labels.displayName(check)),
+    title: _titleOf(check, labels),
     text: text,
     // The expanded notification shows the title and the lines, not the
     // text: the verdict leads them, and no rule line can push it out.
@@ -53,18 +54,29 @@ DigestNotificationContent calendarCheckNotificationContent(
   );
 }
 
+/// The check's own name as [checkNoticeTitle] writes it; a name with
+/// nothing left once folded — zero-width characters and blanks alone — is
+/// no name, and the title is the one a check with no name takes.
+String _titleOf(CalendarCheck check, CheckLabels labels) {
+  final own = checkNoticeTitle(check.name);
+  if (own.isNotEmpty) return own;
+  return checkNoticeTitle(labels.displayName(check.copyWith(name: '')));
+}
+
 /// [name] on one line: a run of blanks that holds a line break or an
 /// ordinary space is one space, and the zero-width characters are gone — a
 /// restored or pulled row can carry them, where the editor's field cannot.
 /// A run of no-break spaces alone — U+00A0, U+2007 and U+202F — is left as
 /// it is: the derived name binds its parts with them. One beside an
-/// ordinary blank binds nothing, so it folds with the run.
+/// ordinary blank binds nothing, so it folds with the run. Trimmed after
+/// the fold, so a blank that stood beside a dropped character goes too.
 String checkNoticeTitle(String name) => name
     .replaceAll(_zeroWidth, '')
     .replaceAllMapped(
       _blanks,
       (match) => _noBreakOnly.hasMatch(match[0]!) ? match[0]! : ' ',
-    );
+    )
+    .trim();
 
 /// U+200B and U+FEFF: nothing to see, and a notification draws U+FEFF as a
 /// space. The joiners stay, since an emoji is built with them.

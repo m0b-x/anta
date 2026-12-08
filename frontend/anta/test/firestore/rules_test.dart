@@ -2506,6 +2506,9 @@ void main() {
           'calendar_category_profiles',
           'calendar_event_templates',
           'content_chunks',
+          'event_digests',
+          'calendar_checks',
+          'vocabularies',
         ]) {
           expect(
             await _push([

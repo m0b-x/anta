@@ -279,7 +279,8 @@ void main() {
     });
   });
 
-  test('a refused or unchanged write queues nothing', () async {
+  test('a refused or unchanged write queues nothing, nor does a restore\'s '
+      'wipe', () async {
     final dao = db.calendarCheckDao;
     await dao.upsertCheck(check('c1'));
     await dao.upsertCheck(check('gone'));
@@ -292,7 +293,11 @@ void main() {
     await dao.softDeleteById('missing');
     await dao.softDeleteById('gone');
     await dao.setEnabled('gone', false);
+    // The restore that calls it clears the outbox and writes the floor
+    // itself; the wipe is the digests' twin and queues no tombstone.
+    await dao.deleteAll();
 
+    expect(await allRows(), isEmpty);
     expect(await queued('calendar_checks'), 0);
   });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/database/crdt/synced_tables.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/app_user.dart';
@@ -306,6 +307,16 @@ void main() {
       expect(SyncHeldKind.ofTable('counter_values'), SyncHeldKind.counter);
       expect(SyncHeldKind.ofTable('vocabulary_items'), SyncHeldKind.vocabulary);
       expect(SyncHeldKind.ofTable('content_chunks'), SyncHeldKind.other);
+      expect(SyncHeldKind.ofTable('calendar_checks'), SyncHeldKind.check);
+      // A table added to the wire without a word here reads "An item".
+      for (final table in syncedTables) {
+        if (table.name == 'content_chunks') continue;
+        expect(
+          SyncHeldKind.ofTable(table.name),
+          isNot(SyncHeldKind.other),
+          reason: table.name,
+        );
+      }
     });
   });
 }

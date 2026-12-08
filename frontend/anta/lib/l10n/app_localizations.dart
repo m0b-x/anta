@@ -8485,7 +8485,7 @@ abstract class AppLocalizations {
   /// **'Couldn\'t be read from the cloud copy'**
   String get syncHeldBackUnreadable;
 
-  /// Reason line of a held-back row that was deleted on this device: 'Deleted' then the reason. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary or other, for languages whose word agrees with the kind
+  /// Reason line of a held-back row that was deleted on this device: 'Deleted' then the reason. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary, check or other, for languages whose word agrees with the kind
   ///
   /// In en, this message translates to:
   /// **'{kind, select, other{Deleted}} · {reason}'**
@@ -8494,7 +8494,7 @@ abstract class AppLocalizations {
   /// Title of a held-back row the Sync page cannot name, by its kind: anything but a note or a folder, or a note or folder this device has no copy of
   ///
   /// In en, this message translates to:
-  /// **'{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} other{An item}}'**
+  /// **'{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} other{An item}}'**
   String syncHeldBackKind(String kind);
 
   /// Last row of the Sync page's held-back list, counting the rows not listed that are still held back now
@@ -8509,7 +8509,7 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{The other one was synced} other{The other {count} were synced}}'**
   String syncHeldBackMoreSynced(int count);
 
-  /// Replaces the reason of a held-back row that went through while the Sync page is open — sent, received or overtaken by a newer version; the row stays in place until the page is opened again. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary or other, for languages whose word agrees with the kind
+  /// Replaces the reason of a held-back row that went through while the Sync page is open — sent, received or overtaken by a newer version; the row stays in place until the page is opened again. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary, check or other, for languages whose word agrees with the kind
   ///
   /// In en, this message translates to:
   /// **'{kind, select, other{Synced}}'**

@@ -50,6 +50,12 @@ class CalendarCheckService {
   static Future<CalendarCheckService> getInstance() =>
       _createOnce(AppDatabase.getInstance);
 
+  /// Whether a built instance holds the facade now — one still being built
+  /// is not: what it reads is not known to be from before a given write.
+  /// The sync hooks ask it rather than build one to learn what the table
+  /// held before a pull.
+  static bool get isLive => _instance != null;
+
   /// Binds the singleton to an arbitrary [AppDatabase] so tests run the real
   /// DAO against `NativeDatabase.memory()`. Never use it in app code.
   @visibleForTesting

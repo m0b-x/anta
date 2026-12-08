@@ -5171,6 +5171,7 @@ class AppLocalizationsRo extends AppLocalizations {
       'category': 'Ștearsă',
       'view': 'Ștearsă',
       'vocabulary': 'Ștearsă',
+      'check': 'Ștearsă',
       'other': 'Șters',
     });
     return '$_temp0 · $reason';
@@ -5189,6 +5190,7 @@ class AppLocalizationsRo extends AppLocalizations {
       'filter': 'Un filtru salvat',
       'digest': 'Un rezumat',
       'vocabulary': 'O listă de termeni',
+      'check': 'O verificare',
       'other': 'Un element',
     });
     return '$_temp0';
@@ -5233,6 +5235,7 @@ class AppLocalizationsRo extends AppLocalizations {
       'category': 'Sincronizată',
       'view': 'Sincronizată',
       'vocabulary': 'Sincronizată',
+      'check': 'Sincronizată',
       'other': 'Sincronizat',
     });
     return '$_temp0';

@@ -891,6 +891,7 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
     SyncHeldKind.counter => Icons.pin_rounded,
     SyncHeldKind.vocabulary => Icons.format_list_bulleted_rounded,
     SyncHeldKind.other => Icons.sync_rounded,
+    SyncHeldKind.check => Icons.fact_check_rounded,
   };
 
   /// The pauses Sync now exists to end: the engine's run lifts the quota

@@ -149,7 +149,10 @@ enum SyncHeldKind {
   vocabulary,
 
   /// A table the page has no word for: a binding added after this list.
-  other;
+  other,
+
+  /// A calendar check.
+  check;
 
   /// The kind of a row of the synced [table].
   static SyncHeldKind ofTable(String table) => switch (table) {
@@ -169,6 +172,7 @@ enum SyncHeldKind {
     'calendar_filter_presets' => filter,
     'event_digests' => digest,
     'vocabularies' || 'vocabulary_items' => vocabulary,
+    'calendar_checks' => check,
     _ => other,
   };
 }

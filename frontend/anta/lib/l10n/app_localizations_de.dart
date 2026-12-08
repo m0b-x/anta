@@ -5137,6 +5137,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'filter': 'Ein gespeicherter Filter',
       'digest': 'Eine Zusammenfassung',
       'vocabulary': 'Eine Begriffsliste',
+      'check': 'Ein Check',
       'other': 'Ein Eintrag',
     });
     return '$_temp0';

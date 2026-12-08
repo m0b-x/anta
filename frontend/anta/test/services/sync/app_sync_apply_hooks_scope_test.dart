@@ -13,6 +13,7 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/event_digest.dart';
+import 'package:anta/services/alert_scheduler.dart';
 import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
@@ -27,6 +28,7 @@ import 'package:anta/services/sync/sync_apply_hooks.dart';
 import 'package:anta/services/sync/sync_table_binding.dart';
 
 import '../../database/support/db_test_support.dart';
+import '../../database/support/merge_contract.dart' show newerHlc;
 
 void _resetCalendar() {
   CalendarEventService.reset();
@@ -284,6 +286,52 @@ void main() {
 
       expect(CalendarChecks.all, isEmpty);
       expect(calls, ['reconcile']);
+    });
+
+    test('asks one when it deleted the last check notifying before any '
+        'checks\' service was live — a cold start\'s first pull, or the '
+        'first after a database switch — and builds none to ask', () async {
+      await db.calendarCheckDao.upsertCheck(
+        CalendarChecksCompanion(
+          id: const Value('loud'),
+          payload: Value(check('loud', notifies: true).encodePayload()),
+          notifies: const Value(true),
+        ),
+      );
+      final stored = await db.select(db.calendarChecks).getSingle();
+      CalendarCheckService.reset();
+      expect(CalendarCheckService.isLive, isFalse);
+      final ruleReads = <bool>[];
+      // The app's own reads, over this suite's database: a service built
+      // here would load the merged tombstone and call it "before".
+      hooks = AppSyncApplyHooks(
+        reconcileAlerts: () async => calls.add('reconcile'),
+        reloadAlerts: () async =>
+            (await CalendarCheckService.forTesting(db)).reload(),
+        reportDigestOrCheckNotifies: () async {
+          await CalendarCheckService.forTesting(db);
+          final holds = AlertScheduler.reportDigestOrCheckNotifies;
+          ruleReads.add(holds);
+          return holds;
+        },
+        strings: () async => lookupAppLocalizations(const Locale('en')),
+        now: () => DateTime(2026, 11, 8, 9),
+      );
+
+      await db.calendarCheckDao.mergeRemoteCheck(
+        stored.copyWith(
+          hlcTimestamp: newerHlc,
+          isDeleted: true,
+          deletedAt: Value(DateTime.utc(2026, 11, 8).toLocal()),
+        ),
+      );
+      await hooks.beforePage('calendar_checks');
+      await hooks.afterPage('calendar_checks', [applied('loud')]);
+      await hooks.afterRun({SyncInvalidation.alerts});
+
+      expect(CalendarChecks.all, isEmpty);
+      expect(calls, ['reconcile']);
+      expect(ruleReads, isEmpty, reason: 'the before-read builds nothing');
     });
 
     test('beside a calendar page, reloads the checks and patches the event '

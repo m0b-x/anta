@@ -6301,7 +6301,7 @@
   },
   "syncHeldBackDeleted": "{kind, select, other{Deleted}} · {reason}",
   "@syncHeldBackDeleted": {
-    "description": "Reason line of a held-back row that was deleted on this device: 'Deleted' then the reason. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary or other, for languages whose word agrees with the kind",
+    "description": "Reason line of a held-back row that was deleted on this device: 'Deleted' then the reason. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary, check or other, for languages whose word agrees with the kind",
     "placeholders": {
       "kind": {
         "type": "String"
@@ -6311,7 +6311,7 @@
       }
     }
   },
-  "syncHeldBackKind": "{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} other{An item}}",
+  "syncHeldBackKind": "{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} other{An item}}",
   "@syncHeldBackKind": {
     "description": "Title of a held-back row the Sync page cannot name, by its kind: anything but a note or a folder, or a note or folder this device has no copy of",
     "placeholders": {
@@ -6342,7 +6342,7 @@
   },
   "syncHeldBackSynced": "{kind, select, other{Synced}}",
   "@syncHeldBackSynced": {
-    "description": "Replaces the reason of a held-back row that went through while the Sync page is open — sent, received or overtaken by a newer version; the row stays in place until the page is opened again. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary or other, for languages whose word agrees with the kind",
+    "description": "Replaces the reason of a held-back row that went through while the Sync page is open — sent, received or overtaken by a newer version; the row stays in place until the page is opened again. kind is note, folder, event, category, counter, template, view, filter, digest, vocabulary, check or other, for languages whose word agrees with the kind",
     "placeholders": {
       "kind": {
         "type": "String"

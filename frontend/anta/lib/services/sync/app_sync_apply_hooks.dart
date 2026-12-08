@@ -420,12 +420,19 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   /// paused, deleted on another device — needs the pass that takes its
   /// notice down, which a rule read only after the reload would not ask. A
   /// local write of a check asks on either side of the write alike.
+  ///
+  /// With no checks' service live the answer is "notified", never read: the
+  /// pages committed before this run, so a service built now would load the
+  /// merged rows and call them "before" — a cold start's first pull, or the
+  /// first after a database switch, would then leave a silenced check's
+  /// notice armed until the next launch or resume pass.
   Future<bool> _checksNotifiedBefore(Set<String>? tables) async {
     if (tables == null ||
         !tables.contains(_checksTable) ||
         !tables.every(_underTheRule)) {
       return false;
     }
+    if (!CalendarCheckService.isLive) return true;
     return _ruleHolds();
   }
 
