@@ -4,6 +4,8 @@ The look of `docs/calendar-checks-roadmap.md` §4.8 (the Checks page) and §4.9 
 
 Renders (real Roboto, scratch test since deleted; composed from the real primitives with placeholder data, since no checks code exists) in the session scratchpad `designer-pages\`: `checks_fold_light_1.0`, `checks_dark_1.0` (the whole list), `checks_fold_light_1.3`, `checks_fold_de_light_2.0`, `forms_light_1.0` (the month and year row forms), `detail_light_1.0`, `detail_de_light_2.0`, `sheet_light_1.0`, `sheet_dark_1.0`, and `measurements.txt`. The prototype drew the marks with a local painter that is §2.6's spec; everything else was the real widget.
 
+**Amended since.** This file is the spec as the designer wrote it. The record's later decisions (`docs/calendar-checks-roadmap.md` §3, from AB on) win wherever the two differ, and the record's §7.1 says what was built. The places a build or a review found stale here: §3 — what a check's page draws while it loads, when its check is blocked, before its first period and with nothing decided yet (BZ), and while a read lasts (CA); §3.2 — in the running period a rule already kept says its count (CC).
+
 ## Contents
 
 1. Precedents
