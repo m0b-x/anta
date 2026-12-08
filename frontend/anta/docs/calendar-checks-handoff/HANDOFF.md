@@ -8,21 +8,19 @@
 
 Everything through S6b is committed and gated: `0effc96a` (an editor's Save lands on the check as it is now, EH) on top of `49685753` (the record through S6a). The last complete whole-suite gate was on `49685753` + S6b: analyze clean, 22,440 passed, 21 skipped, 0 failed.
 
-**The fix wave** — three pieces built on top of `0effc96a`, each read whole by the lead, `dart analyze lib test` clean on the combined tree: see "The fix wave" below for whether they are commits or still `fix-wave-on-main.patch`.
+**The fix wave is committed too** — three pieces on top of `0effc96a`, gated as one tree on Windows: `dart analyze lib test` clean, `untranslated.txt` `{}`, the seven chunks 4,035 · 10,011 · 2,985 · 2,445 · 2,787 · 156 · 40 = **22,459 passed, 21 skipped, 0 failed**. `main` is clean at `fd99fa15` and pushed.
 
-## The fix wave
+## The fix wave (committed: `ffce22eb`, `23fd591e`, `fd99fa15`)
 
-*At the time this file was first committed the three pieces were applied on the Windows `main`, uncommitted, and are carried here as `fix-wave-on-main.patch` (32 files against `0effc96a`; generated localizations left out — run `flutter gen-l10n` after applying; `untranslated.txt` must read `{}`). If `git log` shows the three commits named below after this file's commit, the patch has been deleted and this paragraph is history.*
+Each piece was read whole by the lead. The record still needs their "As built" blocks, from the reports named here.
 
-| Piece | What | Report (for its "As built" block) | Commit line |
+| Piece | What | Report (for its "As built" block) | Commit |
 | --- | --- | --- | --- |
-| W3-F/X | the sync side after the reviews of S6a and S5b-F: a pull that merged checks while no checks' service is live asks the alert pass (`CalendarCheckService.isLive`); `SyncHeldKind.check` with "A check" / "Ein Check" / "O verificare"; the rules suite's unshareable list; three suite gaps; a reorder dropped back in place writes nothing; a notice's title from a name that folds to nothing | `report-a6982c08290cbe575.md` (defaults a–e accepted; its item 6 — an open Report folds again on a checks-only pull — stands, §9) | `checks: the sync side after its reviews — a pull with no checks' service live asks the pass, a held check has its own name on the Sync page, a reorder dropped back in place writes nothing` |
-| W3-F/Ya | EI: a period left out or counted again is a request (`ChecksLeaveOutRequested`, `CheckLeaveOutOutcome`) judged in the list bloc's one-at-a-time handler; the sheet's row is held only for a write; the title keeps its year while closing | `report-a76324ffef2e5f02b.md` (defaults a–c accepted) | `checks: a period left out is applied to the check as it is when the write runs — the sheet's row is held only for a write, its title keeps its year while closing` |
-| the lead's | point 1 of S6b's review: `landOn` compares the draft's reminder with the opened one clamped under the draft's period alone; two pins, the first seen red | `decisions-s6b-review.md`, point 1 | `checks: a reminder set in the edit that changes Every is no longer dropped` |
+| W3-F/X | the sync side after the reviews of S6a and S5b-F: a pull that merged checks while no checks' service is live asks the alert pass (`CalendarCheckService.isLive`); `SyncHeldKind.check` with "A check" / "Ein Check" / "O verificare"; the rules suite's unshareable list; three suite gaps; a reorder dropped back in place writes nothing; a notice's title from a name that folds to nothing | `report-a6982c08290cbe575.md` (defaults a–e accepted; its item 6 — an open Report folds again on a checks-only pull — stands, §9) | `ffce22eb` |
+| W3-F/Ya | EI: a period left out or counted again is a request (`ChecksLeaveOutRequested`, `CheckLeaveOutOutcome`) judged in the list bloc's one-at-a-time handler; the sheet's row is held only for a write; the title keeps its year while closing | `report-a76324ffef2e5f02b.md` (defaults a–c accepted) | `23fd591e` |
+| the lead's | point 1 of S6b's review: `landOn` compares the draft's reminder with the opened one clamped under the draft's period alone; two pins, the first seen red | `decisions-s6b-review.md`, point 1 | `fd99fa15` |
 
-Paths — X: the three ARBs and the four generated `app_localizations*.dart`, `lib/pages/sync_settings_page.dart`, `lib/services/calendar_check_service.dart`, `lib/services/category_service.dart`, `lib/services/sync/app_sync_apply_hooks.dart`, `lib/services/sync/sync_status.dart`, `lib/utils/calendar_check_notification_content.dart`, and under `test/`: `database/calendar_check_dao_test.dart`, `database/calendar_checks_sync_migration_test.dart`, `database/clock_persistence_test.dart`, `firestore/rules_test.dart`, `services/alert_scheduler_test.dart`, `services/category_service_test.dart`, `services/sync/app_sync_apply_hooks_scope_test.dart`, `services/sync/sync_shared_reader_test.dart`, `services/sync/sync_status_service_test.dart`, `utils/calendar_check_notification_content_test.dart`, `widgets/sync_held_back_section_test.dart`. Ya: `lib/bloc/calendar_checks/calendar_checks_bloc.dart`, `calendar_checks_event.dart`, `lib/pages/calendar_check_detail_page.dart`, `lib/utils/no_break_fit.dart`, `lib/widgets/calendar_check_period_sheet.dart`, and under `test/`: `bloc/calendar_checks_bloc_test.dart`, `widgets/calendar_check_detail_page_test.dart`, `widgets/calendar_check_period_sheet_test.dart`, `widgets/sheet_bottom_clearance_test.dart`, `widgets/support/calendar_check_period_robot.dart`. The lead's: `lib/models/calendar_check.dart`, `test/models/calendar_check_test.dart`.
-
-## Built in part, not committed — two patches (each against `0effc96a`)
+## Built in part, not committed — two patches (cut against `0effc96a`; both apply cleanly on `fd99fa15`)
 
 Apply from the repo root: `git apply --check <patch>` then `git apply <patch>`; `flutter gen-l10n` where an ARB changed. Neither has been read by the lead.
 
@@ -44,7 +42,7 @@ Apply from the repo root: `git apply --check <patch>` then `git apply <patch>`; 
 
 ## What is left, in order
 
-1. **The fix wave** — if it is still a patch: apply, `flutter gen-l10n`, `dart analyze lib test`, the whole suite, three commits on the paths above.
+1. ~~The fix wave~~ — committed and pushed (above).
 2. **Finish Yb** (above) → the lead reads its lib diff whole → gate → commit.
 3. **Fix run Z** — no brief written yet; its items are `decisions-s6b-review.md`'s: **EK** (every write that changes a stored check decides on the row as the table holds it, inside `CalendarCheckService`'s own chain and one DAO transaction — the editor's landing that S6b made on the facade in `CalendarChecksBloc._save`, the leave-out that Ya made on the facade in `_leaveOut`, pause and resume; a row that is gone, deleted or unreadable refuses and is never brought back or flattened; pins that write a row through the DAO with no reload and then make each write — the reviewer's probes R1–R3 in `report-a8dbb09f6ece9aa2f.md`), **EL** (the landed Every-and-rules pair is never one the form would refuse), **EM** (a refused Save is said once from a check's page that has left), point 6 (with a base the permission ask judges only the stored check), point 8 (the `_save` doc comment), and the stale comment in `test/bloc/calendar_checks_bloc_test.dart` ("The check's page sends the live check whole, with no base."). One `implementer`: the service, the DAO, the bloc, `calendar_check.dart`, `check_editor_flow.dart`, their suites.
 4. **Finish S7a** (above); the lead judges every new string in en, de and ro.
