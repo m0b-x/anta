@@ -17,6 +17,7 @@ import '../models/calendar_check_report.dart';
 import '../models/calendar_event.dart';
 import '../services/day_summary_resolver.dart' show EventSummaryProvider;
 import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_periods.dart';
 import '../utils/lru_cache.dart';
 import 'automation_id.dart';
 import 'calendar_check_list_row.dart' show CheckStateGlyph;
@@ -69,8 +70,12 @@ class CalendarCheckPeriodSheet extends StatefulWidget {
   /// row then opens nothing.
   final CalendarEvent? Function(String eventId) eventOf;
 
-  /// Leaves the period out (`true`) or counts it again; answers whether the
-  /// store took the write.
+  /// Leaves the period out (`true`) or counts it again. `false` is a
+  /// refusal the sheet says aloud and gives the row back after. `true` is a
+  /// write the store took, or one the page did not send because the check
+  /// is no longer judged per [kind] (DZ): either way the row stays held
+  /// until a settled state shows where the period stands — the new kind's,
+  /// which closes the sheet, or its own kind's put back, which releases it.
   final Future<bool> Function(bool leaveOut) onLeaveOut;
 
   /// Opens [event]'s detail sheet on [day], over this sheet.
@@ -180,10 +185,26 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
   bool _otherKind(CheckDetailState state) =>
       state is CheckDetailShown && !state.reading && state.kind != widget.kind;
 
-  CheckLabels _labelsFor(AppLocalizations l10n, CheckDetailState state) {
-    final revision = state is CheckDetailShown
-        ? state.categoriesRevision
-        : CalendarCategories.revision;
+  static int _revisionOf(CheckDetailState state) => state is CheckDetailShown
+      ? state.categoriesRevision
+      : CalendarCategories.revision;
+
+  /// What the title reads of [state], so the header rebuilds when the day
+  /// moves — a closed week starts naming its year at New Year — and on no
+  /// other state. Before a read the period's middle day stands for today:
+  /// the title then names no year it might drop a frame later.
+  ({DateTime today, int revision}) _titleOf(CheckDetailState state) => (
+    today: switch (state) {
+      CheckDetailShown(:final today) => today,
+      _ => CalendarCheckPeriods(
+        widget.kind,
+        weekStart: widget.period.start.weekday,
+      ).middleOf(widget.period.start),
+    },
+    revision: _revisionOf(state),
+  );
+
+  CheckLabels _labelsFor(AppLocalizations l10n, int revision) {
     final kept = _labels;
     if (kept != null &&
         identical(kept.l10n, l10n) &&
@@ -279,7 +300,6 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final labels = _labelsFor(l10n, widget.states.state);
     final clearance = math.max(
       MediaQuery.viewInsetsOf(context).bottom,
       MediaQuery.viewPaddingOf(context).bottom,
@@ -290,24 +310,26 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
         const FormSheetHandle(),
         // Live-apply: the one write is the action row, so ✕ closes and the
         // trailing slot stays empty. No hairline (the filler's rule).
-        FormSheetHeader(
-          leadingIcon: Icons.close_rounded,
-          leadingTooltip: l10n.close,
-          onLeading: _close,
-          leadingIdentifier: SemanticsIds.checkPeriodClose,
-          // Before a read the sheet's own period stands for today: its
-          // title then names no year it might not need.
-          title: labels.periodTitle(
-            widget.period,
-            widget.kind,
-            today: switch (widget.states.state) {
-              CheckDetailShown(:final today) => today,
-              _ => widget.period.start,
-            },
+        BlocSelector<
+          StateStreamable<CheckDetailState>,
+          CheckDetailState,
+          ({DateTime today, int revision})
+        >(
+          bloc: widget.states,
+          selector: _titleOf,
+          builder: (context, title) => FormSheetHeader(
+            leadingIcon: Icons.close_rounded,
+            leadingTooltip: l10n.close,
+            onLeading: _close,
+            leadingIdentifier: SemanticsIds.checkPeriodClose,
+            title: _labelsFor(
+              l10n,
+              title.revision,
+            ).periodTitle(widget.period, widget.kind, today: title.today),
+            trailing: const SizedBox.shrink(),
+            trailingInset: FormMetrics.headerActionInset,
+            stackTitleAtLargeText: true,
           ),
-          trailing: const SizedBox.shrink(),
-          trailingInset: FormMetrics.headerActionInset,
-          stackTitleAtLargeText: true,
         ),
         Expanded(
           child: LayoutBuilder(
@@ -332,7 +354,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
                           slivers: _body(
                             context,
                             l10n,
-                            _labelsFor(l10n, state),
+                            _labelsFor(l10n, _revisionOf(state)),
                             state,
                             constraints.maxWidth,
                           ),
@@ -359,15 +381,25 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     final evidence = _evidenceIn(state);
     if (state is! CheckDetailShown || evidence == null) return const [];
     return [
-      SliverToBoxAdapter(child: _action(l10n, evidence)),
+      SliverToBoxAdapter(
+        child: _action(l10n, evidence, held: state.check.period != widget.kind),
+      ),
       for (var i = 0; i < evidence.rules.length; i++)
         ..._rule(context, l10n, labels, state, evidence, i, width),
     ];
   }
 
   /// "Don't count this week" / "Count this week again", sized over both
-  /// forms so the flip never moves the groups below (default I).
-  Widget _action(AppLocalizations l10n, CheckEvidence evidence) {
+  /// forms so the flip never moves the groups below (default I). [held]
+  /// while the check is no longer judged per the sheet's kind — an edit
+  /// whose read has not landed (DZ): a press would write a week's day into
+  /// a month under a week's words. The read that lands closes the sheet;
+  /// the period put back gives the row back.
+  Widget _action(
+    AppLocalizations l10n,
+    CheckEvidence evidence, {
+    required bool held,
+  }) {
     final excused = evidence.period.state == CheckPeriodState.excused;
     final kind = widget.kind.name;
     final leaveOut = FormActionRow(
@@ -380,7 +412,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       label: l10n.calendarCheckCountAgain(kind),
       onTap: null,
     );
-    final VoidCallback? onTap = _writing
+    final VoidCallback? onTap = _writing || held
         ? null
         : () => _press(leaveOut: !excused);
     return FormRowGroup(

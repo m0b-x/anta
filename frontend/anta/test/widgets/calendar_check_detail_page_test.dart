@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
 import 'package:anta/bloc/calendar_checks/calendar_checks_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
@@ -156,6 +157,27 @@ class _ChecksEvents extends BlocObserver {
   int get asks => events
       .where((event) => event is ChecksResumed || event is ChecksDayChanged)
       .length;
+}
+
+/// The page's read seams, which a case can hold: once [hold] is called each
+/// slice reads once and the next waits for [release], so a state marked
+/// reading stays drawn while the case acts in it.
+class _HeldRead {
+  Completer<void>? _gate;
+  var _ticks = 0;
+
+  Future<void> nextFrame() => _gate?.future ?? Future.value();
+
+  Duration sliceClock() =>
+      _gate == null ? Duration.zero : CheckMetrics.readSlice * _ticks++;
+
+  void hold() => _gate = Completer<void>();
+
+  void release() {
+    final gate = _gate;
+    _gate = null;
+    gate?.complete();
+  }
 }
 
 /// Counts the routes that leave the navigator.
@@ -325,8 +347,13 @@ void main() {
       tester.element(byId(SemanticsIds.checksBody)).read<CalendarChecksBloc>();
 
   /// Pushes [id]'s page over the Checks page as the route does, with the
-  /// bloc's seams: frames that end at once, slices that never end.
-  Future<void> openCheck(WidgetTester tester, String id) async {
+  /// bloc's seams: frames that end at once, slices that never end — or
+  /// [read]'s, which a case can hold mid-read.
+  Future<void> openCheck(
+    WidgetTester tester,
+    String id, {
+    _HeldRead? read,
+  }) async {
     final list = listOf(tester);
     unawaited(
       AppNavigator.navigatorKey.currentState!.push(
@@ -336,8 +363,8 @@ void main() {
             child: CalendarCheckDetailPage.forTesting(
               id: id,
               service: CalendarCheckReportService(),
-              nextFrame: () => Future.value(),
-              sliceClock: () => Duration.zero,
+              nextFrame: read?.nextFrame ?? () => Future.value(),
+              sliceClock: read?.sliceClock ?? () => Duration.zero,
             ),
           ),
         ),
@@ -769,6 +796,146 @@ void main() {
       expect(find.text(en.calendarCheckSaveFailed), findsNothing);
       expect(action(tester).label, en.calendarCheckCountAgain('week'));
     });
+
+    testWidgets('at the cap of left-out days, this period\'s start among '
+        'them, counting again is taken and leaves one fewer', (tester) async {
+      final others = leftOut(CheckMetrics.maxExcused - 1);
+      seed([
+        named.copyWith(excused: {...others, lastWeek}),
+        unnamed,
+      ]);
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      expect(
+        CalendarChecks.byId('named')!.excused,
+        hasLength(CheckMetrics.maxExcused),
+      );
+      expect(action(tester).label, en.calendarCheckCountAgain('week'));
+      await tester.tap(byId(SemanticsIds.checkPeriodExclude));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(CalendarChecks.byId('named')!.excused, others);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      expect(action(tester).label, en.calendarCheckLeaveOut('week'));
+    });
+
+    CheckDetailShown shownOf(WidgetTester tester) =>
+        tester.widget<CalendarCheckPeriodSheet>(sheet()).states.state
+            as CheckDetailShown;
+
+    // The store's check made monthly under last week's sheet (DZ): the
+    // store is ahead of the page's bloc until the read under the month
+    // lands, and the sheet still speaks of a week.
+    for (final heard in [false, true]) {
+      testWidgets('a press while the check is monthly, '
+          '${heard ? 'the bloc reading under the month' : 'before the bloc '
+                    'has heard'}: nothing written, nothing said; the sheet '
+          'closes once the read lands', (tester) async {
+        final read = _HeldRead();
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named', read: read);
+        await openPeriodRow(tester, lastWeek);
+        // Taken while live: a press already on its way when the store moved.
+        final press = action(tester).onTap!;
+        final states = tester.widget<CalendarCheckPeriodSheet>(sheet()).states;
+        read.hold();
+        seed([named.copyWith(period: TargetPeriod.month), unnamed]);
+        if (heard) {
+          await tester.pump();
+          expect(shownOf(tester).reading, isTrue);
+          expect(shownOf(tester).check.period, TargetPeriod.month);
+          expect(shownOf(tester).kind, TargetPeriod.week);
+        }
+        press();
+        await settle(tester);
+        expect(CalendarChecks.byId('named')!.excused, isEmpty);
+        expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+        expect(sheet(), findsOneWidget, reason: 'the read is held');
+
+        read.release();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(sheet(), findsNothing);
+        expect(CalendarChecks.byId('named')!.excused, isEmpty);
+        expect(CalendarChecks.byId('named')!.period, TargetPeriod.month);
+        expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+        expect((states.state as CheckDetailShown).kind, TargetPeriod.month);
+      });
+    }
+
+    testWidgets('the period edited through the list\'s bloc: while the read '
+        'under the month runs the sheet keeps the week\'s words, its action '
+        'held; once it lands the sheet is gone and the page is on the '
+        'month', (tester) async {
+      final read = _HeldRead();
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named', read: read);
+      await openPeriodRow(tester, lastWeek);
+      final states = tester.widget<CalendarCheckPeriodSheet>(sheet()).states;
+      read.hold();
+      // The write an editor's Save sends.
+      final done = Completer<bool>();
+      tester
+          .element(find.byType(CalendarCheckDetailPage))
+          .read<CalendarChecksBloc>()
+          .add(
+            ChecksSaveRequested(
+              CalendarChecks.byId(
+                'named',
+              )!.copyWith(period: TargetPeriod.month),
+              done: done,
+            ),
+          );
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(done.isCompleted, isTrue);
+      expect(CalendarChecks.byId('named')!.period, TargetPeriod.month);
+      expect(shownOf(tester).reading, isTrue);
+      expect(shownOf(tester).check.period, TargetPeriod.month);
+      expect(titleOf(tester), weekSpan(lastWeek));
+      expect(action(tester).label, en.calendarCheckLeaveOut('week'));
+      expect(action(tester).onTap, isNull);
+
+      read.release();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sheet(), findsNothing);
+      expect((states.state as CheckDetailShown).kind, TargetPeriod.month);
+      expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+    });
+
+    for (final overEvent in [false, true]) {
+      testWidgets('an alarm\'s Keep with the period sheet open'
+          '${overEvent ? ' and an event\'s sheet over it' : ''}: the '
+          'calendar asked to reload once, the notice left standing, the '
+          'sheets open', (tester) async {
+        AlertKeepNotice.instance.clearForTesting();
+        addTearDown(AlertKeepNotice.instance.clearForTesting);
+        await openChecks(tester);
+        await openCheck(tester, 'named');
+        await openPeriodRow(tester, lastWeek);
+        if (overEvent) {
+          await tester.tap(
+            byId(SemanticsIds.checkPeriodSample(0, gym.id, lastWeek)),
+          );
+          await settle(tester);
+          await tester.pumpAndSettle();
+          expect(find.byType(EventDetailSheet), findsOneWidget);
+        }
+        final before = calendar.refreshes;
+        AlertKeepNotice.instance.publish();
+        await tester.pump();
+        expect(calendar.refreshes - before, 1);
+        expect(AlertKeepNotice.instance.hasPending, isTrue);
+        await tester.pumpAndSettle();
+        expect(sheet(), findsOneWidget);
+        expect(
+          find.byType(EventDetailSheet),
+          overEvent ? findsOneWidget : findsNothing,
+        );
+      });
+    }
 
     testWidgets('an event\'s sheet over the period sheet when the check goes: '
         'the period sheet and the page leave from under it, nothing thrown; '

@@ -13,6 +13,7 @@ import '../constants/app_theme.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/calendar_checks.dart';
+import '../constants/category_kinds.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/check_editor_flow.dart';
 import '../controllers/event_sheets_flow.dart';
@@ -390,7 +391,8 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
         period: period,
         kind: state.kind,
         eventOf: _eventOf,
-        onLeaveOut: (leaveOut) => _leaveOut(period, leaveOut: leaveOut),
+        onLeaveOut: (leaveOut) =>
+            _leaveOut(period, kind: state.kind, leaveOut: leaveOut),
         onOpenEvent: (event, day) => unawaited(_openEvent(event, day)),
       );
     } finally {
@@ -407,12 +409,21 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// check is gone or this build cannot read it, and — with nothing sent —
   /// for a day past [CheckMetrics.maxExcused]: the check keeps the newest
   /// left-out days, so the write would drop this one or the oldest unsaid.
-  /// Counting again is never refused.
-  Future<bool> _leaveOut(CheckPeriodResult period, {required bool leaveOut}) {
+  /// Counting again is never refused. True with nothing sent when the live
+  /// check is no longer judged per [kind], the sheet's (DZ): the store is
+  /// ahead of this page's bloc, so the sheet may still show [kind]'s words
+  /// and a write would leave out a whole month under a week's. Nothing is
+  /// said: the read under the new kind closes the sheet.
+  Future<bool> _leaveOut(
+    CheckPeriodResult period, {
+    required TargetPeriod kind,
+    required bool leaveOut,
+  }) {
     final check = CalendarChecks.byId(widget.id);
     if (check == null || !check.isReadable || _checks.isClosed) {
       return Future.value(false);
     }
+    if (check.period != kind) return Future.value(true);
     final excused = leaveOut
         ? {...check.excused, period.start}
         : {

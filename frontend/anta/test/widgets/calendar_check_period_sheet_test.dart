@@ -24,6 +24,7 @@ import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/calendar_check_list_row.dart' show CheckStateGlyph;
 import 'package:anta/widgets/calendar_check_period_sheet.dart';
+import 'package:anta/widgets/calendar_check_sheet_parts.dart';
 import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/form_rows.dart';
 
@@ -265,6 +266,60 @@ void main() {
         );
       });
     }
+
+    String titleOf(WidgetTester tester) => plain(
+      tester.widget<FormSheetHeader>(find.byType(FormSheetHeader)).title,
+    );
+
+    testWidgets('a new day reaches the title, and nothing else rebuilds the '
+        'header', (tester) async {
+      // A closed week wholly inside 2026, on New Year's Eve and the day
+      // after.
+      final rules = [result(three, 3, CheckRuleState.satisfied)];
+      final evidence = CheckEvidence(
+        period: period(
+          rules,
+          start: DateTime.utc(2026, 12, 14),
+          end: DateTime.utc(2026, 12, 20),
+        ),
+        rules: [CheckRuleEvidence(result: rules[0], rows: const [])],
+      );
+      final eve = shown(evidence).copyWith(today: DateTime.utc(2026, 12, 31));
+      states.set(eve);
+      await CheckPeriodRobot(
+        tester,
+      ).show(states: states, period: evidence.period, events: events);
+      expect(titleOf(tester), isNot(contains('2026')));
+
+      final header = tester.widget<FormSheetHeader>(
+        find.byType(FormSheetHeader),
+      );
+      states.set(eve.copyWith(reading: true));
+      await tester.pumpAndSettle();
+      states.set(
+        eve.copyWith(
+          evidence: CheckEvidence(
+            period: period(
+              rules,
+              start: DateTime.utc(2026, 12, 14),
+              end: DateTime.utc(2026, 12, 20),
+              state: CheckPeriodState.excused,
+            ),
+            rules: evidence.rules,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FormSheetHeader>(find.byType(FormSheetHeader)),
+        same(header),
+        reason: 'reading and evidence are not the title\'s',
+      );
+
+      states.set(eve.copyWith(today: DateTime.utc(2027)));
+      await tester.pumpAndSettle();
+      expect(titleOf(tester), endsWith('2026'));
+    });
   });
 
   group('closing', () {
@@ -385,6 +440,7 @@ void main() {
       expect(robot.sheet, findsOneWidget);
       expect(find.text(title), findsOneWidget);
       expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+      expect(robot.action.onTap, isNull, reason: 'held under a month (DZ)');
 
       states.set(shown(kept(), check: monthly));
       await tester.pumpAndSettle();
@@ -512,6 +568,90 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(en.calendarCheckSaveFailed), findsNothing);
     });
+
+    group('held while the check is not judged per the sheet\'s kind (DZ)', () {
+      final monthly = weekly.copyWith(period: TargetPeriod.month);
+
+      testWidgets('Don\'t count: held in the week\'s words, a press asks '
+          'nothing; live again once the week is put back', (tester) async {
+        final robot = CheckPeriodRobot(tester);
+        final outcome = await open(tester, kept());
+        states.set(
+          shown(kept(), check: monthly, kind: TargetPeriod.week, reading: true),
+        );
+        await tester.pumpAndSettle();
+        expect(robot.action.onTap, isNull);
+        expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+        await tester.tap(robot.exclude);
+        await tester.pump();
+        expect(outcome.writes, isEmpty);
+        // The period put back before the read landed: its own kind, settled.
+        states.set(shown(kept()));
+        await tester.pumpAndSettle();
+        expect(robot.sheet, findsOneWidget);
+        expect(robot.action.onTap, isNotNull);
+        await robot.tapExclude();
+        expect(outcome.writes, [true]);
+      });
+
+      testWidgets('Count again: held alike', (tester) async {
+        final robot = CheckPeriodRobot(tester);
+        final outcome = await open(
+          tester,
+          kept(state: CheckPeriodState.excused),
+        );
+        expect(robot.action.onTap, isNotNull);
+        states.set(
+          shown(
+            kept(state: CheckPeriodState.excused),
+            check: monthly,
+            kind: TargetPeriod.week,
+            reading: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(robot.action.onTap, isNull);
+        expect(robot.action.label, en.calendarCheckCountAgain('week'));
+        await tester.tap(robot.exclude);
+        await tester.pump();
+        expect(outcome.writes, isEmpty);
+      });
+    });
+
+    // Between the suite's scales one form can wrap where the other does
+    // not: the slot sized over both adds air around the shorter (decision
+    // G), so the slot and the groups below hold, the live row need not.
+    for (final locale in ['en', 'de', 'ro']) {
+      for (final scale in [1.15, 1.5, 1.6, 1.8]) {
+        testWidgets('one slot height in both forms, $locale at $scale', (
+          tester,
+        ) async {
+          final robot = CheckPeriodRobot(tester);
+          await open(
+            tester,
+            kept(),
+            locale: Locale(locale),
+            textScale: scale,
+            surface: const Size(360, 780),
+          );
+          final slot = find.ancestor(
+            of: robot.exclude,
+            matching: find.byType(CheckSizedRow),
+          );
+          final before = tester.getRect(slot);
+          final firstRule = tester.getRect(
+            robot.byId(SemanticsIds.checkPeriodRule(0)),
+          );
+          states.set(shown(kept(state: CheckPeriodState.excused)));
+          await tester.pumpAndSettle();
+          expect(tester.getRect(slot), before);
+          expect(
+            tester.getRect(robot.byId(SemanticsIds.checkPeriodRule(0))),
+            firstRule,
+          );
+        });
+      }
+    }
 
     for (final (locale, scale) in [('en', 1.0), ('de', 2.0)]) {
       testWidgets('one height in both forms, $locale at $scale', (
@@ -1076,12 +1216,72 @@ void main() {
   });
 
   group('languages, scale and the guidelines', () {
-    testWidgets('German at 2.0 on 360 × 780: nothing overflows, the title is '
-        'not cut', (tester) async {
+    // 2.0 and the scales between the suite's three, where a line laid out
+    // on whole pixels can outgrow a reserve computed in fractions.
+    final scales = [
+      ('de', 2.0),
+      for (final locale in ['en', 'de', 'ro'])
+        for (final scale in [1.15, 1.5, 1.6, 1.8]) (locale, scale),
+    ];
+    AppLocalizations l10nOf(String locale) => switch (locale) {
+      'de' => de,
+      'ro' => ro,
+      _ => en,
+    };
+
+    for (final (locale, scale) in scales) {
+      testWidgets('$locale at $scale on 360 × 780: nothing overflows, the '
+          'title is not cut', (tester) async {
+        final l10n = l10nOf(locale);
+        final errors = await layoutErrorsDuring(() async {
+          await open(
+            tester,
+            kept(),
+            locale: Locale(locale),
+            textScale: scale,
+            surface: const Size(360, 780),
+          );
+        });
+        expect(errors, isEmpty);
+        final title = labelsOf(
+          l10n,
+        ).periodTitle(kept().period, TargetPeriod.week, today: today);
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byType(FormSheetHeader),
+            matching: find.text(title),
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(
+          find.text(l10n.calendarCheckLeaveOut('week')),
+          findsNWidgets(2),
+          reason: 'the live row and its sizer\'s candidate',
+        );
+      });
+    }
+
+    testWidgets('a week across New Year at German 2.0 on 360 × 780: its '
+        'title dates both ends and is whole, nothing overflows', (
+      tester,
+    ) async {
+      final rules = [result(three, 3, CheckRuleState.satisfied)];
+      final evidence = CheckEvidence(
+        period: period(
+          rules,
+          start: DateTime.utc(2025, 12, 29),
+          end: DateTime.utc(2026, 1, 4),
+        ),
+        rules: [CheckRuleEvidence(result: rules[0], rows: const [])],
+      );
+      // Two years on, so the week names both its years under either rule.
+      final later = DateTime.utc(2027, 6, 1);
+      states.set(shown(evidence).copyWith(today: later));
       final errors = await layoutErrorsDuring(() async {
-        await open(
-          tester,
-          kept(),
+        await CheckPeriodRobot(tester).show(
+          states: states,
+          period: evidence.period,
+          events: events,
           locale: const Locale('de'),
           textScale: 2.0,
           surface: const Size(360, 780),
@@ -1090,7 +1290,9 @@ void main() {
       expect(errors, isEmpty);
       final title = labelsOf(
         de,
-      ).periodTitle(kept().period, TargetPeriod.week, today: today);
+      ).periodTitle(evidence.period, TargetPeriod.week, today: later);
+      expect(plain(title), contains('2025'));
+      expect(plain(title), contains('2026'));
       final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(
           of: find.byType(FormSheetHeader),
@@ -1098,77 +1300,74 @@ void main() {
         ),
       );
       expect(paragraph.didExceedMaxLines, isFalse);
-      expect(
-        find.text(de.calendarCheckLeaveOut('week')),
-        findsNWidgets(2),
-        reason: 'the live row and its sizer\'s candidate',
-      );
     });
 
-    testWidgets('German at 2.0 on 360 × 780: a rule\'s sentence, short or '
-        'long, is never cut (T2)', (tester) async {
-      CalendarCategories.updateCache(const [
-        gym,
-        CalendarCategory(
-          id: 'strength',
-          name: 'Krafttraining im Studio',
-          colorValue: 0xFF884400,
-          iconKey: 'fitness_center',
-          sortOrder: 1,
-          isBuiltIn: false,
-        ),
-        CalendarCategory(
-          id: 'swim',
-          name: 'Schwimmen',
-          colorValue: 0xFF006688,
-          iconKey: 'fitness_center',
-          sortOrder: 2,
-          isBuiltIn: false,
-        ),
-      ]);
-      const long = CheckRule(
-        categoryIds: {'gym', 'strength', 'swim'},
-        measure: CheckMeasure.number,
-        number: CheckNumber(key: 'Gewicht', use: CheckNumberUse.timesAtLeast),
-        target: 5,
-        contains: 'Beine und Rücken, schwer',
-      );
-      final rules = [
-        result(three, 3, CheckRuleState.satisfied),
-        result(long, 5, CheckRuleState.satisfied),
-      ];
-      final errors = await layoutErrorsDuring(() async {
-        await open(
-          tester,
-          CheckEvidence(
-            period: period(rules),
-            rules: [
-              for (final r in rules)
-                CheckRuleEvidence(result: r, rows: const []),
-            ],
+    for (final (locale, scale) in scales) {
+      testWidgets('$locale at $scale on 360 × 780: a rule\'s sentence, short '
+          'or long, is never cut (T2)', (tester) async {
+        CalendarCategories.updateCache(const [
+          gym,
+          CalendarCategory(
+            id: 'strength',
+            name: 'Krafttraining im Studio',
+            colorValue: 0xFF884400,
+            iconKey: 'fitness_center',
+            sortOrder: 1,
+            isBuiltIn: false,
           ),
-          check: weekly.copyWith(rules: const [three, long]),
-          locale: const Locale('de'),
-          textScale: 2.0,
-          surface: const Size(360, 780),
+          CalendarCategory(
+            id: 'swim',
+            name: 'Schwimmen',
+            colorValue: 0xFF006688,
+            iconKey: 'fitness_center',
+            sortOrder: 2,
+            isBuiltIn: false,
+          ),
+        ]);
+        const long = CheckRule(
+          categoryIds: {'gym', 'strength', 'swim'},
+          measure: CheckMeasure.number,
+          number: CheckNumber(key: 'Gewicht', use: CheckNumberUse.timesAtLeast),
+          target: 5,
+          contains: 'Beine und Rücken, schwer',
         );
+        final rules = [
+          result(three, 3, CheckRuleState.satisfied),
+          result(long, 5, CheckRuleState.satisfied),
+        ];
+        final errors = await layoutErrorsDuring(() async {
+          await open(
+            tester,
+            CheckEvidence(
+              period: period(rules),
+              rules: [
+                for (final r in rules)
+                  CheckRuleEvidence(result: r, rows: const []),
+              ],
+            ),
+            check: weekly.copyWith(rules: const [three, long]),
+            locale: Locale(locale),
+            textScale: scale,
+            surface: const Size(360, 780),
+          );
+        });
+        expect(errors, isEmpty);
+        final labels = CheckLabels.fromCatalogue(l10nOf(locale));
+        for (final (i, rule) in [(0, three), (1, long)]) {
+          await tester.ensureVisible(
+            find.bySemanticsIdentifier(SemanticsIds.checkPeriodRule(i)),
+          );
+          await tester.pumpAndSettle();
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.bySemanticsIdentifier(SemanticsIds.checkPeriodRule(i)),
+              matching: find.text(labels.sentence(rule)),
+            ),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: 'rule $i');
+        }
       });
-      expect(errors, isEmpty);
-      final labels = CheckLabels.fromCatalogue(de);
-      for (final (i, rule) in [(0, three), (1, long)]) {
-        await tester.ensureVisible(
-          find.bySemanticsIdentifier(SemanticsIds.checkPeriodRule(i)),
-        );
-        await tester.pumpAndSettle();
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(
-            of: find.bySemanticsIdentifier(SemanticsIds.checkPeriodRule(i)),
-            matching: find.text(labels.sentence(rule)),
-          ),
-        );
-        expect(paragraph.didExceedMaxLines, isFalse, reason: 'rule $i');
-      }
-    });
+    }
 
     testWidgets('a day\'s title at German 2.0 is whole', (tester) async {
       final rules = [result(three, 3, CheckRuleState.satisfied)];
