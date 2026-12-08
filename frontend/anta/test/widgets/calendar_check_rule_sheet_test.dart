@@ -1197,6 +1197,30 @@ void main() {
       await robot.done();
       expect(outcome.saved!.number, slow);
     });
+
+    testWidgets('a rule whose every category is gone previews no text, so a '
+        'visit to the number sheet frees nothing (BU)', (tester) async {
+      spend();
+      final robot = CheckRuleRobot(tester);
+      await robot.show(
+        initial: const CheckRule(
+          categoryIds: {'gone'},
+          measure: CheckMeasure.number,
+          target: 5,
+          number: slow,
+        ),
+        input: input,
+      );
+      await robot.typeTarget('5');
+      await robot.tapNumber();
+      final number = CheckNumberRobot(tester);
+      await number.settle();
+      expect(number.blank, isFalse, reason: 'the read has landed');
+      expect(number.rows, isEmpty);
+      await number.close();
+      expect(CheckNumberReader.of(slow).problem, CheckPatternProblem.ranOut);
+      expect(robot.canDone, isFalse);
+    });
   });
 
   group('the target', () {
@@ -1653,6 +1677,35 @@ void main() {
   });
 
   group('the keyboard', () {
+    ScrollPosition scrollOf(WidgetTester tester) => tester
+        .widget<SingleChildScrollView>(
+          find.descendant(
+            of: find.byType(CalendarCheckRuleSheet),
+            matching: find.byType(SingleChildScrollView),
+          ),
+        )
+        .controller!
+        .position;
+    Rect containsRow(WidgetTester tester) => tester.getRect(
+      find.ancestor(
+        of: find.descendant(
+          of: find.byType(CalendarCheckRuleSheet),
+          matching: find.bySemanticsIdentifier(SemanticsIds.checkRuleContains),
+        ),
+        matching: find.byType(FormEntryRow),
+      ),
+    );
+    // A tap where the filter is on show, with no scroll to bring it there.
+    Future<void> focusContains(WidgetTester tester) async {
+      await tester.tap(
+        find.descendant(
+          of: find.bySemanticsIdentifier(SemanticsIds.checkRuleContains),
+          matching: find.byType(EditableText),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
     for (final scale in [1.0, 1.3, 2.0]) {
       testWidgets('at $scale on 360 × 780 the target and the read-back stay '
           'above a 300 dp keyboard', (tester) async {
@@ -1674,31 +1727,118 @@ void main() {
         );
         expect(robot.readBackSlotRect.bottom, lessThanOrEqualTo(top));
         expect(robot.readBackSlotRect.top, greaterThan(0));
+
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        final position = scrollOf(tester);
+        expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+      });
+    }
+
+    // BY: the filter's own row, which the framework's caret reveal would
+    // leave under the keyboard (the clearance is padding in the viewport).
+    // Measured: a 300 dp keyboard leaves it clear at every scale (its row
+    // ends at 257.4, 267.4 and 337.4), so nothing scrolls; a 480 dp one
+    // reaches it at 2.0.
+    for (final (scale, keyboard) in [
+      (1.0, 300.0),
+      (1.3, 300.0),
+      (2.0, 300.0),
+      (2.0, 480.0),
+    ]) {
+      final under = keyboard > 300;
+      testWidgets('at $scale on 360 × 780 the filter row is '
+          '${under ? 'revealed above' : 'left clear of'} a '
+          '${keyboard.toInt()} dp keyboard that rises while it has the '
+          'focus, and nothing stays scrolled once it is down', (tester) async {
+        final robot = CheckRuleRobot(tester);
+        await robot.show(
+          initial: cardio5,
+          input: input,
+          textScale: scale,
+          surface: const Size(360, 780),
+        );
+        await focusContains(tester);
+        final before = scrollOf(tester).pixels;
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final row = containsRow(tester);
+        expect(scrollOf(tester).pixels, under ? greaterThan(before) : before);
+        if (under) {
+          expect(row.bottom, moreOrLessEquals(780.0 - keyboard, epsilon: 0.5));
+        }
+        expect(row.bottom, lessThanOrEqualTo(780.0 - keyboard + 0.01));
+        expect(
+          row.top,
+          greaterThanOrEqualTo(
+            robot.rectOf(SemanticsIds.checkRuleClose).bottom,
+          ),
+        );
+
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        final position = scrollOf(tester);
+        expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
       });
     }
 
     testWidgets('at 412 × 915 a 336 dp keyboard needs no scroll', (
       tester,
     ) async {
-      final robot = CheckRuleRobot(tester);
-      await robot.show(
-        initial: cardio5,
-        input: input,
-        surface: const Size(412, 915),
-      );
-      await robot.focusTarget();
-      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
-      addTearDown(tester.view.resetViewInsets);
-      await tester.pumpAndSettle();
-      expect(robot.readBackSlotRect.bottom, lessThanOrEqualTo(915.0 - 336));
-      final scroll = tester.widget<SingleChildScrollView>(
-        find.descendant(
-          of: find.byType(CalendarCheckRuleSheet),
-          matching: find.byType(SingleChildScrollView),
-        ),
-      );
-      expect(scroll.controller!.offset, 0);
+      for (final filter in [false, true]) {
+        final robot = CheckRuleRobot(tester);
+        await robot.show(
+          initial: cardio5,
+          input: input,
+          surface: const Size(412, 915),
+        );
+        if (filter) {
+          await focusContains(tester);
+        } else {
+          await robot.focusTarget();
+        }
+        tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+        await tester.pumpAndSettle();
+        expect(
+          (filter ? containsRow(tester) : robot.readBackSlotRect).bottom,
+          lessThanOrEqualTo(915.0 - 336),
+        );
+        expect(scrollOf(tester).pixels, 0, reason: 'filter: $filter');
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+      }
     });
+
+    for (final filter in [false, true]) {
+      testWidgets('a sheet gone before the reveal\'s frame throws nothing, '
+          '${filter ? 'the filter' : 'the target'} focused', (tester) async {
+        final robot = CheckRuleRobot(tester);
+        await robot.show(
+          initial: cardio5,
+          input: input,
+          surface: const Size(360, 780),
+        );
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        addTearDown(tester.view.resetViewInsets);
+        // The focus's listener asks for the reveal after the next frame; the
+        // sheet is gone in that very frame.
+        await tester.tap(
+          find.descendant(
+            of: robot.byId(
+              filter
+                  ? SemanticsIds.checkRuleContains
+                  : SemanticsIds.checkRuleTarget,
+            ),
+            matching: find.byType(EditableText),
+          ),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('semantics', () {

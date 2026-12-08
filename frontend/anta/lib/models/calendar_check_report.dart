@@ -439,11 +439,21 @@ class CheckPreview extends Equatable {
   /// Happened occurrences in the span whose text the pattern ran out on.
   final int ranOut;
 
-  const CheckPreview({this.rows = const [], this.found = 0, this.ranOut = 0});
+  /// Happened occurrences in the span whose text was not empty, each one
+  /// read: a read of none has not run the number at all, so it forgives no
+  /// pattern (BU).
+  final int textsRead;
+
+  const CheckPreview({
+    this.rows = const [],
+    this.found = 0,
+    this.ranOut = 0,
+    this.textsRead = 0,
+  });
 
   /// Nothing read: no number, or a number whose shape is refused.
   static const CheckPreview empty = CheckPreview();
 
   @override
-  List<Object?> get props => [rows, found, ranOut];
+  List<Object?> get props => [rows, found, ranOut, textsRead];
 }

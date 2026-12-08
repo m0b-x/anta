@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'form_rows.dart';
@@ -35,4 +37,54 @@ class CheckSizedRow extends FormDividedRow {
     candidates: candidates,
     child: child,
   );
+}
+
+/// Keeps what a check sheet's focused field needs read clear of the
+/// keyboard (BY, `sheets.md` §3.5, §4.3): after the frame in which the field
+/// gains the focus, or the keyboard's inset changes while it has it, the
+/// sheet scrolls just far enough that the box's bottom meets the keyboard's
+/// top. Not `Scrollable.ensureVisible`, nor the field's own caret reveal:
+/// the clearance is padding inside the viewport, so they count the room
+/// under the keyboard as visible and do nothing.
+///
+/// The sheet's state holds one, hands [controller] to its scroll view, and
+/// disposes it with the rest.
+class CheckKeyboardReveal {
+  final ScrollController controller = ScrollController();
+
+  double? _inset;
+
+  /// From the sheet's `didChangeDependencies`: when the keyboard's inset
+  /// has moved, reveals [focused] — the box of the field that has the
+  /// focus, null when none has it — after the frame.
+  void insetChanged(BuildContext context, GlobalKey? focused) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (inset == _inset) return;
+    _inset = inset;
+    if (focused != null) afterFrame(context, focused);
+  }
+
+  /// Scrolls [box] above the keyboard after this frame; nothing when it is
+  /// already, or when the sheet or the box is gone by then.
+  void afterFrame(BuildContext context, GlobalKey box) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted || !controller.hasClients) return;
+      final render = box.currentContext?.findRenderObject();
+      if (render is! RenderBox || !render.attached) return;
+      final bottom = render.localToGlobal(Offset(0, render.size.height)).dy;
+      final top =
+          MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom;
+      final over = bottom - top;
+      if (over <= 0) return;
+      final position = controller.position;
+      controller.animateTo(
+        math.min(position.pixels + over, position.maxScrollExtent),
+        duration: Durations.short4,
+        curve: Easing.standard,
+      );
+    });
+  }
+
+  void dispose() => controller.dispose();
 }

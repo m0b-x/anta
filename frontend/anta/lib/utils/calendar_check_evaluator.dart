@@ -560,8 +560,9 @@ abstract final class CalendarCheckEvaluator {
 
   /// A number rule's preview (§4.5, BA): the newest [rows] happened
   /// occurrences of [rule]'s categories and filter in [span] whose text
-  /// gives a value, newest first, how many gave one and how many texts the
-  /// pattern ran out on. Every happened occurrence is read, as a probe
+  /// gives a value, newest first, how many gave one, how many texts the
+  /// pattern ran out on and how many it read (BU). Every happened
+  /// occurrence is read, as a probe
   /// (AY): a pattern spent this session is read like any other, and no
   /// text it runs out on here counts towards spending it — so the sheet
   /// can see a fixed pattern read clean, and a draft typed there spends
@@ -584,12 +585,12 @@ abstract final class CalendarCheckEvaluator {
     final shown = <CheckPreviewRow>[];
     var found = 0;
     var ranOut = 0;
+    var textsRead = 0;
     for (final t in _taken(rule, span, set, today).reversed) {
       if (t.kind != _Kind.happened) continue;
-      final reading = reader.read(
-        set.textFor(t.event, t.sample.day),
-        always: true,
-      );
+      final text = set.textFor(t.event, t.sample.day);
+      if (text != null && text.isNotEmpty) textsRead++;
+      final reading = reader.read(text, always: true);
       if (reading.ranOut) ranOut++;
       final value = reading.value;
       if (value == null) continue;
@@ -609,6 +610,7 @@ abstract final class CalendarCheckEvaluator {
       rows: List.unmodifiable(shown),
       found: found,
       ranOut: ranOut,
+      textsRead: textsRead,
     );
   }
 

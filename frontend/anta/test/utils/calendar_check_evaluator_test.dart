@@ -1342,6 +1342,37 @@ void main() {
       expect(label.rows.first.eventId, 'run');
       expect(label.found, 3);
       expect(label.ranOut, 0);
+      expect(label.textsRead, 3);
+    });
+
+    test('counts the texts it read, a found value or not, never an empty '
+        'one (BU)', () {
+      expect(preview(const CheckNumber(key: 'km')).textsRead, 3);
+      final blank = setOf(
+        [run],
+        [
+          for (var d = 0; d < 7; d++)
+            s('run', day(2026, 11, 30 + d), missed: d == 2, pending: d == 3),
+        ],
+        overrides: {
+          'run': {...texts, day(2026, 12, 1): ''},
+        },
+      );
+      final read = CalendarCheckEvaluator.preview(
+        rule(CheckMeasure.number, number: const CheckNumber(key: 'minutes')),
+        week,
+        blank,
+        today: today,
+        rows: 2,
+      );
+      expect(read.found, 2);
+      expect(read.textsRead, 2);
+      expect(
+        preview(
+          const CheckNumber(mode: CheckNumberMode.pattern, key: '(x'),
+        ).textsRead,
+        0,
+      );
     });
 
     test('a pattern is read as the label is', () {

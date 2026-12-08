@@ -112,10 +112,12 @@ class CalendarCheckRuleSheet extends StatefulWidget {
 
 class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
   final FormHeaderHairline _hairline = FormHeaderHairline();
-  final ScrollController _scroll = ScrollController();
+  final CheckKeyboardReveal _reveal = CheckKeyboardReveal();
   final TextEditingController _contains = TextEditingController();
   final TextEditingController _target = TextEditingController();
+  final FocusNode _containsFocus = FocusNode();
   final FocusNode _targetFocus = FocusNode();
+  final GlobalKey _containsKey = GlobalKey();
   final GlobalKey _readBackKey = GlobalKey();
 
   /// The digits of the "+88" the read-back is sized with (sheets §3.2).
@@ -138,8 +140,6 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
   /// the locale the sheet opens in: a locale changed under an open sheet
   /// keeps the decimal mark the field already shows (SC9).
   NumberFormat? _plain;
-
-  double? _inset;
 
   /// The target's last readable value: what − and + step from while the
   /// field is unreadable, and what it takes back when the focus leaves it
@@ -167,6 +167,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     _number = initial.number;
     _contains.text = initial.contains;
     _contains.addListener(_onChanged);
+    _containsFocus.addListener(_onContainsFocus);
     _targetFocus.addListener(_onTargetFocus);
   }
 
@@ -186,22 +187,27 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
       _lastTarget = _targetValue ?? 0;
       _target.addListener(_onTargetChanged);
     }
-    final inset = MediaQuery.viewInsetsOf(context).bottom;
-    if (inset != _inset) {
-      _inset = inset;
-      if (_targetFocus.hasFocus) _revealAfterFrame();
-    }
+    _reveal.insetChanged(
+      context,
+      _targetFocus.hasFocus
+          ? _readBackKey
+          : _containsFocus.hasFocus
+          ? _containsKey
+          : null,
+    );
   }
 
   @override
   void dispose() {
     _contains.removeListener(_onChanged);
     _target.removeListener(_onTargetChanged);
+    _containsFocus.removeListener(_onContainsFocus);
     _targetFocus.removeListener(_onTargetFocus);
     _contains.dispose();
     _target.dispose();
+    _containsFocus.dispose();
     _targetFocus.dispose();
-    _scroll.dispose();
+    _reveal.dispose();
     _hairline.dispose();
     super.dispose();
   }
@@ -371,33 +377,18 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
     Navigator.of(context).pop(CheckRuleSaved(rule));
   }
 
+  /// The target reveals the read-back, not itself: the sentence under the
+  /// number is what says whether it is accepted (sheets §3.5, I).
   void _onTargetFocus() {
     if (_targetFocus.hasFocus) {
-      _revealAfterFrame();
+      _reveal.afterFrame(context, _readBackKey);
     } else {
       _restoreTarget();
     }
   }
 
-  /// Scrolls the read-back above the keyboard (sheets §3.5, I). Not
-  /// `Scrollable.ensureVisible`: the clearance is padding inside the
-  /// viewport, so it reports the read-back visible behind the keyboard.
-  void _revealAfterFrame() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      final box = _readBackKey.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.attached) return;
-      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
-      final screen = MediaQuery.sizeOf(context).height;
-      final over = bottom - (screen - MediaQuery.viewInsetsOf(context).bottom);
-      if (over <= 0) return;
-      final position = _scroll.position;
-      _scroll.animateTo(
-        math.min(position.pixels + over, position.maxScrollExtent),
-        duration: Durations.short4,
-        curve: Easing.standard,
-      );
-    });
+  void _onContainsFocus() {
+    if (_containsFocus.hasFocus) _reveal.afterFrame(context, _containsKey);
   }
 
   @override
@@ -447,7 +438,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
         Flexible(
           child: _hairline.watch(
             child: SingleChildScrollView(
-              controller: _scroll,
+              controller: _reveal.controller,
               padding: EdgeInsets.fromLTRB(
                 RowMetrics.groupInset,
                 FormMetrics.bodyTop,
@@ -467,8 +458,10 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
                         error: problem == CheckRuleProblem.needsCategory,
                       ),
                       FormEntryRow(
+                        key: _containsKey,
                         glyph: Icons.filter_alt_outlined,
                         controller: _contains,
+                        focusNode: _containsFocus,
                         hint: l10n.calendarCheckContainsHint,
                         maxLength: CheckMetrics.containsMaxLength,
                         textInputAction: TextInputAction.done,

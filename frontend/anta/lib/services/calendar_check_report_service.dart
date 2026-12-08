@@ -751,8 +751,8 @@ class CalendarCheckReportService {
   /// Takes back a pattern [number] put aside this session (AW), so its
   /// check is judged again; a number with no such problem is left as it
   /// is. Called when the owner's fix is seen to read: by the number sheet
-  /// on a whole preview that ran out on nothing, and from S3b by the
-  /// check's save.
+  /// on a whole preview that read a text and ran out on none (BU), and from
+  /// S3b by the check's save.
   void forgive(CheckNumber number) {
     final reader = CheckNumberReader.of(number);
     if (reader.problem == CheckPatternProblem.ranOut) reader.forgive();

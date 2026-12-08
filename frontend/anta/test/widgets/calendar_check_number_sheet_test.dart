@@ -295,6 +295,62 @@ void main() {
       expect(robot.threshold.enabled, isFalse);
     });
 
+    testWidgets('a held Done says why in its hint, and a live one says '
+        'nothing (BT)', (tester) async {
+      final handle = tester.ensureSemantics();
+      final robot = CheckNumberRobot(tester);
+      String hint() => tester
+          .getSemantics(robot.byId(SemanticsIds.checkNumberDone))
+          .getSemanticsData()
+          .hint;
+      void expectHeld(String words, String reason) {
+        expect(robot.canDone, isFalse, reason: reason);
+        expect(hint(), words, reason: reason);
+      }
+
+      void expectLive(String reason) {
+        expect(robot.canDone, isTrue, reason: reason);
+        expect(hint(), isEmpty, reason: reason);
+      }
+
+      await robot.show(input: calendar);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(CalendarCheckNumberSheet)),
+      )!;
+      expectHeld('Enter a label', 'the label\'s first ask');
+      await robot.typeLabel('minutes');
+      expectLive('a label');
+      await robot.typeLabel('');
+      expectHeld('Enter a label', 'the label refused');
+      await robot.typeLabel('minutes');
+      await robot.pickUse(CheckNumberUse.timesAtLeast);
+      await robot.typeThreshold('');
+      expectHeld('Enter a number', 'an emptied threshold');
+      await robot.typeThreshold('3');
+      expectLive('a threshold');
+      await robot.custom();
+      await robot.typePattern('(x');
+      expectHeld(l10n.calendarCheckPatternInvalid, 'a pattern refused');
+      await robot.typePattern(r'minutes:?\s*(\d+)');
+      expectHeld('Reading…', 'a preview not landed');
+      await robot.settle();
+      expectLive('a pattern read clean');
+      await robot.close();
+
+      await robot.show(initial: slow, input: inputOf([run, log(1)]));
+      expectHeld(
+        'This pattern takes too long on your events',
+        'a text run out on',
+      );
+      await robot.close();
+
+      await robot.show(input: calendar);
+      await robot.custom();
+      expectHeld('Enter a pattern', 'the pattern\'s first ask');
+      await robot.close();
+      handle.dispose();
+    });
+
     testWidgets('in German the threshold is written with a comma and read '
         'either way', (tester) async {
       final robot = CheckNumberRobot(tester);
@@ -816,6 +872,46 @@ void main() {
       expect(CheckNumberReader.of(slow).problem, CheckPatternProblem.ranOut);
       expect(CheckNumberReader.spentRevision, revision);
     });
+
+    // BU: a read of no text has not run the pattern, so it earns nothing.
+    final blank = CalendarEvent(
+      id: 'blank',
+      title: 'Blank',
+      categoryId: 'friends',
+      startDate: day(2026, 12, 2),
+      rule: const OneTimeRecurrence(),
+      description: '',
+    );
+    final bare = CalendarEvent(
+      id: 'bare',
+      title: 'Bare',
+      categoryId: 'friends',
+      startDate: day(2026, 12, 1),
+      rule: const OneTimeRecurrence(),
+    );
+    for (final (name, events, forgiven) in [
+      ('one clean text', [bike], true),
+      ('no text at all', <CalendarEvent>[], false),
+      ('only empty texts', [blank, bare], false),
+    ]) {
+      testWidgets('a spent pattern whose preview reads $name is '
+          '${forgiven ? '' : 'not '}forgiven (BU)', (tester) async {
+        spend();
+        final service = _CountingService();
+        final robot = CheckNumberRobot(tester);
+        await robot.show(
+          initial: slow,
+          input: inputOf(events),
+          service: service,
+        );
+        expect(robot.blank, isFalse, reason: 'the read has landed');
+        expect(service.forgiven, forgiven ? [slow] : isEmpty);
+        expect(
+          CheckNumberReader.of(slow).problem,
+          forgiven ? isNull : CheckPatternProblem.ranOut,
+        );
+      });
+    }
   });
 
   group('the seed (AU)', () {
@@ -969,6 +1065,26 @@ void main() {
       expect(robot.threshold.onIncrement, isNull);
       await robot.done();
       expect(outcome.result!.threshold, CheckMetrics.targetMax);
+    });
+
+    testWidgets('999999.99 under a "times" use shows as typed and is stored '
+        'as the ceiling (SC4)', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      final outcome = await open(robot);
+      await robot.typeThreshold(CheckMetrics.targetTemplate);
+      expect(robot.threshold.controller!.text, '999999.99');
+      expect(robot.threshold.value, '999999.99');
+      expect(robot.threshold.onIncrement, isNull);
+      expect(robot.canDone, isTrue);
+      await robot.done();
+      expect(
+        outcome.result,
+        const CheckNumber(
+          key: 'minutes',
+          use: CheckNumberUse.timesAtLeast,
+          threshold: CheckMetrics.targetMax,
+        ),
+      );
     });
   });
 
@@ -1270,13 +1386,14 @@ void semanticsAndSizes({
     }
 
     // The preview sits at 160–306 at 1.0; the header's larger title moves
-    // it 4 dp down at 1.3. At 2.0 the label row is pinned where it is
-    // built, which is not the spec's 412–480: it ends under the keyboard.
+    // it 4 dp down at 1.3. At 2.0 the label row ended under the keyboard
+    // (471.4–539.4) until the sheet revealed it itself (BY): it sits at the
+    // spec's 412–480.
     for (final (scale, custom, rowTop, rowBottom, previewAtSpec) in [
       (1.0, false, 344.0, 392.0, true),
       (1.0, true, 393.0, 441.0, true),
       (1.3, true, null, 461.0, false),
-      (2.0, false, 471.4, 539.4, false),
+      (2.0, false, 412.0, 480.0, false),
     ]) {
       testWidgets('at $scale with a 300 dp keyboard on 360 × 780 the '
           '${custom ? 'pattern' : 'label'} row sits at '
@@ -1328,6 +1445,160 @@ void semanticsAndSizes({
         }
       });
     }
+
+    // BY: the sheet reveals the focused field's row itself, since the
+    // framework's caret reveal counts the clearance under the keyboard as
+    // visible. Only what was under the keyboard scrolls, and a keyboard
+    // going down leaves nothing scrolled past what the content needs.
+    ScrollPosition scrollOf(WidgetTester tester) => tester
+        .widget<SingleChildScrollView>(
+          find
+              .descendant(
+                of: sheet(),
+                matching: find.byType(SingleChildScrollView),
+              )
+              .first,
+        )
+        .controller!
+        .position;
+    const timesMinutes = CheckNumber(
+      key: 'minutes',
+      use: CheckNumberUse.timesAtLeast,
+      threshold: 12,
+    );
+    final fields = [
+      (name: 'label', id: SemanticsIds.checkNumberLabel, row: FormEntryRow),
+      (name: 'pattern', id: SemanticsIds.checkNumberPattern, row: FormEntryRow),
+      (
+        name: 'threshold',
+        id: SemanticsIds.checkNumberThreshold,
+        row: FormStepperRow,
+      ),
+    ];
+    Future<Finder> focus(
+      WidgetTester tester,
+      CheckNumberRobot robot,
+      ({String name, String id, Type row}) field,
+    ) async {
+      if (field.name == 'pattern') {
+        // Tapped where it is: the robot's tap scrolls the switch to the top.
+        await tester.tap(robot.byId(SemanticsIds.checkNumberCustom));
+        await tester.pumpAndSettle();
+      }
+      final editable = find.descendant(
+        of: robot.byId(field.id),
+        matching: find.byType(EditableText),
+      );
+      // Only as far as the field's bottom edge, as a thumb would: a field on
+      // show is not moved.
+      await Scrollable.ensureVisible(
+        tester.element(editable),
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(editable);
+      await tester.pumpAndSettle();
+      return find.ancestor(
+        of: robot.byId(field.id),
+        matching: find.byType(field.row),
+      );
+    }
+
+    for (final field in fields) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        // Measured as built before BY: the label and the pattern rows were
+        // clear of the keyboard at 1.0 and 1.3; the label at 2.0 and the
+        // threshold at every scale were under it.
+        final under = field.name == 'threshold' || scale == 2.0;
+        testWidgets('at $scale on 360 × 780 the ${field.name} row is '
+            '${under ? 'revealed above' : 'left where it is, clear of'} a '
+            '300 dp keyboard, and nothing stays scrolled once it is down', (
+          tester,
+        ) async {
+          final robot = CheckNumberRobot(tester);
+          await robot.show(
+            initial: field.name == 'threshold' ? timesMinutes : minutes,
+            input: calendar(),
+            textScale: scale,
+            surface: phone,
+          );
+          final row = await focus(tester, robot, field);
+          final before = scrollOf(tester).pixels;
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final rect = tester.getRect(row);
+          final header = tester.getRect(
+            robot.byId(SemanticsIds.checkNumberClose),
+          );
+          expect(rect.bottom, lessThanOrEqualTo(phone.height - 300 + 0.01));
+          expect(rect.top, greaterThanOrEqualTo(header.bottom));
+          if (under) {
+            // Just far enough: the row's bottom meets the keyboard's top.
+            expect(rect.bottom, moreOrLessEquals(480, epsilon: 0.5));
+            expect(scrollOf(tester).pixels, greaterThan(before));
+          } else {
+            expect(scrollOf(tester).pixels, before);
+          }
+
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          final position = scrollOf(tester);
+          expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+        });
+      }
+    }
+
+    // The threshold is the sheet's last row, under the keyboard's top at 579
+    // on this phone too: it is the one field revealed here.
+    testWidgets('at 412 × 915 a 336 dp keyboard scrolls nothing for the '
+        'label and the pattern, and reveals the threshold', (tester) async {
+      for (final field in fields) {
+        final robot = CheckNumberRobot(tester);
+        await robot.show(
+          initial: field.name == 'threshold' ? timesMinutes : minutes,
+          input: calendar(),
+          surface: const Size(412, 915),
+        );
+        final row = await focus(tester, robot, field);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(row).bottom,
+          lessThanOrEqualTo(915.0 - 336),
+          reason: field.name,
+        );
+        expect(
+          scrollOf(tester).pixels,
+          field.name == 'threshold' ? greaterThan(0) : 0,
+          reason: field.name,
+        );
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        await robot.close();
+      }
+    });
+
+    testWidgets('a sheet gone before the reveal\'s frame throws nothing', (
+      tester,
+    ) async {
+      final robot = CheckNumberRobot(tester);
+      await robot.show(initial: minutes, input: calendar(), surface: phone);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      // The focus's listener asks for the reveal after the next frame; the
+      // sheet is gone in that very frame.
+      await tester.tap(
+        find.descendant(
+          of: robot.byId(SemanticsIds.checkNumberLabel),
+          matching: find.byType(EditableText),
+        ),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('de at 2.0: no text of the sheet is cut but the preview '
         'rows\' titles, over rows and over nothing found', (tester) async {

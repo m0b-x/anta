@@ -112,6 +112,10 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
   final FocusNode _labelFocus = FocusNode();
   final FocusNode _patternFocus = FocusNode();
   final FocusNode _thresholdFocus = FocusNode();
+  final GlobalKey _labelKey = GlobalKey();
+  final GlobalKey _patternKey = GlobalKey();
+  final GlobalKey _thresholdKey = GlobalKey();
+  final CheckKeyboardReveal _reveal = CheckKeyboardReveal();
 
   late final CalendarCheckReportService _service =
       widget.service ?? CalendarCheckReportService();
@@ -181,6 +185,8 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     if (_refusal == null) _startRead();
     _label.addListener(_onLabelChanged);
     _pattern.addListener(_onPatternChanged);
+    _labelFocus.addListener(_onLabelFocus);
+    _patternFocus.addListener(_onPatternFocus);
     _thresholdFocus.addListener(_onThresholdFocus);
   }
 
@@ -188,6 +194,16 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final l10n = AppLocalizations.of(context)!;
+    _reveal.insetChanged(
+      context,
+      _labelFocus.hasFocus
+          ? _labelKey
+          : _patternFocus.hasFocus
+          ? _patternKey
+          : _thresholdFocus.hasFocus
+          ? _thresholdKey
+          : null,
+    );
     // A large text scale writes the day short, so the title keeps room.
     _day = FormMeterRow.isCompact(MediaQuery.textScalerOf(context))
         ? DateFormat.Md(l10n.localeName)
@@ -231,6 +247,8 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     _label.removeListener(_onLabelChanged);
     _pattern.removeListener(_onPatternChanged);
     _threshold.removeListener(_onThresholdChanged);
+    _labelFocus.removeListener(_onLabelFocus);
+    _patternFocus.removeListener(_onPatternFocus);
     _thresholdFocus.removeListener(_onThresholdFocus);
     _label.dispose();
     _pattern.dispose();
@@ -238,6 +256,7 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     _labelFocus.dispose();
     _patternFocus.dispose();
     _thresholdFocus.dispose();
+    _reveal.dispose();
     _hairline.dispose();
     super.dispose();
   }
@@ -284,8 +303,20 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     setState(() {});
   }
 
+  void _onLabelFocus() {
+    if (_labelFocus.hasFocus) _reveal.afterFrame(context, _labelKey);
+  }
+
+  void _onPatternFocus() {
+    if (_patternFocus.hasFocus) _reveal.afterFrame(context, _patternKey);
+  }
+
   void _onThresholdFocus() {
-    if (!_thresholdFocus.hasFocus) _restoreThreshold();
+    if (_thresholdFocus.hasFocus) {
+      _reveal.afterFrame(context, _thresholdKey);
+    } else {
+      _restoreThreshold();
+    }
   }
 
   /// Gives an unreadable threshold back its last readable value, once
@@ -373,8 +404,11 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     _read = null;
     final preview = read.answer;
     // A clean read of a pattern spent this session is how the owner's fix
-    // earns it back (AW): of its texts or of the pattern itself.
-    if (preview.ranOut == 0) _service.forgive(_subject);
+    // earns it back (AW): of its texts or of the pattern itself. A read of
+    // no text has not run it, so it earns nothing (BU).
+    if (preview.textsRead > 0 && preview.ranOut == 0) {
+      _service.forgive(_subject);
+    }
     void land() {
       _landed = preview;
       _landedSubject = _subject;
@@ -413,6 +447,28 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
           ? math.min(threshold!, CheckMetrics.targetMax)
           : const CheckNumber().threshold,
     );
+  }
+
+  /// The words of what holds Done, which a held Done speaks (BT): the
+  /// preview slot's first, as the sheet shows them top down — a refusal or
+  /// a field's first ask, a read not landed, a text run out on — then an
+  /// unreadable threshold's. Null while Done is live.
+  String? _heldBy(AppLocalizations l10n) {
+    final subject = _subjectNow;
+    if (_refusalOf(subject) case final refusal?) {
+      return _refusalText(l10n, refusal);
+    }
+    if (subject.mode == CheckNumberMode.pattern) {
+      final landed = _landed;
+      if (_landedSubject != subject || landed == null) {
+        return l10n.calendarCheckReading;
+      }
+      if (landed.ranOut > 0) return l10n.calendarCheckPatternRanOut;
+    }
+    if (_isTimes(_use) && _thresholdValue == null) {
+      return l10n.calendarCheckTargetEmpty;
+    }
+    return null;
   }
 
   void _blur() => FocusManager.instance.primaryFocus?.unfocus();
@@ -514,12 +570,14 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
           trailing: FormHeaderTextButton(
             label: l10n.eventDescriptionDone,
             identifier: SemanticsIds.checkNumberDone,
+            semanticsHint: draft == null ? _heldBy(l10n) : null,
             onPressed: draft == null ? null : () => _done(draft),
           ),
         ),
         Flexible(
           child: _hairline.watch(
             child: SingleChildScrollView(
+              controller: _reveal.controller,
               padding: EdgeInsets.fromLTRB(
                 RowMetrics.groupInset,
                 FormMetrics.bodyTop,
@@ -556,6 +614,7 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
                   FormRowGroup(
                     children: [
                       FormEntryRow(
+                        key: _labelKey,
                         glyph: Icons.label_outline_rounded,
                         controller: _label,
                         focusNode: _labelFocus,
@@ -566,6 +625,7 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
                         identifier: SemanticsIds.checkNumberLabel,
                       ),
                       FormEntryRow(
+                        key: _patternKey,
                         glyph: Icons.code_rounded,
                         controller: _pattern,
                         focusNode: _patternFocus,
@@ -720,6 +780,7 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     // so − is live under a finger that comes down on it from the field.
     final value = _thresholdValue ?? _lastThreshold;
     return FormStepperRow(
+      key: _thresholdKey,
       label: l10n.calendarCheckThreshold,
       value: _threshold.text,
       widestValue: CheckMetrics.targetTemplate,
