@@ -27,6 +27,11 @@ class FormPickerRow extends FormDividedRow {
   final FormTrailingButton? trailingButton;
   final bool showChevron;
   final String? semanticsLabel;
+
+  /// Read after the row's words on its one node: why a disabled row is off
+  /// where no caption says it — a dimmed row otherwise gives a screen
+  /// reader's user the state and no reason.
+  final String? semanticsHint;
   final String? identifier;
   final bool subRow;
 
@@ -107,6 +112,7 @@ class FormPickerRow extends FormDividedRow {
     this.trailingButton,
     this.showChevron = true,
     this.semanticsLabel,
+    this.semanticsHint,
     this.identifier,
     this.subRow = false,
     this.caption,
@@ -272,15 +278,20 @@ class FormPickerRow extends FormDividedRow {
     if (semanticsLabel != null) {
       well = Semantics(
         label: semanticsLabel,
+        hint: semanticsHint,
         button: true,
         enabled: tap != null,
         onTap: tap,
         child: ExcludeSemantics(child: well),
       );
-    } else if (!enabled) {
-      // Inside the merge below, so the flag lands on the row's one node
-      // beside its id and its label.
-      well = Semantics(enabled: false, child: well);
+    } else if (!enabled || semanticsHint != null) {
+      // Inside the merge below, so the flag and the hint land on the row's
+      // one node beside its id and its label.
+      well = Semantics(
+        enabled: enabled ? null : false,
+        hint: semanticsHint,
+        child: well,
+      );
     }
     if (headingLevel case final level?) {
       // Inside the merge below, as the disabled flag is.
@@ -480,6 +491,10 @@ class FormMenuRow<T> extends FormDividedRow {
   /// menu can answer with, so the row keeps one form whichever is picked.
   final List<String>? valueTemplates;
 
+  /// [FormPickerRow.semanticsHint] of the row it builds: why a row without
+  /// [onSelected] is off, when no [caption] says it.
+  final String? semanticsHint;
+
   const FormMenuRow({
     super.key,
     required this.glyph,
@@ -493,6 +508,7 @@ class FormMenuRow<T> extends FormDividedRow {
     this.caption,
     this.captionMaxLines,
     this.valueTemplates,
+    this.semanticsHint,
   });
 
   @override
@@ -510,6 +526,7 @@ class FormMenuRow<T> extends FormDividedRow {
         caption: caption,
         captionMaxLines: captionMaxLines,
         valueTemplates: valueTemplates,
+        semanticsHint: semanticsHint,
         enabled: onSelected != null,
         onTap: () => _open(rowContext),
       ),

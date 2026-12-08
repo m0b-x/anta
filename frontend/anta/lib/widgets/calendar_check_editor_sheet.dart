@@ -13,12 +13,10 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
-import '../models/calendar_category.dart';
 import '../models/calendar_check.dart';
 import '../services/calendar_check_report_service.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_rule_problem.dart';
-import '../utils/report_labels.dart';
 import 'app_dialogs.dart';
 import 'calendar_check_rule_sheet.dart';
 import 'calendar_check_sheet_parts.dart';
@@ -133,11 +131,16 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   late CheckStart _start;
   DateTime? _startDay;
 
-  /// The one notice field the form changes before the notice sheet exists:
-  /// an offset above the period's ceiling is not storable.
+  /// The reminder as stored, its offset never lowered here: the draft clamps
+  /// it under the period's ceiling, so a period tried and taken back leaves
+  /// the offset — and the form — as they were.
   late CheckNotice _reminder;
 
   bool _leaving = false;
+
+  /// Set by the Save that pops: a second press before the route has gone
+  /// would pop the page under the sheet.
+  bool _saved = false;
 
   /// Held while a sub-sheet is up, so a second tap during its opening
   /// animation cannot stack a second one.
@@ -172,7 +175,9 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     super.dispose();
   }
 
-  /// Everything the form edits, as the check it would save.
+  /// Everything the form edits, as the check it would save; the reminder's
+  /// offset under the period's ceiling, on or off, since a higher one is not
+  /// storable.
   CalendarCheck _buildDraft() => _base.copyWith(
     name: _nameController.text.trim(),
     period: _period,
@@ -181,7 +186,12 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     start: _start,
     startDay: _startDay,
     clearStartDay: _startDay == null,
-    reminder: _reminder,
+    reminder: _reminder.copyWith(
+      offset: math.min(
+        _reminder.offset,
+        CheckNotice.maxReminderOffset(_period),
+      ),
+    ),
   );
 
   /// The form's fingerprint: [CalendarCheck] compares by every stored field.
@@ -190,9 +200,18 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   CheckRuleProblem? _problemOf(CheckRule rule, CheckLabels labels) =>
       checkRuleProblemOf(rule, _period, needsCategory: labels.needsCategory);
 
-  bool _canSave(List<CheckRule> rules, CheckLabels labels) =>
-      rules.isNotEmpty &&
-      rules.every((rule) => _problemOf(rule, labels) == null);
+  /// What holds Save, in words — no rule yet, or the first rule's problem —
+  /// or null while it may save. Save's hint too: a dimmed Save gives a
+  /// screen reader's user no reason.
+  String? _heldBy(CheckLabels labels) {
+    if (_rules.isEmpty) return labels.l10n.calendarCheckSaveNeedsRule;
+    for (final rule in _rules) {
+      if (_problemOf(rule, labels) case final problem?) {
+        return labels.ruleProblem(problem, _period);
+      }
+    }
+    return null;
+  }
 
   // --- Leaving and saving -------------------------------------------------
 
@@ -213,15 +232,22 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   /// Never through the guard: saving is the one exit that keeps what was
   /// entered. The draft and its problems are judged again here, never taken
   /// from the last build: a category deleted while the sheet stood open
-  /// holds it. An edit that changed nothing hands back `null`, so no write
-  /// bumps the check's version for nothing. A new check past the cap is
-  /// refused here, in the overlay — a restore or a sync may have filled the
-  /// list since the caller's + was live — and the form stays.
+  /// holds it, and the form is drawn again so the rule wears its problem and
+  /// Save is held, rather than a live Save that does nothing. An edit that
+  /// changed nothing hands back `null`, so no write bumps the check's
+  /// version for nothing. A new check past the cap is refused here, in the
+  /// overlay — a restore or a sync may have filled the list since the
+  /// caller's + was live — and the form stays.
   void _onSave() {
+    if (_saved) return;
     final l10n = AppLocalizations.of(context)!;
     final draft = _buildDraft();
-    if (!_canSave(draft.rules, CheckLabels.fromCatalogue(l10n))) return;
+    if (_heldBy(CheckLabels.fromCatalogue(l10n)) != null) {
+      setState(() {});
+      return;
+    }
     if (_isEditing) {
+      _saved = true;
       Navigator.of(
         context,
       ).pop(draft != _initialDraft ? CalendarCheckEditorSaved(draft) : null);
@@ -235,6 +261,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       );
       return;
     }
+    _saved = true;
     Navigator.of(context).pop(CalendarCheckEditorSaved(draft));
   }
 
@@ -262,7 +289,9 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   void _blur() => FocusManager.instance.primaryFocus?.unfocus();
 
   /// The rule sheet on the rule at [index], or on a new rule when null:
-  /// Done replaces or appends, Remove deletes, a cancel keeps.
+  /// Done replaces or appends, Remove deletes, a cancel keeps — and draws
+  /// the form again, since its preview may have spent a pattern or the
+  /// catalogue moved while it stood open.
   Future<void> _openRule(int? index) async {
     if (_sheetOpen) return;
     _blur();
@@ -292,18 +321,13 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       case CheckRuleRemoved():
         if (index != null) setState(() => _rules.removeAt(index));
       case null:
+        setState(() {});
     }
   }
 
   /// A period re-judges every rule against its length (a days target can
-  /// become refused) and pulls a stored reminder's offset under its ceiling.
-  void _selectPeriod(TargetPeriod period) => setState(() {
-    _period = period;
-    final ceiling = CheckNotice.maxReminderOffset(period);
-    if (_reminder.offset > ceiling) {
-      _reminder = _reminder.copyWith(offset: ceiling);
-    }
-  });
+  /// become refused); the draft clamps the reminder under its ceiling.
+  void _selectPeriod(TargetPeriod period) => setState(() => _period = period);
 
   /// "A date…" opens the picker at once; a cancel keeps the start and the
   /// day the check had. Leaving a date drops its day.
@@ -402,37 +426,20 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
 
   /// What a screen reader hears for a rule (sheets §8): the sentence with the
   /// period, then the problem; a rule whose every category is gone says its
-  /// problem once, first, in the categories' place.
+  /// problem once, as the sentence's first words in the categories' place.
   String _spoken(
     CheckRule rule,
     CheckRuleProblem? problem,
     CheckLabels labels,
   ) {
-    final sentence = labels.sentenceWithPeriod(rule, _period);
-    if (problem == null) return sentence;
-    final words = labels.ruleProblem(problem, _period);
-    if (problem == CheckRuleProblem.needsCategory) {
-      final rest = sentence.substring(
-        labels.categories(rule).length + ReportLabels.separator.length,
-      );
-      return '$words: $rest';
+    final sentence = labels.sentenceWithPeriodSpoken(rule, _period);
+    if (problem == null || problem == CheckRuleProblem.needsCategory) {
+      return sentence;
     }
-    return '$sentence. $words';
+    return '$sentence. ${labels.ruleProblem(problem, _period)}';
   }
 
   // --- Rows -----------------------------------------------------------------
-
-  /// The first of [rule]'s categories still in the catalogue, in its order:
-  /// the one its label names first.
-  static CalendarCategory? _firstLive(CheckRule rule) {
-    if (rule.categoryIds.isEmpty) return null;
-    for (final category in CalendarCategories.all) {
-      if (!category.fromPartner && rule.categoryIds.contains(category.id)) {
-        return category;
-      }
-    }
-    return null;
-  }
 
   /// The caption's width in a group [groupWidth] wide: the text column of a
   /// row with a leading box, which narrows at a large scale.
@@ -448,15 +455,17 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   /// What [rule]'s caption can say until the rule sheet hands back another
   /// rule: the rest of its sentence, and the problem it would have under
   /// each period — a days target another period refuses — or once its custom
-  /// pattern is spent this session (AW). Every other problem is fixed by the
-  /// rule itself, and an all-gone rule keeps its caption.
+  /// pattern is spent this session (AW), which only a rule that counts the
+  /// number reads. Every other problem is fixed by the rule itself, and an
+  /// all-gone rule keeps its caption.
   Set<String> _captionTemplates(CheckRule rule, CheckLabels labels) => {
     labels.ruleCaption(rule),
     for (final period in TargetPeriod.values)
       if (checkRuleProblemOf(rule, period, needsCategory: (_) => false)
           case final problem?)
         labels.ruleProblem(problem, period),
-    if (rule.number?.mode == CheckNumberMode.pattern)
+    if (rule.measure == CheckMeasure.number &&
+        rule.number?.mode == CheckNumberMode.pattern)
       labels.ruleProblem(CheckRuleProblem.patternRanOut, _period),
   };
 
@@ -513,16 +522,17 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     final rule = _rules[index];
     final problem = _problemOf(rule, labels);
     final gone = problem == CheckRuleProblem.needsCategory;
-    final category = _firstLive(rule);
+    final categoryId = labels.firstCategoryId(rule);
     final Widget leading;
     final Widget compactLeading;
-    if (category == null) {
+    if (categoryId == null) {
       leading = FormGlyph(
         icon: Icons.category_rounded,
         color: scheme.onSurfaceVariant,
       );
       compactLeading = leading;
     } else {
+      final category = CalendarCategories.resolve(categoryId);
       final icon =
           CalendarIcons.forKey(category.iconKey) ?? Icons.event_rounded;
       leading = EventAvatar(icon: icon, color: category.color);
@@ -550,6 +560,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       caption: problem == null || gone
           ? labels.ruleCaption(rule)
           : labels.ruleProblem(problem, _period),
+      captionColor: problem == null || gone ? null : scheme.error,
       captionLines: _captionLinesOf(
         context,
         rule,
@@ -577,6 +588,9 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     selected: match,
     menuWidth: FormMetrics.menuWidth,
     identifier: live ? SemanticsIds.checkEditorMatch : null,
+    semanticsHint: live && _rules.length < 2
+        ? l10n.calendarCheckMatchNeedsRules
+        : null,
     items: [
       for (final item in CheckMatch.values)
         FormMenuItem(
@@ -663,6 +677,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       MediaQuery.viewPaddingOf(context).bottom,
     );
     final draft = _buildDraft();
+    final heldBy = _heldBy(labels);
     final startTemplates = _startTemplates(l10n);
     return FormSheetFrame(
       onLeave: _leave,
@@ -684,7 +699,8 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
             trailing: FormHeaderTextButton(
               label: l10n.save,
               identifier: SemanticsIds.checkEditorSave,
-              onPressed: _canSave(_rules, labels) ? _onSave : null,
+              semanticsHint: heldBy,
+              onPressed: heldBy == null ? _onSave : null,
             ),
           ),
         ],

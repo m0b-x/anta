@@ -11543,6 +11543,12 @@ abstract class AppLocalizations {
   /// **'Add rule'**
   String get calendarCheckAddRule;
 
+  /// Screen reader hint on the check editor's held Save while the check has no rule
+  ///
+  /// In en, this message translates to:
+  /// **'Add a rule first'**
+  String get calendarCheckSaveNeedsRule;
+
   /// Check editor row: whether all rules or any rule must be met for the check to be kept
   ///
   /// In en, this message translates to:
@@ -11560,6 +11566,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Any rule'**
   String get calendarCheckMatchAny;
+
+  /// Screen reader hint on the check editor's disabled Kept when row: it has nothing to combine under two rules
+  ///
+  /// In en, this message translates to:
+  /// **'Needs two rules'**
+  String get calendarCheckMatchNeedsRules;
 
   /// Check editor row: where the check's history begins
   ///

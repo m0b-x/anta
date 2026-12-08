@@ -7332,6 +7332,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarCheckAddRule => 'Add rule';
 
   @override
+  String get calendarCheckSaveNeedsRule => 'Add a rule first';
+
+  @override
   String get calendarCheckKeptWhen => 'Kept when';
 
   @override
@@ -7339,6 +7342,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get calendarCheckMatchAny => 'Any rule';
+
+  @override
+  String get calendarCheckMatchNeedsRules => 'Needs two rules';
 
   @override
   String get calendarCheckCountsFrom => 'Counts from';

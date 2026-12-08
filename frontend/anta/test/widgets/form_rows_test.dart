@@ -2974,6 +2974,54 @@ void main() {
         enabledHeight,
       );
     });
+
+    testWidgets('a menu row\'s hint lands on its one node, disabled or not; '
+        'without one the node is what it was', (tester) async {
+      const id = 'check-editor-match';
+      FormMenuRow<int> keptWhen({String? hint, bool live = false}) =>
+          FormMenuRow<int>(
+            glyph: Icons.rule_rounded,
+            label: 'Kept when',
+            value: 'All rules',
+            selected: 0,
+            identifier: id,
+            menuWidth: 220,
+            items: const [FormMenuItem(value: 0, label: 'All rules')],
+            onSelected: live ? (_) {} : null,
+            semanticsHint: hint,
+          );
+      Iterable<SemanticsNode> nodes() => find.semantics
+          .byPredicate(
+            (node) =>
+                !node.isMergedIntoParent &&
+                node.getSemanticsData().identifier == id,
+          )
+          .evaluate();
+
+      for (final live in [false, true]) {
+        await tester.pumpWidget(sheetLike(keptWhen(live: live)));
+        final plain = dataOf(tester, id);
+        expect(plain.hint, isEmpty);
+        expect(nodes(), hasLength(1));
+
+        await tester.pumpWidget(
+          sheetLike(keptWhen(hint: 'Needs two rules', live: live)),
+        );
+        final hinted = dataOf(tester, id);
+        expect(nodes(), hasLength(1), reason: 'no second node');
+        expect(hinted.hint, 'Needs two rules');
+        expect(hinted.label, plain.label);
+        expect(hinted.flagsCollection, plain.flagsCollection);
+        expect(
+          hinted.hasAction(SemanticsAction.tap),
+          plain.hasAction(SemanticsAction.tap),
+        );
+        expect(
+          hinted.flagsCollection.isEnabled,
+          live ? isNot(Tristate.isFalse) : Tristate.isFalse,
+        );
+      }
+    });
   });
 
   SemanticsData dataOf(WidgetTester tester, String id) =>
@@ -6046,6 +6094,44 @@ void main() {
         tester.element(find.byType(FormMeterRow)),
       ).colorScheme.onSurface;
       expect(tester.widget<Text>(find.text('October')).style?.color, onSurface);
+    });
+
+    testWidgets('the caption colour paints the caption, on one line or on '
+        'its lines, and nothing else; none paints onSurfaceVariant', (
+      tester,
+    ) async {
+      const caption = '18 · 1 missed';
+      final error = AppTheme.light().colorScheme.error;
+      for (final lines in [null, 2]) {
+        FormMeterRow row({Color? captionColor}) => FormMeterRow(
+          label: 'October',
+          caption: caption,
+          captionLines: lines,
+          captionColor: captionColor,
+          onTap: null,
+        );
+        await pump(tester, row(captionColor: error));
+        expect(tester.widget<Text>(find.text(caption)).style?.color, error);
+        final painted = tester.getSize(find.byType(FormMeterRow));
+        final onSurface = Theme.of(
+          tester.element(find.byType(FormMeterRow)),
+        ).colorScheme.onSurface;
+        expect(
+          tester.widget<Text>(find.text('October')).style?.color,
+          onSurface,
+        );
+
+        await pump(tester, row());
+        final scheme = Theme.of(
+          tester.element(find.byType(FormMeterRow)),
+        ).colorScheme;
+        expect(
+          tester.widget<Text>(find.text(caption)).style?.color,
+          scheme.onSurfaceVariant,
+          reason: '$lines',
+        );
+        expect(tester.getSize(find.byType(FormMeterRow)), painted);
+      }
     });
 
     testWidgets('the hint rides the row\'s one node', (tester) async {

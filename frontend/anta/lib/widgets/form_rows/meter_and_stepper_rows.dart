@@ -31,6 +31,12 @@ class FormMeterRow extends FormDividedRow {
   /// The row's numbers, on one line that shrinks rather than cuts.
   final String? caption;
 
+  /// The caption's colour; the scheme's `onSurfaceVariant` when null. A
+  /// caption that says what is wrong — the check editor's rule whose target
+  /// its period refuses — wears `error`, or it reads as a healthy rule's
+  /// facts beside a glyph alone in red.
+  final Color? captionColor;
+
   /// The share the meter fills, clamped to 0 to 1, a non-finite value read
   /// as 0; null draws no meter.
   final double? fraction;
@@ -121,6 +127,7 @@ class FormMeterRow extends FormDividedRow {
     this.labelColor,
     this.semanticsHint,
     this.reserveUnderLabel = false,
+    this.captionColor,
   }) : assert(
          fraction == null || chart == null,
          'a meter row draws a meter or a chart, not both',
@@ -169,7 +176,7 @@ class FormMeterRow extends FormDividedRow {
     final captionStyle = TextStyle(
       fontSize: FormMetrics.captionSize,
       height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
-      color: colorScheme.onSurfaceVariant,
+      color: captionColor ?? colorScheme.onSurfaceVariant,
     );
     Widget labelLine = Text(
       label,

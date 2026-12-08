@@ -178,6 +178,15 @@ class CheckLabels {
     ?filter(rule),
   ]);
 
+  /// [sentenceWithPeriod] as a screen reader hears it (sheets §8): the same
+  /// parts after a pause rather than the drawn dot — "Cardio, at least 5
+  /// times a week, containing “legs”".
+  String sentenceWithPeriodSpoken(CheckRule rule, TargetPeriod period) => [
+    categories(rule),
+    ..._measureParts(rule, period: period),
+    ?filter(rule),
+  ].join(ReportLabels.spokenSeparator);
+
   /// A rule's sentence without its categories, as the editor's rule row
   /// captions it under them (sheets §2.3): "at least 5 times · containing
   /// "legs"".

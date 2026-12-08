@@ -9171,6 +9171,10 @@
   "@calendarCheckAddRule": {
     "description": "Row in the check editor that adds a rule"
   },
+  "calendarCheckSaveNeedsRule": "Add a rule first",
+  "@calendarCheckSaveNeedsRule": {
+    "description": "Screen reader hint on the check editor's held Save while the check has no rule"
+  },
   "calendarCheckKeptWhen": "Kept when",
   "@calendarCheckKeptWhen": {
     "description": "Check editor row: whether all rules or any rule must be met for the check to be kept"
@@ -9182,6 +9186,10 @@
   "calendarCheckMatchAny": "Any rule",
   "@calendarCheckMatchAny": {
     "description": "Choice of the check editor's Kept when row: one rule met is enough"
+  },
+  "calendarCheckMatchNeedsRules": "Needs two rules",
+  "@calendarCheckMatchNeedsRules": {
+    "description": "Screen reader hint on the check editor's disabled Kept when row: it has nothing to combine under two rules"
   },
   "calendarCheckCountsFrom": "Counts from",
   "@calendarCheckCountsFrom": {

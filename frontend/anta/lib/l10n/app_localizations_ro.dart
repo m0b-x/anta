@@ -7567,6 +7567,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarCheckAddRule => 'Adaugă o regulă';
 
   @override
+  String get calendarCheckSaveNeedsRule => 'Adaugă mai întâi o regulă';
+
+  @override
   String get calendarCheckKeptWhen => 'Respectată când';
 
   @override
@@ -7574,6 +7577,9 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get calendarCheckMatchAny => 'Oricare regulă';
+
+  @override
+  String get calendarCheckMatchNeedsRules => 'Are nevoie de două reguli';
 
   @override
   String get calendarCheckCountsFrom => 'Se numără de la';

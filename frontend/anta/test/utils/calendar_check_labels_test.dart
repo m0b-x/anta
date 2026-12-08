@@ -467,6 +467,33 @@ void main() {
         'Cardio, Running +2 · cel puțin de 5 ori pe săptămână · cu „legs”',
       );
     });
+    test('spoken: the same parts, paused rather than dotted', () {
+      final en = labelsIn('en');
+      expect(
+        plain(en.sentenceWithPeriodSpoken(five, TargetPeriod.week)),
+        'Cardio, Running +2, at least 5 times a week, containing “legs”',
+      );
+      expect(
+        plain(
+          en.sentenceWithPeriodSpoken(
+            const CheckRule(categoryIds: {'gone'}, target: 3),
+            TargetPeriod.week,
+          ),
+        ),
+        'Needs a category, at least 3 times a week',
+      );
+      expect(
+        plain(labelsIn('de').sentenceWithPeriodSpoken(five, TargetPeriod.week)),
+        'Cardio, Running +2, mindestens 5 Mal pro Woche, mit „legs“',
+      );
+      for (final locale in ['en', 'de', 'ro']) {
+        expect(
+          labelsIn(locale).sentenceWithPeriodSpoken(five, TargetPeriod.month),
+          isNot(contains('·')),
+          reason: locale,
+        );
+      }
+    });
     test('a figure is bound to its words', () {
       expect(labelsIn('en').sentence(cardio5), 'Cardio · at least 5 times');
     });

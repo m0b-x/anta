@@ -58,11 +58,12 @@ class CheckEditorRobot {
     ),
   );
 
-  /// Opens the sheet from a button, as the Checks page will.
+  /// Opens the sheet from a button, as the Checks page will. A null [locale]
+  /// follows the platform's, so a test can change it under the open sheet.
   Future<CheckEditorOutcome> show({
     CalendarCheck? initial,
     required CheckReportInput input,
-    Locale locale = const Locale('en'),
+    Locale? locale = const Locale('en'),
     double? textScale,
     Size? surface,
     bool dark = false,
@@ -294,6 +295,12 @@ class CheckEditorRobot {
           )
           .onPressed !=
       null;
+
+  /// What Save's node says holds it; empty while it may save.
+  String get saveHint => tester
+      .getSemantics(byId(SemanticsIds.checkEditorSave))
+      .getSemanticsData()
+      .hint;
 
   Future<void> save() => _tap(byId(SemanticsIds.checkEditorSave));
 

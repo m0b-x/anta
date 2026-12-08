@@ -7393,6 +7393,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get calendarCheckAddRule => 'Regel hinzufügen';
 
   @override
+  String get calendarCheckSaveNeedsRule => 'Füge zuerst eine Regel hinzu';
+
+  @override
   String get calendarCheckKeptWhen => 'Eingehalten, wenn';
 
   @override
@@ -7400,6 +7403,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get calendarCheckMatchAny => 'Eine der Regeln';
+
+  @override
+  String get calendarCheckMatchNeedsRules => 'Braucht zwei Regeln';
 
   @override
   String get calendarCheckCountsFrom => 'Zählt ab';

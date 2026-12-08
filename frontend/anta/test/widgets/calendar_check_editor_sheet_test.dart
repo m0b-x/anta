@@ -1,7 +1,11 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsData;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
@@ -16,7 +20,9 @@ import 'package:anta/models/calendar_check.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
+import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 
@@ -156,7 +162,9 @@ void main() {
     });
 
     testWidgets('Save judges the rules again at the press: a category deleted '
-        'since the last build holds it', (tester) async {
+        'since the last build holds it, and the form shows why', (
+      tester,
+    ) async {
       final robot = CheckEditorRobot(tester);
       final outcome = await robot.show(input: input);
       await robot.tapAddRule();
@@ -170,6 +178,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(outcome.returned, isFalse);
       expect(robot.isOpen, isTrue);
+      // Drawn again: the rule wears its problem and Save is held.
+      expect(robot.rule(0).label, 'Needs a category');
+      expect(robot.ruleGlyph(0)?.icon, Icons.link_off_rounded);
+      expect(robot.canSave, isFalse);
+      expect(robot.saveHint, 'Needs a category');
+      await tester.tap(robot.byId(SemanticsIds.checkEditorSave));
+      await tester.pumpAndSettle();
+      expect(outcome.returned, isFalse, reason: 'a second press does nothing');
+      expect(robot.isOpen, isTrue);
+      expect(robot.rule(0).label, 'Needs a category');
+    });
+
+    testWidgets('a rule sheet cancelled after the catalogue changed under it '
+        'draws the rule again', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(initial: withRules([cardio5]), input: input);
+      await robot.tapRule(0);
+      CalendarCategories.updateCache(catalogue.sublist(1));
+      await CheckRuleRobot(tester).close();
+      expect(robot.ruleSheetOpen, isFalse);
+      expect(robot.rule(0).label, 'Needs a category');
+      expect(robot.ruleGlyph(0)?.icon, Icons.link_off_rounded);
+      expect(robot.canSave, isFalse);
     });
   });
 
@@ -516,8 +547,10 @@ void main() {
       });
     }
 
-    testWidgets('a problem is spoken after the sentence; every category gone '
-        'says it once, first', (tester) async {
+    testWidgets('a problem is spoken after the sentence, its parts paused '
+        'rather than dotted; every category gone says it once, first', (
+      tester,
+    ) async {
       final handle = tester.ensureSemantics();
       final robot = CheckEditorRobot(tester);
       await robot.show(
@@ -538,14 +571,62 @@ void main() {
       expect(
         spoken(0),
         CheckEditorRobot.plain(
-          '${labels.sentenceWithPeriod(running10Days, TargetPeriod.week)}. '
-          'A week has only 7 days',
+          '${labels.sentenceWithPeriodSpoken(running10Days, TargetPeriod.week)}'
+          '. A week has only 7 days',
         ),
       );
-      expect(spoken(0), startsWith('Running · at least 10 days a week. '));
-      expect(spoken(1), 'Needs a category: at most 1 missed a week');
+      expect(
+        spoken(0),
+        'Running, at least 10 days a week. A week has only 7 '
+        'days',
+      );
+      expect(spoken(1), 'Needs a category, at most 1 missed a week');
+      expect(spoken(0), isNot(contains('·')));
       handle.dispose();
     });
+
+    for (final dark in [false, true]) {
+      testWidgets('a problem\'s words are written in error, '
+          '${dark ? 'dark' : 'light'}; a healthy caption and an all-gone '
+          'rule\'s measure are not', (tester) async {
+        final scheme = (dark ? AppTheme.dark() : AppTheme.light()).colorScheme;
+        final robot = CheckEditorRobot(tester);
+        await robot.show(
+          initial: withRules([
+            running10Days,
+            const CheckRule(categoryIds: {'gone'}, target: 5),
+          ]),
+          input: input,
+          dark: dark,
+        );
+        Color? captionColor(int n) => tester
+            .widget<Text>(
+              find.descendant(
+                of: robot.ruleFinder(n),
+                matching: find.text(robot.rule(n).caption!),
+              ),
+            )
+            .style
+            ?.color;
+        expect(captionColor(0), scheme.onSurfaceVariant, reason: 'healthy');
+        expect(robot.rule(0).captionColor, isNull);
+        expect(captionColor(1), scheme.onSurfaceVariant, reason: 'all gone');
+        await robot.pickPeriod(TargetPeriod.week);
+        expect(
+          CheckEditorRobot.plain(robot.rule(0).caption!),
+          'A week has only 7 days',
+        );
+        expect(captionColor(0), scheme.error);
+        expect(captionColor(1), scheme.onSurfaceVariant, reason: 'all gone');
+        expect(
+          MarkerContrast.contrastRatio(
+            scheme.error.computeLuminance(),
+            scheme.rowGroup.computeLuminance(),
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+      });
+    }
   });
 
   group('Every', () {
@@ -624,6 +705,52 @@ void main() {
         );
         expect(outcome.saved!.result, stored.result);
       }
+    });
+
+    testWidgets('a period tried and taken back leaves the reminder and the '
+        'form as they were', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      // Stored at 20 under a month.
+      var outcome = await robot.show(initial: stored, input: input);
+      await robot.pickPeriod(TargetPeriod.week);
+      await robot.pickPeriod(TargetPeriod.month);
+      await robot.close();
+      expect(robot.isAskingToDiscard, isFalse, reason: 'a clean form');
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+
+      outcome = await robot.show(initial: stored, input: input);
+      await robot.pickPeriod(TargetPeriod.week);
+      await robot.pickPeriod(TargetPeriod.month);
+      await robot.save();
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull, reason: 'nothing changed');
+    });
+
+    testWidgets('the ceiling clamps the saved offset only: a week\'s 6 moved '
+        'to a month stays 6; a reminder that is off is clamped the same', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      final week = withRules([cardio5]).copyWith(
+        period: TargetPeriod.week,
+        reminder: stored.reminder.copyWith(offset: 6),
+      );
+      var outcome = await robot.show(initial: week, input: input);
+      await robot.pickPeriod(TargetPeriod.month);
+      await robot.save();
+      expect(outcome.saved!.reminder, stored.reminder.copyWith(offset: 6));
+
+      final off = withRules([
+        cardio5,
+      ]).copyWith(reminder: stored.reminder.copyWith(on: false));
+      outcome = await robot.show(initial: off, input: input);
+      await robot.pickPeriod(TargetPeriod.week);
+      await robot.save();
+      expect(
+        outcome.saved!.reminder,
+        stored.reminder.copyWith(on: false, offset: 6),
+      );
     });
   });
 
@@ -747,6 +874,62 @@ void main() {
       expect(robot.valueOf(SemanticsIds.checkEditorMatch), 'Any rule');
       await robot.save();
       expect(outcome.saved!.match, CheckMatch.any);
+    });
+  });
+
+  group('a held control says why', () {
+    SemanticsData matchNode(WidgetTester tester) => find.semantics
+        .byPredicate(
+          (node) =>
+              !node.isMergedIntoParent &&
+              node.getSemanticsData().identifier ==
+                  SemanticsIds.checkEditorMatch,
+        )
+        .evaluate()
+        .single
+        .getSemanticsData();
+
+    testWidgets('Save: no rule, then the first rule\'s problem; nothing '
+        'while it may save', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(input: input);
+      expect(robot.canSave, isFalse);
+      expect(robot.saveHint, 'Add a rule first');
+
+      await robot.show(
+        initial: withRules([cardio5, running10Days]),
+        input: input,
+      );
+      expect(robot.canSave, isTrue);
+      expect(robot.saveHint, isEmpty);
+      await robot.pickPeriod(TargetPeriod.week);
+      expect(robot.canSave, isFalse);
+      expect(robot.saveHint, 'A week has only 7 days');
+
+      await robot.show(
+        initial: withRules([
+          const CheckRule(categoryIds: {'gone'}, target: 5),
+          running10Days,
+        ]),
+        input: input,
+      );
+      await robot.pickPeriod(TargetPeriod.week);
+      expect(robot.saveHint, 'Needs a category', reason: 'the first rule');
+    });
+
+    testWidgets('Kept when: disabled under two rules, it says what it needs '
+        'on its one node; with two, nothing', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(initial: withRules([cardio5]), input: input);
+      var node = matchNode(tester);
+      expect(node.hint, 'Needs two rules');
+      expect(node.label, contains('Kept when'));
+      expect(node.flagsCollection.isEnabled, Tristate.isFalse);
+
+      await robot.show(initial: stored, input: input);
+      node = matchNode(tester);
+      expect(node.hint, isEmpty);
+      expect(node.flagsCollection.isEnabled, isNot(Tristate.isFalse));
     });
   });
 
@@ -1017,6 +1200,343 @@ void main() {
         }
       });
     }
+  });
+
+  group('reserved caption lines', () {
+    testWidgets('a rule that counts times but keeps a pattern from another '
+        'measure reserves no lines for the pattern running out', (
+      tester,
+    ) async {
+      const pattern = CheckNumber(mode: CheckNumberMode.pattern, key: r'\d+');
+      final robot = CheckEditorRobot(tester);
+      await robot.show(
+        initial: withRules([
+          cardio5.copyWith(number: pattern),
+          cardio5,
+          cardio5.copyWith(measure: CheckMeasure.number, number: pattern),
+        ]),
+        input: input,
+        textScale: 2.0,
+        surface: const Size(360, 780),
+      );
+      expect(robot.rule(0).captionLines, robot.rule(1).captionLines);
+      expect(
+        robot.rule(2).captionLines,
+        greaterThan(robot.rule(1).captionLines!),
+        reason: 'a number rule does reserve them',
+      );
+    });
+  });
+
+  group('the name row', () {
+    const phone = Size(360, 780);
+    // A rule whose derived name runs past one line on a 360 phone.
+    final long = withRules([
+      const CheckRule(
+        categoryIds: {'cardio', 'running', 'swim'},
+        target: 5,
+        contains: 'legs and core',
+      ),
+    ]).copyWith(name: '');
+
+    for (final (locale, scale) in [
+      ('en', 1.0),
+      ('en', 1.3),
+      ('en', 2.0),
+      ('de', 2.0),
+    ]) {
+      testWidgets('$locale at $scale: as tall empty, its hint one line, as '
+          'with a one-line name typed; a cleared name moves no rule', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        final robot = CheckEditorRobot(tester);
+        await robot.show(
+          initial: long,
+          input: input,
+          locale: Locale(locale),
+          textScale: scale,
+          surface: phone,
+        );
+        final row = find.descendant(
+          of: find.byType(CalendarCheckEditorSheet),
+          matching: find.byType(FormTitleRow),
+        );
+        final hint = tester.widget<FormTitleRow>(row).hint;
+        final drawn = tester.widget<Text>(
+          find.descendant(of: row, matching: find.text(hint)),
+        );
+        expect(drawn.maxLines, 1);
+        expect(drawn.overflow, TextOverflow.ellipsis);
+        final named = tester
+            .getSemantics(robot.byId(SemanticsIds.checkEditorName))
+            .getSemanticsData();
+        expect(
+          '${named.label} ${named.hint}',
+          contains(hint),
+          reason: 'the accessible name is the whole derived name',
+        );
+        final empty = tester.getSize(row).height;
+        final ruleTop = tester.getRect(robot.ruleFinder(0)).top;
+
+        await robot.typeName('Gym');
+        expect(tester.getSize(row).height, empty);
+        expect(tester.getRect(robot.ruleFinder(0)).top, ruleTop);
+        await robot.typeName('');
+        expect(tester.getSize(row).height, empty);
+        expect(tester.getRect(robot.ruleFinder(0)).top, ruleTop);
+        handle.dispose();
+      });
+    }
+  });
+
+  group('behaviours the review pinned', () {
+    const phone = Size(360, 780);
+    const slow = CheckNumber(
+      mode: CheckNumberMode.pattern,
+      key: r'(\d).*x|(\d)',
+    );
+
+    /// Spends [slow] for the session (AW), as the rule sheet's preview can.
+    void spend() {
+      final reader = CheckNumberReader.of(slow);
+      for (var i = 0; i < CheckMetrics.patternRanOutLimit; i++) {
+        reader.read('${'1' * 1000}$i');
+      }
+      expect(reader.problem, CheckPatternProblem.ranOut);
+    }
+
+    testWidgets('a name typed and restored is a clean form: Save returns '
+        'null and ✕ leaves without asking', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      var outcome = await robot.show(initial: stored, input: input);
+      await robot.typeName('Gym days');
+      await robot.typeName('Gym');
+      await robot.save();
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+
+      outcome = await robot.show(initial: stored, input: input);
+      await robot.typeName('Gym days');
+      await robot.typeName('Gym');
+      await robot.close();
+      expect(robot.isAskingToDiscard, isFalse);
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('the rule sheet opens with the period now chosen', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(initial: stored, input: input);
+      await robot.pickPeriod(TargetPeriod.week);
+      await robot.tapRule(0);
+      expect(robot.ruleSheet.period, TargetPeriod.week);
+      await CheckRuleRobot(tester).close();
+      await robot.tapAddRule();
+      expect(robot.ruleSheet.period, TargetPeriod.week);
+      await CheckRuleRobot(tester).close();
+    });
+
+    testWidgets('a rule row and Add rule called twice before a frame open '
+        'one rule sheet', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(initial: stored, input: input);
+      for (final open in [robot.rule(0).onTap!, robot.addRule.onTap!]) {
+        open();
+        open();
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarCheckRuleSheet), findsOneWidget);
+        await CheckRuleRobot(tester).close();
+        expect(robot.ruleSheetOpen, isFalse);
+        expect(robot.isOpen, isTrue);
+      }
+    });
+
+    testWidgets('✕ pressed twice in one frame on a dirty form asks once', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(initial: stored, input: input);
+      await robot.typeName('Gym days');
+      final close = tester
+          .widget<IconButton>(
+            find.descendant(
+              of: find.byType(CalendarCheckEditorSheet),
+              matching: find.widgetWithIcon(IconButton, Icons.close_rounded),
+            ),
+          )
+          .onPressed!;
+      close();
+      close();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await robot.discard();
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+      expect(find.text('open check'), findsOneWidget);
+    });
+
+    testWidgets('Save pressed twice in one frame pops once', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(initial: stored, input: input);
+      await robot.typeName('Gym days');
+      final save = tester
+          .widget<TextButton>(
+            find.descendant(
+              of: robot.byId(SemanticsIds.checkEditorSave),
+              matching: find.byType(TextButton),
+            ),
+          )
+          .onPressed!;
+      save();
+      save();
+      await tester.pumpAndSettle();
+      expect(outcome.saved, stored.copyWith(name: 'Gym days'));
+      expect(
+        find.text('open check'),
+        findsOneWidget,
+        reason: 'the page under the sheet stays',
+      );
+    });
+
+    testWidgets('with the name focused, a rule, the date picker and Delete '
+        'each drop the focus, and it stays dropped when they close', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(initial: stored, input: input);
+      Future<void> focusName() async {
+        await tester.showKeyboard(
+          find.descendant(
+            of: find.byType(CalendarCheckEditorSheet),
+            matching: find.byType(EditableText),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(robot.nameFocused, isTrue);
+      }
+
+      await focusName();
+      await robot.tapRule(0);
+      expect(robot.ruleSheetOpen, isTrue);
+      expect(robot.nameFocused, isFalse, reason: 'a rule');
+      await CheckRuleRobot(tester).close();
+      expect(robot.nameFocused, isFalse, reason: 'a rule closed');
+
+      await focusName();
+      await robot.pickStart(CheckStart.date);
+      expect(robot.datePickerOpen, isTrue);
+      expect(robot.nameFocused, isFalse, reason: 'the date picker');
+      await robot.cancelDatePicker();
+      expect(robot.nameFocused, isFalse, reason: 'the date picker closed');
+
+      await focusName();
+      await robot.delete(confirm: false);
+      expect(robot.isOpen, isTrue);
+      expect(robot.nameFocused, isFalse, reason: 'Delete answered');
+    });
+
+    testWidgets('a pattern spent this session shows on its rule, and Save is '
+        'held saying why', (tester) async {
+      spend();
+      final robot = CheckEditorRobot(tester);
+      await robot.show(
+        initial: withRules([
+          const CheckRule(
+            categoryIds: {'cardio'},
+            measure: CheckMeasure.number,
+            target: 5,
+            number: slow,
+          ),
+        ]),
+        input: input,
+      );
+      const words = 'This pattern takes too long on your events';
+      expect(CheckEditorRobot.plain(robot.rule(0).caption!), words);
+      expect(robot.ruleGlyph(0)?.icon, Icons.warning_amber_rounded);
+      expect(robot.canSave, isFalse);
+      expect(robot.saveHint, words);
+    });
+
+    testWidgets('a stored start day older than the picker\'s first day opens '
+        'it without an error; a cancel keeps the day', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(
+        initial: stored.copyWith(startDay: day(2015, 6, 1)),
+        input: input,
+      );
+      await robot.pickStart(CheckStart.date);
+      expect(tester.takeException(), isNull);
+      expect(robot.datePickerOpen, isTrue);
+      await robot.cancelDatePicker();
+      expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Jun 1, 2015');
+      await robot.save();
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('a text scale and a locale changed under the open sheet '
+        're-measure the rows: no overflow, no stale caption lines', (
+      tester,
+    ) async {
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final robot = CheckEditorRobot(tester);
+      final initial = withRules([running10Days, cardio5]);
+      void platform(String locale, double scale) {
+        tester.platformDispatcher.localesTestValue = [Locale(locale)];
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+      }
+
+      List<(double, int?)> rows() => [
+        for (var i = 0; i < robot.ruleCount; i++)
+          (
+            tester.getSize(robot.ruleFinder(i)).height,
+            robot.rule(i).captionLines,
+          ),
+      ];
+
+      platform('de', 2.0);
+      await robot.show(
+        initial: initial,
+        input: input,
+        locale: null,
+        surface: phone,
+      );
+      final fresh = rows();
+
+      platform('en', 1.0);
+      await robot.show(
+        initial: initial,
+        input: input,
+        locale: null,
+        surface: phone,
+      );
+      expect(rows(), isNot(fresh));
+      final errors = await layoutErrorsDuring(() async {
+        platform('de', 2.0);
+        await tester.pumpAndSettle();
+      });
+      expect(errors, isEmpty);
+      expect(find.text('Check bearbeiten'), findsOneWidget);
+      expect(rows(), fresh);
+      // The refusal's lines were measured in the new language and scale.
+      await robot.pickPeriod(TargetPeriod.week);
+      final caption = robot.rule(0).caption!;
+      expect(
+        tester
+            .renderObject<RenderParagraph>(
+              find.descendant(
+                of: robot.ruleFinder(0),
+                matching: find.text(caption),
+              ),
+            )
+            .didExceedMaxLines,
+        isFalse,
+        reason: caption,
+      );
+    });
   });
 
   group('semantics', () {

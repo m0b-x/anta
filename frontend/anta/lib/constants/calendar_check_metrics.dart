@@ -190,8 +190,12 @@ abstract final class CheckMetrics {
   /// digest's name does.
   static const int nameCounterFrom = 50;
 
-  /// Lines the name field's derived hint may take (`sheets.md` §7, T).
-  static const int nameHintMaxLines = 2;
+  /// Lines the name field's derived hint may take (`sheets.md` §7, T): one,
+  /// ending in an ellipsis, so the row is as tall empty as with a one-line
+  /// name typed — a hint never sets the row's height, and the first
+  /// character or a cleared name moves nothing below. The field's
+  /// accessible name stays the whole hint.
+  static const int nameHintMaxLines = 1;
 
   /// Lines an editor rule row's caption may take (`sheets.md` §7).
   static const int ruleCaptionMaxLines = 2;
