@@ -3263,6 +3263,7 @@
   "calendarCheckPause": "Pausieren",
   "calendarCheckResume": "Fortsetzen",
   "calendarCheckDuplicate": "Duplizieren",
+  "calendarCheckCopyName": "{name} (Kopie)",
   "calendarCheckOpensEditorHint": "Öffnet den Editor",
   "calendarCheckOpensEventHint": "Öffnet das Ereignis",
   "calendarCheckUnnamed": "Check",

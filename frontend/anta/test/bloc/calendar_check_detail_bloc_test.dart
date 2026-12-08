@@ -25,10 +25,13 @@ import 'package:anta/utils/calendar_check_numbers.dart';
 import '../database/support/db_test_support.dart';
 
 /// The real service, recording what the detail bloc asks of it; set
-/// [failWith] to make every read throw it.
+/// [failWith] to make every read throw it, [evidenceFailWith] to make the
+/// evidence read throw it, [noEvidence] to have it answer null.
 class _RecordingService extends CalendarCheckReportService {
   final List<String> asks = [];
   Object? failWith;
+  Object? evidenceFailWith;
+  bool noEvidence = false;
 
   @override
   CheckPeriodResult? period(
@@ -61,6 +64,9 @@ class _RecordingService extends CalendarCheckReportService {
     CheckReportInput input,
   ) {
     asks.add('evidence');
+    final failure = evidenceFailWith;
+    if (failure != null) throw failure;
+    if (noEvidence) return null;
     return super.evidence(check, day, input);
   }
 }
@@ -1466,6 +1472,137 @@ void main() {
       await frames.drain();
       expect(shown(bloc).reading, isFalse);
       expect(shown(bloc).evidence!.period.start, week);
+    });
+
+    test('null from the service, opened before the first read lands: '
+        'answered with nothing once it has landed, never before', () async {
+      final service = _RecordingService()..noEvidence = true;
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      final states = await open(bloc);
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      expect(states.whereType<CheckDetailShown>(), isEmpty);
+      await frames.drain();
+      final shownStates = states.whereType<CheckDetailShown>().toList();
+      expect(shownStates, isNotEmpty);
+      for (final state in shownStates) {
+        expect(state.evidence, isNull);
+        expect(state.evidenceFor, week);
+      }
+      expect(evidenceAsks(service), 1);
+    });
+
+    test('a throwing evidence read over a shown state: answered with '
+        'nothing', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      expect(shown(bloc).evidenceFor, isNull);
+      service.evidenceFailWith = StateError('boom');
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      expect(shown(bloc).evidence, isNull);
+      expect(shown(bloc).evidenceFor, week);
+      bloc.add(const CheckDetailPeriodClosed());
+      await pumpEventQueue();
+      expect(shown(bloc).evidenceFor, isNull);
+    });
+
+    test('a year step while a period is open keeps the same evidence '
+        'instance', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      await open(bloc, over: threeYears);
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      final before = shown(bloc).evidence;
+      expect(before, isNotNull);
+      final asks = evidenceAsks(service);
+      bloc.add(const CheckDetailYearStepped(-1));
+      await pumpEventQueue();
+      expect(shown(bloc).yearShown, 2025);
+      expect(identical(shown(bloc).evidence, before), isTrue);
+      expect(shown(bloc).evidenceFor, week);
+      expect(evidenceAsks(service), asks);
+    });
+
+    test('closed while a read is still in slices: cleared, and the read '
+        'landing after it reads nothing for it', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      await open(bloc, over: threeYears);
+      await frames.release();
+      expect(bloc.state, isA<CheckDetailShown>());
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      expect(shown(bloc).evidence, isNotNull);
+      expect(frames.waiting, 1, reason: 'the read goes on in slices');
+      bloc.add(const CheckDetailPeriodClosed());
+      await pumpEventQueue();
+      expect(shown(bloc).evidence, isNull);
+      expect(shown(bloc).evidenceFor, isNull);
+      final asks = evidenceAsks(service);
+      await frames.drain();
+      expect(shown(bloc).complete, isTrue);
+      expect(shown(bloc).evidence, isNull);
+      expect(shown(bloc).evidenceFor, isNull);
+      expect(evidenceAsks(service), asks);
+    });
+
+    test('opened, closed and opened again within one read: the period\'s '
+        'evidence, read once per open', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      await open(bloc, over: threeYears);
+      await frames.release();
+      bloc.add(CheckDetailPeriodOpened(week));
+      bloc.add(const CheckDetailPeriodClosed());
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      expect(shown(bloc).evidence!.period.start, week);
+      expect(shown(bloc).evidenceFor, week);
+      expect(evidenceAsks(service), 2);
+      await frames.drain();
+      expect(shown(bloc).complete, isTrue);
+      expect(shown(bloc).evidence!.period.start, week);
+      expect(shown(bloc).evidenceFor, week);
+      expect(evidenceAsks(service), 2);
+    });
+
+    test('copyWith(clearEvidence: true) drops the evidence and its period, '
+        'and nothing else', () async {
+      final bloc = detail(_RecordingService());
+      addTearDown(bloc.close);
+      await open(bloc);
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      final withEvidence = shown(bloc);
+      expect(withEvidence.evidence, isNotNull);
+      final cleared = withEvidence.copyWith(clearEvidence: true);
+      expect(cleared.evidence, isNull);
+      expect(cleared.evidenceFor, isNull);
+      expect(
+        cleared.copyWith(
+          evidence: withEvidence.evidence,
+          evidenceFor: withEvidence.evidenceFor,
+        ),
+        withEvidence,
+      );
+      final nothing = withEvidence.copyWith(
+        evidenceFor: week,
+        clearEvidence: true,
+      );
+      expect(nothing.evidence, isNull);
+      expect(nothing.evidenceFor, week);
+      expect(withEvidence.copyWith(), withEvidence);
     });
   });
 }

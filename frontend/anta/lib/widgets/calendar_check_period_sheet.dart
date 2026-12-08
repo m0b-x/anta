@@ -130,14 +130,24 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
 
   bool _closed = false;
 
-  /// From the press until the sheet shows the outcome: the action row is
-  /// disabled in place.
+  /// The route the sheet sits in, taken outside a listener or a tap, which
+  /// may not read an inherited widget.
+  ModalRoute<dynamic>? _route;
+
+  /// From the press until the write's outcome shows: the action row is
+  /// disabled in place. Released by a refusal, by evidence that shows what
+  /// was asked for, or — once the write was taken — by a later state no
+  /// longer reading, whose read ended without showing it. A read landing
+  /// before the write has answered releases nothing: it may be one that
+  /// has nothing to do with the write, and a second press would send a
+  /// second write.
   bool _writing = false;
 
-  /// The write was taken: the next evidence other than [_pressedOn] is its
-  /// outcome.
+  /// The write was taken: a later state no longer reading has seen it.
   bool _taken = false;
-  CheckEvidence? _pressedOn;
+
+  /// Whether the write held asks to leave the period out.
+  bool _leavingOut = false;
 
   CheckEvidence? _evidenceIn(CheckDetailState state) {
     if (state is! CheckDetailShown) return null;
@@ -146,6 +156,18 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
         ? evidence
         : null;
   }
+
+  /// Whether [evidence] shows the period as the write held asked for.
+  bool _shows(CheckEvidence? evidence) =>
+      evidence != null &&
+      (evidence.period.state == CheckPeriodState.excused) == _leavingOut;
+
+  /// Whether the page's bloc has answered this period with nothing: there
+  /// is no period to show, and the sheet would stay titled and empty.
+  bool _answeredNothing(CheckDetailState state) =>
+      state is CheckDetailShown &&
+      state.evidenceFor == widget.period.start &&
+      _evidenceIn(state) == null;
 
   CheckLabels _labelsFor(AppLocalizations l10n, CheckDetailState state) {
     final revision = state is CheckDetailShown
@@ -166,7 +188,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
   /// an event's sheet otherwise; once.
   void _close() {
     if (_closed || !mounted) return;
-    final route = ModalRoute.of(context);
+    final route = _route;
     if (route == null || !route.isActive) return;
     _closed = true;
     final navigator = Navigator.of(context);
@@ -183,10 +205,20 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     // A period opened over a shown page has its evidence before the sheet
     // listens.
     _hadEvidence = _evidenceIn(widget.states.state) != null;
+    // One answered before the sheet listened is heard here.
+    if (_answeredNothing(widget.states.state)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _close());
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
   }
 
   void _heard(BuildContext context, CheckDetailState state) {
-    if (state is CheckDetailGone) {
+    if (state is CheckDetailGone || _answeredNothing(state)) {
       _close();
       return;
     }
@@ -196,18 +228,20 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       return;
     }
     _hadEvidence = true;
-    if (_writing && _taken && !identical(evidence, _pressedOn)) {
+    if (_writing &&
+        _taken &&
+        (_shows(evidence) || (state is CheckDetailShown && !state.reading))) {
       setState(() => _writing = false);
     }
   }
 
-  Future<void> _press(CheckEvidence evidence, {required bool leaveOut}) async {
+  Future<void> _press({required bool leaveOut}) async {
     if (_writing) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() {
       _writing = true;
       _taken = false;
-      _pressedOn = evidence;
+      _leavingOut = leaveOut;
     });
     bool taken;
     try {
@@ -224,7 +258,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     }
     _taken = true;
     // The read after the write may already have landed.
-    if (!identical(_evidenceIn(widget.states.state), _pressedOn)) {
+    if (_shows(_evidenceIn(widget.states.state))) {
       setState(() => _writing = false);
     }
   }
@@ -331,7 +365,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     );
     final VoidCallback? onTap = _writing
         ? null
-        : () => _press(evidence, leaveOut: !excused);
+        : () => _press(leaveOut: !excused);
     return FormRowGroup(
       children: [
         CheckSizedRow(

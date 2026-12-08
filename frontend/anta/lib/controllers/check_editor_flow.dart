@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/calendar/calendar_bloc.dart';
 import '../bloc/calendar_checks/calendar_checks_bloc.dart';
+import '../constants/calendar_check_metrics.dart';
 import '../constants/calendar_checks.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/custom_snackbar.dart';
@@ -28,9 +30,11 @@ class CheckEditorFlow {
   /// Opens the check editor on a new check, on the live check with
   /// [editing], or on a new check filled from the live check with [copying]
   /// — read at the press, so one gone or no longer readable meanwhile opens
-  /// nothing — and hands what it returns to the bloc. A write the store
-  /// took says nothing, since the list shows it; one it refused says so
-  /// once. Answers whether the store took a write.
+  /// nothing; a named copy opens under [copyName] — and hands what it
+  /// returns to the bloc read at the press, while that is open, even once
+  /// [context] has gone. A write the store took says nothing, since the
+  /// list shows it; one it refused says so once, where [context] still
+  /// stands. Answers whether the store took a write.
   ///
   /// The list is asked again once the editor has closed, on every path: a
   /// sheet never reaches the page's `didPopNext`, and a pattern its
@@ -51,6 +55,13 @@ class CheckEditorFlow {
     final id = editing ?? copying;
     final live = id == null ? null : CalendarChecks.byId(id);
     if (id != null && (live == null || !live.isReadable)) return false;
+    final template = copying == null || live == null
+        ? null
+        : live.name.trim().isEmpty
+        ? live
+        : live.copyWith(
+            name: copyName(live.name, AppLocalizations.of(context)!),
+          );
     _editing = true;
     final CalendarCheckEditorResult? result;
     try {
@@ -58,7 +69,7 @@ class CheckEditorFlow {
       result = await CalendarCheckEditorSheet.show(
         context,
         initial: editing == null ? null : live,
-        template: copying == null ? null : live,
+        template: template,
         input: CalendarChecksBloc.inputOf(
           calendar,
           today: state.today,
@@ -69,25 +80,45 @@ class CheckEditorFlow {
     } finally {
       _editing = false;
     }
-    if (result == null || !context.mounted) {
+    if (bloc.isClosed) return false;
+    if (result == null) {
       bloc.askAgain();
       return false;
     }
-    final l10n = AppLocalizations.of(context)!;
+    // Sent whether or not the caller is still mounted: a check's page can
+    // leave from under its own editor (the check gone meanwhile), and the
+    // copy the user then saved must not be thrown away unsaid.
     final done = Completer<bool>();
-    final String refused;
     switch (result) {
       case CalendarCheckEditorSaved(:final check):
         bloc.add(ChecksSaveRequested(check, done: done));
-        refused = l10n.calendarCheckSaveFailed;
       case CalendarCheckEditorDeleted(:final id):
         bloc.add(ChecksDeleteRequested(id, done: done));
-        refused = l10n.calendarCheckDeleteFailed;
     }
     final written = await done.future;
-    bloc.askAgain();
+    if (!bloc.isClosed) bloc.askAgain();
     if (written || !context.mounted) return written;
-    CustomSnackbar.showError(context, refused);
+    final l10n = AppLocalizations.of(context)!;
+    CustomSnackbar.showError(
+      context,
+      result is CalendarCheckEditorDeleted
+          ? l10n.calendarCheckDeleteFailed
+          : l10n.calendarCheckSaveFailed,
+    );
     return false;
+  }
+
+  /// [name] with [AppLocalizations.calendarCheckCopyName]'s mark, so a copy
+  /// and its check can be told apart on the Checks page; the name is cut,
+  /// never the mark, by whole characters so the whole fits
+  /// [CheckMetrics.nameMaxLength].
+  @visibleForTesting
+  static String copyName(String name, AppLocalizations l10n) {
+    final whole = l10n.calendarCheckCopyName(name);
+    final over = whole.characters.length - CheckMetrics.nameMaxLength;
+    if (over <= 0) return whole;
+    final base = name.characters;
+    final kept = base.take(math.max(0, base.length - over)).toString();
+    return l10n.calendarCheckCopyName(kept.trimRight());
   }
 }

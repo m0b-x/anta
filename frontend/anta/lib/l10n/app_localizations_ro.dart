@@ -7202,6 +7202,11 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarCheckDuplicate => 'Duplică';
 
   @override
+  String calendarCheckCopyName(String name) {
+    return '$name (copie)';
+  }
+
+  @override
   String get calendarCheckOpensEditorHint => 'Deschide editorul';
 
   @override

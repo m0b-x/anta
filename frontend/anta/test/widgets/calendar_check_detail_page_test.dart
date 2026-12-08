@@ -25,6 +25,7 @@ import 'package:anta/pages/calendar_check_detail_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/alert_keep_notice.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/services/calendar_check_service.dart';
@@ -37,6 +38,7 @@ import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_period_sheet.dart';
+import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
@@ -50,11 +52,34 @@ class _QuietCalendarBloc extends CalendarBloc {
   _QuietCalendarBloc()
     : super(service: Completer<CalendarEventService>().future);
 
+  /// The reloads asked of it, which it drops.
+  var refreshes = 0;
+
   @override
   void add(CalendarPageEvent event) {
+    if (event is RefreshCalendarView) refreshes++;
     if (event is LoadCalendarEvents || event is RefreshCalendarView) return;
     super.add(event);
   }
+}
+
+/// A store that is there and refuses every write: a save or a switch
+/// answers false, a copy is not created, a delete throws.
+class _RefusingStore implements CalendarCheckService {
+  @override
+  Future<bool> save(CalendarCheck check) async => false;
+
+  @override
+  Future<CalendarCheck?> create(CalendarCheck draft) async => null;
+
+  @override
+  Future<bool> setEnabled(String id, bool enabled) async => false;
+
+  @override
+  Future<void> delete(String id) async => throw StateError('refused');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Counts the list bloc's asks ([CalendarChecksBloc.askAgain]'s two
@@ -504,6 +529,45 @@ void main() {
     });
   });
 
+  // The Checks page is restored at launch with no calendar page under it, so
+  // a check's page may be the only one to serve an alarm's Keep: the
+  // Report page's rule, step for step.
+  group('an alarm\'s Keep', () {
+    setUp(AlertKeepNotice.instance.clearForTesting);
+    tearDown(AlertKeepNotice.instance.clearForTesting);
+
+    testWidgets('a Keep heard asks the calendar to reload', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      final before = calendar.refreshes;
+      AlertKeepNotice.instance.publish();
+      await tester.pump();
+      expect(calendar.refreshes - before, 1);
+    });
+
+    testWidgets('one pending when the page opens is served after its first '
+        'frame', (tester) async {
+      await openChecks(tester);
+      AlertKeepNotice.instance.publish();
+      await tester.pump();
+      final before = calendar.refreshes;
+      await openCheck(tester, 'named');
+      expect(calendar.refreshes - before, 1);
+      expect(
+        AlertKeepNotice.instance.hasPending,
+        isTrue,
+        reason: 'never taken here',
+      );
+    });
+
+    testWidgets('none pending asks nothing', (tester) async {
+      await openChecks(tester);
+      final before = calendar.refreshes;
+      await openCheck(tester, 'named');
+      expect(calendar.refreshes, before);
+    });
+  });
+
   group('the period sheet (S4c)', () {
     // The running week, Monday-first, and the one before it.
     final thisWeek = DateTime.utc(2026, 12, 7);
@@ -644,6 +708,94 @@ void main() {
       await settle(tester);
       await tester.pumpAndSettle();
       expect(sheet(), findsNothing);
+    });
+
+    /// [count] left-out days, one a day from 2020 on: long before the
+    /// check's first period.
+    Set<DateTime> leftOut(int count) => {
+      for (var i = 0; i < count; i++) DateTime.utc(2020).add(Duration(days: i)),
+    };
+
+    FormActionRow action(WidgetTester tester) => tester.widget<FormActionRow>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is FormActionRow &&
+            w.identifier == SemanticsIds.checkPeriodExclude,
+      ),
+    );
+
+    testWidgets('at the cap of left-out days, leaving out sends nothing, is '
+        'refused once and gives the row back', (tester) async {
+      final log = _ChecksEvents();
+      final previous = Bloc.observer;
+      Bloc.observer = log;
+      addTearDown(() => Bloc.observer = previous);
+      seed([
+        named.copyWith(excused: leftOut(CheckMetrics.maxExcused)),
+        unnamed,
+      ]);
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      await tester.tap(byId(SemanticsIds.checkPeriodExclude));
+      await settle(tester);
+      await tester.pump();
+      expect(log.events.whereType<ChecksSaveRequested>(), isEmpty);
+      expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+      expect(action(tester).onTap, isNotNull);
+      expect(action(tester).label, en.calendarCheckLeaveOut('week'));
+      expect(
+        CalendarChecks.byId('named')!.excused,
+        leftOut(CheckMetrics.maxExcused),
+      );
+      OverlaySnackbar.hide();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('one day under the cap, leaving out writes', (tester) async {
+      seed([
+        named.copyWith(excused: leftOut(CheckMetrics.maxExcused - 1)),
+        unnamed,
+      ]);
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      await tester.tap(byId(SemanticsIds.checkPeriodExclude));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final excused = CalendarChecks.byId('named')!.excused;
+      expect(excused, hasLength(CheckMetrics.maxExcused));
+      expect(excused, contains(lastWeek));
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      expect(action(tester).label, en.calendarCheckCountAgain('week'));
+    });
+
+    testWidgets('an event\'s sheet over the period sheet when the check goes: '
+        'the period sheet and the page leave from under it, nothing thrown; '
+        'the event\'s sheet stays, over the Checks page', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      await tester.tap(
+        byId(SemanticsIds.checkPeriodSample(0, gym.id, lastWeek)),
+      );
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(EventDetailSheet), findsOneWidget);
+      seed([unnamed]);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sheet(), findsNothing);
+      expect(find.byType(CalendarCheckDetailPage), findsNothing);
+      expect(tester.takeException(), isNull);
+      // The event is the calendar's, not the check's: its sheet is left to
+      // the user, and closes onto the Checks page.
+      expect(find.byType(EventDetailSheet), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(EventDetailSheet), findsNothing);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -898,13 +1050,16 @@ void main() {
       await pick(tester, SemanticsIds.checkDetailDuplicate);
       final sheet = tester.widget<CalendarCheckEditorSheet>(editor());
       expect(sheet.initial, isNull);
-      expect(sheet.template, named);
+      expect(
+        sheet.template,
+        named.copyWith(name: en.calendarCheckCopyName('Leg day')),
+      );
       expect(
         find.descendant(of: editor(), matching: find.text(en.calendarCheckNew)),
         findsOneWidget,
       );
       final robot = CheckEditorRobot(tester);
-      expect(robot.name, 'Leg day');
+      expect(robot.name, en.calendarCheckCopyName('Leg day'));
       await robot.save();
       await settle(tester);
       await tester.pumpAndSettle();
@@ -1039,6 +1194,219 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent<ChecksDeleteRequested>().single.id, 'newer');
       expect(page(), findsNothing);
+    });
+
+    group('the Pause row says what the check is', () {
+      testWidgets('a newer version\'s check read through fromRow: Pause, '
+          'disabled; Delete live', (tester) async {
+        final newer = CalendarCheck.fromRow(
+          id: 'newer',
+          name: '',
+          payload: '{"v":${CalendarCheck.payloadVersion + 1}}',
+          createdAt: DateTime.utc(2026, 1, 1),
+        );
+        expect(newer.isReadable, isFalse);
+        expect(newer.enabled, isFalse);
+        seed([newer]);
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'newer');
+        await openMenu(tester);
+        expect(row(tester, SemanticsIds.checkDetailPause), (
+          label: en.calendarCheckPause,
+          icon: Icons.pause_rounded,
+          enabled: false,
+        ));
+        expect(row(tester, SemanticsIds.checkDetailDelete).enabled, isTrue);
+      });
+
+      testWidgets('a paused check before the first shown state: Resume, '
+          'disabled', (tester) async {
+        seed([named.copyWith(enabled: false), unnamed]);
+        await openChecks(tester, settings: Completer<SettingsService>().future);
+        await openCheck(tester, 'named');
+        await openMenu(tester);
+        expect(row(tester, SemanticsIds.checkDetailPause), (
+          label: en.calendarCheckResume,
+          icon: Icons.play_arrow_rounded,
+          enabled: false,
+        ));
+      });
+
+      testWidgets('the value the row showed is the value written, the store\'s '
+          'switch moved while the menu was open', (tester) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await openMenu(tester);
+        expect(
+          row(tester, SemanticsIds.checkDetailPause).label,
+          en.calendarCheckPause,
+        );
+        seed([named.copyWith(enabled: false), unnamed]);
+        await tester.pump();
+        await tester.tap(byId(SemanticsIds.checkDetailPause));
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(
+          sent<ChecksEnabledRequested>().single,
+          const ChecksEnabledRequested('named', false),
+        );
+        expect(CalendarChecks.byId('named')!.enabled, isFalse);
+      });
+    });
+
+    group('a copy\'s name', () {
+      testWidgets('a name at the cap: the name is cut by whole characters, '
+          'never the mark', (tester) async {
+        // A surrogate pair, then a letter with a combining mark, right
+        // where the cut falls.
+        const accented = 'é';
+        final long =
+            '${'a' * 51}\u{1F44D}$accented'
+            '${'b' * (CheckMetrics.nameMaxLength - 53)}';
+        expect(long.characters.length, CheckMetrics.nameMaxLength);
+        seed([named.copyWith(name: long), unnamed]);
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailDuplicate);
+        final name = CheckEditorRobot(tester).name;
+        final suffix = en.calendarCheckCopyName('').characters.length;
+        expect(name.characters.length, CheckMetrics.nameMaxLength);
+        expect(
+          name,
+          en.calendarCheckCopyName(
+            long.characters
+                .take(CheckMetrics.nameMaxLength - suffix)
+                .toString(),
+          ),
+        );
+        expect(name, endsWith(en.calendarCheckCopyName('').trim()));
+      });
+
+      testWidgets('an unnamed check\'s copy opens unnamed', (tester) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'unnamed');
+        await pick(tester, SemanticsIds.checkDetailDuplicate);
+        expect(CheckEditorRobot(tester).name, isEmpty);
+      });
+
+      testWidgets('✕ on a named copy nobody touched leaves without asking', (
+        tester,
+      ) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailDuplicate);
+        await CheckEditorRobot(tester).close();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(editor(), findsNothing);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(sent<ChecksSaveRequested>(), isEmpty);
+      });
+    });
+
+    group('the check gone under its editor', () {
+      testWidgets('Duplicate open, Save: the copy is created and listed', (
+        tester,
+      ) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailDuplicate);
+        seed([unnamed]);
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(page(), findsNothing, reason: 'left from under the sheet');
+        expect(editor(), findsOneWidget);
+        await CheckEditorRobot(tester).save();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(sent<ChecksSaveRequested>().single.check.id, isEmpty);
+        expect(CalendarChecks.all, hasLength(2));
+        expect(byId(SemanticsIds.checksRow('copy-1')), findsOneWidget);
+        expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      });
+
+      testWidgets('Edit open, Save: sent, nothing said, the list asked again '
+          'once', (tester) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await tester.tap(byId(SemanticsIds.checkDetailEdit));
+        await tester.pumpAndSettle();
+        seed([unnamed]);
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(page(), findsNothing);
+        final before = log.asks;
+        final robot = CheckEditorRobot(tester);
+        await robot.typeName('Squats');
+        await robot.save();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(sent<ChecksSaveRequested>().single.check.id, 'named');
+        expect(log.asks - before, 1);
+        expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+        expect(editor(), findsNothing);
+      });
+    });
+
+    testWidgets('the Delete dialog open when the check goes: nothing sent, '
+        'nothing thrown', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailDelete);
+      seed([unnamed]);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(page(), findsNothing);
+      // The dialog stands over the Checks page; confirming it finds no page.
+      await tester.tap(byId(SemanticsIds.sheetConfirm));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(byId(SemanticsIds.sheetConfirm), findsNothing);
+      expect(sent<ChecksDeleteRequested>(), isEmpty);
+      expect(find.text(en.calendarCheckDeleteFailed), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    group('a store that answers false', () {
+      testWidgets('for pause: said once', (tester) async {
+        await openChecks(tester, checks: _RefusingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailPause);
+        expect(sent<ChecksEnabledRequested>(), hasLength(1));
+        expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+        expect(page(), findsOneWidget);
+        await hideMessage(tester);
+      });
+
+      testWidgets('for a copy\'s save: said once, the page stays', (
+        tester,
+      ) async {
+        await openChecks(tester, checks: _RefusingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailDuplicate);
+        await CheckEditorRobot(tester).save();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(sent<ChecksSaveRequested>(), hasLength(1));
+        expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+        expect(page(), findsOneWidget);
+        await hideMessage(tester);
+      });
+
+      testWidgets('for delete: said once in the delete\'s words', (
+        tester,
+      ) async {
+        await openChecks(tester, checks: _RefusingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailDelete);
+        await tester.tap(byId(SemanticsIds.sheetConfirm));
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(sent<ChecksDeleteRequested>(), hasLength(1));
+        expect(find.text(en.calendarCheckDeleteFailed), findsOneWidget);
+        expect(page(), findsOneWidget);
+        await hideMessage(tester);
+      });
     });
 
     group('once the editor has closed the list is asked again once', () {

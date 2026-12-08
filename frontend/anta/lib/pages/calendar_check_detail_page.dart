@@ -36,8 +36,10 @@ import '../widgets/form_menu_item.dart';
 import '../widgets/route_subscription.dart';
 import '../widgets/unified_app_bars.dart';
 
-/// The rows of a check's ⋮, in their order.
-enum _CheckAction { pause, duplicate, delete }
+/// The rows of a check's ⋮, in their order. Pause and Resume are one row,
+/// whose action carries the switch it asks for, so the word the menu
+/// showed and the value written cannot disagree.
+enum _CheckAction { pause, resume, duplicate, delete }
 
 /// [AppTheme.menuWidth] as the floor and sized to the labels up to
 /// [AppTheme.menuMaxWidth], as the calendar's ⋮.
@@ -166,12 +168,17 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
       sliceClock: widget._sliceClock,
     )..add(const CheckDetailOpened());
     WidgetsBinding.instance.addObserver(this);
-    AlertKeepNotice.instance.addListener(_heardKeep);
+    // The Report's rule: the Checks page is restored at launch with no
+    // calendar page under it, so this may be the only page to serve a Keep.
+    AlertKeepNotice.instance.addListener(_serveKeepNotice);
+    if (AlertKeepNotice.instance.hasPending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _serveKeepNotice());
+    }
   }
 
   @override
   void dispose() {
-    AlertKeepNotice.instance.removeListener(_heardKeep);
+    AlertKeepNotice.instance.removeListener(_serveKeepNotice);
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_bloc.close());
     super.dispose();
@@ -210,7 +217,18 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
     }
   }
 
-  void _heardKeep() => _keepsHeard++;
+  /// The alarm page's Keep changed an event behind the calendar's back:
+  /// counted, so an event's sheet open here learns of it, and the events
+  /// reloaded while the notice still stands — else a trip through that
+  /// sheet reads the stale copy and can write "remove after it rings" back.
+  /// Never takes the notice, as the Report page: a calendar pushed over
+  /// this page must still find it standing.
+  void _serveKeepNotice() {
+    if (!mounted) return;
+    _keepsHeard++;
+    if (!AlertKeepNotice.instance.hasPending) return;
+    _calendar.add(const RefreshCalendarView());
+  }
 
   // --- The bar ---------------------------------------------------------------
 
@@ -230,13 +248,13 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
     if (taken && mounted) _leave();
   }
 
-  /// Asks for the opposite of the live check's switch, read at the press:
-  /// two presses before the first has landed ask for the same value.
-  Future<void> _togglePaused() async {
+  /// Asks for [enabled], the opposite of what the menu showed, while the
+  /// live check is there and readable at the press.
+  Future<void> _setEnabled(bool enabled) async {
     final check = CalendarChecks.byId(widget.id);
     if (check == null || !check.isReadable || _checks.isClosed) return;
     final done = Completer<bool>();
-    _checks.add(ChecksEnabledRequested(check.id, !check.enabled, done: done));
+    _checks.add(ChecksEnabledRequested(check.id, enabled, done: done));
     final written = await done.future;
     if (written || !mounted) return;
     CustomSnackbar.showError(
@@ -269,7 +287,9 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   void _select(_CheckAction action) {
     switch (action) {
       case _CheckAction.pause:
-        unawaited(_togglePaused());
+        unawaited(_setEnabled(false));
+      case _CheckAction.resume:
+        unawaited(_setEnabled(true));
       case _CheckAction.duplicate:
         unawaited(_duplicate());
       case _CheckAction.delete:
@@ -277,16 +297,20 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
     }
   }
 
-  /// Read as the menu opens, from the state then: the switch's word, and
+  /// Read as the menu opens: the switch's word from [check], the one the
+  /// page holds in whatever state — paused only when readable and switched
+  /// off, since one this build cannot read is held off unread — and
   /// whether the list has room for a copy.
-  List<PopupMenuEntry<_CheckAction>> _menuItems(AppLocalizations l10n) {
-    final state = _bloc.state;
-    final live = _canChange(state);
-    final paused = state is CheckDetailShown && !state.check.enabled;
+  List<PopupMenuEntry<_CheckAction>> _menuItems(
+    AppLocalizations l10n,
+    CalendarCheck? check,
+  ) {
+    final live = _canChange(_bloc.state);
+    final paused = check != null && check.isReadable && !check.enabled;
     final canCopy = live && CalendarChecks.all.length < CheckMetrics.maxChecks;
     return [
       PopupMenuItem<_CheckAction>(
-        value: _CheckAction.pause,
+        value: paused ? _CheckAction.resume : _CheckAction.pause,
         height: AppTheme.menuItemHeight,
         enabled: live,
         child: FormMenuItemRow(
@@ -347,7 +371,7 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
         constraints: _menuConstraints,
         onOpened: () => FocusManager.instance.primaryFocus?.unfocus(),
         onSelected: _select,
-        itemBuilder: (_) => _menuItems(l10n),
+        itemBuilder: (_) => _menuItems(l10n, check),
       ),
     ),
   ];
@@ -380,7 +404,10 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// holds dropped, since a stored day need not be its start once the week
   /// start has moved. The list's bloc writes it (BX); this page's bloc
   /// hears it through the store, as every other write. False when the
-  /// check is gone or this build cannot read it.
+  /// check is gone or this build cannot read it, and — with nothing sent —
+  /// for a day past [CheckMetrics.maxExcused]: the check keeps the newest
+  /// left-out days, so the write would drop this one or the oldest unsaid.
+  /// Counting again is never refused.
   Future<bool> _leaveOut(CheckPeriodResult period, {required bool leaveOut}) {
     final check = CalendarChecks.byId(widget.id);
     if (check == null || !check.isReadable || _checks.isClosed) {
@@ -392,6 +419,7 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
             for (final day in check.excused)
               if (day.isBefore(period.start) || day.isAfter(period.end)) day,
           };
+    if (excused.length > CheckMetrics.maxExcused) return Future.value(false);
     final done = Completer<bool>();
     _checks.add(
       ChecksSaveRequested(check.copyWith(excused: excused), done: done),

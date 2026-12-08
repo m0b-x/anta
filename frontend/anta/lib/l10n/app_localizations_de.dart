@@ -7080,6 +7080,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get calendarCheckDuplicate => 'Duplizieren';
 
   @override
+  String calendarCheckCopyName(String name) {
+    return '$name (Kopie)';
+  }
+
+  @override
   String get calendarCheckOpensEditorHint => 'Öffnet den Editor';
 
   @override

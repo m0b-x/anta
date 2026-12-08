@@ -2138,6 +2138,7 @@
   "calendarCheckPause": "Pune pe pauză",
   "calendarCheckResume": "Reia",
   "calendarCheckDuplicate": "Duplică",
+  "calendarCheckCopyName": "{name} (copie)",
   "calendarCheckOpensEditorHint": "Deschide editorul",
   "calendarCheckOpensEventHint": "Deschide evenimentul",
   "calendarCheckUnnamed": "Verificare",

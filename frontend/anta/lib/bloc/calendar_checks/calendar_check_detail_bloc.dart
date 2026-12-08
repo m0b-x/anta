@@ -221,11 +221,18 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     final evidence = _evidenceOf(run);
     _landed = landed.copyWith(
       evidence: evidence,
+      evidenceFor: _periodOpen,
       clearEvidence: evidence == null,
     );
     final shown = state;
     if (shown is CheckDetailShown) {
-      emit(shown.copyWith(evidence: evidence, clearEvidence: evidence == null));
+      emit(
+        shown.copyWith(
+          evidence: evidence,
+          evidenceFor: _periodOpen,
+          clearEvidence: evidence == null,
+        ),
+      );
     }
   }
 
@@ -535,6 +542,7 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
         : _evidenceOf(run);
     final landed = _landed = shown.copyWith(
       evidence: evidence,
+      evidenceFor: _periodOpen,
       clearEvidence: evidence == null,
     );
     _landedRun = run;

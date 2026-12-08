@@ -155,6 +155,7 @@ void main() {
     CheckEvidence? evidence, {
     CalendarCheck? check,
     bool reading = false,
+    DateTime? evidenceFor,
   }) => CheckDetailShown(
     check: check ?? weekly,
     today: today,
@@ -163,6 +164,7 @@ void main() {
     categoriesRevision: 0,
     reading: reading,
     evidence: evidence,
+    evidenceFor: evidenceFor ?? evidence?.period.start,
   );
 
   /// Opens the sheet on [evidence]'s period over a state carrying it.
@@ -301,6 +303,47 @@ void main() {
       expect(robot.exclude, findsOneWidget);
       expect(find.byType(CalendarCheckPeriodSheet), findsOneWidget);
     });
+
+    testWidgets('answered with nothing — no period there, or a read that '
+        'threw — closes it', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      states.set(shown(null));
+      final outcome = await robot.show(
+        states: states,
+        period: kept().period,
+        events: events,
+      );
+      expect(robot.sheet, findsOneWidget, reason: 'not answered yet');
+      states.set(shown(null, evidenceFor: lastWeek));
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsNothing);
+      expect(outcome.returned, isTrue);
+    });
+
+    testWidgets('answered with nothing before it listened: closed after its '
+        'first frame', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      states.set(shown(null, evidenceFor: lastWeek));
+      final outcome = await robot.show(
+        states: states,
+        period: kept().period,
+        events: events,
+      );
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsNothing);
+      expect(outcome.returned, isTrue);
+    });
+
+    testWidgets('another period answered with nothing leaves it open', (
+      tester,
+    ) async {
+      final robot = CheckPeriodRobot(tester);
+      states.set(shown(null));
+      await robot.show(states: states, period: kept().period, events: events);
+      states.set(shown(null, evidenceFor: thisWeek));
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsOneWidget);
+    });
   });
 
   group('the action', () {
@@ -348,6 +391,63 @@ void main() {
       outcome.answer(true);
       await tester.pumpAndSettle();
       expect(robot.action.onTap, isNotNull);
+    });
+
+    testWidgets('a read landing between the press and the answer that does '
+        'not show the outcome keeps the row held: no second write', (
+      tester,
+    ) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept());
+      // A read under way at the press, landing before the write answers.
+      states.set(shown(kept(), reading: true));
+      await tester.pump();
+      await robot.tapExclude();
+      states.set(shown(kept()));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull);
+      await tester.tap(robot.exclude);
+      await tester.pump();
+      expect(outcome.writes, [true]);
+      outcome.answer(true);
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull, reason: 'that read was not its own');
+      expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+      states.set(shown(kept(state: CheckPeriodState.excused)));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNotNull);
+      expect(robot.action.label, en.calendarCheckCountAgain('week'));
+    });
+
+    testWidgets('a taken write whose read ends without the outcome — the '
+        'same evidence put back — gives the row back', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      final evidence = kept();
+      final outcome = await open(tester, evidence);
+      await robot.tapExclude();
+      outcome.answer(true);
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull);
+      states.set(shown(evidence, reading: true));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull, reason: 'its read is under way');
+      states.set(shown(evidence));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNotNull);
+      expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+    });
+
+    testWidgets('evidence that shows the outcome gives the row back, while '
+        'the state is still reading', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept());
+      await robot.tapExclude();
+      outcome.answer(true);
+      await tester.pumpAndSettle();
+      states.set(shown(kept(state: CheckPeriodState.excused), reading: true));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNotNull);
+      expect(robot.action.label, en.calendarCheckCountAgain('week'));
     });
 
     testWidgets('a refused write is said once and gives the row back', (

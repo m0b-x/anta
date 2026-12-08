@@ -11371,6 +11371,12 @@ abstract class AppLocalizations {
   /// **'Duplicate'**
   String get calendarCheckDuplicate;
 
+  /// The name a named check's copy opens under in the check editor, so the two rows can be told apart; name is the copied check's name, shortened when the whole would be too long
+  ///
+  /// In en, this message translates to:
+  /// **'{name} (copy)'**
+  String calendarCheckCopyName(String name);
+
   /// Screen reader hint of a check row that needs a category: tapping it opens the check's editor
   ///
   /// In en, this message translates to:

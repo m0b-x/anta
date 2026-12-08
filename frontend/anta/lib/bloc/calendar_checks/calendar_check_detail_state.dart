@@ -117,6 +117,13 @@ final class CheckDetailShown extends CheckDetailState {
   /// this state shows, so a state that only marks [reading] keeps it (BW).
   final CheckEvidence? evidence;
 
+  /// The start of the period [evidence] was asked for, once it has been
+  /// answered: with [evidence] null, the answer was nothing — no period
+  /// there, or a read that threw — and the sheet closes rather than wait.
+  /// Null with no sheet open and before the first answer; kept and cleared
+  /// with [evidence].
+  final DateTime? evidenceFor;
+
   const CheckDetailShown({
     required this.check,
     required this.today,
@@ -137,6 +144,7 @@ final class CheckDetailShown extends CheckDetailState {
     this.year,
     this.reading = false,
     this.evidence,
+    this.evidenceFor,
   });
 
   /// The year holding [today], the last a nav reaches (AS); null with no
@@ -164,7 +172,9 @@ final class CheckDetailShown extends CheckDetailState {
   bool get isYearly => check.period == TargetPeriod.year;
 
   /// [clearFigures] drops the four figures, for a check whose rules
-  /// changed since they were read; [clearEvidence] drops [evidence].
+  /// changed since they were read; [clearEvidence] drops [evidence] and
+  /// [evidenceFor], unless an [evidenceFor] is given with it: a period
+  /// answered with nothing.
   CheckDetailShown copyWith({
     CalendarCheck? check,
     DateTime? today,
@@ -176,6 +186,7 @@ final class CheckDetailShown extends CheckDetailState {
     bool? reading,
     bool clearFigures = false,
     CheckEvidence? evidence,
+    DateTime? evidenceFor,
     bool clearEvidence = false,
   }) => CheckDetailShown(
     check: check ?? this.check,
@@ -197,6 +208,7 @@ final class CheckDetailShown extends CheckDetailState {
     year: year ?? this.year,
     reading: reading ?? this.reading,
     evidence: clearEvidence ? null : evidence ?? this.evidence,
+    evidenceFor: evidenceFor ?? (clearEvidence ? null : this.evidenceFor),
   );
 
   @override
@@ -220,5 +232,6 @@ final class CheckDetailShown extends CheckDetailState {
     year,
     reading,
     evidence,
+    evidenceFor,
   ];
 }

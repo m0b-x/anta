@@ -7019,6 +7019,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarCheckDuplicate => 'Duplicate';
 
   @override
+  String calendarCheckCopyName(String name) {
+    return '$name (copy)';
+  }
+
+  @override
   String get calendarCheckOpensEditorHint => 'Opens the editor';
 
   @override
