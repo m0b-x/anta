@@ -93,14 +93,16 @@ enum AlertKind {
 }
 
 /// What a registration was armed for — the `source` column (**v42**): an
-/// event's own alert, a category alert inherited by an event, or a digest.
+/// event's own alert, a category alert inherited by an event, a digest, or
+/// a calendar check's notice (S5a, armed as a digest is).
 ///
 /// An unknown value decodes to [event], the reading of every row written
-/// before the column existed.
+/// before the column existed. Stored by name: values are only appended.
 enum AlertRegistrationSource {
   event,
   category,
-  digest;
+  digest,
+  check;
 
   static AlertRegistrationSource fromName(String? raw) {
     for (final source in AlertRegistrationSource.values) {

@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import '../constants/alert_constants.dart';
 import '../constants/app_theme.dart';
 import '../constants/calendar_categories.dart';
+import '../constants/calendar_checks.dart';
 import '../constants/event_alerts.dart';
 import '../constants/event_digests.dart';
 import '../constants/occurrence_descriptions.dart';
@@ -18,6 +19,9 @@ import '../models/alert_hub_entry.dart';
 import '../models/alert_payload.dart';
 import '../models/alert_sound.dart';
 import '../models/calendar_appearance.dart';
+import '../models/calendar_category.dart';
+import '../models/calendar_check.dart';
+import '../models/calendar_check_report.dart';
 import '../models/calendar_event.dart';
 import '../models/calendar_report.dart';
 import '../models/event_alert.dart';
@@ -26,13 +30,19 @@ import '../models/share_settings.dart';
 import '../utils/alert_excerpt.dart';
 import '../utils/alert_os_id.dart';
 import '../utils/alert_planner.dart';
+import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_notice_planner.dart';
+import '../utils/calendar_check_notification_content.dart';
 import '../utils/category_allowlist.dart';
 import '../utils/digest_notification_content.dart';
 import '../utils/digest_planner.dart';
 import '../utils/quick_alarm.dart';
 import 'alert_gateway.dart';
+import 'calendar_check_report_service.dart';
+import 'calendar_check_service.dart';
 import 'calendar_event_service.dart';
 import 'calendar_report_service.dart';
+import 'category_profile_service.dart';
 import 'category_service.dart';
 import 'database_manager.dart';
 import 'event_alert_service.dart';
@@ -139,7 +149,8 @@ String alertArmSignature({
 
 /// What a digest entry is armed **under**: the pass's [context] and a hash of
 /// every word and the avatar its notification shows, and of what its tap
-/// opens — the digest, its allowlist, its span and its page.
+/// opens — the digest, its allowlist, its span, its page and, for a calendar
+/// check's notice, the check.
 ///
 /// A digest's payload is frozen into its platform entry when it is armed and
 /// its instant rarely moves, so the instant alone would never see an event
@@ -163,6 +174,8 @@ String digestArmSignature({
     payload.glyphKey ?? '',
     // Only when set, so an upcoming digest keeps the hash it was armed under.
     ?payload.page,
+    // Last, and only on a check's notice: every digest keeps its hash.
+    ?payload.checkId,
   ].join('|');
   return '$context~d#${fnv1a32(shown).toRadixString(16)}';
 }
@@ -598,6 +611,7 @@ class AlertScheduler {
       if (await db.eventAlertDao.hasEnabled()) return false;
       if (await db.categoryAlertDao.hasEnabled()) return false;
       if (await db.eventDigestDao.hasEnabled()) return false;
+      if (await db.calendarCheckDao.hasNotifying()) return false;
       if (!_gateway.tracksPending) return true;
       final entries = await _gateway.pendingEntries();
       return !entries.any((entry) => entry.payload.database == _databaseName);
@@ -607,13 +621,25 @@ class AlertScheduler {
     }
   }
 
-  /// Whether an enabled report digest folds attendance into its words — the
-  /// one rule for when presence, which arms nothing, still needs a pass: the
-  /// pass resolves the presence facade only then, a local mark asks for a
-  /// pass only then, and so does a pulled mark or category profile. Read
-  /// from the [EventDigests] facade, so its owner must have loaded it.
+  /// Whether an enabled report digest folds attendance into its words. Read
+  /// from the [EventDigests] facade, so its owner must have loaded it; one
+  /// half of [reportDigestOrCheckNotifies].
   static bool get reportDigestEnabled =>
       EventDigests.all.any((d) => d.enabled && d.cadence.isReport);
+
+  /// The one rule for when a write that arms nothing — a presence mark, a
+  /// category's profile — still needs a pass: an enabled report digest folds
+  /// it into its words ([reportDigestEnabled]), or a calendar check notifies
+  /// and its verdict is judged from it (record §4.11). The pass resolves the
+  /// presence facade only then, a local mark or profile asks for a pass only
+  /// then, and so does a pulled mark or profile.
+  ///
+  /// Read from the [EventDigests] and [CalendarChecks] facades. The calendar
+  /// loads the digests'; the checks' is loaded by every pass, and while a
+  /// check notifies the launch pass is never skipped ([_nothingCanArm]), so
+  /// it is published from the app's first pass on.
+  static bool get reportDigestOrCheckNotifies =>
+      reportDigestEnabled || CalendarChecks.anyNotifying;
 
   /// [reconcileAll] for a settings row that holds no scheduler, swallowing
   /// every failure — the [reconcileEventById] rule, gateway check and all.
@@ -1144,7 +1170,8 @@ class AlertScheduler {
       // since the platform posts it whether or not the app runs — so no
       // grace to wait out, and never missed. Its registration names the
       // digest, not an event; a deleted digest's row is left out, having
-      // nothing left to name.
+      // nothing left to name — and so is a calendar check's notice, whose
+      // id no digest carries (U: no rows in the hub).
       if (AlertKind.fromName(row.kind) == AlertKind.digest) {
         final digest = EventDigests.byId(row.alertId);
         if (digest == null) continue;
@@ -1395,10 +1422,19 @@ class AlertScheduler {
     // The digests' own facade: a pass after a cold start runs before any
     // calendar page has loaded it.
     await _resolveQuietly(EventDigestService.getInstance(), 'digests');
-    // A report digest's words count attendance through the presence facade,
-    // which nothing else here reads — resolved only when one would fold.
-    if (reportDigestEnabled) {
+    // The checks' own facade, for the same reason: a notifying check's
+    // notices are planned from it (record §4.11).
+    await _resolveQuietly(CalendarCheckService.getInstance(), 'checks');
+    // A report digest's words and a check's verdict count attendance through
+    // the presence facade and an event's minutes through its category's
+    // profile, which nothing else here reads — resolved only when one would
+    // fold or judge. Only the calendar page, the backup and the category
+    // editor load the profiles otherwise: a pass before any of them, and
+    // every pass away from the app, would read every category unprofiled and
+    // say a verdict the check's page does not show.
+    if (reportDigestOrCheckNotifies) {
       await _resolveQuietly(EventPresenceService.getInstance(), 'presence');
+      await _resolveQuietly(CategoryProfileService.getInstance(), 'profiles');
     }
 
     final CalendarEventService eventService;
@@ -1544,6 +1580,20 @@ class AlertScheduler {
     // One per pass (D30): the report digests' folds share its memo, and it
     // dies with the pass, so no fold outlives the data it was read from.
     CalendarReportService? reports;
+    // A check's notices, planned beside the digests and diffed with them,
+    // then judged here: a notice with nothing to say is left out of the
+    // desired set, so an entry it had is cancelled like any no longer wanted.
+    final checkJudgments = await _judgeCheckNotices(
+      CalendarCheckNoticePlanner.plan(
+        checks: CalendarChecks.all,
+        now: now,
+        weekStart: weekStart,
+      ),
+      events: events,
+      weekStart: weekStart,
+    );
+    // Built once a pass, and only when a notice is armed.
+    CheckLabels? checkLabels;
 
     // The ids of the `fired` rows, read once a pass at most and only when
     // something needs them: a planned fire with no registration of its own
@@ -1554,7 +1604,7 @@ class AlertScheduler {
     // In-flight rows occupy ids the probe must route around, even though they
     // are not part of the diff.
     final desired = await _assignOsIds(
-      [...plan, ...digestPlan],
+      [...plan, ...digestPlan, ...checkJudgments.keys],
       [...live, ...settled.inFlight],
       firedIds: firedIds,
     );
@@ -1629,6 +1679,19 @@ class AlertScheduler {
           );
           signature = digestArmSignature(context: armContext, payload: payload);
           arm = () => _gateway.scheduleDigest(planned, payload);
+        case PlannedCheckNotice():
+          final payload = _payloadForCheckNotice(
+            planned,
+            osId,
+            checkJudgments[planned]!,
+            labels: () => checkLabels ??= CheckLabels.fromCatalogue(
+              _gateway.labels.strings,
+            ),
+          );
+          // A digest's signature, so a verdict that changed re-arms: its
+          // words did.
+          signature = digestArmSignature(context: armContext, payload: payload);
+          arm = () => _gateway.scheduleCheckNotice(planned, payload);
         default:
           // Degrades to one entry left unarmed, never a pass aborted midway.
           debugPrint(
@@ -2676,6 +2739,155 @@ class AlertScheduler {
     }
   }
 
+  /// The notices of [plan] that have something to say, each with the
+  /// judgment its words are made of (record §4.11). Judged through one
+  /// [CalendarCheckReportService], the plan's checks listed together so they
+  /// share their samples; the engine judges, nothing is counted here.
+  ///
+  /// Left out: a notice whose period is not judged (the check stopped, or
+  /// the period is before its first); a result whose period is left out
+  /// (N); a reminder unless its period is then open with an "at least" rule
+  /// not yet met — nothing is left to do once it is secured or lost, or
+  /// when it holds only "at most" rules. A judgment that throws leaves its
+  /// notice out, never the pass.
+  ///
+  /// In the app a turn of the event loop is given between two judgments, so
+  /// a frame can run: ten yearly checks are forty judgments and their
+  /// streaks. A pass with no app has no frame to wait for.
+  Future<Map<PlannedCheckNotice, _CheckJudgment>> _judgeCheckNotices(
+    List<PlannedCheckNotice> plan, {
+    required List<CalendarEvent> events,
+    required CalendarWeekStart weekStart,
+  }) async {
+    final judged = <PlannedCheckNotice, _CheckJudgment>{};
+    if (plan.isEmpty) return judged;
+    final service = CalendarCheckReportService();
+    final listed = [
+      ...{for (final fire in plan) fire.check.id: fire.check}.values,
+    ];
+    for (final (i, fire) in plan.indexed) {
+      if (i > 0 && !awayFromApp) await Future<void>.delayed(Duration.zero);
+      try {
+        final judgment = _judgeCheckNotice(
+          fire,
+          service,
+          events: events,
+          weekStart: weekStart,
+          listed: listed,
+        );
+        if (judgment != null) judged[fire] = judgment;
+      } catch (e, st) {
+        debugPrint('[AlertScheduler] check judgment failed: $e\n$st');
+      }
+    }
+    return judged;
+  }
+
+  /// [fire]'s judgment as of [PlannedCheckNotice.judgedAsOf], or null when
+  /// it has nothing to say ([_judgeCheckNotices]).
+  static _CheckJudgment? _judgeCheckNotice(
+    PlannedCheckNotice fire,
+    CalendarCheckReportService service, {
+    required List<CalendarEvent> events,
+    required CalendarWeekStart weekStart,
+    required List<CalendarCheck> listed,
+  }) {
+    final input = CheckReportInput(
+      events: events,
+      today: fire.judgedAsOf,
+      weekStart: weekStart,
+    );
+    final period = service.period(fire.check, fire.periodStart, input);
+    if (period == null) return null;
+    switch (fire.notice) {
+      case CheckNoticeKind.result:
+        // Closed as of the day after: kept, missed, or left out.
+        if (!period.decided) return null;
+        final kept = period.state == CheckPeriodState.kept;
+        return (
+          period: period,
+          streak: kept ? service.streak(fire.check, input, listed: listed) : 0,
+        );
+      case CheckNoticeKind.reminder:
+        final toDo =
+            period.state == CheckPeriodState.open &&
+            period.rules.any(
+              (rule) =>
+                  rule.rule.comparison == CheckComparison.atLeast &&
+                  rule.state == CheckRuleState.open,
+            );
+        return toDo ? (period: period, streak: 0) : null;
+    }
+  }
+
+  /// One check notice's payload, a digest's in every field the digests'
+  /// path reads: its words from [judgment] in the binding's language, its
+  /// page and its check for the tap, and the tint and glyph of the category
+  /// the check's first rule wears on its rows — none for "Every category" or
+  /// a category gone.
+  ///
+  /// Words that throw degrade to the check's own name — or "Check" — over
+  /// the period's state word, never to a pass aborted with the entries after
+  /// this one unarmed.
+  AlertPayload _payloadForCheckNotice(
+    PlannedCheckNotice fire,
+    int osId,
+    _CheckJudgment judgment, {
+    required CheckLabels Function() labels,
+  }) {
+    final alertLabels = _gateway.labels;
+    final strings = alertLabels.strings;
+    final check = fire.check;
+    DigestNotificationContent content;
+    CalendarCategory? category;
+    try {
+      final words = labels();
+      content = calendarCheckNotificationContent(
+        fire,
+        words,
+        period: judgment.period,
+        streak: judgment.streak,
+      );
+      final rule = check.rules.isEmpty ? null : check.rules.first;
+      final id = rule == null ? null : words.firstCategoryId(rule);
+      category = id == null ? null : CalendarCategories.byId(id);
+    } catch (e, st) {
+      debugPrint('[AlertScheduler] check words failed: $e\n$st');
+      final own = check.name.trim();
+      content = DigestNotificationContent(
+        title: own.isEmpty ? strings.calendarCheckUnnamed : own,
+        text: switch (judgment.period.state) {
+          CheckPeriodState.kept => strings.calendarCheckStateKept,
+          CheckPeriodState.missed => strings.reportGoalMissed,
+          _ => strings.calendarCheckStateOpen,
+        },
+      );
+    }
+    return AlertPayload(
+      database: _databaseName,
+      eventId: '',
+      alertId: fire.alertId,
+      dayUtcMs: fire.periodStart.millisecondsSinceEpoch,
+      osId: osId,
+      mode: AlertMode.notify,
+      title: content.title,
+      timeLabel: alertLabels.timeLabel(fire.fireAt),
+      categoryId: category?.id ?? '',
+      fireAtMs: fire.fireAt.millisecondsSinceEpoch,
+      tintValue: category?.colorValue,
+      glyphKey: category?.iconKey,
+      languageCode: alertLabels.languageCode,
+      isDigest: true,
+      spanStartMs: fire.periodStart.millisecondsSinceEpoch,
+      spanEndMs: fire.periodEnd.millisecondsSinceEpoch,
+      digestText: content.text,
+      digestLines: content.lines,
+      digestSummary: content.summary,
+      page: AlertPayload.checksPage,
+      checkId: check.id,
+    );
+  }
+
   /// One alert of one event by id, or null once it has been removed. A plain
   /// loop over an unmodifiable list of at most five.
   ///
@@ -2720,3 +2932,8 @@ class AlertScheduler {
     }
   }
 }
+
+/// What a check notice's words are made of: its period judged as of the
+/// notice's day, and the run kept back from then (0 but after a kept
+/// period).
+typedef _CheckJudgment = ({CheckPeriodResult period, int streak});

@@ -1566,4 +1566,50 @@ class CheckLabels {
     }
     return countLine(kept: kept, missed: missed, open: open);
   }
+
+  // ---------------------------------------------------------------------
+  // O. A check's notification (record §4.11).
+
+  /// What a notification says of [period] of [check], as of [today]: the
+  /// sentence the check's row says of the one period it shows, through the
+  /// row's own path — "Kept · 5 of 5 · 4 in a row", "Missed · 3 of 5",
+  /// "Kept · 2 of 2 rules", "3 of 5 · 2 more by Sunday" — so a notification
+  /// never words a period otherwise than the Checks page. [streak] is the
+  /// row's run, said from two periods on as the row says it; 0 says none.
+  String noticeText(
+    CheckPeriodResult period,
+    CalendarCheck check, {
+    required DateTime today,
+    int streak = 0,
+  }) {
+    final result = period.rules.isEmpty ? null : period.rules.first;
+    return _join([
+      ..._periodFacts(
+        checkPeriodRowState(period),
+        check,
+        running: period.running,
+        value: result?.value,
+        target: result?.target ?? 0,
+        planned: result == null ? null : _plannedUpToTarget(result),
+        satisfied: period.rules.where(_met).length,
+        end: period.end,
+        lastDay: period.end == today,
+      ),
+      if (streak >= _streakFrom) _streak(streak),
+    ]);
+  }
+
+  /// One rule's line under a notification of a check with several rules:
+  /// the rule's sentence, then its row's caption over [period] — what the
+  /// period sheet's rule row says, on one line ("Cardio · at least 5 times ·
+  /// 5 of 5 · Kept").
+  String noticeRuleLine(
+    CheckRuleResult result,
+    CheckPeriodResult period,
+    TargetPeriod kind, {
+    required DateTime today,
+  }) => _join([
+    sentence(result.rule),
+    ruleResultCaption(result, period, kind, today: today),
+  ]);
 }

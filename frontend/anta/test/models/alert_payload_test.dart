@@ -516,6 +516,32 @@ void main() {
       expect(AlertPayload.fromJson(wrongKind)!.page, isNull);
     });
 
+    test("a check's notice carries its page and its check under their own "
+        'keys; absent reads null', () {
+      final check = AlertPayload.fromJson(
+        digestOf().toJson()
+          ..['pg'] = AlertPayload.checksPage
+          ..['ck'] = 'c1',
+      )!;
+
+      expect(check.page, 'checks');
+      expect(check.checkId, 'c1');
+      expect(check.toJson()['ck'], 'c1');
+      expect(AlertPayload.decode(check.encode()), check);
+      expect(check.copyWith(osId: 9, grouped: true).checkId, 'c1');
+      expect(check.copyWith(osId: 9).page, 'checks');
+      expect(check, isNot(digestOf()));
+
+      // Without it — a digest, and every entry an older build armed — the
+      // payload is what it was.
+      expect(digestOf().toJson().containsKey('ck'), isFalse);
+      expect(payloadOf().toJson().containsKey('ck'), isFalse);
+      expect(AlertPayload.decode(digestOf().encode())!.checkId, isNull);
+      expect(AlertPayload.decode(digestOf().encode()), digestOf());
+      final wrongKind = digestOf().toJson()..['ck'] = 7;
+      expect(AlertPayload.fromJson(wrongKind)!.checkId, isNull);
+    });
+
     test('an empty event id is an identity only for a digest', () {
       expect(AlertPayload.decode(digestOf().encode()), isNotNull);
       final alert = digestOf().toJson()..remove('dg');

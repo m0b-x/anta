@@ -8,8 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/event_digest.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
 import 'package:anta/services/category_service.dart';
@@ -33,6 +35,7 @@ void _resetCalendar() {
   EventSkipService.reset();
   EventAlertService.reset();
   EventDigestService.reset();
+  CalendarCheckService.reset();
 }
 
 /// What a pull costs the calendar once the hooks know the run's tables
@@ -77,6 +80,7 @@ void main() {
     await EventSkipService.forTesting(db);
     await EventAlertService.forTesting(db);
     await EventDigestService.forTesting(db);
+    await CalendarCheckService.forTesting(db);
     events = await CalendarEventService.forTesting(db);
     await events.upsert(
       CalendarEvent(
@@ -164,6 +168,45 @@ void main() {
       );
 
       await markRemotely();
+
+      expect(calls, ['reconcile']);
+    });
+
+    test('re-plans the alerts when a check notifies, with no report digest '
+        '(S5a)', () async {
+      await (await CalendarCheckService.forTesting(db)).create(
+        CalendarCheck(
+          id: 'draft',
+          rules: const [
+            CheckRule(categoryIds: {'gym'}, target: 3),
+          ],
+          result: const CheckNotice(on: true),
+          createdAt: DateTime.utc(2026),
+        ),
+      );
+
+      await markRemotely();
+
+      expect(calls, ['reconcile']);
+    });
+
+    test('and a pulled profile alike', () async {
+      await (await CalendarCheckService.forTesting(db)).create(
+        CalendarCheck(
+          id: 'draft',
+          rules: const [
+            CheckRule(categoryIds: {'gym'}, target: 3),
+          ],
+          reminder: const CheckNotice(on: true, offset: 2),
+          createdAt: DateTime.utc(2026),
+        ),
+      );
+      await hooks.beforePage('calendar_category_profiles');
+      await hooks.afterPage('calendar_category_profiles', [applied('p1')]);
+      await hooks.afterRun({
+        SyncInvalidation.calendar,
+        SyncInvalidation.alerts,
+      });
 
       expect(calls, ['reconcile']);
     });

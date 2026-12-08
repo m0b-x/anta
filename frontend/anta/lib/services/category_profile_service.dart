@@ -10,6 +10,7 @@ import '../database/daos/category_profile_dao.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/category_profile.dart';
+import 'alert_scheduler.dart';
 import 'sync/sync_table_binding.dart';
 import 'sync/tables/category_profile_wire.dart';
 
@@ -187,8 +188,8 @@ class CategoryProfileService {
   /// edit moves one row forward on every device; a first profile — or one
   /// after a [clear] — takes a fresh id, so it can never land on a row
   /// another category holds. An unchanged save writes nothing.
-  Future<CategoryProfile> save(CategoryProfile draft) {
-    return _serialize(() async {
+  Future<CategoryProfile> save(CategoryProfile draft) async {
+    final saved = await _serialize(() async {
       final current = await _dao.getActiveForCategory(draft.categoryId);
       final companion = _toCompanion(
         draft,
@@ -199,15 +200,29 @@ class CategoryProfileService {
       _adopt({..._byCategory, draft.categoryId: stored});
       return stored;
     });
+    _afterWrite();
+    return saved;
   }
 
   /// Removes [categoryId]'s profile, so it counts as unprofiled again. A
   /// tombstone, not a delete: another device must learn of it.
-  Future<void> clear(String categoryId) {
-    return _serialize(() async {
+  Future<void> clear(String categoryId) async {
+    await _serialize(() async {
       await _dao.tombstoneForCategory(categoryId);
       _adopt({..._byCategory}..remove(categoryId));
     });
+    _afterWrite();
+  }
+
+  /// A profile arms nothing, but it decides what a category's occurrences
+  /// count as — what a report digest's words and a check's verdict read — so
+  /// a write asks for a pass under the rule a presence mark follows, and for
+  /// none otherwise. Unawaited, after the write's turn of the chain.
+  static void _afterWrite() {
+    if (!AlertScheduler.reportDigestOrCheckNotifies) return;
+    unawaited(
+      AlertScheduler.reconcileAllQuietly(AlertReconcileReason.eventChanged),
+    );
   }
 
   /// Republishes after `CategoryService.deleteCategory` tombstoned the

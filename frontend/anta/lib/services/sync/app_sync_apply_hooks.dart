@@ -11,6 +11,7 @@ import '../../repositories/folder_repository.dart';
 import '../../repositories/note_repository.dart';
 import '../alert_scheduler.dart';
 import '../auth_service.dart';
+import '../calendar_check_service.dart';
 import '../calendar_event_service.dart';
 import '../category_profile_service.dart';
 import '../category_service.dart';
@@ -58,7 +59,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   final Future<void> Function(CalendarPullScope scope) _reloadCalendar;
   final Future<void> Function() _reloadAlerts;
   final Future<void> Function() _reconcileAlerts;
-  final Future<bool> Function() _reportDigestEnabled;
+  final Future<bool> Function() _reportDigestOrCheckNotifies;
   final Future<void> Function() _reloadVocabularies;
   final Future<void> Function() _refreshShareMarks;
   final Future<Set<String>> Function(Set<String> eventIds) _armedEvents;
@@ -101,7 +102,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     Future<void> Function(CalendarPullScope scope)? reloadCalendar,
     Future<void> Function()? reloadAlerts,
     Future<void> Function()? reconcileAlerts,
-    Future<bool> Function()? reportDigestEnabled,
+    Future<bool> Function()? reportDigestOrCheckNotifies,
     Future<void> Function()? reloadVocabularies,
     Future<void> Function()? refreshShareMarks,
     Future<Set<String>> Function(Set<String> eventIds)? armedEvents,
@@ -118,7 +119,8 @@ class AppSyncApplyHooks implements SyncApplyHooks {
        _reloadCalendar = reloadCalendar ?? _appReloadCalendar,
        _reloadAlerts = reloadAlerts ?? _appReloadAlerts,
        _reconcileAlerts = reconcileAlerts ?? _appReconcileAlerts,
-       _reportDigestEnabled = reportDigestEnabled ?? _appReportDigestEnabled,
+       _reportDigestOrCheckNotifies =
+           reportDigestOrCheckNotifies ?? _appReportDigestOrCheckNotifies,
        _reloadVocabularies = reloadVocabularies ?? _appReloadVocabularies,
        _refreshShareMarks = refreshShareMarks ?? _appRefreshShareMarks,
        _armedEvents = armedEvents ?? _appArmedEvents,
@@ -402,9 +404,10 @@ class AppSyncApplyHooks implements SyncApplyHooks {
 
   /// Whether this run's rows can change what the alert planner arms: every
   /// calendar row can, except a presence mark and a category's profile, which
-  /// only a report digest's words read — those re-plan under
-  /// `AlertScheduler.reportDigestEnabled`, the rule the scheduler and a local
-  /// mark apply. A run whose tables are unknown re-plans, as every run did.
+  /// only a report digest's words and a check's verdict read — those re-plan
+  /// under `AlertScheduler.reportDigestOrCheckNotifies`, the rule the
+  /// scheduler and a local mark apply. A run whose tables are unknown
+  /// re-plans, as every run did.
   /// An answer that cannot be read re-plans too: a pass too many costs time,
   /// a pass too few a stale digest.
   Future<bool> _replans(Set<String>? tables) async {
@@ -412,7 +415,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
       return true;
     }
     try {
-      return await _reportDigestEnabled();
+      return await _reportDigestOrCheckNotifies();
     } catch (error, stack) {
       debugPrint('[AppSyncApplyHooks] digest check failed: $error\n$stack');
       return true;
@@ -603,12 +606,13 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     CalendarEventService.notifyExternalChange(cacheCurrent: true);
   }
 
-  /// [AlertScheduler.reportDigestEnabled] over a loaded digest facade: the
-  /// digests are read once and stay published, so this is a facade read on
-  /// every run after the first.
-  static Future<bool> _appReportDigestEnabled() async {
+  /// [AlertScheduler.reportDigestOrCheckNotifies] over loaded digest and
+  /// check facades: each is read once and stays published, so this is a
+  /// facade read on every run after the first.
+  static Future<bool> _appReportDigestOrCheckNotifies() async {
     await EventDigestService.getInstance();
-    return AlertScheduler.reportDigestEnabled;
+    await CalendarCheckService.getInstance();
+    return AlertScheduler.reportDigestOrCheckNotifies;
   }
 
   static Future<void> _reloadEach(

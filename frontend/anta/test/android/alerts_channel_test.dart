@@ -558,8 +558,24 @@ void main() {
 
     test("a digest its own words, and the details of its own channel in the "
         "reminders' group shape", () {
+      // One body for a digest and a calendar check's notice (S5a): the two
+      // public entries hand it the instant and the payload.
+      expect(
+        gatewayCode,
+        matches(
+          RegExp(
+            r'Future<bool> scheduleDigest\(PlannedDigest fire, '
+            r'AlertPayload payload\) =>\s*_postDigest\(fire\.fireAt, '
+            r'payload\);',
+          ),
+        ),
+      );
+      expect(
+        codeOf('Future<bool> scheduleCheckNotice('),
+        contains('_postDigest(fire.fireAt, payload)'),
+      );
       final method = codeOf(
-        'Future<bool> scheduleDigest(PlannedDigest fire, AlertPayload payload) '
+        'Future<bool> _postDigest(DateTime fireAt, AlertPayload payload) '
         'async {',
       );
 

@@ -36,6 +36,7 @@ import '../utils/alert_labels.dart';
 import '../utils/alert_notification_content.dart';
 import '../utils/alert_os_id.dart';
 import '../utils/alert_planner.dart';
+import '../utils/calendar_check_notice_planner.dart';
 import '../utils/digest_planner.dart';
 import '../widgets/event_avatar.dart';
 import 'alert_gateway.dart';
@@ -2097,7 +2098,19 @@ class AndroidAlertGateway extends AlertGateway {
   /// reminders' group shape — with every word placed from its payload. Only
   /// a digest over one category wears that category's avatar.
   @override
-  Future<bool> scheduleDigest(PlannedDigest fire, AlertPayload payload) async {
+  Future<bool> scheduleDigest(PlannedDigest fire, AlertPayload payload) =>
+      _postDigest(fire.fireAt, payload);
+
+  /// A calendar check's notice is a digest to the platform: the same
+  /// channel, the same details, the same avatar rule — its payload carries
+  /// the words and the category its row wears.
+  @override
+  Future<bool> scheduleCheckNotice(
+    PlannedCheckNotice fire,
+    AlertPayload payload,
+  ) => _postDigest(fire.fireAt, payload);
+
+  Future<bool> _postDigest(DateTime fireAt, AlertPayload payload) async {
     await initialize();
     final l10n = _l10n;
     try {
@@ -2118,7 +2131,7 @@ class AndroidAlertGateway extends AlertGateway {
         id: payload.osId,
         title: content.title,
         body: content.text,
-        scheduledDate: tz.TZDateTime.from(fire.fireAt, tz.local),
+        scheduledDate: tz.TZDateTime.from(fireAt, tz.local),
         payload: carried.encode(),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         notificationDetails: NotificationDetails(

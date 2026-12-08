@@ -1,0 +1,377 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_category.dart';
+import 'package:anta/models/calendar_check.dart';
+import 'package:anta/models/calendar_check_report.dart';
+import 'package:anta/utils/calendar_check_labels.dart';
+import 'package:anta/utils/calendar_check_notice_planner.dart';
+import 'package:anta/utils/calendar_check_notification_content.dart';
+import 'package:anta/utils/calendar_check_periods.dart';
+import 'package:anta/utils/digest_notification_content.dart';
+import 'package:anta/utils/report_labels.dart';
+
+/// The words with their no-break spaces made plain, so an expectation reads
+/// as the line does.
+String plain(String text) => text.replaceAll(' ', ' ');
+
+CalendarCategory category(String id, String name, int order) =>
+    CalendarCategory(
+      id: id,
+      name: name,
+      colorValue: 0xFF000000,
+      iconKey: '',
+      sortOrder: order,
+      isBuiltIn: false,
+    );
+
+final catalogue = [
+  category('cardio', 'Cardio', 0),
+  category('running', 'Running', 1),
+];
+
+CheckLabels labelsIn(String locale) =>
+    CheckLabels(lookupAppLocalizations(Locale(locale)), categories: catalogue);
+
+/// The week of Mon Nov 30 – Sun Dec 6, 2026.
+final weekStart = DateTime.utc(2026, 11, 30);
+final weekEnd = DateTime.utc(2026, 12, 6);
+
+const cardio5 = CheckRule(categoryIds: {'cardio'}, target: 5);
+const running2h = CheckRule(
+  categoryIds: {'running'},
+  measure: CheckMeasure.hours,
+  target: 2,
+);
+
+CalendarCheck checkOf(List<CheckRule> rules, {String name = ''}) =>
+    CalendarCheck(
+      id: 'c1',
+      name: name,
+      rules: rules,
+      createdAt: DateTime.utc(2026),
+    );
+
+PlannedCheckNotice fireOf(
+  CalendarCheck check,
+  CheckNoticeKind notice, {
+  DateTime? at,
+}) => PlannedCheckNotice(
+  check: check,
+  notice: notice,
+  periodStart: weekStart,
+  periodEnd: weekEnd,
+  fireAt: at ?? DateTime(2026, 12, 6, 20),
+);
+
+/// A closed week of [check]: each rule its value, met or not by [met].
+CheckPeriodResult closedOf(
+  CalendarCheck check,
+  List<num?> values,
+  List<bool> met, {
+  required bool kept,
+}) => CheckPeriodResult(
+  start: weekStart,
+  end: weekEnd,
+  state: kept ? CheckPeriodState.kept : CheckPeriodState.missed,
+  running: false,
+  rules: [
+    for (var i = 0; i < check.rules.length; i++)
+      CheckRuleResult(
+        rule: check.rules[i],
+        value: values[i],
+        target: check.rules[i].target,
+        state: met[i] ? CheckRuleState.satisfied : CheckRuleState.unsatisfied,
+      ),
+  ],
+  fraction: 0,
+);
+
+/// The running week, each rule open at its value.
+CheckPeriodResult runningOf(CalendarCheck check, List<num?> values) =>
+    CheckPeriodResult(
+      start: weekStart,
+      end: weekEnd,
+      state: CheckPeriodState.open,
+      running: true,
+      rules: [
+        for (var i = 0; i < check.rules.length; i++)
+          CheckRuleResult(
+            rule: check.rules[i],
+            value: values[i],
+            target: check.rules[i].target,
+            state: CheckRuleState.open,
+          ),
+      ],
+      fraction: 0,
+    );
+
+/// A reminder's fire: Thursday Dec 3, 20:00.
+final thursday = DateTime(2026, 12, 3, 20);
+
+/// The notification's three parts, no-break spaces made plain and the lines
+/// one per row, so a record compares them by value.
+({String title, String text, String lines}) said(
+  DigestNotificationContent content,
+) => (
+  title: plain(content.title),
+  text: plain(content.text),
+  lines: content.lines.map(plain).join('\n'),
+);
+
+void main() {
+  setUpAll(initializeDateFormatting);
+
+  final one = checkOf([cardio5]);
+  final two = checkOf([cardio5, running2h]);
+
+  DigestNotificationContent keptWithStreak(CheckLabels labels) =>
+      calendarCheckNotificationContent(
+        fireOf(one, CheckNoticeKind.result),
+        labels,
+        period: closedOf(one, [5], [true], kept: true),
+        streak: 4,
+      );
+
+  DigestNotificationContent missed(CheckLabels labels) =>
+      calendarCheckNotificationContent(
+        fireOf(one, CheckNoticeKind.result),
+        labels,
+        period: closedOf(one, [3], [false], kept: false),
+        streak: 4,
+      );
+
+  DigestNotificationContent twoRules(CheckLabels labels) =>
+      calendarCheckNotificationContent(
+        fireOf(two, CheckNoticeKind.result),
+        labels,
+        period: closedOf(two, [5, 1.5], [true, false], kept: false),
+      );
+
+  DigestNotificationContent reminder(CheckLabels labels) =>
+      calendarCheckNotificationContent(
+        fireOf(one, CheckNoticeKind.reminder, at: thursday),
+        labels,
+        period: runningOf(one, [3]),
+      );
+
+  group('a result', () {
+    test('kept, with a streak: the verdict, the count, the run', () {
+      expect(said(keptWithStreak(labelsIn('en'))), (
+        title: 'Cardio · at least 5 times a week',
+        text: 'Kept · 5 of 5 · 4 in a row',
+        lines: '',
+      ));
+      expect(said(keptWithStreak(labelsIn('de'))), (
+        title: 'Cardio · mindestens 5 Mal pro Woche',
+        text: 'Eingehalten · 5 von 5 · 4 in Folge',
+        lines: '',
+      ));
+      expect(said(keptWithStreak(labelsIn('ro'))), (
+        title: 'Cardio · cel puțin de 5 ori pe săptămână',
+        text: 'Respectat · 5 din 5 · 4 la rând',
+        lines: '',
+      ));
+    });
+
+    test('kept, the period its own run alone: no streak said', () {
+      final content = calendarCheckNotificationContent(
+        fireOf(one, CheckNoticeKind.result),
+        labelsIn('en'),
+        period: closedOf(one, [6], [true], kept: true),
+        streak: 1,
+      );
+      expect(plain(content.text), 'Kept · 6 of 5');
+    });
+
+    test('missed: the verdict and the count, never a streak', () {
+      expect(plain(missed(labelsIn('en')).text), 'Missed · 3 of 5');
+      expect(plain(missed(labelsIn('de')).text), 'Verfehlt · 3 von 5');
+      expect(plain(missed(labelsIn('ro')).text), 'Ratat · 3 din 5');
+    });
+
+    test("several rules: the row's several-rules caption, then a line per "
+        "rule as the period sheet's rule row says it", () {
+      expect(said(twoRules(labelsIn('en'))), (
+        title: 'Cardio · at least 5 times a week · +1 rule',
+        text: 'Missed · 1 of 2 rules',
+        lines: [
+          'Cardio · at least 5 times · 5 of 5 · Kept',
+          'Running · at least 2 h · 1.5 h of 2 h · Missed',
+        ].join('\n'),
+      ));
+      expect(said(twoRules(labelsIn('de'))), (
+        title: 'Cardio · mindestens 5 Mal pro Woche · +1 Regel',
+        text: 'Verfehlt · 1 von 2 Regeln',
+        lines: [
+          'Cardio · mindestens 5 Mal · 5 von 5 · Eingehalten',
+          'Running · mindestens 2 Std. · 1,5 Std. von 2 Std. · Verfehlt',
+        ].join('\n'),
+      ));
+      expect(said(twoRules(labelsIn('ro'))), (
+        title: 'Cardio · cel puțin de 5 ori pe săptămână · +1 regulă',
+        text: 'Ratat · 1 din 2 reguli',
+        lines: [
+          'Cardio · cel puțin de 5 ori · 5 din 5 · Respectat',
+          'Running · cel puțin 2 h · 1,5 h din 2 h · Ratat',
+        ].join('\n'),
+      ));
+    });
+
+    test('a check with a name is called by it', () {
+      final named = checkOf([cardio5], name: 'Cardio week');
+      final content = calendarCheckNotificationContent(
+        fireOf(named, CheckNoticeKind.result),
+        labelsIn('en'),
+        period: closedOf(named, [5], [true], kept: true),
+      );
+      expect(content.title, 'Cardio week');
+    });
+
+    test("each measure's unit as the row writes it", () {
+      const rules = [
+        CheckRule(measure: CheckMeasure.days, target: 3),
+        CheckRule(measure: CheckMeasure.hours, target: 2.5),
+        CheckRule(measure: CheckMeasure.minutes, target: 150),
+        CheckRule(
+          measure: CheckMeasure.missed,
+          comparison: CheckComparison.atMost,
+          target: 1,
+        ),
+        CheckRule(measure: CheckMeasure.tasks, target: 10),
+        CheckRule(
+          measure: CheckMeasure.number,
+          target: 12.5,
+          number: CheckNumber(key: 'km'),
+        ),
+      ];
+      const expected = {
+        'en': [
+          'Kept · 3 of 3',
+          'Kept · 2.5 h of 2.5 h',
+          'Kept · 150 min of 150 min',
+          'Kept · 1 · limit 1',
+          'Kept · 10 of 10',
+          'Kept · 12.5 of 12.5',
+        ],
+        'de': [
+          'Eingehalten · 3 von 3',
+          'Eingehalten · 2,5 Std. von 2,5 Std.',
+          'Eingehalten · 150 Min. von 150 Min.',
+          'Eingehalten · 1 · max. 1',
+          'Eingehalten · 10 von 10',
+          'Eingehalten · 12,5 von 12,5',
+        ],
+        'ro': [
+          'Respectat · 3 din 3',
+          'Respectat · 2,5 h din 2,5 h',
+          'Respectat · 150 min din 150 min',
+          'Respectat · 1 · limită 1',
+          'Respectat · 10 din 10',
+          'Respectat · 12,5 din 12,5',
+        ],
+      };
+      for (final MapEntry(key: locale, value: texts) in expected.entries) {
+        final labels = labelsIn(locale);
+        for (final (i, rule) in rules.indexed) {
+          final check = checkOf([rule]);
+          final content = calendarCheckNotificationContent(
+            fireOf(check, CheckNoticeKind.result),
+            labels,
+            period: closedOf(check, [rule.target], [true], kept: true),
+          );
+          expect(plain(content.text), texts[i], reason: '$locale $rule');
+        }
+      }
+    });
+  });
+
+  group('a reminder', () {
+    test('what the row says of the running period on the fire day', () {
+      expect(said(reminder(labelsIn('en'))), (
+        title: 'Cardio · at least 5 times a week',
+        text: '3 of 5 · 2 more by Sunday',
+        lines: '',
+      ));
+      expect(
+        plain(reminder(labelsIn('de')).text),
+        '3 von 5 · noch 2 bis Sonntag',
+      );
+      expect(
+        plain(reminder(labelsIn('ro')).text),
+        '3 din 5 · încă 2 până la duminică',
+      );
+    });
+
+    test('on the last day it says today', () {
+      final content = calendarCheckNotificationContent(
+        fireOf(one, CheckNoticeKind.reminder, at: DateTime(2026, 12, 6, 9)),
+        labelsIn('en'),
+        period: runningOf(one, [4]),
+      );
+      final row = labelsIn('en').caption(
+        CheckSummary(
+          check: one,
+          periods: [
+            runningOf(one, [4]),
+          ],
+          focus: runningOf(one, [4]),
+          open: 1,
+        ),
+        CheckTimeframe.holding(
+          CheckScale.week,
+          weekEnd,
+          weekStart: DateTime.monday,
+        ),
+        today: weekEnd,
+      );
+      expect(content.text, row);
+      expect(content.text, isNot(contains('Sunday')));
+    });
+  });
+
+  group('the row says the same', () {
+    test("a result's text is the Checks page row's caption for that period, "
+        'its streak included', () {
+      for (final locale in ['en', 'de', 'ro']) {
+        final labels = labelsIn(locale);
+        final period = closedOf(one, [5], [true], kept: true);
+        final row = labels.caption(
+          CheckSummary(
+            check: one,
+            periods: [period],
+            focus: period,
+            kept: 1,
+            streak: 4,
+          ),
+          CheckTimeframe.holding(
+            CheckScale.week,
+            weekStart,
+            weekStart: DateTime.monday,
+          ),
+          today: DateTime.utc(2026, 12, 7),
+        );
+        expect(keptWithStreak(labels).text, row, reason: locale);
+      }
+    });
+
+    test("a rule line is the rule row's sentence and caption", () {
+      final labels = labelsIn('en');
+      final period = closedOf(two, [5, 1.5], [true, false], kept: false);
+      expect(twoRules(labels).lines, [
+        for (final result in period.rules)
+          [
+            labels.sentence(result.rule),
+            labels.ruleResultCaption(
+              result,
+              period,
+              two.period,
+              today: DateTime.utc(2026, 12, 7),
+            ),
+          ].join(ReportLabels.separator),
+      ]);
+    });
+  });
+}

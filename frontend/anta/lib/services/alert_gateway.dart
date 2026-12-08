@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../models/alert_payload.dart';
 import '../utils/alert_labels.dart';
 import '../utils/alert_planner.dart';
+import '../utils/calendar_check_notice_planner.dart';
 import '../utils/digest_planner.dart';
 import 'pending_navigation.dart';
 
@@ -258,6 +259,19 @@ abstract class AlertGateway {
   /// writes none of its own. A digest has no notice, no snooze and no ring.
   Future<bool> scheduleDigest(PlannedDigest fire, AlertPayload payload);
 
+  /// Hands one planned calendar check's notice to the platform, on the
+  /// digests' path and under [scheduleDigest]'s contract: false when the
+  /// platform refused it, and nothing is recorded for a refusal.
+  ///
+  /// [payload] already carries every word the notification shows — the
+  /// verdict is judged and worded when the scheduler arms it — and a binding
+  /// places them on the digests' channel and writes none of its own. A
+  /// check's notice has no notice of its own, no snooze and no ring.
+  Future<bool> scheduleCheckNotice(
+    PlannedCheckNotice fire,
+    AlertPayload payload,
+  );
+
   /// Cancels one entry by the id it was scheduled under. Cancelling an id the
   /// platform does not hold is a no-op, never an error — a process death
   /// between the cancel and the registry write has to be replayable.
@@ -393,6 +407,12 @@ class NoOpAlertGateway extends AlertGateway {
   @override
   Future<bool> scheduleDigest(PlannedDigest fire, AlertPayload payload) async =>
       true;
+
+  @override
+  Future<bool> scheduleCheckNotice(
+    PlannedCheckNotice fire,
+    AlertPayload payload,
+  ) async => true;
 
   @override
   Future<void> cancel(int osId) async {}

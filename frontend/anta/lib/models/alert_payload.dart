@@ -50,6 +50,7 @@ abstract final class AlertPayloadKeys {
   static const String page = 'pg';
   static const String fromPartner = 'fp';
   static const String partnerName = 'pn';
+  static const String checkId = 'ck';
 }
 
 /// Everything a ring needs to draw itself, carried by the platform entry.
@@ -257,8 +258,16 @@ class AlertPayload extends Equatable {
   /// isolate with no settings to ask.
   final String? partnerName;
 
+  /// The calendar check a [checksPage] notice speaks of, so its tap can open
+  /// that check; null on every other entry, and on every entry an older
+  /// build armed.
+  final String? checkId;
+
   /// [page] for a report digest: the tap opens the report on its span.
   static const String reportPage = 'report';
+
+  /// [page] for a calendar check's notice: the tap opens the Checks page.
+  static const String checksPage = 'checks';
 
   const AlertPayload({
     required this.database,
@@ -298,6 +307,7 @@ class AlertPayload extends Equatable {
     this.page,
     this.fromPartner = false,
     this.partnerName,
+    this.checkId,
   });
 
   /// The event id a **test alarm** carries (§5.7's `Test alarm in 10 s`).
@@ -386,6 +396,7 @@ class AlertPayload extends Equatable {
       page: page,
       fromPartner: fromPartner,
       partnerName: partnerName,
+      checkId: checkId,
     );
   }
 
@@ -427,6 +438,7 @@ class AlertPayload extends Equatable {
     if (page != null) AlertPayloadKeys.page: page,
     if (fromPartner) AlertPayloadKeys.fromPartner: true,
     if (partnerName != null) AlertPayloadKeys.partnerName: partnerName,
+    if (checkId != null) AlertPayloadKeys.checkId: checkId,
   };
 
   /// Decodes one payload, or `null` when the map carries no usable identity.
@@ -538,6 +550,9 @@ class AlertPayload extends Equatable {
       partnerName: map[AlertPayloadKeys.partnerName] is String
           ? map[AlertPayloadKeys.partnerName] as String
           : null,
+      checkId: map[AlertPayloadKeys.checkId] is String
+          ? map[AlertPayloadKeys.checkId] as String
+          : null,
     );
   }
 
@@ -597,5 +612,6 @@ class AlertPayload extends Equatable {
     page,
     fromPartner,
     partnerName,
+    checkId,
   ];
 }

@@ -4,12 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/alert_constants.dart';
 import 'package:anta/models/alert_payload.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/alert_gateway.dart';
 import 'package:anta/utils/alert_labels.dart';
 import 'package:anta/utils/alert_planner.dart';
+import 'package:anta/utils/calendar_check_notice_planner.dart';
 
 /// The no-op binding is what keeps `flutter test` honest: nothing in the test
 /// tree stubs an alert plugin channel because nothing in the test tree can
@@ -64,6 +66,18 @@ void main() {
     );
     expect(await gateway.pendingEntries(), isEmpty);
     expect(await gateway.pendingIds(), isEmpty);
+  });
+
+  test("a calendar check's notice is accepted and holds nothing", () async {
+    final notice = PlannedCheckNotice(
+      check: CalendarCheck(id: 'c1', createdAt: DateTime.utc(2026)),
+      notice: CheckNoticeKind.result,
+      periodStart: DateTime.utc(2026, 9, 14),
+      periodEnd: DateTime.utc(2026, 9, 20),
+      fireAt: DateTime(2026, 9, 20, 20),
+    );
+    expect(await gateway.scheduleCheckNotice(notice, payload), isTrue);
+    expect(await gateway.pendingEntries(), isEmpty);
   });
 
   test('the remaining calls are silent, not missing', () async {

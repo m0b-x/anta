@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anta/bloc/calendar/alert_skip_action.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/constants/alert_constants.dart';
+import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/event_digests.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/event_skips.dart';
@@ -15,6 +16,7 @@ import 'package:anta/models/alert_payload.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/category_alert.dart';
 import 'package:anta/models/calendar_selection_source.dart';
@@ -1012,5 +1014,134 @@ void main() {
       expect(fullCalls, isEmpty);
       expect(calls, isEmpty);
     });
+  });
+
+  // S5a: a check's verdict is judged from every write below, so while one
+  // notifies — and no report digest is on — each reaches a full pass: the
+  // mark through the whole horizon, every other one through its event's
+  // reconcile, which re-plans in full.
+  group('while a check notifies, with no report digest', () {
+    setUp(() async {
+      EventPresenceService.reset();
+      await EventPresenceService.forTesting(db);
+      await dispatch(const LoadCalendarEvents());
+      CalendarChecks.updateCache(
+        List.unmodifiable([
+          CalendarCheck(
+            id: 'c1',
+            rules: const [
+              CheckRule(categoryIds: {'gym'}, target: 3),
+            ],
+            result: const CheckNotice(on: true),
+            createdAt: DateTime.utc(2026),
+          ),
+        ]),
+      );
+      expect(AlertScheduler.reportDigestEnabled, isFalse);
+      expect(AlertScheduler.reportDigestOrCheckNotifies, isTrue);
+    });
+
+    tearDown(() {
+      CalendarChecks.resetCache();
+      EventPresenceService.reset();
+    });
+
+    final weekly = eventOf(rule: const WeeklyRecurrence(weekdays: {1, 3, 5}));
+    final day = DateTime.utc(2026, 9, 21);
+
+    test('a presence mark reconciles all, once', () async {
+      await dispatch(CreateCalendarEvent(event: weekly));
+      calls.clear();
+      fullCalls.clear();
+
+      await dispatch(
+        SetOccurrencePresence(
+          eventId: 'e1',
+          day: day,
+          status: PresenceStatus.missed,
+        ),
+      );
+
+      expect(fullCalls, [AlertReconcileReason.eventChanged]);
+      expect(calls, isEmpty);
+    });
+
+    test('a paused or silent check asks nothing for a mark', () async {
+      await dispatch(CreateCalendarEvent(event: weekly));
+      CalendarChecks.updateCache(
+        List.unmodifiable([
+          CalendarCheck(
+            id: 'c1',
+            rules: const [
+              CheckRule(categoryIds: {'gym'}, target: 3),
+            ],
+            result: const CheckNotice(on: true),
+            enabled: false,
+            createdAt: DateTime.utc(2026),
+          ),
+          CalendarCheck(id: 'c2', createdAt: DateTime.utc(2026)),
+        ]),
+      );
+      fullCalls.clear();
+
+      await dispatch(
+        SetOccurrencePresence(
+          eventId: 'e1',
+          day: day,
+          status: PresenceStatus.missed,
+        ),
+      );
+
+      expect(fullCalls, isEmpty);
+    });
+
+    test('a skip and its undo each reconcile the event', () async {
+      await dispatch(CreateCalendarEvent(event: weekly));
+      calls.clear();
+
+      await dispatch(SetOccurrenceSkipped(eventId: 'e1', day: day));
+      await dispatch(ClearOccurrenceSkipped(eventId: 'e1', day: day));
+
+      expect(calls.map((call) => call.eventId), ['e1', 'e1']);
+    });
+
+    test("a day's text reconciles its event", () async {
+      await dispatch(
+        CreateCalendarEvent(
+          event: eventOf(
+            rule: const DailyRecurrence(),
+          ).copyWith(perOccurrenceDescriptions: true),
+        ),
+      );
+      calls.clear();
+
+      await dispatch(
+        SetOccurrenceDescription(
+          eventId: 'e1',
+          day: DateTime.utc(2026, 9, 20),
+          description: 'km: 5',
+        ),
+      );
+
+      expect(calls.single.eventId, 'e1');
+    });
+
+    test(
+      'an event created, edited, moved and deleted each reconcile it',
+      () async {
+        await dispatch(CreateCalendarEvent(event: eventOf()));
+        await dispatch(UpdateCalendarEvent(event: eventOf(title: 'Run')));
+        await dispatch(
+          UpdateCalendarEvent(
+            event: eventOf(
+              title: 'Run',
+            ).copyWith(startDate: DateTime.utc(2026, 9, 22)),
+          ),
+        );
+        await dispatch(const DeleteCalendarEvent(eventId: 'e1'));
+
+        expect(calls.map((call) => call.eventId), ['e1', 'e1', 'e1', 'e1']);
+      },
+    );
   });
 }
