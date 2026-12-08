@@ -1846,8 +1846,9 @@ class CheckLabels {
   /// sentences. [paused] says nothing is sent, in place of every other
   /// sentence (ED): what is set would read as a promise a paused check does
   /// not keep. [held] — ten others notify and this check came in silent —
-  /// says why its switches cannot be turned on (DX); [waits] with a notice
-  /// on says ten others before it take the places. A reminder that cannot
+  /// says why its switches cannot be turned on (DX); [waits] says ten others
+  /// before it take the places, only while it would count (EC) — a result
+  /// on, or a reminder on with an "at least" rule. A reminder that cannot
   /// be sent has no sentence: with no "at least" rule it arms nothing
   /// (§5.3), and at its result's instant the plan leaves it out (DW), which
   /// is said in its place (DY).
@@ -1865,7 +1866,7 @@ class CheckLabels {
   }) {
     if (paused) return l10n.calendarCheckReadPaused;
     if (held) return l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying);
-    if (waits && (result.on || reminder.on)) {
+    if (waits && (result.on || (reminder.on && canRemind))) {
       return l10n.calendarCheckReadTen(CheckMetrics.maxNotifying);
     }
     final sentences = [

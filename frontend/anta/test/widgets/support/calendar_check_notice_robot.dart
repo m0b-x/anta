@@ -33,10 +33,14 @@ class CheckNoticeRobot {
   Finder byId(String id) =>
       find.descendant(of: _sheet, matching: find.bySemanticsIdentifier(id));
 
-  /// Opens the sheet from a button, as the editor does.
+  /// Opens the sheet from a button, as the editor does. [resultSet] and
+  /// [reminderSet] left out say what the notices themselves say: set unless
+  /// equal to `const CheckNotice()`.
   Future<CheckNoticeOutcome> show({
     CheckNotice result = const CheckNotice(),
     CheckNotice reminder = const CheckNotice(),
+    bool? resultSet,
+    bool? reminderSet,
     TargetPeriod period = TargetPeriod.week,
     CalendarWeekStart weekStart = CalendarWeekStart.monday,
     bool canRemind = true,
@@ -81,6 +85,8 @@ class CheckNoticeRobot {
                   context,
                   result: result,
                   reminder: reminder,
+                  resultSet: resultSet ?? result != const CheckNotice(),
+                  reminderSet: reminderSet ?? reminder != const CheckNotice(),
                   period: period,
                   weekStart: weekStart,
                   canRemind: canRemind,
@@ -104,6 +110,18 @@ class CheckNoticeRobot {
   bool get isOpen => _sheet.evaluate().isNotEmpty;
 
   Rect get sheetRect => tester.getRect(_sheet);
+
+  /// The rows and the read-back the sheet scrolls, as tall as they lay out
+  /// whether or not the sheet stands at its clamp.
+  Finder get body => find
+      .descendant(
+        of: find.descendant(
+          of: _sheet,
+          matching: find.byType(SingleChildScrollView),
+        ),
+        matching: find.byType(Column),
+      )
+      .first;
 
   // --- The read-back ---------------------------------------------------------
 

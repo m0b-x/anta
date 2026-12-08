@@ -62,6 +62,7 @@ class CheckEditorRobot {
 
   /// Opens the sheet from a button, as the Checks page will. A null [locale]
   /// follows the platform's, so a test can change it under the open sheet.
+  /// [use24Hour] null keeps the test binding's clock, a 12-hour one.
   Future<CheckEditorOutcome> show({
     CalendarCheck? initial,
     CalendarCheck? template,
@@ -70,6 +71,7 @@ class CheckEditorRobot {
     double? textScale,
     Size? surface,
     bool dark = false,
+    bool? use24Hour,
   }) async {
     if (surface != null) {
       addTearDown(tester.view.reset);
@@ -88,12 +90,15 @@ class CheckEditorRobot {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale,
-        builder: textScale == null
+        builder: textScale == null && use24Hour == null
             ? null
             : (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(textScale)),
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: textScale == null
+                      ? null
+                      : TextScaler.linear(textScale),
+                  alwaysUse24HourFormat: use24Hour,
+                ),
                 child: child!,
               ),
         home: Scaffold(

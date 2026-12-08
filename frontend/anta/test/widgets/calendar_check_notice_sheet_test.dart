@@ -633,6 +633,74 @@ void main() {
         expect(paragraph.didExceedMaxLines, isFalse, reason: text);
       }
     });
+
+    testWidgets('de at 2.0 on 360 × 780: Days before stands under its label, '
+        'end-aligned, as it does with the stepper off (§9.2); the sheet keeps '
+        'one height in every state', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      final heights = <String, double>{};
+      Future<void> open(
+        String name, {
+        CheckNotice result = const CheckNotice(),
+        CheckNotice reminder = const CheckNotice(),
+        TargetPeriod period = TargetPeriod.week,
+        bool canRemind = true,
+        bool held = false,
+      }) async {
+        await robot.show(
+          result: result,
+          reminder: reminder,
+          period: period,
+          canRemind: canRemind,
+          held: held,
+          locale: const Locale('de'),
+          textScale: 2.0,
+          surface: const Size(360, 780),
+        );
+        // The sheet stands at its clamp here: the body it scrolls is what
+        // one height means.
+        heights[name] = tester.getSize(robot.body).height;
+        final label = tester.getRect(
+          find.descendant(
+            of: find.byType(FormStepperRow),
+            matching: find.text('Tage vorher'),
+          ),
+        );
+        final later = tester.getRect(
+          robot.byId(SemanticsIds.checkNoticeReminderLater),
+        );
+        final earlier = tester.getRect(
+          robot.byId(SemanticsIds.checkNoticeReminderEarlier),
+        );
+        expect(later.top, greaterThanOrEqualTo(label.bottom), reason: name);
+        expect(
+          earlier.right,
+          tester.getRect(find.byType(FormStepperRow)).right,
+          reason: '$name: end-aligned',
+        );
+        expect(
+          label.height,
+          FormMetrics.labelLineHeight * 2.0,
+          reason: '$name: the label on one line',
+        );
+      }
+
+      await open('neither');
+      await open('both', result: evening, reminder: twoBefore);
+      await open(
+        'both, month',
+        result: evening,
+        reminder: twoBefore.copyWith(offset: 27),
+        period: TargetPeriod.month,
+      );
+      await open('daily', reminder: twoBefore, period: TargetPeriod.day);
+      await open('no "at least" rule', reminder: twoBefore, canRemind: false);
+      await open('held', held: true);
+      final first = heights.values.first;
+      for (final MapEntry(:key, :value) in heights.entries) {
+        expect(value, first, reason: key);
+      }
+    });
   });
 
   group('semantics', () {

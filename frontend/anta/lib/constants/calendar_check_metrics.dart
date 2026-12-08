@@ -316,4 +316,21 @@ abstract final class CheckMetrics {
   /// from 1 and from 20 on ("19 zile", "20 de zile"), so every plural form
   /// of the days before sizes the read-back's slot.
   static const int reminderManyDays = 19;
+
+  /// The days before the editor's Result and Reminder rows are sized over
+  /// besides each period's ceiling (EJ): "The last day", then one of each
+  /// plural class en, de and ro write the count in, at one digit and at two
+  /// — 1 "zi", 2 "zile", 20 "de zile".
+  static const List<int> noticeTemplateDays = [0, 1, 2, 20];
+
+  /// The times those rows are sized over (EJ): a two-digit hour of the
+  /// morning and one of the evening, 10:00 and 22:00, which are as wide as
+  /// any other time on either clock — figures are tabular, and a 12-hour
+  /// clock's two marks both stand in.
+  static const List<int> noticeTemplateMinutes = [600, 1320];
+
+  /// How many of those values, the longest by characters, lay the two rows
+  /// out unseen under each label beside "Off" to reserve their height (EJ):
+  /// every value is measured for the rows' form, but only these are rows.
+  static const int noticeSizedValues = 3;
 }

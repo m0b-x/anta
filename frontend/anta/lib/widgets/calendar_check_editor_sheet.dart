@@ -180,9 +180,10 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
 
   /// The Result and the Reminder rows as last built, with every string they
   /// draw or are sized over. The form is built again on each frame of the
-  /// keyboard's slide — its clearance reads the inset — and these two lay
-  /// out an invisible row per value and label: the same widgets are handed
-  /// back while those strings stand, so that work stays out of the slide.
+  /// keyboard's slide — its clearance reads the inset — and these two
+  /// measure every value they are sized over and lay out invisible rows:
+  /// the same widgets are handed back while those strings stand, so that
+  /// work stays out of the slide.
   List<Widget>? _noticeRows;
   List<String>? _noticeRowsOf;
 
@@ -405,6 +406,10 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         context,
         result: draft.result,
         reminder: draft.reminder,
+        // Judged before the clamp: a reminder set at 3 days before 09:00
+        // reads under Day as one never set, and would take the seed.
+        resultSet: _result != const CheckNotice(),
+        reminderSet: _reminder != const CheckNotice(),
         period: _period,
         weekStart: widget.input.weekStart,
         canRemind: _canRemind,
@@ -794,51 +799,67 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         : labels.resultValue(notice, period, weekStart: weekStart, time: time);
   }
 
-  /// Every value the Result and the Reminder rows can show, as one set (EE):
-  /// "Off"; each notice as it reads switched on — its own time and days, a
-  /// notice never set its seed — under every period; the reminder's reason
-  /// while no rule is "at least"; and both rows' present values. A switch in
-  /// the notice sheet, an answer in Every or a rule's comparison so moves
-  /// nothing below.
+  /// Every value the Result and the Reminder rows judge their form by, as
+  /// one set (EE, EJ): "Off"; for each shape a notice's value can take, the
+  /// instances that can be widest — both of the result's days, each weekday
+  /// of a week's reminder, the days before in each plural class and at the
+  /// period's ceiling — each at a morning's and an evening's two-digit
+  /// hour, through the labels' own functions; and both rows' present values,
+  /// so the reminder's no-"at least" reason counts only while it is shown
+  /// (a rule's edit moves the group anyway). Whatever the notice sheet,
+  /// Every or a switch makes of them so moves nothing below.
   List<String> _noticeTemplates(CheckLabels labels) {
     final weekStart = widget.input.weekStart.weekday;
-    String time(CheckNotice notice) =>
-        EventTimeFormatter.formatMinute(notice.minute, context);
-    final result =
-        (_result == const CheckNotice() ? CheckNotice.resultSeed : _result)
-            .copyWith(on: true);
-    CheckNotice reminderOn(TargetPeriod period) =>
-        (_reminder == const CheckNotice()
-                ? CheckNotice.reminderSeed(period)
-                : _reminder)
-            .copyWith(on: true);
-    return {
+    final templates = {
       labels.l10n.calendarCheckNoticeOff,
-      labels.l10n.calendarCheckReminderUnavailable,
-      for (final period in TargetPeriod.values) ...[
-        labels.resultValue(
-          result,
-          period,
-          weekStart: weekStart,
-          time: time(result),
-        ),
-        labels.reminderValue(
-          reminderOn(period),
-          period,
-          weekStart: weekStart,
-          time: time(reminderOn(period)),
-          canRemind: true,
-        ),
-      ],
       _noticeValue(labels, _period, reminder: false),
       _noticeValue(labels, _period, reminder: true),
-    }.toList();
+    };
+    for (final minute in CheckMetrics.noticeTemplateMinutes) {
+      final time = EventTimeFormatter.formatMinute(minute, context);
+      for (final period in TargetPeriod.values) {
+        for (final offset in [0, CheckNotice.maxResultOffset]) {
+          templates.add(
+            labels.resultValue(
+              CheckNotice(on: true, offset: offset),
+              period,
+              weekStart: weekStart,
+              time: time,
+            ),
+          );
+        }
+        // A week's days before name a weekday: every one of them.
+        final most = CheckNotice.maxReminderOffset(period);
+        final offsets = {
+          if (period == TargetPeriod.week)
+            for (var offset = 0; offset <= most; offset++) offset,
+          ...CheckMetrics.noticeTemplateDays,
+          most,
+        };
+        for (final offset in offsets) {
+          if (offset > most) continue;
+          templates.add(
+            labels.reminderValue(
+              CheckNotice(on: true, offset: offset),
+              period,
+              weekStart: weekStart,
+              time: time,
+              canRemind: true,
+            ),
+          );
+        }
+      }
+    }
+    return templates.toList();
   }
 
   /// The Result and the Reminder rows (§2.2): either opens the notice sheet.
-  /// Both are sized over one set of values under both labels, and each
-  /// judges its form against both labels, so they keep one height and one
-  /// form in every state (EE). Built once per set of strings ([_noticeRows]).
+  /// Both judge their form over one set of values under both labels, so
+  /// they keep one height and one form in every state (EE, EJ). The height
+  /// is reserved by a few rows laid out unseen — "Off" and the longest
+  /// values by characters, under each label — where a row per value would
+  /// measure every value again at every change (EJ). Built once per set of
+  /// strings ([_noticeRows]).
   List<Widget> _buildNotices(AppLocalizations l10n, CheckLabels labels) {
     final templates = _noticeTemplates(labels);
     final labelTemplates = [
@@ -870,17 +891,21 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
               : SemanticsIds.checkEditorResult,
           onTap: live ? _openNotices : null,
         );
-    final candidates = [
-      for (final reminder in [false, true])
-        for (final value in templates)
-          row(value, reminder: reminder, live: false),
-    ];
+    final off = l10n.calendarCheckNoticeOff;
+    final longest = [
+      for (final value in templates)
+        if (value != off) value,
+    ]..sort((a, b) => b.length.compareTo(a.length));
+    final sized = [off, ...longest.take(CheckMetrics.noticeSizedValues)];
     _noticeRowsOf = drawn;
     return _noticeRows = [
       for (final reminder in [false, true])
         CheckSizedRow(
           dividerIndent: FormMetrics.dividerIndentGlyph,
-          candidates: candidates,
+          candidates: [
+            for (final value in sized)
+              row(value, reminder: reminder, live: false),
+          ],
           child: row(values[reminder ? 1 : 0], reminder: reminder, live: true),
         ),
     ];

@@ -942,6 +942,8 @@ void main() {
         context,
         result: const CheckNotice(),
         reminder: const CheckNotice(),
+        resultSet: false,
+        reminderSet: false,
         period: TargetPeriod.week,
         weekStart: CalendarWeekStart.monday,
         canRemind: true,

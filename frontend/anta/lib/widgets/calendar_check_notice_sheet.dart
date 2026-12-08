@@ -31,6 +31,13 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
   /// As the editor's draft clamps it under [period]'s ceiling.
   final CheckNotice reminder;
 
+  /// Whether each notice was ever set, judged by the editor on what it
+  /// remembers before any clamp: a reminder stored off at 3 days before
+  /// 09:00 comes in under Day as `const CheckNotice()`, which is not one
+  /// never set. Only a notice never set shows and takes its seed (§5.1, EG).
+  final bool resultSet;
+  final bool reminderSet;
+
   final TargetPeriod period;
   final CalendarWeekStart weekStart;
 
@@ -57,6 +64,8 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
     super.key,
     required this.result,
     required this.reminder,
+    required this.resultSet,
+    required this.reminderSet,
     required this.period,
     required this.weekStart,
     required this.canRemind,
@@ -69,6 +78,8 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
     BuildContext context, {
     required CheckNotice result,
     required CheckNotice reminder,
+    required bool resultSet,
+    required bool reminderSet,
     required TargetPeriod period,
     required CalendarWeekStart weekStart,
     required bool canRemind,
@@ -99,6 +110,8 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
           child: CalendarCheckNoticeSheet(
             result: result,
             reminder: reminder,
+            resultSet: resultSet,
+            reminderSet: reminderSet,
             period: period,
             weekStart: weekStart,
             canRemind: canRemind,
@@ -139,16 +152,24 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
 
   int get _offset => math.min(_reminder.offset, _maxOffset);
 
+  /// A notice the editor says was never set, untouched here: switched on
+  /// once it is the seed, and set from then on.
+  bool get _resultNeverSet =>
+      !widget.resultSet && _result == const CheckNotice();
+
+  bool get _reminderNeverSet =>
+      !widget.reminderSet && _reminder == const CheckNotice();
+
   /// A notice never set is seeded the first time it is switched on (§5.1);
   /// one that was set keeps its day and time.
   void _switchResult(bool on) => setState(() {
-    _result = on && _result == const CheckNotice()
+    _result = on && _resultNeverSet
         ? CheckNotice.resultSeed
         : _result.copyWith(on: on);
   });
 
   void _switchReminder(bool on) => setState(() {
-    _reminder = on && _reminder == const CheckNotice()
+    _reminder = on && _reminderNeverSet
         ? CheckNotice.reminderSeed(widget.period)
         : _reminder.copyWith(on: on);
   });
@@ -264,10 +285,8 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
     final offset = _offset;
     // A notice never set shows the values its switch-on gives (EG), so
     // nothing changes under the switch; Done still hands it back untouched.
-    final shownResult = _result == const CheckNotice()
-        ? CheckNotice.resultSeed
-        : _result;
-    final shownReminder = _reminder == const CheckNotice()
+    final shownResult = _resultNeverSet ? CheckNotice.resultSeed : _result;
+    final shownReminder = _reminderNeverSet
         ? CheckNotice.reminderSeed(widget.period)
         : _reminder;
     final shownOffset = math.min(shownReminder.offset, _maxOffset);
@@ -376,6 +395,14 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
                       ),
                       FormStepperRow(
                         label: l10n.calendarCheckReminderDaysBefore,
+                        // §9.2: the stepper drops under its label once the
+                        // label would break beside it ("Tage / vorher" at
+                        // German 2.0). The row stacks when the label's widest
+                        // unbreakable run does not fit, so the label is that
+                        // run here, bound whole — decided by the label, never
+                        // by the value.
+                        widestLabel: l10n.calendarCheckReminderDaysBefore
+                            .replaceAll(' ', '\u00a0'),
                         value: '$shownOffset',
                         valueInLabelNode: true,
                         widestValue: '${CheckMetrics.reminderMaxOffset}',

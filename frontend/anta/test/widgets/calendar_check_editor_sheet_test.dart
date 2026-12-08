@@ -31,6 +31,7 @@ import 'support/calendar_check_editor_robot.dart';
 import 'support/calendar_check_notice_robot.dart';
 import 'support/calendar_check_rule_robot.dart';
 import 'support/layout_errors.dart';
+import 'support/time_pad_support.dart';
 
 /// The check editor (`sheets.md` §2, record §4.10): what Save and Delete hand
 /// back, the leave guard, the cap, the rules and their problems, the period
@@ -1253,6 +1254,280 @@ void main() {
       expect(rows.reminder, rows.result);
     });
 
+    /// The two rows' heights and forms, and how far below the Result row's
+    /// top Delete stands.
+    (Object, double) groupOf(WidgetTester tester, CheckEditorRobot robot) => (
+      rowsOf(tester, robot),
+      tester.getRect(robot.carrier(SemanticsIds.checkEditorDelete)).top -
+          tester.getRect(robot.slotOf(SemanticsIds.checkEditorResult)).top,
+    );
+
+    /// The rows as drawn: their group's geometry and both values.
+    (Object, String, String) keptOf(
+      WidgetTester tester,
+      CheckEditorRobot robot,
+    ) => (
+      groupOf(tester, robot),
+      robot.noticeValue(SemanticsIds.checkEditorResult),
+      robot.noticeValue(SemanticsIds.checkEditorReminder),
+    );
+
+    /// 22:00 on the open time pad, which closes on the last digit of a
+    /// 24-hour time and on the period of a 12-hour one.
+    Future<void> typeTenPm(
+      WidgetTester tester, {
+      required bool use24Hour,
+    }) async {
+      if (!use24Hour) {
+        return typeOnTimePad(tester, const TimeOfDay(hour: 22, minute: 0));
+      }
+      for (final digit in [2, 2, 0, 0]) {
+        await tester.tap(
+          find.bySemanticsIdentifier(
+            SemanticsIds.timePadDigit(digit),
+            skipOffstage: false,
+          ),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    for (final use24Hour in [true, false]) {
+      testWidgets('en at 1.0 on 360 × 780, ${use24Hour ? 24 : 12}-hour clock: '
+          'a change made in the notice sheet moves nothing — every weekday of '
+          "a week's reminder, 27 days before under Month, a time of 22:00 "
+          '(EJ)', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        final notices = CheckNoticeRobot(tester);
+        await robot.show(
+          initial: withRules([cardio5]).copyWith(
+            period: TargetPeriod.week,
+            reminder: const CheckNotice(
+              on: true,
+              offset: CheckMetrics.reminderSeedOffset,
+              minute: CheckMetrics.reminderSeedMinute,
+            ),
+            enabled: true,
+          ),
+          input: input,
+          surface: const Size(360, 780),
+          use24Hour: use24Hour,
+        );
+        final first = groupOf(tester, robot);
+        expect(rowsOf(tester, robot).resultStacked, isTrue);
+        expect(rowsOf(tester, robot).result, 54);
+        String reminder() =>
+            robot.noticeValue(SemanticsIds.checkEditorReminder);
+        Future<void> step(
+          Future<void> Function() change, {
+          int times = 1,
+        }) async {
+          await robot.tapReminder();
+          for (var i = 0; i < times; i++) {
+            await change();
+          }
+          await notices.done();
+          expect(groupOf(tester, robot), first, reason: reminder());
+        }
+
+        // Friday, two days before; back to Sunday, then on to Monday.
+        final weekdays = <String>{};
+        for (final change in [
+          notices.later,
+          notices.later,
+          for (var i = 0; i < 6; i++) notices.earlier,
+        ]) {
+          await step(change);
+          weekdays.add(reminder());
+        }
+        expect(weekdays, hasLength(DateTime.daysPerWeek));
+
+        await robot.pickPeriod(TargetPeriod.month);
+        expect(groupOf(tester, robot), first, reason: 'Month');
+        await step(
+          notices.earlier,
+          times:
+              CheckMetrics.reminderMonthMaxOffset - (DateTime.daysPerWeek - 1),
+        );
+        expect(
+          reminder(),
+          '${CheckMetrics.reminderMonthMaxOffset} days before · '
+          '${robot.time(CheckMetrics.reminderSeedMinute)}',
+        );
+
+        await robot.tapResult();
+        await notices.tapResultTime();
+        await typeTenPm(tester, use24Hour: use24Hour);
+        await notices.done();
+        expect(
+          robot.noticeValue(SemanticsIds.checkEditorResult),
+          'The day after · ${robot.time(22 * 60)}',
+        );
+        expect(groupOf(tester, robot), first, reason: '22:00');
+      });
+    }
+
+    testWidgets('the kept rows follow a locale and a text scale changed under '
+        'the open editor: en 1.0 → de 2.0 draws what a fresh de 2.0 editor '
+        'draws', (tester) async {
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final robot = CheckEditorRobot(tester);
+      final initial = withRules([
+        cardio5,
+      ]).copyWith(period: TargetPeriod.week, enabled: true);
+      void platform(String locale, double scale) {
+        tester.platformDispatcher.localesTestValue = [Locale(locale)];
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+      }
+
+      Future<void> open() => robot.show(
+        initial: initial,
+        input: input,
+        locale: null,
+        surface: const Size(360, 780),
+      );
+
+      platform('de', 2.0);
+      await open();
+      final fresh = keptOf(tester, robot);
+      platform('en', 1.0);
+      await open();
+      expect(keptOf(tester, robot), isNot(fresh));
+      platform('de', 2.0);
+      await tester.pumpAndSettle();
+      expect(keptOf(tester, robot), fresh);
+    });
+
+    testWidgets('the kept rows follow a week start that arrives with a new '
+        'input: they draw what a fresh editor on that week draws', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 780);
+      final robot = CheckEditorRobot(tester);
+      final initial = withRules([
+        cardio5,
+      ]).copyWith(period: TargetPeriod.week, enabled: true);
+      final sundays = CheckReportInput(
+        events: const [],
+        today: today,
+        weekStart: CalendarWeekStart.sunday,
+      );
+      final inputs = ValueNotifier(input);
+      addTearDown(inputs.dispose);
+      // The sheet hosted on its own, so a new input reaches its state the
+      // way a rebuilt parent hands it one.
+      Future<void> host() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Scaffold(
+              body: ValueListenableBuilder<CheckReportInput>(
+                valueListenable: inputs,
+                builder: (context, value, _) => CalendarCheckEditorSheet(
+                  initial: initial,
+                  input: value,
+                  appearance: const CalendarAppearance(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      inputs.value = sundays;
+      await host();
+      final fresh = keptOf(tester, robot);
+      // The stored result comes the day after: the next week's first day.
+      expect(fresh.$2, 'Sunday · ${robot.time(1200)}');
+
+      inputs.value = input;
+      await host();
+      expect(keptOf(tester, robot), isNot(fresh));
+      inputs.value = sundays;
+      await tester.pumpAndSettle();
+      expect(keptOf(tester, robot), fresh);
+    });
+
+    testWidgets("the kept rows follow a rule's comparison: a reminder that "
+        'loses its "at least" rule draws what a fresh editor on that rule '
+        'draws', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final initial = withRules([
+        cardio5,
+      ]).copyWith(period: TargetPeriod.week, enabled: true);
+      await robot.show(
+        initial: initial.copyWith(rules: const [atMost]),
+        input: input,
+        surface: const Size(360, 780),
+      );
+      final fresh = keptOf(tester, robot);
+      expect(fresh.$3, 'No "at least" rule');
+
+      await robot.show(
+        initial: initial,
+        input: input,
+        surface: const Size(360, 780),
+      );
+      expect(keptOf(tester, robot), isNot(fresh));
+      await robot.tapRule(0);
+      await CheckRuleRobot(tester).atMost();
+      await CheckRuleRobot(tester).done();
+      expect(keptOf(tester, robot), fresh);
+    });
+
+    testWidgets('a reminder that was set is never taken for one never set '
+        'when Every clamps the draft to the default: the sheet shows its own '
+        'time and a switch-on keeps it; one truly never set still shows and '
+        'takes its seed (EG)', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final notices = CheckNoticeRobot(tester);
+      // The review's probe: off, 3 days before at the default time, under
+      // Week — under Day the draft clamps it to `const CheckNotice()`.
+      const set = CheckNotice(offset: 3);
+      var outcome = await robot.show(
+        initial: withRules([
+          cardio5,
+        ]).copyWith(period: TargetPeriod.week, reminder: set),
+        input: input,
+      );
+      await robot.pickPeriod(TargetPeriod.day);
+      await robot.tapReminder();
+      expect(robot.noticeSheet.reminder, const CheckNotice());
+      String reminderTime() =>
+          notices.picker(SemanticsIds.checkNoticeReminderTime).value!;
+      expect(reminderTime(), robot.time(set.minute));
+      await notices.tapReminder();
+      expect(reminderTime(), robot.time(set.minute));
+      await notices.done();
+      await robot.pickPeriod(TargetPeriod.week);
+      await robot.save();
+      expect(outcome.saved!.reminder, set.copyWith(on: true));
+
+      outcome = await robot.show(
+        initial: withRules([
+          cardio5,
+        ]).copyWith(period: TargetPeriod.day, reminder: const CheckNotice()),
+        input: input,
+      );
+      await robot.tapReminder();
+      expect(reminderTime(), robot.time(CheckMetrics.reminderSeedMinute));
+      await notices.tapReminder();
+      await notices.done();
+      await robot.save();
+      expect(
+        outcome.saved!.reminder,
+        CheckNotice.reminderSeed(TargetPeriod.day),
+      );
+    });
+
     testWidgets('the two rows are built once per set of strings: the same '
         'widgets while the keyboard slides, new ones with a new value', (
       tester,
@@ -1548,7 +1823,8 @@ void main() {
     // As built, per part (the spec's §2.4 and §9.1). "The first event" is
     // drawn under its label from en 1.3 on a 360 phone, so Counts from is
     // the stacked 66 there; Result and Reminder stand stacked on a 360
-    // phone whatever their notices say (EE).
+    // phone whatever their notices say (EE), and at en 1.3 on a 12-hour
+    // clock they keep two lines for "20 days before · 10:00 AM" (EJ).
     const built = {
       'new 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, add 48.0, '
@@ -1557,7 +1833,7 @@ void main() {
       'new 1.3':
           'handle 22.0, header 48.0, name 57.0, rules 24.0, add 48.0, '
           'kept when 48.0, period 24.0, every 48.0, counts from 66.0, '
-          'notifications 24.0, result 66.0, reminder 66.0',
+          'notifications 24.0, result 92.0, reminder 92.0',
       'three rules 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, rule 0 62.0, '
           'rule 1 62.0, rule 2 62.0, add 48.0, kept when 48.0, period 20.0, '

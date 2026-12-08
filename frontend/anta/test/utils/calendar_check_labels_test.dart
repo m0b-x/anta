@@ -2517,6 +2517,29 @@ void main() {
       expect(readBack(waits: true), 'Nothing is sent.');
     });
 
+    test('the read-back: a check waits only when it would count (EC) — a '
+        'reminder on with no "at least" rule sends nothing, so it waits for '
+        'nothing', () {
+      expect(
+        readBack(reminder: reminder, canRemind: false, waits: true),
+        'Nothing is sent.',
+      );
+      expect(
+        readBack(reminder: reminder, waits: true),
+        contains('this one waits'),
+      );
+      expect(
+        readBack(
+          result: result,
+          reminder: reminder,
+          canRemind: false,
+          waits: true,
+        ),
+        contains('this one waits'),
+        reason: 'a result on counts whatever the rules',
+      );
+    });
+
     test('the read-back: paused says only that nothing is sent, over every '
         'other line (ED)', () {
       for (final (locale, line) in [
