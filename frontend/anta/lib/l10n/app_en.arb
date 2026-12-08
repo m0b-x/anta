@@ -8832,22 +8832,21 @@
     "description": "A check's page, the Streak row: a number of the check's periods, e.g. 4 weeks; period is day, week, month or year",
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       },
       "period": {
         "type": "String"
       }
     }
   },
-  "calendarCheckStreakBest": "{streak} · best {best}",
+  "calendarCheckStreakBest": "best {best}",
   "@calendarCheckStreakBest": {
-    "description": "A check's page, the Streak row: the current streak (already written, e.g. 4 weeks) and the longest run ever, e.g. 4 weeks · best 11",
+    "description": "A check's page, the Streak row: the longest run ever, after the current streak, e.g. (4 weeks ·) best 11",
     "placeholders": {
-      "streak": {
-        "type": "String"
-      },
       "best": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -8856,10 +8855,12 @@
     "description": "A check's page, the Kept row: how many of the decided periods were kept, e.g. 31 of 40 weeks; period is day, week, month or year",
     "placeholders": {
       "kept": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       },
       "total": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       },
       "period": {
         "type": "String"
@@ -8875,6 +8876,20 @@
       },
       "total": {
         "type": "int"
+      }
+    }
+  },
+  "calendarCheckSpanOfYear": "{span}, {year}",
+  "@calendarCheckSpanOfYear": {
+    "description": "A check's period sheet, the title of a week outside the current year: the week's days and its year, e.g. Dec 7 – 13, 2025",
+    "placeholders": {
+      "span": {
+        "type": "String",
+        "example": "Dec 7 – 13"
+      },
+      "year": {
+        "type": "String",
+        "example": "2025"
       }
     }
   },
@@ -9111,6 +9126,19 @@
       }
     }
   },
+  "calendarCheckSpokenCount": "{count, plural, =1{1 {measure, select, days{day} tasks{task} missed{missed} other{time}}} other{{count} {measure, select, days{days} tasks{tasks} missed{missed} other{times}}}}",
+  "@calendarCheckSpokenCount": {
+    "description": "Screen reader wording of an at-most rule's value with its unit said, before its limit, e.g. 2 missed (, limit 1), 4 times (, limit 3); measure is times, days, tasks or missed",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "measure": {
+        "type": "String"
+      }
+    }
+  },
   "calendarCheckCountsFromDay": "Counts from {date}",
   "@calendarCheckCountsFromDay": {
     "description": "A check row's caption in a timeframe before the check began: the first day it judges, e.g. Counts from Mar 3",
@@ -9154,7 +9182,8 @@
         "example": "3"
       },
       "target": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       },
       "measure": {
         "type": "String"
@@ -9423,7 +9452,8 @@
     "description": "Number sheet preview: how many events hold a number, e.g. 12 found",
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },

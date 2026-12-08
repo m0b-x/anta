@@ -6951,6 +6951,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String calendarCheckPeriodCount(int count, String period) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.selectLogic(period, {
       'day': 'days',
       'week': 'weeks',
@@ -6968,19 +6972,32 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp2 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count $_temp0',
+      other: '$countString $_temp0',
       one: '1 $_temp1',
     );
     return '$_temp2';
   }
 
   @override
-  String calendarCheckStreakBest(String streak, int best) {
-    return '$streak · best $best';
+  String calendarCheckStreakBest(int best) {
+    final intl.NumberFormat bestNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String bestString = bestNumberFormat.format(best);
+
+    return 'best $bestString';
   }
 
   @override
   String calendarCheckKeptOfPeriods(int kept, int total, String period) {
+    final intl.NumberFormat keptNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String keptString = keptNumberFormat.format(kept);
+    final intl.NumberFormat totalNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
     String _temp0 = intl.Intl.selectLogic(period, {
       'day': 'days',
       'week': 'weeks',
@@ -6998,8 +7015,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp2 = intl.Intl.pluralLogic(
       total,
       locale: localeName,
-      other: '$kept of $total $_temp0',
-      one: '$kept of 1 $_temp1',
+      other: '$keptString of $totalString $_temp0',
+      one: '$keptString of 1 $_temp1',
     );
     return '$_temp2';
   }
@@ -7007,6 +7024,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String calendarCheckKeptCount(int kept, int total) {
     return '$kept of $total kept';
+  }
+
+  @override
+  String calendarCheckSpanOfYear(String span, String year) {
+    return '$span, $year';
   }
 
   @override
@@ -7241,6 +7263,33 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String calendarCheckSpokenCount(int count, String measure) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.selectLogic(measure, {
+      'days': 'days',
+      'tasks': 'tasks',
+      'missed': 'missed',
+      'other': 'times',
+    });
+    String _temp1 = intl.Intl.selectLogic(measure, {
+      'days': 'day',
+      'tasks': 'task',
+      'missed': 'missed',
+      'other': 'time',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString $_temp0',
+      one: '1 $_temp1',
+    );
+    return '$_temp2';
+  }
+
+  @override
   String calendarCheckCountsFromDay(String date) {
     return 'Counts from $date';
   }
@@ -7284,6 +7333,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String calendarCheckSpokenOf(String value, int target, String measure) {
+    final intl.NumberFormat targetNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String targetString = targetNumberFormat.format(target);
+
     String _temp0 = intl.Intl.selectLogic(measure, {
       'days': 'days',
       'tasks': 'tasks',
@@ -7299,7 +7352,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp2 = intl.Intl.pluralLogic(
       target,
       locale: localeName,
-      other: '$value of $target $_temp0',
+      other: '$value of $targetString $_temp0',
       one: '$value of 1 $_temp1',
     );
     return '$_temp2';
@@ -7528,11 +7581,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String calendarCheckPreviewCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count found',
-      one: '$count found',
+      other: '$countString found',
+      one: '$countString found',
     );
     return '$_temp0';
   }

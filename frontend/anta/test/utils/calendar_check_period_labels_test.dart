@@ -71,18 +71,27 @@ void main() {
     test('a day, a week, a month and a year (en)', () {
       final labels = labelsIn('en');
       expect(
-        labels.periodTitle(periodOf(monday, monday), TargetPeriod.day),
+        labels.periodTitle(
+          periodOf(monday, monday),
+          TargetPeriod.day,
+          today: monday,
+        ),
         'Monday, December 7',
       );
       final sunday = DateTime.utc(2026, 12, 13);
       expect(
-        labels.periodTitle(periodOf(monday, sunday), TargetPeriod.week),
+        labels.periodTitle(
+          periodOf(monday, sunday),
+          TargetPeriod.week,
+          today: monday,
+        ),
         ReportLabels(labels.l10n).weekSpan(monday, sunday),
       );
       expect(
         labels.periodTitle(
           periodOf(DateTime.utc(2026, 12), DateTime.utc(2026, 12, 31)),
           TargetPeriod.month,
+          today: monday,
         ),
         'December 2026',
       );
@@ -90,6 +99,7 @@ void main() {
         labels.periodTitle(
           periodOf(DateTime.utc(2026), DateTime.utc(2026, 12, 31)),
           TargetPeriod.year,
+          today: monday,
         ),
         '2026',
       );
@@ -99,17 +109,124 @@ void main() {
       for (final locale in ['de', 'ro']) {
         final labels = labelsIn(locale);
         expect(
-          labels.periodTitle(periodOf(monday, monday), TargetPeriod.day),
+          labels.periodTitle(
+            periodOf(monday, monday),
+            TargetPeriod.day,
+            today: monday,
+          ),
           DateFormat.MMMMEEEEd(locale).format(monday),
         );
         expect(
           labels.periodTitle(
             periodOf(DateTime.utc(2026, 12), DateTime.utc(2026, 12, 31)),
             TargetPeriod.month,
+            today: monday,
           ),
           DateFormat.yMMMM(locale).format(DateTime.utc(2026, 12)),
         );
       }
+    });
+
+    group('a day or a week outside today\'s year names its year', () {
+      final nextYear = DateTime.utc(2027, 3, 1);
+
+      test('a day', () {
+        expect(
+          labelsIn('en').periodTitle(
+            periodOf(monday, monday),
+            TargetPeriod.day,
+            today: nextYear,
+          ),
+          'Monday, December 7, 2026',
+        );
+        for (final locale in ['de', 'ro']) {
+          expect(
+            labelsIn(locale).periodTitle(
+              periodOf(monday, monday),
+              TargetPeriod.day,
+              today: nextYear,
+            ),
+            DateFormat.yMMMMEEEEd(locale).format(monday),
+            reason: locale,
+          );
+        }
+      });
+
+      test('a week inside one year: its span, then the year', () {
+        final sunday = DateTime.utc(2026, 12, 13);
+        final cases = {
+          'en': 'Dec 7 – 13, 2026',
+          'de': '7.–13. Dez. 2026',
+          'ro': '7–13 dec. 2026',
+        };
+        for (final MapEntry(key: locale, value: title) in cases.entries) {
+          expect(
+            plain(
+              labelsIn(locale).periodTitle(
+                periodOf(monday, sunday),
+                TargetPeriod.week,
+                today: nextYear,
+              ),
+            ),
+            title,
+            reason: locale,
+          );
+        }
+      });
+
+      test('a week across New Year\'s Eve dates both its ends, and is of '
+          'the year of its middle day', () {
+        final labels = labelsIn('en');
+        // Thursday 31 December 2026 is its middle day: a 2026 week.
+        final cross = periodOf(
+          DateTime.utc(2026, 12, 28),
+          DateTime.utc(2027, 1, 3),
+        );
+        expect(
+          plain(labels.periodTitle(cross, TargetPeriod.week, today: nextYear)),
+          'Dec 28, 2026 – Jan 3, 2027',
+        );
+        expect(
+          labels.periodTitle(cross, TargetPeriod.week, today: monday),
+          ReportLabels(
+            labels.l10n,
+          ).weekSpan(DateTime.utc(2026, 12, 28), DateTime.utc(2027, 1, 3)),
+        );
+        // Friday 1 January 2027 is this one's: in 2027 it names no year.
+        final later = periodOf(
+          DateTime.utc(2026, 12, 29),
+          DateTime.utc(2027, 1, 4),
+        );
+        expect(
+          labels.periodTitle(later, TargetPeriod.week, today: nextYear),
+          ReportLabels(
+            labels.l10n,
+          ).weekSpan(DateTime.utc(2026, 12, 29), DateTime.utc(2027, 1, 4)),
+        );
+      });
+
+      test('the running week is today\'s year\'s, wherever its middle day '
+          'lies', () {
+        final labels = labelsIn('en');
+        final start = DateTime.utc(2026, 12, 29);
+        final end = DateTime.utc(2027, 1, 4);
+        final running = CheckPeriodResult(
+          start: start,
+          end: end,
+          state: CheckPeriodState.open,
+          running: true,
+          rules: const [],
+          fraction: 0,
+        );
+        expect(
+          labels.periodTitle(
+            running,
+            TargetPeriod.week,
+            today: DateTime.utc(2026, 12, 30),
+          ),
+          ReportLabels(labels.l10n).weekSpan(start, end),
+        );
+      });
     });
   });
 

@@ -416,7 +416,8 @@ abstract final class CalendarCheckEvaluator {
   /// Whether [rule]'s value adds up day by day, so a pace means something
   /// (AR): a highest is one occurrence's value, "at least n missed" is no
   /// target anyone works toward, and an average or a lowest never grows.
-  static bool _addsUp(CheckRule rule) => switch (rule.measure) {
+  /// The labels share it: only such a rule is told "N more by …".
+  static bool addsUp(CheckRule rule) => switch (rule.measure) {
     CheckMeasure.missed => false,
     CheckMeasure.number => switch (rule.number?.use) {
       CheckNumberUse.total ||
@@ -439,7 +440,7 @@ abstract final class CalendarCheckEvaluator {
     DateRange span,
     DateTime today,
   ) {
-    if (!_addsUp(rule) || rule.comparison != CheckComparison.atLeast) {
+    if (!addsUp(rule) || rule.comparison != CheckComparison.atLeast) {
       return false;
     }
     final days = CalendarCheckPeriods.dayCount(span.start, span.end);

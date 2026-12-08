@@ -10,6 +10,7 @@ import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
+import 'calendar_check_evaluator.dart';
 import 'calendar_check_periods.dart';
 import 'calendar_check_row_state.dart';
 import 'calendar_check_rule_problem.dart';
@@ -396,28 +397,37 @@ class CheckLabels {
     num target, {
     bool spoken = false,
   }) {
+    final sayUnit = spoken && _counted(rule);
     if (rule.comparison == CheckComparison.atMost) {
       return [
-        _value(rule, value),
+        if (sayUnit && value != null)
+          l10n.calendarCheckSpokenCount(_int(value), _spokenUnit(rule).name)
+        else
+          _value(rule, value),
         l10n.calendarCheckLimit(figure(rule, target)),
       ];
     }
-    if (spoken && _counted(rule)) {
-      final unit = rule.measure == CheckMeasure.number
-          ? CheckMeasure.times
-          : rule.measure;
+    if (sayUnit) {
       return [
         l10n.calendarCheckSpokenOf(
           _value(rule, value),
           _int(target),
-          unit.name,
+          _spokenUnit(rule).name,
         ),
       ];
     }
     return [l10n.reportOfTotal(_value(rule, value), figure(rule, target))];
   }
 
-  /// "2 more by Sunday", "2.5 h more by Dec 31", "one more today".
+  /// The unit a counted [rule]'s figure is said in: the text number's two
+  /// "times" uses count times.
+  static CheckMeasure _spokenUnit(CheckRule rule) =>
+      rule.measure == CheckMeasure.number ? CheckMeasure.times : rule.measure;
+
+  /// "2 more by Sunday", "2.5 h more by Dec 31", "one more today". A count
+  /// from [CheckMetrics.groupedFrom] on is written as an amount, grouped
+  /// ("1,197 more by Sunday"): the count's key is the Report's and writes
+  /// it bare, and the two say a count past one in the same words.
   String _more(
     CheckRule rule,
     TargetPeriod period,
@@ -427,17 +437,19 @@ class CheckLabels {
   }) {
     final today = lastDay || period == TargetPeriod.day;
     final counted = _counted(rule);
+    final left = counted ? amount.ceil() : amount;
+    final bare = counted && left < CheckMetrics.groupedFrom;
     if (today) {
-      return counted
-          ? l10n.reportGoalMoreToday(amount.ceil())
-          : l10n.reportGoalAmountMoreToday(figure(rule, amount));
+      return bare
+          ? l10n.reportGoalMoreToday(left.toInt())
+          : l10n.reportGoalAmountMoreToday(figure(rule, left));
     }
     final day = period == TargetPeriod.week
         ? _weekday.format(end)
         : _dayMonth.format(end);
-    return counted
-        ? l10n.reportGoalMoreBy(amount.ceil(), day)
-        : l10n.reportGoalAmountMoreBy(figure(rule, amount), day);
+    return bare
+        ? l10n.reportGoalMoreBy(left.toInt(), day)
+        : l10n.reportGoalAmountMoreBy(figure(rule, left), day);
   }
 
   // ---------------------------------------------------------------------
@@ -635,8 +647,14 @@ class CheckLabels {
   /// period sheet. A running period already kept says its count ("3 of 3
   /// · done for the week") rather than its word: the page shows the word
   /// beside the period's name and the glyph on the row, and the count
-  /// nowhere else (CC). A closed period says its count first ("3 of 5 ·
-  /// Kept"), the way round the period row the sheet opens from reads.
+  /// nowhere else (CC). Every other state says its count first ("1 of 5 ·
+  /// On course", "3 of 5 · Kept"), the way round the period row of the same
+  /// period reads, so the page never says one period two ways; what is
+  /// planned is the period sheet's to list, row by row.
+  ///
+  /// "N more by …" is said only of a rule whose value adds up
+  /// ([CalendarCheckEvaluator.addsUp]): an average, a highest or "at least
+  /// n missed" is not built toward one more at a time.
   List<String> _ruleFacts(
     CheckRowState state,
     CheckRule rule,
@@ -662,6 +680,8 @@ class CheckLabels {
         l10n.reportGoalDone(period.name),
       ];
     }
+    final progress = _progress(rule, value, target, spoken: spoken);
+    if (ruleRow && state != CheckRowState.open) return [...progress, ...said];
     if (state == CheckRowState.onCourse) {
       return [
         ...said,
@@ -671,13 +691,12 @@ class CheckLabels {
         ),
       ];
     }
-    final progress = _progress(rule, value, target, spoken: spoken);
-    if (ruleRow && !running) return [...progress, ...said];
     if (state != CheckRowState.open) return [...said, ...progress];
     final amount = needed ?? target - (value ?? 0);
     return [
       ...progress,
       if (rule.comparison == CheckComparison.atLeast &&
+          CalendarCheckEvaluator.addsUp(rule) &&
           amount > CheckRuleResult.tolerance)
         _more(rule, period, amount, end, lastDay: lastDay),
     ];
@@ -1029,9 +1048,9 @@ class CheckLabels {
   };
 
   /// A rule row's caption: [result] over [period], one of a check judged
-  /// per [kind] — the sentence a one-rule check's row says ("3 of 5 · 2
-  /// more by Sunday", "Behind · 1 of 5"), said of this rule alone, but a
-  /// rule already kept says its count ("3 of 3 · done for the week", CC).
+  /// per [kind] — the facts a one-rule check's row says ("3 of 5 · 2 more
+  /// by Sunday"), said of this rule alone and count first, as the period
+  /// row says them ("1 of 5 · Behind", "3 of 3 · done for the week", CC).
   /// [today] is date-only UTC.
   String ruleResultCaption(
     CheckRuleResult result,
@@ -1070,7 +1089,6 @@ class CheckLabels {
     running: period.running,
     value: result.value,
     target: result.target,
-    planned: _plannedUpToTarget(result),
     end: period.end,
     lastDay: period.end == today,
     spoken: spoken,
@@ -1120,9 +1138,9 @@ class CheckLabels {
   /// The Streak row's value: "4 weeks", "0 weeks" at none, and once the
   /// longest run is known and at least one, "4 weeks · best 11".
   String streakValue(int streak, int? best, TargetPeriod period) {
-    final run = _bind(l10n.calendarCheckPeriodCount(streak, period.name));
-    if (best == null || best < 1) return run;
-    return _bind(l10n.calendarCheckStreakBest(run, best));
+    final run = l10n.calendarCheckPeriodCount(streak, period.name);
+    if (best == null || best < 1) return _bind(run);
+    return _join([run, l10n.calendarCheckStreakBest(best)]);
   }
 
   /// [streakValue]'s widest form, at the most periods a history holds, so
@@ -1133,21 +1151,36 @@ class CheckLabels {
   }
 
   /// The Kept row's value: "31 of 40 weeks · 78 %"; with nothing decided
-  /// yet the running period's words ("This week open"); blank while the
-  /// figures are not read — never a dash or a zero that reads as one.
+  /// yet the running period's words ("This week open") while [open] — the
+  /// running period is open and the check judged — else "Not counted", as
+  /// the heading above says; blank while the figures are not read — never
+  /// a dash or a zero that reads as one. The share says 100 % only when
+  /// every decided period was kept and 0 % only when none was: "199 of 200
+  /// days · 100 %" would read as none missed.
   String keptValue({
     required int? kept,
     required int? decided,
     required double? share,
     required TargetPeriod period,
+    required bool open,
   }) {
     if (kept == null || decided == null) return '';
     if (decided == 0 || share == null) {
-      return _upperFirst(l10n.calendarCheckOpenTail(period.name));
+      return open
+          ? _upperFirst(l10n.calendarCheckOpenTail(period.name))
+          : stateWord(CheckRowState.notCounted);
     }
+    final percent = kept == decided
+        ? CheckMetrics.percent
+        : kept == 0
+        ? 0
+        : (share * CheckMetrics.percent).round().clamp(
+            1,
+            CheckMetrics.percent - 1,
+          );
     return _join([
       l10n.calendarCheckKeptOfPeriods(kept, decided, period.name),
-      l10n.reportPercent('${(share * _percent).round()}'),
+      l10n.reportPercent('$percent'),
     ]);
   }
 
@@ -1155,8 +1188,15 @@ class CheckLabels {
   List<String> keptTemplates(TargetPeriod period) {
     final most = _eights('${_mostInHistory(period)}'.length);
     return [
-      keptValue(kept: most, decided: most, share: 1, period: period),
-      keptValue(kept: 0, decided: 0, share: null, period: period),
+      keptValue(
+        kept: most,
+        decided: most,
+        share: 1,
+        period: period,
+        open: false,
+      ),
+      for (final open in const [true, false])
+        keptValue(kept: 0, decided: 0, share: null, period: period, open: open),
     ];
   }
 
@@ -1235,10 +1275,16 @@ class CheckLabels {
       _join(_periodRowFacts(period, check, spoken: false));
 
   /// What a screen reader hears for a period row (§7.2): "{period}: {value}
-  /// of {target}, {state}", the units said.
+  /// of {target}, {state}", the units said and the period in words, as the
+  /// Report's period rows say theirs — "from 7 December to 13 December",
+  /// "Monday, December 7" — never the drawn label's dash and short month.
   String periodSpoken(CheckPeriodResult period, CalendarCheck check) =>
       l10n.reportDetailPeriodSpoken(
-        periodLabel(period, check.period),
+        switch (check.period) {
+          TargetPeriod.day => _dayTitle.format(period.start),
+          TargetPeriod.week => _report.yearSpanSpoken(period.start, period.end),
+          _ => periodLabel(period, check.period),
+        },
         _periodRowFacts(
           period,
           check,
@@ -1314,9 +1360,11 @@ class CheckLabels {
   }
 
   /// The year strip row's caption: "8 missed", then "1 not counted" when a
-  /// period was left out.
+  /// period was left out — in the words its spoken twin says, which agree
+  /// with the period in Romanian ("1 ratat" of a year, "1 ratată" of a
+  /// week).
   String yearStripCaption(CheckHistoryYear year, TargetPeriod kind) => _join([
-    l10n.calendarCheckSummaryMissed(year.missed),
+    l10n.calendarCheckSpokenMissed(year.missed, kind.name),
     if (year.excused > 0)
       l10n.calendarCheckSpokenNotCounted(year.excused, kind.name),
   ]);
@@ -1367,15 +1415,12 @@ class CheckLabels {
   /// The years a history spans, the running one included.
   static const int _historySpan = CheckMetrics.historyYears + 1;
 
-  static const int _percent = 100;
-  static const int _daysInLeapYear = 366;
-
   /// The most periods of [period] a check's history reads: what a streak
   /// or a share can count up to.
   static int _mostInHistory(TargetPeriod period) =>
       (CheckMetrics.historyYears + 1) *
       switch (period) {
-        TargetPeriod.day => _daysInLeapYear,
+        TargetPeriod.day => CheckMetrics.daysInLeapYear,
         TargetPeriod.week => CheckMetrics.yearWeekSlots,
         TargetPeriod.month => DateTime.monthsPerYear,
         TargetPeriod.year => 1,
@@ -1385,18 +1430,50 @@ class CheckLabels {
   // O. A check's period sheet (the pages spec §4).
 
   late final DateFormat _dayTitle = DateFormat.MMMMEEEEd(l10n.localeName);
+  late final DateFormat _dayYearTitle = DateFormat.yMMMMEEEEd(l10n.localeName);
   late final DateFormat _monthTitle = DateFormat.yMMMM(l10n.localeName);
 
   /// The period sheet's title: a day "Monday, December 7", a week "Dec 7 –
   /// 13", a month "December 2026", a year "2026" — the month and the year
-  /// named in full, since the sheet stands alone over the page.
-  String periodTitle(CheckPeriodResult period, TargetPeriod kind) =>
-      switch (kind) {
-        TargetPeriod.day => _dayTitle.format(period.start),
-        TargetPeriod.week => _report.weekSpan(period.start, period.end),
-        TargetPeriod.month => _monthTitle.format(period.start),
-        TargetPeriod.year => _yearName.format(period.start),
-      };
+  /// named in full, since the sheet stands alone over the page. A day or a
+  /// week outside [today]'s year names its year, "Dec 7 – 13, 2025"; a
+  /// week's year is the one its period is listed under (AS), and one across
+  /// New Year's Eve dates both its ends, "Dec 29, 2025 – Jan 4, 2026",
+  /// since one year after "Dec 29 – Jan 4" misdates one of them.
+  String periodTitle(
+    CheckPeriodResult period,
+    TargetPeriod kind, {
+    required DateTime today,
+  }) {
+    final start = period.start;
+    return switch (kind) {
+      TargetPeriod.day =>
+        start.year == today.year
+            ? _dayTitle.format(start)
+            : _dayYearTitle.format(start),
+      TargetPeriod.week =>
+        period.running ||
+                CalendarCheckPeriods(
+                      kind,
+                      weekStart: start.weekday,
+                    ).middleOf(start).year ==
+                    today.year
+            ? _report.weekSpan(start, period.end)
+            : start.year == period.end.year
+            ? l10n.calendarCheckSpanOfYear(
+                _report.weekSpan(start, period.end),
+                _yearName.format(start),
+              )
+            : _bind(
+                l10n.reportYearSpan(
+                  _dayMonthYear.format(start),
+                  _dayMonthYear.format(period.end),
+                ),
+              ),
+      TargetPeriod.month => _monthTitle.format(start),
+      TargetPeriod.year => _yearName.format(start),
+    };
+  }
 
   /// An event's row on the period sheet: its day, then what it added to
   /// [rule] — "Mon, Dec 7 · +1", "· +35 min", "· +3 ticked", a number that

@@ -282,7 +282,16 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
           leadingTooltip: l10n.close,
           onLeading: _close,
           leadingIdentifier: SemanticsIds.checkPeriodClose,
-          title: labels.periodTitle(widget.period, widget.kind),
+          // Before a read the sheet's own period stands for today: its
+          // title then names no year it might not need.
+          title: labels.periodTitle(
+            widget.period,
+            widget.kind,
+            today: switch (widget.states.state) {
+              CheckDetailShown(:final today) => today,
+              _ => widget.period.start,
+            },
+          ),
           trailing: const SizedBox.shrink(),
           trailingInset: FormMetrics.headerActionInset,
           stackTitleAtLargeText: true,

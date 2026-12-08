@@ -444,9 +444,9 @@ void main() {
         [
           '3 of 5 · 2 more by Sunday',
           '5 of 5 · done for the week',
-          'Missed · 2 · limit 1',
-          'On course · 5 of 5 planned',
-          'Behind · 1 of 5',
+          '2 · limit 1 · Missed',
+          '1 of 5 · On course',
+          '1 of 5 · Behind',
         ],
       );
       final scheme = AppTheme.light().colorScheme;
@@ -635,6 +635,30 @@ void main() {
       );
     });
 
+    testWidgets('kept: nothing decided under a running period left out or a '
+        'paused check says "Not counted", as the heading does', (tester) async {
+      await pump(
+        tester,
+        shown(
+          check(),
+          now: running([
+            result(check().rules.first),
+          ], state: CheckPeriodState.excused),
+          kept: 0,
+          decided: 0,
+        ),
+      );
+      expect(
+        captionOf(tester, SemanticsIds.checkDetailKept),
+        en.calendarCheckStateNotCounted,
+      );
+      await pump(tester, shown(check(enabled: false), kept: 0, decided: 0));
+      expect(
+        captionOf(tester, SemanticsIds.checkDetailKept),
+        en.calendarCheckStateNotCounted,
+      );
+    });
+
     testWidgets('German at 2.0: the best part arriving and the kept figures '
         'landing move no row', (tester) async {
       Future<List<double>> heights(CheckDetailShown state) async {
@@ -760,6 +784,7 @@ void main() {
             decided: 40,
             share: 0.78,
             period: TargetPeriod.week,
+            open: true,
           ),
         );
       });

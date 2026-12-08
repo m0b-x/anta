@@ -1793,4 +1793,533 @@ void main() {
       });
     });
   });
+
+  group('O. a check\'s page after its reviews: its words', () {
+    final en = labelsIn('en');
+    const missedAtMost = CheckRule(
+      categoryIds: {'cardio'},
+      measure: CheckMeasure.missed,
+      comparison: CheckComparison.atMost,
+      target: 1,
+    );
+    CheckRule number(CheckNumberUse use, {num target = 80}) => CheckRule(
+      categoryIds: const {'cardio'},
+      measure: CheckMeasure.number,
+      target: target,
+      number: CheckNumber(key: 'km', use: use),
+    );
+
+    /// The running week's one rule, [check]'s first, as the Now group's
+    /// row draws it.
+    (CheckRuleResult, CheckPeriodResult) running(
+      CalendarCheck check,
+      CheckRowState state, {
+      num? value,
+      num? planned,
+    }) {
+      final rule = check.rules.single;
+      final result = CheckRuleResult(
+        rule: rule,
+        value: value,
+        target: rule.target,
+        planned: planned,
+        state: ruleStateOf(state, true),
+        behind: state == CheckRowState.behind,
+      );
+      final period = CheckPeriodResult(
+        start: thisWeek.start,
+        end: thisWeek.end,
+        state: periodStateOf(state),
+        running: true,
+        hint: hintOf(state),
+        rules: [result],
+        fraction: 0,
+      );
+      return (result, period);
+    }
+
+    String ruleRow(
+      CheckLabels labels,
+      CalendarCheck check,
+      CheckRowState state, {
+      num? value,
+      num? planned,
+    }) {
+      final (result, period) = running(
+        check,
+        state,
+        value: value,
+        planned: planned,
+      );
+      return plain(
+        labels.ruleResultCaption(
+          result,
+          period,
+          TargetPeriod.week,
+          today: today,
+        ),
+      );
+    }
+
+    String ruleSpoken(
+      CheckLabels labels,
+      CalendarCheck check,
+      CheckRowState state, {
+      num? value,
+      num? planned,
+    }) {
+      final (result, period) = running(
+        check,
+        state,
+        value: value,
+        planned: planned,
+      );
+      final spoken = plain(
+        labels.ruleResultSpoken(
+          result,
+          period,
+          TargetPeriod.week,
+          today: today,
+        ),
+      );
+      return spoken.substring(spoken.indexOf(': ') + 2);
+    }
+
+    group('1a. a rule row says its count first', () {
+      final five = checkOf(const [cardio5]);
+
+      test('on course, behind, left out and lost while the period runs', () {
+        expect(
+          ruleRow(en, five, CheckRowState.onCourse, value: 1, planned: 4),
+          '1 of 5 · On course',
+        );
+        expect(
+          ruleRow(en, five, CheckRowState.behind, value: 1),
+          '1 of 5 · Behind',
+        );
+        expect(
+          ruleRow(en, five, CheckRowState.notCounted, value: 3),
+          '3 of 5 · Not counted',
+        );
+        expect(
+          ruleRow(en, five, CheckRowState.missed, value: 1),
+          '1 of 5 · Missed',
+        );
+        expect(
+          ruleRow(
+            en,
+            checkOf(const [missedAtMost]),
+            CheckRowState.missed,
+            value: 2,
+          ),
+          '2 · limit 1 · Missed',
+        );
+      });
+
+      test('kept while running and open keep their forms (CC)', () {
+        expect(
+          ruleRow(
+            en,
+            checkOf(const [
+              CheckRule(categoryIds: {'cardio'}, target: 3),
+            ]),
+            CheckRowState.kept,
+            value: 3,
+          ),
+          '3 of 3 · done for the week',
+        );
+        expect(
+          ruleRow(
+            en,
+            checkOf(const [
+              CheckRule(categoryIds: {'cardio'}, target: 12),
+            ]),
+            CheckRowState.open,
+            value: 1,
+          ),
+          '1 of 12 · 11 more by Sunday',
+        );
+      });
+
+      test('spoken: the count with its unit, the state word last', () {
+        expect(
+          ruleSpoken(en, five, CheckRowState.onCourse, value: 1, planned: 4),
+          '1 of 5 times, On course',
+        );
+        expect(
+          ruleSpoken(en, five, CheckRowState.behind, value: 1),
+          '1 of 5 times, Behind',
+        );
+      });
+
+      test('the Checks page\'s row and a notification keep the verdict '
+          'first', () {
+        final (_, period) = running(
+          five,
+          CheckRowState.onCourse,
+          value: 1,
+          planned: 4,
+        );
+        expect(
+          plain(en.caption(onePeriod(five, period), thisWeek, today: today)),
+          'On course · 5 of 5 planned',
+        );
+        expect(
+          plain(en.noticeText(period, five, today: today)),
+          'On course · 5 of 5 planned',
+        );
+      });
+
+      test('a one-rule check\'s Now row and the period row of the same '
+          'running period say one caption', () {
+        for (final (state, value, planned) in [
+          (CheckRowState.onCourse, 1, 4),
+          (CheckRowState.behind, 1, null),
+          (CheckRowState.notCounted, 3, null),
+          (CheckRowState.missed, 1, null),
+        ]) {
+          final (result, period) = running(
+            five,
+            state,
+            value: value,
+            planned: planned,
+          );
+          expect(
+            en.ruleResultCaption(
+              result,
+              period,
+              TargetPeriod.week,
+              today: today,
+            ),
+            en.periodCaption(period, five),
+            reason: state.name,
+          );
+        }
+      });
+
+      test('the templates hold the count-first forms, never "planned"', () {
+        final templates = en
+            .ruleResultTemplates(
+              cardio5,
+              TargetPeriod.week,
+              today: today,
+              running: true,
+            )
+            .map(plain);
+        expect(
+          templates,
+          containsAll(['8 of 5 · On course', '88 of 5 · Behind']),
+        );
+        expect(templates.where((t) => t.contains('planned')), isEmpty);
+      });
+    });
+
+    group('1b. "N more by …" only for a value that adds up', () {
+      final cases = [
+        ('an average', number(CheckNumberUse.average), 70, '70 of 80'),
+        (
+          'an average with no value',
+          number(CheckNumberUse.average),
+          null,
+          '— of 80',
+        ),
+        ('a highest', number(CheckNumberUse.highest), 75, '75 of 80'),
+        (
+          'at least 3 missed',
+          const CheckRule(
+            categoryIds: {'cardio'},
+            measure: CheckMeasure.missed,
+            target: 3,
+          ),
+          1,
+          '1 of 3',
+        ),
+      ];
+      for (final (what, rule, value, count) in cases) {
+        test(what, () {
+          final check = checkOf([rule]);
+          expect(ruleRow(en, check, CheckRowState.open, value: value), count);
+          final (_, period) = running(check, CheckRowState.open, value: value);
+          expect(
+            plain(en.caption(onePeriod(check, period), thisWeek, today: today)),
+            count,
+          );
+          expect(plain(en.noticeText(period, check, today: today)), count);
+          expect(
+            plain(en.spoken(onePeriod(check, period), thisWeek, today: today)),
+            isNot(contains('more')),
+          );
+          for (final templates in [
+            en.captionTemplates(check, thisWeek, today: today),
+            en.ruleResultTemplates(
+              rule,
+              TargetPeriod.week,
+              today: today,
+              running: true,
+            ),
+          ]) {
+            expect(templates.where((t) => t.contains('more')), isEmpty);
+          }
+        });
+      }
+
+      test('a total and a "times" use still say it', () {
+        for (final rule in [
+          number(CheckNumberUse.total),
+          number(CheckNumberUse.timesAtLeast),
+        ]) {
+          expect(
+            ruleRow(en, checkOf([rule]), CheckRowState.open, value: 70),
+            '70 of 80 · 10 more by Sunday',
+            reason: rule.number!.use.name,
+          );
+        }
+      });
+    });
+
+    group('2. an at-most rule\'s spoken value says its unit', () {
+      test('the rule row and the Checks page\'s row', () {
+        final missed = checkOf(const [missedAtMost]);
+        expect(
+          ruleSpoken(en, missed, CheckRowState.missed, value: 2),
+          '2 missed, limit 1, Missed',
+        );
+        final times = checkOf(const [
+          CheckRule(
+            categoryIds: {'cardio'},
+            comparison: CheckComparison.atMost,
+            target: 3,
+          ),
+        ]);
+        expect(
+          ruleSpoken(en, times, CheckRowState.missed, value: 4),
+          '4 times, limit 3, Missed',
+        );
+        final (_, period) = running(missed, CheckRowState.missed, value: 2);
+        expect(
+          plain(en.spoken(onePeriod(missed, period), thisWeek, today: today)),
+          endsWith('Missed: 2 missed, limit 1.'),
+        );
+      });
+
+      test('de and ro', () {
+        final missed = checkOf(const [missedAtMost]);
+        expect(
+          ruleSpoken(labelsIn('de'), missed, CheckRowState.missed, value: 2),
+          startsWith('2 verpasst, max. 1, '),
+        );
+        for (final (value, said) in [
+          (1, '1 ratată'),
+          (2, '2 ratate'),
+          (20, '20 de ratate'),
+        ]) {
+          expect(
+            ruleSpoken(
+              labelsIn('ro'),
+              missed,
+              CheckRowState.missed,
+              value: value,
+            ),
+            startsWith('$said, limită 1, '),
+          );
+        }
+      });
+    });
+
+    group('3. counts of four digits are grouped', () {
+      final big = checkOf(const [
+        CheckRule(categoryIds: {'cardio'}, target: 1200),
+      ]);
+
+      test('the Streak row', () {
+        expect(
+          plain(en.streakValue(1826, 1826, TargetPeriod.day)),
+          '1,826 days · best 1,826',
+        );
+        expect(
+          plain(labelsIn('de').streakValue(1826, 1826, TargetPeriod.day)),
+          '1.826 Tage · Rekord 1.826',
+        );
+      });
+
+      test('the number sheet\'s preview count', () {
+        expect(en.l10n.calendarCheckPreviewCount(1200), '1,200 found');
+        expect(
+          labelsIn('ro').l10n.calendarCheckPreviewCount(1200),
+          '1.200 de găsite',
+        );
+      });
+
+      test('the Kept row', () {
+        expect(
+          plain(
+            en.keptValue(
+              kept: 1197,
+              decided: 1200,
+              share: 1197 / 1200,
+              period: TargetPeriod.day,
+              open: true,
+            ),
+          ),
+          '1,197 of 1,200 days · 99 %',
+        );
+      });
+
+      test('"more by" and its spoken twin', () {
+        expect(
+          ruleRow(en, big, CheckRowState.open, value: 3),
+          '3 of 1,200 · 1,197 more by Sunday',
+        );
+        expect(
+          ruleSpoken(en, big, CheckRowState.open, value: 3),
+          '3 of 1,200 times, 1,197 more by Sunday, Open',
+        );
+        expect(
+          ruleRow(labelsIn('de'), big, CheckRowState.open, value: 3),
+          '3 von 1.200 · noch 1.197 bis Sonntag',
+        );
+        expect(
+          ruleRow(labelsIn('ro'), big, CheckRowState.open, value: 3),
+          '3 din 1.200 · încă 1.197 până la duminică',
+        );
+        // Under a thousand the Report's count key writes it, as before.
+        expect(
+          ruleRow(en, big, CheckRowState.open, value: 201),
+          '201 of 1,200 · 999 more by Sunday',
+        );
+      });
+
+      test('on the last day', () {
+        final (result, period) = running(big, CheckRowState.open, value: 3);
+        expect(
+          plain(
+            en.ruleResultCaption(
+              result,
+              period,
+              TargetPeriod.week,
+              today: thisWeek.end,
+            ),
+          ),
+          '3 of 1,200 · 1,197 more today',
+        );
+      });
+    });
+
+    test('4. the Streak value joins its parts with the bound separator', () {
+      const nb = ' ';
+      expect(
+        en.streakValue(4, 11, TargetPeriod.week),
+        '4${nb}weeks${ReportLabels.separator}best${nb}11',
+      );
+      expect(en.streakValue(4, null, TargetPeriod.week), '4${nb}weeks');
+      expect(
+        en.streakTemplates(TargetPeriod.week).single,
+        '888${nb}weeks${ReportLabels.separator}best${nb}888',
+      );
+    });
+
+    group('5. the Kept row', () {
+      String kept(int kept, int decided, {bool open = true}) => plain(
+        en.keptValue(
+          kept: kept,
+          decided: decided,
+          share: decided == 0 ? null : kept / decided,
+          period: TargetPeriod.day,
+          open: open,
+        ),
+      );
+
+      test('100 % only with none missed, 0 % only with none kept', () {
+        expect(kept(199, 200), '199 of 200 days · 99 %');
+        expect(kept(200, 200), '200 of 200 days · 100 %');
+        expect(kept(1, 300), '1 of 300 days · 1 %');
+        expect(kept(0, 300), '0 of 300 days · 0 %');
+        expect(kept(31, 40), '31 of 40 days · 78 %');
+      });
+
+      test('nothing decided: the open tail only while the running period '
+          'is open', () {
+        expect(kept(0, 0), 'Today open');
+        expect(kept(0, 0, open: false), 'Not counted');
+        expect(
+          en.keptTemplates(TargetPeriod.week).map(plain),
+          containsAll(['This week open', 'Not counted']),
+        );
+      });
+    });
+
+    group('6b. a period row speaks its period in words', () {
+      CalendarCheck of(TargetPeriod period) =>
+          checkOf(const [cardio5], period: period);
+
+      test('a week, a day', () {
+        final week = periodOf(
+          of(TargetPeriod.week),
+          lastWeek.start,
+          lastWeek.end,
+          state: CheckRowState.kept,
+          running: false,
+          values: [5],
+        );
+        expect(
+          plain(en.periodSpoken(week, of(TargetPeriod.week))),
+          'from November 23 to November 29: 5 of 5 times, Kept',
+        );
+        final day = periodOf(
+          of(TargetPeriod.day),
+          today,
+          today,
+          state: CheckRowState.kept,
+          running: false,
+          values: [5],
+        );
+        expect(
+          plain(en.periodSpoken(day, of(TargetPeriod.day))),
+          'Thursday, December 3: 5 of 5 times, Kept',
+        );
+        expect(
+          plain(labelsIn('ro').periodSpoken(week, of(TargetPeriod.week))),
+          startsWith('de la 23 noiembrie până la 29 noiembrie: '),
+        );
+      });
+    });
+
+    group('7. the year strip\'s missed count agrees with its period', () {
+      CheckHistoryYear year(int missed) => CheckHistoryYear(
+        year: 2026,
+        periods: const [],
+        kept: 0,
+        missed: missed,
+        excused: 0,
+      );
+
+      test('ro: a year is masculine, a week feminine; en and de unchanged', () {
+        final ro = labelsIn('ro');
+        expect(
+          plain(ro.yearStripCaption(year(1), TargetPeriod.year)),
+          '1 ratat',
+        );
+        expect(
+          plain(ro.yearStripCaption(year(2), TargetPeriod.year)),
+          '2 ratați',
+        );
+        expect(
+          plain(ro.yearStripCaption(year(1), TargetPeriod.week)),
+          '1 ratată',
+        );
+        expect(
+          ro.yearStripTemplates(TargetPeriod.year).captions.map(plain),
+          everyElement(contains('ratați')),
+        );
+        expect(
+          plain(en.yearStripCaption(year(8), TargetPeriod.week)),
+          '8 missed',
+        );
+        expect(
+          plain(labelsIn('de').yearStripCaption(year(8), TargetPeriod.week)),
+          '8 verfehlt',
+        );
+      });
+    });
+  });
 }

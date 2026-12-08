@@ -211,9 +211,22 @@ void main() {
         DateTime.utc(2025, 12, 31),
         '2025',
       ),
+      // Of another year than today's, a day and a week name theirs.
+      (
+        TargetPeriod.day,
+        DateTime.utc(2025, 12, 9),
+        DateTime.utc(2025, 12, 9),
+        'Tuesday, December 9, 2025',
+      ),
+      (
+        TargetPeriod.week,
+        DateTime.utc(2025, 12),
+        DateTime.utc(2025, 12, 7),
+        null,
+      ),
     ];
     for (final (kind, start, end, title) in cases) {
-      testWidgets('a ${kind.name}', (tester) async {
+      testWidgets('a ${kind.name} of ${start.year}', (tester) async {
         final rules = [result(three, 3, CheckRuleState.satisfied)];
         await open(
           tester,
@@ -233,7 +246,13 @@ void main() {
           find.descendant(
             of: find.byType(FormSheetHeader),
             matching: find.text(
-              title ?? ReportLabels(en).weekSpan(lastWeek, lastWeekEnd),
+              title ??
+                  (start.year == today.year
+                      ? ReportLabels(en).weekSpan(start, end)
+                      : en.calendarCheckSpanOfYear(
+                          ReportLabels(en).weekSpan(start, end),
+                          '${start.year}',
+                        )),
             ),
           ),
           findsOneWidget,
@@ -942,7 +961,9 @@ void main() {
         );
       });
       expect(errors, isEmpty);
-      final title = labelsOf(de).periodTitle(kept().period, TargetPeriod.week);
+      final title = labelsOf(
+        de,
+      ).periodTitle(kept().period, TargetPeriod.week, today: today);
       final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(
           of: find.byType(FormSheetHeader),
@@ -977,7 +998,9 @@ void main() {
         textScale: 2.0,
         surface: const Size(360, 780),
       );
-      final title = labelsOf(de).periodTitle(evidence.period, TargetPeriod.day);
+      final title = labelsOf(
+        de,
+      ).periodTitle(evidence.period, TargetPeriod.day, today: today);
       final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(
           of: find.byType(FormSheetHeader),

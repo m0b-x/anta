@@ -342,6 +342,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
                 decided: state.decided,
                 share: state.shareKept,
                 period: period,
+                open: now.state == CheckPeriodState.open && state.check.enabled,
               ),
               captionLines: _keptLines.measure(
                 context,

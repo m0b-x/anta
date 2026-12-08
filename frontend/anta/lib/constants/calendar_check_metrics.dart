@@ -94,6 +94,17 @@ abstract final class CheckMetrics {
   /// How far back a check judges (M).
   static const int historyYears = 5;
 
+  /// The days of a leap year: the most periods a daily check's year holds,
+  /// what its streak, share and year tallies are sized by.
+  static const int daysInLeapYear = 366;
+
+  /// The whole a share kept is written against: the Kept row's "78 %".
+  static const int percent = 100;
+
+  /// The first count a locale groups ("1,000"): from it "N more by …" is
+  /// written through the amount's key, whose figure the labels group.
+  static const int groupedFrom = 1000;
+
   /// The largest target or threshold a rule holds; a decoded one is clamped
   /// to `0..targetMax`.
   static const int targetMax = 999999;

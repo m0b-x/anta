@@ -7118,6 +7118,10 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String calendarCheckPeriodCount(int count, String period) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.selectLogic(period, {
       'day': 'zile',
       'week': 'săptămâni',
@@ -7142,20 +7146,33 @@ class AppLocalizationsRo extends AppLocalizations {
     String _temp3 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count de $_temp0',
-      few: '$count $_temp1',
+      other: '$countString de $_temp0',
+      few: '$countString $_temp1',
       one: '1 $_temp2',
     );
     return '$_temp3';
   }
 
   @override
-  String calendarCheckStreakBest(String streak, int best) {
-    return '$streak · record $best';
+  String calendarCheckStreakBest(int best) {
+    final intl.NumberFormat bestNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String bestString = bestNumberFormat.format(best);
+
+    return 'record $bestString';
   }
 
   @override
   String calendarCheckKeptOfPeriods(int kept, int total, String period) {
+    final intl.NumberFormat keptNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String keptString = keptNumberFormat.format(kept);
+    final intl.NumberFormat totalNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
     String _temp0 = intl.Intl.selectLogic(period, {
       'day': 'zile',
       'week': 'săptămâni',
@@ -7180,9 +7197,9 @@ class AppLocalizationsRo extends AppLocalizations {
     String _temp3 = intl.Intl.pluralLogic(
       total,
       locale: localeName,
-      other: '$kept din $total de $_temp0',
-      few: '$kept din $total $_temp1',
-      one: '$kept din 1 $_temp2',
+      other: '$keptString din $totalString de $_temp0',
+      few: '$keptString din $totalString $_temp1',
+      one: '$keptString din 1 $_temp2',
     );
     return '$_temp3';
   }
@@ -7190,6 +7207,11 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String calendarCheckKeptCount(int kept, int total) {
     return '$kept din $total respectate';
+  }
+
+  @override
+  String calendarCheckSpanOfYear(String span, String year) {
+    return '$span $year';
   }
 
   @override
@@ -7434,6 +7456,40 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String calendarCheckSpokenCount(int count, String measure) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.selectLogic(measure, {
+      'days': 'zile',
+      'tasks': 'sarcini',
+      'missed': 'ratate',
+      'other': 'ori',
+    });
+    String _temp1 = intl.Intl.selectLogic(measure, {
+      'days': 'zile',
+      'tasks': 'sarcini',
+      'missed': 'ratate',
+      'other': 'ori',
+    });
+    String _temp2 = intl.Intl.selectLogic(measure, {
+      'days': '1 zi',
+      'tasks': '1 sarcină',
+      'missed': '1 ratată',
+      'other': 'o dată',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de $_temp0',
+      few: '$countString $_temp1',
+      one: '$_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
   String calendarCheckCountsFromDay(String date) {
     return 'Se numără de la $date';
   }
@@ -7485,6 +7541,10 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String calendarCheckSpokenOf(String value, int target, String measure) {
+    final intl.NumberFormat targetNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String targetString = targetNumberFormat.format(target);
+
     String _temp0 = intl.Intl.selectLogic(measure, {
       'days': 'zile',
       'tasks': 'sarcini',
@@ -7506,8 +7566,8 @@ class AppLocalizationsRo extends AppLocalizations {
     String _temp3 = intl.Intl.pluralLogic(
       target,
       locale: localeName,
-      other: '$value din $target de $_temp0',
-      few: '$value din $target $_temp1',
+      other: '$value din $targetString de $_temp0',
+      few: '$value din $targetString $_temp1',
       one: '$value din 1 $_temp2',
     );
     return '$_temp3';
@@ -7772,12 +7832,16 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String calendarCheckPreviewCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count de găsite',
-      few: '$count găsite',
-      one: '$count găsit',
+      other: '$countString de găsite',
+      few: '$countString găsite',
+      one: '$countString găsit',
     );
     return '$_temp0';
   }

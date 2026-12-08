@@ -468,7 +468,10 @@ void main() {
           .getSemantics(byId(periodId(2026, 11, 30)))
           .getSemanticsData();
       expect(data.flagsCollection.isButton, isFalse);
-      expect(plain(data.label), 'Nov 30 – Dec 6: 5 of 5 times, Kept');
+      expect(
+        plain(data.label),
+        'from November 30 to December 6: 5 of 5 times, Kept',
+      );
       handle.dispose();
     });
 

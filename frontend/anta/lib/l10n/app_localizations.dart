@@ -11335,11 +11335,11 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 {period, select, day{day} week{week} month{month} year{year} other{period}}} other{{count} {period, select, day{days} week{weeks} month{months} year{years} other{periods}}}}'**
   String calendarCheckPeriodCount(int count, String period);
 
-  /// A check's page, the Streak row: the current streak (already written, e.g. 4 weeks) and the longest run ever, e.g. 4 weeks · best 11
+  /// A check's page, the Streak row: the longest run ever, after the current streak, e.g. (4 weeks ·) best 11
   ///
   /// In en, this message translates to:
-  /// **'{streak} · best {best}'**
-  String calendarCheckStreakBest(String streak, int best);
+  /// **'best {best}'**
+  String calendarCheckStreakBest(int best);
 
   /// A check's page, the Kept row: how many of the decided periods were kept, e.g. 31 of 40 weeks; period is day, week, month or year
   ///
@@ -11352,6 +11352,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{kept} of {total} kept'**
   String calendarCheckKeptCount(int kept, int total);
+
+  /// A check's period sheet, the title of a week outside the current year: the week's days and its year, e.g. Dec 7 – 13, 2025
+  ///
+  /// In en, this message translates to:
+  /// **'{span}, {year}'**
+  String calendarCheckSpanOfYear(String span, String year);
 
   /// A check's page, the bar's menu: stop judging and notifying this check until it is resumed
   ///
@@ -11524,6 +11530,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'limit {limit}'**
   String calendarCheckLimit(String limit);
+
+  /// Screen reader wording of an at-most rule's value with its unit said, before its limit, e.g. 2 missed (, limit 1), 4 times (, limit 3); measure is times, days, tasks or missed
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 {measure, select, days{day} tasks{task} missed{missed} other{time}}} other{{count} {measure, select, days{days} tasks{tasks} missed{missed} other{times}}}}'**
+  String calendarCheckSpokenCount(int count, String measure);
 
   /// A check row's caption in a timeframe before the check began: the first day it judges, e.g. Counts from Mar 3
   ///
