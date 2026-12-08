@@ -55,9 +55,10 @@ DigestNotificationContent calendarCheckNotificationContent(
 
 /// [name] on one line: its line breaks and runs of blanks one space. A
 /// restored or pulled row can carry them, where the editor's field cannot.
-/// No-break spaces are left as they are — the derived name binds its parts
-/// with them.
+/// The no-break spaces — U+00A0, U+2007 and U+202F — are left as they are:
+/// the derived name binds its parts with them.
 String checkNoticeTitle(String name) => name.replaceAll(_breaksAndBlanks, ' ');
 
-/// Every white space but the no-break space.
-final RegExp _breaksAndBlanks = RegExp(r'[^\S\xa0]+');
+/// Every white space `\s` matches but the three no-break spaces, and U+0085,
+/// a line break `\s` misses where [String.trim] does not.
+final RegExp _breaksAndBlanks = RegExp('(?:[^\\S\xa0\u{2007}\u{202f}]|\x85)+');

@@ -1610,6 +1610,9 @@ class AlertScheduler {
     // then judged here: a notice with nothing to say is left out of the
     // desired set, so an entry it had is cancelled like any no longer wanted.
     // A plan that throws plans no check notice and never the alarms after it.
+    // Its empty plan also cancels every check notice already armed, as DN
+    // has it: no plan, no notice — an armed one would fire words nothing
+    // stands behind any more.
     var checkPlan = const <PlannedCheckNotice>[];
     try {
       checkPlan = CalendarCheckNoticePlanner.plan(

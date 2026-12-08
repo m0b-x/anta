@@ -7127,6 +7127,139 @@ void main() {
       expect(said(away), whole);
     });
 
+    /// The cardio sessions from 31 August to 25 September, each with a text
+    /// of its own that reads its km, and [draft] as "at least 6" read by
+    /// [number].
+    Future<void> seedNumbers(
+      CheckNumber number, {
+      CalendarCheck? draft,
+    }) async {
+      await events.upsert(cardio.copyWith(perOccurrenceDescriptions: true));
+      final occurrences = await EventOccurrenceService.getInstance();
+      for (final day in [0, 2, 4, 7, 9, 11, 14, 16, 18, 21, 23, 25]) {
+        await occurrences.setDescription(
+          'e1',
+          DateTime.utc(2026, 8, 31 + day),
+          'km: ${day % 3 + 2} on day $day',
+        );
+      }
+      await checks.create(
+        (draft ?? draftOf()).copyWith(
+          rules: [
+            CheckRule(
+              categoryIds: const {'gym'},
+              measure: CheckMeasure.number,
+              target: 6,
+              number: number,
+            ),
+          ],
+        ),
+      );
+    }
+
+    List<String> saidOf(FakeAlertGateway on) => [
+      for (final p in armedChecks(on))
+        [p.alertId, p.fireAtMs, p.title, p.digestText, ...p.digestLines]
+            .join('|'),
+    ];
+
+    test('a custom pattern read in slices arms word for word what one piece '
+        'arms', () async {
+      CheckNumberReader.resetForTesting();
+      addTearDown(CheckNumberReader.resetForTesting);
+      await seedNumbers(
+        const CheckNumber(mode: CheckNumberMode.pattern, key: r'km: (\d+)'),
+      );
+      var turns = 0;
+      Future<void> counted() {
+        turns++;
+        return Future<void>.delayed(Duration.zero);
+      }
+
+      await schedulerOf(
+        sliceClock: () => Duration.zero,
+        nextTurn: counted,
+      ).reconcileAll(AlertReconcileReason.launch);
+      final whole = saidOf(gateway);
+      expect(whole, isNotEmpty);
+      expect(
+        CheckNumberReader.computedForTesting,
+        greaterThan(0),
+        reason: 'the pattern read the texts',
+      );
+      final judgments = CalendarCheckNoticePlanner.plan(
+        checks: CalendarChecks.all,
+        now: now,
+      ).length;
+
+      CheckNumberReader.resetForTesting();
+      AlertScheduler.reset();
+      turns = 0;
+      var tick = Duration.zero;
+      final sliced = FakeAlertGateway();
+      await schedulerOf(
+        withGateway: sliced,
+        sliceClock: () => tick += CheckMetrics.readSlice,
+        nextTurn: counted,
+      ).reconcileAll(AlertReconcileReason.launch);
+
+      expect(turns, greaterThan(judgments - 1), reason: 'turns between slices');
+      expect(saidOf(sliced), whole);
+    });
+
+    test('a judgment that throws inside a read of its texts leaves out its '
+        'own notice, and the next one still reads', () async {
+      CheckNumberReader.resetForTesting();
+      addTearDown(CheckNumberReader.resetForTesting);
+      // No reminder: Friday's would have nothing to say, and the first
+      // judgment must be one that arms.
+      await seedNumbers(
+        const CheckNumber(key: 'km'),
+        draft: draftOf(reminder: const CheckNotice()),
+      );
+
+      await schedulerOf(
+        sliceClock: () => Duration.zero,
+      ).reconcileAll(AlertReconcileReason.launch);
+      final whole = saidOf(gateway);
+      final first = CalendarCheckNoticePlanner.plan(
+        checks: CalendarChecks.all,
+        now: now,
+      ).first;
+      final firstSaid =
+          '${first.alertId}|${first.fireAt.millisecondsSinceEpoch}|';
+      expect(whole.where((line) => line.startsWith(firstSaid)), hasLength(1));
+
+      CheckNumberReader.resetForTesting();
+      AlertScheduler.reset();
+      var clockReads = 0;
+      int? readAtThrow;
+      final thrown = FakeAlertGateway();
+      // The first read of the clock opens the first judgment's slice; the
+      // second is the reader's own, between two texts it has not read.
+      await schedulerOf(
+        withGateway: thrown,
+        sliceClock: () {
+          if (++clockReads == 2) {
+            readAtThrow = CheckNumberReader.computedForTesting;
+            throw StateError('no clock');
+          }
+          return Duration.zero;
+        },
+      ).reconcileAll(AlertReconcileReason.launch);
+
+      expect(readAtThrow, 1, reason: 'thrown inside the read, after a text');
+      expect(
+        CheckNumberReader.computedForTesting,
+        greaterThan(readAtThrow!),
+        reason: 'the next judgment read texts',
+      );
+      expect(saidOf(thrown), [
+        for (final line in whole)
+          if (!line.startsWith(firstSaid)) line,
+      ]);
+    });
+
     test("a result on its period's last day says what the row says that day: "
         'before the session, on course — never "Missed" before the day is '
         'over', () async {

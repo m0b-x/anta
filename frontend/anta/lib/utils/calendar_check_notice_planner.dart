@@ -15,6 +15,11 @@ enum CheckNoticeKind {
   result,
 
   /// So many days before the period's end, while something is still to do.
+  ///
+  /// Never at its result's instant for the same period: a result on the
+  /// last day says the running words itself, so the two would be one
+  /// notification twice (DW). The result is the one kept, because it still
+  /// speaks once the period is decided.
   reminder,
 }
 
@@ -87,12 +92,15 @@ class PlannedCheckNotice extends Equatable implements PlannedEntry {
 ///
 /// It plans and never judges: a notice with nothing to say — a reminder with
 /// nothing left to do, a result for a period left out — is dropped by the
-/// pass that judges it.
+/// pass that judges it. What it leaves out itself reads no figure: a
+/// reminder at its result's instant for the same period, which would say
+/// what the result says ([CheckNoticeKind.reminder]).
 abstract final class CalendarCheckNoticePlanner {
   /// Of [checks] that are readable, enabled and notifying, the first
   /// [CheckMetrics.maxNotifying] in list order (the display order the facade
   /// hands out); per notice that is on, its next [CheckMetrics.noticeFiresAhead]
-  /// instants strictly after [now], one per period, soonest first. Periods
+  /// instants strictly after [now], one per period, soonest first — a
+  /// reminder's without those its result holds. Periods
   /// are cut as the engine cuts them, weeks on [weekStart].
   static List<PlannedCheckNotice> plan({
     required List<CalendarCheck> checks,
@@ -140,10 +148,12 @@ abstract final class CalendarCheckNoticePlanner {
   /// soonest first. Lazy and endless; it starts a period back, since a
   /// result on the day after lands in the period holding today. Each
   /// period's instant is later than the one before, so taking `n` walks at
-  /// most `n + 2` periods.
+  /// most `n + 2` periods — one more where a DST gap folds a reminder into
+  /// its result.
   ///
-  /// The instant is the wall-clock constructor on the fire day, never a
-  /// `Duration` added to local midnight — an hour off on a DST day.
+  /// A reminder at its result's instant for the same period is left out
+  /// here, before the plan takes `n`, so the fires ahead are still the next
+  /// ones it really has.
   static Iterable<PlannedCheckNotice> _fires(
     CalendarCheck check,
     CheckNoticeKind notice,
@@ -152,29 +162,26 @@ abstract final class CalendarCheckNoticePlanner {
     DateTime now,
   ) sync* {
     final today = DateTime.utc(now.year, now.month, now.day);
-    // Read clamped to the ranges [CheckNotice] asserts, as the digests'
-    // planner reads a digest: a release build carries no asserts.
-    final minute = settings.minute.clamp(0, CheckNotice.lastMinute);
+    final shadowed = notice == CheckNoticeKind.reminder && check.result.on;
     for (
       var start = periods.previous(periods.startOf(today));
       ;
       start = periods.next(start)
     ) {
       final end = periods.endOf(start);
-      final day = switch (notice) {
-        CheckNoticeKind.result => DateTime.utc(
-          end.year,
-          end.month,
-          end.day + settings.offset.clamp(0, CheckNotice.maxResultOffset),
-        ),
-        CheckNoticeKind.reminder => _reminderDay(
-          start,
-          end,
-          settings.offset.clamp(0, CheckNotice.maxReminderOffset(check.period)),
-        ),
-      };
-      final at = DateTime(day.year, day.month, day.day, 0, minute);
+      final at = _instant(check, notice, settings, start, end);
       if (!at.isAfter(now)) continue;
+      final result = shadowed
+          ? _instant(check, CheckNoticeKind.result, check.result, start, end)
+          : null;
+      if (at == result) {
+        // At one time of day one instant is one day, and the two share a
+        // day in every period or in none — the result's last day is the
+        // reminder's at offset 0 — so the reminder has no instant of its
+        // own left. At two times only a DST gap folds them into one.
+        if (_minuteOf(settings) == _minuteOf(check.result)) return;
+        continue;
+      }
       yield PlannedCheckNotice(
         check: check,
         notice: notice,
@@ -184,6 +191,38 @@ abstract final class CalendarCheckNoticePlanner {
       );
     }
   }
+
+  /// When [check]'s [notice] fires for the period [start]–[end].
+  ///
+  /// The wall-clock constructor on the fire day, never a `Duration` added to
+  /// local midnight — an hour off on a DST day. A time a DST gap removes is
+  /// built the same way for both notices, so their instants compare equal.
+  static DateTime _instant(
+    CalendarCheck check,
+    CheckNoticeKind notice,
+    CheckNotice settings,
+    DateTime start,
+    DateTime end,
+  ) {
+    final day = switch (notice) {
+      CheckNoticeKind.result => DateTime.utc(
+        end.year,
+        end.month,
+        end.day + settings.offset.clamp(0, CheckNotice.maxResultOffset),
+      ),
+      CheckNoticeKind.reminder => _reminderDay(
+        start,
+        end,
+        settings.offset.clamp(0, CheckNotice.maxReminderOffset(check.period)),
+      ),
+    };
+    return DateTime(day.year, day.month, day.day, 0, _minuteOf(settings));
+  }
+
+  /// Read clamped to the ranges [CheckNotice] asserts, as the digests'
+  /// planner reads a digest: a release build carries no asserts.
+  static int _minuteOf(CheckNotice settings) =>
+      settings.minute.clamp(0, CheckNotice.lastMinute);
 
   /// [offset] days before [end], never before [start]: a month's offset is
   /// its longest month's, so a shorter one is fitted to its first day.

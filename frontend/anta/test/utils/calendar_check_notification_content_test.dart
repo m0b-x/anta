@@ -4,6 +4,7 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:anta/constants/alert_constants.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
@@ -285,6 +286,31 @@ void main() {
       );
     });
 
+    test('the title keeps all three no-break spaces', () {
+      for (final space in ['\xa0', '\u{2007}', '\u{202f}']) {
+        expect(
+          checkNoticeTitle('Cardio${space}week'),
+          'Cardio${space}week',
+          reason: 'U+${space.codeUnitAt(0).toRadixString(16)}',
+        );
+      }
+    });
+
+    test('the title folds every line break, U+0085 included, and a run of '
+        'breaks and blanks is one space', () {
+      for (final white in ['\t', '\r\n', '\u{2028}', '\u{2029}', '\u0085']) {
+        expect(
+          checkNoticeTitle('Cardio${white}week'),
+          'Cardio week',
+          reason: 'U+${white.codeUnitAt(0).toRadixString(16)}',
+        );
+      }
+      expect(
+        checkNoticeTitle('Cardio \u0085\t\r\n\u{2028} \u{2029}  week'),
+        'Cardio week',
+      );
+    });
+
     test('a streak of exactly two is said; of one it is not', () {
       String textWith(int streak) => plain(
         calendarCheckNotificationContent(
@@ -510,6 +536,135 @@ void main() {
         'Behind · 0 of 2 rules',
         reason: 'several rules say how many are met, as the row does',
       );
+
+      final days = checkOf([
+        const CheckRule(
+          categoryIds: {'cardio'},
+          measure: CheckMeasure.days,
+          target: 5,
+        ),
+      ]);
+      expect(text(days, [1], 'en'), 'Behind · 1 of 5 · 4 more by Sunday');
+      expect(
+        text(days, [1], 'de'),
+        'Im Rückstand · 1 von 5 · noch 4 bis Sonntag',
+      );
+      expect(
+        text(days, [1], 'ro'),
+        'În urmă · 1 din 5 · încă 4 până la duminică',
+      );
+    });
+
+    /// [check]'s reminder for [start]–[end] firing at [at], its one rule open
+    /// at [value]; behind when [behind].
+    String textIn(
+      String locale,
+      CalendarCheck check, {
+      required DateTime start,
+      required DateTime end,
+      required DateTime at,
+      required num value,
+      bool behind = false,
+    }) => plain(
+      calendarCheckNotificationContent(
+        PlannedCheckNotice(
+          check: check,
+          notice: CheckNoticeKind.reminder,
+          periodStart: start,
+          periodEnd: end,
+          fireAt: at,
+        ),
+        labelsIn(locale),
+        period: CheckPeriodResult(
+          start: start,
+          end: end,
+          state: CheckPeriodState.open,
+          running: true,
+          hint: behind ? CheckHint.behind : CheckHint.none,
+          rules: [
+            CheckRuleResult(
+              rule: check.rules.single,
+              value: value,
+              target: check.rules.single.target,
+              state: CheckRuleState.open,
+              behind: behind,
+            ),
+          ],
+          fraction: 0,
+        ),
+      ).text,
+    );
+
+    test('a count of 1,000 or more is grouped as the row groups it', () {
+      final year = CalendarCheck(
+        id: 'c1',
+        period: TargetPeriod.year,
+        rules: const [
+          CheckRule(categoryIds: {'cardio'}, target: 3000),
+        ],
+        createdAt: DateTime.utc(2026),
+      );
+      String text(String locale) => textIn(
+        locale,
+        year,
+        start: DateTime.utc(2026),
+        end: DateTime.utc(2026, 12, 31),
+        at: thursday,
+        value: 1000,
+        behind: true,
+      );
+
+      expect(text('en'), 'Behind · 1,000 of 3,000 · 2,000 more by Dec 31');
+      expect(
+        text('de'),
+        'Im Rückstand · 1.000 von 3.000 · noch 2.000 bis 31. Dez.',
+      );
+      expect(
+        text('ro'),
+        'În urmă · 1.000 din 3.000 · încă 2.000 până la 31 dec.',
+      );
+    });
+
+    test('on the last day of a month and of a year it says today', () {
+      CalendarCheck checkOver(TargetPeriod period) => CalendarCheck(
+        id: 'c1',
+        period: period,
+        rules: const [
+          CheckRule(categoryIds: {'cardio'}, target: 12),
+        ],
+        createdAt: DateTime.utc(2026),
+      );
+      final expected = {
+        'en': '1 of 12 · 11 more today',
+        'de': '1 von 12 · heute noch 11',
+        'ro': '1 din 12 · încă 11 azi',
+      };
+      for (final MapEntry(key: locale, value: words) in expected.entries) {
+        expect(
+          textIn(
+            locale,
+            checkOver(TargetPeriod.month),
+            start: DateTime.utc(2026, 11),
+            end: DateTime.utc(2026, 11, 30),
+            at: DateTime(2026, 11, 30, 9),
+            value: 1,
+          ),
+          words,
+          reason: '$locale, the month',
+        );
+        expect(
+          textIn(
+            locale,
+            checkOver(TargetPeriod.year),
+            start: DateTime.utc(2026),
+            end: DateTime.utc(2026, 12, 31),
+            at: DateTime(2026, 12, 31, 9),
+            value: 1,
+          ),
+          words,
+          reason: '$locale, the year',
+        );
+      }
     });
 
     test('what the row says of the running period on the fire day', () {

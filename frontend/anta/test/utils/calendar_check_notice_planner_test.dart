@@ -241,6 +241,134 @@ void main() {
     });
   });
 
+  group("a reminder at its result's instant (DW)", () {
+    List<CheckNoticeKind> noticesOf(List<PlannedCheckNotice> plan) => [
+      for (final fire in plan) fire.notice,
+    ];
+
+    test('is not planned, for a week, a month, a year and a day: the '
+        'result alone, its two fires ahead still planned', () {
+      for (final period in TargetPeriod.values) {
+        final both = checkOf(period: period, reminder: reminderOf(0));
+        final plan = planOf([both]);
+
+        expect(
+          noticesOf(plan),
+          List.filled(CheckMetrics.noticeFiresAhead, CheckNoticeKind.result),
+          reason: period.name,
+        );
+        expect(
+          plan.map((fire) => fire.fireAt),
+          firesOf(checkOf(period: period)),
+          reason: '${period.name}: the result as if it were alone',
+        );
+      }
+    });
+
+    test('at another minute of the same day both stay', () {
+      final plan = planOf([
+        checkOf(reminder: reminderOf(0, minute: evening + 1)),
+      ]);
+
+      expect(plan.map((fire) => (fire.notice, fire.fireAt)), [
+        (CheckNoticeKind.result, DateTime(2026, 9, 20, 20)),
+        (CheckNoticeKind.reminder, DateTime(2026, 9, 20, 20, 1)),
+        (CheckNoticeKind.result, DateTime(2026, 9, 27, 20)),
+        (CheckNoticeKind.reminder, DateTime(2026, 9, 27, 20, 1)),
+      ]);
+    });
+
+    test('with the result off the reminder stays', () {
+      final plan = planOf([
+        checkOf(
+          result: const CheckNotice(minute: evening),
+          reminder: reminderOf(0),
+        ),
+      ]);
+
+      expect(plan.map((fire) => (fire.notice, fire.fireAt)), [
+        (CheckNoticeKind.reminder, DateTime(2026, 9, 20, 20)),
+        (CheckNoticeKind.reminder, DateTime(2026, 9, 27, 20)),
+      ]);
+    });
+
+    test('a result on the day after never shares a day with its period\'s '
+        'reminder: both stay', () {
+      final plan = planOf([
+        checkOf(
+          result: const CheckNotice(on: true, offset: 1, minute: evening),
+          reminder: reminderOf(0),
+        ),
+      ]);
+
+      expect(plan.map((fire) => (fire.notice, fire.fireAt)), [
+        (CheckNoticeKind.reminder, DateTime(2026, 9, 20, 20)),
+        (CheckNoticeKind.result, DateTime(2026, 9, 21, 20)),
+        (CheckNoticeKind.reminder, DateTime(2026, 9, 27, 20)),
+        (CheckNoticeKind.result, DateTime(2026, 9, 28, 20)),
+      ]);
+    });
+
+    test("a day's result the day after and the next day's reminder share an "
+        'instant and are two periods: both stay', () {
+      final plan = planOf([
+        checkOf(
+          period: TargetPeriod.day,
+          result: const CheckNotice(on: true, offset: 1, minute: evening),
+          reminder: reminderOf(0),
+        ),
+      ]);
+
+      // Yesterday's result and today's reminder at 20:00 today, then
+      // today's and tomorrow's at 20:00 tomorrow; by id at one instant.
+      expect(plan.map((fire) => (fire.notice, fire.periodStart, fire.fireAt)), [
+        (
+          CheckNoticeKind.reminder,
+          DateTime.utc(2026, 9, 15),
+          DateTime(2026, 9, 15, 20),
+        ),
+        (
+          CheckNoticeKind.result,
+          DateTime.utc(2026, 9, 14),
+          DateTime(2026, 9, 15, 20),
+        ),
+        (
+          CheckNoticeKind.reminder,
+          DateTime.utc(2026, 9, 16),
+          DateTime(2026, 9, 16, 20),
+        ),
+        (
+          CheckNoticeKind.result,
+          DateTime.utc(2026, 9, 15),
+          DateTime(2026, 9, 16, 20),
+        ),
+      ]);
+    });
+
+    // A time the spring change removes (02:30 in the US and central Europe,
+    // 03:30 in eastern Europe) is built the same way for both notices; in a
+    // zone with no gap there it is the ordinary case, which must also hold.
+    for (final date in [DateTime.utc(2026, 3, 29), DateTime.utc(2026, 3, 8)]) {
+      for (final minute in [2 * 60 + 30, 3 * 60 + 30]) {
+        test('on the spring change of ${date.toIso8601String()} at minute '
+            '$minute, still one', () {
+          final plan = planOf([
+            checkOf(
+              result: CheckNotice(on: true, minute: minute),
+              reminder: reminderOf(0, minute: minute),
+            ),
+          ], at: DateTime(date.year, date.month, date.day - 1, 12));
+
+          expect(
+            noticesOf(plan),
+            List.filled(CheckMetrics.noticeFiresAhead, CheckNoticeKind.result),
+          );
+          expect(plan.first.periodEnd, date);
+        });
+      }
+    }
+  });
+
   group('the instant', () {
     test('the minute is the notice\'s own, either end of the day', () {
       expect(firesOf(checkOf(result: const CheckNotice(on: true, minute: 0))), [
@@ -291,20 +419,22 @@ void main() {
 
     test('two notices at one instant come out by their ids, whatever order '
         'they were planned in', () {
-      // Each check's result is planned before its reminder; both fire on
-      // the last day at 20:00.
+      // c2's result is planned before c1's reminder; both fire on the last
+      // day at 20:00. One check's two would be one (DW), so two checks.
       final plan = planOf([
-        checkOf(id: 'c2', reminder: reminderOf(0)),
-        checkOf(id: 'c1', reminder: reminderOf(0)),
+        checkOf(id: 'c2'),
+        checkOf(
+          id: 'c1',
+          result: const CheckNotice(minute: evening),
+          reminder: reminderOf(0),
+        ),
       ]);
 
-      expect(plan.take(4).map((fire) => fire.alertId), [
+      expect(plan.take(2).map((fire) => fire.alertId), [
         'c1#reminder',
-        'c1#result',
-        'c2#reminder',
         'c2#result',
       ]);
-      expect(plan.take(4).map((fire) => fire.fireAt).toSet(), {
+      expect(plan.take(2).map((fire) => fire.fireAt).toSet(), {
         DateTime(2026, 9, 20, 20),
       });
     });
@@ -337,13 +467,23 @@ void main() {
     ]) {
       test('a 07:00 result and reminder on the week\'s last day fire at 07:00 '
           'on ${date.toIso8601String()}', () {
+        // Two checks: one check's two at one instant would be one (DW).
         final plan = planOf([
           checkOf(
+            id: 'c1',
             result: const CheckNotice(on: true, minute: 7 * 60),
+          ),
+          checkOf(
+            id: 'c2',
+            result: const CheckNotice(minute: 7 * 60),
             reminder: reminderOf(0, minute: 7 * 60),
           ),
         ], at: DateTime(date.year, date.month, date.day - 1, 12));
 
+        expect(plan.take(2).map((fire) => fire.notice), [
+          CheckNoticeKind.result,
+          CheckNoticeKind.reminder,
+        ]);
         for (final fire in plan.take(2)) {
           expect(fire.periodEnd, date);
           expect(fire.fireAt.day, date.day);
