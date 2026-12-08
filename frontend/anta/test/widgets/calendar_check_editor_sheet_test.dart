@@ -389,6 +389,106 @@ void main() {
     });
   });
 
+  group('a copy (Duplicate)', () {
+    testWidgets('a paused template with left-out days and both notices on '
+        'opens "New check" filled with what it judges, no Delete', (
+      tester,
+    ) async {
+      final robot = CheckEditorRobot(tester);
+      await robot.show(template: stored, input: input);
+      expect(find.text('New check'), findsOneWidget);
+      expect(robot.name, 'Gym');
+      expect(robot.ruleCount, 2);
+      expect(robot.rule(0).label, 'Cardio');
+      expect(robot.rule(1).label, 'Running');
+      expect(robot.valueOf(SemanticsIds.checkEditorMatch), 'Any rule');
+      expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Month');
+      expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Mar 3, 2026');
+      expect(robot.hasDelete, isFalse);
+      expect(robot.carrier(SemanticsIds.checkEditorResult), findsNothing);
+      expect(robot.carrier(SemanticsIds.checkEditorReminder), findsNothing);
+      expect(robot.canSave, isTrue, reason: 'an untouched copy may save');
+    });
+
+    testWidgets('Save untouched hands back a new check: no id, today\'s '
+        'creation, on, no left-out day, notices off', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(template: stored, input: input);
+      await robot.save();
+      final saved = outcome.saved!;
+      expect(saved.id, '');
+      expect(saved.createdAt, today);
+      expect(saved.enabled, isTrue);
+      expect(saved.excused, isEmpty);
+      expect(saved.result, const CheckNotice());
+      expect(saved.reminder, const CheckNotice());
+      expect(saved.sortOrder, 0);
+      expect(saved.name, stored.name);
+      expect(saved.rules, stored.rules);
+      expect(saved.match, stored.match);
+      expect(saved.period, stored.period);
+      expect(saved.start, stored.start);
+      expect(saved.startDay, stored.startDay);
+    });
+
+    testWidgets('✕ on an untouched copy leaves without asking and returns '
+        'null', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(template: stored, input: input);
+      await robot.close();
+      expect(robot.isAskingToDiscard, isFalse);
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('a changed copy asks before leaving', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(template: stored, input: input);
+      await robot.typeName('Gym copy');
+      await robot.close();
+      expect(robot.isAskingToDiscard, isTrue);
+      await robot.discard();
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('a template whose rule has a problem holds Save with the '
+        'reason', (tester) async {
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(
+        template: withRules([
+          const CheckRule(categoryIds: {'gone'}, target: 5),
+        ]),
+        input: input,
+      );
+      expect(robot.canSave, isFalse);
+      expect(robot.saveHint, 'Needs a category');
+      expect(outcome.returned, isFalse);
+    });
+
+    testWidgets('at the cap Save says the cap\'s sentence and the form '
+        'stays', (tester) async {
+      CalendarChecks.updateCache(
+        List.unmodifiable([
+          for (var i = 0; i < CheckMetrics.maxChecks; i++)
+            CalendarCheck(id: 'k$i', rules: const [cardio5], createdAt: today),
+        ]),
+      );
+      final robot = CheckEditorRobot(tester);
+      final outcome = await robot.show(template: stored, input: input);
+      await robot.save();
+      expect(
+        find.text(en.calendarCheckAddFull(CheckMetrics.maxChecks)),
+        findsOneWidget,
+      );
+      expect(outcome.returned, isFalse);
+      expect(robot.isOpen, isTrue);
+      expect(robot.name, 'Gym');
+      OverlaySnackbar.hide();
+      await tester.pumpAndSettle();
+    });
+  });
+
   group('rules', () {
     testWidgets('four rules disable Add, announced disabled', (tester) async {
       final handle = tester.ensureSemantics();

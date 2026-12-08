@@ -11353,6 +11353,24 @@ abstract class AppLocalizations {
   /// **'{kept} of {total} kept'**
   String calendarCheckKeptCount(int kept, int total);
 
+  /// A check's page, the bar's menu: stop judging and notifying this check until it is resumed
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get calendarCheckPause;
+
+  /// A check's page, the bar's menu: judge and notify a paused check again
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get calendarCheckResume;
+
+  /// A check's page, the bar's menu: open the check editor on a new check copied from this one
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate'**
+  String get calendarCheckDuplicate;
+
   /// Screen reader hint of a check row that needs a category: tapping it opens the check's editor
   ///
   /// In en, this message translates to:

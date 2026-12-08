@@ -7010,6 +7010,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get calendarCheckPause => 'Pause';
+
+  @override
+  String get calendarCheckResume => 'Resume';
+
+  @override
+  String get calendarCheckDuplicate => 'Duplicate';
+
+  @override
   String get calendarCheckOpensEditorHint => 'Opens the editor';
 
   @override

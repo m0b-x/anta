@@ -62,6 +62,7 @@ class CheckEditorRobot {
   /// follows the platform's, so a test can change it under the open sheet.
   Future<CheckEditorOutcome> show({
     CalendarCheck? initial,
+    CalendarCheck? template,
     required CheckReportInput input,
     Locale? locale = const Locale('en'),
     double? textScale,
@@ -100,6 +101,7 @@ class CheckEditorRobot {
                 outcome.result = await CalendarCheckEditorSheet.show(
                   context,
                   initial: initial,
+                  template: template,
                   input: input,
                   appearance: const CalendarAppearance(),
                 );

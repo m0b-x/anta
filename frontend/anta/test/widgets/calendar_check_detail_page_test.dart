@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/calendar_checks/calendar_checks_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
+import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -32,10 +35,14 @@ import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/report_labels.dart';
+import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_period_sheet.dart';
+import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../database/support/db_test_support.dart';
+import 'support/calendar_check_editor_robot.dart';
 
 /// A calendar bloc kept from the event store, which a widget test under
 /// FakeAsync must not open.
@@ -81,19 +88,69 @@ class _PublishingStore implements CalendarCheckService {
   }
 
   @override
+  Future<CalendarCheck?> create(CalendarCheck draft) async {
+    final check = draft.copyWith(id: 'copy-${CalendarChecks.all.length}');
+    CalendarChecks.updateCache(
+      List.unmodifiable([...CalendarChecks.all, check]),
+    );
+    return check;
+  }
+
+  @override
+  Future<bool> setEnabled(String id, bool enabled) async {
+    if (CalendarChecks.byId(id) == null) return false;
+    CalendarChecks.updateCache(
+      List.unmodifiable([
+        for (final live in CalendarChecks.all)
+          live.id == id ? live.copyWith(enabled: enabled) : live,
+      ]),
+    );
+    return true;
+  }
+
+  @override
+  Future<void> delete(String id) async => CalendarChecks.updateCache(
+    List.unmodifiable(CalendarChecks.all.where((check) => check.id != id)),
+  );
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Every event the list's bloc is handed, in order.
+class _ChecksEvents extends BlocObserver {
+  final List<Object?> events = [];
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    if (bloc is CalendarChecksBloc) events.add(event);
+  }
+
+  /// How many times the list was asked again ([CalendarChecksBloc.askAgain]).
+  int get asks => events
+      .where((event) => event is ChecksResumed || event is ChecksDayChanged)
+      .length;
 }
 
 /// Counts the routes that leave the navigator.
 class _LeaveCounter extends NavigatorObserver {
   var count = 0;
 
-  @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => count++;
+  /// The pages among them: a menu, a dialog or a sheet closing is none.
+  var pages = 0;
 
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      count++;
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    count++;
+    if (route is PageRoute) pages++;
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    count++;
+    if (route is PageRoute) pages++;
+  }
 }
 
 /// A check's page, the shell (`docs/calendar-checks-roadmap.md` S4a): the
@@ -191,6 +248,7 @@ void main() {
     Locale locale = const Locale('en'),
     double? textScale,
     Size surface = const Size(360, 780),
+    bool dark = false,
     FutureOr<SettingsService>? settings,
     FutureOr<CalendarCheckService>? checks,
   }) async {
@@ -205,6 +263,8 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: dark ? ThemeMode.dark : ThemeMode.light,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: locale,
@@ -584,6 +644,561 @@ void main() {
       await settle(tester);
       await tester.pumpAndSettle();
       expect(sheet(), findsNothing);
+    });
+  });
+
+  group('the bar\'s actions (S4c-2)', () {
+    late _ChecksEvents log;
+    late BlocObserver previous;
+
+    setUp(() {
+      previous = Bloc.observer;
+      log = _ChecksEvents();
+      Bloc.observer = log;
+    });
+
+    tearDown(() => Bloc.observer = previous);
+
+    Finder editor() => find.byType(CalendarCheckEditorSheet);
+    Finder page() => find.byType(CalendarCheckDetailPage);
+
+    IconButton editButton(WidgetTester tester) => tester.widget<IconButton>(
+      find.descendant(
+        of: byId(SemanticsIds.checkDetailEdit),
+        matching: find.byType(IconButton),
+      ),
+    );
+
+    PopupMenuButton<Object?> moreButton(WidgetTester tester) =>
+        tester.widget<PopupMenuButton<Object?>>(
+          find.descendant(
+            of: byId(SemanticsIds.checkDetailMore),
+            matching: find.byWidgetPredicate((w) => w is PopupMenuButton),
+          ),
+        );
+
+    Future<void> openMenu(WidgetTester tester) async {
+      await tester.tap(byId(SemanticsIds.checkDetailMore));
+      await tester.pumpAndSettle();
+    }
+
+    /// The open menu's row [id]: its label and whether both the item and
+    /// its row are live.
+    ({String label, IconData? icon, bool enabled}) row(
+      WidgetTester tester,
+      String id,
+    ) {
+      final rowFinder = find.byWidgetPredicate(
+        (w) => w is FormMenuItemRow && w.identifier == id,
+      );
+      final drawn = tester.widget<FormMenuItemRow>(rowFinder);
+      final item = tester.widget<PopupMenuItem<Object?>>(
+        find.ancestor(
+          of: rowFinder,
+          matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+        ),
+      );
+      expect(drawn.enabled, item.enabled, reason: '$id drawn as it acts');
+      return (label: drawn.label, icon: drawn.icon, enabled: item.enabled);
+    }
+
+    Future<void> pick(WidgetTester tester, String id) async {
+      await openMenu(tester);
+      await tester.tap(byId(id));
+      await settle(tester);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> hideMessage(WidgetTester tester) async {
+      OverlaySnackbar.hide();
+      await tester.pumpAndSettle();
+    }
+
+    List<T> sent<T>() => log.events.whereType<T>().toList();
+
+    testWidgets('Edit and ⋮ carry their ids and tooltips, live once a '
+        'readable check is shown', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      final edit = editButton(tester);
+      expect(edit.tooltip, en.calendarCheckEdit);
+      expect(edit.onPressed, isNotNull);
+      expect((edit.icon as Icon).icon, Icons.edit_outlined);
+      expect(edit.iconSize, AppBarMetrics.glyphSize);
+      final more = moreButton(tester);
+      expect(more.enabled, isTrue);
+      expect(more.iconSize, AppBarMetrics.glyphSize);
+
+      await openMenu(tester);
+      expect(row(tester, SemanticsIds.checkDetailPause), (
+        label: en.calendarCheckPause,
+        icon: Icons.pause_rounded,
+        enabled: true,
+      ));
+      expect(row(tester, SemanticsIds.checkDetailDuplicate), (
+        label: en.calendarCheckDuplicate,
+        icon: Icons.content_copy_rounded,
+        enabled: true,
+      ));
+      expect(row(tester, SemanticsIds.checkDetailDelete), (
+        label: en.delete,
+        icon: Icons.delete_outline_rounded,
+        enabled: true,
+      ));
+      final delete = tester.widget<FormMenuItemRow>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is FormMenuItemRow &&
+              w.identifier == SemanticsIds.checkDetailDelete,
+        ),
+      );
+      expect(delete.color, AppTheme.light().colorScheme.error);
+      // In order: Pause, Duplicate, a divider, Delete.
+      double top(String id) => tester.getTopLeft(byId(id)).dy;
+      expect(
+        top(SemanticsIds.checkDetailPause),
+        lessThan(top(SemanticsIds.checkDetailDuplicate)),
+      );
+      expect(
+        top(SemanticsIds.checkDetailDuplicate),
+        lessThan(top(SemanticsIds.checkDetailDelete)),
+      );
+      expect(find.byType(PopupMenuDivider), findsOneWidget);
+    });
+
+    testWidgets('Edit opens the editor on the live check, and its save '
+        'reaches the list\'s bloc', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      final renamed = named.copyWith(name: 'Leg day, heavy');
+      seed([renamed, unnamed]);
+      await settle(tester);
+
+      await tester.tap(byId(SemanticsIds.checkDetailEdit));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CalendarCheckEditorSheet>(editor()).initial,
+        renamed,
+      );
+      final robot = CheckEditorRobot(tester);
+      await robot.typeName('Squats');
+      await robot.save();
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      final save = sent<ChecksSaveRequested>().single;
+      expect(save.check.id, 'named');
+      expect(save.check.name, 'Squats');
+      expect(CalendarChecks.byId('named')!.name, 'Squats');
+      expect(editor(), findsNothing);
+      expect(page(), findsOneWidget);
+      expect(leaves.pages, 0);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+    });
+
+    testWidgets('a refused edit is said once, and the page stays', (
+      tester,
+    ) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await tester.tap(byId(SemanticsIds.checkDetailEdit));
+      await tester.pumpAndSettle();
+      final robot = CheckEditorRobot(tester);
+      await robot.typeName('Squats');
+      await robot.save();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksSaveRequested>(), hasLength(1));
+      expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+      expect(page(), findsOneWidget);
+      await hideMessage(tester);
+    });
+
+    testWidgets('two presses of Edit in one frame open one editor', (
+      tester,
+    ) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      final edit = editButton(tester);
+      edit.onPressed!();
+      edit.onPressed!();
+      await tester.pumpAndSettle();
+      expect(editor(), findsOneWidget);
+    });
+
+    testWidgets('the editor\'s Delete reaches the list\'s bloc and the page '
+        'leaves on the check gone', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await tester.tap(byId(SemanticsIds.checkDetailEdit));
+      await tester.pumpAndSettle();
+      await CheckEditorRobot(tester).delete();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksDeleteRequested>().single.id, 'named');
+      expect(page(), findsNothing);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(leaves.pages, 1);
+      expect(find.text(en.calendarCheckDeleteFailed), findsNothing);
+    });
+
+    testWidgets('Pause on an enabled check asks for paused; then Resume asks '
+        'for enabled', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailPause);
+      expect(
+        sent<ChecksEnabledRequested>().single,
+        const ChecksEnabledRequested('named', false),
+      );
+      expect(CalendarChecks.byId('named')!.enabled, isFalse);
+
+      await openMenu(tester);
+      expect(row(tester, SemanticsIds.checkDetailPause), (
+        label: en.calendarCheckResume,
+        icon: Icons.play_arrow_rounded,
+        enabled: true,
+      ));
+      await tester.tap(byId(SemanticsIds.checkDetailPause));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(
+        sent<ChecksEnabledRequested>().last,
+        const ChecksEnabledRequested('named', true),
+      );
+      expect(CalendarChecks.byId('named')!.enabled, isTrue);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+    });
+
+    testWidgets('a paused check reads Resume', (tester) async {
+      seed([named.copyWith(enabled: false), unnamed]);
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await openMenu(tester);
+      expect(
+        row(tester, SemanticsIds.checkDetailPause).label,
+        en.calendarCheckResume,
+      );
+    });
+
+    testWidgets('a refused pause is said once', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailPause);
+      expect(sent<ChecksEnabledRequested>(), hasLength(1));
+      expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+      expect(page(), findsOneWidget);
+      await hideMessage(tester);
+    });
+
+    testWidgets('Duplicate opens "New check" filled from the check; a taken '
+        'save leaves for the Checks page, which lists both', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailDuplicate);
+      final sheet = tester.widget<CalendarCheckEditorSheet>(editor());
+      expect(sheet.initial, isNull);
+      expect(sheet.template, named);
+      expect(
+        find.descendant(of: editor(), matching: find.text(en.calendarCheckNew)),
+        findsOneWidget,
+      );
+      final robot = CheckEditorRobot(tester);
+      expect(robot.name, 'Leg day');
+      await robot.save();
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      final save = sent<ChecksSaveRequested>().single;
+      expect(save.check.id, isEmpty);
+      expect(save.check.rules, named.rules);
+      expect(page(), findsNothing);
+      expect(leaves.pages, 1);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(byId(SemanticsIds.checksRow('named')), findsOneWidget);
+      expect(byId(SemanticsIds.checksRow('copy-2')), findsOneWidget);
+    });
+
+    testWidgets('Duplicate left by ✕ keeps the page and writes nothing', (
+      tester,
+    ) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailDuplicate);
+      await CheckEditorRobot(tester).close();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksSaveRequested>(), isEmpty);
+      expect(page(), findsOneWidget);
+      expect(leaves.pages, 0);
+    });
+
+    testWidgets('a refused copy keeps the page and is said once', (
+      tester,
+    ) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailDuplicate);
+      await CheckEditorRobot(tester).save();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksSaveRequested>(), hasLength(1));
+      expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+      expect(page(), findsOneWidget);
+      expect(leaves.pages, 0);
+      await hideMessage(tester);
+    });
+
+    testWidgets('Duplicate is disabled in place with the list full', (
+      tester,
+    ) async {
+      seed([
+        named,
+        for (var i = 1; i < CheckMetrics.maxChecks; i++) check('k$i'),
+      ]);
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await openMenu(tester);
+      expect(row(tester, SemanticsIds.checkDetailDuplicate).enabled, isFalse);
+      expect(row(tester, SemanticsIds.checkDetailPause).enabled, isTrue);
+    });
+
+    testWidgets('Delete asks first: cancelled sends nothing; confirmed sends '
+        'the delete and the page leaves', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailDelete);
+      expect(find.text(en.calendarCheckDeleteTitle), findsOneWidget);
+      expect(find.text(en.calendarCheckDeleteBody), findsOneWidget);
+      await tester.tap(byId(SemanticsIds.sheetCancel));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksDeleteRequested>(), isEmpty);
+      expect(page(), findsOneWidget);
+
+      await pick(tester, SemanticsIds.checkDetailDelete);
+      await tester.tap(byId(SemanticsIds.sheetConfirm));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksDeleteRequested>().single.id, 'named');
+      expect(page(), findsNothing);
+      expect(leaves.pages, 1);
+      expect(find.text(en.calendarCheckDeleteFailed), findsNothing);
+    });
+
+    testWidgets('a refused delete is said once with the delete\'s words', (
+      tester,
+    ) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await pick(tester, SemanticsIds.checkDetailDelete);
+      await tester.tap(byId(SemanticsIds.sheetConfirm));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksDeleteRequested>(), hasLength(1));
+      expect(find.text(en.calendarCheckDeleteFailed), findsOneWidget);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      expect(page(), findsOneWidget);
+      await hideMessage(tester);
+    });
+
+    Future<void> expectHeldButDelete(WidgetTester tester) async {
+      expect(editButton(tester).onPressed, isNull);
+      expect(byId(SemanticsIds.checkDetailEdit), findsOneWidget);
+      expect(moreButton(tester).enabled, isTrue);
+      await openMenu(tester);
+      expect(row(tester, SemanticsIds.checkDetailPause).enabled, isFalse);
+      expect(row(tester, SemanticsIds.checkDetailDuplicate).enabled, isFalse);
+      expect(row(tester, SemanticsIds.checkDetailDelete).enabled, isTrue);
+    }
+
+    testWidgets('before the first shown state: Edit, Pause and Duplicate '
+        'held in place, Delete live', (tester) async {
+      await openChecks(tester, settings: Completer<SettingsService>().future);
+      await openCheck(tester, 'named');
+      await expectHeldButDelete(tester);
+    });
+
+    testWidgets('a check made by a newer version: Edit, Pause and Duplicate '
+        'held in place, Delete live and sent', (tester) async {
+      seed([
+        CalendarCheck(
+          id: 'newer',
+          rules: const [],
+          isReadable: false,
+          createdAt: DateTime.utc(2026, 1, 1),
+        ),
+      ]);
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'newer');
+      await expectHeldButDelete(tester);
+      await tester.tap(byId(SemanticsIds.checkDetailDelete));
+      await tester.pumpAndSettle();
+      await tester.tap(byId(SemanticsIds.sheetConfirm));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sent<ChecksDeleteRequested>().single.id, 'newer');
+      expect(page(), findsNothing);
+    });
+
+    group('once the editor has closed the list is asked again once', () {
+      testWidgets('Edit left by ✕', (tester) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await tester.tap(byId(SemanticsIds.checkDetailEdit));
+        await tester.pumpAndSettle();
+        final before = log.asks;
+        await CheckEditorRobot(tester).close();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(log.asks - before, 1);
+      });
+
+      testWidgets('Edit saved: behind the relist the store queued', (
+        tester,
+      ) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await tester.tap(byId(SemanticsIds.checkDetailEdit));
+        await tester.pumpAndSettle();
+        final from = log.events.length;
+        final robot = CheckEditorRobot(tester);
+        await robot.typeName('Squats');
+        await robot.save();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        final after = log.events.sublist(from);
+        final asks = [
+          for (final (i, event) in after.indexed)
+            if (event is ChecksResumed || event is ChecksDayChanged) i,
+        ];
+        final relist = after.lastIndexWhere((e) => e is ChecksStoreChanged);
+        expect(relist, isNonNegative);
+        expect(asks, [greaterThan(relist)]);
+      });
+
+      testWidgets('Edit refused: once, and the refusal still says so', (
+        tester,
+      ) async {
+        await openChecks(tester);
+        await openCheck(tester, 'named');
+        await tester.tap(byId(SemanticsIds.checkDetailEdit));
+        await tester.pumpAndSettle();
+        final before = log.asks;
+        final robot = CheckEditorRobot(tester);
+        await robot.typeName('Squats');
+        await robot.save();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(log.asks - before, 1);
+        expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+        await hideMessage(tester);
+      });
+
+      testWidgets('Duplicate left by ✕', (tester) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailDuplicate);
+        final before = log.asks;
+        await CheckEditorRobot(tester).close();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(log.asks - before, 1);
+      });
+
+      testWidgets('Duplicate taken: the flow\'s one, then the Checks page\'s '
+          'own as the page leaves over it', (tester) async {
+        await openChecks(tester, checks: _PublishingStore());
+        await openCheck(tester, 'named');
+        await pick(tester, SemanticsIds.checkDetailDuplicate);
+        final before = log.asks;
+        await CheckEditorRobot(tester).save();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(page(), findsNothing);
+        expect(log.asks - before, 2);
+      });
+    });
+
+    group('looks', () {
+      /// Every label of the bar and the open menu: drawn whole, on screen.
+      void expectWhole(WidgetTester tester, List<String> labels) {
+        final screen = Offset.zero & tester.view.physicalSize;
+        for (final label in labels) {
+          final text = find.text(label);
+          expect(text, findsOneWidget, reason: label);
+          final paragraph = tester.renderObject<RenderParagraph>(text);
+          expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+          final rect = tester.getRect(text);
+          expect(screen.contains(rect.topLeft), isTrue, reason: label);
+          expect(rect.right, lessThanOrEqualTo(screen.right), reason: label);
+        }
+      }
+
+      testWidgets('German at 2.0 on 360 × 780: the bar and the open menu, '
+          'nothing overflows, no label cut', (tester) async {
+        final de = lookupAppLocalizations(const Locale('de'));
+        await openChecks(tester, locale: const Locale('de'), textScale: 2.0);
+        await openCheck(tester, 'named');
+        expect(tester.takeException(), isNull);
+        await openMenu(tester);
+        expect(tester.takeException(), isNull);
+        expectWhole(tester, [
+          de.calendarCheckPause,
+          de.calendarCheckDuplicate,
+          de.delete,
+        ]);
+      });
+
+      testWidgets('dark: a paused check\'s menu reads Resume, Delete in '
+          'error', (tester) async {
+        seed([named.copyWith(enabled: false), unnamed]);
+        await openChecks(tester, dark: true);
+        await openCheck(tester, 'named');
+        await openMenu(tester);
+        expect(
+          row(tester, SemanticsIds.checkDetailPause).label,
+          en.calendarCheckResume,
+        );
+        final delete = tester.widget<FormMenuItemRow>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is FormMenuItemRow &&
+                w.identifier == SemanticsIds.checkDetailDelete,
+          ),
+        );
+        expect(delete.color, AppTheme.dark().colorScheme.error);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Romanian', (tester) async {
+        final ro = lookupAppLocalizations(const Locale('ro'));
+        await openChecks(tester, locale: const Locale('ro'));
+        await openCheck(tester, 'named');
+        expect(editButton(tester).tooltip, ro.calendarCheckEdit);
+        await openMenu(tester);
+        expectWhole(tester, [
+          ro.calendarCheckPause,
+          ro.calendarCheckDuplicate,
+          ro.delete,
+        ]);
+      });
+
+      testWidgets('the guidelines with the menu closed and open', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await openChecks(tester);
+        await openCheck(tester, 'named');
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await openMenu(tester);
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        handle.dispose();
+      });
     });
   });
 

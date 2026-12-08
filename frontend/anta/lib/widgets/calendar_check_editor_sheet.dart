@@ -65,6 +65,13 @@ class CalendarCheckEditorSheet extends StatefulWidget {
   /// action (AC).
   final CalendarCheck? initial;
 
+  /// A check to copy (a check page's Duplicate), never with [initial]: the
+  /// form is a new check's, opened filled with what the template says the
+  /// check judges — its name, rules, match, period and start — and nothing
+  /// it holds as a check of its own: no id, no left-out day, no notice (a
+  /// new check arms nothing), the switch on, created on the sheet's today.
+  final CalendarCheck? template;
+
   /// The caller's snapshot of the calendar: its day is the sheet's today —
   /// a new check's creation, a new check's "this week", the date picker's
   /// bounds — and the rule sheet's number preview reads it.
@@ -77,13 +84,20 @@ class CalendarCheckEditorSheet extends StatefulWidget {
   CalendarCheckEditorSheet({
     super.key,
     required this.initial,
+    this.template,
     required this.input,
     required this.appearance,
-  }) : assert(initial?.isReadable ?? true, 'an unreadable check is not edited');
+  }) : assert(initial?.isReadable ?? true, 'an unreadable check is not edited'),
+       assert(initial == null || template == null, 'an edit or a copy'),
+       assert(
+         template?.isReadable ?? true,
+         'an unreadable check is not copied',
+       );
 
   static Future<CalendarCheckEditorResult?> show(
     BuildContext context, {
     required CalendarCheck? initial,
+    CalendarCheck? template,
     required CheckReportInput input,
     required CalendarAppearance appearance,
   }) {
@@ -103,6 +117,7 @@ class CalendarCheckEditorSheet extends StatefulWidget {
           heightFactor: FormMetrics.sheetHeightFactor,
           child: CalendarCheckEditorSheet(
             initial: initial,
+            template: template,
             input: input,
             appearance: appearance,
           ),
@@ -156,8 +171,23 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   @override
   void initState() {
     super.initState();
+    final template = widget.template;
     _base =
-        widget.initial ?? CalendarCheck(id: '', createdAt: widget.input.today);
+        widget.initial ??
+        (template == null
+            ? CalendarCheck(id: '', createdAt: widget.input.today)
+            // Field by field, never the template's copyWith: a field the
+            // model gains later must not ride along into the copy unseen.
+            : CalendarCheck(
+                id: '',
+                name: template.name,
+                period: template.period,
+                match: template.match,
+                rules: template.rules,
+                start: template.start,
+                startDay: template.startDay,
+                createdAt: widget.input.today,
+              ));
     _nameController = TextEditingController(text: _base.name);
     _rules = [..._base.rules];
     _match = _base.match;

@@ -8878,6 +8878,18 @@
       }
     }
   },
+  "calendarCheckPause": "Pause",
+  "@calendarCheckPause": {
+    "description": "A check's page, the bar's menu: stop judging and notifying this check until it is resumed"
+  },
+  "calendarCheckResume": "Resume",
+  "@calendarCheckResume": {
+    "description": "A check's page, the bar's menu: judge and notify a paused check again"
+  },
+  "calendarCheckDuplicate": "Duplicate",
+  "@calendarCheckDuplicate": {
+    "description": "A check's page, the bar's menu: open the check editor on a new check copied from this one"
+  },
   "calendarCheckOpensEditorHint": "Opens the editor",
   "@calendarCheckOpensEditorHint": {
     "description": "Screen reader hint of a check row that needs a category: tapping it opens the check's editor"

@@ -184,6 +184,26 @@ class _FakeStore implements CalendarCheckService {
     );
   }
 
+  /// Every pause or resume asked for, in order; each is refused while
+  /// [refusesEnable] is set.
+  final List<(String, bool)> enables = [];
+  bool refusesEnable = false;
+
+  @override
+  Future<bool> setEnabled(String id, bool enabled) async {
+    final failure = failWith;
+    if (failure != null) throw failure;
+    enables.add((id, enabled));
+    if (refusesEnable) return false;
+    CalendarChecks.updateCache(
+      List.unmodifiable([
+        for (final live in CalendarChecks.all)
+          live.id == id ? live.copyWith(enabled: enabled) : live,
+      ]),
+    );
+    return true;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -2134,6 +2154,201 @@ void main() {
       expect(written, isTrue);
       expect(CalendarChecks.byId(made.id), isNull);
       expect(listed(bloc), [kept.name]);
+    });
+
+    test('a pause asks the store for the id and the value wanted, and a '
+        'second press before the first has landed asks the same', () async {
+      seed([weekly]);
+      final fake = _FakeStore();
+      final bloc = build(_RecordingService(), checks: fake);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      final first = _Answer();
+      final second = _Answer();
+      bloc
+        ..add(ChecksEnabledRequested(weekly.id, false, done: first))
+        ..add(ChecksEnabledRequested(weekly.id, false, done: second));
+      expect(await first.future, isTrue);
+      expect(await second.future, isTrue);
+      await pumpEventQueue();
+      expect(fake.enables, [(weekly.id, false), (weekly.id, false)]);
+      expect(CalendarChecks.byId(weekly.id)!.enabled, isFalse);
+      expect([first.completions, second.completions], [1, 1]);
+    });
+
+    test('a pause and a resume land in the store and relist through its '
+        'change, the write emitting nothing', () async {
+      final made = (await store.create(draft('Cardio')))!;
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+      transitions.all.clear();
+
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksEnabledRequested(made.id, false, done: done),
+        ),
+        isTrue,
+      );
+      expect(CalendarChecks.byId(made.id)!.enabled, isFalse);
+      expect(ready(bloc).summaries.single.check.enabled, isFalse);
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksEnabledRequested(made.id, true, done: done),
+        ),
+        isTrue,
+      );
+      expect(CalendarChecks.byId(made.id)!.enabled, isTrue);
+      expect(ready(bloc).summaries.single.check.enabled, isTrue);
+      expect(
+        transitions.all.where((t) => t.event is ChecksEnabledRequested),
+        isEmpty,
+      );
+      expect(
+        transitions.all.where((t) => t.event is ChecksStoreChanged),
+        isNotEmpty,
+      );
+    });
+
+    test('a pause the store refuses answers false', () async {
+      seed([weekly]);
+      final fake = _FakeStore()..refusesEnable = true;
+      final bloc = build(_RecordingService(), checks: fake);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksEnabledRequested(weekly.id, false, done: done),
+        ),
+        isFalse,
+      );
+      expect(fake.enables, [(weekly.id, false)]);
+      expect(CalendarChecks.byId(weekly.id)!.enabled, isTrue);
+    });
+
+    test('a pause of a check that is not live is refused', () async {
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksEnabledRequested('ghost', false, done: done),
+        ),
+        isFalse,
+      );
+      expect(await db.calendarCheckDao.getAll(), isEmpty);
+    });
+
+    test('a store that throws on a pause answers false and logs it, and '
+        'the next write is still handled', () async {
+      seed([weekly]);
+      final logged = captureLog();
+      final throwing = _FakeStore()..failWith = StateError('disk');
+      final bloc = build(_RecordingService(), checks: throwing);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksEnabledRequested(weekly.id, false, done: done),
+        ),
+        isFalse,
+      );
+      expect(
+        logged.where((line) => line.contains('enable failed')),
+        hasLength(1),
+      );
+      throwing.failWith = null;
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksEnabledRequested(weekly.id, false, done: done),
+        ),
+        isTrue,
+      );
+    });
+
+    test('a pause after a database switch, with no resume between, goes '
+        'through the new database\'s store', () async {
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      final other = await openTestDatabase();
+      addTearDown(other.close);
+      DatabaseLifecycle.notifyDatabaseSwitching();
+      await pumpEventQueue();
+      final otherStore = await CalendarCheckService.forTesting(other);
+      final made = (await otherStore.create(draft('Cardio')))!;
+
+      final done = _Answer();
+      bloc.add(ChecksEnabledRequested(made.id, false, done: done));
+      expect(
+        await done.future,
+        isTrue,
+        reason: 'the old store holds no such id',
+      );
+      expect(done.completions, 1);
+      expect((await other.calendarCheckDao.getAll()).single.enabled, isFalse);
+    });
+
+    test('a pause with no answer asked for throws nothing', () async {
+      seed([weekly]);
+      final fake = _FakeStore();
+      final bloc = build(_RecordingService(), checks: fake);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      bloc.add(ChecksEnabledRequested(weekly.id, false));
+      // Handled in order: the answered one behind it lands after it.
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksEnabledRequested(weekly.id, true, done: done),
+        ),
+        isTrue,
+      );
+      expect(fake.enables, [(weekly.id, false), (weekly.id, true)]);
+    });
+
+    test('a save and a delete with no answer asked for still write', () async {
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      bloc.add(ChecksSaveRequested(draft('Cardio')));
+      // Handled in order: the answered one behind it lands after it.
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksSaveRequested(draft('Swim'), done: done),
+        ),
+        isTrue,
+      );
+      expect([
+        for (final check in CalendarChecks.all) check.name,
+      ], unorderedEquals(['Cardio', 'Swim']));
+
+      final cardio = CalendarChecks.all.firstWhere((c) => c.name == 'Cardio');
+      bloc.add(ChecksDeleteRequested(cardio.id));
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksSaveRequested(draft('Row'), done: done),
+        ),
+        isTrue,
+      );
+      expect([
+        for (final check in CalendarChecks.all) check.name,
+      ], unorderedEquals(['Swim', 'Row']));
     });
 
     test('a write queued behind a step is handled after it', () async {

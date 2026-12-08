@@ -101,7 +101,7 @@ final class ChecksSaveRequested extends ChecksEvent {
   List<Object?> get props => [check];
 }
 
-/// The editor's Delete, already confirmed there; [done] as
+/// The editor's Delete or a check page's, already confirmed there; [done] as
 /// [ChecksSaveRequested]'s.
 final class ChecksDeleteRequested extends ChecksEvent {
   final String id;
@@ -111,6 +111,21 @@ final class ChecksDeleteRequested extends ChecksEvent {
 
   @override
   List<Object?> get props => [id];
+}
+
+/// A check's page paused ([enabled] false) or resumed the check with [id]
+/// (AA); [done] as [ChecksSaveRequested]'s. It carries the value wanted,
+/// never a toggle, so a second press before the first has landed asks for
+/// the same thing rather than undoing it.
+final class ChecksEnabledRequested extends ChecksEvent {
+  final String id;
+  final bool enabled;
+  final Completer<bool>? done;
+
+  const ChecksEnabledRequested(this.id, this.enabled, {this.done});
+
+  @override
+  List<Object?> get props => [id, enabled];
 }
 
 /// The bloc's own: the next slice of the reads begun by the fold of

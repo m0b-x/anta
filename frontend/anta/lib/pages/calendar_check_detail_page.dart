@@ -7,25 +7,44 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/calendar/calendar_bloc.dart';
 import '../bloc/calendar_checks/calendar_check_detail_bloc.dart';
 import '../bloc/calendar_checks/calendar_checks_bloc.dart';
+import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
+import '../constants/app_theme.dart';
 import '../constants/calendar_categories.dart';
+import '../constants/calendar_check_metrics.dart';
 import '../constants/calendar_checks.dart';
 import '../constants/semantics_ids.dart';
+import '../controllers/check_editor_flow.dart';
 import '../controllers/event_sheets_flow.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
+import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
 import '../models/calendar_event.dart';
 import '../services/alert_keep_notice.dart';
 import '../services/calendar_check_report_service.dart';
 import '../services/settings_service.dart';
 import '../utils/calendar_check_labels.dart';
+import '../utils/custom_snackbar.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../utils/sheet_guard.dart';
+import '../widgets/app_dialogs.dart';
+import '../widgets/automation_id.dart';
 import '../widgets/calendar_check_detail_body.dart';
 import '../widgets/calendar_check_period_sheet.dart';
+import '../widgets/form_menu_item.dart';
 import '../widgets/route_subscription.dart';
 import '../widgets/unified_app_bars.dart';
+
+/// The rows of a check's ⋮, in their order.
+enum _CheckAction { pause, duplicate, delete }
+
+/// [AppTheme.menuWidth] as the floor and sized to the labels up to
+/// [AppTheme.menuMaxWidth], as the calendar's ⋮.
+const BoxConstraints _menuConstraints = BoxConstraints(
+  minWidth: AppTheme.menuWidth,
+  maxWidth: AppTheme.menuMaxWidth,
+);
 
 /// A check's own page (`docs/calendar-checks-roadmap.md` §4.9, S): one
 /// check through time, read by its own [CalendarCheckDetailBloc] under the
@@ -39,6 +58,10 @@ import '../widgets/unified_app_bars.dart';
 /// resume, so this one asks the list's bloc for it — on a resume while on
 /// top and when a page above it pops — or the day would never move. A check
 /// deleted while the page is open pops it.
+///
+/// Its bar edits, pauses, copies and deletes the check (the pages spec
+/// §3.1), every write through the list's bloc (CI): this page's bloc hears
+/// each one through the store, as any other.
 class CalendarCheckDetailPage extends StatefulWidget {
   const CalendarCheckDetailPage({super.key, required this.id})
     : _service = null,
@@ -96,6 +119,10 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// Guards the event sheets a period sheet's row opens against a double
   /// tap.
   final SheetGuard _sheetGuard = SheetGuard();
+
+  /// Edit's and Duplicate's trip through the check editor, the Checks
+  /// page's own sequence; its latch holds one editor between the two.
+  final CheckEditorFlow _editor = CheckEditorFlow();
 
   /// How many Keeps this page has heard of; an event's trip compares it at
   /// its start and after each step, as on the calendar.
@@ -170,8 +197,8 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
 
   /// Takes this page's route away — popped when it is on top, removed from
   /// under a route above it otherwise; nothing when its pop is already
-  /// running. Gone is final and emitted once, so this runs once. Called
-  /// from a listener, never during a build.
+  /// running, so a copy taken and its check gone meanwhile leave once.
+  /// Called from a listener or after a write, never during a build.
   void _leave() {
     final route = _route;
     if (!mounted || route == null || !route.isActive) return;
@@ -184,6 +211,146 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   }
 
   void _heardKeep() => _keepsHeard++;
+
+  // --- The bar ---------------------------------------------------------------
+
+  /// Whether [state] shows a check this build can read: Edit, Pause and
+  /// Duplicate are live only then, Delete whenever the page holds a check
+  /// (AC). A state that only marks a read under way holds nothing.
+  static bool _canChange(CheckDetailState state) =>
+      state is CheckDetailShown && state.check.isReadable;
+
+  void _edit() => unawaited(_editor.open(context, editing: widget.id));
+
+  /// A copy the store took is listed on the Checks page, so this page
+  /// leaves for it; an editor left, or a save refused — the flow says so —
+  /// keeps the page.
+  Future<void> _duplicate() async {
+    final taken = await _editor.open(context, copying: widget.id);
+    if (taken && mounted) _leave();
+  }
+
+  /// Asks for the opposite of the live check's switch, read at the press:
+  /// two presses before the first has landed ask for the same value.
+  Future<void> _togglePaused() async {
+    final check = CalendarChecks.byId(widget.id);
+    if (check == null || !check.isReadable || _checks.isClosed) return;
+    final done = Completer<bool>();
+    _checks.add(ChecksEnabledRequested(check.id, !check.enabled, done: done));
+    final written = await done.future;
+    if (written || !mounted) return;
+    CustomSnackbar.showError(
+      context,
+      AppLocalizations.of(context)!.calendarCheckSaveFailed,
+    );
+  }
+
+  /// Asks first, in the editor's words. A delete the store took says
+  /// nothing here: this page's bloc hears the check gone and the page
+  /// leaves, as for a delete made anywhere else.
+  Future<void> _delete() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await AppDialogs.confirm(
+      context,
+      title: l10n.calendarCheckDeleteTitle,
+      content: l10n.calendarCheckDeleteBody,
+      confirmText: l10n.delete,
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    if (CalendarChecks.byId(widget.id) == null || _checks.isClosed) return;
+    final done = Completer<bool>();
+    _checks.add(ChecksDeleteRequested(widget.id, done: done));
+    final written = await done.future;
+    if (written || !mounted) return;
+    CustomSnackbar.showError(context, l10n.calendarCheckDeleteFailed);
+  }
+
+  void _select(_CheckAction action) {
+    switch (action) {
+      case _CheckAction.pause:
+        unawaited(_togglePaused());
+      case _CheckAction.duplicate:
+        unawaited(_duplicate());
+      case _CheckAction.delete:
+        unawaited(_delete());
+    }
+  }
+
+  /// Read as the menu opens, from the state then: the switch's word, and
+  /// whether the list has room for a copy.
+  List<PopupMenuEntry<_CheckAction>> _menuItems(AppLocalizations l10n) {
+    final state = _bloc.state;
+    final live = _canChange(state);
+    final paused = state is CheckDetailShown && !state.check.enabled;
+    final canCopy = live && CalendarChecks.all.length < CheckMetrics.maxChecks;
+    return [
+      PopupMenuItem<_CheckAction>(
+        value: _CheckAction.pause,
+        height: AppTheme.menuItemHeight,
+        enabled: live,
+        child: FormMenuItemRow(
+          identifier: SemanticsIds.checkDetailPause,
+          icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          label: paused ? l10n.calendarCheckResume : l10n.calendarCheckPause,
+          enabled: live,
+        ),
+      ),
+      PopupMenuItem<_CheckAction>(
+        value: _CheckAction.duplicate,
+        height: AppTheme.menuItemHeight,
+        enabled: canCopy,
+        child: FormMenuItemRow(
+          identifier: SemanticsIds.checkDetailDuplicate,
+          icon: Icons.content_copy_rounded,
+          label: l10n.calendarCheckDuplicate,
+          enabled: canCopy,
+        ),
+      ),
+      const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+      PopupMenuItem<_CheckAction>(
+        value: _CheckAction.delete,
+        height: AppTheme.menuItemHeight,
+        child: FormMenuItemRow(
+          identifier: SemanticsIds.checkDetailDelete,
+          icon: Icons.delete_outline_rounded,
+          label: l10n.delete,
+          color: Theme.of(context).colorScheme.error,
+        ),
+      ),
+    ];
+  }
+
+  /// Edit and ⋮, always in place: held in place, never hidden, while the
+  /// state cannot take them; ⋮ is live from the first frame with a check,
+  /// since Delete is.
+  List<Widget> _actions(
+    AppLocalizations l10n,
+    CheckDetailState state,
+    CalendarCheck? check,
+  ) => [
+    AutomationId(
+      identifier: SemanticsIds.checkDetailEdit,
+      child: IconButton(
+        tooltip: l10n.calendarCheckEdit,
+        iconSize: AppBarMetrics.glyphSize,
+        icon: const Icon(Icons.edit_outlined),
+        onPressed: _canChange(state) ? _edit : null,
+      ),
+    ),
+    AutomationId(
+      identifier: SemanticsIds.checkDetailMore,
+      child: PopupMenuButton<_CheckAction>(
+        icon: const Icon(Icons.more_vert),
+        iconSize: AppBarMetrics.glyphSize,
+        enabled: check != null,
+        constraints: _menuConstraints,
+        onOpened: () => FocusManager.instance.primaryFocus?.unfocus(),
+        onSelected: _select,
+        itemBuilder: (_) => _menuItems(l10n),
+      ),
+    ),
+  ];
 
   /// A period row or a Now rule row: its sheet, over this page, while the
   /// bloc carries that period's evidence.
@@ -301,6 +468,7 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
             appBar: SettingsAppBar(
               title: check == null ? '' : labels.displayName(check),
               identifier: SemanticsIds.checkDetailTitle,
+              actions: _actions(l10n, state, check),
             ),
             body: Semantics(
               container: true,

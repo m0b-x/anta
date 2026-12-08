@@ -15,10 +15,10 @@ import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
-import '../constants/calendar_checks.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/calendar_export_controller.dart';
+import '../controllers/check_editor_flow.dart';
 import '../l10n/app_localizations.dart';
 import '../services/app_navigator.dart';
 import '../services/calendar_check_report_service.dart';
@@ -26,11 +26,9 @@ import '../services/calendar_check_service.dart';
 import '../services/settings_service.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_periods.dart';
-import '../utils/custom_snackbar.dart';
 import '../utils/report_labels.dart';
 import '../widgets/agenda_period_nav.dart';
 import '../widgets/automation_id.dart';
-import '../widgets/calendar_check_editor_sheet.dart';
 import '../widgets/calendar_check_list_row.dart';
 import '../widgets/calendar_header_menus.dart';
 import '../widgets/form_menu_item.dart';
@@ -152,9 +150,8 @@ class _ChecksViewState extends State<_ChecksView>
   /// [didPopNext] asks once on the way back (the report's rule).
   bool _covered = false;
 
-  /// Whether an editor this page asked for is opening or open: a second
-  /// press meanwhile — two taps in one frame — opens nothing.
-  bool _editing = false;
+  /// The trip through the check editor, shared with a check's page.
+  final CheckEditorFlow _editor = CheckEditorFlow();
 
   @override
   void initState() {
@@ -329,62 +326,10 @@ class _ChecksViewState extends State<_ChecksView>
     bloc.add(ChecksScalePicked(scale));
   }
 
-  /// Opens the check editor on a new check, or on the live check with
-  /// [editing] — read at the press, so one gone or no longer readable
-  /// meanwhile opens nothing — and hands what it returns to the bloc. A
-  /// write the store took says nothing, since the list shows it; one it
-  /// refused says so once.
-  ///
-  /// The list is asked again once the editor has closed, on every path: a
-  /// sheet never reaches [didPopNext], and a pattern its previews forgave
-  /// or spent moves no store. After a write the ask comes once it has
-  /// answered, behind the relist the store queued, so it finds the list
-  /// that relist made and emits nothing.
-  Future<void> _openEditor({String? editing}) async {
-    if (_editing) return;
-    final bloc = context.read<CalendarChecksBloc>();
-    final state = bloc.state;
-    final calendar = context.read<CalendarBloc>().state;
-    if (state is! ChecksShown || calendar is! CalendarPageLoaded) return;
-    final initial = editing == null ? null : CalendarChecks.byId(editing);
-    if (editing != null && (initial == null || !initial.isReadable)) return;
-    _editing = true;
-    final CalendarCheckEditorResult? result;
-    try {
-      _blur();
-      result = await CalendarCheckEditorSheet.show(
-        context,
-        initial: initial,
-        input: CalendarChecksBloc.inputOf(
-          calendar,
-          today: state.today,
-          weekStart: state.appearance.weekStart,
-        ),
-        appearance: state.appearance,
-      );
-    } finally {
-      _editing = false;
-    }
-    if (result == null || !mounted) {
-      bloc.askAgain();
-      return;
-    }
-    final l10n = AppLocalizations.of(context)!;
-    final done = Completer<bool>();
-    final String refused;
-    switch (result) {
-      case CalendarCheckEditorSaved(:final check):
-        bloc.add(ChecksSaveRequested(check, done: done));
-        refused = l10n.calendarCheckSaveFailed;
-      case CalendarCheckEditorDeleted(:final id):
-        bloc.add(ChecksDeleteRequested(id, done: done));
-        refused = l10n.calendarCheckDeleteFailed;
-    }
-    final written = await done.future;
-    bloc.askAgain();
-    if (written || !mounted) return;
-    CustomSnackbar.showError(context, refused);
-  }
+  /// The check editor on a new check, or on the live check with [editing]
+  /// ([CheckEditorFlow.open]).
+  void _openEditor({String? editing}) =>
+      unawaited(_editor.open(context, editing: editing));
 
   /// ◄ ([direction] -1) or ► (1), clicking only when the bloc's state, read
   /// at the press, takes the step: the press is acknowledged; the bloc may

@@ -7193,6 +7193,15 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get calendarCheckPause => 'Pune pe pauză';
+
+  @override
+  String get calendarCheckResume => 'Reia';
+
+  @override
+  String get calendarCheckDuplicate => 'Duplică';
+
+  @override
   String get calendarCheckOpensEditorHint => 'Deschide editorul';
 
   @override

@@ -228,15 +228,23 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         await _resume(emit);
       case ChecksReadDue(:final generation):
         await _continueReads(generation, emit);
+      // Each write is awaited before `?.`: a null [done] would skip its
+      // argument, and the write with it.
       case ChecksSaveRequested(:final check, :final done):
-        done?.complete(await _write('save', (store) => _save(store, check)));
+        final written = await _write('save', (store) => _save(store, check));
+        done?.complete(written);
       case ChecksDeleteRequested(:final id, :final done):
-        done?.complete(
-          await _write('delete', (store) async {
-            await store.delete(id);
-            return true;
-          }),
+        final written = await _write('delete', (store) async {
+          await store.delete(id);
+          return true;
+        });
+        done?.complete(written);
+      case ChecksEnabledRequested(:final id, :final enabled, :final done):
+        final written = await _write(
+          'enable',
+          (store) => store.setEnabled(id, enabled),
         );
+        done?.complete(written);
     }
   }
 
