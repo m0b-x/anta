@@ -40,7 +40,10 @@ class CheckEditorFlow {
   /// sheet never reaches the page's `didPopNext`, and a pattern its
   /// previews forgave or spent moves no store. After a write the ask comes
   /// once it has answered, behind the relist the store queued, so it finds
-  /// the list that relist made and emits nothing.
+  /// the list that relist made: after an edit it emits nothing, and after a
+  /// create it emits that list once more without the create's mark — the
+  /// bloc keeps the mark for the one list that reveals the row — which
+  /// draws nothing differently.
   Future<bool> open(
     BuildContext context, {
     String? editing,

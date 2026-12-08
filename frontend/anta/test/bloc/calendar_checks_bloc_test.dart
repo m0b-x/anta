@@ -2593,6 +2593,63 @@ void main() {
       expect(marked(states), isEmpty);
     });
 
+    test('the first ask after a create that changes nothing emits the list '
+        'once more, unmarked; the next emits nothing', () async {
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      final states = await openReady(bloc);
+      expect(
+        await write(
+          bloc,
+          (done) => ChecksSaveRequested(draft('Cardio'), done: done),
+        ),
+        isTrue,
+      );
+      final shown = ready(bloc);
+      expect(shown.created, CalendarChecks.all.single.id);
+
+      states.clear();
+      bloc.askAgain();
+      await pumpEventQueue();
+      expect(states, hasLength(1));
+      final relisted = states.single as ChecksReady;
+      expect(relisted.created, isNull);
+      expect(relisted.summaries, shown.summaries);
+
+      states.clear();
+      bloc.askAgain();
+      await pumpEventQueue();
+      expect(states, isEmpty);
+    });
+
+    test('a list that does not hold the created row keeps the mark for the '
+        'next list that does', () async {
+      final service = _RecordingService();
+      final bloc = build(service, checks: store);
+      addTearDown(bloc.close);
+      final states = await openReady(bloc);
+      states.clear();
+
+      // The relist the create queued throws: the list put back is the one
+      // from before the create.
+      service.failWith = StateError('boom');
+      expect(
+        await write(
+          bloc,
+          (done) => ChecksSaveRequested(draft('Cardio'), done: done),
+        ),
+        isTrue,
+      );
+      final made = CalendarChecks.all.single;
+      expect(ready(bloc).summaries.any((s) => s.check.id == made.id), isFalse);
+      expect(marked(states), isEmpty);
+
+      service.failWith = null;
+      bloc.askAgain();
+      await pumpEventQueue();
+      expect(marked(states).single.created, made.id);
+    });
+
     test('a refused create marks none', () async {
       for (var i = 0; i < CheckMetrics.maxChecks; i++) {
         expect(await store.create(draft('Check $i')), isNotNull);

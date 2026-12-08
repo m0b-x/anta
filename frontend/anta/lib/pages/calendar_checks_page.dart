@@ -171,6 +171,12 @@ class _ChecksViewState extends State<_ChecksView>
   String? _revealId;
   GlobalKey? _revealKey;
 
+  /// The pending check open this page is the one to serve and has not yet
+  /// served, its list not landed: dropped if the page leaves first, so the
+  /// request does not wait out its freshness and open the check later, on a
+  /// Checks page opened by hand.
+  int? _owed;
+
   /// Each revealed row's flash count: a row flashes when its count moves.
   final Map<String, int> _flashes = {};
 
@@ -190,6 +196,8 @@ class _ChecksViewState extends State<_ChecksView>
   @override
   void dispose() {
     CheckOpenNotice.instance.removeListener(_askCheckOpen);
+    final owed = _owed;
+    if (owed != null) CheckOpenNotice.instance.drop(owed);
     WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     _rowMarks.dispose();
@@ -244,19 +252,29 @@ class _ChecksViewState extends State<_ChecksView>
   /// landed and only on the Checks route the navigator collapsed onto or
   /// pushed. Taken before it is acted on, so no later list and no page
   /// mounting later replays it; a check the list does not hold — deleted
-  /// since — opens nothing, and the tap ends on this page.
+  /// since — opens nothing, and the tap ends on this page. Focus is dropped
+  /// first, as before any picker a form opens: a sheet in front keeps its
+  /// place under the check's page (decision DV), and a keyboard left up
+  /// under that page would come back on the way back. A check that must be
+  /// edited while this page's editor is already open opens nothing: the
+  /// open editor stays, with what is typed in it, and the request is spent.
   void _serveCheckOpen() {
     if (!mounted) return;
     final notice = CheckOpenNotice.instance;
     if (!notice.hasPending) return;
-    final state = context.read<CalendarChecksBloc>().state;
-    if (state is! ChecksReady) return;
     final route = _route;
     if (route != null && !AppNavigator.servesCheckOpen(route)) return;
+    final state = context.read<CalendarChecksBloc>().state;
+    if (state is! ChecksReady) {
+      _owed = notice.pendingSerial;
+      return;
+    }
+    _owed = null;
     final id = notice.take();
     if (id == null) return;
     for (final summary in state.summaries) {
       if (summary.check.id != id) continue;
+      _blur();
       _open(summary);
       return;
     }
@@ -285,12 +303,15 @@ class _ChecksViewState extends State<_ChecksView>
   /// visible, and the position first moves to an estimate in proportion to
   /// the row's place, which builds it; an estimate past the end the sliver
   /// has not measured yet is pulled back inside before the row is ensured.
+  /// A newer reveal ends this one after any wait: its scroll has cut this
+  /// one's short, so going on would scroll back or flash a row off screen.
   Future<void> _reveal(String id) async {
     final key = _revealKey = GlobalKey();
+    bool overtaken() => !identical(key, _revealKey);
     _revealId = id;
     _rowMarks.value++;
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted || !identical(key, _revealKey)) return;
+    if (!mounted || overtaken()) return;
     final ids = [
       for (final group
           in _listOf(context.read<CalendarChecksBloc>().state)?.groups ??
@@ -311,11 +332,12 @@ class _ChecksViewState extends State<_ChecksView>
           duration: duration,
           curve: Curves.easeInOut,
         );
+        if (!mounted || overtaken()) return;
       } else {
         position.jumpTo(estimate);
       }
       await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
+      if (!mounted || overtaken()) return;
       if (position.pixels > position.maxScrollExtent) {
         position.jumpTo(position.maxScrollExtent);
       }
@@ -328,7 +350,7 @@ class _ChecksViewState extends State<_ChecksView>
         curve: Curves.easeInOut,
       );
     }
-    if (!mounted) return;
+    if (!mounted || overtaken()) return;
     _flashes[id] = (_flashes[id] ?? 0) + 1;
     _rowMarks.value++;
   }

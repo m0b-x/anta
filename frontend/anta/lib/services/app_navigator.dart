@@ -1170,6 +1170,14 @@ abstract final class AppNavigator {
   /// uses, so the page reached this way restores like the one reached from
   /// the menu. The check itself is opened by that page, from
   /// `CheckOpenNotice`, once its list has landed.
+  ///
+  /// With a Checks route live and a sheet, a dialog or a menu in front of
+  /// the top page, nothing is collapsed and nothing popped (decision DV):
+  /// the sheet may hold a draft, and `navigator.pop()` asks no leave guard,
+  /// so the collapse's one pop would take the sheet and its typed text. The
+  /// check opens over what is there instead, and Back returns to the sheet.
+  /// Not [_clearAbove], which closes the draft unasked, and not opening
+  /// nothing, which would be a tap that does nothing.
   static Future<void> toCalendarChecksFromPlatform() {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
@@ -1178,7 +1186,7 @@ abstract final class AppNavigator {
         (route) => _isStamped(route, NavDestinationKind.calendarChecks),
       );
       if (index >= 0) {
-        _collapseOnto(navigator, routes, index);
+        if (routes.last.isCurrent) _collapseOnto(navigator, routes, index);
         return Future<void>.value();
       }
     }
@@ -1191,10 +1199,15 @@ abstract final class AppNavigator {
   /// Whether the Checks page on [route] is the one a pending check open is
   /// for: the last live Checks route — the one [toCalendarChecksFromPlatform]
   /// collapsed onto or pushed. Any route serves while none is known, as
-  /// [servesOverviewLook] answers.
+  /// [servesOverviewLook] answers. A route that is no longer active never
+  /// serves: a page being popped is still mounted and still hears its list
+  /// land, and with itself already out of the live routes it would read as
+  /// "none known" and open a check over a page on its way out, under a bloc
+  /// about to close.
   static bool servesCheckOpen(Route<dynamic> route) {
     final navigator = route.navigator;
     if (navigator == null) return true;
+    if (!route.isActive) return false;
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
       (candidate) => _isStamped(candidate, NavDestinationKind.calendarChecks),

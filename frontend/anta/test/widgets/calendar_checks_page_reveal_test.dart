@@ -372,6 +372,49 @@ void main() {
     expectOnScreen(tester, 'made-0');
   });
 
+  testWidgets('a newer reveal ends the older one: the row whose scroll it '
+      'cut short never flashes', (tester) async {
+    await open(tester);
+    final bloc = checksOf(tester);
+    final position = positionOf(tester);
+
+    bool flashing(String id) =>
+        highlightOf(id).evaluate().isNotEmpty &&
+        flashes(tester, highlightOf(id));
+
+    // At the end of the list the new rows are built under its edge, so the
+    // first reveal's row is on hand when the second one cuts it short.
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final start = position.pixels;
+
+    bloc.add(ChecksSaveRequested(draft('One')));
+    for (var i = 0; i < 40 && position.pixels == start; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(position.pixels, greaterThan(start), reason: 'the first scroll');
+    expect(highlightOf('made-0'), findsOneWidget);
+
+    bloc.add(ChecksSaveRequested(draft('Two')));
+    var one = false;
+    var two = false;
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      one = one || flashing('made-0');
+      two = two || flashing('made-1');
+    }
+    await tester.pumpAndSettle();
+    expect(one, isFalse);
+    expect(two, isTrue);
+    expectOnScreen(tester, 'made-1');
+  });
+
   testWidgets('an edit reveals nothing', (tester) async {
     await open(tester);
     final position = positionOf(tester);

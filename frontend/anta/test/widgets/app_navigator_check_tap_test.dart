@@ -83,6 +83,42 @@ void main() {
     expect(AppNavigator.servesCheckOpen(lower), isFalse);
   });
 
+  testWidgets('with a sheet in front of the top page nothing is popped or '
+      'removed', (tester) async {
+    await pumpApp(tester);
+    await push(tester, pageRoute('checks', destination: checks));
+    final check = await push(tester, pageRoute('a check'));
+    unawaited(
+      showModalBottomSheet<void>(
+        context: tester.element(find.text('a check')),
+        builder: (_) => const SizedBox(height: 120, child: Text('a sheet')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    observer.clear();
+
+    unawaited(AppNavigator.toCalendarChecksFromPlatform());
+    await tester.pumpAndSettle();
+
+    expect(find.text('a sheet'), findsOneWidget);
+    expect(check.isActive, isTrue);
+    expect(observer.pushed, isEmpty);
+    expect(observer.popped, isEmpty);
+    expect(observer.removed, isEmpty);
+  });
+
+  testWidgets('a Checks route on its way out never serves', (tester) async {
+    await pumpApp(tester);
+    final route = await push(tester, pageRoute('checks', destination: checks));
+    expect(AppNavigator.servesCheckOpen(route), isTrue);
+
+    AppNavigator.navigatorKey.currentState!.pop();
+    await tester.pump();
+    expect(find.text('checks'), findsOneWidget, reason: 'still popping');
+    expect(AppNavigator.servesCheckOpen(route), isFalse);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('with none open pushes a route stamped as the Checks page', (
     tester,
   ) async {

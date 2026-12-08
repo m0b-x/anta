@@ -460,11 +460,16 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// Lists the checks the current context asks for. A context that moved
   /// nothing the fold reads emits the last list again under the current
   /// look — an equal state, which emit drops — so a calendar state that
-  /// changed nothing never flickers the page; while that list is still
-  /// being read, its reads go on. [dim] emits Folding first and waits a
-  /// frame: the band titles the new timeframe at once, and a route's first
-  /// frame never waits on a fold. A picked scale still to store is stored
-  /// once a list of its scale lands ([_storeLanded]).
+  /// changed nothing never flickers the page. The one exception is the
+  /// first such ask after a create: the list on screen is the marked one
+  /// ([_marked]) and [_lastReady] the unmarked, so the relist is emitted
+  /// once, unmarked, and draws nothing differently; the mark stays in the
+  /// state's equality so that a marked list is never dropped as equal to
+  /// the one before it. While the last list is still being read, its reads
+  /// go on. [dim] emits Folding first and waits a frame: the band titles
+  /// the new timeframe at once, and a route's first frame never waits on a
+  /// fold. A picked scale still to store is stored once a list of its scale
+  /// lands ([_storeLanded]).
   Future<void> _fold(Emitter<ChecksState> emit, {bool dim = true}) async {
     final context = _context();
     if (context == null) return;

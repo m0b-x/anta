@@ -33,9 +33,11 @@ import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
+import 'package:anta/widgets/calendar_check_period_sheet.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import 'support/calendar_check_editor_robot.dart';
 
 /// A calendar bloc kept from the event store, which a widget test under
 /// FakeAsync must not open.
@@ -189,7 +191,25 @@ void main() {
       .state;
 
   /// The page on a route stamped as the real push stamps it.
-  Future<void> open(WidgetTester tester) async {
+  Route<void> checksRoute() => MaterialPageRoute<void>(
+    settings: const RouteSettings(
+      name: 'calendarChecks',
+      arguments: NavDestination(NavDestinationKind.calendarChecks),
+    ),
+    builder: (_) => CalendarChecksPage.forTesting(
+      service: CalendarCheckReportService(),
+      clock: () => DateTime(2026, 12, 7, 10),
+      nextFrame: frames.next,
+      sliceClock: () => Duration.zero,
+    ),
+  );
+
+  /// A page that is no calendar view, labelled [label].
+  Route<void> plainRoute(String label) =>
+      MaterialPageRoute<void>(builder: (_) => Scaffold(body: Text(label)));
+
+  /// The app with [routes] as its first stack, bottom first.
+  Future<void> pumpRoutes(WidgetTester tester, List<Route<void>> routes) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(360, 780);
@@ -206,24 +226,51 @@ void main() {
           locale: const Locale('en'),
           navigatorKey: AppNavigator.navigatorKey,
           navigatorObservers: [AppNavigator.routeObserver],
-          onGenerateInitialRoutes: (_) => [
-            MaterialPageRoute<void>(
-              settings: const RouteSettings(
-                name: 'calendarChecks',
-                arguments: NavDestination(NavDestinationKind.calendarChecks),
-              ),
-              builder: (_) => CalendarChecksPage.forTesting(
-                service: CalendarCheckReportService(),
-                clock: () => DateTime(2026, 12, 7, 10),
-                nextFrame: frames.next,
-                sliceClock: () => Duration.zero,
-              ),
-            ),
-          ],
+          onGenerateInitialRoutes: (_) => routes,
           onGenerateRoute: (_) => null,
         ),
       ),
     );
+  }
+
+  Future<void> open(WidgetTester tester) async {
+    await pumpRoutes(tester, [checksRoute()]);
+    await settle(tester);
+    await tester.pumpAndSettle();
+  }
+
+  void addSecond() => CalendarChecks.updateCache(
+    List.unmodifiable([
+      ...CalendarChecks.all,
+      CalendarCheck(
+        id: 'second',
+        name: 'Run',
+        rules: const [CheckRule(target: 2)],
+        sortOrder: 2,
+        createdAt: DateTime.utc(2026, 1, 3),
+      ),
+    ]),
+  );
+
+  /// The ids of the checks' pages on the navigator, bottom first.
+  List<String> detailIds() => [
+    for (final element in detailPages().evaluate())
+      (element.widget as CalendarCheckDetailPage).id,
+  ];
+
+  /// A check notification's tap as the drain makes it: published, then the
+  /// Checks page asked for.
+  Future<void> tapNotification(WidgetTester tester, String checkId) async {
+    publish(checkId);
+    unawaited(AppNavigator.toCalendarChecksFromPlatform());
+    await tester.pump();
+    await settle(tester);
+    await tester.pumpAndSettle();
+  }
+
+  /// Back, as the top route's own pop.
+  Future<void> back(WidgetTester tester) async {
+    AppNavigator.navigatorKey.currentState!.pop();
     await settle(tester);
     await tester.pumpAndSettle();
   }
@@ -272,9 +319,8 @@ void main() {
     expect(CheckOpenNotice.instance.hasPending, isFalse);
   });
 
-  testWidgets('one tap pushes one page however many lists follow', (
-    tester,
-  ) async {
+  testWidgets('the request is taken as it is served, so the lists that '
+      'follow push no second page', (tester) async {
     publish('weekly');
     await open(tester);
     expect(detailPages(), findsOneWidget);
@@ -314,6 +360,191 @@ void main() {
     );
     await open(tester);
     expect(detailPages(), findsNothing);
+    expect(CheckOpenNotice.instance.hasPending, isFalse);
+  });
+
+  testWidgets('Back before the list lands: the leaving page opens nothing, '
+      'and the request leaves with it', (tester) async {
+    publish('weekly');
+    frames.hold = true;
+    await pumpRoutes(tester, [plainRoute('root'), checksRoute()]);
+    await settle(tester);
+    expect(detailPages(), findsNothing);
+    expect(CheckOpenNotice.instance.hasPending, isTrue);
+
+    AppNavigator.navigatorKey.currentState!.pop();
+    await tester.pump(const Duration(milliseconds: 16));
+    // The list lands while the page is on its way out.
+    frames.release();
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(detailPages(), findsNothing, reason: 'never during the pop');
+    }
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarChecksPage), findsNothing);
+    expect(detailPages(), findsNothing);
+    expect(CheckOpenNotice.instance.hasPending, isFalse);
+
+    // Opened by hand afterwards, the Checks page opens no check.
+    unawaited(AppNavigator.navigatorKey.currentState!.push(checksRoute()));
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarChecksPage), findsOneWidget);
+    expect(detailPages(), findsNothing);
+  });
+
+  testWidgets("over a check's page with nothing in front, the tapped "
+      "check's page takes its place over the Checks page", (tester) async {
+    addSecond();
+    publish('weekly');
+    await open(tester);
+    expect(detailIds(), ['weekly']);
+
+    await tapNotification(tester, 'second');
+    expect(detailIds(), ['second']);
+    await back(tester);
+    expect(detailPages(), findsNothing);
+    expect(find.bySemanticsIdentifier(SemanticsIds.checksBody), findsOneWidget);
+  });
+
+  testWidgets("over a check's period sheet nothing closes: the tapped check "
+      'opens on top, and Back shows the sheet', (tester) async {
+    addSecond();
+    publish('weekly');
+    await open(tester);
+    final row = find.bySemanticsIdentifier(
+      SemanticsIds.checkDetailPeriod(DateTime.utc(2026, 11, 30)),
+    );
+    await tester.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.bySemanticsIdentifier(SemanticsIds.checkDetailBody),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(row);
+    await settle(tester);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(CalendarCheckPeriodSheet, skipOffstage: false);
+    expect(sheet, findsOneWidget);
+
+    await tapNotification(tester, 'second');
+    expect(detailIds(), ['weekly', 'second']);
+    expect(sheet, findsOneWidget);
+
+    await back(tester);
+    expect(detailIds(), ['weekly']);
+    expect(find.byType(CalendarCheckPeriodSheet), findsOneWidget);
+  });
+
+  testWidgets("over the editor on a check's page, the typed name survives: "
+      'after Back the editor holds it', (tester) async {
+    addSecond();
+    publish('weekly');
+    await open(tester);
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.checkDetailEdit));
+    await tester.pumpAndSettle();
+    final editor = CheckEditorRobot(tester);
+    expect(editor.isOpen, isTrue);
+    await editor.typeName('Leg day');
+
+    await tapNotification(tester, 'second');
+    expect(detailIds(), ['weekly', 'second']);
+
+    await back(tester);
+    expect(detailIds(), ['weekly']);
+    expect(editor.isOpen, isTrue);
+    expect(editor.name, 'Leg day');
+  });
+
+  testWidgets("over the Checks page's editor, the tapped check's page opens "
+      'over the sheet', (tester) async {
+    addSecond();
+    await open(tester);
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.checksAdd));
+    await tester.pumpAndSettle();
+    final editor = CheckEditorRobot(tester);
+    expect(editor.isOpen, isTrue);
+
+    await tapNotification(tester, 'second');
+    expect(detailIds(), ['second']);
+    expect(
+      find.byType(CalendarCheckEditorSheet, skipOffstage: false),
+      findsOneWidget,
+    );
+
+    await back(tester);
+    expect(detailPages(), findsNothing);
+    expect(editor.isOpen, isTrue);
+  });
+
+  testWidgets('the serve drops focus: a field focused in the sheet in front '
+      'is not focused again on the way back', (tester) async {
+    addSecond();
+    await open(tester);
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.checksAdd));
+    await tester.pumpAndSettle();
+    final editor = CheckEditorRobot(tester);
+    await editor.typeName('Cardio');
+    expect(editor.nameFocused, isTrue);
+
+    await tapNotification(tester, 'second');
+    expect(detailIds(), ['second']);
+    final field = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byType(CalendarCheckEditorSheet, skipOffstage: false),
+        matching: find.byType(EditableText, skipOffstage: false),
+      ),
+    );
+    expect(field.focusNode.hasFocus, isFalse);
+
+    await back(tester);
+    expect(editor.isOpen, isTrue);
+    expect(editor.nameFocused, isFalse);
+    expect(editor.name, 'Cardio');
+  });
+
+  testWidgets('the lower of two Checks pages leaves the request to the upper '
+      'one', (tester) async {
+    addSecond();
+    await pumpRoutes(tester, [
+      checksRoute(),
+      plainRoute('between'),
+      checksRoute(),
+    ]);
+    await settle(tester);
+    await tester.pumpAndSettle();
+    // Offstage routes draw no semantics: the upper page is found by type.
+    final pages = find.byType(CalendarChecksPage, skipOffstage: false);
+    expect(pages, findsNWidgets(2));
+    final upper = tester
+        .element(
+          find
+              .descendant(
+                of: pages.last,
+                matching: find.byType(Scaffold, skipOffstage: false),
+              )
+              .first,
+        )
+        .read<CalendarChecksBloc>();
+
+    await tapNotification(tester, 'second');
+    expect(detailIds(), ['second']);
+    expect(
+      identical(
+        tester.element(detailPages()).read<CalendarChecksBloc>(),
+        upper,
+      ),
+      isTrue,
+      reason: "the check's page reads the upper list's bloc",
+    );
     expect(CheckOpenNotice.instance.hasPending, isFalse);
   });
 }

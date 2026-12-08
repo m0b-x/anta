@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/alert_payload.dart';
 import 'package:anta/models/event_alert.dart';
 import 'package:anta/services/check_open_notice.dart';
@@ -69,6 +70,38 @@ void main() {
     notice.publish(noticeOf(checkId: 'k2'), activeDatabase: 'gym_notes');
     expect(notice.take(), 'k2');
     expect(notice.take(), isNull);
+  });
+
+  test('a page that owed the request drops it', () {
+    notice.publish(noticeOf(checkId: 'k1'), activeDatabase: 'gym_notes');
+    final owed = notice.pendingSerial!;
+    notice.drop(owed);
+    expect(notice.hasPending, isFalse);
+    expect(notice.pendingSerial, isNull);
+    expect(notice.take(), isNull);
+  });
+
+  test('an older owner does not drop a newer request, for the same check '
+      'too', () {
+    notice.publish(noticeOf(checkId: 'k1'), activeDatabase: 'gym_notes');
+    final older = notice.pendingSerial!;
+    notice.publish(noticeOf(checkId: 'k1'), activeDatabase: 'gym_notes');
+    expect(notice.pendingSerial, isNot(older));
+    notice.drop(older);
+    expect(notice.take(), 'k1');
+  });
+
+  test('a database switch drops the request', () {
+    notice.publish(noticeOf(checkId: 'k1'), activeDatabase: 'gym_notes');
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    expect(notice.hasPending, isFalse);
+    expect(notice.take(), isNull);
+
+    // The registry forgets its handlers at a switch: the next request
+    // registers again.
+    notice.publish(noticeOf(checkId: 'k2'), activeDatabase: 'gym_notes');
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    expect(notice.hasPending, isFalse);
   });
 
   test('tells its listeners of what it holds, and of nothing else', () {
