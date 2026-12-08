@@ -7558,17 +7558,17 @@ class AppLocalizationsRo extends AppLocalizations {
       'other': 'ori',
     });
     String _temp2 = intl.Intl.selectLogic(measure, {
-      'days': 'zi',
-      'tasks': 'sarcină',
-      'missed': 'ratată',
-      'other': 'dată',
+      'days': '1 zi',
+      'tasks': '1 sarcină',
+      'missed': '1 ratată',
+      'other': 'o dată',
     });
     String _temp3 = intl.Intl.pluralLogic(
       target,
       locale: localeName,
       other: '$value din $targetString de $_temp0',
       few: '$value din $targetString $_temp1',
-      one: '$value din 1 $_temp2',
+      one: '$value din $_temp2',
     );
     return '$_temp3';
   }

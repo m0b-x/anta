@@ -27,6 +27,7 @@ import 'package:anta/widgets/calendar_check_strip.dart';
 import 'package:anta/widgets/calendar_check_year_list.dart';
 import 'package:anta/widgets/calendar_check_year_strip.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/report_group_stack.dart' show EndSlackSliver;
 
 import '../goldens/support/golden_fonts.dart';
 
@@ -846,8 +847,184 @@ void main() {
       ], 'JMMJSN'.split(''));
     });
 
+    /// The narrowest gap between two names the axis draws, once each is
+    /// seen inside the strip at a scale within DJ's range.
+    double drawnGap(WidgetTester tester, String reason) {
+      final names = axisNames(tester);
+      final axis = tester.getRect(find.byType(CheckYearAxis));
+      for (final name in names) {
+        final where = '$reason ${name.name}';
+        expect(
+          name.box.left,
+          greaterThanOrEqualTo(axis.left - 1e-6),
+          reason: where,
+        );
+        expect(
+          name.box.right,
+          lessThanOrEqualTo(axis.right + 1e-6),
+          reason: where,
+        );
+        expect(
+          name.scale,
+          inInclusiveRange(CheckMetrics.yearAxisMinScale - 1e-9, 1 + 1e-9),
+          reason: where,
+        );
+      }
+      var gap = double.infinity;
+      for (var i = 1; i < names.length; i++) {
+        gap = math.min(gap, names[i].box.left - names[i - 1].box.right);
+      }
+      return gap;
+    }
+
+    testWidgets('German at 2.0 on 360, a weekly year: the short names scaled '
+        'where "Jan" pushed inside the strip would reach "Mär" (N1)', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        shown(check()),
+        locale: const Locale('de'),
+        scale: 2.0,
+      );
+      final names = axisNames(tester);
+      expect(
+        [for (final name in names) name.name],
+        ['Jan', 'Mär', 'Mai', 'Jul', 'Sep', 'Nov'],
+      );
+      expect(
+        drawnGap(tester, 'de'),
+        greaterThanOrEqualTo(ReportMetrics.axisLabelMinGap - 1e-6),
+      );
+      expect(names.first.scale, lessThan(1));
+    });
+
+    testWidgets('a monthly year at English 2.0 on 360: the twelve letters, '
+        'the gap kept', (tester) async {
+      await pump(
+        tester,
+        shown(check(period: TargetPeriod.month), year: months),
+        scale: 2.0,
+      );
+      expect([
+        for (final name in axisNames(tester)) name.name,
+      ], 'JFMAMJJASOND'.split(''));
+      expect(
+        drawnGap(tester, 'en'),
+        greaterThanOrEqualTo(ReportMetrics.axisLabelMinGap - 1e-6),
+      );
+    });
+
+    for (final language in const ['en', 'de', 'ro']) {
+      for (final kind in const [
+        TargetPeriod.week,
+        TargetPeriod.month,
+        TargetPeriod.day,
+      ]) {
+        testWidgets('$language, a ${kind.name}ly year, at 1.0 to 2.0 on 360 '
+            'and 412: no two names closer than the gap where drawn, none '
+            'outside the strip', (tester) async {
+          for (final scale in const [1.0, 1.3, 1.6, 2.0]) {
+            for (final width in const [360.0, 412.0]) {
+              await pump(
+                tester,
+                shown(
+                  check(period: kind),
+                  year: switch (kind) {
+                    TargetPeriod.month => months,
+                    TargetPeriod.day => days,
+                    _ => weeks,
+                  },
+                ),
+                locale: Locale(language),
+                scale: scale,
+                surface: Size(width, 780),
+              );
+              final where = '$language ${kind.name} $scale $width';
+              expect(
+                drawnGap(tester, where),
+                greaterThanOrEqualTo(ReportMetrics.axisLabelMinGap - 1e-6),
+                reason: where,
+              );
+            }
+          }
+        });
+      }
+    }
+
+    for (final (start, day, first, count) in [
+      // 2026 under a Monday start holds 53 weeks: 29 December 2025 to the
+      // week across the next New Year, whose Thursday is 31 December.
+      (
+        CalendarWeekStart.monday,
+        DateTime.utc(2026, 12, 31),
+        DateTime.utc(2025, 12, 29),
+        CheckMetrics.yearWeekSlots,
+      ),
+      (
+        CalendarWeekStart.saturday,
+        DateTime.utc(2026, 12, 9),
+        DateTime.utc(2026, 1, 3),
+        CheckMetrics.yearWeekSlots - 1,
+      ),
+    ]) {
+      testWidgets('a ${start.name} start, $count weeks: a mark per week, an '
+          'axis whose slots rise inside the strip\'s, no name drawn outside '
+          'it', (tester) async {
+        final periods = [
+          for (var i = 0; i < count; i++)
+            if (!DateTime.utc(
+              first.year,
+              first.month,
+              first.day + i * DateTime.daysPerWeek,
+            ).isAfter(day))
+              week(
+                first.year,
+                first.month,
+                first.day + i * DateTime.daysPerWeek,
+                CheckPeriodState.kept,
+              ),
+        ];
+        final year = CheckHistoryYear(
+          year: 2026,
+          periods: [
+            ...periods.take(periods.length - 1),
+            week(
+              periods.last.start.year,
+              periods.last.start.month,
+              periods.last.start.day,
+              CheckPeriodState.open,
+              running: true,
+            ),
+          ],
+          kept: periods.length - 1,
+          missed: 0,
+          excused: 0,
+        );
+        final state = across(day, year, start);
+        final marks = CheckYearMarks.of(state, year, locale: 'en');
+        expect(marks.slots, CheckMetrics.yearWeekSlots);
+        expect([for (final mark in marks.marks) mark.slot]..sort(), [
+          for (var i = 0; i < count; i++) i,
+        ]);
+        expect(marks.axis, hasLength(DateTime.monthsPerYear));
+        for (var i = 0; i < marks.axis.length; i++) {
+          expect(marks.axis[i].slot, inInclusiveRange(0, marks.slots - 1));
+          if (i > 0) {
+            expect(marks.axis[i].slot, greaterThan(marks.axis[i - 1].slot));
+          }
+        }
+        for (final scale in const [1.0, 2.0]) {
+          await pump(tester, state, scale: scale);
+          expect(
+            drawnGap(tester, '${start.name} $scale'),
+            greaterThanOrEqualTo(ReportMetrics.axisLabelMinGap - 1e-6),
+          );
+        }
+      });
+    }
+
     for (final (kind, locale, scale, width, names) in [
-      (TargetPeriod.week, 'de', 2.0, 360.0, 'Jan Mär Mai Jul Sep Nov'),
       (TargetPeriod.week, 'en', 1.0, 360.0, 'J F M A M J J A S O N D'),
       (TargetPeriod.month, 'en', 1.0, 360.0, 'J F M A M J J A S O N D'),
       (
@@ -965,10 +1142,15 @@ void main() {
   });
 
   group('exact extents (§3.4)', () {
-    for (final (locale, scale) in const [
-      (Locale('en'), 1.0),
-      (Locale('en'), 1.3),
-      (Locale('de'), 2.0),
+    // Android's own font-size steps and the 1.6 between them, where the
+    // engine lays a caption line out on a whole pixel above its reserve.
+    const androidSteps = [1.15, 1.5, 1.6, 1.8];
+    for (final (locale, scale) in [
+      (const Locale('en'), 1.0),
+      (const Locale('en'), 1.3),
+      (const Locale('de'), 2.0),
+      for (final language in const ['en', 'de', 'ro'])
+        for (final step in androidSteps) (Locale(language), step),
     ]) {
       for (final (width, opens) in const [
         (360.0, false),
@@ -1060,14 +1242,62 @@ void main() {
       }
     }
 
-    for (final (locale, scale, lines) in const [
-      (Locale('en'), 1.0, 1),
-      (Locale('de'), 2.0, 2),
+    testWidgets('Romanian at 1.6 on 280: a caption on one line under two '
+        'reserved fills its slot, to the hairline, and overflows nothing', (
+      tester,
+    ) async {
+      const scale = 1.6;
+      await pump(
+        tester,
+        shown(check()),
+        locale: const Locale('ro'),
+        scale: scale,
+        surface: const Size(280, 780),
+      );
+      final id = periodId(2026, 11, 16);
+      await scrollTo(tester, byId(id));
+      final row = tester.widget<CalendarCheckPeriodRow>(
+        find.ancestor(
+          of: byId(id),
+          matching: find.byType(CalendarCheckPeriodRow),
+        ),
+      );
+      // "Nu se numără" is the widest state word: its template takes two
+      // lines here, its row's caption one.
+      expect(row.captionLines, 2);
+      final caption = find.descendant(
+        of: find.byType(CalendarCheckPeriodRow),
+        matching: find.text(meterRow(tester, id).caption!),
+      );
+      expect(
+        tester.getSize(caption).height,
+        lessThanOrEqualTo(
+          TextScaler.linear(scale).scale(FormMetrics.captionLineHeight) + 1,
+        ),
+      );
+      final slot = row.height!;
+      final shell = tester.getRect(
+        find.ancestor(of: byId(id), matching: find.byType(FormRowShell)),
+      );
+      final meter = tester.getRect(
+        find.ancestor(of: byId(id), matching: find.byType(FormMeterRow)),
+      );
+      expect(shell.height, closeTo(slot + RowMetrics.dividerThickness, 1e-6));
+      expect(meter.top, closeTo(shell.top, 1e-6));
+      expect(meter.height, closeTo(slot, 1e-6));
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (locale, scale, lines) in <(Locale, double, int?)>[
+      (const Locale('en'), 1.0, 1),
+      (const Locale('de'), 2.0, 2),
+      // At Android's steps the label takes one line or two by the locale.
+      for (final language in const ['en', 'de', 'ro'])
+        for (final step in androidSteps) (Locale(language), step, null),
     ]) {
       testWidgets('a daily year, ${locale.languageCode} at $scale: a month '
-          'label fills its slot on $lines line(s), its name never cut', (
-        tester,
-      ) async {
+          'label fills its slot on ${lines ?? 'one or two'} line(s), its '
+          'name never cut', (tester) async {
         await pump(
           tester,
           shown(check(period: TargetPeriod.day), year: days),
@@ -1075,28 +1305,40 @@ void main() {
           scale: scale,
         );
         await scrollTo(tester, byId(periodId(2026, 12, 9)));
-        final name = find.text(
-          locale.languageCode == 'en' ? 'DECEMBER' : 'DEZEMBER',
-        );
+        final name = find.text(switch (locale.languageCode) {
+          'de' => 'DEZEMBER',
+          'ro' => 'DECEMBRIE',
+          _ => 'DECEMBER',
+        });
         final heading = find.ancestor(
           of: name,
           matching: find.byType(CheckDetailHeading),
         );
-        final slot = find.ancestor(of: heading, matching: find.byType(Column));
+        final slot = tester.getRect(
+          find.ancestor(of: heading, matching: find.byType(Column)).first,
+        );
         final line = tester.getSize(name).height;
-        expect(
-          tester.getSize(heading).height,
-          closeTo(tester.getSize(slot.first).height, 1e-6),
-        );
-        expect(
-          tester.getSize(heading).height,
-          closeTo(
+        double tall(int lines) =>
             lines * line +
-                (lines - 1) * FormMetrics.pairRunSpacing +
-                RowMetrics.sectionLabelBottomPadding,
-            1e-6,
-          ),
-        );
+            (lines - 1) * FormMetrics.pairRunSpacing +
+            RowMetrics.sectionLabelBottomPadding;
+        if (lines == null) {
+          // December's tally may fit beside its name where the widest pair
+          // takes two lines: it sits on the slot's foot, by its rows.
+          expect(
+            slot.height,
+            anyOf(closeTo(tall(1), 1e-6), closeTo(tall(2), 1e-6)),
+          );
+          expect(
+            tester.getSize(heading).height,
+            lessThanOrEqualTo(slot.height + 1e-6),
+          );
+          expect(tester.getRect(heading).bottom, closeTo(slot.bottom, 1e-6));
+        } else {
+          expect(tester.getSize(heading).height, closeTo(slot.height, 1e-6));
+          expect(tester.getSize(heading).height, closeTo(tall(lines), 1e-6));
+        }
+        expect(tester.takeException(), isNull);
         expect(
           tester.renderObject<RenderParagraph>(name).didExceedMaxLines,
           isFalse,
@@ -1417,6 +1659,107 @@ void main() {
       expect(scrollOf(tester).maxScrollExtent, end);
       expectBlockOnScreen(tester);
     });
+
+    testWidgets('room kept after a step to a shorter year is released when '
+        'the year goes away to a loading state, and a reading state that '
+        'puts the identical year back arms nothing (the review 6d)', (
+      tester,
+    ) async {
+      const years = [2026, 2025, 2024];
+      final late = shown(
+        check(),
+        year: lateWeeks,
+        yearShown: 2025,
+        allYears: years,
+      );
+      Future<double> ownEnd(CheckDetailState state) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pump(tester, state);
+        final end = scrollOf(tester).maxScrollExtent;
+        await tester.pumpWidget(const SizedBox.shrink());
+        return end;
+      }
+
+      final loadingEnd = await ownEnd(const CheckDetailLoading());
+      final lateEnd = await ownEnd(late);
+      EndSlackSliver slack() =>
+          tester.widget(find.byType(EndSlackSliver, skipOffstage: false));
+
+      await pump(tester, shown(check(), year: longYear, allYears: years));
+      final previous = byId(SemanticsIds.checkDetailNavPrevious);
+      scrollOf(tester).jumpTo(tester.getRect(previous).top - 60);
+      await tester.pump();
+      await pump(tester, late);
+      expect(tester.getRect(previous).top, closeTo(60, 1e-6));
+      expect(scrollOf(tester).maxScrollExtent, greaterThan(lateEnd));
+
+      final releases = slack().releases;
+      await pump(tester, const CheckDetailLoading());
+      expect(slack().releases, releases + 1);
+      expect(scrollOf(tester).maxScrollExtent, closeTo(loadingEnd, 1e-6));
+
+      await pump(tester, late);
+      expect(scrollOf(tester).maxScrollExtent, closeTo(lateEnd, 1e-6));
+      final arms = slack().arms;
+      await pump(
+        tester,
+        shown(
+          check(),
+          year: lateWeeks,
+          yearShown: 2025,
+          allYears: years,
+          reading: true,
+        ),
+      );
+      expect(slack().arms, arms);
+      expect(slack().releases, releases + 1);
+      expect(scrollOf(tester).maxScrollExtent, closeTo(lateEnd, 1e-6));
+    });
+
+    // The lazy list estimates its extent past what it has built: a shorter
+    // year landing under a scroll deep in a long one must not let that
+    // estimate move the offset or the nav (the review's finding 2).
+    for (final (where, offset, keep) in const [
+      ('in the middle of', 1500.0, 40),
+      ('at the estimated end of', null, 46),
+    ]) {
+      testWidgets('scrolled $where a long year, a shorter year of $keep weeks '
+          'lands: the offset is kept and the nav does not move', (
+        tester,
+      ) async {
+        const years = [2026, 2025, 2024];
+        final shorter = CheckHistoryYear(
+          year: 2025,
+          periods: [
+            for (var i = 0; i < keep; i++)
+              week(
+                2024,
+                12,
+                30 + i * DateTime.daysPerWeek,
+                CheckPeriodState.kept,
+              ),
+          ],
+          kept: keep,
+          missed: 0,
+          excused: 0,
+        );
+        await pump(tester, shown(check(), year: longYear, allYears: years));
+        final position = scrollOf(tester);
+        final previous = byId(SemanticsIds.checkDetailNavPrevious);
+        final navAtTop = tester.getRect(previous).top;
+        position.jumpTo(offset ?? position.maxScrollExtent);
+        await tester.pump();
+        final before = position.pixels;
+        await pump(
+          tester,
+          shown(check(), year: shorter, yearShown: 2025, allYears: years),
+        );
+        expect(position.pixels, closeTo(before, 1e-6));
+        position.jumpTo(0);
+        await tester.pump();
+        expect(tester.getRect(previous).top, closeTo(navAtTop, 1e-6));
+      });
+    }
   });
 
   group('states that draw no year', () {

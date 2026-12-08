@@ -174,8 +174,8 @@ void main() {
         }
       });
 
-      test('a week across New Year\'s Eve dates both its ends, and is of '
-          'the year of its middle day', () {
+      test('a week across New Year\'s Eve dates both its ends, whichever '
+          'year its middle day lists it under', () {
         final labels = labelsIn('en');
         // Thursday 31 December 2026 is its middle day: a 2026 week.
         final cross = periodOf(
@@ -187,26 +187,21 @@ void main() {
           'Dec 28, 2026 – Jan 3, 2027',
         );
         expect(
-          labels.periodTitle(cross, TargetPeriod.week, today: monday),
-          ReportLabels(
-            labels.l10n,
-          ).weekSpan(DateTime.utc(2026, 12, 28), DateTime.utc(2027, 1, 3)),
+          plain(labels.periodTitle(cross, TargetPeriod.week, today: monday)),
+          'Dec 28, 2026 – Jan 3, 2027',
         );
-        // Friday 1 January 2027 is this one's: in 2027 it names no year.
+        // Friday 1 January 2027 is this one's: a 2027 week, dated as well.
         final later = periodOf(
           DateTime.utc(2026, 12, 29),
           DateTime.utc(2027, 1, 4),
         );
         expect(
-          labels.periodTitle(later, TargetPeriod.week, today: nextYear),
-          ReportLabels(
-            labels.l10n,
-          ).weekSpan(DateTime.utc(2026, 12, 29), DateTime.utc(2027, 1, 4)),
+          plain(labels.periodTitle(later, TargetPeriod.week, today: nextYear)),
+          'Dec 29, 2026 – Jan 4, 2027',
         );
       });
 
-      test('the running week is today\'s year\'s, wherever its middle day '
-          'lies', () {
+      test('the running week across New Year dates both its ends too', () {
         final labels = labelsIn('en');
         final start = DateTime.utc(2026, 12, 29);
         final end = DateTime.utc(2027, 1, 4);
@@ -219,14 +214,116 @@ void main() {
           fraction: 0,
         );
         expect(
-          labels.periodTitle(
-            running,
-            TargetPeriod.week,
-            today: DateTime.utc(2026, 12, 30),
+          plain(
+            labels.periodTitle(
+              running,
+              TargetPeriod.week,
+              today: DateTime.utc(2026, 12, 30),
+            ),
           ),
-          ReportLabels(labels.l10n).weekSpan(start, end),
+          'Dec 29, 2026 – Jan 4, 2027',
         );
       });
+    });
+
+    group('a week is bare only when both its ends are in today\'s year '
+        '(EB)', () {
+      // Monday-start weeks; today is in 2026 unless a case says otherwise.
+      final inside = periodOf(monday, DateTime.utc(2026, 12, 13));
+      final lastYear = periodOf(
+        DateTime.utc(2025, 12, 8),
+        DateTime.utc(2025, 12, 14),
+      );
+      final lastNewYear = periodOf(
+        DateTime.utc(2025, 12, 29),
+        DateTime.utc(2026, 1, 4),
+      );
+      final nextNewYear = periodOf(
+        DateTime.utc(2026, 12, 28),
+        DateTime.utc(2027, 1, 3),
+      );
+      final running = CheckPeriodResult(
+        start: DateTime.utc(2026, 12, 28),
+        end: DateTime.utc(2027, 1, 3),
+        state: CheckPeriodState.open,
+        running: true,
+        rules: const [],
+        fraction: 0,
+      );
+      final cases =
+          <(String, CheckPeriodResult, DateTime, Map<String, String>)>[
+            (
+              'wholly inside today\'s year: bare',
+              inside,
+              monday,
+              {'en': 'Dec 7 – 13', 'de': '7.–13. Dez.', 'ro': '7–13 dec.'},
+            ),
+            (
+              'wholly inside last year: its year once',
+              lastYear,
+              monday,
+              {
+                'en': 'Dec 8 – 14, 2025',
+                'de': '8.–14. Dez. 2025',
+                'ro': '8–14 dec. 2025',
+              },
+            ),
+            (
+              'across the last New Year, seen from January',
+              lastNewYear,
+              DateTime.utc(2026, 1, 20),
+              {
+                'en': 'Dec 29, 2025 – Jan 4, 2026',
+                'de': '29. Dez. 2025 – 4. Jan. 2026',
+                'ro': '29 dec. 2025 – 4 ian. 2026',
+              },
+            ),
+            (
+              'across the last New Year, seen from the December before',
+              lastNewYear,
+              DateTime.utc(2025, 12, 10),
+              {
+                'en': 'Dec 29, 2025 – Jan 4, 2026',
+                'de': '29. Dez. 2025 – 4. Jan. 2026',
+                'ro': '29 dec. 2025 – 4 ian. 2026',
+              },
+            ),
+            (
+              'across the next New Year, closed and to come',
+              nextNewYear,
+              monday,
+              {
+                'en': 'Dec 28, 2026 – Jan 3, 2027',
+                'de': '28. Dez. 2026 – 3. Jan. 2027',
+                'ro': '28 dec. 2026 – 3 ian. 2027',
+              },
+            ),
+            (
+              'across the next New Year, running',
+              running,
+              DateTime.utc(2026, 12, 30),
+              {
+                'en': 'Dec 28, 2026 – Jan 3, 2027',
+                'de': '28. Dez. 2026 – 3. Jan. 2027',
+                'ro': '28 dec. 2026 – 3 ian. 2027',
+              },
+            ),
+          ];
+      for (final (name, period, today, titles) in cases) {
+        test(name, () {
+          for (final MapEntry(key: locale, value: title) in titles.entries) {
+            expect(
+              plain(
+                labelsIn(
+                  locale,
+                ).periodTitle(period, TargetPeriod.week, today: today),
+              ),
+              title,
+              reason: locale,
+            );
+          }
+        });
+      }
     });
   });
 

@@ -1441,11 +1441,14 @@ class CheckLabels {
 
   /// The period sheet's title: a day "Monday, December 7", a week "Dec 7 –
   /// 13", a month "December 2026", a year "2026" — the month and the year
-  /// named in full, since the sheet stands alone over the page. A day or a
-  /// week outside [today]'s year names its year, "Dec 7 – 13, 2025"; a
-  /// week's year is the one its period is listed under (AS), and one across
-  /// New Year's Eve dates both its ends, "Dec 29, 2025 – Jan 4, 2026",
-  /// since one year after "Dec 29 – Jan 4" misdates one of them.
+  /// named in full, since the sheet stands alone over the page. A day
+  /// outside [today]'s year names its year. A week is bare only when both
+  /// its ends are in [today]'s year (EB); both in one other year, it names
+  /// that year once, "Dec 7 – 13, 2025"; across New Year's Eve it dates both
+  /// its ends, "Dec 29, 2025 – Jan 4, 2026", the running week included —
+  /// whatever year it is listed under, since a bare "Dec 29 – Jan 4" reads
+  /// as this year's only through its digits, and one year after it misdates
+  /// one of its ends.
   String periodTitle(
     CheckPeriodResult period,
     TargetPeriod kind, {
@@ -1458,12 +1461,7 @@ class CheckLabels {
             ? _dayTitle.format(start)
             : _dayYearTitle.format(start),
       TargetPeriod.week =>
-        period.running ||
-                CalendarCheckPeriods(
-                      kind,
-                      weekStart: start.weekday,
-                    ).middleOf(start).year ==
-                    today.year
+        start.year == today.year && period.end.year == today.year
             ? _report.weekSpan(start, period.end)
             : start.year == period.end.year
             ? l10n.calendarCheckSpanOfYear(

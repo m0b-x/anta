@@ -2284,6 +2284,47 @@ void main() {
       });
     });
 
+    group('6c. Romanian says "o dată" in the spoken "of" form (the review '
+        '4, DC)', () {
+      final ro = lookupAppLocalizations(const Locale('ro'));
+
+      test('a target of one: the times case "o dată", the others by their '
+          'figure', () {
+        expect(ro.calendarCheckSpokenOf('0', 1, 'times'), '0 din o dată');
+        expect(ro.calendarCheckSpokenOf('0', 1, 'days'), '0 din 1 zi');
+        expect(ro.calendarCheckSpokenOf('0', 1, 'tasks'), '0 din 1 sarcină');
+        expect(ro.calendarCheckSpokenOf('0', 1, 'missed'), '0 din 1 ratată');
+      });
+
+      test('the few and other forms unchanged', () {
+        expect(ro.calendarCheckSpokenOf('0', 3, 'times'), '0 din 3 ori');
+        expect(ro.calendarCheckSpokenOf('0', 3, 'days'), '0 din 3 zile');
+        expect(ro.calendarCheckSpokenOf('0', 20, 'times'), '0 din 20 de ori');
+        expect(
+          ro.calendarCheckSpokenOf('0', 20, 'tasks'),
+          '0 din 20 de sarcini',
+        );
+      });
+
+      test('a period row of a once-a-week check', () {
+        final check = checkOf(const [
+          CheckRule(categoryIds: {'cardio'}, target: 1),
+        ]);
+        final week = periodOf(
+          check,
+          lastWeek.start,
+          lastWeek.end,
+          state: CheckRowState.missed,
+          running: false,
+          values: [0],
+        );
+        expect(
+          plain(labelsIn('ro').periodSpoken(week, check)),
+          contains(': 0 din o dată, '),
+        );
+      });
+    });
+
     group('7. the year strip\'s missed count agrees with its period', () {
       CheckHistoryYear year(int missed) => CheckHistoryYear(
         year: 2026,

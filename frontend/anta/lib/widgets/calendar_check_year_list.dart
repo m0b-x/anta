@@ -505,17 +505,34 @@ class CalendarCheckYearList {
       direction: direction,
       width: textWidth,
     );
+    // `FormMeterRow` holds the larger of each reserve and its words as laid
+    // out — the label's line beside its end glyph's box, the caption's lines
+    // padded to their reserve — and the engine lays a line out on a whole
+    // pixel, above a fractional reserve at some scales (1.15, 1.6).
     final row =
         RowMetrics.twoLinePadding.vertical +
-        _height(
-          widest,
-          labelStyle,
-          scaler,
-          direction,
-          labelWidth,
-          lines: FormMetrics.meterLabelMaxLines,
+        math.max(
+          scaler.scale(FormMetrics.labelLineHeight),
+          _height(
+            widest,
+            labelStyle,
+            scaler,
+            direction,
+            labelWidth,
+            lines: FormMetrics.meterLabelMaxLines,
+          ),
         ) +
-        scaler.scale(FormMetrics.captionLineHeight) * captionLines +
+        math.max(
+          scaler.scale(FormMetrics.captionLineHeight) * captionLines,
+          _height(
+            List.filled(captionLines, 'M').join('\n'),
+            captionStyle,
+            scaler,
+            direction,
+            textWidth,
+            lines: captionLines,
+          ),
+        ) +
         FormMetrics.meterGap +
         FormMetrics.meterHeight;
     // A month label and its tally share a line where the widest of each

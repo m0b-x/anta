@@ -316,11 +316,12 @@ class CalendarCheckYearStripRow extends FormDividedRow {
 /// The names under a check's strip — the Months card's axis rule, but for
 /// one step (DJ): the short names at the smallest of
 /// [ReportMetrics.yearAxisSteps] whose names keep
-/// [ReportMetrics.axisLabelMinGap], else the narrow ones — except that once
-/// the axis steps, the short names scaled down to no less than
-/// [CheckMetrics.yearAxisMinScale] come before the letters. Each is centred
-/// on its tile and kept inside the strip, in a box of one line it shrinks
-/// to. Measured once per width, scale, style, pixel ratio and names.
+/// [ReportMetrics.axisLabelMinGap] where they are drawn, else the narrow
+/// ones — except that once the axis steps, the short names scaled down to
+/// no less than [CheckMetrics.yearAxisMinScale] come before the letters.
+/// Each is centred on its tile and kept inside the strip, in a box of one
+/// line it shrinks to. Measured once per width, scale, style, pixel ratio
+/// and names.
 /// Decoration: the row's spoken label is its twin.
 class CheckYearAxis extends StatefulWidget {
   const CheckYearAxis({super.key, required this.entries, required this.slots});
@@ -447,17 +448,17 @@ class _CheckYearAxisState extends State<CheckYearAxis> {
       size: size,
       devicePixelRatio: ratio,
     ).center.dx;
-    // The largest scale, at most 1, at which the short names [step] apart
-    // keep the gap where they are drawn: each centred on its tile, an end
-    // one pushed inside the strip. A name's near edge is the nearer of
+    // The largest scale, at most 1, at which the names of a form [step]
+    // apart keep the gap where they are drawn: each centred on its tile, an
+    // end one pushed inside the strip. A name's near edge is the nearer of
     // those two places, so all four pairings of a neighbour's must hold.
-    double shortScale(int step) {
+    double drawnScale(int step, String Function(int i) nameOf) {
       var scale = 1.0;
       for (var i = step; i < entries.length; i += step) {
         final ca = centreOf(entries[i - step].slot);
         final cb = centreOf(entries[i].slot);
-        final wa = measure(entries[i - step].short);
-        final wb = measure(entries[i].short);
+        final wa = measure(nameOf(i - step));
+        final wb = measure(nameOf(i));
         for (final (room, span) in [
           (cb - ca, (wa + wb) / 2),
           (cb, wa + wb / 2),
@@ -473,24 +474,31 @@ class _CheckYearAxisState extends State<CheckYearAxis> {
       return scale;
     }
 
+    String shortOf(int i) => entries[i].short;
+    String narrowOf(int i) => entries[i].narrow;
+    // The pitch estimate misses the push inside the strip: a form is taken
+    // at full size only where it also keeps the gap as drawn.
+    bool drawnFits(int step, String Function(int i) nameOf) =>
+        drawnScale(step, nameOf) >= 1;
+
     var short = false;
     var scale = 1.0;
     var step = ReportMetrics.yearAxisSteps.last;
     for (final candidate in ReportMetrics.yearAxisSteps) {
-      if (fits(shortWidest, candidate)) {
+      if (fits(shortWidest, candidate) && drawnFits(candidate, shortOf)) {
         (short, step) = (true, candidate);
         break;
       }
       // Once the axis steps, a month's name a little smaller reads better
       // than its letter, which names two months alike (DJ).
       if (candidate > ReportMetrics.yearAxisSteps.first) {
-        final scaled = shortScale(candidate);
+        final scaled = drawnScale(candidate, shortOf);
         if (scaled >= CheckMetrics.yearAxisMinScale) {
           (short, scale, step) = (true, math.min(1.0, scaled), candidate);
           break;
         }
       }
-      if (fits(narrowWidest, candidate)) {
+      if (fits(narrowWidest, candidate) && drawnFits(candidate, narrowOf)) {
         (short, step) = (false, candidate);
         break;
       }
