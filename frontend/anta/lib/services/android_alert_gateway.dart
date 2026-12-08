@@ -1761,11 +1761,10 @@ class AndroidAlertGateway extends AlertGateway {
   void _handleResponse(NotificationResponse response) {
     final payload = AlertPayload.decode(response.payload);
     if (payload == null) return;
-    // A digest names a span, not an event: its tap is the overview's list.
+    // A digest names a span, not an event: its tap is the overview's list,
+    // or a check's page for a check's notice.
     if (payload.isDigest) {
-      PendingNavigationQueue.instance.enqueue(
-        OpenOverviewIntent(payload: payload),
-      );
+      PendingNavigationQueue.instance.enqueue(digestTapIntent(payload));
       return;
     }
     // An upcoming notice carries its alarm's payload; the id says which of the
@@ -2584,7 +2583,7 @@ class AndroidAlertGateway extends AlertGateway {
     final response = details?.notificationResponse;
     final payload = AlertPayload.decode(response?.payload);
     if (payload == null) return null;
-    if (payload.isDigest) return OpenOverviewIntent(payload: payload);
+    if (payload.isDigest) return digestTapIntent(payload);
     if (isNoticeNotification(response?.id, payload)) {
       return response?.actionId == kAlertSkipActionId
           ? SkipNextFireIntent(payload: payload)

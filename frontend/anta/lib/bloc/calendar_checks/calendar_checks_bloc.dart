@@ -139,6 +139,11 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   ChecksReady? _lastReady;
   _FoldKey? _readyKey;
 
+  /// A check a save created whose row no list has shown yet: put on the
+  /// first Ready that holds it ([_marked]) and forgotten then. A fold
+  /// overtaken before it lands keeps it for the next.
+  String? _created;
+
   /// Each check's last whole streak, by id, with what judged it: shown while
   /// a later read of that check is not whole and it still judges the same,
   /// across folds — a past timeframe reads no streak, so ◄ then ► would
@@ -291,6 +296,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       final created = await store.create(check);
       if (created == null) return false;
       stored = created;
+      _created = created.id;
     } else {
       if (CalendarChecks.byId(check.id) == check) return true;
       if (!await store.save(check)) return false;
@@ -470,7 +476,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       }
       final last = _lastReady;
       if (last != null) {
-        emit(_lastReady = _relooked(last));
+        emit(_marked(_lastReady = _relooked(last)));
         await _storeLanded(last.scale);
         return;
       }
@@ -532,7 +538,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       // A list whose streaks were still being read is read again by the
       // next event that folds.
       _lastKey = last.streaksPending ? null : key;
-      emit(_lastReady = _relooked(last, streaksPending: false));
+      emit(_marked(_lastReady = _relooked(last, streaksPending: false)));
       return;
     }
     _lastKey = null;
@@ -555,6 +561,19 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     empty: checks.isEmpty,
     categoriesRevision: CalendarCategories.revision,
   );
+
+  /// [ready] as it is emitted: marked with [_created] when it is the first
+  /// list to hold that check, which is then forgotten. [_lastReady] keeps
+  /// the unmarked list, so a relist of it reveals nothing again.
+  ChecksReady _marked(ChecksReady ready) {
+    final created = _created;
+    if (created == null ||
+        !ready.summaries.any((summary) => summary.check.id == created)) {
+      return ready;
+    }
+    _created = null;
+    return ready.withCreated(created);
+  }
 
   ChecksReady _relooked(ChecksReady ready, {bool? streaksPending}) {
     final looked = ready.withLook(
@@ -745,7 +764,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     _lastReady = ready;
     _readyKey = _lastKey;
     run.landed = true;
-    emit(ready);
+    emit(_marked(ready));
     if (run.pending) _queueSlice(run.generation);
     await _storeLanded(run.timeframe.scale);
   }

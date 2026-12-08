@@ -165,10 +165,16 @@ final class ChecksReady extends ChecksShown {
   /// same (`CalendarCheck.judging`), or none.
   final bool streaksPending;
 
+  /// The id of a check a save created since the last list, which this list
+  /// holds: the page reveals that row. Carried by the one list that first
+  /// holds it, so a row is revealed once per create; [withLook] drops it.
+  final String? created;
+
   const ChecksReady({
     required this.summaries,
     required this.groups,
     this.streaksPending = false,
+    this.created,
     required super.timeframe,
     required super.today,
     required super.appearance,
@@ -196,7 +202,28 @@ final class ChecksReady extends ChecksShown {
     categoriesRevision: categoriesRevision,
   );
 
+  /// This list, marked as the one that first holds [id], a check just
+  /// created.
+  ChecksReady withCreated(String id) => ChecksReady(
+    summaries: summaries,
+    groups: groups,
+    streaksPending: streaksPending,
+    created: id,
+    timeframe: timeframe,
+    today: today,
+    appearance: appearance,
+    hapticFeedback: hapticFeedback,
+    full: full,
+    empty: empty,
+    categoriesRevision: categoriesRevision,
+  );
+
   // [groups] is made from [summaries], so it is left out of the compare.
   @override
-  List<Object?> get props => [...super.props, summaries, streaksPending];
+  List<Object?> get props => [
+    ...super.props,
+    summaries,
+    streaksPending,
+    created,
+  ];
 }

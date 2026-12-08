@@ -34,6 +34,7 @@ import 'services/alert_skip_notice.dart';
 import 'services/app_navigator.dart';
 import 'services/body_search_indexer.dart';
 import 'services/calendar_event_service.dart';
+import 'services/check_open_notice.dart';
 import 'services/counter_service.dart';
 import 'services/database_manager.dart';
 import 'services/database_replacing.dart';
@@ -598,8 +599,28 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               span: intent.span,
             ),
           );
+        case OpenCheckIntent():
+          unawaited(_openCheck(intent.payload));
       }
     }
+  }
+
+  /// Publishes a check notification's tap for the Checks page and opens that
+  /// page — the publish first, so the page that mounts, or is already up,
+  /// finds it waiting and opens the check once its list has landed. The
+  /// notice only holds a check of the active database; a foreign one still
+  /// lands on the Checks page, with nothing opened.
+  Future<void> _openCheck(AlertPayload payload) async {
+    try {
+      final manager = await DatabaseManager.getInstance();
+      CheckOpenNotice.instance.publish(
+        payload,
+        activeDatabase: manager.getActiveDatabaseName(),
+      );
+    } catch (e, st) {
+      debugPrint('[main] check not opened: $e\n$st');
+    }
+    await AppNavigator.toCalendarChecksFromPlatform();
   }
 
   /// The session chip's second button and its body tap (OS-5): the event's

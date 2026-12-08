@@ -2504,4 +2504,113 @@ void main() {
       });
     });
   });
+
+  group('a row just created, for the page to reveal', () {
+    late CalendarCheckService store;
+
+    setUp(() async => store = await CalendarCheckService.forTesting(db));
+
+    CalendarCheck draft(String name) => CalendarCheck(
+      id: '',
+      name: name,
+      rules: const [CheckRule(target: 3)],
+      createdAt: today,
+    );
+
+    /// Hands [bloc] one write and waits for its answer and its relist.
+    Future<bool> write(
+      CalendarChecksBloc bloc,
+      ChecksEvent Function(Completer<bool> done) request,
+    ) async {
+      final done = Completer<bool>();
+      bloc.add(request(done));
+      final written = await done.future;
+      await pumpEventQueue();
+      return written;
+    }
+
+    List<ChecksReady> marked(List<ChecksState> states) => [
+      for (final state in states)
+        if (state is ChecksReady && state.created != null) state,
+    ];
+
+    test('a taken create marks exactly one list — the first to hold the '
+        'row — and the next list none', () async {
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      final states = await openReady(bloc);
+      states.clear();
+
+      expect(
+        await write(
+          bloc,
+          (done) => ChecksSaveRequested(draft('Cardio'), done: done),
+        ),
+        isTrue,
+      );
+      final made = CalendarChecks.all.single;
+      final holding = states.whereType<ChecksReady>().firstWhere(
+        (state) => state.summaries.any((s) => s.check.id == made.id),
+      );
+      expect(marked(states).single.created, made.id);
+      expect(identical(marked(states).single, holding), isTrue);
+
+      states.clear();
+      bloc.add(const ChecksScalePicked(CheckScale.month));
+      await pumpEventQueue();
+      expect(states.whereType<ChecksReady>(), isNotEmpty);
+      expect(marked(states), isEmpty);
+    });
+
+    test('an edit, a pause and a delete mark none', () async {
+      final kept = (await store.create(draft('Kept')))!;
+      final gone = (await store.create(draft('Gone')))!;
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      final states = await openReady(bloc);
+      states.clear();
+
+      expect(
+        await write(
+          bloc,
+          (done) =>
+              ChecksSaveRequested(kept.copyWith(name: 'Renamed'), done: done),
+        ),
+        isTrue,
+      );
+      expect(
+        await write(
+          bloc,
+          (done) => ChecksEnabledRequested(kept.id, false, done: done),
+        ),
+        isTrue,
+      );
+      expect(
+        await write(bloc, (done) => ChecksDeleteRequested(gone.id, done: done)),
+        isTrue,
+      );
+      expect(states.whereType<ChecksReady>(), hasLength(greaterThan(2)));
+      expect(marked(states), isEmpty);
+    });
+
+    test('a refused create marks none', () async {
+      for (var i = 0; i < CheckMetrics.maxChecks; i++) {
+        expect(await store.create(draft('Check $i')), isNotNull);
+      }
+      final bloc = build(_RecordingService(), checks: store);
+      addTearDown(bloc.close);
+      final states = await openReady(bloc);
+
+      expect(
+        await write(
+          bloc,
+          (done) => ChecksSaveRequested(draft('One more'), done: done),
+        ),
+        isFalse,
+      );
+      bloc.add(const ChecksScalePicked(CheckScale.month));
+      await pumpEventQueue();
+      expect(marked(states), isEmpty);
+    });
+  });
 }

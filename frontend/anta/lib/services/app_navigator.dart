@@ -986,9 +986,10 @@ abstract final class AppNavigator {
   /// read under the list's own [bloc], whose day, week start, look and
   /// catalogue it takes. The bloc is required, not built here: those have
   /// one owner, and a second would be a second place a new day must be
-  /// noticed. So the page always opens over the Checks page, and a tap from
-  /// outside (a notification's) opens that page and calls this once its
-  /// list has landed; an [id] the store does not hold pops the page at once.
+  /// noticed. So the page always opens over the Checks page, and a check
+  /// notification's tap goes through [toCalendarChecksFromPlatform], whose
+  /// page calls this once its list has landed; an [id] the store does not
+  /// hold pops the page at once.
   static Future<void> toCalendarCheck(
     BuildContext context, {
     required CalendarChecksBloc bloc,
@@ -1159,6 +1160,46 @@ abstract final class AppNavigator {
       const AlertsPage(),
       destination: const NavDestination(NavDestinationKind.alerts),
     );
+  }
+
+  /// The Checks page, asked for by a check notification's tap with no
+  /// `BuildContext` of its own (`docs/calendar-checks-roadmap.md` §4.11).
+  /// [toAlertsFromPlatform]'s shape: collapsed onto the last live Checks
+  /// route — a check's page or any other page above it goes, as with every
+  /// platform tap — else root-pushed under the stamp [toCalendarChecks]
+  /// uses, so the page reached this way restores like the one reached from
+  /// the menu. The check itself is opened by that page, from
+  /// `CheckOpenNotice`, once its list has landed.
+  static Future<void> toCalendarChecksFromPlatform() {
+    final navigator = navigatorKey.currentState;
+    if (navigator != null) {
+      final routes = _livePageRoutes(navigator);
+      final index = routes.lastIndexWhere(
+        (route) => _isStamped(route, NavDestinationKind.calendarChecks),
+      );
+      if (index >= 0) {
+        _collapseOnto(navigator, routes, index);
+        return Future<void>.value();
+      }
+    }
+    return rootPush<void>(
+      const CalendarChecksPage(),
+      destination: const NavDestination(NavDestinationKind.calendarChecks),
+    );
+  }
+
+  /// Whether the Checks page on [route] is the one a pending check open is
+  /// for: the last live Checks route — the one [toCalendarChecksFromPlatform]
+  /// collapsed onto or pushed. Any route serves while none is known, as
+  /// [servesOverviewLook] answers.
+  static bool servesCheckOpen(Route<dynamic> route) {
+    final navigator = route.navigator;
+    if (navigator == null) return true;
+    final routes = _livePageRoutes(navigator);
+    final index = routes.lastIndexWhere(
+      (candidate) => _isStamped(candidate, NavDestinationKind.calendarChecks),
+    );
+    return index < 0 || identical(routes[index], route);
   }
 
   /// The look a digest's tap asked the overview for (**v42**, D13): its span

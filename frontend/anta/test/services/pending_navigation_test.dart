@@ -471,6 +471,64 @@ void main() {
     });
   });
 
+  group("a check's notice tap (checks §4.11)", () {
+    AlertPayload noticeOf(int osId, {String? page, String? checkId}) =>
+        AlertPayload(
+          database: 'gym_notes',
+          eventId: '',
+          alertId: 'c1',
+          dayUtcMs: DateTime.utc(2026, 12, 1).millisecondsSinceEpoch,
+          osId: osId,
+          mode: AlertMode.notify,
+          title: 'Gym twice a week',
+          timeLabel: '20:00',
+          categoryId: 'gym',
+          isDigest: true,
+          page: page,
+          checkId: checkId,
+        );
+
+    test('is keyed apart from a digest tap under the same id', () {
+      final check = noticeOf(9, page: AlertPayload.checksPage, checkId: 'k');
+      queue.enqueue(OpenOverviewIntent(payload: check));
+      queue.enqueue(OpenCheckIntent(payload: check));
+
+      final drained = queue.drain();
+      expect(drained, hasLength(2));
+      expect(drained.last.dedupeKey, 'check:9');
+    });
+
+    test('collapses a double delivery to one', () {
+      final check = noticeOf(9, page: AlertPayload.checksPage, checkId: 'k');
+      queue.enqueue(OpenCheckIntent(payload: check));
+      queue.enqueue(OpenCheckIntent(payload: check));
+      expect(queue.drain().single, isA<OpenCheckIntent>());
+
+      // And across a drain, like any double delivery.
+      queue.enqueue(OpenCheckIntent(payload: check));
+      expect(queue.isEmpty, isTrue);
+    });
+
+    test('a checks page maps to the check, with or without one named; any '
+        'other digest to the overview', () {
+      expect(
+        digestTapIntent(
+          noticeOf(1, page: AlertPayload.checksPage, checkId: 'k'),
+        ),
+        isA<OpenCheckIntent>(),
+      );
+      expect(
+        digestTapIntent(noticeOf(1, page: AlertPayload.checksPage)),
+        isA<OpenCheckIntent>(),
+      );
+      expect(
+        digestTapIntent(noticeOf(1, page: AlertPayload.reportPage)),
+        isA<OpenOverviewIntent>(),
+      );
+      expect(digestTapIntent(noticeOf(1)), isA<OpenOverviewIntent>());
+    });
+  });
+
   test('the app-wide instance is a singleton', () {
     expect(
       identical(

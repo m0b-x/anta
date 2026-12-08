@@ -619,18 +619,23 @@ void main() {
       );
     });
 
-    test("a digest's tap opens the overview, warm and cold", () {
+    test("a digest's tap goes through the one mapping, warm and cold", () {
+      // `digestTapIntent` picks the overview, or a check's page for a
+      // check's notice; a site that built an intent of its own could drift
+      // from the other.
       for (final signature in [
         'void _handleResponse(NotificationResponse response) {',
         'Future<AlertIntent?> _notificationLaunchIntent() async {',
       ]) {
         final method = codeOf(signature);
         expect(method, contains('payload.isDigest'), reason: signature);
+        expect(method, contains('digestTapIntent(payload)'), reason: signature);
         expect(
           method,
-          contains('OpenOverviewIntent(payload: payload)'),
+          isNot(contains('OpenOverviewIntent(')),
           reason: signature,
         );
+        expect(method, isNot(contains('OpenCheckIntent(')), reason: signature);
       }
     });
   });

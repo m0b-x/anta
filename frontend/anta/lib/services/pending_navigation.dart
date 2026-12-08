@@ -100,6 +100,28 @@ final class OpenOverviewIntent extends AlertEntryIntent {
   }
 }
 
+/// A calendar check's notice was tapped (`docs/calendar-checks-roadmap.md`
+/// §4.11): the Checks page, and over it that check's own page once the list
+/// has landed — or the Checks page alone when the check is gone.
+///
+/// Keyed apart for [OpenOverviewIntent]'s reason: the notice rides the
+/// digests' path and its os id is a slot like any other.
+final class OpenCheckIntent extends AlertEntryIntent {
+  const OpenCheckIntent({required super.payload});
+
+  @override
+  Object get dedupeKey => 'check:$osId';
+}
+
+/// What a tap on a digest's notification asks for — a check's notice (it
+/// rides the digests' path) or any other digest. The one mapping the warm
+/// and the cold tap both go through, so the two cannot drift; a check's
+/// payload that lost its check still lands on the Checks page.
+AlertEntryIntent digestTapIntent(AlertPayload payload) =>
+    payload.page == AlertPayload.checksPage
+    ? OpenCheckIntent(payload: payload)
+    : OpenOverviewIntent(payload: payload);
+
 /// *Open note* on the session chip (OS-5, **B8**): the session an alarm was
 /// stopped for is under way and the user wants what they wrote for it — the
 /// event's linked note when it has one, else the event on its day.

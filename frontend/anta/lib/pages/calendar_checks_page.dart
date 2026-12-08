@@ -20,9 +20,11 @@ import '../constants/semantics_ids.dart';
 import '../controllers/calendar_export_controller.dart';
 import '../controllers/check_editor_flow.dart';
 import '../l10n/app_localizations.dart';
+import '../models/calendar_check_report.dart';
 import '../services/app_navigator.dart';
 import '../services/calendar_check_report_service.dart';
 import '../services/calendar_check_service.dart';
+import '../services/check_open_notice.dart';
 import '../services/settings_service.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_periods.dart';
@@ -35,6 +37,7 @@ import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
 import '../widgets/report_refold_dim.dart';
 import '../widgets/route_subscription.dart';
+import '../widgets/value_change_highlight.dart';
 
 /// The calendar's fourth view (`docs/calendar-checks-roadmap.md` Q): the
 /// standing rules over categories, judged per day, week, month or year.
@@ -153,15 +156,43 @@ class _ChecksViewState extends State<_ChecksView>
   /// The trip through the check editor, shared with a check's page.
   final CheckEditorFlow _editor = CheckEditorFlow();
 
+  /// The body's scroll, which a reveal moves.
+  final ScrollController _scroll = ScrollController();
+
+  /// The route the page sits in, as [RouteSubscription] hands it over: the
+  /// State never reads `ModalRoute.of` itself.
+  ModalRoute<dynamic>? _route;
+
+  /// A check created while a page covered this one — the copy a check's
+  /// page made before it left — revealed on the way back.
+  String? _heldReveal;
+
+  /// The row a reveal looks for, and the key that finds it once built.
+  String? _revealId;
+  GlobalKey? _revealKey;
+
+  /// Each revealed row's flash count: a row flashes when its count moves.
+  final Map<String, int> _flashes = {};
+
+  /// Moved with [_revealId] and [_flashes], so a reveal rebuilds the rows'
+  /// highlights and nothing else.
+  final ValueNotifier<int> _rowMarks = ValueNotifier(0);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    CheckOpenNotice.instance.addListener(_askCheckOpen);
+    // A tap published before the page existed: served once the list lands.
+    if (CheckOpenNotice.instance.hasPending) _askCheckOpen();
   }
 
   @override
   void dispose() {
+    CheckOpenNotice.instance.removeListener(_askCheckOpen);
     WidgetsBinding.instance.removeObserver(this);
+    _scroll.dispose();
+    _rowMarks.dispose();
     super.dispose();
   }
 
@@ -178,7 +209,128 @@ class _ChecksViewState extends State<_ChecksView>
   @override
   void didPopNext() {
     _covered = false;
+    final held = _heldReveal;
+    _heldReveal = null;
+    if (held != null) unawaited(_reveal(held));
     _askAgain();
+  }
+
+  /// A list landed: a row a save just created is revealed — on the way back
+  /// when a page covers this one — and a pending tap is served.
+  void _onList(BuildContext context, ChecksState state) {
+    if (state is! ChecksReady) return;
+    final created = state.created;
+    if (created != null) {
+      if (_covered) {
+        _heldReveal = created;
+      } else {
+        unawaited(_reveal(created));
+      }
+    }
+    _serveCheckOpen();
+  }
+
+  /// A check notification's tap was published: served after the frame, by
+  /// when the navigator has collapsed onto this page — the drain publishes
+  /// first, and a check's page pushed before the collapse would be popped
+  /// by it.
+  void _askCheckOpen() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _serveCheckOpen());
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Opens the check a notification's tap asked for
+  /// (`docs/calendar-checks-roadmap.md` §4.11), only once the list has
+  /// landed and only on the Checks route the navigator collapsed onto or
+  /// pushed. Taken before it is acted on, so no later list and no page
+  /// mounting later replays it; a check the list does not hold — deleted
+  /// since — opens nothing, and the tap ends on this page.
+  void _serveCheckOpen() {
+    if (!mounted) return;
+    final notice = CheckOpenNotice.instance;
+    if (!notice.hasPending) return;
+    final state = context.read<CalendarChecksBloc>().state;
+    if (state is! ChecksReady) return;
+    final route = _route;
+    if (route != null && !AppNavigator.servesCheckOpen(route)) return;
+    final id = notice.take();
+    if (id == null) return;
+    for (final summary in state.summaries) {
+      if (summary.check.id != id) continue;
+      _open(summary);
+      return;
+    }
+  }
+
+  /// What a row's tap does: a check that cannot be judged until it is
+  /// edited opens the editor on it (AP); any other, an unreadable one
+  /// included, opens its page (AC).
+  void _open(CheckSummary summary) {
+    if (CalendarCheckListRow.editsOnOpen(summary)) {
+      _openEditor(editing: summary.check.id);
+      return;
+    }
+    unawaited(
+      AppNavigator.toCalendarCheck(
+        context,
+        bloc: context.read<CalendarChecksBloc>(),
+        id: summary.check.id,
+      ),
+    );
+  }
+
+  /// Scrolls the row of [id] into view once the frame that draws it is
+  /// done, then flashes it — the categories page's reveal: the list is a
+  /// lazy sliver, so a row past the built range has no context to ensure
+  /// visible, and the position first moves to an estimate in proportion to
+  /// the row's place, which builds it; an estimate past the end the sliver
+  /// has not measured yet is pulled back inside before the row is ensured.
+  Future<void> _reveal(String id) async {
+    final key = _revealKey = GlobalKey();
+    _revealId = id;
+    _rowMarks.value++;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !identical(key, _revealKey)) return;
+    final ids = [
+      for (final group
+          in _listOf(context.read<CalendarChecksBloc>().state)?.groups ??
+              const <ChecksGroup>[])
+        for (final summary in group.summaries) summary.check.id,
+    ];
+    final index = ids.indexOf(id);
+    if (index < 0) return;
+    final animate = !MediaQuery.disableAnimationsOf(context);
+    final duration = animate ? Durations.medium2 : Duration.zero;
+    if (key.currentContext == null && _scroll.hasClients) {
+      final position = _scroll.position;
+      final estimate =
+          position.maxScrollExtent * index / math.max(1, ids.length - 1);
+      if (animate) {
+        await position.animateTo(
+          estimate,
+          duration: duration,
+          curve: Curves.easeInOut,
+        );
+      } else {
+        position.jumpTo(estimate);
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      if (position.pixels > position.maxScrollExtent) {
+        position.jumpTo(position.maxScrollExtent);
+      }
+    }
+    final target = key.currentContext;
+    if (target != null && target.mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        duration: duration,
+        curve: Curves.easeInOut,
+      );
+    }
+    if (!mounted) return;
+    _flashes[id] = (_flashes[id] ?? 0) + 1;
+    _rowMarks.value++;
   }
 
   /// Back in front ([CalendarChecksBloc.askAgain]).
@@ -376,8 +528,17 @@ class _ChecksViewState extends State<_ChecksView>
     // only when the list it draws or its dim moves.
     return RouteSubscription(
       observer: this,
-      child: BlocListener<ImportExportBloc, ImportExportState>(
-        listener: _export.onState,
+      onRoute: (route) => _route = route,
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<ImportExportBloc, ImportExportState>(
+            listener: _export.onState,
+          ),
+          BlocListener<CalendarChecksBloc, ChecksState>(
+            listenWhen: (_, current) => current is ChecksReady,
+            listener: _onList,
+          ),
+        ],
         child: Scaffold(
           backgroundColor: colorScheme.pageGround,
           // The body pads itself by the larger of the keyboard and the
@@ -543,34 +704,49 @@ class _ChecksViewState extends State<_ChecksView>
       itemCount: summaries.length,
       itemBuilder: (context, index) {
         final summary = summaries[index];
-        return FormRowShell(
-          key: ValueKey(summary.check.id),
-          first: index == 0,
-          last: index == summaries.length - 1,
-          child: CalendarCheckListRow(
+        final id = summary.check.id;
+        final first = index == 0;
+        final last = index == summaries.length - 1;
+        final row = CalendarCheckListRow(
+          summary: summary,
+          timeframe: ready.timeframe,
+          today: ready.today,
+          weekStart: weekStart,
+          labels: labels,
+          captionLines: _captionLines.linesFor(
+            context,
             summary: summary,
             timeframe: ready.timeframe,
             today: ready.today,
-            weekStart: weekStart,
             labels: labels,
-            captionLines: _captionLines.linesFor(
-              context,
-              summary: summary,
-              timeframe: ready.timeframe,
-              today: ready.today,
-              labels: labels,
-              groupWidth: groupWidth,
+            groupWidth: groupWidth,
+          ),
+          onOpen: () => _open(summary),
+          opensEditor: CalendarCheckListRow.editsOnOpen(summary),
+        );
+        final radius = Radius.circular(RowMetrics.groupRadius);
+        final corners = BorderRadius.vertical(
+          top: first ? radius : Radius.zero,
+          bottom: last ? radius : Radius.zero,
+        );
+        return FormRowShell(
+          key: ValueKey(id),
+          first: first,
+          last: last,
+          // The highlight would hide the row's own hairline indent from the
+          // shell, which reads it off the row it is handed.
+          child: FormIndentedRow(
+            dividerIndent: row.dividerIndent,
+            child: ValueListenableBuilder<int>(
+              valueListenable: _rowMarks,
+              builder: (context, _, child) => ValueChangeHighlight(
+                key: id == _revealId ? _revealKey : null,
+                value: _flashes[id] ?? 0,
+                borderRadius: corners,
+                child: child!,
+              ),
+              child: row,
             ),
-            // A check that cannot be judged until it is edited opens the
-            // editor on it (AP); an unreadable one opens its page (AC).
-            onOpen: CalendarCheckListRow.editsOnOpen(summary)
-                ? () => _openEditor(editing: summary.check.id)
-                : () => AppNavigator.toCalendarCheck(
-                    context,
-                    bloc: context.read<CalendarChecksBloc>(),
-                    id: summary.check.id,
-                  ),
-            opensEditor: CalendarCheckListRow.editsOnOpen(summary),
           ),
         );
       },
@@ -614,6 +790,11 @@ class _ChecksViewState extends State<_ChecksView>
       container: true,
       identifier: SemanticsIds.checksBody,
       child: CustomScrollView(
+        controller: _scroll,
+        // A scroll view with a controller of its own loses the physics one
+        // without gets: a list shorter than the screen would stop answering
+        // a drag.
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
             padding: EdgeInsets.only(
