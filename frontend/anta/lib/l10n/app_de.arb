@@ -3230,6 +3230,8 @@
   "calendarCheckAdd": "Check hinzufügen",
   "calendarCheckEmpty": "Ein Check ist eine Regel, die du einhältst – Cardio 5 Mal pro Woche zum Beispiel. Jeden Tag, jede Woche, jeden Monat oder jedes Jahr ist er eingehalten oder verfehlt.",
   "calendarCheckAddFull": "Du hast {max} Checks — lösche einen, um einen neuen hinzuzufügen",
+  "calendarCheckSaveFailed": "Check konnte nicht gespeichert werden",
+  "calendarCheckDeleteFailed": "Check konnte nicht gelöscht werden",
   "calendarCheckSummaryKept": "{count} eingehalten",
   "calendarCheckSummaryMissed": "{count} verfehlt",
   "calendarCheckSummaryOpen": "{count} offen",

@@ -6842,6 +6842,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get calendarCheckSaveFailed => 'Couldn\'t save the check';
+
+  @override
+  String get calendarCheckDeleteFailed => 'Couldn\'t delete the check';
+
+  @override
   String calendarCheckSummaryKept(int count) {
     return '$count kept';
   }

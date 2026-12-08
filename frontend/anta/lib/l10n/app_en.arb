@@ -8683,6 +8683,14 @@
       }
     }
   },
+  "calendarCheckSaveFailed": "Couldn't save the check",
+  "@calendarCheckSaveFailed": {
+    "description": "Error message on the Checks page when a check made or changed in the editor could not be stored"
+  },
+  "calendarCheckDeleteFailed": "Couldn't delete the check",
+  "@calendarCheckDeleteFailed": {
+    "description": "Error message on the Checks page when a check deleted in the editor could not be deleted"
+  },
   "calendarCheckSummaryKept": "{count} kept",
   "@calendarCheckSummaryKept": {
     "description": "Part of the Checks page's count line under the timeframe: how many checks were kept in it, e.g. 3 kept",

@@ -6981,6 +6981,12 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get calendarCheckSaveFailed => 'Verificarea nu a putut fi salvată';
+
+  @override
+  String get calendarCheckDeleteFailed => 'Verificarea nu a putut fi ștearsă';
+
+  @override
   String calendarCheckSummaryKept(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

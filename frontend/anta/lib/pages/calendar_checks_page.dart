@@ -15,6 +15,7 @@ import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
+import '../constants/calendar_checks.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/calendar_export_controller.dart';
@@ -25,9 +26,11 @@ import '../services/calendar_check_service.dart';
 import '../services/settings_service.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_periods.dart';
+import '../utils/custom_snackbar.dart';
 import '../utils/report_labels.dart';
 import '../widgets/agenda_period_nav.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/calendar_check_editor_sheet.dart';
 import '../widgets/calendar_check_list_row.dart';
 import '../widgets/calendar_header_menus.dart';
 import '../widgets/form_menu_item.dart';
@@ -40,8 +43,9 @@ import '../widgets/route_subscription.dart';
 ///
 /// Its bar, the band that picks the scale and steps the timeframe, and the
 /// checks grouped by period, listed by the page's own bloc
-/// ([CalendarChecksBloc]). Both "add" controls are drawn disabled until the
-/// editor exists (S3), and a row opens nothing yet (S4).
+/// ([CalendarChecksBloc]). The + and the empty page's action open the check
+/// editor on a new check, a check that must be edited first opens it on
+/// that check, and every other row opens the check's page.
 class CalendarChecksPage extends StatelessWidget {
   const CalendarChecksPage({super.key})
     : _service = null,
@@ -146,6 +150,10 @@ class _ChecksViewState extends State<_ChecksView>
   /// Whether a page covers this one: a resume underneath asks nothing, and
   /// [didPopNext] asks once on the way back (the report's rule).
   bool _covered = false;
+
+  /// Whether an editor this page asked for is opening or open: a second
+  /// press meanwhile — two taps in one frame — opens nothing.
+  bool _editing = false;
 
   @override
   void initState() {
@@ -320,6 +328,52 @@ class _ChecksViewState extends State<_ChecksView>
     bloc.add(ChecksScalePicked(scale));
   }
 
+  /// Opens the check editor on a new check, or on the live check with
+  /// [editing] — read at the press, so one gone or no longer readable
+  /// meanwhile opens nothing — and hands what it returns to the bloc. A
+  /// write the store took says nothing, since the list shows it; one it
+  /// refused says so once.
+  Future<void> _openEditor({String? editing}) async {
+    if (_editing) return;
+    final bloc = context.read<CalendarChecksBloc>();
+    final state = bloc.state;
+    final calendar = context.read<CalendarBloc>().state;
+    if (state is! ChecksShown || calendar is! CalendarPageLoaded) return;
+    final initial = editing == null ? null : CalendarChecks.byId(editing);
+    if (editing != null && (initial == null || !initial.isReadable)) return;
+    _editing = true;
+    final CalendarCheckEditorResult? result;
+    try {
+      _blur();
+      result = await CalendarCheckEditorSheet.show(
+        context,
+        initial: initial,
+        input: CalendarChecksBloc.inputOf(
+          calendar,
+          today: state.today,
+          weekStart: state.appearance.weekStart,
+        ),
+        appearance: state.appearance,
+      );
+    } finally {
+      _editing = false;
+    }
+    if (result == null || !mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final done = Completer<bool>();
+    final String refused;
+    switch (result) {
+      case CalendarCheckEditorSaved(:final check):
+        bloc.add(ChecksSaveRequested(check, done: done));
+        refused = l10n.calendarCheckSaveFailed;
+      case CalendarCheckEditorDeleted(:final id):
+        bloc.add(ChecksDeleteRequested(id, done: done));
+        refused = l10n.calendarCheckDeleteFailed;
+    }
+    if (await done.future || !mounted) return;
+    CustomSnackbar.showError(context, refused);
+  }
+
   /// ◄ ([direction] -1) or ► (1), clicking only when the bloc's state, read
   /// at the press, takes the step: the press is acknowledged; the bloc may
   /// still refuse it.
@@ -427,20 +481,19 @@ class _ChecksViewState extends State<_ChecksView>
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       actions: [
-        // The one part of the bar a state moves.
-        BlocSelector<CalendarChecksBloc, ChecksState, bool>(
-          selector: (state) => state is ChecksShown && state.full,
+        // The one part of the bar a state moves: null while loading, when
+        // the + stays where it lives, disabled in place.
+        BlocSelector<CalendarChecksBloc, ChecksState, bool?>(
+          selector: (state) => state is ChecksShown ? state.full : null,
           builder: (context, full) => AutomationId(
             identifier: SemanticsIds.checksAdd,
             child: IconButton(
-              tooltip: full
+              tooltip: full == true
                   ? l10n.calendarCheckAddFull(CheckMetrics.maxChecks)
                   : l10n.calendarCheckAdd,
               iconSize: AppBarMetrics.glyphSize,
               icon: const Icon(Icons.add_rounded),
-              // The editor arrives with S3; until then the button shows
-              // where it lives, disabled in place.
-              onPressed: null,
+              onPressed: full == false ? _openEditor : null,
             ),
           ),
         ),
@@ -551,10 +604,10 @@ class _ChecksViewState extends State<_ChecksView>
               labels: labels,
               groupWidth: groupWidth,
             ),
-            // A check that must be edited first opens the editor, which
-            // arrives with a later slice.
+            // A check that cannot be judged until it is edited opens the
+            // editor on it (AP); an unreadable one opens its page (AC).
             onOpen: CalendarCheckListRow.editsOnOpen(summary)
-                ? null
+                ? () => _openEditor(editing: summary.check.id)
                 : () => AppNavigator.toCalendarCheck(
                     context,
                     bloc: context.read<CalendarChecksBloc>(),
@@ -588,8 +641,7 @@ class _ChecksViewState extends State<_ChecksView>
                 glyph: Icons.add_rounded,
                 label: l10n.calendarCheckAdd,
                 identifier: SemanticsIds.checksEmptyAdd,
-                // Wired with the + in S3.
-                onTap: null,
+                onTap: _openEditor,
               ),
             ],
           ),

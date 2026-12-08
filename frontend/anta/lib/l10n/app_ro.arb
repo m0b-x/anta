@@ -2105,6 +2105,8 @@
   "calendarCheckAdd": "Adaugă verificare",
   "calendarCheckEmpty": "O verificare este o regulă pe care o respecți — cardio de 5 ori pe săptămână, de exemplu. În fiecare zi, săptămână, lună sau an, este respectată sau ratată.",
   "calendarCheckAddFull": "Ai {max} de verificări — șterge una ca să adaugi alta",
+  "calendarCheckSaveFailed": "Verificarea nu a putut fi salvată",
+  "calendarCheckDeleteFailed": "Verificarea nu a putut fi ștearsă",
   "calendarCheckSummaryKept": "{count, plural, one{1 respectată} few{{count} respectate} other{{count} de respectate}}",
   "calendarCheckSummaryMissed": "{count, plural, one{1 ratată} few{{count} ratate} other{{count} de ratate}}",
   "calendarCheckSummaryOpen": "{count, plural, one{1 în curs} few{{count} în curs} other{{count} în curs}}",

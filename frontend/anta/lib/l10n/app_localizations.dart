@@ -11173,6 +11173,18 @@ abstract class AppLocalizations {
   /// **'You have {max} checks — delete one to add another'**
   String calendarCheckAddFull(int max);
 
+  /// Error message on the Checks page when a check made or changed in the editor could not be stored
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the check'**
+  String get calendarCheckSaveFailed;
+
+  /// Error message on the Checks page when a check deleted in the editor could not be deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t delete the check'**
+  String get calendarCheckDeleteFailed;
+
   /// Part of the Checks page's count line under the timeframe: how many checks were kept in it, e.g. 3 kept
   ///
   /// In en, this message translates to:

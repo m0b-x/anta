@@ -54,14 +54,18 @@ import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
+import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_list_row.dart';
 import 'package:anta/widgets/calendar_check_strip.dart';
 import 'package:anta/widgets/calendar_header_menus.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 import 'package:anta/widgets/report_refold_dim.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import 'support/calendar_check_editor_robot.dart';
+import 'support/calendar_check_rule_robot.dart';
 
 /// A calendar bloc that counts the whole loads and records the view
 /// refreshes it is asked for, and keeps both from the event store, which a
@@ -133,6 +137,41 @@ class _Frames {
   }
 }
 
+/// A store that takes every write and publishes it through the facade as the
+/// real one does, with no database under the widget tests' fake clock.
+class _PublishingStore implements CalendarCheckService {
+  int _made = 0;
+
+  static void _publish(Iterable<CalendarCheck> checks) =>
+      CalendarChecks.updateCache(List.unmodifiable(checks));
+
+  @override
+  Future<CalendarCheck?> create(CalendarCheck draft) async {
+    final check = draft.copyWith(
+      id: 'made-${_made++}',
+      sortOrder: CalendarChecks.all.length,
+    );
+    _publish([...CalendarChecks.all, check]);
+    return check;
+  }
+
+  @override
+  Future<bool> save(CalendarCheck check) async {
+    if (CalendarChecks.byId(check.id) == null) return false;
+    _publish([
+      for (final live in CalendarChecks.all) live.id == check.id ? check : live,
+    ]);
+    return true;
+  }
+
+  @override
+  Future<void> delete(String id) async =>
+      _publish(CalendarChecks.all.where((check) => check.id != id));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// Every event a page's bloc is handed, through the global observer, which
 /// a bloc reads as it is built: what the page sends, refused or not.
 class _ChecksEvents extends BlocObserver {
@@ -148,8 +187,8 @@ class _ChecksEvents extends BlocObserver {
 /// The Checks page (`docs/calendar-checks-roadmap.md` S2a, S2d; the spec
 /// `docs/calendar-checks-specs/pages.md` §2): its bar, the title menu's
 /// switch to the other views, the band, the groups of check rows in every
-/// state of the page's bloc, and the empty state, both "add" controls
-/// disabled until the editor exists.
+/// state of the page's bloc, the empty state, and the editor the "add"
+/// controls and a row that must be edited first open (S3b-2).
 void main() {
   late _RecordingCalendarBloc bloc;
   late _RecordingImportExportBloc importExport;
@@ -361,10 +400,11 @@ void main() {
       );
     });
 
-    testWidgets('+ is drawn disabled in place, announced disabled with its '
-        'tooltip', (tester) async {
+    testWidgets('while loading + is drawn disabled in place, announced '
+        'disabled with its tooltip', (tester) async {
       final handle = tester.ensureSemantics();
-      await open(tester);
+      await open(tester, settings: Completer<SettingsService>().future);
+      expect(checksOf(tester).state, isA<ChecksLoading>());
       final button = tester.widget<IconButton>(
         find.descendant(
           of: byId(SemanticsIds.checksAdd),
@@ -570,7 +610,7 @@ void main() {
   });
 
   group('empty', () {
-    testWidgets('one line of what a check is over a disabled Add check row, '
+    testWidgets('one line of what a check is over a live Add check row, '
         'by their ids', (tester) async {
       final handle = tester.ensureSemantics();
       await open(tester);
@@ -583,23 +623,23 @@ void main() {
         findsOneWidget,
       );
       final row = tester.widget<FormActionRow>(find.byType(FormActionRow));
-      expect(row.onTap, isNull);
+      expect(row.onTap, isNotNull);
       expect(row.glyph, Icons.add_rounded);
       expect(row.label, en.calendarCheckAdd);
       final data = dataOf(tester, SemanticsIds.checksEmptyAdd);
       expect(data.label, en.calendarCheckAdd);
       expect(data.flagsCollection.isButton, isTrue);
-      expect(data.flagsCollection.isEnabled, Tristate.isFalse);
+      expect(data.flagsCollection.isEnabled, Tristate.isTrue);
       expect(
         tester
-            .widget<Opacity>(
+            .widgetList<Opacity>(
               find.descendant(
                 of: find.byType(FormActionRow),
                 matching: find.byType(Opacity),
               ),
             )
-            .opacity,
-        FormMetrics.disabledOpacity,
+            .map((opacity) => opacity.opacity),
+        isNot(contains(FormMetrics.disabledOpacity)),
       );
       expect(
         tester.getTopLeft(byId(SemanticsIds.checksEmptyAdd)).dy,
@@ -866,15 +906,15 @@ void main() {
       );
       expect(find.byType(CalendarCheckListRow), findsNWidgets(6));
       expect(find.byType(Card), findsNothing);
-      // Every row opens its check's page but the one that needs its
-      // editor, which arrives with a later slice: no chevron there.
-      expect(find.byType(FormChevron), findsNWidgets(5));
+      // Every row opens something — its check's page, or the editor for
+      // the one that needs it — and wears the chevron.
+      expect(find.byType(FormChevron), findsNWidgets(6));
       expect(
         find.descendant(
           of: byId(SemanticsIds.checksRow('blocked')),
           matching: find.byType(FormChevron),
         ),
-        findsNothing,
+        findsOneWidget,
       );
     });
 
@@ -1112,27 +1152,163 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a row that needs its editor pushes nothing and is no '
-        'button', (tester) async {
+    testWidgets('a row that needs its editor is a button that opens the '
+        'editor on that check, speaking the editor hint, and pushes no '
+        'page', (tester) async {
       final handle = tester.ensureSemantics();
-      seed(everyGroup());
+      seed([
+        for (final check in everyGroup())
+          check.id == 'blocked' ? check.copyWith(name: 'Swim') : check,
+      ]);
       await open(tester);
       final row = byId(SemanticsIds.checksRow('blocked'));
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
-      expect(
-        dataOf(
-          tester,
-          SemanticsIds.checksRow('blocked'),
-        ).flagsCollection.isButton,
-        isFalse,
-      );
-      await tester.tap(row, warnIfMissed: false);
-      await settle(tester);
+      final data = dataOf(tester, SemanticsIds.checksRow('blocked'));
+      expect(data.flagsCollection.isButton, isTrue);
+      expect(data.hint, en.calendarCheckOpensEditorHint);
+      await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.byType(CalendarCheckDetailPage), findsNothing);
-      expect(AppNavigator.navigatorKey.currentState!.canPop(), isFalse);
+      final sheet = tester.widget<CalendarCheckEditorSheet>(
+        find.byType(CalendarCheckEditorSheet),
+      );
+      expect(sheet.initial, CalendarChecks.byId('blocked'));
+      expect(CheckEditorRobot(tester).name, 'Swim');
+      expect(
+        find.descendant(
+          of: find.byType(CalendarCheckEditorSheet),
+          matching: find.text(en.calendarCheckEdit),
+        ),
+        findsOneWidget,
+      );
       handle.dispose();
+    });
+  });
+
+  group('the editor (S3b-2, AM)', () {
+    /// The page's view of a check that cannot be judged until edited: every
+    /// category of its rule is gone.
+    final blocked = check(
+      'blocked',
+      rule: const CheckRule(categoryIds: {'gone'}, target: 2),
+    ).copyWith(name: 'Swim');
+
+    Finder sheet() => find.byType(CalendarCheckEditorSheet);
+
+    /// + opens the editor; one rule, the name, Save.
+    Future<void> saveNew(WidgetTester tester, String name) async {
+      await tester.tap(byId(SemanticsIds.checksAdd));
+      await tester.pumpAndSettle();
+      final robot = CheckEditorRobot(tester);
+      await robot.tapAddRule();
+      await CheckRuleRobot(tester).done();
+      await robot.typeName(name);
+      await robot.save();
+      await settle(tester);
+    }
+
+    Future<void> hideMessage(WidgetTester tester) async {
+      OverlaySnackbar.hide();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('+ is live once the list is shown and opens the editor on a '
+        'new check', (tester) async {
+      await open(tester);
+      final button = tester.widget<IconButton>(
+        find.descendant(
+          of: byId(SemanticsIds.checksAdd),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(button.onPressed, isNotNull);
+      expect(button.tooltip, en.calendarCheckAdd);
+
+      await tester.tap(byId(SemanticsIds.checksAdd));
+      await tester.pumpAndSettle();
+      expect(tester.widget<CalendarCheckEditorSheet>(sheet()).initial, isNull);
+      expect(
+        find.descendant(of: sheet(), matching: find.text(en.calendarCheckNew)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the empty page\'s action opens it', (tester) async {
+      await open(tester);
+      await tester.tap(byId(SemanticsIds.checksEmptyAdd));
+      await tester.pumpAndSettle();
+      expect(sheet(), findsOneWidget);
+      expect(tester.widget<CalendarCheckEditorSheet>(sheet()).initial, isNull);
+    });
+
+    testWidgets('two presses of + in one frame open one sheet', (tester) async {
+      await open(tester);
+      final add = tester.widget<IconButton>(
+        find.descendant(
+          of: byId(SemanticsIds.checksAdd),
+          matching: find.byType(IconButton),
+        ),
+      );
+      // Pressed twice before a frame: a second tap through the gestures
+      // would already meet the first sheet's route.
+      add.onPressed!();
+      add.onPressed!();
+      await tester.pumpAndSettle();
+      expect(sheet(), findsOneWidget);
+    });
+
+    testWidgets('Save lists the new check and says nothing', (tester) async {
+      await open(tester, checks: _PublishingStore());
+      await saveNew(tester, 'Cardio');
+      expect(sheet(), findsNothing);
+      expect(CalendarChecks.all.single.name, 'Cardio');
+      expect(byId(SemanticsIds.checksRow('made-0')), findsOneWidget);
+      expect(byId(SemanticsIds.checksEmpty), findsNothing);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+    });
+
+    testWidgets('Delete in the editor, confirmed, takes the row off the '
+        'list', (tester) async {
+      seed([check('weekly'), blocked]);
+      await open(tester, checks: _PublishingStore());
+      await tester.tap(byId(SemanticsIds.checksRow('blocked')));
+      await tester.pumpAndSettle();
+      await CheckEditorRobot(tester).delete();
+      await settle(tester);
+      expect(byId(SemanticsIds.checksRow('blocked')), findsNothing);
+      expect(byId(SemanticsIds.checksRow('weekly')), findsOneWidget);
+      expect(find.text(en.calendarCheckDeleteFailed), findsNothing);
+    });
+
+    testWidgets('a refused save says so once with the list as it was, and a '
+        'later relist says nothing again', (tester) async {
+      await open(tester);
+      await saveNew(tester, 'Cardio');
+      expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+      expect(byId(SemanticsIds.checksEmpty), findsOneWidget);
+      expect(CalendarChecks.all, isEmpty);
+
+      await hideMessage(tester);
+      seed([check('weekly')]);
+      await settle(tester);
+      expect(byId(SemanticsIds.checksRow('weekly')), findsOneWidget);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+    });
+
+    testWidgets('a refused delete says so with the delete\'s words', (
+      tester,
+    ) async {
+      seed([blocked]);
+      await open(tester);
+      await tester.tap(byId(SemanticsIds.checksRow('blocked')));
+      await tester.pumpAndSettle();
+      await CheckEditorRobot(tester).delete();
+      await settle(tester);
+      expect(find.text(en.calendarCheckDeleteFailed), findsOneWidget);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      expect(byId(SemanticsIds.checksRow('blocked')), findsOneWidget);
+      await hideMessage(tester);
     });
   });
 

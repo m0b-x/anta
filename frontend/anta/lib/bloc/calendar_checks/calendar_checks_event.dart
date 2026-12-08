@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 
 import '../../bloc/calendar/calendar_state.dart';
+import '../../models/calendar_check.dart';
 import '../../utils/calendar_check_periods.dart';
 
 sealed class ChecksEvent extends Equatable {
@@ -82,6 +85,32 @@ final class ChecksDayChanged extends ChecksEvent {
 /// the categories and holidays change with no calendar event.
 final class ChecksResumed extends ChecksEvent {
   const ChecksResumed();
+}
+
+/// The editor handed [check] back (AM): one with no id is created, any
+/// other is written in place. [done] answers once, with whether the store
+/// took it — `false` for a refusal or a failure, never an error — so the
+/// page says the outcome it got; it is no part of the event's identity.
+final class ChecksSaveRequested extends ChecksEvent {
+  final CalendarCheck check;
+  final Completer<bool>? done;
+
+  const ChecksSaveRequested(this.check, {this.done});
+
+  @override
+  List<Object?> get props => [check];
+}
+
+/// The editor's Delete, already confirmed there; [done] as
+/// [ChecksSaveRequested]'s.
+final class ChecksDeleteRequested extends ChecksEvent {
+  final String id;
+  final Completer<bool>? done;
+
+  const ChecksDeleteRequested(this.id, {this.done});
+
+  @override
+  List<Object?> get props => [id];
 }
 
 /// The bloc's own: the next slice of the reads begun by the fold of

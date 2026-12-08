@@ -32,7 +32,12 @@ export 'calendar_checks_state.dart';
 /// Report's shape — it routes the band's picks, listens to the app-wide
 /// [CalendarBloc] and to `CalendarChecks.changes` (AM), and lists through its
 /// own [CalendarCheckReportService], owned for the page's life so the memo
-/// dies with the page. Read-only: a check is written elsewhere.
+/// dies with the page.
+///
+/// It writes what the page's editor hands back through the store its list
+/// is read from, and emits nothing for a write: the store republishes the
+/// facade, and the relist arrives as the [ChecksStoreChanged] a write from
+/// any surface sends, queued behind the write.
 ///
 /// It lists first and reads the streaks after (AX): the list never waits on
 /// a history. Both are read in time slices between frames (AZ), each read a
@@ -118,6 +123,11 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
 
   /// The database generation [_checksReady] was asked under.
   int _checksGeneration = DatabaseLifecycle.generation;
+
+  /// The store [_checksReady] resolved last — the one the facade the list
+  /// reads is published from, and so the one a write goes through. Null
+  /// with no seed and after a seed failed: a write is then refused.
+  CalendarCheckService? _store;
 
   /// What the list being read or shown was made from: a context that moves
   /// none of it lists the same, so nothing new is emitted. Null once a fold
@@ -218,7 +228,63 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         await _resume(emit);
       case ChecksReadDue(:final generation):
         await _continueReads(generation, emit);
+      case ChecksSaveRequested(:final check, :final done):
+        done?.complete(await _write('save', (store) => _save(store, check)));
+      case ChecksDeleteRequested(:final id, :final done):
+        done?.complete(
+          await _write('delete', (store) async {
+            await store.delete(id);
+            return true;
+          }),
+        );
     }
+  }
+
+  /// Runs [write] against the store once it has resolved; `false` with no
+  /// store, and for a write that throws — a completer completed with an
+  /// error nobody awaits would surface as an unhandled one.
+  Future<bool> _write(
+    String what,
+    Future<bool> Function(CalendarCheckService store) write,
+  ) async {
+    await _checksReady;
+    final store = _store;
+    if (store == null) return false;
+    try {
+      return await write(store);
+    } catch (e, st) {
+      debugPrint('[CalendarChecksBloc] $what failed: $e\n$st');
+      return false;
+    }
+  }
+
+  /// Creates [check] when it has no id, else writes it in place; then
+  /// forgives every pattern of the check as stored (AW), before the relist
+  /// the write queued reads it.
+  ///
+  /// A save equal to the live check asks nothing of the store (the digests'
+  /// rule): a stamped no-op could win a merge over a real edit made on
+  /// another device. The DAO skips an unchanged upsert too; this answers
+  /// before the write chain and the re-read, and leans on no store's own
+  /// guard.
+  Future<bool> _save(CalendarCheckService store, CalendarCheck check) async {
+    final CalendarCheck stored;
+    if (check.id.isEmpty) {
+      final created = await store.create(check);
+      if (created == null) return false;
+      stored = created;
+    } else {
+      if (CalendarChecks.byId(check.id) == check) return true;
+      if (!await store.save(check)) return false;
+      // The store normalises what it writes, and a reader is keyed on the
+      // number as stored.
+      stored = CalendarChecks.byId(check.id) ?? check;
+    }
+    for (final rule in stored.rules) {
+      final number = rule.number;
+      if (number != null) _service.forgive(number);
+    }
+    return true;
   }
 
   Future<void> _open(Emitter<ChecksState> emit) async {
@@ -249,8 +315,9 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   Future<void> _resolveChecks(FutureOr<CalendarCheckService>? seed) async {
     if (seed == null) return;
     try {
-      await seed;
+      _store = await seed;
     } catch (e, st) {
+      _store = null;
       // The facade stays as it is — empty, unless someone else loaded it —
       // and the page lists what it holds.
       debugPrint('[CalendarChecksBloc] checks load failed: $e\n$st');
