@@ -7700,6 +7700,21 @@ void main() {
       expect(plain(armed[0].digestText!), 'On course · 3 of 3 planned');
     });
 
+    test('words that throw, under a name of zero-width characters alone: the '
+        'title is the name a check with no name takes, never empty', () async {
+      await seedCheck(draftOf().copyWith(name: '​'));
+      gateway.labels = AlertLabels(
+        strings: _ThrowingCheckStrings(streak: true),
+        use24Hour: true,
+      );
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final kept = armedChecks()[1];
+      expect(kept.digestText, 'Kept', reason: 'the words threw');
+      expect(plain(kept.title), 'Gym · at least 3 times a week');
+    });
+
     test('words that cannot name the check either: its own name, else '
         '"Check"', () async {
       await seedCheck(

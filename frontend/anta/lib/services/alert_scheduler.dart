@@ -2922,13 +2922,13 @@ class AlertScheduler {
       debugPrint('[AlertScheduler] check words failed: $e\n$st');
       String title;
       try {
-        title = labels().displayName(check);
+        title = checkNoticeTitleOf(check, labels());
       } catch (_) {
-        final own = check.name.trim();
+        final own = checkNoticeTitle(check.name);
         title = own.isEmpty ? strings.calendarCheckUnnamed : own;
       }
       content = DigestNotificationContent(
-        title: checkNoticeTitle(title),
+        title: title,
         text: switch (judgment.period.state) {
           CheckPeriodState.kept => strings.calendarCheckStateKept,
           CheckPeriodState.missed => strings.reportGoalMissed,

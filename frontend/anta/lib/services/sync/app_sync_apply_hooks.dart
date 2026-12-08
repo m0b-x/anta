@@ -69,6 +69,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   final Future<AppLocalizations> Function() _strings;
   final bool Function(String noteId) _editorClaimsFiling;
   final DateTime Function() _now;
+  final bool Function() _checksLive;
 
   /// The strings a copy filed by this page would take, resolved in
   /// [beforePage] — outside the page's transaction, which is the only place
@@ -92,6 +93,17 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   /// no run, so they never widen the next one.
   String? _openPage;
 
+  /// Whether a checks' service was live as the open `calendar_checks` page
+  /// was announced, read in [beforePage] — before its transaction, the last
+  /// moment a service cannot yet hold the page's rows — and spent by its
+  /// [afterPage]. Null outside such a page.
+  bool? _checksLiveAsOpened;
+
+  /// Whether a `calendar_checks` page this run gathered opened with no
+  /// checks' service live; gathered and spent with [_runTables], so it lives
+  /// exactly as long as the run's tables do and the next run never sees it.
+  bool _runChecksOpenedUnread = false;
+
   /// The defaults are the app's own targets; a test passes its in-memory
   /// repositories and recorders in their place.
   AppSyncApplyHooks({
@@ -112,6 +124,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     Future<AppLocalizations> Function()? strings,
     bool Function(String noteId)? editorClaimsFiling,
     DateTime Function()? now,
+    bool Function()? checksLive,
   }) : _notes = notes ?? GetIt.I.get<NoteRepository>,
        _folders = folders ?? GetIt.I.get<FolderRepository>,
        _noteStorage = noteStorage ?? GetIt.I.get<NoteStorageService>,
@@ -130,7 +143,8 @@ class AppSyncApplyHooks implements SyncApplyHooks {
        _strings = strings ?? _appStrings,
        _editorClaimsFiling =
            editorClaimsFiling ?? OpenNoteRegistry.claimsConflictFiling,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _checksLive = checksLive ?? _appChecksLive;
 
   /// The hooks of the check that runs with the app closed
   /// (`SyncEngine.awayFromApp`, `docs/cloud-shared-freshness.md` §6): the
@@ -177,6 +191,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   Future<void> beforePage(String table) async {
     _pageStrings = null;
     _openPage = table;
+    _checksLiveAsOpened = table == _checksTable ? _checksLive() : null;
     if (table == 'counters' || table == 'counter_values') {
       await _guard('counter flush', () async => (await _counters()).flush());
     }
@@ -198,6 +213,8 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     if (table == 'notes') _pageStrings = null;
     final paired = _openPage == table;
     _openPage = null;
+    final checksLiveAsOpened = _checksLiveAsOpened;
+    _checksLiveAsOpened = null;
     final changed = [
       for (final row in rows)
         if (row.result == MergeResult.inserted ||
@@ -209,6 +226,9 @@ class AppSyncApplyHooks implements SyncApplyHooks {
       _runTables.add(table);
       if (table == _eventsTable) {
         _runEventIds.addAll([for (final row in changed) row.rowKey]);
+      }
+      if (table == _checksTable && checksLiveAsOpened == false) {
+        _runChecksOpenedUnread = true;
       }
     }
     // Rows that are gone outright cannot be re-read for where they stood,
@@ -298,9 +318,12 @@ class AppSyncApplyHooks implements SyncApplyHooks {
           : Set.unmodifiable(_runTables),
       eventIds: Set.unmodifiable(_runEventIds),
     );
+    final checksOpenedUnread = _runChecksOpenedUnread;
     _runTables.clear();
     _runEventIds.clear();
+    _runChecksOpenedUnread = false;
     _openPage = null;
+    _checksLiveAsOpened = null;
     // Asked first: the reconcile below cancels what was armed on them.
     final leftArmed = await _leftArmed(shared.left);
     if (touched.contains(SyncInvalidation.notes)) {
@@ -314,7 +337,10 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     if (touched.contains(SyncInvalidation.shareMarks)) {
       await _guard('share marks', _refreshShareMarks);
     }
-    final notifiedBefore = await _checksNotifiedBefore(scope.tables);
+    final notifiedBefore = await _checksNotifiedBefore(
+      scope.tables,
+      openedUnread: checksOpenedUnread,
+    );
     if (touched.contains(SyncInvalidation.calendar)) {
       await _guard('calendar reload', () => _reloadCalendar(scope));
     } else if (touched.contains(SyncInvalidation.alerts)) {
@@ -421,18 +447,22 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   /// notice down, which a rule read only after the reload would not ask. A
   /// local write of a check asks on either side of the write alike.
   ///
-  /// With no checks' service live the answer is "notified", never read: the
-  /// pages committed before this run, so a service built now would load the
-  /// merged rows and call them "before" — a cold start's first pull, or the
-  /// first after a database switch, would then leave a silenced check's
-  /// notice armed until the next launch or resume pass.
-  Future<bool> _checksNotifiedBefore(Set<String>? tables) async {
+  /// With no checks' service live as a checks page opened ([openedUnread]),
+  /// or none live now, the answer is "notified", never read: a service built
+  /// after that page's transaction opened — the Checks page opened mid-sync,
+  /// a backup, a cold start's first pull, the first after a database
+  /// switch — loaded the merged rows and would call them "before", leaving a
+  /// silenced check's notice armed until the next launch or resume pass.
+  Future<bool> _checksNotifiedBefore(
+    Set<String>? tables, {
+    required bool openedUnread,
+  }) async {
     if (tables == null ||
         !tables.contains(_checksTable) ||
         !tables.every(_underTheRule)) {
       return false;
     }
-    if (!CalendarCheckService.isLive) return true;
+    if (openedUnread || !_checksLive()) return true;
     return _ruleHolds();
   }
 
@@ -656,6 +686,8 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     await CalendarCheckService.getInstance();
     return AlertScheduler.reportDigestOrCheckNotifies;
   }
+
+  static bool _appChecksLive() => CalendarCheckService.isLive;
 
   static Future<void> _reloadEach(
     Map<String, Future<void> Function()> reloads,

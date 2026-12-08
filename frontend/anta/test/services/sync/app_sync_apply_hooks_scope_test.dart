@@ -334,6 +334,105 @@ void main() {
       expect(ruleReads, isEmpty, reason: 'the before-read builds nothing');
     });
 
+    test('asks one when no checks\' service was live as the page opened, '
+        'though one was built before the run ended — the Checks page opened '
+        'mid-sync, or a backup — and loaded the merged rows', () async {
+      await db.calendarCheckDao.upsertCheck(
+        CalendarChecksCompanion(
+          id: const Value('loud'),
+          payload: Value(check('loud', notifies: true).encodePayload()),
+          notifies: const Value(true),
+        ),
+      );
+      final stored = await db.select(db.calendarChecks).getSingle();
+      CalendarCheckService.reset();
+      expect(CalendarCheckService.isLive, isFalse);
+
+      await db.calendarCheckDao.mergeRemoteCheck(
+        stored.copyWith(
+          hlcTimestamp: newerHlc,
+          isDeleted: true,
+          deletedAt: Value(DateTime.utc(2026, 11, 8).toLocal()),
+        ),
+      );
+      await hooks.beforePage('calendar_checks');
+      await hooks.afterPage('calendar_checks', [applied('loud')]);
+      await CalendarCheckService.forTesting(db);
+      expect(CalendarChecks.anyNotifying, isFalse);
+      await hooks.afterRun({SyncInvalidation.alerts});
+
+      expect(calls, ['reconcile']);
+    });
+
+    group('the reading taken as the page opens', () {
+      // What the hooks' "is a checks' service live" answers, faked over the
+      // live service of `setUp`, whose rule never holds here.
+      late bool live;
+
+      setUp(() {
+        live = true;
+        hooks = AppSyncApplyHooks(
+          reconcileAlerts: () async => calls.add('reconcile'),
+          strings: () async => lookupAppLocalizations(const Locale('en')),
+          now: () => DateTime(2026, 11, 8, 9),
+          checksLive: () => live,
+        );
+      });
+
+      /// One run's checks page; [liveAtEnd] is what the reading answers once
+      /// the page committed.
+      Future<void> run({
+        required bool liveAsOpened,
+        bool liveAtEnd = true,
+        MergeResult result = MergeResult.applied,
+        bool told = true,
+      }) async {
+        live = liveAsOpened;
+        await hooks.beforePage('calendar_checks');
+        await hooks.afterPage('calendar_checks', [
+          SyncAppliedRow(rowKey: 'quiet', result: result, tombstone: false),
+        ]);
+        live = liveAtEnd;
+        if (told) await hooks.afterRun({SyncInvalidation.alerts});
+      }
+
+      test('a service live as the page opened, with the rule unchanged, '
+          'asks none', () async {
+        await run(liveAsOpened: true);
+
+        expect(calls, isEmpty);
+      });
+
+      test('none live as the page opened asks one, whatever is live by the '
+          'run\'s end', () async {
+        await run(liveAsOpened: false);
+
+        expect(calls, ['reconcile']);
+      });
+
+      test('two runs in a row never share a reading', () async {
+        await run(liveAsOpened: false);
+        await run(liveAsOpened: true);
+
+        expect(calls, ['reconcile'], reason: 'the second run asks none');
+      });
+
+      test('a page that changed nothing, so the run was never told, or that '
+          'threw before its end, leaves nothing to the next run', () async {
+        await run(
+          liveAsOpened: false,
+          result: MergeResult.unchanged,
+          told: false,
+        );
+        // The page's transaction threw: no `afterPage`.
+        live = false;
+        await hooks.beforePage('calendar_checks');
+        await run(liveAsOpened: true);
+
+        expect(calls, isEmpty);
+      });
+    });
+
     test('beside a calendar page, reloads the checks and patches the event '
         'cache, never reading it whole', () async {
       await db.calendarCheckDao.upsertCheck(

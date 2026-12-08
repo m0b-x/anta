@@ -40,7 +40,7 @@ DigestNotificationContent calendarCheckNotificationContent(
     streak: period.state == CheckPeriodState.kept ? streak : 0,
   );
   return DigestNotificationContent(
-    title: _titleOf(check, labels),
+    title: checkNoticeTitleOf(check, labels),
     text: text,
     // The expanded notification shows the title and the lines, not the
     // text: the verdict leads them, and no rule line can push it out.
@@ -56,8 +56,9 @@ DigestNotificationContent calendarCheckNotificationContent(
 
 /// The check's own name as [checkNoticeTitle] writes it; a name with
 /// nothing left once folded — zero-width characters and blanks alone — is
-/// no name, and the title is the one a check with no name takes.
-String _titleOf(CalendarCheck check, CheckLabels labels) {
+/// no name, and the title is the one a check with no name takes. The
+/// scheduler's title when the rest of the words fail is this one too.
+String checkNoticeTitleOf(CalendarCheck check, CheckLabels labels) {
   final own = checkNoticeTitle(check.name);
   if (own.isNotEmpty) return own;
   return checkNoticeTitle(labels.displayName(check.copyWith(name: '')));
