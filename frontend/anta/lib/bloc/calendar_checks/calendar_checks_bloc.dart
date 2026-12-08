@@ -242,11 +242,14 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
 
   /// Runs [write] against the store once it has resolved; `false` with no
   /// store, and for a write that throws — a completer completed with an
-  /// error nobody awaits would surface as an unhandled one.
+  /// error nobody awaits would surface as an unhandled one. A database
+  /// switch is followed first: only a resume or a new day follows it
+  /// otherwise, and a write in between would reach the old database.
   Future<bool> _write(
     String what,
     Future<bool> Function(CalendarCheckService store) write,
   ) async {
+    _followDatabaseSwitch();
     await _checksReady;
     final store = _store;
     if (store == null) return false;
@@ -261,6 +264,13 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// Creates [check] when it has no id, else writes it in place; then
   /// forgives every pattern of the check as stored (AW), before the relist
   /// the write queued reads it.
+  ///
+  /// The patterns of [check] are forgiven too, each number once: a re-read
+  /// that fails leaves the facade on the old check, and only its patterns
+  /// would be forgiven.
+  ///
+  /// A forgiveness that throws is logged and the save still answers true:
+  /// the row is written, and a refusal would say it was not.
   ///
   /// A save equal to the live check asks nothing of the store (the digests'
   /// rule): a stamped no-op could win a merge over a real edit made on
@@ -280,9 +290,13 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       // number as stored.
       stored = CalendarChecks.byId(check.id) ?? check;
     }
-    for (final rule in stored.rules) {
-      final number = rule.number;
-      if (number != null) _service.forgive(number);
+    try {
+      final numbers = {
+        for (final rule in [...stored.rules, ...check.rules]) ?rule.number,
+      };
+      numbers.forEach(_service.forgive);
+    } catch (e, st) {
+      debugPrint('[CalendarChecksBloc] forgive failed: $e\n$st');
     }
     return true;
   }

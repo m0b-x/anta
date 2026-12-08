@@ -51,6 +51,7 @@ import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/public_holiday_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
+import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
@@ -295,7 +296,10 @@ void main() {
   /// — stub views stamped as theirs, bottom to top — so a pick in the title
   /// menu has somewhere to return to. [settings] that never resolve keep
   /// the bloc loading. A [sliceClock] that moves ends a read's slices; the
-  /// default reads every streak in the first one. [checks] is a real store.
+  /// default reads every streak in the first one. [checks] is the store the
+  /// page writes through — a [_PublishingStore] under the fake clock, the
+  /// real one only from `runAsync`; null lists the facade as seeded and
+  /// answers every write false.
   Future<void> open(
     WidgetTester tester, {
     List<NavDestinationKind> beneath = const [],
@@ -1184,7 +1188,56 @@ void main() {
       );
       handle.dispose();
     });
+
+    testWidgets('a row whose check this build cannot read is a button that '
+        'opens the check\'s page, never the editor (AC)', (tester) async {
+      final handle = tester.ensureSemantics();
+      seed([
+        CalendarCheck(
+          id: 'newer',
+          rules: const [],
+          isReadable: false,
+          createdAt: DateTime.utc(2026, 1, 1),
+        ),
+      ]);
+      await open(tester);
+      final row = byId(SemanticsIds.checksRow('newer'));
+      final data = dataOf(tester, SemanticsIds.checksRow('newer'));
+      expect(data.flagsCollection.isButton, isTrue);
+      expect(data.hint, isNot(en.calendarCheckOpensEditorHint));
+      await tester.tap(row);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarCheckEditorSheet), findsNothing);
+      expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+      handle.dispose();
+    });
   });
+
+  /// The events every bloc built from here on is handed; set before [open].
+  _ChecksEvents watchEvents() {
+    final before = Bloc.observer;
+    final log = _ChecksEvents();
+    Bloc.observer = log;
+    addTearDown(() => Bloc.observer = before);
+    return log;
+  }
+
+  const running = CalendarCategory(
+    id: 'run',
+    name: 'Running',
+    colorValue: 0xFF1E88E5,
+    iconKey: 'event',
+    sortOrder: 0,
+    isBuiltIn: false,
+  );
+
+  /// The catalogue holds [running] for one case, and what it held after.
+  void catalogueWithRunning() {
+    final before = CalendarCategories.all;
+    addTearDown(() => CalendarCategories.updateCache(before));
+    CalendarCategories.updateCache(const [running]);
+  }
 
   group('the editor (S3b-2, AM)', () {
     /// The page's view of a check that cannot be judged until edited: every
@@ -1212,6 +1265,12 @@ void main() {
       OverlaySnackbar.hide();
       await tester.pumpAndSettle();
     }
+
+    /// What the list shown holds of [id]: why it is not judged, or null.
+    CheckBlock? blockOf(WidgetTester tester, String id) =>
+        (checksOf(tester).state as ChecksReady).summaries
+            .firstWhere((summary) => summary.check.id == id)
+            .block;
 
     testWidgets('+ is live once the list is shown and opens the editor on a '
         'new check', (tester) async {
@@ -1309,6 +1368,136 @@ void main() {
       expect(find.text(en.calendarCheckSaveFailed), findsNothing);
       expect(byId(SemanticsIds.checksRow('blocked')), findsOneWidget);
       await hideMessage(tester);
+    });
+
+    testWidgets('a check whose categories are all gone: its row opens the '
+        'editor on it, a category picked and Save ask the save of that id, '
+        'and the row counts again', (tester) async {
+      catalogueWithRunning();
+      final log = watchEvents();
+      seed([blocked]);
+      await open(tester, checks: _PublishingStore());
+      expect(blockOf(tester, 'blocked'), CheckBlock.needsCategory);
+      await tester.tap(byId(SemanticsIds.checksRow('blocked')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<CalendarCheckEditorSheet>(sheet()).initial, blocked);
+
+      final robot = CheckEditorRobot(tester);
+      await robot.tapRule(0);
+      final rule = CheckRuleRobot(tester);
+      await rule.pickCategories([running.name]);
+      await rule.done();
+      await robot.save();
+      await settle(tester);
+      expect(sheet(), findsNothing);
+      final saved = log.events.whereType<ChecksSaveRequested>().single;
+      expect(saved.check.id, 'blocked');
+      expect(saved.check.rules.single.categoryIds, contains(running.id));
+      expect(blockOf(tester, 'blocked'), isNull);
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('blocked')),
+          matching: find.byIcon(Icons.link_off_rounded),
+        ),
+        findsNothing,
+      );
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+    });
+
+    group('once it has closed the list is asked again', () {
+      const slow = CheckNumber(
+        mode: CheckNumberMode.pattern,
+        key: r'(\d).*x|(\d)',
+      );
+      final logged = check(
+        'logged',
+        rule: const CheckRule(
+          measure: CheckMeasure.number,
+          number: slow,
+          comparison: CheckComparison.atMost,
+          target: 5,
+        ),
+      ).copyWith(name: 'Log');
+
+      setUp(CheckNumberReader.resetForTesting);
+      tearDown(CheckNumberReader.resetForTesting);
+
+      /// Spends [slow] for the session (AW), as a preview that ran out on
+      /// its texts does; nothing a store holds moves.
+      void spend() {
+        final reader = CheckNumberReader.of(slow);
+        for (var i = 0; i < CheckMetrics.patternRanOutLimit; i++) {
+          reader.read('${'1' * 1000}$i');
+        }
+        expect(reader.problem, CheckPatternProblem.ranOut);
+      }
+
+      /// The indexes of the asks in [log]: a resume, or a new day.
+      List<int> asksIn(_ChecksEvents log) => [
+        for (final (i, event) in log.events.indexed)
+          if (event is ChecksResumed || event is ChecksDayChanged) i,
+      ];
+
+      testWidgets('a pattern spent while it stands open, closed by ✕: the '
+          'list shows its check stopped', (tester) async {
+        seed([logged]);
+        await open(tester);
+        expect(blockOf(tester, 'logged'), isNull);
+        await tester.tap(byId(SemanticsIds.checksAdd));
+        await tester.pumpAndSettle();
+
+        spend();
+        await CheckEditorRobot(tester).close();
+        await settle(tester);
+        expect(sheet(), findsNothing);
+        expect(blockOf(tester, 'logged'), CheckBlock.slowPattern);
+      });
+
+      testWidgets('a pattern forgiven while it stands open, closed by ✕: '
+          'its row counts again', (tester) async {
+        spend();
+        seed([logged]);
+        await open(tester);
+        expect(blockOf(tester, 'logged'), CheckBlock.slowPattern);
+        await tester.tap(byId(SemanticsIds.checksRow('logged')));
+        await tester.pumpAndSettle();
+        expect(sheet(), findsOneWidget);
+
+        CheckNumberReader.of(slow).forgive();
+        await CheckEditorRobot(tester).close();
+        await settle(tester);
+        expect(sheet(), findsNothing);
+        expect(blockOf(tester, 'logged'), isNull);
+      });
+
+      testWidgets('after a taken save: once, behind the relist the store '
+          'queued', (tester) async {
+        final log = watchEvents();
+        await open(tester, checks: _PublishingStore());
+        expect(asksIn(log), isEmpty);
+        await saveNew(tester, 'Cardio');
+        final save = log.events.indexWhere((e) => e is ChecksSaveRequested);
+        final relist = log.events.lastIndexWhere(
+          (e) => e is ChecksStoreChanged,
+        );
+        expect(save, isNonNegative);
+        expect(relist, greaterThan(save));
+        expect(asksIn(log), [greaterThan(relist)]);
+        expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+      });
+
+      testWidgets('after a refused save: once, behind the write, and the '
+          'refusal still says so', (tester) async {
+        final log = watchEvents();
+        await open(tester);
+        expect(asksIn(log), isEmpty);
+        await saveNew(tester, 'Cardio');
+        final save = log.events.indexWhere((e) => e is ChecksSaveRequested);
+        expect(save, isNonNegative);
+        expect(asksIn(log), [greaterThan(save)]);
+        expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+        await hideMessage(tester);
+      });
     });
   });
 
@@ -1607,15 +1796,6 @@ void main() {
     return () => elapsed += CheckMetrics.readSlice;
   }
 
-  /// The events every bloc built from here on is handed; set before [open].
-  _ChecksEvents watchEvents() {
-    final before = Bloc.observer;
-    final log = _ChecksEvents();
-    Bloc.observer = log;
-    addTearDown(() => Bloc.observer = before);
-    return log;
-  }
-
   /// The scale the page's pick stored, read in real time.
   Future<String?> storedScale(WidgetTester tester) => tester.runAsync<String?>(
     () => db.userSettingsDao.getValue(SettingsKeys.checksScale),
@@ -1676,22 +1856,6 @@ void main() {
       (w) => w is CalendarCheckListRow && w.summary.check.id == id,
     ),
   );
-
-  const running = CalendarCategory(
-    id: 'run',
-    name: 'Running',
-    colorValue: 0xFF1E88E5,
-    iconKey: 'event',
-    sortOrder: 0,
-    isBuiltIn: false,
-  );
-
-  /// The catalogue holds [running] for one case, and what it held after.
-  void catalogueWithRunning() {
-    final before = CalendarCategories.all;
-    addTearDown(() => CalendarCategories.updateCache(before));
-    CalendarCategories.updateCache(const [running]);
-  }
 
   group('a renamed category (C1)', () {
     testWidgets('back in front, the row shows and speaks the new name', (

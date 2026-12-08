@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,13 +31,23 @@ import 'package:anta/utils/calendar_check_periods.dart';
 import '../database/support/db_test_support.dart';
 
 /// The real service, recording what the bloc asks of it; set [failWith] to
-/// make every summary read throw it.
+/// make every summary read throw it, [forgiveFailsWith] every forgiveness.
 class _RecordingService extends CalendarCheckReportService {
   /// Lists begun: a list reads its first check's summary first.
   int listings = 0;
   final List<String> summaryReads = [];
   final List<String> streakReads = [];
+  final List<CheckNumber> forgiven = [];
   Object? failWith;
+  Object? forgiveFailsWith;
+
+  @override
+  void forgive(CheckNumber number) {
+    final failure = forgiveFailsWith;
+    if (failure != null) throw failure;
+    forgiven.add(number);
+    super.forgive(number);
+  }
 
   @override
   CheckSummary summary(
@@ -130,15 +141,20 @@ class _Answer implements Completer<bool> {
 }
 
 /// A store that publishes through the facade as the real one does, counts
-/// the saves it is asked for, and throws on a create while [failWith] is
-/// set.
+/// the saves it is asked for, and throws on every write while [failWith] is
+/// set. While [rereadFails] is set a save is taken and published nowhere,
+/// as when the store's re-read after the write fails.
 class _FakeStore implements CalendarCheckService {
   Object? failWith;
+  bool rereadFails = false;
   int saves = 0;
 
   @override
   Future<bool> save(CalendarCheck check) async {
+    final failure = failWith;
+    if (failure != null) throw failure;
     saves++;
+    if (rereadFails) return true;
     CalendarChecks.updateCache(
       List.unmodifiable([
         for (final live in CalendarChecks.all)
@@ -157,6 +173,15 @@ class _FakeStore implements CalendarCheckService {
       List.unmodifiable([...CalendarChecks.all, check]),
     );
     return check;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    final failure = failWith;
+    if (failure != null) throw failure;
+    CalendarChecks.updateCache(
+      List.unmodifiable(CalendarChecks.all.where((check) => check.id != id)),
+    );
   }
 
   @override
@@ -1658,6 +1683,58 @@ void main() {
       expect(ready(bloc).today, day(2026, 12, 7));
     });
 
+    /// A draft with no id: a save creates it.
+    CalendarCheck cardio() => CalendarCheck(
+      id: '',
+      name: 'Cardio',
+      rules: const [CheckRule(target: 3)],
+      createdAt: today,
+    );
+
+    test('a write after a database switch, with no resume between, goes '
+        'through the new database\'s store', () async {
+      final bloc = build(
+        _RecordingService(),
+        checks: CalendarCheckService.forTesting(db),
+      );
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      final other = await openTestDatabase();
+      addTearDown(other.close);
+      DatabaseLifecycle.notifyDatabaseSwitching();
+      await pumpEventQueue();
+      await CalendarCheckService.forTesting(other);
+
+      final done = _Answer();
+      bloc.add(ChecksSaveRequested(cardio(), done: done));
+      expect(await done.future, isTrue);
+      expect(done.completions, 1);
+      expect((await other.calendarCheckDao.getAll()).map((row) => row.name), [
+        'Cardio',
+      ]);
+      expect(await db.calendarCheckDao.getAll(), isEmpty);
+    });
+
+    test('with no store seeded a switch is not followed, and a write is '
+        'still refused', () async {
+      final bloc = build(_RecordingService());
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      final other = await openTestDatabase();
+      addTearDown(other.close);
+      DatabaseLifecycle.notifyDatabaseSwitching();
+      await pumpEventQueue();
+      await CalendarCheckService.forTesting(other);
+
+      final done = _Answer();
+      bloc.add(ChecksSaveRequested(cardio(), done: done));
+      expect(await done.future, isFalse);
+      expect(done.completions, 1);
+      expect(await other.calendarCheckDao.getAll(), isEmpty);
+    });
+
     test('the timeframe is titled before the store has answered', () async {
       final store = Completer<CalendarCheckService>();
       final bloc = build(_RecordingService(), checks: store.future);
@@ -1827,6 +1904,15 @@ void main() {
       for (final summary in ready(bloc).summaries) summary.check.name,
     ];
 
+    /// What is logged from here on, for this case.
+    List<String> captureLog() {
+      final before = debugPrint;
+      final lines = <String>[];
+      debugPrint = (message, {wrapWidth}) => lines.add(message ?? '');
+      addTearDown(() => debugPrint = before);
+      return lines;
+    }
+
     test('a check with no id is created and relists through the store\'s '
         'change, the write emitting nothing', () async {
       final bloc = build(_RecordingService(), checks: store);
@@ -1976,6 +2062,41 @@ void main() {
       expect(listed(bloc), contains('Cardio'));
     });
 
+    test('a store that throws on a save and on a delete answers false and '
+        'logs each', () async {
+      seed([weekly]);
+      final logged = captureLog();
+      final throwing = _FakeStore()..failWith = StateError('disk');
+      final bloc = build(_RecordingService(), checks: throwing);
+      addTearDown(bloc.close);
+      await openReady(bloc);
+
+      expect(
+        await answer(
+          bloc,
+          (done) =>
+              ChecksSaveRequested(weekly.copyWith(name: 'Gym'), done: done),
+        ),
+        isFalse,
+      );
+      expect(
+        await answer(
+          bloc,
+          (done) => ChecksDeleteRequested(weekly.id, done: done),
+        ),
+        isFalse,
+      );
+      expect(
+        logged.where((line) => line.contains('save failed')),
+        hasLength(1),
+      );
+      expect(
+        logged.where((line) => line.contains('delete failed')),
+        hasLength(1),
+      );
+      expect(CalendarChecks.all, [weekly]);
+    });
+
     test('with no store a write is refused', () async {
       seed([weekly]);
       final bloc = build(_RecordingService());
@@ -2100,6 +2221,71 @@ void main() {
         );
         expect(written, isFalse);
         expect(reader.problem, CheckPatternProblem.ranOut);
+      });
+
+      test('a forgiveness that throws is logged, and a save and a create '
+          'still answer true', () async {
+        final slow = (await store.create(draft('Log', rule: pattern)))!;
+        final logged = captureLog();
+        final service = _RecordingService()
+          ..forgiveFailsWith = StateError('reader');
+        final bloc = build(service, checks: store);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        expect(
+          await answer(
+            bloc,
+            (done) =>
+                ChecksSaveRequested(slow.copyWith(name: 'Logs'), done: done),
+          ),
+          isTrue,
+        );
+        expect(CalendarChecks.byId(slow.id)!.name, 'Logs');
+        expect(
+          await answer(
+            bloc,
+            (done) =>
+                ChecksSaveRequested(draft('Log 2', rule: pattern), done: done),
+          ),
+          isTrue,
+        );
+        expect(listed(bloc), containsAll(['Logs', 'Log 2']));
+        expect(
+          logged.where((line) => line.contains('forgive failed')),
+          hasLength(2),
+        );
+      });
+
+      test('a taken save whose re-read failed forgives the pattern it was '
+          'handed, and each number once', () async {
+        const fixed = CheckRule(
+          measure: CheckMeasure.number,
+          number: CheckNumber(
+            mode: CheckNumberMode.pattern,
+            key: r'(\d).*y|(\d)',
+          ),
+          comparison: CheckComparison.atMost,
+          target: 5,
+        );
+        final old = check('log', rule: pattern);
+        seed([old]);
+        final fake = _FakeStore()..rereadFails = true;
+        final service = _RecordingService();
+        final bloc = build(service, checks: fake);
+        addTearDown(bloc.close);
+        await openReady(bloc);
+        final edited = old.copyWith(rules: [fixed, fixed]);
+        final reader = spend(old.copyWith(rules: [fixed]));
+
+        final written = await answer(
+          bloc,
+          (done) => ChecksSaveRequested(edited, done: done),
+        );
+        expect(written, isTrue);
+        expect(CalendarChecks.byId(old.id), old, reason: 'the old check');
+        expect(reader.problem, isNull);
+        expect(service.forgiven, [pattern.number, fixed.number]);
       });
     });
   });

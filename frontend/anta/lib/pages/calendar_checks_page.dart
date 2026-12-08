@@ -63,9 +63,10 @@ class CalendarChecksPage extends StatelessWidget {
   /// slice wait on ([nextFrame]) and what measures a slice ([sliceClock]).
   /// [checks] is the store the bloc waits on before it lists, as the bloc
   /// takes it; null lists the facade as the suite seeded it, opening no
-  /// store. [onLabelsBuilt] is called each time the page builds its labels
-  /// — one [CheckLabels] and one [ReportLabels] — so a suite proves they
-  /// are kept per locale and catalogue revision, never built per state.
+  /// store, and answers every write false. [onLabelsBuilt] is called each
+  /// time the page builds its labels — one [CheckLabels] and one
+  /// [ReportLabels] — so a suite proves they are kept per locale and
+  /// catalogue revision, never built per state.
   @visibleForTesting
   const CalendarChecksPage.forTesting({
     super.key,
@@ -333,6 +334,12 @@ class _ChecksViewState extends State<_ChecksView>
   /// meanwhile opens nothing — and hands what it returns to the bloc. A
   /// write the store took says nothing, since the list shows it; one it
   /// refused says so once.
+  ///
+  /// The list is asked again once the editor has closed, on every path: a
+  /// sheet never reaches [didPopNext], and a pattern its previews forgave
+  /// or spent moves no store. After a write the ask comes once it has
+  /// answered, behind the relist the store queued, so it finds the list
+  /// that relist made and emits nothing.
   Future<void> _openEditor({String? editing}) async {
     if (_editing) return;
     final bloc = context.read<CalendarChecksBloc>();
@@ -358,7 +365,10 @@ class _ChecksViewState extends State<_ChecksView>
     } finally {
       _editing = false;
     }
-    if (result == null || !mounted) return;
+    if (result == null || !mounted) {
+      bloc.askAgain();
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     final done = Completer<bool>();
     final String refused;
@@ -370,7 +380,9 @@ class _ChecksViewState extends State<_ChecksView>
         bloc.add(ChecksDeleteRequested(id, done: done));
         refused = l10n.calendarCheckDeleteFailed;
     }
-    if (await done.future || !mounted) return;
+    final written = await done.future;
+    bloc.askAgain();
+    if (written || !mounted) return;
     CustomSnackbar.showError(context, refused);
   }
 
