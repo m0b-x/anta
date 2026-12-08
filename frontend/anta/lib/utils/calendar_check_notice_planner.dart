@@ -9,7 +9,9 @@ import 'calendar_check_periods.dart';
 
 /// Which of a check's two notices (U) an entry is.
 enum CheckNoticeKind {
-  /// The period's verdict, on its last day or the day after.
+  /// What the period comes to, on its last day or the day after: the verdict
+  /// once it is certain, the running words until then
+  /// ([PlannedCheckNotice.judgedAsOf]).
   result,
 
   /// So many days before the period's end, while something is still to do.
@@ -61,23 +63,19 @@ class PlannedCheckNotice extends Equatable implements PlannedEntry {
   @override
   AlertRegistrationSource get source => AlertRegistrationSource.check;
 
-  /// The day the notice is judged and worded as of, date-only UTC: a result
-  /// the day after its period, whenever it fires — the calendar as it
-  /// stands, closed (the report digests' D45), so an unmarked session of the
-  /// last day is counted as that day's default decides; a reminder its fire
-  /// day, what the row will say then.
-  DateTime get judgedAsOf => switch (notice) {
-    CheckNoticeKind.result => DateTime.utc(
-      periodEnd.year,
-      periodEnd.month,
-      periodEnd.day + 1,
-    ),
-    CheckNoticeKind.reminder => DateTime.utc(
-      fireAt.year,
-      fireAt.month,
-      fireAt.day,
-    ),
-  };
+  /// The day the notice is judged and worded as of, date-only UTC: the day
+  /// it fires, for both notices — what the check's row says that day. A
+  /// result on its period's last day so gives the verdict once it is
+  /// certain (L) and the running words until then ("3 of 5 · 2 more
+  /// today"); the day after, the closed verdict.
+  ///
+  /// Not taken: a result closed whenever it fires, as a report digest is
+  /// (D45) — a report sums up, a check has an early verdict to give, and
+  /// "Missed" before the day is over is false; and a result that says
+  /// nothing until decided, which is silence on the day the user asked to
+  /// hear.
+  DateTime get judgedAsOf =>
+      DateTime.utc(fireAt.year, fireAt.month, fireAt.day);
 
   @override
   List<Object?> get props => [check.id, notice, periodStart, periodEnd, fireAt];

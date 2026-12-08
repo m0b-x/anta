@@ -136,6 +136,37 @@ void main() {
         [DateTime(2027, 1, 1, 9), DateTime(2028, 1, 1, 9)],
       );
     });
+
+    test('a stored offset above one is read as one, the day after', () {
+      expect(
+        firesOf(
+          checkOf(result: const CheckNotice(on: true, offset: 3, minute: 540)),
+        ),
+        [DateTime(2026, 9, 21, 9), DateTime(2026, 9, 28, 9)],
+      );
+    });
+  });
+
+  group('the day a notice is judged as of', () {
+    test('its fire day: a result on the last day says what the row says '
+        'that day, a result the day after the closed verdict', () {
+      final onTheDay = planOf([checkOf()]).first;
+      expect(onTheDay.fireAt, DateTime(2026, 9, 20, 20));
+      expect(onTheDay.judgedAsOf, DateTime.utc(2026, 9, 20));
+
+      final dayAfter = planOf([
+        checkOf(result: const CheckNotice(on: true, offset: 1, minute: 540)),
+      ]).first;
+      expect(dayAfter.judgedAsOf, DateTime.utc(2026, 9, 21));
+    });
+
+    test('a reminder, its fire day', () {
+      final reminder = planOf([
+        checkOf(result: const CheckNotice(), reminder: reminderOf(2)),
+      ]).first;
+      expect(reminder.fireAt, DateTime(2026, 9, 18, 20));
+      expect(reminder.judgedAsOf, DateTime.utc(2026, 9, 18));
+    });
   });
 
   group('a reminder', () {
@@ -256,6 +287,26 @@ void main() {
       final instants = [for (final fire in plan) fire.fireAt];
       expect(instants, [...instants]..sort());
       expect(plan.first.alertId, 'c2#reminder');
+    });
+
+    test('two notices at one instant come out by their ids, whatever order '
+        'they were planned in', () {
+      // Each check's result is planned before its reminder; both fire on
+      // the last day at 20:00.
+      final plan = planOf([
+        checkOf(id: 'c2', reminder: reminderOf(0)),
+        checkOf(id: 'c1', reminder: reminderOf(0)),
+      ]);
+
+      expect(plan.take(4).map((fire) => fire.alertId), [
+        'c1#reminder',
+        'c1#result',
+        'c2#reminder',
+        'c2#result',
+      ]);
+      expect(plan.take(4).map((fire) => fire.fireAt).toSet(), {
+        DateTime(2026, 9, 20, 20),
+      });
     });
 
     test('a week start other than Monday cuts the weeks on it', () {

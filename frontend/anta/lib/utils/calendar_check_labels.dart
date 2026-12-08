@@ -1653,6 +1653,10 @@ class CheckLabels {
   /// "Kept · 2 of 2 rules", "3 of 5 · 2 more by Sunday" — so a notification
   /// never words a period otherwise than the Checks page. [streak] is the
   /// row's run, said from two periods on as the row says it; 0 says none.
+  ///
+  /// One rule behind adds what is left and by when, as the open form says
+  /// it ("Behind · 1 of 5 · 4 more by Sunday"): the row has its meter beside
+  /// it, a notification has nothing else to show how far off the pace is.
   String noticeText(
     CheckPeriodResult period,
     CalendarCheck check, {
@@ -1660,9 +1664,11 @@ class CheckLabels {
     int streak = 0,
   }) {
     final result = period.rules.isEmpty ? null : period.rules.first;
+    final state = checkPeriodRowState(period);
+    final left = result == null ? 0 : result.target - (result.value ?? 0);
     return _join([
       ..._periodFacts(
-        checkPeriodRowState(period),
+        state,
         check,
         running: period.running,
         value: result?.value,
@@ -1672,6 +1678,19 @@ class CheckLabels {
         end: period.end,
         lastDay: period.end == today,
       ),
+      if (state == CheckRowState.behind &&
+          check.rules.length == 1 &&
+          result != null &&
+          result.rule.comparison == CheckComparison.atLeast &&
+          CalendarCheckEvaluator.addsUp(result.rule) &&
+          left > CheckRuleResult.tolerance)
+        _more(
+          result.rule,
+          check.period,
+          left,
+          period.end,
+          lastDay: period.end == today,
+        ),
       if (streak >= _streakFrom) _streak(streak),
     ]);
   }

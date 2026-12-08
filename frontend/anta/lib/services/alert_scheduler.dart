@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import '../constants/alert_constants.dart';
 import '../constants/app_theme.dart';
 import '../constants/calendar_categories.dart';
+import '../constants/calendar_check_metrics.dart';
 import '../constants/calendar_checks.dart';
 import '../constants/event_alerts.dart';
 import '../constants/event_digests.dart';
@@ -242,6 +243,16 @@ class AlertScheduler {
   /// digest its numbers, never the pass.
   late final CalendarReportService Function() _reportService;
 
+  /// What a check's judgment in the app measures its slices by (AZ), against
+  /// `CheckMetrics.readSlice` — a seam so a test can end every slice at once,
+  /// as `CalendarChecksBloc`'s `sliceClock` does.
+  late final Duration Function() _sliceClock;
+
+  /// The turn of the event loop a pass in the app gives between two
+  /// judgments and between two slices of one — a seam so a test can count
+  /// the turns.
+  late final Future<void> Function() _nextTurn;
+
   /// Told, as each pass ends, what of the partner's it left able to ring:
   /// the check that keeps those rows fresh while the app is closed is
   /// planned from the pass that already walked the events
@@ -435,6 +446,8 @@ class AlertScheduler {
     AlertHorizon horizon = kAlertHorizon,
     CalendarReportService Function()? reportService,
     SharedRefreshSink? sharedRefresh,
+    Duration Function()? sliceClock,
+    Future<void> Function()? nextTurn,
   }) {
     return _create(
       dao: db.alertRegistrationDao,
@@ -444,6 +457,8 @@ class AlertScheduler {
       horizon: horizon,
       reportService: reportService ?? CalendarReportService.new,
       sharedRefresh: sharedRefresh,
+      sliceClock: sliceClock,
+      nextTurn: nextTurn,
     );
   }
 
@@ -455,6 +470,8 @@ class AlertScheduler {
     required AlertHorizon horizon,
     CalendarReportService Function() reportService = CalendarReportService.new,
     SharedRefreshSink? sharedRefresh,
+    Duration Function()? sliceClock,
+    Future<void> Function()? nextTurn,
   }) {
     final scheduler = AlertScheduler._();
     scheduler._dao = dao;
@@ -464,10 +481,19 @@ class AlertScheduler {
     scheduler._horizon = horizon;
     scheduler._reportService = reportService;
     scheduler._sharedRefresh = sharedRefresh;
+    scheduler._sliceClock = sliceClock ?? _stopwatch();
+    scheduler._nextTurn = nextTurn ?? _eventLoopTurn;
     _instance = scheduler;
     DatabaseLifecycle.registerResetHandler(reset);
     return scheduler;
   }
+
+  static Duration Function() _stopwatch() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsed;
+  }
+
+  static Future<void> _eventLoopTurn() => Future<void>.delayed(Duration.zero);
 
   /// Drops the cached singleton. The registrations themselves belong to the
   /// closed database and go with it; the platform entries stay armed, and the
@@ -575,9 +601,9 @@ class AlertScheduler {
       });
 
   /// Whether a whole pass would plan nothing and cancel nothing: no live
-  /// enabled alert of an event's own or of a category, no enabled digest, an
-  /// empty registry with no strays marker, and no platform entry naming this
-  /// database.
+  /// enabled alert of an event's own or of a category, no enabled digest, no
+  /// notifying calendar check, an empty registry with no strays marker, and
+  /// no platform entry naming this database.
   ///
   /// Asked before the pass resolves `CalendarEventService`, which loads the
   /// whole event store — at launch and resume the biggest read there is, and
@@ -1583,12 +1609,19 @@ class AlertScheduler {
     // A check's notices, planned beside the digests and diffed with them,
     // then judged here: a notice with nothing to say is left out of the
     // desired set, so an entry it had is cancelled like any no longer wanted.
-    final checkJudgments = await _judgeCheckNotices(
-      CalendarCheckNoticePlanner.plan(
+    // A plan that throws plans no check notice and never the alarms after it.
+    var checkPlan = const <PlannedCheckNotice>[];
+    try {
+      checkPlan = CalendarCheckNoticePlanner.plan(
         checks: CalendarChecks.all,
         now: now,
         weekStart: weekStart,
-      ),
+      );
+    } catch (e, st) {
+      debugPrint('[AlertScheduler] check notices not planned: $e\n$st');
+    }
+    final checkJudgments = await _judgeCheckNotices(
+      checkPlan,
       events: events,
       weekStart: weekStart,
     );
@@ -2746,14 +2779,20 @@ class AlertScheduler {
   ///
   /// Left out: a notice whose period is not judged (the check stopped, or
   /// the period is before its first); a result whose period is left out
-  /// (N); a reminder unless its period is then open with an "at least" rule
-  /// not yet met — nothing is left to do once it is secured or lost, or
-  /// when it holds only "at most" rules. A judgment that throws leaves its
-  /// notice out, never the pass.
+  /// (N) or still to come — a result on its period's last day says what
+  /// the row says that day, the running words included
+  /// ([PlannedCheckNotice.judgedAsOf]); a reminder unless its period is
+  /// then open with an "at least" rule not yet met — nothing is left to do
+  /// once it is secured or lost, or when it holds only "at most" rules. A
+  /// judgment that throws leaves its notice out, never the pass.
   ///
   /// In the app a turn of the event loop is given between two judgments, so
   /// a frame can run: ten yearly checks are forty judgments and their
-  /// streaks. A pass with no app has no frame to wait for.
+  /// streaks. And each judgment reads its texts in slices (AZ): a pattern
+  /// that stays just under its budget on long notes would otherwise hold
+  /// the isolate for seconds, so a slice ends once `CheckMetrics.readSlice`
+  /// is up and a turn is given before the next. A pass with no app has no
+  /// frame to wait for and reads each judgment in one piece.
   Future<Map<PlannedCheckNotice, _CheckJudgment>> _judgeCheckNotices(
     List<PlannedCheckNotice> plan, {
     required List<CalendarEvent> events,
@@ -2766,21 +2805,40 @@ class AlertScheduler {
       ...{for (final fire in plan) fire.check.id: fire.check}.values,
     ];
     for (final (i, fire) in plan.indexed) {
-      if (i > 0 && !awayFromApp) await Future<void>.delayed(Duration.zero);
+      if (i > 0 && !awayFromApp) await _nextTurn();
       try {
-        final judgment = _judgeCheckNotice(
+        _CheckJudgment? judge() => _judgeCheckNotice(
           fire,
           service,
           events: events,
           weekStart: weekStart,
           listed: listed,
         );
+        final _CheckJudgment? judgment;
+        if (awayFromApp) {
+          judgment = judge();
+        } else {
+          final read = CheckSlicedRead(judge);
+          while (!_readSlice(read)) {
+            await _nextTurn();
+          }
+          judgment = read.answer;
+        }
         if (judgment != null) judged[fire] = judgment;
       } catch (e, st) {
         debugPrint('[AlertScheduler] check judgment failed: $e\n$st');
       }
     }
     return judged;
+  }
+
+  /// One slice of [read], over once `CheckMetrics.readSlice` has gone by on
+  /// [_sliceClock]; true once its answer is whole.
+  bool _readSlice<T>(CheckSlicedRead<T> read) {
+    final started = _sliceClock();
+    return read.advance(
+      () => _sliceClock() - started >= CheckMetrics.readSlice,
+    );
   }
 
   /// [fire]'s judgment as of [PlannedCheckNotice.judgedAsOf], or null when
@@ -2801,8 +2859,12 @@ class AlertScheduler {
     if (period == null) return null;
     switch (fire.notice) {
       case CheckNoticeKind.result:
-        // Closed as of the day after: kept, missed, or left out.
-        if (!period.decided) return null;
+        // As of the fire day: decided, or on the last day still open.
+        if (period.state == CheckPeriodState.excused ||
+            period.state == CheckPeriodState.future) {
+          return null;
+        }
+        // A running period adds to the run once it is secured (O).
         final kept = period.state == CheckPeriodState.kept;
         return (
           period: period,
@@ -2826,9 +2888,11 @@ class AlertScheduler {
   /// the check's first rule wears on its rows — none for "Every category" or
   /// a category gone.
   ///
-  /// Words that throw degrade to the check's own name — or "Check" — over
-  /// the period's state word, never to a pass aborted with the entries after
-  /// this one unarmed.
+  /// Words that throw degrade to the period's state word under the name the
+  /// row shows, when the labels can still give it — else the check's own
+  /// name, else "Check" — never to a pass aborted with the entries after
+  /// this one unarmed. The title degrades apart from the text: one bad
+  /// string in a verdict must not cost an unnamed check its name.
   AlertPayload _payloadForCheckNotice(
     PlannedCheckNotice fire,
     int osId,
@@ -2853,9 +2917,15 @@ class AlertScheduler {
       category = id == null ? null : CalendarCategories.byId(id);
     } catch (e, st) {
       debugPrint('[AlertScheduler] check words failed: $e\n$st');
-      final own = check.name.trim();
+      String title;
+      try {
+        title = labels().displayName(check);
+      } catch (_) {
+        final own = check.name.trim();
+        title = own.isEmpty ? strings.calendarCheckUnnamed : own;
+      }
       content = DigestNotificationContent(
-        title: own.isEmpty ? strings.calendarCheckUnnamed : own,
+        title: checkNoticeTitle(title),
         text: switch (judgment.period.state) {
           CheckPeriodState.kept => strings.calendarCheckStateKept,
           CheckPeriodState.missed => strings.reportGoalMissed,

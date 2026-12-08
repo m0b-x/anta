@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'package:anta/constants/alert_constants.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
@@ -54,6 +56,8 @@ CalendarCheck checkOf(List<CheckRule> rules, {String name = ''}) =>
       createdAt: DateTime.utc(2026),
     );
 
+/// A result fires the day after the week unless [at] says otherwise, so a
+/// closed period is what it speaks of; a reminder on its last day.
 PlannedCheckNotice fireOf(
   CalendarCheck check,
   CheckNoticeKind notice, {
@@ -63,7 +67,11 @@ PlannedCheckNotice fireOf(
   notice: notice,
   periodStart: weekStart,
   periodEnd: weekEnd,
-  fireAt: at ?? DateTime(2026, 12, 6, 20),
+  fireAt:
+      at ??
+      (notice == CheckNoticeKind.result
+          ? DateTime(2026, 12, 7, 9)
+          : DateTime(2026, 12, 6, 20)),
 );
 
 /// A closed week of [check]: each rule its value, met or not by [met].
@@ -192,12 +200,14 @@ void main() {
       expect(plain(missed(labelsIn('ro')).text), 'Ratat · 3 din 5');
     });
 
-    test("several rules: the row's several-rules caption, then a line per "
-        "rule as the period sheet's rule row says it", () {
+    test("several rules: the row's several-rules caption, then the verdict "
+        "again and a line per rule as the period sheet's rule row says it — "
+        'the expanded notification shows the lines and not the text', () {
       expect(said(twoRules(labelsIn('en'))), (
         title: 'Cardio · at least 5 times a week · +1 rule',
         text: 'Missed · 1 of 2 rules',
         lines: [
+          'Missed · 1 of 2 rules',
           'Cardio · at least 5 times · 5 of 5 · Kept',
           'Running · at least 2 h · 1.5 h of 2 h · Missed',
         ].join('\n'),
@@ -206,6 +216,7 @@ void main() {
         title: 'Cardio · mindestens 5 Mal pro Woche · +1 Regel',
         text: 'Verfehlt · 1 von 2 Regeln',
         lines: [
+          'Verfehlt · 1 von 2 Regeln',
           'Cardio · mindestens 5 Mal · 5 von 5 · Eingehalten',
           'Running · mindestens 2 Std. · 1,5 Std. von 2 Std. · Verfehlt',
         ].join('\n'),
@@ -214,10 +225,36 @@ void main() {
         title: 'Cardio · cel puțin de 5 ori pe săptămână · +1 regulă',
         text: 'Ratat · 1 din 2 reguli',
         lines: [
+          'Ratat · 1 din 2 reguli',
           'Cardio · cel puțin de 5 ori · 5 din 5 · Respectat',
           'Running · cel puțin 2 h · 1,5 h din 2 h · Ratat',
         ].join('\n'),
       ));
+      expect(twoRules(labelsIn('en')).summary, isNull);
+    });
+
+    test('the verdict line is never pushed out: as many rule lines as '
+        'kDigestMaxLines leaves room for', () {
+      final rules = [
+        for (var i = 0; i < CheckMetrics.maxRules + 1; i++)
+          CheckRule(categoryIds: const {'cardio'}, target: 5 + i),
+      ];
+      for (final count in [CheckMetrics.maxRules, rules.length]) {
+        final check = checkOf(rules.take(count).toList());
+        final content = calendarCheckNotificationContent(
+          fireOf(check, CheckNoticeKind.result),
+          labelsIn('en'),
+          period: closedOf(
+            check,
+            [for (final rule in check.rules) rule.target],
+            [for (final _ in check.rules) true],
+            kept: true,
+          ),
+        );
+        expect(content.lines, hasLength(kDigestMaxLines), reason: '$count');
+        expect(content.lines.first, content.text, reason: '$count');
+        expect(content.summary, isNull);
+      }
     });
 
     test('a check with a name is called by it', () {
@@ -228,6 +265,37 @@ void main() {
         period: closedOf(named, [5], [true], kept: true),
       );
       expect(content.title, 'Cardio week');
+    });
+
+    test("a name's line breaks and runs of blanks are one space in the "
+        'title; a derived name keeps its no-break spaces', () {
+      final named = checkOf([cardio5], name: ' Cardio\n\n  week\r\n\tone ');
+      final content = calendarCheckNotificationContent(
+        fireOf(named, CheckNoticeKind.result),
+        labelsIn('en'),
+        period: closedOf(named, [5], [true], kept: true),
+      );
+      expect(content.title, 'Cardio week one');
+
+      final labels = labelsIn('en');
+      expect(
+        keptWithStreak(labels).title,
+        labels.displayName(one),
+        reason: 'not one character of the row\'s name moved',
+      );
+    });
+
+    test('a streak of exactly two is said; of one it is not', () {
+      String textWith(int streak) => plain(
+        calendarCheckNotificationContent(
+          fireOf(one, CheckNoticeKind.result),
+          labelsIn('en'),
+          period: closedOf(one, [5], [true], kept: true),
+          streak: streak,
+        ).text,
+      );
+      expect(textWith(2), 'Kept · 5 of 5 · 2 in a row');
+      expect(textWith(1), 'Kept · 5 of 5');
     });
 
     test("each measure's unit as the row writes it", () {
@@ -288,7 +356,162 @@ void main() {
     });
   });
 
+  group('a result on its last day says what the row says that day', () {
+    /// The running week on Sunday, its one rule at [value] in [rule].
+    CheckPeriodResult sundayOf(
+      CalendarCheck check,
+      num value, {
+      CheckPeriodState state = CheckPeriodState.open,
+      CheckHint hint = CheckHint.none,
+      CheckRuleState rule = CheckRuleState.open,
+      num? planned,
+    }) => CheckPeriodResult(
+      start: weekStart,
+      end: weekEnd,
+      state: state,
+      running: true,
+      hint: hint,
+      rules: [
+        CheckRuleResult(
+          rule: check.rules.single,
+          value: value,
+          target: check.rules.single.target,
+          planned: planned,
+          state: rule,
+        ),
+      ],
+      fraction: 0,
+    );
+
+    String onSunday(
+      CalendarCheck check,
+      CheckPeriodResult period, {
+      int streak = 0,
+      String locale = 'en',
+    }) => plain(
+      calendarCheckNotificationContent(
+        fireOf(check, CheckNoticeKind.result, at: DateTime(2026, 12, 6, 8)),
+        labelsIn(locale),
+        period: period,
+        streak: streak,
+      ).text,
+    );
+
+    const atMostOneMissed = CheckRule(
+      categoryIds: {'cardio'},
+      measure: CheckMeasure.missed,
+      comparison: CheckComparison.atMost,
+      target: 1,
+    );
+    final limit = checkOf([atMostOneMissed]);
+
+    test('secured: kept, with the run it adds to', () {
+      expect(
+        onSunday(
+          one,
+          sundayOf(
+            one,
+            5,
+            state: CheckPeriodState.kept,
+            rule: CheckRuleState.secured,
+          ),
+          streak: 3,
+        ),
+        'Kept · done for the week · 3 in a row',
+      );
+    });
+
+    test('lost: missed', () {
+      expect(
+        onSunday(
+          limit,
+          sundayOf(
+            limit,
+            2,
+            state: CheckPeriodState.missed,
+            rule: CheckRuleState.lost,
+          ),
+          streak: 3,
+        ),
+        'Missed · 2 · limit 1',
+      );
+    });
+
+    test('open: the count and what is left today, never "Missed" before '
+        'the day is over', () {
+      expect(onSunday(one, sundayOf(one, 3)), '3 of 5 · 2 more today');
+    });
+
+    test('on course: the plan covers it', () {
+      expect(
+        onSunday(one, sundayOf(one, 3, hint: CheckHint.onCourse, planned: 2)),
+        'On course · 5 of 5 planned',
+      );
+    });
+
+    test('behind: what is left, today', () {
+      expect(
+        onSunday(one, sundayOf(one, 1, hint: CheckHint.behind)),
+        'Behind · 1 of 5 · 4 more today',
+      );
+    });
+
+    test('the day after, the closed verdict', () {
+      expect(
+        plain(keptWithStreak(labelsIn('en')).text),
+        'Kept · 5 of 5 · 4 in a row',
+      );
+      expect(plain(missed(labelsIn('en')).text), 'Missed · 3 of 5');
+    });
+  });
+
   group('a reminder', () {
+    test('behind: what is left and by when, as a notification has no meter '
+        'beside it', () {
+      CheckPeriodResult behind(CalendarCheck check, List<num> values) =>
+          CheckPeriodResult(
+            start: weekStart,
+            end: weekEnd,
+            state: CheckPeriodState.open,
+            running: true,
+            hint: CheckHint.behind,
+            rules: [
+              for (final (i, rule) in check.rules.indexed)
+                CheckRuleResult(
+                  rule: rule,
+                  value: values[i],
+                  target: rule.target,
+                  state: CheckRuleState.open,
+                  behind: true,
+                ),
+            ],
+            fraction: 0,
+          );
+      String text(CalendarCheck check, List<num> values, String locale) =>
+          plain(
+            calendarCheckNotificationContent(
+              fireOf(check, CheckNoticeKind.reminder, at: thursday),
+              labelsIn(locale),
+              period: behind(check, values),
+            ).text,
+          );
+
+      expect(text(one, [1], 'en'), 'Behind · 1 of 5 · 4 more by Sunday');
+      expect(
+        text(one, [1], 'de'),
+        'Im Rückstand · 1 von 5 · noch 4 bis Sonntag',
+      );
+      expect(
+        text(one, [1], 'ro'),
+        'În urmă · 1 din 5 · încă 4 până la duminică',
+      );
+      expect(
+        text(two, [0, 0], 'en'),
+        'Behind · 0 of 2 rules',
+        reason: 'several rules say how many are met, as the row does',
+      );
+    });
+
     test('what the row says of the running period on the fire day', () {
       expect(said(reminder(labelsIn('en'))), (
         title: 'Cardio · at least 5 times a week',
@@ -361,6 +584,7 @@ void main() {
       final labels = labelsIn('en');
       final period = closedOf(two, [5, 1.5], [true, false], kept: false);
       expect(twoRules(labels).lines, [
+        twoRules(labels).text,
         for (final result in period.rules)
           [
             labels.sentence(result.rule),

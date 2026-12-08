@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anta/constants/alert_constants.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/event_alerts.dart';
@@ -69,6 +70,7 @@ import 'package:anta/utils/alert_labels.dart';
 import 'package:anta/utils/alert_os_id.dart';
 import 'package:anta/utils/alert_planner.dart';
 import 'package:anta/utils/calendar_check_notice_planner.dart';
+import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/utils/category_allowlist.dart';
 import 'package:anta/utils/digest_planner.dart';
 import 'package:anta/utils/report_labels.dart';
@@ -87,6 +89,25 @@ class _ThrowingReportStrings extends AppLocalizationsEn {
   @override
   String reportAttendedOf(int total, int attended) =>
       throw StateError('no words');
+}
+
+/// English in which a check's run, or the "+N rules" of a name made from
+/// its rules, throws: words a bad locale breaks.
+class _ThrowingCheckStrings extends AppLocalizationsEn {
+  _ThrowingCheckStrings({this.streak = false, this.moreRules = false})
+    : super('en_US');
+
+  final bool streak;
+  final bool moreRules;
+
+  @override
+  String reportGoalStreak(int count) =>
+      streak ? throw StateError('no words') : super.reportGoalStreak(count);
+
+  @override
+  String calendarCheckMoreRules(int count) => moreRules
+      ? throw StateError('no words')
+      : super.calendarCheckMoreRules(count);
 }
 
 /// A report service whose every fold throws, as a builder bug would.
@@ -501,6 +522,8 @@ void main() {
     FakeAlertGateway? withGateway,
     AlertHorizon horizon = kAlertHorizon,
     CalendarReportService Function()? reportService,
+    Duration Function()? sliceClock,
+    Future<void> Function()? nextTurn,
   }) => AlertScheduler.forTesting(
     db: db,
     gateway: withGateway ?? gateway,
@@ -508,6 +531,8 @@ void main() {
     clock: () => now,
     horizon: horizon,
     reportService: reportService,
+    sliceClock: sliceClock,
+    nextTurn: nextTurn,
   );
 
   CalendarEvent eventOf({
@@ -6810,12 +6835,22 @@ void main() {
       gateway.armFacts = 'facts:fake';
       await seedCheck();
       await schedulerOf().reconcileAll(AlertReconcileReason.launch);
-      // A partner's change woke the phone: a mark the app has not seen.
-      await presence.setStatus(
+      // A partner's change woke the phone: a mark the app has not seen,
+      // where a cold `getInstance()` reads it — the singleton database,
+      // which only the cases that resolve a service cold write to. The
+      // service is reset, so the pass resolves presence itself or reads
+      // none.
+      final single = await AppDatabase.getInstance();
+      addTearDown(
+        () => single.customStatement('DELETE FROM calendar_event_absences'),
+      );
+      EventPresenceService.reset();
+      await (await EventPresenceService.forTesting(single)).setStatus(
         'e1',
         DateTime.utc(2026, 9, 14),
         PresenceStatus.missed,
       );
+      EventPresenceService.reset();
 
       AlertScheduler.reset();
       AlertScheduler.awayFromApp = true;
@@ -6945,6 +6980,395 @@ void main() {
       await pumpEventQueue();
 
       expect(gateway.armContextReads, 1);
+    });
+
+    test("a category's profile cleared while a check notifies asks a pass; "
+        'a write that changed nothing asks none', () async {
+      await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      final profiles = await CategoryProfileService.getInstance();
+      const profile = CategoryProfile(
+        id: 'p1',
+        categoryId: 'gym',
+        kind: CategoryKind.workout,
+      );
+      await profiles.save(profile);
+      await pumpEventQueue();
+      gateway.armContextReads = 0;
+
+      await profiles.save(profile);
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 0, reason: 'a save that changed nothing');
+
+      await profiles.clear('gym');
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 1, reason: 'a clear');
+
+      await profiles.clear('gym');
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 1, reason: 'a clear of no profile');
+    });
+
+    test("a category's profile saved while no check notifies asks no pass",
+        () async {
+      await seedCheck(
+        draftOf(result: const CheckNotice(), reminder: const CheckNotice()),
+      );
+      await schedulerOf().reconcileAll(AlertReconcileReason.eventChanged);
+      expect(CalendarChecks.anyNotifying, isFalse);
+      gateway.armContextReads = 0;
+
+      await (await CategoryProfileService.getInstance()).save(
+        const CategoryProfile(
+          id: 'p1',
+          categoryId: 'gym',
+          kind: CategoryKind.workout,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(gateway.armContextReads, 0);
+    });
+
+    test('in the app a judgment reads its texts in slices with a turn of the '
+        'event loop between two, and arms word for word what one piece '
+        'arms; away from the app it reads in one piece and gives no turn',
+        () async {
+      CheckNumberReader.resetForTesting();
+      addTearDown(CheckNumberReader.resetForTesting);
+      final gate = AlertScheduler.runsCanExist;
+      AlertScheduler.runsCanExist = () async => true;
+      addTearDown(() {
+        AlertScheduler.awayFromApp = false;
+        AlertScheduler.runsCanExist = gate;
+      });
+      await events.upsert(cardio.copyWith(perOccurrenceDescriptions: true));
+      final occurrences = await EventOccurrenceService.getInstance();
+      // Every session since 31 August, each with a text of its own: a
+      // reading is remembered by its text.
+      for (final day in [0, 2, 4, 7, 9, 11, 14, 16, 18]) {
+        await occurrences.setDescription(
+          'e1',
+          DateTime.utc(2026, 8, 31 + day),
+          'km: ${day % 3 + 2} on day $day',
+        );
+      }
+      await checks.create(
+        draftOf().copyWith(
+          rules: const [
+            CheckRule(
+              categoryIds: {'gym'},
+              measure: CheckMeasure.number,
+              target: 6,
+              number: CheckNumber(key: 'km'),
+            ),
+          ],
+        ),
+      );
+      var turns = 0;
+      Future<void> counted() {
+        turns++;
+        return Future<void>.delayed(Duration.zero);
+      }
+
+      List<String> said(FakeAlertGateway on) => [
+        for (final p in armedChecks(on))
+          [
+            p.alertId,
+            p.fireAtMs,
+            p.title,
+            p.digestText,
+            ...p.digestLines,
+          ].join('|'),
+      ];
+
+      // One piece: a clock under which no slice is ever over.
+      gateway.armFacts = 'facts:fake';
+      await schedulerOf(
+        sliceClock: () => Duration.zero,
+        nextTurn: counted,
+      ).reconcileAll(AlertReconcileReason.launch);
+      final whole = said(gateway);
+      final judgments = CalendarCheckNoticePlanner.plan(
+        checks: CalendarChecks.all,
+        now: now,
+      ).length;
+      expect(whole, isNotEmpty);
+      expect(turns, judgments - 1, reason: 'one between two judgments');
+
+      // Every slice over at once: each scans one text it has not read.
+      CheckNumberReader.resetForTesting();
+      AlertScheduler.reset();
+      turns = 0;
+      var tick = Duration.zero;
+      Duration overAtOnce() => tick += CheckMetrics.readSlice;
+      final sliced = FakeAlertGateway()..armFacts = 'facts:fake';
+      await schedulerOf(
+        withGateway: sliced,
+        sliceClock: overAtOnce,
+        nextTurn: counted,
+      ).reconcileAll(AlertReconcileReason.launch);
+      expect(turns, greaterThan(judgments - 1), reason: 'turns between slices');
+      expect(said(sliced), whole);
+
+      CheckNumberReader.resetForTesting();
+      AlertScheduler.reset();
+      AlertScheduler.awayFromApp = true;
+      turns = 0;
+      final away = _NoActivityGateway();
+      final scheduler = schedulerOf(
+        withGateway: away,
+        sliceClock: overAtOnce,
+        nextTurn: counted,
+      );
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+      expect(scheduler.awayPassRefused, isFalse);
+      expect(turns, 0);
+      expect(said(away), whole);
+    });
+
+    test("a result on its period's last day says what the row says that day: "
+        'before the session, on course — never "Missed" before the day is '
+        'over', () async {
+      await seedCheck(
+        draftOf(
+          target: 1,
+          result: const CheckNotice(on: true, minute: 8 * 60),
+          reminder: const CheckNotice(),
+        ).copyWith(period: TargetPeriod.day),
+      );
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final wednesday = armedChecks().firstWhere(
+        (p) => p.fireAtMs == DateTime(2026, 9, 16, 8).millisecondsSinceEpoch,
+      );
+      expect(plain(wednesday.digestText!), 'On course · 1 of 1 planned');
+    });
+
+    test('a judgment that throws leaves out its own notice and no other',
+        () async {
+      await seedCheck();
+      var reads = 0;
+      // The first judgment's first read of its clock throws.
+      await schedulerOf(
+        sliceClock: () {
+          if (reads++ == 0) throw StateError('no clock');
+          return Duration.zero;
+        },
+      ).reconcileAll(AlertReconcileReason.launch);
+
+      expect(
+        [
+          for (final p in armedChecks())
+            DateTime.fromMillisecondsSinceEpoch(p.fireAtMs!),
+        ],
+        [
+          DateTime(2026, 9, 21, 9),
+          DateTime(2026, 9, 25, 18),
+          DateTime(2026, 9, 28, 9),
+        ],
+      );
+    });
+
+    test('words that throw degrade: the title is still the name the row '
+        'shows, the text the state word', () async {
+      await seedCheck();
+      gateway.labels = AlertLabels(
+        strings: _ThrowingCheckStrings(streak: true),
+        use24Hour: true,
+      );
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final armed = armedChecks();
+      expect(armed, hasLength(4));
+      expect(plain(armed[1].title), 'Gym · at least 3 times a week');
+      expect(armed[1].digestText, 'Kept');
+      expect(armed[1].digestLines, isEmpty);
+      expect(plain(armed[0].digestText!), 'On course · 3 of 3 planned');
+    });
+
+    test('words that cannot name the check either: its own name, else '
+        '"Check"', () async {
+      await seedCheck(
+        draftOf().copyWith(
+          rules: const [
+            CheckRule(categoryIds: {'gym'}, target: 3),
+            CheckRule(categoryIds: {'gym'}, target: 1),
+          ],
+        ),
+      );
+      gateway.labels = AlertLabels(
+        strings: _ThrowingCheckStrings(moreRules: true),
+        use24Hour: true,
+      );
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final result = armedChecks()[1];
+      expect(result.alertId, endsWith('#result'));
+      expect(result.title, 'Check');
+      expect(result.digestText, 'Kept');
+    });
+
+    test('the pass after a result has fired leaves its period alone: no '
+        'second arm, the row stays fired, whatever the verdict became',
+        () async {
+      final check = await seedCheck();
+      final scheduler = schedulerOf();
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+      final osId = armedChecks()[1].osId;
+      now = DateTime(2026, 9, 21, 10);
+      await scheduler.reconcileAll(AlertReconcileReason.resumed);
+      Future<String> stateOf() async =>
+          (await registrations()).singleWhere((row) => row.osId == osId).state;
+      expect(await stateOf(), AlertRegistrationState.fired.name);
+      gateway.resetCalls();
+
+      await presence.setStatus(
+        'e1',
+        DateTime.utc(2026, 9, 14),
+        PresenceStatus.missed,
+      );
+      await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
+
+      expect(
+        gateway.scheduledChecks.where(
+          (fire) =>
+              fire.check.id == check.id &&
+              fire.periodStart == DateTime.utc(2026, 9, 14),
+        ),
+        isEmpty,
+      );
+      expect(gateway.cancelled, isNot(contains(osId)));
+      expect(await stateOf(), AlertRegistrationState.fired.name);
+    });
+
+    test('a reminder under All and under Any: armed while an "at least" rule '
+        'is still open, not once the check is secured or lost', () async {
+      await events.upsert(cardio);
+      const atLeast3 = CheckRule(categoryIds: {'gym'}, target: 3);
+      const atLeast1 = CheckRule(categoryIds: {'gym'}, target: 1);
+      const atMost1 = CheckRule(
+        categoryIds: {'gym'},
+        comparison: CheckComparison.atMost,
+        target: 1,
+      );
+      // On Friday's reminder two sessions are counted, Friday's pending.
+      final cases = [
+        ('all, one rule open, one secured', CheckMatch.all, atLeast1, true),
+        ('all, one rule open, one lost', CheckMatch.all, atMost1, false),
+        ('any, one rule open, one lost', CheckMatch.any, atMost1, true),
+        ('any, one rule open, one secured', CheckMatch.any, atLeast1, false),
+      ];
+      final ids = <String>[];
+      for (final (_, match, other, _) in cases) {
+        final check = await checks.create(
+          draftOf().copyWith(match: match, rules: [atLeast3, other]),
+        );
+        ids.add(check!.id);
+      }
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final reminded = {
+        for (final fire in gateway.scheduledChecks)
+          if (fire.notice == CheckNoticeKind.reminder &&
+              fire.periodStart == DateTime.utc(2026, 9, 14))
+            fire.check.id,
+      };
+      for (final (i, (what, _, _, armed)) in cases.indexed) {
+        expect(reminded.contains(ids[i]), armed, reason: what);
+      }
+    });
+
+    test('at most ten checks notify: an eleventh arms nothing', () async {
+      await events.upsert(cardio);
+      final ids = <String>[];
+      for (var i = 0; i <= CheckMetrics.maxNotifying; i++) {
+        ids.add(
+          (await checks.create(
+            draftOf(reminder: const CheckNotice()),
+          ))!.id,
+        );
+      }
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final armed = {for (final p in armedChecks()) p.checkId};
+      expect(armed, ids.take(CheckMetrics.maxNotifying).toSet());
+      expect(armed, isNot(contains(ids.last)));
+    });
+
+    test('a check whose categories are gone (Z) loses the notices it had',
+        () async {
+      final categories = await CategoryService.getInstance();
+      final swim = await categories.create(
+        name: 'Swim',
+        colorValue: 0xFF2196F3,
+        iconKey: CalendarCategories.resolve('gym').iconKey,
+      );
+      await events.upsert(cardio.copyWith(categoryId: swim.id));
+      final check = await checks.create(
+        draftOf().copyWith(
+          rules: [CheckRule(categoryIds: {swim.id}, target: 3)],
+        ),
+      );
+      final scheduler = schedulerOf();
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+      expect(armedChecks().map((p) => p.checkId).toSet(), {check!.id});
+
+      await categories.deleteCategory(swim.id);
+      await pumpEventQueue();
+      await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
+
+      expect(armedChecks(), isEmpty);
+    });
+
+    test('a check whose pattern is spent for the session (AW) loses the '
+        'notices it had', () async {
+      CheckNumberReader.resetForTesting();
+      addTearDown(CheckNumberReader.resetForTesting);
+      const pattern = CheckRule(
+        categoryIds: {'gym'},
+        measure: CheckMeasure.number,
+        number: CheckNumber(
+          mode: CheckNumberMode.pattern,
+          key: r'(\d).*x|(\d)',
+        ),
+        comparison: CheckComparison.atMost,
+        target: 5,
+      );
+      await seedCheck(draftOf().copyWith(rules: const [pattern]));
+      final scheduler = schedulerOf();
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+      expect(armedChecks(), isNotEmpty);
+
+      final reader = CheckNumberReader.of(pattern.number!);
+      for (var i = 0; i < CheckMetrics.patternRanOutLimit; i++) {
+        expect(reader.read('${'1' * 1000}$i').ranOut, isTrue);
+      }
+      await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
+
+      expect(armedChecks(), isEmpty);
+    });
+
+    test('a check of "Every category" arms with no category, tint or glyph',
+        () async {
+      await seedCheck(
+        draftOf().copyWith(rules: const [CheckRule(target: 3)]),
+      );
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final armed = armedChecks();
+      expect(armed, hasLength(4));
+      for (final payload in armed) {
+        expect(payload.categoryId, '');
+        expect(payload.tintValue, isNull);
+        expect(payload.glyphKey, isNull);
+      }
     });
 
     group('the Alerts hub lists no check', () {

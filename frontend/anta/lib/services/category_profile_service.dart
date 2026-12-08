@@ -189,6 +189,7 @@ class CategoryProfileService {
   /// after a [clear] — takes a fresh id, so it can never land on a row
   /// another category holds. An unchanged save writes nothing.
   Future<CategoryProfile> save(CategoryProfile draft) async {
+    var changed = false;
     final saved = await _serialize(() async {
       final current = await _dao.getActiveForCategory(draft.categoryId);
       final companion = _toCompanion(
@@ -196,28 +197,31 @@ class CategoryProfileService {
       ).copyWith(id: Value(current?.id ?? const Uuid().v4()));
       await _dao.upsertForCategory(companion);
       final row = await _dao.getActiveForCategory(draft.categoryId);
+      changed = row != current;
       final stored = row == null ? draft : _rowToProfile(row);
       _adopt({..._byCategory, draft.categoryId: stored});
       return stored;
     });
-    _afterWrite();
+    if (changed) _afterWrite();
     return saved;
   }
 
   /// Removes [categoryId]'s profile, so it counts as unprofiled again. A
   /// tombstone, not a delete: another device must learn of it.
   Future<void> clear(String categoryId) async {
-    await _serialize(() async {
-      await _dao.tombstoneForCategory(categoryId);
+    final cleared = await _serialize(() async {
+      final tombstoned = await _dao.tombstoneForCategory(categoryId);
       _adopt({..._byCategory}..remove(categoryId));
+      return tombstoned.isNotEmpty;
     });
-    _afterWrite();
+    if (cleared) _afterWrite();
   }
 
   /// A profile arms nothing, but it decides what a category's occurrences
   /// count as — what a report digest's words and a check's verdict read — so
   /// a write asks for a pass under the rule a presence mark follows, and for
-  /// none otherwise. Unawaited, after the write's turn of the chain.
+  /// none otherwise; a write that changed nothing asks none. Unawaited,
+  /// after the write's turn of the chain.
   static void _afterWrite() {
     if (!AlertScheduler.reportDigestOrCheckNotifies) return;
     unawaited(

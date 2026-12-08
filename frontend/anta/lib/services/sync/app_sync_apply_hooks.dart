@@ -417,7 +417,10 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     try {
       return await _reportDigestOrCheckNotifies();
     } catch (error, stack) {
-      debugPrint('[AppSyncApplyHooks] digest check failed: $error\n$stack');
+      debugPrint(
+        '[AppSyncApplyHooks] report digest or notifying check read failed: '
+        '$error\n$stack',
+      );
       return true;
     }
   }
