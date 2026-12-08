@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/category_kinds.dart';
 import '../constants/event_alerts.dart';
-import '../utils/calendar_check_rule_problem.dart';
 
 /// How a check's rules combine. Every enum of this file is stored by name:
 /// the names are frozen and values are only ever appended
@@ -32,6 +31,19 @@ enum CheckNumberUse {
   timesAtLeast,
   timesAtMost,
 }
+
+/// The days of a leap year, the longest a yearly check's period runs.
+const int _leapYearDays = 366;
+
+/// The most days [period] can hold — a 31-day month, a leap year — the
+/// ceiling of a `days` target. Here, not beside the rule's other problems,
+/// so the model judges a period without importing the judge of whole rules.
+int checkPeriodMostDays(TargetPeriod period) => switch (period) {
+  TargetPeriod.day => 1,
+  TargetPeriod.week => DateTime.daysPerWeek,
+  TargetPeriod.month => CheckMetrics.monthDaySlots,
+  TargetPeriod.year => _leapYearDays,
+};
 
 /// Where a check's history begins (M).
 enum CheckStart { firstEvent, created, date }
@@ -318,8 +330,8 @@ class CalendarCheck extends Equatable {
   /// results.
   ///
   /// Every and the rules land as one pair when the pair the fields make
-  /// holds a rule its period cannot take — the judgement the form's Save
-  /// holds on, [checkRuleProblemOf] — and this draft's own pair can (EL): a
+  /// holds a rule its period cannot take — the days-too-many judgement the
+  /// form's Save holds on — and this draft's own pair can (EL): a
   /// monthly "at least 10 days" made weekly elsewhere and raised to 20 here
   /// lands as the form's month and 20, never as a week asking for 20 days.
   ///
@@ -360,12 +372,13 @@ class CalendarCheck extends Equatable {
 
   /// Whether [period] can hold every target of [rules]. Only the period's
   /// own problem counts: a category gone or a pattern spent is no fault of
-  /// the pair, and the form says those once it opens.
+  /// the pair, and the form says those once it opens. A days rule alone is
+  /// judged, so no number reader is built inside the store's transaction.
   static bool _periodTakes(List<CheckRule> rules, TargetPeriod period) =>
       rules.every(
         (rule) =>
-            checkRuleProblemOf(rule, period, needsCategory: (_) => false) !=
-            CheckRuleProblem.daysTooMany,
+            rule.measure != CheckMeasure.days ||
+            rule.target <= checkPeriodMostDays(period),
       );
 
   /// The left-out days once the period from [start] to [end] is left out

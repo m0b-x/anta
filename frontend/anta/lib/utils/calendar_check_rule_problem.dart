@@ -1,4 +1,3 @@
-import '../constants/calendar_check_metrics.dart';
 import '../constants/category_kinds.dart';
 import '../models/calendar_check.dart';
 import 'calendar_check_numbers.dart';
@@ -33,18 +32,6 @@ enum CheckRuleProblem {
   /// More days than the period can hold.
   daysTooMany,
 }
-
-/// The days of a leap year, the longest a yearly check's period runs.
-const int _leapYearDays = 366;
-
-/// The most days [period] can hold — a 31-day month, a leap year — the
-/// ceiling of a `days` target.
-int checkPeriodMostDays(TargetPeriod period) => switch (period) {
-  TargetPeriod.day => 1,
-  TargetPeriod.week => DateTime.daysPerWeek,
-  TargetPeriod.month => CheckMetrics.monthDaySlots,
-  TargetPeriod.year => _leapYearDays,
-};
 
 /// The first problem of [rule] judged per [period], or null for a rule that
 /// can be kept. [needsCategory] is the catalogue's answer for "every

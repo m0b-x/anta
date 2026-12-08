@@ -57,6 +57,12 @@ void main() {
     await service.reload();
   }
 
+  /// [write] put on the row the way the store writes, with no re-read after:
+  /// the list stays as it was, as it does when the re-read after a write of
+  /// the store's own failed.
+  Future<void> writeBehind(String id, CalendarChecksCompanion write) =>
+      db.calendarCheckDao.rewriteLive(id, (_) => (write: write, answer: null));
+
   setUp(() async {
     CalendarCheckService.reset();
     db = await openTestDatabase();
@@ -226,9 +232,9 @@ void main() {
 
   test('save cannot resume a pause the service has not read', () async {
     final id = await save();
-    // Straight through the DAO: the service's cache still says enabled, as
-    // it does when the re-read after a pause failed.
-    await db.calendarCheckDao.setEnabled(id, false);
+    // The service's cache still says enabled, as it does when the re-read
+    // after a pause failed.
+    await writeBehind(id, const CalendarChecksCompanion(enabled: Value(false)));
     expect(service.checks.single.enabled, isTrue);
 
     expect(
@@ -705,6 +711,69 @@ void main() {
       final stored = CalendarChecks.byId(monthly.id)!;
       expect(stored.period, TargetPeriod.month);
       expect(stored.rules, [days(20)]);
+    });
+  });
+
+  group('a write that finds the list behind the row reads it again (EO)', () {
+    test('a resume that changes nothing over a list left paused shows the '
+        'check running', () async {
+      final id = await save();
+      expect(await service.setEnabled(id, false), CheckWriteOutcome.written);
+      await writeBehind(
+        id,
+        const CalendarChecksCompanion(enabled: Value(true)),
+      );
+      expect(CalendarChecks.byId(id)!.enabled, isFalse);
+
+      expect(await service.setEnabled(id, true), CheckWriteOutcome.unchanged);
+
+      expect(CalendarChecks.byId(id)!.enabled, isTrue);
+      expect(service.checks.single.enabled, isTrue);
+    });
+
+    test('a refused write drops a check the table holds deleted or no '
+        'longer holds', () async {
+      final deleted = await save();
+      final gone = await save(cardio.copyWith(name: 'Gone'));
+      await db.calendarCheckDao.softDeleteById(deleted);
+      expect(service.checks, hasLength(2));
+
+      expect(
+        await service.save(CalendarChecks.byId(deleted)!),
+        CheckWriteOutcome.refused,
+      );
+      expect(CalendarChecks.byId(deleted), isNull);
+      expect(CalendarChecks.byId(gone), isNotNull);
+
+      await db.customStatement('DELETE FROM calendar_checks WHERE id = ?', [
+        gone,
+      ]);
+      expect(await service.setEnabled(gone, false), CheckWriteOutcome.refused);
+      expect(CalendarChecks.byId(gone), isNull);
+      expect(service.checks, isEmpty);
+    });
+
+    test('an unchanged save over a list in step with its row reads nothing, '
+        'and the revision stays', () async {
+      final id = await save();
+      final other = await save(cardio.copyWith(name: 'Other'));
+      await writeBehind(
+        other,
+        const CalendarChecksCompanion(name: Value('Elsewhere')),
+      );
+      final revision = CalendarChecks.revision;
+
+      expect(
+        await service.save(CalendarChecks.byId(id)!),
+        CheckWriteOutcome.unchanged,
+      );
+
+      expect(
+        CalendarChecks.byId(other)!.name,
+        'Other',
+        reason: 'the list is not read again for another check behind it',
+      );
+      expect(CalendarChecks.revision, revision);
     });
   });
 }

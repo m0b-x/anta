@@ -329,8 +329,11 @@ abstract final class CheckMetrics {
   /// clock's two marks both stand in.
   static const List<int> noticeTemplateMinutes = [600, 1320];
 
-  /// How many of those values, the longest by characters, lay the two rows
-  /// out unseen under each label beside "Off" to reserve their height (EJ):
+  /// How many of those values, the widest by measure, lay the two rows out
+  /// unseen under each label beside "Off" to reserve their height (EJ, EP):
   /// every value is measured for the rows' form, but only these are rows.
+  /// Not the longest by characters: a character is no measure of a width,
+  /// and German at 1.5 wrapped a 21-character value the three chosen at 22
+  /// did not.
   static const int noticeSizedValues = 3;
 }

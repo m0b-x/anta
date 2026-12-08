@@ -116,6 +116,43 @@ void main() {
       expect(robot.daysBefore.value, '5');
     });
 
+    for (final reminder in [false, true]) {
+      final which = reminder ? 'reminder' : 'result';
+      testWidgets('a $which never set, switched on, set to 09:00 and switched '
+          'off in this opening is the default again, yet keeps its own 09:00 '
+          'under the off switch and through the next switch-on (EQ)', (
+        tester,
+      ) async {
+        final robot = CheckNoticeRobot(tester);
+        // The 12-hour pad: the one the shared typing helper drives.
+        final outcome = await robot.show(
+          period: TargetPeriod.day,
+          use24Hour: false,
+        );
+        final timeId = reminder
+            ? SemanticsIds.checkNoticeReminderTime
+            : SemanticsIds.checkNoticeResultTime;
+        String time() => robot.picker(timeId).value!;
+        final seed = time();
+        final toggle = reminder ? robot.tapReminder : robot.tapResult;
+        await toggle();
+        await (reminder ? robot.tapReminderTime() : robot.tapResultTime());
+        await typeOnTimePad(tester, const TimeOfDay(hour: 9, minute: 0));
+        final nine = time();
+        expect(nine, isNot(seed));
+        await toggle();
+        expect(time(), nine, reason: 'off');
+        await toggle();
+        expect(time(), nine, reason: 'on again');
+        await robot.done();
+        const own = CheckNotice(on: true);
+        expect(
+          outcome.result,
+          reminder ? (const CheckNotice(), own) : (own, const CheckNotice()),
+        );
+      });
+    }
+
     testWidgets('a notice that was set keeps its day and time', (tester) async {
       final robot = CheckNoticeRobot(tester);
       const result = CheckNotice(offset: 1, minute: 540);

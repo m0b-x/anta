@@ -203,6 +203,17 @@ class _HeldStore extends _PublishingStore {
   }
 }
 
+/// A [_PublishingStore] whose pause or resume is taken and then loses the
+/// check — a pull's delete landing before the answer is read.
+class _GoneAtAnswerStore extends _PublishingStore {
+  @override
+  Future<CheckWriteOutcome> setEnabled(String id, bool enabled) async {
+    final outcome = await super.setEnabled(id, enabled);
+    await delete(id);
+    return outcome;
+  }
+}
+
 /// Every event the list's bloc is handed, in order.
 class _ChecksEvents extends BlocObserver {
   final List<Object?> events = [];
@@ -1372,6 +1383,15 @@ void main() {
         );
         expect(await toggle(tester, mute, checks: _PublishingStore()), 0);
         expect(CalendarChecks.byId('named')!.enabled, isTrue);
+      });
+
+      testWidgets('never asked for a resume whose check is gone at the '
+          'answer: the store\'s check is judged, not the copy at the press', (
+        tester,
+      ) async {
+        final paused = named.copyWith(enabled: false, result: evening);
+        expect(await toggle(tester, paused, checks: _GoneAtAnswerStore()), 0);
+        expect(CalendarChecks.byId('named'), isNull);
       });
 
       testWidgets('never asked after a refused resume, which is said once', (

@@ -1,5 +1,7 @@
+import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsData;
 import 'package:material_ui/material_ui.dart';
@@ -1566,6 +1568,266 @@ void main() {
       expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
       expect(slots()[0], isNot(same(before[0])));
     });
+
+    // The review's mutation left the strings sized over out of the key: a
+    // clock flipped under the open editor changes those and nothing drawn.
+    testWidgets('the kept rows follow a clock flipped under the open editor: '
+        'with both notices off, en at 1.3 on 360 × 780, 92 → 66 → 92, each '
+        "time a fresh editor's", (tester) async {
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final robot = CheckEditorRobot(tester);
+      Future<void> open({required bool use24Hour}) {
+        tester.platformDispatcher.alwaysUse24HourFormatTestValue = use24Hour;
+        return robot.show(
+          initial: withRules([cardio5]).copyWith(
+            result: const CheckNotice(),
+            reminder: const CheckNotice(),
+            enabled: true,
+          ),
+          input: input,
+          textScale: 1.3,
+          surface: const Size(360, 780),
+        );
+      }
+
+      // The setter fires no callback of its own.
+      Future<void> flip({required bool use24Hour}) async {
+        tester.platformDispatcher.alwaysUse24HourFormatTestValue = use24Hour;
+        tester.platformDispatcher.onMetricsChanged?.call();
+        await tester.pumpAndSettle();
+      }
+
+      await open(use24Hour: true);
+      final fresh24 = keptOf(tester, robot);
+      expect(rowsOf(tester, robot).result, 66);
+      await open(use24Hour: false);
+      final fresh12 = keptOf(tester, robot);
+      expect(rowsOf(tester, robot).result, 92);
+
+      await flip(use24Hour: true);
+      expect(keptOf(tester, robot), fresh24);
+      await flip(use24Hour: false);
+      expect(keptOf(tester, robot), fresh12);
+    });
+
+    // The review's failing cell (EP): "Am Tag danach · 20:00" has fewer
+    // characters than the three values the rows were sized over by length,
+    // and is wider than they are: it wrapped, and the Result row grew under
+    // the thumb.
+    for (final use24Hour in [true, false]) {
+      testWidgets('de at 1.5 on 360 × 780, ${use24Hour ? 24 : 12}-hour clock, '
+          'under Month: the notices off, the Result on the last day and on '
+          'the day after at 20:00 — both rows one height, Delete unmoved '
+          '(EP)', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        final notices = CheckNoticeRobot(tester);
+        await robot.show(
+          initial: stored.copyWith(
+            result: const CheckNotice(),
+            reminder: const CheckNotice(),
+            enabled: true,
+          ),
+          input: input,
+          locale: const Locale('de'),
+          textScale: 1.5,
+          surface: const Size(360, 780),
+          use24Hour: use24Hour,
+        );
+        final labels = CheckLabels.fromCatalogue(
+          lookupAppLocalizations(const Locale('de')),
+        );
+        String result(int offset) => CheckEditorRobot.plain(
+          labels.resultValue(
+            CheckNotice(on: true, offset: offset),
+            TargetPeriod.month,
+            weekStart: input.weekStart.weekday,
+            time: robot.time(CheckMetrics.resultSeedMinute),
+          ),
+        );
+        final first = groupOf(tester, robot);
+        final rows = rowsOf(tester, robot);
+        expect(rows.reminder, rows.result, reason: 'off');
+        expect(robot.hasDelete, isTrue);
+
+        await robot.tapResult();
+        await notices.tapResult();
+        await notices.done();
+        expect(robot.noticeValue(SemanticsIds.checkEditorResult), result(0));
+        expect(groupOf(tester, robot), first, reason: result(0));
+
+        await robot.tapResult();
+        await notices.pickWhen(CheckNotice.maxResultOffset);
+        await notices.done();
+        expect(
+          robot.noticeValue(SemanticsIds.checkEditorResult),
+          result(CheckNotice.maxResultOffset),
+        );
+        expect(
+          groupOf(tester, robot),
+          first,
+          reason: result(CheckNotice.maxResultOffset),
+        );
+      });
+    }
+
+    /// Every value the Result and the Reminder rows can show under [input]:
+    /// every period, every offset each allows, every hour at :00 and at :59,
+    /// on the open sheet's own clock.
+    Set<String> everyNoticeValue(CheckEditorRobot robot, Locale locale) {
+      final labels = CheckLabels.fromCatalogue(lookupAppLocalizations(locale));
+      final weekStart = input.weekStart.weekday;
+      final values = <String>{};
+      for (var hour = 0; hour < Duration.hoursPerDay; hour++) {
+        for (final minute in [0, Duration.minutesPerHour - 1]) {
+          final time = robot.time(hour * Duration.minutesPerHour + minute);
+          for (final period in TargetPeriod.values) {
+            for (
+              var offset = 0;
+              offset <= CheckNotice.maxResultOffset;
+              offset++
+            ) {
+              values.add(
+                labels.resultValue(
+                  CheckNotice(on: true, offset: offset),
+                  period,
+                  weekStart: weekStart,
+                  time: time,
+                ),
+              );
+            }
+            final most = CheckNotice.maxReminderOffset(period);
+            for (var offset = 0; offset <= most; offset++) {
+              values.add(
+                labels.reminderValue(
+                  CheckNotice(on: true, offset: offset),
+                  period,
+                  weekStart: weekStart,
+                  time: time,
+                  canRemind: true,
+                ),
+              );
+            }
+          }
+        }
+      }
+      return values;
+    }
+
+    /// The values of [values] that would stand the open editor's notice row
+    /// [id] taller than its slot reserves. Each is laid out as the live row
+    /// lays out its value — that paragraph's style, scale, line cap and
+    /// width — and not as a pumped row, so the sweep costs seconds: stacked,
+    /// the row grows by what its value grows; beside, a value that would
+    /// drop under the label grows it.
+    List<String> tallerThanReserved(
+      WidgetTester tester,
+      CheckEditorRobot robot,
+      AppLocalizations l10n,
+      String id,
+      Iterable<String> values,
+    ) {
+      final live = robot.pickerOf(id);
+      RenderParagraph paragraph(Finder row, String text) =>
+          tester.renderObject<RenderParagraph>(
+            find.descendant(of: row, matching: find.text(text)),
+          );
+      final value = paragraph(live, l10n.calendarCheckNoticeOff);
+      final width = value.constraints.maxWidth;
+      final reserved = tester.getSize(robot.slotOf(id)).height;
+      final rest = tester.getSize(live).height - value.size.height;
+      final stacked = robot.stacked(id);
+      var labelWidth = 0.0;
+      for (final (row, label) in [
+        (SemanticsIds.checkEditorResult, l10n.calendarCheckResult),
+        (SemanticsIds.checkEditorReminder, l10n.calendarCheckReminder),
+      ]) {
+        labelWidth = math.max(
+          labelWidth,
+          math.min(
+            paragraph(
+              robot.pickerOf(row),
+              label,
+            ).getMaxIntrinsicWidth(double.infinity),
+            width,
+          ),
+        );
+      }
+      final taller = <String>[];
+      for (final text in values) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: value.text.style),
+          textDirection: value.textDirection,
+          textScaler: value.textScaler,
+          maxLines: value.maxLines,
+          locale: value.locale,
+          strutStyle: value.strutStyle,
+          textHeightBehavior: value.textHeightBehavior,
+          textWidthBasis: value.textWidthBasis,
+        )..layout(maxWidth: width);
+        final grows = stacked
+            ? rest + painter.height - reserved > precisionErrorTolerance
+            : labelWidth +
+                      FormMetrics.gap +
+                      math.min(painter.maxIntrinsicWidth, width) -
+                      width >
+                  precisionErrorTolerance;
+        painter.dispose();
+        if (grows) taller.add(text);
+      }
+      return taller;
+    }
+
+    // EJ's claim made durable (EP): whatever the notice sheet makes, no
+    // value stands taller than the row the editor reserved for it — on the
+    // two phones, and on a 320-wide one below the app's sizes.
+    for (final phone in const [
+      Size(320, 640),
+      Size(360, 780),
+      Size(412, 915),
+    ]) {
+      for (final scale in [1.0, 1.3, 1.5, 2.0]) {
+        testWidgets('${phone.width.round()} wide at $scale, en, de and ro, '
+            'both clocks: no value the notice sheet can make stands taller '
+            'than the reserved rows (EP)', (tester) async {
+          final robot = CheckEditorRobot(tester);
+          for (final locale in const [
+            Locale('en'),
+            Locale('de'),
+            Locale('ro'),
+          ]) {
+            final l10n = lookupAppLocalizations(locale);
+            for (final use24Hour in [true, false]) {
+              await robot.show(
+                initial: withRules([cardio5]).copyWith(
+                  period: TargetPeriod.month,
+                  result: const CheckNotice(),
+                  reminder: const CheckNotice(),
+                  enabled: true,
+                ),
+                input: input,
+                locale: locale,
+                textScale: scale,
+                surface: phone,
+                use24Hour: use24Hour,
+              );
+              final values = everyNoticeValue(robot, locale);
+              for (final id in [
+                SemanticsIds.checkEditorResult,
+                SemanticsIds.checkEditorReminder,
+              ]) {
+                expect(
+                  tallerThanReserved(tester, robot, l10n, id, values),
+                  isEmpty,
+                  reason:
+                      '$locale, ${use24Hour ? 24 : 12}-hour, $id: '
+                      '${rowsOf(tester, robot)}',
+                );
+              }
+            }
+          }
+        });
+      }
+    }
   });
 
   group('Counts from', () {

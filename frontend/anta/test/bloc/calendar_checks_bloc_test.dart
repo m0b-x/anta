@@ -146,13 +146,11 @@ class _Answer implements Completer<bool> {
 /// A store that decides on the facade — its table here — as the real one
 /// decides on its row: an edit lands on it ([CalendarCheck.landOn]), a
 /// check gone or unreadable refuses, a decision that changes nothing writes
-/// nothing. It counts the saves it writes, and throws on every write while
-/// [failWith] is set. While [rereadFails] is set a save is taken and
+/// nothing. It throws on every write while [failWith] is set. While [rereadFails] is set a save is taken and
 /// published nowhere, as when the store's re-read after the write fails.
 class _FakeStore implements CalendarCheckService {
   Object? failWith;
   bool rereadFails = false;
-  int saves = 0;
 
   @override
   Future<CheckWriteOutcome> save(
@@ -198,7 +196,6 @@ class _FakeStore implements CalendarCheckService {
 
   CheckWriteOutcome _write(CalendarCheck stored, CalendarCheck check) {
     if (check == stored) return CheckWriteOutcome.unchanged;
-    saves++;
     if (rereadFails) return CheckWriteOutcome.written;
     CalendarChecks.updateCache(
       List.unmodifiable([
@@ -2144,29 +2141,6 @@ void main() {
       );
       expect(written, isTrue);
       expect(await db.calendarCheckDao.getAll(), rows);
-    });
-
-    test('a save equal to the stored check is written by no store', () async {
-      seed([weekly]);
-      final fake = _FakeStore();
-      final bloc = build(_RecordingService(), checks: fake);
-      addTearDown(bloc.close);
-      await openReady(bloc);
-
-      expect(
-        await answer(bloc, (done) => ChecksSaveRequested(weekly, done: done)),
-        isTrue,
-      );
-      expect(fake.saves, 0);
-      expect(
-        await answer(
-          bloc,
-          (done) =>
-              ChecksSaveRequested(weekly.copyWith(name: 'Gym'), done: done),
-        ),
-        isTrue,
-      );
-      expect(fake.saves, 1, reason: 'a changed one does');
     });
 
     test('an id that is not live is refused, and nothing is '

@@ -265,17 +265,21 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// live check is there and readable at the press. A taken resume of a
   /// check that counts asks for the permission as a save does (S5): a
   /// paused check's save asked nothing, so this is the first moment its
-  /// notices can arm.
+  /// notices can arm. Counts as the store holds it after the answer, as the
+  /// editor's flow judges a save: the copy at the press may be behind an
+  /// edit or a pull, and a check gone meanwhile asks nothing.
   Future<void> _setEnabled(bool enabled) async {
     final check = CalendarChecks.byId(widget.id);
     if (check == null || !check.isReadable || _checks.isClosed) return;
     final done = Completer<bool>();
     _checks.add(ChecksEnabledRequested(check.id, enabled, done: done));
     final written = await done.future;
+    final stored = CalendarChecks.byId(widget.id);
     if (written &&
         enabled &&
         mounted &&
-        CheckNotifyingRule.counts(check.copyWith(enabled: true))) {
+        stored != null &&
+        CheckNotifyingRule.counts(stored)) {
       unawaited(_afterSave(context));
     }
     if (written || !mounted) return;
@@ -425,9 +429,9 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// The period sheet's one write (N), sent as what is wanted — never a
   /// copy of the check made at the press, which, queued behind an edit
   /// still being written, would be written last and undo it (EI). The
-  /// list's bloc applies it to the check as stored when it gets there
-  /// (BX); this page's bloc hears it through the store, as every other
-  /// write.
+  /// list's bloc routes it to the store, which decides on the row as the
+  /// table holds it when the write's turn comes (EK); this page's bloc
+  /// hears it through the store, as every other write.
   Future<CheckLeaveOutOutcome> _leaveOut(
     CheckPeriodResult period, {
     required TargetPeriod kind,

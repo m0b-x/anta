@@ -622,6 +622,22 @@ void main() {
       expect(landed.rules, [days(40)]);
     });
 
+    test('a rule that counts no days, or exactly the days its period holds, '
+        'is taken: it lands field by field', () {
+      final weekly = monthly.copyWith(period: TargetPeriod.week);
+      const times = CheckRule(measure: CheckMeasure.times, target: 20);
+      final counted = monthly
+          .copyWith(rules: [times])
+          .landOn(weekly, from: monthly);
+      expect(counted.period, TargetPeriod.week);
+      expect(counted.rules, [times]);
+      final full = monthly
+          .copyWith(rules: [days(7)])
+          .landOn(weekly, from: monthly);
+      expect(full.period, TargetPeriod.week);
+      expect(full.rules, [days(7)]);
+    });
+
     test('the reminder lands under the pair\'s period', () {
       final weekly = monthly.copyWith(
         period: TargetPeriod.week,

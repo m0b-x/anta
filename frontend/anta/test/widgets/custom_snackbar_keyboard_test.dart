@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -242,6 +244,44 @@ void main() {
           'only gap left is the margin — a second lift would put it a '
           'keyboard-height higher',
     );
+
+    await disposeHost(tester);
+  });
+
+  testWidgets('a host taken on a resizing page says an error through the '
+      'messenger once that page has gone', (tester) async {
+    sizeSurface(tester);
+    final navigator = GlobalKey<NavigatorState>();
+    late BuildContext page;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(body: Text('beneath')),
+      ),
+    );
+    unawaited(
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (context) {
+            page = context;
+            return const Scaffold(body: Text('leaving'));
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final host = CustomSnackbar.hostOf(page);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(page.mounted, isFalse);
+
+    host.showError(message);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text(message), findsOneWidget);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.byType(OverlaySnackbarBody), findsNothing);
 
     await disposeHost(tester);
   });

@@ -179,7 +179,8 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   Object? _captionLinesIn;
 
   /// The Result and the Reminder rows as last built, with every string they
-  /// draw or are sized over. The form is built again on each frame of the
+  /// draw or are sized over, and the text scale and bold text the widest of
+  /// those were ranked under. The form is built again on each frame of the
   /// keyboard's slide — its clearance reads the inset — and these two
   /// measure every value they are sized over and lay out invisible rows:
   /// the same widgets are handed back while those strings stand, so that
@@ -818,7 +819,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     for (final minute in CheckMetrics.noticeTemplateMinutes) {
       final time = EventTimeFormatter.formatMinute(minute, context);
       for (final period in TargetPeriod.values) {
-        for (final offset in [0, CheckNotice.maxResultOffset]) {
+        for (var offset = 0; offset <= CheckNotice.maxResultOffset; offset++) {
           templates.add(
             labels.resultValue(
               CheckNotice(on: true, offset: offset),
@@ -856,10 +857,13 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   /// The Result and the Reminder rows (§2.2): either opens the notice sheet.
   /// Both judge their form over one set of values under both labels, so
   /// they keep one height and one form in every state (EE, EJ). The height
-  /// is reserved by a few rows laid out unseen — "Off" and the longest
-  /// values by characters, under each label — where a row per value would
-  /// measure every value again at every change (EJ). Built once per set of
-  /// strings ([_noticeRows]).
+  /// is reserved by a few rows laid out unseen — "Off" and the widest values
+  /// by measure, under each label — where a row per value would measure
+  /// every value again at every change (EJ). By measure, not by characters
+  /// (EP): German at 1.5 drew "Am Tag danach · 20:00", 21 characters, wider
+  /// than the 22-character values chosen, and its row grew a line under the
+  /// thumb. Built once per set of strings and what their widths read beside
+  /// them, the text scale and bold text ([_noticeRows]).
   List<Widget> _buildNotices(AppLocalizations l10n, CheckLabels labels) {
     final templates = _noticeTemplates(labels);
     final labelTemplates = [
@@ -870,7 +874,13 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       for (final reminder in [false, true])
         _noticeValue(labels, _period, reminder: reminder),
     ];
-    final drawn = [...labelTemplates, ...values, ...templates];
+    final drawn = [
+      ...labelTemplates,
+      ...values,
+      ...templates,
+      '${MediaQuery.textScalerOf(context)}',
+      '${MediaQuery.boldTextOf(context)}',
+    ];
     final built = _noticeRows;
     if (built != null && listEquals(drawn, _noticeRowsOf)) return built;
     Widget row(String value, {required bool reminder, required bool live}) =>
@@ -892,11 +902,16 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
           onTap: live ? _openNotices : null,
         );
     final off = l10n.calendarCheckNoticeOff;
-    final longest = [
+    final widths = {
       for (final value in templates)
-        if (value != off) value,
-    ]..sort((a, b) => b.length.compareTo(a.length));
-    final sized = [off, ...longest.take(CheckMetrics.noticeSizedValues)];
+        if (value != off) value: FormLabelValue.valueWidth(context, value),
+    };
+    final widest = widths.keys.toList()
+      ..sort((a, b) {
+        final byWidth = widths[b]!.compareTo(widths[a]!);
+        return byWidth != 0 ? byWidth : a.compareTo(b);
+      });
+    final sized = [off, ...widest.take(CheckMetrics.noticeSizedValues)];
     _noticeRowsOf = drawn;
     return _noticeRows = [
       for (final reminder in [false, true])

@@ -526,7 +526,8 @@ void main() {
     });
 
     testWidgets('a read landing between the press and the answer that does '
-        'not show the outcome keeps the row held: no second write', (
+        'not show the outcome keeps the row held until the answer: no second '
+        'write; a read in flight at the press then releases early', (
       tester,
     ) async {
       final robot = CheckPeriodRobot(tester);
@@ -543,8 +544,63 @@ void main() {
       expect(outcome.writes, [true]);
       outcome.answer(true);
       await tester.pumpAndSettle();
-      expect(robot.action.onTap, isNull, reason: 'that read was not its own');
+      // A settled state heard since the press, though its read was under
+      // way before it: the early release, the lesser error than a row held
+      // for good — a second press finds the row as the table holds it.
+      expect(robot.action.onTap, isNotNull);
       expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+      states.set(shown(kept(state: CheckPeriodState.excused)));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNotNull);
+      expect(robot.action.label, en.calendarCheckCountAgain('week'));
+    });
+
+    testWidgets('a read that begins after the press and settles before the '
+        'answer, its evidence not showing the outcome — a pull landed in '
+        'between — gives the row back at the answer', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept());
+      await robot.tapExclude();
+      states.set(shown(kept(), reading: true));
+      await tester.pump();
+      states.set(shown(kept()));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull, reason: 'the write has not answered');
+      outcome.answer(true);
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNotNull);
+      expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+    });
+
+    // The bloc shows a short history's read with no reading mark before it.
+    testWidgets('a settled state heard after the press with no reading mark '
+        'before it, its evidence not showing the outcome, gives the row back '
+        'at the answer', (tester) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept(state: CheckPeriodState.missed));
+      await robot.tapExclude();
+      states.set(shown(kept()));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull, reason: 'the write has not answered');
+      outcome.answer(true);
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNotNull);
+      expect(robot.action.label, en.calendarCheckLeaveOut('week'));
+    });
+
+    testWidgets('the settled state that stood at the press releases nothing at '
+        'the answer: the row is held until the read after the write lands', (
+      tester,
+    ) async {
+      final robot = CheckPeriodRobot(tester);
+      final outcome = await open(tester, kept());
+      await robot.tapExclude();
+      outcome.answer(true);
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull, reason: 'the read is still owed');
+      states.set(shown(kept(), reading: true));
+      await tester.pumpAndSettle();
+      expect(robot.action.onTap, isNull, reason: 'its read is under way');
       states.set(shown(kept(state: CheckPeriodState.excused)));
       await tester.pumpAndSettle();
       expect(robot.action.onTap, isNotNull);

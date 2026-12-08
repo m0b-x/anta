@@ -90,6 +90,32 @@ class FormLabelValue extends StatelessWidget {
     );
   }
 
+  /// The value's style as [build] draws it, so [valueWidth] measures the
+  /// same text.
+  static TextStyle _valueStyle(Color color) => TextStyle(
+    fontSize: FormMetrics.labelSize,
+    height: 20 / FormMetrics.labelSize,
+    fontWeight: FontWeight.w400,
+    color: color,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  /// [value]'s width on one line as a pair under [context] draws it — its
+  /// style, the text scale, the bold-text setting: what a row that reserves
+  /// its height over a few of many values ranks them by, since the widest
+  /// is the one that wraps first and characters are no measure of width
+  /// (the check editor's notice rows, EP).
+  static double valueWidth(BuildContext context, String value) {
+    final painter = measureFormText(
+      context,
+      value,
+      _valueStyle(Colors.transparent),
+    );
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
   /// Whether one of [templates] would drop under the label — the widest of
   /// [label] and [labelTemplates] — at [width]: the wrap's own test, on the
   /// label and the value as they are drawn.
@@ -143,13 +169,7 @@ class FormLabelValue extends StatelessWidget {
         child: labelText,
       );
     }
-    final valueStyle = TextStyle(
-      fontSize: FormMetrics.labelSize,
-      height: 20 / FormMetrics.labelSize,
-      fontWeight: FontWeight.w400,
-      color: valueColor ?? colorScheme.onSurfaceVariant,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final valueStyle = _valueStyle(valueColor ?? colorScheme.onSurfaceVariant);
     final valueText = Text(
       valueString,
       maxLines: wrap ? FormMetrics.valueMaxLines : 1,

@@ -37,6 +37,18 @@ void main() {
   Future<List<CalendarCheckRow>> allRows() =>
       db.select(db.calendarChecks).get();
 
+  /// The store's pause or resume: the `enabled` column alone through
+  /// `rewriteLive`, asked whatever the row holds, so what refuses a row gone
+  /// or deleted, or a value already stored, is the DAO.
+  Future<void> writeEnabled(String id, bool enabled) =>
+      db.calendarCheckDao.rewriteLive(
+        id,
+        (_) => (
+          write: CalendarChecksCompanion(enabled: Value(enabled)),
+          answer: null,
+        ),
+      );
+
   Future<int> queued(String table) async {
     final row = await db
         .customSelect(
@@ -124,13 +136,14 @@ void main() {
     },
   );
 
-  test('setEnabled writes the enabled column alone', () async {
+  test('rewriteLive writes what its decision names alone, and never a row '
+      'gone or deleted', () async {
     await db.calendarCheckDao.upsertCheck(
       check('c1', payload: '{"v":7,"future":true}', notifies: true),
     );
     final before = await row('c1');
 
-    await db.calendarCheckDao.setEnabled('c1', false);
+    await writeEnabled('c1', false);
 
     final after = await row('c1');
     expect(after.enabled, isFalse);
@@ -141,13 +154,15 @@ void main() {
     expect(after.sortOrder, before.sortOrder);
     expect(after.createdAt, before.createdAt);
 
-    await db.calendarCheckDao.setEnabled('c1', false);
+    await writeEnabled('c1', false);
     expect((await row('c1')).version, 2, reason: 'the same value is a no-op');
 
     await db.calendarCheckDao.softDeleteById('c1');
-    await db.calendarCheckDao.setEnabled('c1', true);
-    expect((await row('c1')).enabled, isFalse, reason: 'a tombstone stays');
-    await db.calendarCheckDao.setEnabled('missing', true);
+    await writeEnabled('c1', true);
+    final tombstone = await row('c1');
+    expect(tombstone.enabled, isFalse, reason: 'a tombstone stays');
+    expect(tombstone.isDeleted, isTrue);
+    await writeEnabled('missing', true);
     expect(await allRows(), hasLength(1));
   });
 
@@ -170,10 +185,10 @@ void main() {
       await dao.upsertCheck(check('loud', notifies: true));
       expect(await dao.hasNotifying(), isTrue);
 
-      await dao.setEnabled('loud', false);
+      await writeEnabled('loud', false);
       expect(await dao.hasNotifying(), isFalse);
 
-      await dao.setEnabled('paused', true);
+      await writeEnabled('paused', true);
       expect(await dao.hasNotifying(), isTrue);
     },
   );
@@ -250,7 +265,7 @@ void main() {
     test('a pause queues an upsert', () async {
       await db.calendarCheckDao.upsertCheck(check('c1'));
 
-      await db.calendarCheckDao.setEnabled('c1', false);
+      await writeEnabled('c1', false);
 
       expect(await entry('c1'), ((await row('c1')).hlcTimestamp, 'upsert'));
     });
@@ -288,11 +303,11 @@ void main() {
     await db.customStatement('DELETE FROM sync_outbox');
 
     await dao.upsertCheck(check('c1'));
-    await dao.setEnabled('c1', true);
-    await dao.setEnabled('missing', false);
+    await writeEnabled('c1', true);
+    await writeEnabled('missing', false);
     await dao.softDeleteById('missing');
     await dao.softDeleteById('gone');
-    await dao.setEnabled('gone', false);
+    await writeEnabled('gone', false);
     // The restore that calls it clears the outbox and writes the floor
     // itself; the wipe is the digests' twin and queues no tombstone.
     await dao.deleteAll();

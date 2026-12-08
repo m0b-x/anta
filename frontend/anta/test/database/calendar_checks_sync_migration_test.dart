@@ -86,7 +86,13 @@ void main() {
     final dao = target.calendarCheckDao;
     await dao.upsertCheck(check('live'));
     await dao.upsertCheck(check('paused'));
-    await dao.setEnabled('paused', false);
+    await dao.rewriteLive(
+      'paused',
+      (_) => (
+        write: const CalendarChecksCompanion(enabled: Value(false)),
+        answer: null,
+      ),
+    );
     await dao.upsertCheck(check('deleted'));
     await dao.softDeleteById('deleted');
     await target.eventDigestDao.upsertDigest(

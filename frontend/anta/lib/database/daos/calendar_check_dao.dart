@@ -123,32 +123,6 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
-  /// Writes the `enabled` column alone, with the stamps — never the payload,
-  /// so a pause cannot re-encode a check this build reads only in part. A
-  /// missing row, a tombstone, or the value already stored is a no-op: an
-  /// unchanged write must not bump `version` and win a merge over a real
-  /// edit elsewhere.
-  Future<void> setEnabled(String id, bool enabled) {
-    return transaction(() async {
-      final existing = await _byId(id);
-      if (existing == null ||
-          existing.isDeleted ||
-          existing.enabled == enabled) {
-        return;
-      }
-      final stamp = await db.stampLocal(calendarChecks, id);
-      await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
-        CalendarChecksCompanion(
-          enabled: Value(enabled),
-          updatedAt: Value(DateTime.now()),
-          hlcTimestamp: Value(stamp.hlc),
-          deviceId: Value(stamp.deviceId),
-          version: Value(existing.version + 1),
-        ),
-      );
-    });
-  }
-
   /// Soft-deletes a check so the delete carries an order once devices
   /// merge. A missing or already-tombstoned row is a no-op.
   Future<void> softDeleteById(String id) {

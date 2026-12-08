@@ -149,13 +149,28 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
   /// disabled in place. Released by a refusal, by an answer that nothing
   /// was sent, by evidence that shows what was asked for, or — once the
   /// write was taken — by a later state no longer reading, whose read
-  /// ended without showing it. A read landing before the write has
-  /// answered releases nothing: it may be one that has nothing to do with
-  /// the write, and a second press would send a second write.
+  /// ended without showing it, or by the answer itself when a settled state
+  /// was heard since the press ([_settledSincePress]). A read landing before
+  /// the write has answered releases nothing on its own: it may be one that
+  /// has nothing to do with the write, and a second press would send a
+  /// second write.
   bool _writing = false;
 
   /// The write was taken: a later state no longer reading has seen it.
   bool _taken = false;
+
+  /// A settled state — shown, not reading — was heard since the press. The
+  /// listener hears only new states, so this is never the one that stood
+  /// at the press. Kept from before the answer, because the read after the
+  /// write can land before the answer arrives — on evidence that need not
+  /// show the asked state, when a pull or another edit landed in between —
+  /// and nothing would release the row after it. A reading mark cannot be
+  /// the signal: the bloc shows a short history's read, and puts a state
+  /// back after a read that threw, with no mark before it. A settled state
+  /// from a read already in flight at the press releases early at the
+  /// answer: the lesser error than a row held for good, since a second
+  /// press finds the row as the table holds it and sends nothing.
+  bool _settledSincePress = false;
 
   /// Whether the write held asks to leave the period out.
   bool _leavingOut = false;
@@ -274,6 +289,9 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       return;
     }
     _hadEvidence = true;
+    if (_writing && state is CheckDetailShown && !state.reading) {
+      _settledSincePress = true;
+    }
     if (_writing &&
         _taken &&
         (_shows(evidence) || (state is CheckDetailShown && !state.reading))) {
@@ -287,6 +305,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     setState(() {
       _writing = true;
       _taken = false;
+      _settledSincePress = false;
       _leavingOut = leaveOut;
     });
     CheckLeaveOutOutcome outcome;
@@ -311,8 +330,12 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
         break;
     }
     _taken = true;
-    // The read after the write may already have landed.
-    if (_shows(_evidenceIn(widget.states.state))) {
+    // The read after the write may already have landed: showing the asked
+    // state, or settled and heard since the press, whatever it shows. The
+    // state that stood at the press is never heard.
+    final now = widget.states.state;
+    if (_shows(_evidenceIn(now)) ||
+        (_settledSincePress && now is CheckDetailShown && !now.reading)) {
       setState(() => _writing = false);
     }
   }

@@ -259,10 +259,14 @@ class CalendarCheckService {
 
   /// Writes [draft] in place — an edit. With [base], the draft its form
   /// opened with, it lands field by field on the check as the table holds
-  /// it ([CalendarCheck.landOn], EH, EL); with none it is written whole.
-  /// Either way `created_at`, `enabled` and the position stay the row's:
-  /// [setEnabled] is the one writer of `enabled`. The name is trimmed as
-  /// [create] trims it.
+  /// it ([CalendarCheck.landOn], EH, EL); with none it is written whole —
+  /// every field the draft holds over whatever landed since its copy was
+  /// taken, so a pulled rename or rule is put back unseen. No caller in
+  /// `lib/` saves without a base — an editor's Save always hands one — and a
+  /// new caller leaves it out only for a draft that is the stored check as
+  /// it means to write it whole, as the suites do. Either way `created_at`,
+  /// `enabled` and the position stay the row's: [setEnabled] is the one
+  /// writer of `enabled`. The name is trimmed as [create] trims it.
   ///
   /// Refused for a check gone, deleted or unreadable in the table — the
   /// editor may stand open over a pull that took it, and the write would
@@ -345,21 +349,36 @@ class CalendarCheckService {
   /// is behind the table from the moment a pull's pages commit until the
   /// apply hook reloads it, and a decision on it put a pulled rename back,
   /// brought a deleted check back and flattened a newer payload. A row gone,
-  /// deleted or unreadable here never reaches [decide]. The list is read
-  /// again after a write only, so it holds the row as written.
+  /// deleted or unreadable here never reaches [decide].
+  ///
+  /// The list is read again after a write, and after any answer that found
+  /// the list's copy behind the row it read (EO): a resume that changed
+  /// nothing over a list a failed re-read left paused would otherwise leave
+  /// the page wrong until some other write. Never after every answer: an
+  /// unchanged save over a list in step asks no alert pass.
   Future<CheckWriteOutcome> _rewrite(
     String id,
     _Decision Function(CalendarCheck stored) decide,
   ) {
     return _serializeAsking(() async {
+      var behind = false;
       final outcome = await _dao.rewriteLive(id, (row) {
-        if (row == null) return _refused;
-        final stored = _rowToCheck(row);
+        final stored = row == null ? null : _rowToCheck(row);
+        behind = _listed(id) != stored;
+        if (stored == null) return _refused;
         return stored.isReadable ? decide(stored) : _refused;
       });
-      if (outcome == CheckWriteOutcome.written) await _load();
+      if (outcome == CheckWriteOutcome.written || behind) await _load();
       return outcome;
     });
+  }
+
+  /// The list's copy of the check under [id], or `null` when it holds none.
+  CalendarCheck? _listed(String id) {
+    for (final check in _cache) {
+      if (check.id == id) return check;
+    }
+    return null;
   }
 
   /// [check] stored over [stored]'s payload and name, `enabled` and the

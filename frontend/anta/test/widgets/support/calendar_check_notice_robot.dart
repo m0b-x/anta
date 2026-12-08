@@ -194,6 +194,9 @@ class CheckNoticeRobot {
   Future<void> tapResultTime() =>
       _tap(byId(SemanticsIds.checkNoticeResultTime));
 
+  Future<void> tapReminderTime() =>
+      _tap(byId(SemanticsIds.checkNoticeReminderTime));
+
   /// The semantics node of the row under [id].
   SemanticsData nodeOf(String id) =>
       tester.getSemantics(byId(id)).getSemanticsData();

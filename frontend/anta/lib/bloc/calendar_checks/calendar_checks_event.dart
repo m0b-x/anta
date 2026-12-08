@@ -141,12 +141,14 @@ enum CheckLeaveOutOutcome {
   /// The store took the new set of left-out days.
   written,
 
-  /// Nothing was sent: the check is judged per another period than the
-  /// sheet's now (DZ), or its set would not change.
+  /// The store wrote nothing: the check, as the table holds it, is judged
+  /// per another period than the sheet's now (DZ), or its set would not
+  /// change.
   nothingToSend,
 
-  /// The check is gone or unreadable, the set would pass
-  /// [CheckMetrics.maxExcused] (CV), or the store refused the write.
+  /// The store refused it — the check is gone, deleted or unreadable in the
+  /// table (EK), or the set would pass [CheckMetrics.maxExcused] (CV) — or
+  /// there was no store, or the write failed.
   refused,
 }
 

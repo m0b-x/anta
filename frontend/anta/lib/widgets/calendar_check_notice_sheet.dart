@@ -152,27 +152,44 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
 
   int get _offset => math.min(_reminder.offset, _maxOffset);
 
+  /// Whether the user changed each notice in this opening — its switch, its
+  /// time, its days (EQ). One switched on, set to 09:00 and switched off is
+  /// `const CheckNotice()` again, and without this it would be taken for one
+  /// never set: its time would jump to the seed's under the off switch.
+  bool _resultTouched = false;
+  bool _reminderTouched = false;
+
   /// A notice the editor says was never set, untouched here: switched on
   /// once it is the seed, and set from then on.
   bool get _resultNeverSet =>
-      !widget.resultSet && _result == const CheckNotice();
+      !widget.resultSet && !_resultTouched && _result == const CheckNotice();
 
   bool get _reminderNeverSet =>
-      !widget.reminderSet && _reminder == const CheckNotice();
+      !widget.reminderSet &&
+      !_reminderTouched &&
+      _reminder == const CheckNotice();
+
+  void _setResult(CheckNotice notice) => setState(() {
+    _result = notice;
+    _resultTouched = true;
+  });
+
+  void _setReminder(CheckNotice notice) => setState(() {
+    _reminder = notice;
+    _reminderTouched = true;
+  });
 
   /// A notice never set is seeded the first time it is switched on (§5.1);
   /// one that was set keeps its day and time.
-  void _switchResult(bool on) => setState(() {
-    _result = on && _resultNeverSet
-        ? CheckNotice.resultSeed
-        : _result.copyWith(on: on);
-  });
+  void _switchResult(bool on) => _setResult(
+    on && _resultNeverSet ? CheckNotice.resultSeed : _result.copyWith(on: on),
+  );
 
-  void _switchReminder(bool on) => setState(() {
-    _reminder = on && _reminderNeverSet
+  void _switchReminder(bool on) => _setReminder(
+    on && _reminderNeverSet
         ? CheckNotice.reminderSeed(widget.period)
-        : _reminder.copyWith(on: on);
-  });
+        : _reminder.copyWith(on: on),
+  );
 
   Future<void> _pickTime({required bool result}) async {
     if (_padOpen) return;
@@ -185,13 +202,11 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
         title: result ? l10n.calendarCheckResult : l10n.calendarCheckReminder,
       );
       if (picked == null || !mounted) return;
-      setState(() {
-        if (result) {
-          _result = _result.copyWith(minute: picked);
-        } else {
-          _reminder = _reminder.copyWith(minute: picked);
-        }
-      });
+      if (result) {
+        _setResult(_result.copyWith(minute: picked));
+      } else {
+        _setReminder(_reminder.copyWith(minute: picked));
+      }
     } finally {
       _padOpen = false;
     }
@@ -236,8 +251,7 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
           ),
       ],
       onSelected: live && _result.on
-          ? (offset) =>
-                setState(() => _result = _result.copyWith(offset: offset))
+          ? (offset) => _setResult(_result.copyWith(offset: offset))
           : null,
     );
   }
@@ -408,17 +422,13 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
                         widestValue: '${CheckMetrics.reminderMaxOffset}',
                         enabled: reminding,
                         onDecrement: reminding && offset > 0
-                            ? () => setState(
-                                () => _reminder = _reminder.copyWith(
-                                  offset: offset - 1,
-                                ),
+                            ? () => _setReminder(
+                                _reminder.copyWith(offset: offset - 1),
                               )
                             : null,
                         onIncrement: reminding && offset < _maxOffset
-                            ? () => setState(
-                                () => _reminder = _reminder.copyWith(
-                                  offset: offset + 1,
-                                ),
+                            ? () => _setReminder(
+                                _reminder.copyWith(offset: offset + 1),
                               )
                             : null,
                         // Fewer days before is later, more is earlier: the

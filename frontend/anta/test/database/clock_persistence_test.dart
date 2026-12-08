@@ -261,9 +261,15 @@ void main() {
         await db.calendarCheckDao.softDeleteById('c1');
         await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
       },
-      'setEnabled': (db) async {
+      'rewriteLive': (db) async {
         await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
-        await db.calendarCheckDao.setEnabled('c1', false);
+        await db.calendarCheckDao.rewriteLive(
+          'c1',
+          (_) => (
+            write: const CalendarChecksCompanion(enabled: Value(false)),
+            answer: null,
+          ),
+        );
       },
       'softDeleteById': (db) async {
         await db.calendarCheckDao.upsertCheck(check('c1', 'Before'));
