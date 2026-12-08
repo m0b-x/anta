@@ -285,6 +285,9 @@ class CalendarCheckYearStripRow extends FormDividedRow {
         : DateFormat.y(labels.l10n.localeName).format(DateTime.utc(year.year));
     return FormMeterRow(
       label: labels.yearStripLabel(year, kind),
+      // "Respectat 4 din 5 săptămâni" is one bound run: at 2.0 it broke
+      // "săp|tămâni" (EA).
+      unbindLabelToFit: true,
       caption: labels.yearStripCaption(year, kind),
       captionLines: captionLines,
       reserveUnderLabel: true,

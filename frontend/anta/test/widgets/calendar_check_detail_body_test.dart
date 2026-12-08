@@ -205,6 +205,12 @@ void main() {
   /// [text] with its no-break spaces plain, as a reader takes it.
   String plain(String text) => text.replaceAll(' ', ' ');
 
+  /// The `Text` drawing [words], whichever binds its row gave back to fit
+  /// its line (EA).
+  Finder drawnText(String words) => find.byWidgetPredicate(
+    (w) => w is Text && w.data != null && plain(w.data!) == plain(words),
+  );
+
   /// A caption as read, its no-break spaces plain.
   String captionOf(WidgetTester tester, String id) =>
       meterRow(tester, id).caption!.replaceAll(' ', ' ');
@@ -831,7 +837,7 @@ void main() {
 
     Finder sentence(int i, CheckRule rule) => find.descendant(
       of: byId(SemanticsIds.checkDetailRule(i)),
-      matching: find.text(labelsOf(de).sentence(rule)),
+      matching: drawnText(labelsOf(de).sentence(rule)),
     );
 
     testWidgets('German at 2.0 on 360 × 780: the shortest and the longest '
@@ -972,6 +978,39 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('German at 2.0, across a width change (360 ↔ 412): the kept '
+        'height follows the width, as a fresh body measures it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final state = shown(
+        check(period: TargetPeriod.month),
+        now: running([
+          result(check().rules.single),
+        ], state: CheckPeriodState.excused),
+      );
+      Future<double> at(double width) async {
+        await pump(
+          tester,
+          state,
+          locale: const Locale('de'),
+          scale: 2.0,
+          surface: Size(width, 780),
+        );
+        return headingHeight(tester, de.overviewPeriodThisMonth);
+      }
+
+      final narrow = await at(360);
+      final wide = await at(412);
+      final back = await at(360);
+      await tester.pumpWidget(const SizedBox.shrink());
+      final fresh = await at(412);
+      expect(wide, isNot(narrow), reason: 'one line at 412, two at 360');
+      expect(wide, fresh);
+      expect(back, narrow);
+      handle.dispose();
+    });
+
     // One line is the label's 14 dp line scaled, over its 6 dp foot: 20 at
     // 1.0, 34 at 2.0; German's two at 2.0 are 62.
     for (final (scale, height) in [(1.0, 20.0), (2.0, 34.0)]) {
@@ -1048,7 +1087,7 @@ void main() {
       for (var i = 0; i < of.rules.length; i++) {
         final sentence = find.descendant(
           of: byId(SemanticsIds.checkDetailRule(i)),
-          matching: find.text(labelsOf(de).sentence(long)),
+          matching: drawnText(labelsOf(de).sentence(long)),
         );
         expect(
           tester.renderObject<RenderParagraph>(sentence).didExceedMaxLines,

@@ -6728,6 +6728,86 @@ void main() {
     });
   });
 
+  group('meter row giving back a bound run\'s breaks (EA)', () {
+    setUpAll(loadGoldenFonts);
+
+    const nb = ' ';
+    // At 2.0 the run is wider than the 200 dp row's label; "150 Min." alone
+    // is not.
+    const tooWide = 'mindestens${nb}150${nb}Min.';
+    const fitting = 'Gym$nb· 5${nb}Mal';
+
+    Future<void> pumpRow(
+      WidgetTester tester,
+      String label, {
+      required bool unbind,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 200,
+                child: FormRowGroup(
+                  trailingGap: false,
+                  children: [
+                    FormMeterRow(
+                      label: label,
+                      unbindLabelToFit: unbind,
+                      labelMaxLines: null,
+                      onTap: null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    String drawn(WidgetTester tester) => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byType(FormMeterRow),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+
+    testWidgets('off — every Report row — draws the label as given, with no '
+        'measuring builder', (tester) async {
+      await pumpRow(tester, tooWide, unbind: false);
+      expect(identical(drawn(tester), tooWide), isTrue);
+      expect(
+        find.descendant(
+          of: find.byType(FormMeterRow),
+          matching: find.byType(LayoutBuilder),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('on, a run too wide for the label breaks at its binds, the '
+        'word\'s first', (tester) async {
+      await pumpRow(tester, tooWide, unbind: true);
+      expect(drawn(tester), 'mindestens 150${nb}Min.');
+    });
+
+    testWidgets('on, a run that fits stays bound', (tester) async {
+      await pumpRow(tester, fitting, unbind: true);
+      expect(identical(drawn(tester), fitting), isTrue);
+    });
+  });
+
   group('a pair sized by its templates (BO)', () {
     setUpAll(loadGoldenFonts);
 

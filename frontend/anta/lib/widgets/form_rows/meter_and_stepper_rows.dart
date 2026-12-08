@@ -113,6 +113,17 @@ class FormMeterRow extends FormDividedRow {
   /// row. A row's height then still follows its label and never its value.
   final int? labelMaxLines;
 
+  /// Whether a run of [label] bound by no-break spaces ("mindestens 150
+  /// Min.") that is wider than the label's line gets its breaks back
+  /// (`unbindToFit`, decision EA of the checks record), measured in the
+  /// label's style at the width the label really gets: a run that cannot
+  /// fit leaves the paragraph no break to take, and it breaks inside a word.
+  /// For the checks' labels, whose words bind every figure; off by default,
+  /// so the Report's rows build the tree they shipped with. The width comes
+  /// from a `LayoutBuilder`: a row with it on never sits under an intrinsic
+  /// size query.
+  final bool unbindLabelToFit;
+
   const FormMeterRow({
     super.key,
     this.leading,
@@ -135,6 +146,7 @@ class FormMeterRow extends FormDividedRow {
     this.reserveUnderLabel = false,
     this.captionColor,
     this.labelMaxLines = FormMetrics.meterLabelMaxLines,
+    this.unbindLabelToFit = false,
   }) : assert(
          fraction == null || chart == null,
          'a meter row draws a meter or a chart, not both',
@@ -185,18 +197,25 @@ class FormMeterRow extends FormDividedRow {
       height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
       color: captionColor ?? colorScheme.onSurfaceVariant,
     );
-    Widget labelLine = Text(
-      label,
-      style: TextStyle(
-        fontSize: FormMetrics.labelSize,
-        height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
-        fontWeight: FontWeight.w500,
-        color: labelColor ?? colorScheme.onSurface,
-      ),
+    final labelStyle = TextStyle(
+      fontSize: FormMetrics.labelSize,
+      height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
+      fontWeight: FontWeight.w500,
+      color: labelColor ?? colorScheme.onSurface,
+    );
+    Text labelText(String words) => Text(
+      words,
+      style: labelStyle,
       maxLines: labelMaxLines,
       // An ellipsis with no line cap would cut the label after one line.
       overflow: labelMaxLines == null ? null : TextOverflow.ellipsis,
     );
+    Widget labelLine = unbindLabelToFit
+        ? LayoutBuilder(
+            builder: (context, constraints) =>
+                labelText(_fitted(context, label, labelStyle, constraints)),
+          )
+        : labelText(label);
     if (labelTrailing case final end?) {
       labelLine = Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -374,12 +393,8 @@ class FormMeterRow extends FormDividedRow {
   ) {
     if (caption == null) return 0;
     final ambient = DefaultTextStyle.of(context);
-    var effective = ambient.style.merge(style);
-    if (MediaQuery.boldTextOf(context)) {
-      effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
-    }
     final painter = TextPainter(
-      text: TextSpan(text: caption, style: effective),
+      text: TextSpan(text: caption, style: _drawnStyle(context, style)),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: lines,
@@ -393,6 +408,44 @@ class FormMeterRow extends FormDividedRow {
     final height = painter.height;
     painter.dispose();
     return height;
+  }
+
+  /// [style] as `Text` draws it: the ambient style merged in, bold under
+  /// the bold-text setting.
+  static TextStyle _drawnStyle(BuildContext context, TextStyle style) {
+    final merged = DefaultTextStyle.of(context).style.merge(style);
+    return MediaQuery.boldTextOf(context)
+        ? merged.merge(const TextStyle(fontWeight: FontWeight.bold))
+        : merged;
+  }
+
+  /// [label] with each bound run too wide for [constraints] given back its
+  /// breaks, every run measured as the label draws it.
+  static String _fitted(
+    BuildContext context,
+    String label,
+    TextStyle style,
+    BoxConstraints constraints,
+  ) {
+    final drawn = _drawnStyle(context, style);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    return unbindToFit(
+      label,
+      maxWidth: constraints.maxWidth,
+      widthOf: (run) {
+        final painter = TextPainter(
+          text: TextSpan(text: run, style: drawn),
+          textDirection: direction,
+          textScaler: scaler,
+          locale: locale,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      },
+    );
   }
 }
 

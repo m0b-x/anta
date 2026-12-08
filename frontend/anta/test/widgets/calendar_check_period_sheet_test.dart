@@ -1361,7 +1361,14 @@ void main() {
           final paragraph = tester.renderObject<RenderParagraph>(
             find.descendant(
               of: find.bySemanticsIdentifier(SemanticsIds.checkPeriodRule(i)),
-              matching: find.text(labels.sentence(rule)),
+              // As drawn: a bound run too wide for the line is given back
+              // its breaks (EA).
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is Text &&
+                    w.data != null &&
+                    plain(w.data!) == plain(labels.sentence(rule)),
+              ),
             ),
           );
           expect(paragraph.didExceedMaxLines, isFalse, reason: 'rule $i');

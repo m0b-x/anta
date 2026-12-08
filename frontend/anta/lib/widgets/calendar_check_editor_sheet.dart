@@ -624,6 +624,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       leading: leading,
       compactLeading: compactLeading,
       label: labels.categories(rule),
+      unbindLabelToFit: true,
       // The state's box is held on a healthy rule too, so the label wraps
       // the same with or without a problem.
       labelTrailing: reportLabelEnd(

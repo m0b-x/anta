@@ -114,6 +114,9 @@ class CalendarCheckRuleRow extends FormDividedRow {
       label: labels.sentence(rule),
       // The one place the rule is spelled out: never cut (T2).
       labelMaxLines: null,
+      // A bound run too wide for its line breaks at its binds, never inside
+      // a word (EA).
+      unbindLabelToFit: true,
       labelTrailing: reportLabelEnd(
         state: FormTrailingGlyph(
           icon: glyph.icon,

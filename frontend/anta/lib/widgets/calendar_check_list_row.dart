@@ -110,6 +110,7 @@ class CalendarCheckListRow extends FormDividedRow {
     final glyph = state == null ? null : CheckStateGlyph.of(state);
     return FormMeterRow(
       label: labels.displayName(check),
+      unbindLabelToFit: true,
       labelColor: paused ? dim(scheme.onSurface) : null,
       // The slot always exists: a row with no state holds the glyph's empty
       // box, so the name wraps the same on a past timeframe as on the

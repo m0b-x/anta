@@ -623,6 +623,9 @@ void main() {
             )
             .first,
       );
+      // The reveal's jump is laid out on the next frame: tapped before it,
+      // the row is where the scroll found it, which may be under the edge.
+      await tester.pump();
       await tester.tap(row);
       await settle(tester);
       await tester.pumpAndSettle();

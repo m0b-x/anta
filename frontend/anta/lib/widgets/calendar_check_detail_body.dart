@@ -11,11 +11,13 @@ import '../l10n/app_localizations.dart';
 import '../models/calendar_check_report.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_row_state.dart';
+import '../utils/no_break_fit.dart';
 import '../utils/report_labels.dart';
 import 'calendar_check_list_row.dart' show CheckStateGlyph;
 import 'calendar_check_rule_row.dart';
 import 'calendar_check_year_list.dart';
 import 'form_rows.dart';
+import 'report_category_group.dart' show reportCaptionStyleOf;
 import 'report_detail_scroll.dart';
 import 'report_group_stack.dart' show EndSlackSliver;
 
@@ -377,6 +379,9 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     final period = state.kind;
     final glyphWidth = _glyphWidth(context, width);
     final since = state.since;
+    // The drawn values and the templates their lines are measured from
+    // give back their binds by one rule (EA), so the reserve stays right.
+    String fit(String value) => _fitValue(context, value, glyphWidth);
     return [
       SliverToBoxAdapter(
         child: CheckDetailHeading(text: l10n.calendarCheckSoFar),
@@ -387,30 +392,36 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
             ReportDetailReadRow(
               glyph: Icons.local_fire_department_rounded,
               label: l10n.calendarCheckStreak,
-              value: labels.streakValue(state.streak, state.bestStreak, period),
+              value: fit(
+                labels.streakValue(state.streak, state.bestStreak, period),
+              ),
               captionLines: _streakLines.measure(
                 context,
                 width: glyphWidth,
                 subject: (labels, period),
-                templates: () => labels.streakTemplates(period),
+                templates: () =>
+                    labels.streakTemplates(period).map(fit).toList(),
               ),
               identifier: SemanticsIds.checkDetailStreak,
             ),
             ReportDetailReadRow(
               glyph: Icons.pie_chart_outline_rounded,
               label: l10n.calendarCheckStateKept,
-              value: labels.keptValue(
-                kept: state.kept,
-                decided: state.decided,
-                share: state.shareKept,
-                period: period,
-                open: now.state == CheckPeriodState.open && state.check.enabled,
+              value: fit(
+                labels.keptValue(
+                  kept: state.kept,
+                  decided: state.decided,
+                  share: state.shareKept,
+                  period: period,
+                  open:
+                      now.state == CheckPeriodState.open && state.check.enabled,
+                ),
               ),
               captionLines: _keptLines.measure(
                 context,
                 width: glyphWidth,
                 subject: (labels, period),
-                templates: () => labels.keptTemplates(period),
+                templates: () => labels.keptTemplates(period).map(fit).toList(),
               ),
               identifier: SemanticsIds.checkDetailKept,
             ),
@@ -440,6 +451,29 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
         width,
         MediaQuery.textScalerOf(context),
       );
+
+  /// [value] with each bound run too wide for a read row's caption given
+  /// back its breaks ("Respectat 4 din 5 săptămâni" broke "săp|tămâni" in
+  /// Romanian at 2.0), measured as `reportCaptionLines` lays a caption out.
+  static String _fitValue(BuildContext context, String value, double width) {
+    final style = reportCaptionStyleOf(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    return unbindToFit(
+      value,
+      maxWidth: width,
+      widthOf: (run) {
+        final painter = TextPainter(
+          text: TextSpan(text: run, style: style),
+          textScaler: scaler,
+          textDirection: direction,
+        )..layout();
+        final drawn = painter.width;
+        painter.dispose();
+        return drawn;
+      },
+    );
+  }
 }
 
 /// A section label of a check's page as a level-2 heading (default K):
@@ -594,6 +628,7 @@ class _BlockRow extends StatelessWidget {
     final glyph = CheckStateGlyph.of(state);
     return FormMeterRow(
       label: labels.stateWord(state),
+      unbindLabelToFit: true,
       labelTrailing: FormTrailingGlyph(
         icon: glyph.icon,
         color: glyph.colorIn(Theme.of(context).colorScheme),
