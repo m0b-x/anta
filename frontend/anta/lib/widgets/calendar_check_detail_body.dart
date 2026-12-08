@@ -13,6 +13,7 @@ import '../utils/calendar_check_row_state.dart';
 import '../utils/report_labels.dart';
 import 'calendar_check_list_row.dart' show CheckStateGlyph;
 import 'calendar_check_rule_row.dart';
+import 'calendar_check_year_list.dart';
 import 'form_rows.dart';
 import 'report_detail_scroll.dart';
 
@@ -32,6 +33,8 @@ class CalendarCheckDetailBody extends StatefulWidget {
     required this.labels,
     required this.bottomClearance,
     this.onOpenPeriod,
+    this.onYearStepped,
+    this.onYearHome,
   });
 
   /// Loading or Shown; Gone never reaches the body, which keeps its last
@@ -47,6 +50,11 @@ class CalendarCheckDetailBody extends StatefulWidget {
   /// (S4c). Null draws every such row with its state glyph alone, no
   /// chevron, no button and no hint.
   final void Function(CheckPeriodResult period)? onOpenPeriod;
+
+  /// The year nav's ◄ (−1) and ► (1), and its Today: the page sends the
+  /// bloc's events. Null leaves the control disabled.
+  final ValueChanged<int>? onYearStepped;
+  final VoidCallback? onYearHome;
 
   @override
   State<CalendarCheckDetailBody> createState() =>
@@ -64,11 +72,23 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   final ReportDetailCaptionLines _streakLines = ReportDetailCaptionLines();
   final ReportDetailCaptionLines _keptLines = ReportDetailCaptionLines();
   final ReportDetailCaptionLines _sinceLines = ReportDetailCaptionLines();
+  final CalendarCheckYearList _yearList = CalendarCheckYearList();
+
+  /// Armed when a read over a shown page begins, cancelled when it lands:
+  /// past [CheckMetrics.readingCueDelay] the period list's label says so
+  /// and is a live region until the rows land, so an ordinary step says
+  /// nothing (CA, BM).
+  Timer? _readingTimer;
+  bool _readingCue = false;
+
+  static bool _reading(CheckDetailState state) =>
+      state is CheckDetailShown && state.reading;
 
   @override
   void initState() {
     super.initState();
     if (widget.state is CheckDetailLoading) _armLoading();
+    if (_reading(widget.state)) _armReading();
   }
 
   @override
@@ -82,6 +102,21 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
       _loadingTimer = null;
       _loadingCue = false;
     }
+    final reading = _reading(widget.state);
+    if (reading && !_reading(oldWidget.state)) {
+      _armReading();
+    } else if (!reading) {
+      _readingTimer?.cancel();
+      _readingTimer = null;
+      _readingCue = false;
+    }
+  }
+
+  void _armReading() {
+    _readingTimer?.cancel();
+    _readingTimer = Timer(CheckMetrics.readingCueDelay, () {
+      if (mounted) setState(() => _readingCue = true);
+    });
   }
 
   void _armLoading() {
@@ -94,6 +129,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   @override
   void dispose() {
     _loadingTimer?.cancel();
+    _readingTimer?.cancel();
     super.dispose();
   }
 
@@ -142,17 +178,44 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     BoxConstraints constraints,
   ) {
     final block = state.block;
-    if (block != null) {
-      return [_group(_BlockRow(block: block, labels: widget.labels))];
-    }
     final now = state.now;
     final width = constraints.maxWidth;
-    if (now == null) {
-      return [_group(_countsFrom(context, l10n, state, width))];
+    final List<Widget> before;
+    if (block != null) {
+      before = [_group(_BlockRow(block: block, labels: widget.labels))];
+    } else if (now == null) {
+      before = [_group(_countsFrom(context, l10n, state, width))];
+    } else {
+      before = [
+        ..._now(context, state, now, width),
+        ..._soFar(context, l10n, state, now, width),
+      ];
     }
+    final year = state.year;
+    final drawsYear = block == null && now != null;
     return [
-      ..._now(context, state, now, width),
-      ..._soFar(context, l10n, state, now, width),
+      CheckReadingDim(
+        reading: state.reading,
+        before: before,
+        nav: drawsYear && state.hasYearNav
+            ? CalendarCheckYearNav(
+                state: state,
+                onStepped: widget.onYearStepped,
+                onHome: widget.onYearHome,
+              )
+            : null,
+        after: drawsYear && year != null
+            ? _yearList.slivers(
+                context,
+                state: state,
+                year: year,
+                labels: widget.labels,
+                width: width,
+                cue: _readingCue,
+                onOpenPeriod: widget.onOpenPeriod,
+              )
+            : const [],
+      ),
     ];
   }
 
@@ -324,6 +387,8 @@ class CheckDetailHeading extends StatelessWidget {
     this.trailing,
     this.live = false,
     this.singleLine = false,
+    this.wrapTrailing = false,
+    this.level = 2,
   });
 
   final String text;
@@ -334,13 +399,21 @@ class CheckDetailHeading extends StatelessWidget {
   /// trailing comes and goes.
   final bool singleLine;
 
+  /// Drops the trailing under the label where the two do not fit one line,
+  /// the label kept whole on its own (`FormSectionLabel.wrapTrailing`): a
+  /// month's name must not be cut for its tally.
+  final bool wrapTrailing;
+
+  /// A daily check's month labels sit one level under the period list's.
+  final int level;
+
   @override
   Widget build(BuildContext context) {
     final tail = trailing;
     return Semantics(
       container: true,
       header: true,
-      headingLevel: 2,
+      headingLevel: level,
       liveRegion: live,
       label: tail == null ? text : '$text${ReportLabels.spokenSeparator}$tail',
       child: ExcludeSemantics(
@@ -348,6 +421,7 @@ class CheckDetailHeading extends StatelessWidget {
           text: text,
           trailing: tail,
           singleLine: singleLine,
+          wrapTrailing: wrapTrailing,
         ),
       ),
     );

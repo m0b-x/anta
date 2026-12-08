@@ -190,6 +190,9 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
                 ),
                 // The period sheet arrives with S4c.
                 onOpenPeriod: null,
+                onYearStepped: (direction) =>
+                    _bloc.add(CheckDetailYearStepped(direction)),
+                onYearHome: () => _bloc.add(const CheckDetailYearHome()),
               ),
             ),
           );

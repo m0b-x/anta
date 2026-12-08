@@ -1,0 +1,587 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:intl/intl.dart' show DateFormat;
+import 'package:material_ui/material_ui.dart';
+
+import '../bloc/calendar_checks/calendar_check_detail_bloc.dart';
+import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
+import '../constants/report_metrics.dart';
+import '../constants/row_metrics.dart';
+import '../constants/semantics_ids.dart';
+import '../l10n/app_localizations.dart';
+import '../models/calendar_check.dart';
+import '../models/calendar_check_report.dart';
+import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_row_state.dart';
+import '../utils/report_labels.dart';
+import 'agenda_period_nav.dart';
+import 'calendar_check_detail_body.dart' show CheckDetailHeading;
+import 'calendar_check_list_row.dart'
+    show CalendarCheckListRow, CheckStateGlyph;
+import 'calendar_check_year_strip.dart';
+import 'form_rows.dart';
+import 'report_category_group.dart'
+    show ReportTagCaptions, reportCaptionLines, reportCaptionStyleOf;
+import 'report_detail_cues.dart';
+
+/// The refold's dim (`ReportRefoldDim`) over a check's page's slivers (CA):
+/// while a read lasts the slivers [before] and [after] the year nav dim
+/// after [ReportMetrics.refoldDimDelay] and take no taps, and un-dim at
+/// once when it lands. The [nav] between them stays live at full ink, so a
+/// second step is never absorbed — the bloc retargets it. One timer for the
+/// whole body.
+class CheckReadingDim extends StatefulWidget {
+  const CheckReadingDim({
+    super.key,
+    required this.reading,
+    required this.before,
+    this.nav,
+    this.after = const [],
+  });
+
+  /// [CheckDetailShown.reading].
+  final bool reading;
+  final List<Widget> before;
+  final Widget? nav;
+  final List<Widget> after;
+
+  @override
+  State<CheckReadingDim> createState() => _CheckReadingDimState();
+}
+
+class _CheckReadingDimState extends State<CheckReadingDim> {
+  Timer? _timer;
+  bool _dim = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.reading) _arm();
+  }
+
+  @override
+  void didUpdateWidget(CheckReadingDim oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reading && !oldWidget.reading) {
+      _arm();
+    } else if (!widget.reading) {
+      _timer?.cancel();
+      _timer = null;
+      _dim = false;
+    }
+  }
+
+  void _arm() {
+    _timer?.cancel();
+    _timer = Timer(ReportMetrics.refoldDimDelay, () {
+      if (mounted) setState(() => _dim = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Widget _dimmed(List<Widget> slivers) => SliverIgnorePointer(
+    ignoring: _dim,
+    sliver: SliverOpacity(
+      opacity: _dim ? ReportMetrics.refoldOpacity : 1,
+      sliver: SliverMainAxisGroup(slivers: slivers),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => SliverMainAxisGroup(
+    slivers: [
+      _dimmed(widget.before),
+      if (widget.nav case final nav?) SliverToBoxAdapter(child: nav),
+      _dimmed(widget.after),
+    ],
+  );
+}
+
+/// A check's page's year nav (§3.4): the year shown, ◄ back to the year of
+/// the check's first period, ► up to the running year, Today back to it. A
+/// press clicks behind the haptics setting, as the Checks page's do.
+class CalendarCheckYearNav extends StatelessWidget {
+  const CalendarCheckYearNav({
+    super.key,
+    required this.state,
+    required this.onStepped,
+    required this.onHome,
+  });
+
+  final CheckDetailShown state;
+  final ValueChanged<int>? onStepped;
+  final VoidCallback? onHome;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final year = DateFormat.y(l10n.localeName);
+    final stepped = onStepped;
+    final home = onHome;
+    VoidCallback? press(VoidCallback? action) => action == null
+        ? null
+        : () {
+            if (state.hapticFeedback) HapticFeedback.selectionClick();
+            action();
+          };
+    return AgendaPeriodNav(
+      title: year.format(DateTime.utc(state.yearShown!)),
+      previousTooltip: l10n.overviewPeriodPrevious,
+      nextTooltip: l10n.overviewPeriodNext,
+      todayTooltip: l10n.overviewPeriodHome(
+        year.format(DateTime.utc(state.runningYear!)),
+      ),
+      previousIdentifier: SemanticsIds.checkDetailNavPrevious,
+      nextIdentifier: SemanticsIds.checkDetailNavNext,
+      todayIdentifier: SemanticsIds.checkDetailNavToday,
+      titleIdentifier: SemanticsIds.checkDetailNavTitle,
+      onPrevious: press(
+        stepped != null && state.canStepBack ? () => stepped(-1) : null,
+      ),
+      onNext: press(
+        stepped != null && state.canStepForward ? () => stepped(1) : null,
+      ),
+      onToday: press(!state.isHome ? home : null),
+    );
+  }
+}
+
+/// One period of a check's year (§3.4 "Period rows"): its name, the running
+/// one's in `primary`, its state glyph at the name's end, "{value} of
+/// {target} · {state}", and the meter of form 1 — `onSurfaceVariant` when
+/// missed, quiet when left out or paused (BN).
+class CalendarCheckPeriodRow extends FormDividedRow {
+  const CalendarCheckPeriodRow({
+    super.key,
+    required this.period,
+    required this.check,
+    required this.labels,
+    required this.captionLines,
+    this.height,
+    this.onTap,
+  });
+
+  final CheckPeriodResult period;
+  final CalendarCheck check;
+  final CheckLabels labels;
+
+  /// From [CalendarCheckYearList]: every row of the year is one height.
+  final int captionLines;
+
+  /// The row's slot in the list, its content centred in it: a label shorter
+  /// than the widest of its kind leaves its air above and below the words,
+  /// never as a band under the hairline. Null lays the row out at its own
+  /// height.
+  final double? height;
+
+  /// What a tap opens. Null draws the state glyph alone, speaks no hint and
+  /// is no button, as a rule row does.
+  final VoidCallback? onTap;
+
+  @override
+  double get dividerIndent => RowMetrics.dividerIndentPlain;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final glyph = CheckStateGlyph.of(checkPeriodRowState(period));
+    final fill = period.state == CheckPeriodState.missed
+        ? scheme.onSurfaceVariant
+        : scheme.primary;
+    final quiet = !check.enabled || period.state == CheckPeriodState.excused;
+    final opens = onTap != null;
+    final row = FormMeterRow(
+      label: labels.periodLabel(period, check.period),
+      labelColor: period.running ? scheme.primary : null,
+      labelTrailing: reportLabelEnd(
+        state: FormTrailingGlyph(
+          icon: glyph.icon,
+          color: glyph.colorIn(scheme),
+        ),
+        opens: opens,
+      ),
+      caption: labels.periodCaption(period, check),
+      captionLines: captionLines,
+      reserveUnderLabel: true,
+      fraction: period.fraction,
+      meterColor: quiet
+          ? fill.withValues(alpha: fill.a * FormMetrics.switchedOffTextAlpha)
+          : fill,
+      onTap: onTap,
+      semanticsLabel: labels.periodSpoken(period, check),
+      semanticsHint: reportDetailHint(ReportLabels(labels.l10n), opens: opens),
+      identifier: SemanticsIds.checkDetailPeriod(period.start),
+    );
+    final slot = height;
+    return slot == null ? row : SizedBox(height: slot, child: row);
+  }
+}
+
+/// An item of the period list: a daily check's month label, or a row.
+sealed class _Item {
+  const _Item();
+}
+
+final class _MonthLabel extends _Item {
+  const _MonthLabel(this.year, this.month, this.kept, this.decided);
+
+  final int year;
+  final int month;
+  final int kept;
+  final int decided;
+}
+
+final class _Row extends _Item {
+  const _Row(this.period, {required this.first, required this.last});
+
+  final CheckPeriodResult period;
+
+  /// The row opens or closes its shell run.
+  final bool first;
+  final bool last;
+}
+
+/// The heights of a check's year at one layout: a period row's, its caption
+/// lines, a month label's.
+typedef _Extents = ({
+  double row,
+  int captionLines,
+  double label,
+  int labelLines,
+});
+
+/// The year below a check's nav (§3.4) — the strip row, the period list's
+/// label and the list, newest first — kept by the body across rebuilds.
+///
+/// The list is lazy at exact extents: a daily year is 365 rows and twelve
+/// labels, and only what is near the screen is built. Every row of a year
+/// is one height and every label another, measured once per width, scale,
+/// locale, style and check from templates — the widest label of the kind,
+/// the caption's forms in 8s — never from a value, so a year landing, a
+/// period's verdict changing or a step moves nothing under the finger.
+class CalendarCheckYearList {
+  Object? _extentsKey;
+  late _Extents _extents;
+
+  Object? _stripKey;
+  int _stripLines = 1;
+
+  CheckHistoryYear? _itemsOf;
+  TargetPeriod? _itemsKind;
+  List<_Item> _items = const [];
+
+  /// The slivers after the nav for [state]'s [year] in a body [width]
+  /// wide. [cue] puts the reading line on the list's label and makes it a
+  /// live region (CA, BM).
+  List<Widget> slivers(
+    BuildContext context, {
+    required CheckDetailShown state,
+    required CheckHistoryYear year,
+    required CheckLabels labels,
+    required double width,
+    required bool cue,
+    required void Function(CheckPeriodResult period)? onOpenPeriod,
+  }) {
+    final l10n = labels.l10n;
+    final check = state.check;
+    final kind = check.period;
+    final extents = _extentsOf(
+      context,
+      check: check,
+      today: state.today,
+      labels: labels,
+      width: width,
+      opens: onOpenPeriod != null,
+    );
+    final items = _itemsFor(year, kind);
+    return [
+      SliverToBoxAdapter(
+        child: FormRowGroup(
+          children: [
+            CalendarCheckYearStripRow(
+              state: state,
+              year: year,
+              labels: labels,
+              captionLines: _stripLinesOf(context, labels, kind, width),
+            ),
+          ],
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: CheckDetailHeading(
+          text: switch (kind) {
+            TargetPeriod.day => l10n.reportDetailDays,
+            TargetPeriod.week => l10n.reportDetailWeeks,
+            TargetPeriod.month => l10n.reportDetailMonths,
+            TargetPeriod.year => l10n.calendarCheckYears,
+          },
+          trailing: cue ? l10n.calendarCheckReading : null,
+          live: cue,
+          singleLine: true,
+        ),
+      ),
+      SliverVariedExtentList.builder(
+        itemCount: items.length,
+        itemExtentBuilder: (index, _) => index >= items.length
+            ? null
+            : switch (items[index]) {
+                _MonthLabel() => extents.label,
+                _Row(:final last) =>
+                  extents.row +
+                      (last
+                          ? RowMetrics.groupGap
+                          : RowMetrics.dividerThickness),
+              },
+        itemBuilder: (context, index) => switch (items[index]) {
+          // Sized for the widest month and tally: a pair that fits one line
+          // where those take two sits on the slot's foot, by its rows.
+          _MonthLabel(:final year, :final month, :final kept, :final decided) =>
+            Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CheckDetailHeading(
+                  text: labels.monthName(year, month),
+                  trailing: decided == 0
+                      ? null
+                      : l10n.calendarCheckKeptCount(kept, decided),
+                  singleLine: extents.labelLines == 1,
+                  wrapTrailing: true,
+                  level: 3,
+                ),
+              ],
+            ),
+          _Row(:final period, :final first, :final last) => FormRowShell(
+            first: first,
+            last: last,
+            child: CalendarCheckPeriodRow(
+              period: period,
+              check: check,
+              labels: labels,
+              captionLines: extents.captionLines,
+              height: extents.row,
+              onTap: onOpenPeriod == null ? null : () => onOpenPeriod(period),
+            ),
+          ),
+        },
+      ),
+    ];
+  }
+
+  /// [year]'s items, newest first; a daily year's under a label per month.
+  List<_Item> _itemsFor(CheckHistoryYear year, TargetPeriod kind) {
+    if (identical(year, _itemsOf) && kind == _itemsKind) return _items;
+    _itemsOf = year;
+    _itemsKind = kind;
+    final periods = year.periods.reversed.toList();
+    if (kind != TargetPeriod.day) {
+      return _items = [
+        for (var i = 0; i < periods.length; i++)
+          _Row(periods[i], first: i == 0, last: i == periods.length - 1),
+      ];
+    }
+    final items = <_Item>[];
+    var i = 0;
+    while (i < periods.length) {
+      final month = periods[i].start.month;
+      var end = i;
+      var kept = 0, decided = 0;
+      while (end < periods.length && periods[end].start.month == month) {
+        if (periods[end].state == CheckPeriodState.kept) kept++;
+        if (periods[end].decided) decided++;
+        end++;
+      }
+      items.add(_MonthLabel(year.year, month, kept, decided));
+      for (var j = i; j < end; j++) {
+        items.add(_Row(periods[j], first: j == i, last: j == end - 1));
+      }
+      i = end;
+    }
+    return _items = items;
+  }
+
+  _Extents _extentsOf(
+    BuildContext context, {
+    required CalendarCheck check,
+    required DateTime today,
+    required CheckLabels labels,
+    required double width,
+    required bool opens,
+  }) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final captionStyle = reportCaptionStyleOf(context);
+    final labelStyle = _labelStyleOf(context);
+    final sectionStyle = _sectionStyleOf(context);
+    final captions = labels.periodCaptionTemplates(check);
+    final key = (
+      width: width,
+      scaler: scaler,
+      direction: direction,
+      captionStyle: captionStyle,
+      labelStyle: labelStyle,
+      sectionStyle: sectionStyle,
+      locale: labels.l10n.localeName,
+      kind: check.period,
+      year: today.year,
+      opens: opens,
+      captions: captions.join('\n'),
+    );
+    if (key == _extentsKey) return _extents;
+    _extentsKey = key;
+    final textWidth = _textWidthOf(width);
+    final labelWidth =
+        textWidth -
+        FormMetrics.gap -
+        FormMetrics.trailingIconSize -
+        (opens ? ReportMetrics.cueGap + FormMetrics.chevronSize : 0);
+    final widest = ReportTagCaptions.widestOf(
+      labels.periodLabelTemplates(check.period, today),
+      labelStyle,
+      scaler,
+      direction,
+    );
+    final captionLines = reportCaptionLines(
+      captions,
+      style: captionStyle,
+      scaler: scaler,
+      direction: direction,
+      width: textWidth,
+    );
+    final row =
+        RowMetrics.twoLinePadding.vertical +
+        _height(widest, labelStyle, scaler, direction, labelWidth, lines: 2) +
+        scaler.scale(FormMetrics.captionLineHeight) * captionLines +
+        FormMetrics.meterGap +
+        FormMetrics.meterHeight;
+    // A month label and its tally share a line where the widest of each
+    // fit beside each other; else the tally drops under the name.
+    final line = _height('M', sectionStyle, scaler, direction, width, lines: 1);
+    double drawn(String text) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: FormSectionLabel.capitals(text),
+          style: sectionStyle,
+        ),
+        textScaler: scaler,
+        textDirection: direction,
+        maxLines: 1,
+      )..layout();
+      final measured = painter.width;
+      painter.dispose();
+      return measured;
+    }
+
+    final month = ReportTagCaptions.widestOf(
+      [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          FormSectionLabel.capitals(labels.monthName(today.year, m)),
+      ],
+      sectionStyle,
+      scaler,
+      direction,
+    );
+    final most = _monthTallyTemplate;
+    final oneLine =
+        drawn(month) +
+            FormMetrics.gap +
+            drawn(labels.l10n.calendarCheckKeptCount(most, most)) <=
+        width - 2 * (RowMetrics.groupInset + RowMetrics.sectionLabelInset);
+    return _extents = (
+      row: math.max(FormMetrics.twoLineRowMinHeight, row),
+      captionLines: captionLines,
+      labelLines: oneLine ? 1 : 2,
+      label:
+          (oneLine ? line : 2 * line + FormMetrics.pairRunSpacing) +
+          RowMetrics.sectionLabelBottomPadding,
+    );
+  }
+
+  /// A month's tally in 8s: at most 31 days, two digits.
+  static final int _monthTallyTemplate = int.parse(
+    ReportMetrics.goalTemplateDigit * '${CheckMetrics.monthDaySlots}'.length,
+  );
+
+  /// The strip row's caption lines, from its templates at the caption's
+  /// width.
+  int _stripLinesOf(
+    BuildContext context,
+    CheckLabels labels,
+    TargetPeriod kind,
+    double width,
+  ) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final style = reportCaptionStyleOf(context);
+    final key = (
+      width: width,
+      scaler: scaler,
+      direction: direction,
+      style: style,
+      locale: labels.l10n.localeName,
+      kind: kind,
+    );
+    if (key == _stripKey) return _stripLines;
+    _stripKey = key;
+    return _stripLines = reportCaptionLines(
+      labels.yearStripTemplates(kind).captions,
+      style: style,
+      scaler: scaler,
+      direction: direction,
+      width: _textWidthOf(width),
+    );
+  }
+
+  /// The text column of a row with no leading box in a body [width] wide.
+  static double _textWidthOf(double width) =>
+      CalendarCheckListRow.captionWidthOf(width - 2 * RowMetrics.groupInset);
+
+  /// A period row's label as `FormMeterRow` draws it, over the ambient
+  /// style, bold under the bold-text setting.
+  static TextStyle _labelStyleOf(BuildContext context) => _ambient(
+    context,
+    const TextStyle(
+      fontSize: FormMetrics.labelSize,
+      height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
+      fontWeight: FontWeight.w500,
+    ),
+  );
+
+  static TextStyle _sectionStyleOf(BuildContext context) =>
+      _ambient(context, FormSectionLabel.textStyle(Theme.of(context)));
+
+  static TextStyle _ambient(BuildContext context, TextStyle? style) {
+    final merged = DefaultTextStyle.of(context).style.merge(style);
+    return MediaQuery.boldTextOf(context)
+        ? merged.merge(const TextStyle(fontWeight: FontWeight.bold))
+        : merged;
+  }
+
+  static double _height(
+    String text,
+    TextStyle style,
+    TextScaler scaler,
+    TextDirection direction,
+    double width, {
+    required int lines,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textScaler: scaler,
+      textDirection: direction,
+      maxLines: lines,
+      ellipsis: '…',
+    )..layout(maxWidth: width);
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+}

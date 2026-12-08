@@ -106,6 +106,10 @@ final class CheckMark extends Equatable {
     ];
   }
 
+  /// The mark one judged [period] wears — a check's page lays a year of
+  /// them on its own slots.
+  static CheckMarkKind kindOf(CheckPeriodResult period) => _kindOf(period);
+
   static CheckMarkKind _kindOf(CheckPeriodResult period) =>
       switch (period.state) {
         CheckPeriodState.kept => CheckMarkKind.kept,

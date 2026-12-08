@@ -621,6 +621,11 @@ class CheckLabels {
   /// One rule's facts over one period of [period] in [state] — a one-rule
   /// check row's caption, and each rule row of a check's page, so the two
   /// say a rule's progress in one sentence.
+  ///
+  /// [doneCount] says a running period already kept by its count ("3 of 3
+  /// · done for the week") rather than its word: a check's page shows the
+  /// word beside the period's name and the glyph on the row, and the count
+  /// nowhere else (CC).
   List<String> _ruleFacts(
     CheckRowState state,
     CheckRule rule,
@@ -634,10 +639,17 @@ class CheckLabels {
     num? needed,
     bool spoken = false,
     bool word = true,
+    bool doneCount = false,
   }) {
     final said = [if (word && state != CheckRowState.open) stateWord(state)];
     if (state == CheckRowState.kept && running) {
-      return [...said, l10n.reportGoalDone(period.name)];
+      return [
+        if (doneCount)
+          ..._progress(rule, value, target, spoken: spoken)
+        else
+          ...said,
+        l10n.reportGoalDone(period.name),
+      ];
     }
     if (state == CheckRowState.onCourse) {
       return [
@@ -831,14 +843,8 @@ class CheckLabels {
     })
     facts,
   }) {
-    num eights(int width) =>
-        _counted(rule) || rule.measure == CheckMeasure.minutes
-        ? _eights(width)
-        : _eights(width) +
-              _eights(CheckMetrics.targetDecimals) /
-                  math.pow(10, CheckMetrics.targetDecimals);
-    final short = eights(digits);
-    final long = eights(digits + 1);
+    final short = _figureEights(rule, digits);
+    final long = _figureEights(rule, digits + 1);
     final ends = [
       _longestWeekdayEnd(today, pick),
       _longestDateEnd(today, pick),
@@ -901,6 +907,15 @@ class CheckLabels {
       ],
     ];
   }
+
+  /// A figure of [rule]'s in 8s, [width] digits whole, with the decimals a
+  /// measure that is not counted can write.
+  static num _figureEights(CheckRule rule, int width) =>
+      _counted(rule) || rule.measure == CheckMeasure.minutes
+      ? _eights(width)
+      : _eights(width) +
+            _eights(CheckMetrics.targetDecimals) /
+                math.pow(10, CheckMetrics.targetDecimals);
 
   /// Whether a past timeframe's one period can still be running: a monthly
   /// or a yearly check's period holding the end of a shorter timeframe that
@@ -1003,8 +1018,9 @@ class CheckLabels {
 
   /// A rule row's caption: [result] over [period], one of a check judged
   /// per [kind] — the sentence a one-rule check's row says ("3 of 5 · 2
-  /// more by Sunday", "Kept · done for the week", "Behind · 1 of 5"), said
-  /// of this rule alone. [today] is date-only UTC.
+  /// more by Sunday", "Behind · 1 of 5"), said of this rule alone, but a
+  /// rule already kept says its count ("3 of 3 · done for the week", CC).
+  /// [today] is date-only UTC.
   String ruleResultCaption(
     CheckRuleResult result,
     CheckPeriodResult period,
@@ -1047,6 +1063,7 @@ class CheckLabels {
     lastDay: period.end == today,
     spoken: spoken,
     word: !spoken,
+    doneCount: true,
   );
 
   /// Every caption [rule]'s row can take over one period of [kind], from
@@ -1084,6 +1101,7 @@ class CheckLabels {
           end: end,
           lastDay: lastDay,
           needed: needed,
+          doneCount: true,
         ),
   );
 
@@ -1150,6 +1168,192 @@ class CheckLabels {
       ),
     ];
   }
+
+  late final ReportLabels _report = ReportLabels(l10n);
+  late final DateFormat _dayRow = DateFormat.MMMEd(l10n.localeName);
+  late final DateFormat _monthName = DateFormat.MMMM(l10n.localeName);
+  late final DateFormat _yearName = DateFormat.y(l10n.localeName);
+
+  /// A period row's label (the pages spec §3.4): a day "Mon, Dec 7", a week
+  /// "Dec 7 – 13", a month "December", a year "2026".
+  String periodLabel(CheckPeriodResult period, TargetPeriod kind) =>
+      switch (kind) {
+        TargetPeriod.day => _dayRow.format(period.start),
+        TargetPeriod.week => _report.weekSpan(period.start, period.end),
+        TargetPeriod.month => _monthName.format(period.start),
+        TargetPeriod.year => _yearName.format(period.start),
+      };
+
+  /// Every label a period row of [kind] can take around [today]'s year, for
+  /// the caller to pick the widest by drawn width: each weekday in every
+  /// month on a two-digit day, a week inside every month and one across its
+  /// end — December's across the year — every month, a year.
+  List<String> periodLabelTemplates(TargetPeriod kind, DateTime today) {
+    final year = today.year;
+    return switch (kind) {
+      TargetPeriod.day => [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          for (var d = 0; d < DateTime.daysPerWeek; d++)
+            _dayRow.format(DateTime.utc(year, m, _twoDigitDay - d)),
+      ],
+      TargetPeriod.week => [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++) ...[
+          _report.weekSpan(
+            DateTime.utc(year, m, _twoDigitDay - DateTime.daysPerWeek),
+            DateTime.utc(year, m, _twoDigitDay - 1),
+          ),
+          _report.weekSpan(
+            DateTime.utc(year, m, _twoDigitDay),
+            DateTime.utc(year, m, _twoDigitDay + DateTime.daysPerWeek - 1),
+          ),
+        ],
+      ],
+      TargetPeriod.month => [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          _monthName.format(DateTime.utc(year, m)),
+      ],
+      TargetPeriod.year => [_yearName.format(DateTime.utc(year))],
+    };
+  }
+
+  /// A period row's caption (§3.4): "3 of 5 · Kept", "2 · limit 1 ·
+  /// Missed", several rules "2 of 3 rules · Kept", left out "2 of 5 · Not
+  /// counted", the running one "3 of 5 · Open" or its hint's word.
+  String periodCaption(CheckPeriodResult period, CalendarCheck check) =>
+      _join(_periodRowFacts(period, check, spoken: false));
+
+  /// What a screen reader hears for a period row (§7.2): "{period}: {value}
+  /// of {target}, {state}", the units said.
+  String periodSpoken(CheckPeriodResult period, CalendarCheck check) =>
+      l10n.reportDetailPeriodSpoken(
+        periodLabel(period, check.period),
+        _periodRowFacts(
+          period,
+          check,
+          spoken: true,
+        ).join(ReportLabels.spokenSeparator),
+      );
+
+  List<String> _periodRowFacts(
+    CheckPeriodResult period,
+    CalendarCheck check, {
+    required bool spoken,
+  }) {
+    final word = stateWord(checkPeriodRowState(period));
+    if (check.rules.length != 1 || period.rules.length != 1) {
+      return [
+        l10n.calendarCheckRulesOf(
+          period.rules.where(_met).length,
+          check.rules.length,
+        ),
+        word,
+      ];
+    }
+    final result = period.rules.single;
+    return [
+      ..._progress(result.rule, result.value, result.target, spoken: spoken),
+      word,
+    ];
+  }
+
+  /// Every caption [check]'s period rows can take: each state's word after
+  /// the progress, the value a digit wider than the target's in 8s, or the
+  /// count of the rules.
+  List<String> periodCaptionTemplates(CalendarCheck check) {
+    const states = [
+      CheckRowState.kept,
+      CheckRowState.missed,
+      CheckRowState.notCounted,
+      CheckRowState.open,
+      CheckRowState.onCourse,
+      CheckRowState.behind,
+    ];
+    if (check.rules.length != 1) {
+      final rules = l10n.calendarCheckRulesOf(
+        check.rules.length,
+        check.rules.length,
+      );
+      return [
+        for (final state in states) _join([rules, stateWord(state)]),
+      ];
+    }
+    final rule = check.rules.single;
+    final value = _figureEights(
+      rule,
+      '${rule.target.abs().floor()}'.length + 1,
+    );
+    return [
+      for (final state in states)
+        _join([..._progress(rule, value, rule.target), stateWord(state)]),
+    ];
+  }
+
+  /// A daily check's month label: "December".
+  String monthName(int year, int month) =>
+      _monthName.format(DateTime.utc(year, month));
+
+  /// The year strip row's label (§3.4): "Kept 31 of 40 weeks", over the
+  /// year's kept, missed and left-out periods; with none of them yet, the
+  /// running period's words ("This week open").
+  String yearStripLabel(CheckHistoryYear year, TargetPeriod kind) {
+    final total = year.kept + year.missed + year.excused;
+    if (total == 0) return _upperFirst(l10n.calendarCheckOpenTail(kind.name));
+    return _bind(l10n.calendarCheckKeptOf(year.kept, total, kind.name));
+  }
+
+  /// The year strip row's caption: "8 missed", then "1 not counted" when a
+  /// period was left out.
+  String yearStripCaption(CheckHistoryYear year, TargetPeriod kind) => _join([
+    l10n.calendarCheckSummaryMissed(year.missed),
+    if (year.excused > 0)
+      l10n.calendarCheckSpokenNotCounted(year.excused, kind.name),
+  ]);
+
+  /// [yearStripLabel]'s and [yearStripCaption]'s widest forms, at the most
+  /// periods of [kind] a year holds.
+  ({List<String> labels, List<String> captions}) yearStripTemplates(
+    TargetPeriod kind,
+  ) {
+    final most = _eights('${_mostInHistory(kind) ~/ _historySpan}'.length);
+    final full = CheckHistoryYear(
+      year: 0,
+      periods: const [],
+      kept: most,
+      missed: most,
+      excused: most,
+    );
+    return (
+      labels: [
+        _bind(l10n.calendarCheckKeptOf(most, most, kind.name)),
+        _upperFirst(l10n.calendarCheckOpenTail(kind.name)),
+      ],
+      captions: [yearStripCaption(full, kind)],
+    );
+  }
+
+  /// What a screen reader hears for the year strip row (§7.2): "2026: 31
+  /// weeks kept, 8 missed, 1 not counted, this week open, 4 to come".
+  String yearStripSpoken(
+    String title,
+    CheckHistoryYear year,
+    TargetPeriod kind, {
+    required bool open,
+    required int toCome,
+  }) => l10n.reportDetailPeriodSpoken(
+    title,
+    [
+      l10n.calendarCheckSpokenKept(year.kept, kind.name),
+      if (year.missed > 0)
+        l10n.calendarCheckSpokenMissed(year.missed, kind.name),
+      if (year.excused > 0)
+        l10n.calendarCheckSpokenNotCounted(year.excused, kind.name),
+      if (open) l10n.calendarCheckOpenTail(kind.name),
+      if (toCome > 0) l10n.calendarCheckSpokenToCome(toCome),
+    ].join(ReportLabels.spokenSeparator),
+  );
+
+  /// The years a history spans, the running one included.
+  static const int _historySpan = CheckMetrics.historyYears + 1;
 
   static const int _percent = 100;
   static const int _daysInLeapYear = 366;

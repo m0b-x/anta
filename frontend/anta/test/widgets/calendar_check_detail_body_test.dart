@@ -443,7 +443,7 @@ void main() {
         ],
         [
           '3 of 5 · 2 more by Sunday',
-          'Kept · done for the week',
+          '5 of 5 · done for the week',
           'Missed · 2 · limit 1',
           'On course · 5 of 5 planned',
           'Behind · 1 of 5',
@@ -458,6 +458,46 @@ void main() {
         meterRow(tester, SemanticsIds.checkDetailRule(1)).meterColor,
         scheme.primary,
       );
+    });
+
+    testWidgets('a rule kept already says its count, past the target too, '
+        'and is sized over that form (CC)', (tester) async {
+      final handle = tester.ensureSemantics();
+      const three = CheckRule(categoryIds: {'gym'}, target: 3);
+      await pump(
+        tester,
+        shown(
+          check(rules: const [three]),
+          now: running([
+            result(three, value: 5, state: CheckRuleState.secured),
+          ], state: CheckPeriodState.kept),
+        ),
+      );
+      expect(
+        captionOf(tester, SemanticsIds.checkDetailRule(0)),
+        '5 of 3 · done for the week',
+      );
+      final label = tester
+          .getSemantics(byId(SemanticsIds.checkDetailRule(0)))
+          .getSemanticsData()
+          .label;
+      expect(
+        plain(label),
+        '${plain(labelsOf(en).sentence(three))}: 5 of 3 times, done for the '
+        'week, ${en.calendarCheckStateKept}',
+      );
+      expect(
+        labelsOf(en)
+            .ruleResultTemplates(
+              three,
+              TargetPeriod.week,
+              today: today,
+              running: true,
+            )
+            .map(plain),
+        contains('88 of 3 · done for the week'),
+      );
+      handle.dispose();
     });
 
     testWidgets('paused: the word is PAUSED, the fills dim, the captions '
