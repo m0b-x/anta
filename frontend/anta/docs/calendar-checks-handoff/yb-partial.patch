@@ -1,0 +1,839 @@
+diff --git a/frontend/anta/lib/constants/calendar_check_metrics.dart b/frontend/anta/lib/constants/calendar_check_metrics.dart
+index d11bb570..1ef3d45b 100644
+--- a/frontend/anta/lib/constants/calendar_check_metrics.dart
++++ b/frontend/anta/lib/constants/calendar_check_metrics.dart
+@@ -316,4 +316,21 @@ abstract final class CheckMetrics {
+   /// from 1 and from 20 on ("19 zile", "20 de zile"), so every plural form
+   /// of the days before sizes the read-back's slot.
+   static const int reminderManyDays = 19;
++
++  /// The days before the editor's Result and Reminder rows are sized over
++  /// besides each period's ceiling (EJ): "The last day", then one of each
++  /// plural class en, de and ro write the count in, at one digit and at two
++  /// — 1 "zi", 2 "zile", 20 "de zile".
++  static const List<int> noticeTemplateDays = [0, 1, 2, 20];
++
++  /// The times those rows are sized over (EJ): a two-digit hour of the
++  /// morning and one of the evening, 10:00 and 22:00, which are as wide as
++  /// any other time on either clock — figures are tabular, and a 12-hour
++  /// clock's two marks both stand in.
++  static const List<int> noticeTemplateMinutes = [600, 1320];
++
++  /// How many of those values, the longest by characters, lay the two rows
++  /// out unseen under each label beside "Off" to reserve their height (EJ):
++  /// every value is measured for the rows' form, but only these are rows.
++  static const int noticeSizedValues = 3;
+ }
+diff --git a/frontend/anta/lib/utils/calendar_check_labels.dart b/frontend/anta/lib/utils/calendar_check_labels.dart
+index dce397b1..41cd9bca 100644
+--- a/frontend/anta/lib/utils/calendar_check_labels.dart
++++ b/frontend/anta/lib/utils/calendar_check_labels.dart
+@@ -1846,8 +1846,9 @@ class CheckLabels {
+   /// sentences. [paused] says nothing is sent, in place of every other
+   /// sentence (ED): what is set would read as a promise a paused check does
+   /// not keep. [held] — ten others notify and this check came in silent —
+-  /// says why its switches cannot be turned on (DX); [waits] with a notice
+-  /// on says ten others before it take the places. A reminder that cannot
++  /// says why its switches cannot be turned on (DX); [waits] says ten others
++  /// before it take the places, only while it would count (EC) — a result
++  /// on, or a reminder on with an "at least" rule. A reminder that cannot
+   /// be sent has no sentence: with no "at least" rule it arms nothing
+   /// (§5.3), and at its result's instant the plan leaves it out (DW), which
+   /// is said in its place (DY).
+@@ -1865,7 +1866,7 @@ class CheckLabels {
+   }) {
+     if (paused) return l10n.calendarCheckReadPaused;
+     if (held) return l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying);
+-    if (waits && (result.on || reminder.on)) {
++    if (waits && (result.on || (reminder.on && canRemind))) {
+       return l10n.calendarCheckReadTen(CheckMetrics.maxNotifying);
+     }
+     final sentences = [
+diff --git a/frontend/anta/lib/widgets/calendar_check_editor_sheet.dart b/frontend/anta/lib/widgets/calendar_check_editor_sheet.dart
+index 3134496e..8732faf8 100644
+--- a/frontend/anta/lib/widgets/calendar_check_editor_sheet.dart
++++ b/frontend/anta/lib/widgets/calendar_check_editor_sheet.dart
+@@ -180,9 +180,10 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
+ 
+   /// The Result and the Reminder rows as last built, with every string they
+   /// draw or are sized over. The form is built again on each frame of the
+-  /// keyboard's slide — its clearance reads the inset — and these two lay
+-  /// out an invisible row per value and label: the same widgets are handed
+-  /// back while those strings stand, so that work stays out of the slide.
++  /// keyboard's slide — its clearance reads the inset — and these two
++  /// measure every value they are sized over and lay out invisible rows:
++  /// the same widgets are handed back while those strings stand, so that
++  /// work stays out of the slide.
+   List<Widget>? _noticeRows;
+   List<String>? _noticeRowsOf;
+ 
+@@ -405,6 +406,10 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
+         context,
+         result: draft.result,
+         reminder: draft.reminder,
++        // Judged before the clamp: a reminder set at 3 days before 09:00
++        // reads under Day as one never set, and would take the seed.
++        resultSet: _result != const CheckNotice(),
++        reminderSet: _reminder != const CheckNotice(),
+         period: _period,
+         weekStart: widget.input.weekStart,
+         canRemind: _canRemind,
+@@ -794,51 +799,67 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
+         : labels.resultValue(notice, period, weekStart: weekStart, time: time);
+   }
+ 
+-  /// Every value the Result and the Reminder rows can show, as one set (EE):
+-  /// "Off"; each notice as it reads switched on — its own time and days, a
+-  /// notice never set its seed — under every period; the reminder's reason
+-  /// while no rule is "at least"; and both rows' present values. A switch in
+-  /// the notice sheet, an answer in Every or a rule's comparison so moves
+-  /// nothing below.
++  /// Every value the Result and the Reminder rows judge their form by, as
++  /// one set (EE, EJ): "Off"; for each shape a notice's value can take, the
++  /// instances that can be widest — both of the result's days, each weekday
++  /// of a week's reminder, the days before in each plural class and at the
++  /// period's ceiling — each at a morning's and an evening's two-digit
++  /// hour, through the labels' own functions; and both rows' present values,
++  /// so the reminder's no-"at least" reason counts only while it is shown
++  /// (a rule's edit moves the group anyway). Whatever the notice sheet,
++  /// Every or a switch makes of them so moves nothing below.
+   List<String> _noticeTemplates(CheckLabels labels) {
+     final weekStart = widget.input.weekStart.weekday;
+-    String time(CheckNotice notice) =>
+-        EventTimeFormatter.formatMinute(notice.minute, context);
+-    final result =
+-        (_result == const CheckNotice() ? CheckNotice.resultSeed : _result)
+-            .copyWith(on: true);
+-    CheckNotice reminderOn(TargetPeriod period) =>
+-        (_reminder == const CheckNotice()
+-                ? CheckNotice.reminderSeed(period)
+-                : _reminder)
+-            .copyWith(on: true);
+-    return {
++    final templates = {
+       labels.l10n.calendarCheckNoticeOff,
+-      labels.l10n.calendarCheckReminderUnavailable,
+-      for (final period in TargetPeriod.values) ...[
+-        labels.resultValue(
+-          result,
+-          period,
+-          weekStart: weekStart,
+-          time: time(result),
+-        ),
+-        labels.reminderValue(
+-          reminderOn(period),
+-          period,
+-          weekStart: weekStart,
+-          time: time(reminderOn(period)),
+-          canRemind: true,
+-        ),
+-      ],
+       _noticeValue(labels, _period, reminder: false),
+       _noticeValue(labels, _period, reminder: true),
+-    }.toList();
++    };
++    for (final minute in CheckMetrics.noticeTemplateMinutes) {
++      final time = EventTimeFormatter.formatMinute(minute, context);
++      for (final period in TargetPeriod.values) {
++        for (final offset in [0, CheckNotice.maxResultOffset]) {
++          templates.add(
++            labels.resultValue(
++              CheckNotice(on: true, offset: offset),
++              period,
++              weekStart: weekStart,
++              time: time,
++            ),
++          );
++        }
++        // A week's days before name a weekday: every one of them.
++        final most = CheckNotice.maxReminderOffset(period);
++        final offsets = {
++          if (period == TargetPeriod.week)
++            for (var offset = 0; offset <= most; offset++) offset,
++          ...CheckMetrics.noticeTemplateDays,
++          most,
++        };
++        for (final offset in offsets) {
++          if (offset > most) continue;
++          templates.add(
++            labels.reminderValue(
++              CheckNotice(on: true, offset: offset),
++              period,
++              weekStart: weekStart,
++              time: time,
++              canRemind: true,
++            ),
++          );
++        }
++      }
++    }
++    return templates.toList();
+   }
+ 
+   /// The Result and the Reminder rows (§2.2): either opens the notice sheet.
+-  /// Both are sized over one set of values under both labels, and each
+-  /// judges its form against both labels, so they keep one height and one
+-  /// form in every state (EE). Built once per set of strings ([_noticeRows]).
++  /// Both judge their form over one set of values under both labels, so
++  /// they keep one height and one form in every state (EE, EJ). The height
++  /// is reserved by a few rows laid out unseen — "Off" and the longest
++  /// values by characters, under each label — where a row per value would
++  /// measure every value again at every change (EJ). Built once per set of
++  /// strings ([_noticeRows]).
+   List<Widget> _buildNotices(AppLocalizations l10n, CheckLabels labels) {
+     final templates = _noticeTemplates(labels);
+     final labelTemplates = [
+@@ -870,17 +891,21 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
+               : SemanticsIds.checkEditorResult,
+           onTap: live ? _openNotices : null,
+         );
+-    final candidates = [
+-      for (final reminder in [false, true])
+-        for (final value in templates)
+-          row(value, reminder: reminder, live: false),
+-    ];
++    final off = l10n.calendarCheckNoticeOff;
++    final longest = [
++      for (final value in templates)
++        if (value != off) value,
++    ]..sort((a, b) => b.length.compareTo(a.length));
++    final sized = [off, ...longest.take(CheckMetrics.noticeSizedValues)];
+     _noticeRowsOf = drawn;
+     return _noticeRows = [
+       for (final reminder in [false, true])
+         CheckSizedRow(
+           dividerIndent: FormMetrics.dividerIndentGlyph,
+-          candidates: candidates,
++          candidates: [
++            for (final value in sized)
++              row(value, reminder: reminder, live: false),
++          ],
+           child: row(values[reminder ? 1 : 0], reminder: reminder, live: true),
+         ),
+     ];
+diff --git a/frontend/anta/lib/widgets/calendar_check_notice_sheet.dart b/frontend/anta/lib/widgets/calendar_check_notice_sheet.dart
+index 38c163c3..a6964659 100644
+--- a/frontend/anta/lib/widgets/calendar_check_notice_sheet.dart
++++ b/frontend/anta/lib/widgets/calendar_check_notice_sheet.dart
+@@ -31,6 +31,13 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
+   /// As the editor's draft clamps it under [period]'s ceiling.
+   final CheckNotice reminder;
+ 
++  /// Whether each notice was ever set, judged by the editor on what it
++  /// remembers before any clamp: a reminder stored off at 3 days before
++  /// 09:00 comes in under Day as `const CheckNotice()`, which is not one
++  /// never set. Only a notice never set shows and takes its seed (§5.1, EG).
++  final bool resultSet;
++  final bool reminderSet;
++
+   final TargetPeriod period;
+   final CalendarWeekStart weekStart;
+ 
+@@ -57,6 +64,8 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
+     super.key,
+     required this.result,
+     required this.reminder,
++    required this.resultSet,
++    required this.reminderSet,
+     required this.period,
+     required this.weekStart,
+     required this.canRemind,
+@@ -69,6 +78,8 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
+     BuildContext context, {
+     required CheckNotice result,
+     required CheckNotice reminder,
++    required bool resultSet,
++    required bool reminderSet,
+     required TargetPeriod period,
+     required CalendarWeekStart weekStart,
+     required bool canRemind,
+@@ -99,6 +110,8 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
+           child: CalendarCheckNoticeSheet(
+             result: result,
+             reminder: reminder,
++            resultSet: resultSet,
++            reminderSet: reminderSet,
+             period: period,
+             weekStart: weekStart,
+             canRemind: canRemind,
+@@ -139,16 +152,24 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
+ 
+   int get _offset => math.min(_reminder.offset, _maxOffset);
+ 
++  /// A notice the editor says was never set, untouched here: switched on
++  /// once it is the seed, and set from then on.
++  bool get _resultNeverSet =>
++      !widget.resultSet && _result == const CheckNotice();
++
++  bool get _reminderNeverSet =>
++      !widget.reminderSet && _reminder == const CheckNotice();
++
+   /// A notice never set is seeded the first time it is switched on (§5.1);
+   /// one that was set keeps its day and time.
+   void _switchResult(bool on) => setState(() {
+-    _result = on && _result == const CheckNotice()
++    _result = on && _resultNeverSet
+         ? CheckNotice.resultSeed
+         : _result.copyWith(on: on);
+   });
+ 
+   void _switchReminder(bool on) => setState(() {
+-    _reminder = on && _reminder == const CheckNotice()
++    _reminder = on && _reminderNeverSet
+         ? CheckNotice.reminderSeed(widget.period)
+         : _reminder.copyWith(on: on);
+   });
+@@ -264,10 +285,8 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
+     final offset = _offset;
+     // A notice never set shows the values its switch-on gives (EG), so
+     // nothing changes under the switch; Done still hands it back untouched.
+-    final shownResult = _result == const CheckNotice()
+-        ? CheckNotice.resultSeed
+-        : _result;
+-    final shownReminder = _reminder == const CheckNotice()
++    final shownResult = _resultNeverSet ? CheckNotice.resultSeed : _result;
++    final shownReminder = _reminderNeverSet
+         ? CheckNotice.reminderSeed(widget.period)
+         : _reminder;
+     final shownOffset = math.min(shownReminder.offset, _maxOffset);
+@@ -376,6 +395,14 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
+                       ),
+                       FormStepperRow(
+                         label: l10n.calendarCheckReminderDaysBefore,
++                        // §9.2: the stepper drops under its label once the
++                        // label would break beside it ("Tage / vorher" at
++                        // German 2.0). The row stacks when the label's widest
++                        // unbreakable run does not fit, so the label is that
++                        // run here, bound whole — decided by the label, never
++                        // by the value.
++                        widestLabel: l10n.calendarCheckReminderDaysBefore
++                            .replaceAll(' ', ' '),
+                         value: '$shownOffset',
+                         valueInLabelNode: true,
+                         widestValue: '${CheckMetrics.reminderMaxOffset}',
+diff --git a/frontend/anta/test/utils/calendar_check_labels_test.dart b/frontend/anta/test/utils/calendar_check_labels_test.dart
+index 1fbefac5..d8081240 100644
+--- a/frontend/anta/test/utils/calendar_check_labels_test.dart
++++ b/frontend/anta/test/utils/calendar_check_labels_test.dart
+@@ -2517,6 +2517,29 @@ void main() {
+       expect(readBack(waits: true), 'Nothing is sent.');
+     });
+ 
++    test('the read-back: a check waits only when it would count (EC) — a '
++        'reminder on with no "at least" rule sends nothing, so it waits for '
++        'nothing', () {
++      expect(
++        readBack(reminder: reminder, canRemind: false, waits: true),
++        'Nothing is sent.',
++      );
++      expect(
++        readBack(reminder: reminder, waits: true),
++        contains('this one waits'),
++      );
++      expect(
++        readBack(
++          result: result,
++          reminder: reminder,
++          canRemind: false,
++          waits: true,
++        ),
++        contains('this one waits'),
++        reason: 'a result on counts whatever the rules',
++      );
++    });
++
+     test('the read-back: paused says only that nothing is sent, over every '
+         'other line (ED)', () {
+       for (final (locale, line) in [
+diff --git a/frontend/anta/test/widgets/calendar_check_editor_sheet_test.dart b/frontend/anta/test/widgets/calendar_check_editor_sheet_test.dart
+index 0fa4b4f7..c927483a 100644
+--- a/frontend/anta/test/widgets/calendar_check_editor_sheet_test.dart
++++ b/frontend/anta/test/widgets/calendar_check_editor_sheet_test.dart
+@@ -31,6 +31,7 @@ import 'support/calendar_check_editor_robot.dart';
+ import 'support/calendar_check_notice_robot.dart';
+ import 'support/calendar_check_rule_robot.dart';
+ import 'support/layout_errors.dart';
++import 'support/time_pad_support.dart';
+ 
+ /// The check editor (`sheets.md` §2, record §4.10): what Save and Delete hand
+ /// back, the leave guard, the cap, the rules and their problems, the period
+@@ -1253,6 +1254,280 @@ void main() {
+       expect(rows.reminder, rows.result);
+     });
+ 
++    /// The two rows' heights and forms, and how far below the Result row's
++    /// top Delete stands.
++    (Object, double) groupOf(WidgetTester tester, CheckEditorRobot robot) => (
++      rowsOf(tester, robot),
++      tester.getRect(robot.carrier(SemanticsIds.checkEditorDelete)).top -
++          tester.getRect(robot.slotOf(SemanticsIds.checkEditorResult)).top,
++    );
++
++    /// The rows as drawn: their group's geometry and both values.
++    (Object, String, String) keptOf(
++      WidgetTester tester,
++      CheckEditorRobot robot,
++    ) => (
++      groupOf(tester, robot),
++      robot.noticeValue(SemanticsIds.checkEditorResult),
++      robot.noticeValue(SemanticsIds.checkEditorReminder),
++    );
++
++    /// 22:00 on the open time pad, which closes on the last digit of a
++    /// 24-hour time and on the period of a 12-hour one.
++    Future<void> typeTenPm(
++      WidgetTester tester, {
++      required bool use24Hour,
++    }) async {
++      if (!use24Hour) {
++        return typeOnTimePad(tester, const TimeOfDay(hour: 22, minute: 0));
++      }
++      for (final digit in [2, 2, 0, 0]) {
++        await tester.tap(
++          find.bySemanticsIdentifier(
++            SemanticsIds.timePadDigit(digit),
++            skipOffstage: false,
++          ),
++        );
++        await tester.pump();
++      }
++      await tester.pumpAndSettle();
++    }
++
++    for (final use24Hour in [true, false]) {
++      testWidgets('en at 1.0 on 360 × 780, ${use24Hour ? 24 : 12}-hour clock: '
++          'a change made in the notice sheet moves nothing — every weekday of '
++          "a week's reminder, 27 days before under Month, a time of 22:00 "
++          '(EJ)', (tester) async {
++        final robot = CheckEditorRobot(tester);
++        final notices = CheckNoticeRobot(tester);
++        await robot.show(
++          initial: withRules([cardio5]).copyWith(
++            period: TargetPeriod.week,
++            reminder: const CheckNotice(
++              on: true,
++              offset: CheckMetrics.reminderSeedOffset,
++              minute: CheckMetrics.reminderSeedMinute,
++            ),
++            enabled: true,
++          ),
++          input: input,
++          surface: const Size(360, 780),
++          use24Hour: use24Hour,
++        );
++        final first = groupOf(tester, robot);
++        expect(rowsOf(tester, robot).resultStacked, isTrue);
++        expect(rowsOf(tester, robot).result, 54);
++        String reminder() =>
++            robot.noticeValue(SemanticsIds.checkEditorReminder);
++        Future<void> step(
++          Future<void> Function() change, {
++          int times = 1,
++        }) async {
++          await robot.tapReminder();
++          for (var i = 0; i < times; i++) {
++            await change();
++          }
++          await notices.done();
++          expect(groupOf(tester, robot), first, reason: reminder());
++        }
++
++        // Friday, two days before; back to Sunday, then on to Monday.
++        final weekdays = <String>{};
++        for (final change in [
++          notices.later,
++          notices.later,
++          for (var i = 0; i < 6; i++) notices.earlier,
++        ]) {
++          await step(change);
++          weekdays.add(reminder());
++        }
++        expect(weekdays, hasLength(DateTime.daysPerWeek));
++
++        await robot.pickPeriod(TargetPeriod.month);
++        expect(groupOf(tester, robot), first, reason: 'Month');
++        await step(
++          notices.earlier,
++          times:
++              CheckMetrics.reminderMonthMaxOffset - (DateTime.daysPerWeek - 1),
++        );
++        expect(
++          reminder(),
++          '${CheckMetrics.reminderMonthMaxOffset} days before · '
++          '${robot.time(CheckMetrics.reminderSeedMinute)}',
++        );
++
++        await robot.tapResult();
++        await notices.tapResultTime();
++        await typeTenPm(tester, use24Hour: use24Hour);
++        await notices.done();
++        expect(
++          robot.noticeValue(SemanticsIds.checkEditorResult),
++          'The day after · ${robot.time(22 * 60)}',
++        );
++        expect(groupOf(tester, robot), first, reason: '22:00');
++      });
++    }
++
++    testWidgets('the kept rows follow a locale and a text scale changed under '
++        'the open editor: en 1.0 → de 2.0 draws what a fresh de 2.0 editor '
++        'draws', (tester) async {
++      addTearDown(tester.platformDispatcher.clearAllTestValues);
++      final robot = CheckEditorRobot(tester);
++      final initial = withRules([
++        cardio5,
++      ]).copyWith(period: TargetPeriod.week, enabled: true);
++      void platform(String locale, double scale) {
++        tester.platformDispatcher.localesTestValue = [Locale(locale)];
++        tester.platformDispatcher.textScaleFactorTestValue = scale;
++      }
++
++      Future<void> open() => robot.show(
++        initial: initial,
++        input: input,
++        locale: null,
++        surface: const Size(360, 780),
++      );
++
++      platform('de', 2.0);
++      await open();
++      final fresh = keptOf(tester, robot);
++      platform('en', 1.0);
++      await open();
++      expect(keptOf(tester, robot), isNot(fresh));
++      platform('de', 2.0);
++      await tester.pumpAndSettle();
++      expect(keptOf(tester, robot), fresh);
++    });
++
++    testWidgets('the kept rows follow a week start that arrives with a new '
++        'input: they draw what a fresh editor on that week draws', (
++      tester,
++    ) async {
++      addTearDown(tester.view.reset);
++      tester.view.devicePixelRatio = 1.0;
++      tester.view.physicalSize = const Size(360, 780);
++      final robot = CheckEditorRobot(tester);
++      final initial = withRules([
++        cardio5,
++      ]).copyWith(period: TargetPeriod.week, enabled: true);
++      final sundays = CheckReportInput(
++        events: const [],
++        today: today,
++        weekStart: CalendarWeekStart.sunday,
++      );
++      final inputs = ValueNotifier(input);
++      addTearDown(inputs.dispose);
++      // The sheet hosted on its own, so a new input reaches its state the
++      // way a rebuilt parent hands it one.
++      Future<void> host() async {
++        await tester.pumpWidget(const SizedBox.shrink());
++        await tester.pumpWidget(
++          MaterialApp(
++            theme: AppTheme.light(),
++            localizationsDelegates: AppLocalizations.localizationsDelegates,
++            supportedLocales: AppLocalizations.supportedLocales,
++            locale: const Locale('en'),
++            home: Scaffold(
++              body: ValueListenableBuilder<CheckReportInput>(
++                valueListenable: inputs,
++                builder: (context, value, _) => CalendarCheckEditorSheet(
++                  initial: initial,
++                  input: value,
++                  appearance: const CalendarAppearance(),
++                ),
++              ),
++            ),
++          ),
++        );
++        await tester.pumpAndSettle();
++      }
++
++      inputs.value = sundays;
++      await host();
++      final fresh = keptOf(tester, robot);
++      // The stored result comes the day after: the next week's first day.
++      expect(fresh.$2, 'Sunday · ${robot.time(1200)}');
++
++      inputs.value = input;
++      await host();
++      expect(keptOf(tester, robot), isNot(fresh));
++      inputs.value = sundays;
++      await tester.pumpAndSettle();
++      expect(keptOf(tester, robot), fresh);
++    });
++
++    testWidgets("the kept rows follow a rule's comparison: a reminder that "
++        'loses its "at least" rule draws what a fresh editor on that rule '
++        'draws', (tester) async {
++      final robot = CheckEditorRobot(tester);
++      final initial = withRules([
++        cardio5,
++      ]).copyWith(period: TargetPeriod.week, enabled: true);
++      await robot.show(
++        initial: initial.copyWith(rules: const [atMost]),
++        input: input,
++        surface: const Size(360, 780),
++      );
++      final fresh = keptOf(tester, robot);
++      expect(fresh.$3, 'No "at least" rule');
++
++      await robot.show(
++        initial: initial,
++        input: input,
++        surface: const Size(360, 780),
++      );
++      expect(keptOf(tester, robot), isNot(fresh));
++      await robot.tapRule(0);
++      await CheckRuleRobot(tester).atMost();
++      await CheckRuleRobot(tester).done();
++      expect(keptOf(tester, robot), fresh);
++    });
++
++    testWidgets('a reminder that was set is never taken for one never set '
++        'when Every clamps the draft to the default: the sheet shows its own '
++        'time and a switch-on keeps it; one truly never set still shows and '
++        'takes its seed (EG)', (tester) async {
++      final robot = CheckEditorRobot(tester);
++      final notices = CheckNoticeRobot(tester);
++      // The review's probe: off, 3 days before at the default time, under
++      // Week — under Day the draft clamps it to `const CheckNotice()`.
++      const set = CheckNotice(offset: 3);
++      var outcome = await robot.show(
++        initial: withRules([
++          cardio5,
++        ]).copyWith(period: TargetPeriod.week, reminder: set),
++        input: input,
++      );
++      await robot.pickPeriod(TargetPeriod.day);
++      await robot.tapReminder();
++      expect(robot.noticeSheet.reminder, const CheckNotice());
++      String reminderTime() =>
++          notices.picker(SemanticsIds.checkNoticeReminderTime).value!;
++      expect(reminderTime(), robot.time(set.minute));
++      await notices.tapReminder();
++      expect(reminderTime(), robot.time(set.minute));
++      await notices.done();
++      await robot.pickPeriod(TargetPeriod.week);
++      await robot.save();
++      expect(outcome.saved!.reminder, set.copyWith(on: true));
++
++      outcome = await robot.show(
++        initial: withRules([
++          cardio5,
++        ]).copyWith(period: TargetPeriod.day, reminder: const CheckNotice()),
++        input: input,
++      );
++      await robot.tapReminder();
++      expect(reminderTime(), robot.time(CheckMetrics.reminderSeedMinute));
++      await notices.tapReminder();
++      await notices.done();
++      await robot.save();
++      expect(
++        outcome.saved!.reminder,
++        CheckNotice.reminderSeed(TargetPeriod.day),
++      );
++    });
++
+     testWidgets('the two rows are built once per set of strings: the same '
+         'widgets while the keyboard slides, new ones with a new value', (
+       tester,
+@@ -1548,7 +1823,8 @@ void main() {
+     // As built, per part (the spec's §2.4 and §9.1). "The first event" is
+     // drawn under its label from en 1.3 on a 360 phone, so Counts from is
+     // the stacked 66 there; Result and Reminder stand stacked on a 360
+-    // phone whatever their notices say (EE).
++    // phone whatever their notices say (EE), and at en 1.3 on a 12-hour
++    // clock they keep two lines for "20 days before · 10:00 AM" (EJ).
+     const built = {
+       'new 1.0':
+           'handle 22.0, header 48.0, name 56.0, rules 20.0, add 48.0, '
+@@ -1557,7 +1833,7 @@ void main() {
+       'new 1.3':
+           'handle 22.0, header 48.0, name 57.0, rules 24.0, add 48.0, '
+           'kept when 48.0, period 24.0, every 48.0, counts from 66.0, '
+-          'notifications 24.0, result 66.0, reminder 66.0',
++          'notifications 24.0, result 92.0, reminder 92.0',
+       'three rules 1.0':
+           'handle 22.0, header 48.0, name 56.0, rules 20.0, rule 0 62.0, '
+           'rule 1 62.0, rule 2 62.0, add 48.0, kept when 48.0, period 20.0, '
+diff --git a/frontend/anta/test/widgets/calendar_check_notice_sheet_test.dart b/frontend/anta/test/widgets/calendar_check_notice_sheet_test.dart
+index d7c98de1..0f9e3cc5 100644
+--- a/frontend/anta/test/widgets/calendar_check_notice_sheet_test.dart
++++ b/frontend/anta/test/widgets/calendar_check_notice_sheet_test.dart
+@@ -633,6 +633,74 @@ void main() {
+         expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+       }
+     });
++
++    testWidgets('de at 2.0 on 360 × 780: Days before stands under its label, '
++        'end-aligned, as it does with the stepper off (§9.2); the sheet keeps '
++        'one height in every state', (tester) async {
++      final robot = CheckNoticeRobot(tester);
++      final heights = <String, double>{};
++      Future<void> open(
++        String name, {
++        CheckNotice result = const CheckNotice(),
++        CheckNotice reminder = const CheckNotice(),
++        TargetPeriod period = TargetPeriod.week,
++        bool canRemind = true,
++        bool held = false,
++      }) async {
++        await robot.show(
++          result: result,
++          reminder: reminder,
++          period: period,
++          canRemind: canRemind,
++          held: held,
++          locale: const Locale('de'),
++          textScale: 2.0,
++          surface: const Size(360, 780),
++        );
++        // The sheet stands at its clamp here: the body it scrolls is what
++        // one height means.
++        heights[name] = tester.getSize(robot.body).height;
++        final label = tester.getRect(
++          find.descendant(
++            of: find.byType(FormStepperRow),
++            matching: find.text('Tage vorher'),
++          ),
++        );
++        final later = tester.getRect(
++          robot.byId(SemanticsIds.checkNoticeReminderLater),
++        );
++        final earlier = tester.getRect(
++          robot.byId(SemanticsIds.checkNoticeReminderEarlier),
++        );
++        expect(later.top, greaterThanOrEqualTo(label.bottom), reason: name);
++        expect(
++          earlier.right,
++          tester.getRect(find.byType(FormStepperRow)).right,
++          reason: '$name: end-aligned',
++        );
++        expect(
++          label.height,
++          FormMetrics.labelLineHeight * 2.0,
++          reason: '$name: the label on one line',
++        );
++      }
++
++      await open('neither');
++      await open('both', result: evening, reminder: twoBefore);
++      await open(
++        'both, month',
++        result: evening,
++        reminder: twoBefore.copyWith(offset: 27),
++        period: TargetPeriod.month,
++      );
++      await open('daily', reminder: twoBefore, period: TargetPeriod.day);
++      await open('no "at least" rule', reminder: twoBefore, canRemind: false);
++      await open('held', held: true);
++      final first = heights.values.first;
++      for (final MapEntry(:key, :value) in heights.entries) {
++        expect(value, first, reason: key);
++      }
++    });
+   });
+ 
+   group('semantics', () {
+diff --git a/frontend/anta/test/widgets/sheet_bottom_clearance_test.dart b/frontend/anta/test/widgets/sheet_bottom_clearance_test.dart
+index 67e8394c..e1beb0b4 100644
+--- a/frontend/anta/test/widgets/sheet_bottom_clearance_test.dart
++++ b/frontend/anta/test/widgets/sheet_bottom_clearance_test.dart
+@@ -940,6 +940,8 @@ void main() {
+         context,
+         result: const CheckNotice(),
+         reminder: const CheckNotice(),
++        resultSet: false,
++        reminderSet: false,
+         period: TargetPeriod.week,
+         weekStart: CalendarWeekStart.monday,
+         canRemind: true,
+diff --git a/frontend/anta/test/widgets/support/calendar_check_editor_robot.dart b/frontend/anta/test/widgets/support/calendar_check_editor_robot.dart
+index 7999b67d..5f3673ad 100644
+--- a/frontend/anta/test/widgets/support/calendar_check_editor_robot.dart
++++ b/frontend/anta/test/widgets/support/calendar_check_editor_robot.dart
+@@ -62,6 +62,7 @@ class CheckEditorRobot {
+ 
+   /// Opens the sheet from a button, as the Checks page will. A null [locale]
+   /// follows the platform's, so a test can change it under the open sheet.
++  /// [use24Hour] null keeps the test binding's clock, a 12-hour one.
+   Future<CheckEditorOutcome> show({
+     CalendarCheck? initial,
+     CalendarCheck? template,
+@@ -70,6 +71,7 @@ class CheckEditorRobot {
+     double? textScale,
+     Size? surface,
+     bool dark = false,
++    bool? use24Hour,
+   }) async {
+     if (surface != null) {
+       addTearDown(tester.view.reset);
+@@ -88,12 +90,15 @@ class CheckEditorRobot {
+         localizationsDelegates: AppLocalizations.localizationsDelegates,
+         supportedLocales: AppLocalizations.supportedLocales,
+         locale: locale,
+-        builder: textScale == null
++        builder: textScale == null && use24Hour == null
+             ? null
+             : (context, child) => MediaQuery(
+-                data: MediaQuery.of(
+-                  context,
+-                ).copyWith(textScaler: TextScaler.linear(textScale)),
++                data: MediaQuery.of(context).copyWith(
++                  textScaler: textScale == null
++                      ? null
++                      : TextScaler.linear(textScale),
++                  alwaysUse24HourFormat: use24Hour,
++                ),
+                 child: child!,
+               ),
+         home: Scaffold(
+diff --git a/frontend/anta/test/widgets/support/calendar_check_notice_robot.dart b/frontend/anta/test/widgets/support/calendar_check_notice_robot.dart
+index 62934719..be5e6864 100644
+--- a/frontend/anta/test/widgets/support/calendar_check_notice_robot.dart
++++ b/frontend/anta/test/widgets/support/calendar_check_notice_robot.dart
+@@ -33,10 +33,14 @@ class CheckNoticeRobot {
+   Finder byId(String id) =>
+       find.descendant(of: _sheet, matching: find.bySemanticsIdentifier(id));
+ 
+-  /// Opens the sheet from a button, as the editor does.
++  /// Opens the sheet from a button, as the editor does. [resultSet] and
++  /// [reminderSet] left out say what the notices themselves say: set unless
++  /// equal to `const CheckNotice()`.
+   Future<CheckNoticeOutcome> show({
+     CheckNotice result = const CheckNotice(),
+     CheckNotice reminder = const CheckNotice(),
++    bool? resultSet,
++    bool? reminderSet,
+     TargetPeriod period = TargetPeriod.week,
+     CalendarWeekStart weekStart = CalendarWeekStart.monday,
+     bool canRemind = true,
+@@ -81,6 +85,8 @@ class CheckNoticeRobot {
+                   context,
+                   result: result,
+                   reminder: reminder,
++                  resultSet: resultSet ?? result != const CheckNotice(),
++                  reminderSet: reminderSet ?? reminder != const CheckNotice(),
+                   period: period,
+                   weekStart: weekStart,
+                   canRemind: canRemind,
+@@ -105,6 +111,18 @@ class CheckNoticeRobot {
+ 
+   Rect get sheetRect => tester.getRect(_sheet);
+ 
++  /// The rows and the read-back the sheet scrolls, as tall as they lay out
++  /// whether or not the sheet stands at its clamp.
++  Finder get body => find
++      .descendant(
++        of: find.descendant(
++          of: _sheet,
++          matching: find.byType(SingleChildScrollView),
++        ),
++        matching: find.byType(Column),
++      )
++      .first;
++
+   // --- The read-back ---------------------------------------------------------
+ 
+   Finder get _readBackNode => find.descendant(
