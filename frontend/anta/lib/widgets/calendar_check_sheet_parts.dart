@@ -45,7 +45,9 @@ class CheckSizedRow extends FormDividedRow {
 /// sheet scrolls just far enough that the box's bottom meets the keyboard's
 /// top. Not `Scrollable.ensureVisible`, nor the field's own caret reveal:
 /// the clearance is padding inside the viewport, so they count the room
-/// under the keyboard as visible and do nothing.
+/// under the keyboard as visible and do nothing. The field being typed in
+/// outranks what is revealed under it: the scroll stops where the field's
+/// top meets the viewport's.
 ///
 /// The sheet's state holds one, hands [controller] to its scroll view, and
 /// disposes it with the rest.
@@ -56,17 +58,24 @@ class CheckKeyboardReveal {
 
   /// From the sheet's `didChangeDependencies`: when the keyboard's inset
   /// has moved, reveals [focused] — the box of the field that has the
-  /// focus, null when none has it — after the frame.
-  void insetChanged(BuildContext context, GlobalKey? focused) {
+  /// focus, null when none has it — after the frame, keeping [keep] as
+  /// [afterFrame] does.
+  void insetChanged(
+    BuildContext context,
+    GlobalKey? focused, {
+    BuildContext? keep,
+  }) {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     if (inset == _inset) return;
     _inset = inset;
-    if (focused != null) afterFrame(context, focused);
+    if (focused != null) afterFrame(context, focused, keep: keep);
   }
 
   /// Scrolls [box] above the keyboard after this frame; nothing when it is
-  /// already, or when the sheet or the box is gone by then.
-  void afterFrame(BuildContext context, GlobalKey box) {
+  /// already, or when the sheet or the box is gone by then. With [keep] —
+  /// the focused field, when [box] is something under it — the scroll never
+  /// lifts that field's top past the viewport's.
+  void afterFrame(BuildContext context, GlobalKey box, {BuildContext? keep}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted || !controller.hasClients) return;
       final render = box.currentContext?.findRenderObject();
@@ -75,9 +84,22 @@ class CheckKeyboardReveal {
       final top =
           MediaQuery.sizeOf(context).height -
           MediaQuery.viewInsetsOf(context).bottom;
-      final over = bottom - top;
-      if (over <= 0) return;
+      var over = bottom - top;
       final position = controller.position;
+      final kept = keep != null && keep.mounted
+          ? keep.findRenderObject()
+          : null;
+      // The scroll view's own box, whose top is the viewport's: a scroll
+      // position's storage context is its `Scrollable`'s.
+      final viewport = position.context.storageContext.findRenderObject();
+      if (kept is RenderBox && kept.attached && viewport is RenderBox) {
+        over = math.min(
+          over,
+          kept.localToGlobal(Offset.zero).dy -
+              viewport.localToGlobal(Offset.zero).dy,
+        );
+      }
+      if (over <= 0) return;
       controller.animateTo(
         math.min(position.pixels + over, position.maxScrollExtent),
         duration: Durations.short4,

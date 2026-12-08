@@ -1096,6 +1096,32 @@ void main() {
       expect(robot.canDone, isFalse);
     });
 
+    // Decided (BS): the tap that lands on a held Done is a tap outside the
+    // field; the value comes back and Done turns live under the finger,
+    // but the press began on a held button and does nothing. A frame runs
+    // between the finger's down and up, as on a phone.
+    testWidgets('a tap on the held Done gives the value back and leaves the '
+        'sheet open; a second tap returns the rule with it', (tester) async {
+      final robot = CheckRuleRobot(tester);
+      final outcome = await robot.show(initial: cardio5, input: input);
+      await robot.typeTarget('');
+      expect(robot.canDone, isFalse);
+
+      final press = await tester.startGesture(
+        tester.getCenter(robot.byId(SemanticsIds.checkRuleDone)),
+      );
+      await tester.pump();
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(robot.isOpen, isTrue);
+      expect(outcome.returned, isFalse);
+      expect(robot.targetText, '5');
+      expect(robot.canDone, isTrue);
+
+      await robot.done();
+      expect(outcome.saved, cardio5);
+    });
+
     testWidgets('takes back what was typed last when the focus leaves — for '
         'the filter, and for the Count menu before the measure keeps it', (
       tester,
@@ -1695,6 +1721,11 @@ void main() {
         matching: find.byType(FormEntryRow),
       ),
     );
+    // The target's own field, the box its focus node reveals and keeps.
+    Finder targetField(CheckRuleRobot robot) => find.descendant(
+      of: robot.byId(SemanticsIds.checkRuleTarget),
+      matching: find.byType(EditableText),
+    );
     // A tap where the filter is on show, with no scroll to bring it there.
     Future<void> focusContains(WidgetTester tester) async {
       await tester.tap(
@@ -1706,9 +1737,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final scale in [1.0, 1.3, 2.0]) {
+    // The offsets are measured: up with the keyboard, then where the
+    // keyboard's going down leaves the sheet, then up again on the same
+    // field — the reveal lands where it did the first time.
+    for (final (scale, up, down) in [
+      (1.0, 72.4, 0.0),
+      (1.3, 101.4, 0.0),
+      (2.0, 322.4, 116.4),
+    ]) {
       testWidgets('at $scale on 360 × 780 the target and the read-back stay '
-          'above a 300 dp keyboard', (tester) async {
+          'above a 300 dp keyboard, which lands at the same offset each '
+          'time it rises', (tester) async {
         final robot = CheckRuleRobot(tester);
         await robot.show(
           initial: cardio5,
@@ -1727,11 +1766,15 @@ void main() {
         );
         expect(robot.readBackSlotRect.bottom, lessThanOrEqualTo(top));
         expect(robot.readBackSlotRect.top, greaterThan(0));
+        expect(scrollOf(tester).pixels, moreOrLessEquals(up, epsilon: 0.01));
 
         tester.view.resetViewInsets();
         await tester.pumpAndSettle();
-        final position = scrollOf(tester);
-        expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+        expect(scrollOf(tester).pixels, moreOrLessEquals(down, epsilon: 0.01));
+
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+        expect(scrollOf(tester).pixels, moreOrLessEquals(up, epsilon: 0.01));
       });
     }
 
@@ -1740,17 +1783,20 @@ void main() {
     // Measured: a 300 dp keyboard leaves it clear at every scale (its row
     // ends at 257.4, 267.4 and 337.4), so nothing scrolls; a 480 dp one
     // reaches it at 2.0.
-    for (final (scale, keyboard) in [
-      (1.0, 300.0),
-      (1.3, 300.0),
-      (2.0, 300.0),
-      (2.0, 480.0),
+    // The last two are measured offsets: where the keyboard's going down
+    // leaves the sheet, and where it lands when it rises again on the same
+    // field.
+    for (final (scale, keyboard, down, again) in [
+      (1.0, 300.0, 0.0, 0.0),
+      (1.3, 300.0, 0.0, 0.0),
+      (2.0, 300.0, 0.0, 0.0),
+      (2.0, 480.0, 37.4, 37.4),
     ]) {
       final under = keyboard > 300;
       testWidgets('at $scale on 360 × 780 the filter row is '
           '${under ? 'revealed above' : 'left clear of'} a '
           '${keyboard.toInt()} dp keyboard that rises while it has the '
-          'focus, and nothing stays scrolled once it is down', (tester) async {
+          'focus, and lands where it did when it rises again', (tester) async {
         final robot = CheckRuleRobot(tester);
         await robot.show(
           initial: cardio5,
@@ -1779,8 +1825,55 @@ void main() {
 
         tester.view.resetViewInsets();
         await tester.pumpAndSettle();
-        final position = scrollOf(tester);
-        expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+        expect(scrollOf(tester).pixels, moreOrLessEquals(down, epsilon: 0.01));
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        expect(scrollOf(tester).pixels, moreOrLessEquals(again, epsilon: 0.01));
+      });
+    }
+
+    // The target reveals the read-back under it, but never so far that its
+    // own field leaves the viewport at the top. Measured: at de 2.0 on
+    // 360 × 640 and at de 1.3 in landscape the two do not both fit above
+    // the keyboard, the field's top meets the viewport's (180.2, 98.8) and
+    // the read-back is cut short by 0.2 and 9.8 dp; at 1.0 in landscape
+    // both fit (field 102–122 under a viewport from 98.8, the read-back
+    // ending on the keyboard's top at 180).
+    for (final (locale, scale, surface, keyboard, offset) in [
+      (const Locale('de'), 2.0, const Size(360, 640), 300.0, 640.0),
+      (const Locale('de'), 1.3, const Size(780, 360), 180.0, 335.0),
+      (const Locale('en'), 1.0, const Size(780, 360), 180.0, 320.8),
+    ]) {
+      testWidgets('${locale.languageCode} at $scale on '
+          '${surface.width.toInt()} × ${surface.height.toInt()} a '
+          '${keyboard.toInt()} dp keyboard keeps the target\'s field whole '
+          'and reveals the read-back as far as that allows', (tester) async {
+        final robot = CheckRuleRobot(tester);
+        await robot.show(
+          initial: cardio5,
+          input: input,
+          locale: locale,
+          textScale: scale,
+          surface: surface,
+        );
+        await robot.focusTarget();
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pumpAndSettle();
+        final viewport = tester.getRect(
+          find.descendant(
+            of: find.byType(CalendarCheckRuleSheet),
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        final field = tester.getRect(targetField(robot));
+        final keyboardTop = surface.height - keyboard;
+        expect(field.top, greaterThanOrEqualTo(viewport.top - 0.01));
+        expect(field.bottom, lessThanOrEqualTo(keyboardTop));
+        expect(
+          scrollOf(tester).pixels,
+          moreOrLessEquals(offset, epsilon: 0.01),
+        );
       });
     }
 

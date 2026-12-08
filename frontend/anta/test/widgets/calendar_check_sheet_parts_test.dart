@@ -6,7 +6,8 @@ import 'package:anta/widgets/calendar_check_sheet_parts.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 /// The checks' sizer (`sheets.md` §1): a row laid out over every value it
-/// can show, so a choice never moves what lies below it.
+/// can show, so a choice never moves what lies below it. And the keyboard
+/// reveal's guards, one by one.
 void main() {
   const short = 'Total';
   const long = 'Times at least, a value that takes a second line';
@@ -116,5 +117,120 @@ void main() {
       ),
       FormMetrics.dividerIndentPlain,
     );
+  });
+
+  // Each case removes one of the three things the reveal's frame reads, the
+  // other two alive, so each guard is the one that holds (BY).
+  group('the keyboard reveal', () {
+    const keyboard = 300.0;
+    const screen = Size(800, 600);
+    final box = GlobalKey();
+    late BuildContext outer;
+    BuildContext? inner;
+
+    // A 40 dp box whose bottom, at 540, is under the keyboard's top at 300,
+    // inside a scroll view — or, with [scrolls] off, the same box in a bare
+    // column. [inner] is a context of the content's own.
+    Widget harness(
+      CheckKeyboardReveal reveal, {
+      bool withBox = true,
+      bool scrolls = true,
+      bool withInner = true,
+    }) {
+      final content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 500),
+          if (withBox)
+            KeyedSubtree(
+              key: box,
+              child: const SizedBox(width: 100, height: 40),
+            ),
+          if (withInner)
+            Builder(
+              builder: (context) {
+                inner = context;
+                return const SizedBox(height: 1);
+              },
+            ),
+        ],
+      );
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: screen,
+            viewInsets: EdgeInsets.only(bottom: keyboard),
+          ),
+          child: Builder(
+            builder: (context) {
+              outer = context;
+              return scrolls
+                  ? SingleChildScrollView(
+                      controller: reveal.controller,
+                      padding: const EdgeInsets.only(bottom: keyboard),
+                      child: content,
+                    )
+                  : content;
+            },
+          ),
+        ),
+      );
+    }
+
+    testWidgets('with all three alive, the box\'s bottom meets the '
+        'keyboard\'s top', (tester) async {
+      final reveal = CheckKeyboardReveal();
+      await tester.pumpWidget(harness(reveal));
+      reveal.afterFrame(outer, box);
+      await tester.pumpAndSettle();
+      expect(reveal.controller.offset, 540 - (screen.height - keyboard));
+      expect(tester.getRect(find.byKey(box)).bottom, screen.height - keyboard);
+      await tester.pumpWidget(const SizedBox.shrink());
+      reveal.dispose();
+    });
+
+    testWidgets('a box gone from the tree in the reveal\'s frame — a row '
+        'built in one mode only — scrolls nothing and throws nothing', (
+      tester,
+    ) async {
+      final reveal = CheckKeyboardReveal();
+      await tester.pumpWidget(harness(reveal));
+      reveal.afterFrame(outer, box);
+      await tester.pumpWidget(harness(reveal, withBox: false));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(reveal.controller.offset, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      reveal.dispose();
+    });
+
+    testWidgets('a controller whose scroll view is gone in the reveal\'s '
+        'frame, the box and the context alive, throws nothing', (tester) async {
+      final reveal = CheckKeyboardReveal();
+      await tester.pumpWidget(harness(reveal));
+      reveal.afterFrame(outer, box);
+      await tester.pumpWidget(harness(reveal, scrolls: false));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(reveal.controller.hasClients, isFalse);
+      expect(find.byKey(box), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      reveal.dispose();
+    });
+
+    testWidgets('a context gone in the reveal\'s frame, the scroll view and '
+        'the box alive, scrolls nothing and throws nothing', (tester) async {
+      final reveal = CheckKeyboardReveal();
+      await tester.pumpWidget(harness(reveal));
+      reveal.afterFrame(inner!, box);
+      await tester.pumpWidget(harness(reveal, withInner: false));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(reveal.controller.hasClients, isTrue);
+      expect(reveal.controller.offset, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      reveal.dispose();
+    });
   });
 }

@@ -1032,6 +1032,40 @@ void main() {
       });
     }
 
+    // Decided (BJ): the tap that lands on a held Done is a tap outside the
+    // field; the value comes back and Done turns live under the finger,
+    // but the press began on a held button and does nothing. A frame runs
+    // between the finger's down and up, as on a phone.
+    testWidgets('a tap on the held Done gives the value back and leaves the '
+        'sheet open; a second tap returns the number with it', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      final outcome = await open(robot);
+      await robot.typeThreshold('7');
+      await robot.typeThreshold('');
+      expect(robot.canDone, isFalse);
+
+      final press = await tester.startGesture(
+        tester.getCenter(robot.byId(SemanticsIds.checkNumberDone)),
+      );
+      await tester.pump();
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(robot.isOpen, isTrue);
+      expect(outcome.returned, isFalse);
+      expect(robot.threshold.controller!.text, '7');
+      expect(robot.canDone, isTrue);
+
+      await robot.done();
+      expect(
+        outcome.result,
+        const CheckNumber(
+          key: 'minutes',
+          use: CheckNumberUse.timesAtLeast,
+          threshold: 7,
+        ),
+      );
+    });
+
     testWidgets('− and + from an emptied field step from the last value', (
       tester,
     ) async {
@@ -1504,6 +1538,20 @@ void semanticsAndSizes({
       );
     }
 
+    // Measured offsets: where the keyboard's going down leaves the sheet —
+    // clamped to the content once its clearance is gone — and where it
+    // lands when it rises again on the same field.
+    const settled = {
+      'label 1.0': (0.0, 0.0),
+      'label 1.3': (0.0, 0.0),
+      'label 2.0': (59.4, 59.4),
+      'pattern 1.0': (0.0, 0.0),
+      'pattern 1.3': (0.0, 0.0),
+      'pattern 2.0': (128.4, 128.4),
+      'threshold 1.0': (0.0, 145.4),
+      'threshold 1.3': (0.0, 169.4),
+      'threshold 2.0': (210.4, 468.4),
+    };
     for (final field in fields) {
       for (final scale in [1.0, 1.3, 2.0]) {
         // Measured as built before BY: the label and the pattern rows were
@@ -1512,7 +1560,7 @@ void semanticsAndSizes({
         final under = field.name == 'threshold' || scale == 2.0;
         testWidgets('at $scale on 360 × 780 the ${field.name} row is '
             '${under ? 'revealed above' : 'left where it is, clear of'} a '
-            '300 dp keyboard, and nothing stays scrolled once it is down', (
+            '300 dp keyboard, and lands where it did when it rises again', (
           tester,
         ) async {
           final robot = CheckNumberRobot(tester);
@@ -1544,8 +1592,17 @@ void semanticsAndSizes({
 
           tester.view.resetViewInsets();
           await tester.pumpAndSettle();
-          final position = scrollOf(tester);
-          expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+          final (down, again) = settled['${field.name} $scale']!;
+          expect(
+            scrollOf(tester).pixels,
+            moreOrLessEquals(down, epsilon: 0.01),
+          );
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          await tester.pumpAndSettle();
+          expect(
+            scrollOf(tester).pixels,
+            moreOrLessEquals(again, epsilon: 0.01),
+          );
         });
       }
     }

@@ -1375,6 +1375,28 @@ void main() {
       );
     });
 
+    // Decided (BU): a text of blanks is a text read — the matcher ran over
+    // it, and a short text forgives the same way (AW).
+    test('a text of spaces and line breaks is a text read', () {
+      final blanks = setOf(
+        [run],
+        [s('run', day(2026, 12, 4))],
+        overrides: {
+          'run': {day(2026, 12, 4): '  \n \n'},
+        },
+      );
+      final read = CalendarCheckEvaluator.preview(
+        rule(CheckMeasure.number, number: const CheckNumber(key: 'minutes')),
+        week,
+        blanks,
+        today: today,
+        rows: 2,
+      );
+      expect(read.textsRead, 1);
+      expect(read.found, 0);
+      expect(read.ranOut, 0);
+    });
+
     test('a pattern is read as the label is', () {
       expect(
         preview(

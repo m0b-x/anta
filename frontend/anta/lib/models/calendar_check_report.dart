@@ -440,8 +440,9 @@ class CheckPreview extends Equatable {
   final int ranOut;
 
   /// Happened occurrences in the span whose text was not empty, each one
-  /// read: a read of none has not run the number at all, so it forgives no
-  /// pattern (BU).
+  /// read — one of blanks and line breaks too, since the matcher ran over
+  /// it and a short text forgives alike (AW): a read of none has not run
+  /// the number at all, so it forgives no pattern (BU).
   final int textsRead;
 
   const CheckPreview({

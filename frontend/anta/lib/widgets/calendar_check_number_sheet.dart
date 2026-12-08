@@ -528,6 +528,9 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
       MediaQuery.viewPaddingOf(context).bottom,
     );
     final draft = _draft;
+    // A condition in one and not the other would hold Done with no reason,
+    // or give a live Done one.
+    assert((draft == null) == (_heldBy(l10n) != null));
     final refusal = _refusal;
     final landed = _landed;
     // The count names rows on show: none over a caption or a blank slot.

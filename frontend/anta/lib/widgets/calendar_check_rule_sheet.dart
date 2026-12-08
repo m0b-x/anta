@@ -194,6 +194,7 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
           : _containsFocus.hasFocus
           ? _containsKey
           : null,
+      keep: _targetFocus.hasFocus ? _targetFocus.context : null,
     );
   }
 
@@ -378,10 +379,11 @@ class _CalendarCheckRuleSheetState extends State<CalendarCheckRuleSheet> {
   }
 
   /// The target reveals the read-back, not itself: the sentence under the
-  /// number is what says whether it is accepted (sheets §3.5, I).
+  /// number is what says whether it is accepted (sheets §3.5, I) — as far
+  /// as the field being typed in stays on show.
   void _onTargetFocus() {
     if (_targetFocus.hasFocus) {
-      _reveal.afterFrame(context, _readBackKey);
+      _reveal.afterFrame(context, _readBackKey, keep: _targetFocus.context);
     } else {
       _restoreTarget();
     }
