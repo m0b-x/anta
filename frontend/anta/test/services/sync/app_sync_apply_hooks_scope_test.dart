@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'dart:ui' show Locale;
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -212,6 +214,104 @@ void main() {
     });
   });
 
+  group('a pulled check', () {
+    CalendarCheck check(String id, {bool notifies = false}) => CalendarCheck(
+      id: id,
+      rules: const [
+        CheckRule(categoryIds: {'gym'}, target: 3),
+      ],
+      result: CheckNotice(on: notifies),
+      createdAt: DateTime.utc(2026),
+    );
+
+    /// A check another device wrote: stored past the service, as a merge
+    /// stores it, then announced the way the puller announces its page —
+    /// an alerts-only run, as `CalendarChecksBinding` invalidates.
+    Future<void> pullCheck(String id, {bool notifies = false}) async {
+      await db.calendarCheckDao.upsertCheck(
+        CalendarChecksCompanion(
+          id: Value(id),
+          payload: Value(check(id, notifies: notifies).encodePayload()),
+          notifies: Value(notifies),
+        ),
+      );
+      counter.reset();
+      await hooks.beforePage('calendar_checks');
+      await hooks.afterPage('calendar_checks', [applied(id)]);
+      await hooks.afterRun({SyncInvalidation.alerts});
+    }
+
+    test('reloads the check service, so the facade answers the pulled '
+        'row, and reads no event', () async {
+      await pullCheck('pulled');
+
+      expect([for (final c in CalendarChecks.all) c.id], ['pulled']);
+      expect(selectsOn('calendar_checks'), isNotEmpty);
+      expect(selectsOn('calendar_events'), isEmpty);
+      expect(selectsOn('calendar_event_absences'), isEmpty);
+      expect(selectsOn('calendar_category_profiles'), isEmpty);
+    });
+
+    test('asks a pass while a check notifies', () async {
+      await pullCheck('pulled', notifies: true);
+
+      expect(calls, ['reconcile']);
+    });
+
+    test('asks none while no check notifies', () async {
+      await pullCheck('pulled');
+
+      expect(calls, isEmpty);
+    });
+
+    test('asks one when the pulled row was the last check notifying, so the '
+        'pass takes its notice down', () async {
+      await db.calendarCheckDao.upsertCheck(
+        CalendarChecksCompanion(
+          id: const Value('loud'),
+          payload: Value(check('loud', notifies: true).encodePayload()),
+          notifies: const Value(true),
+        ),
+      );
+      await (await CalendarCheckService.forTesting(db)).reload();
+      expect(CalendarChecks.anyNotifying, isTrue);
+
+      await db.calendarCheckDao.softDeleteById('loud');
+      counter.reset();
+      await hooks.beforePage('calendar_checks');
+      await hooks.afterPage('calendar_checks', [applied('loud')]);
+      await hooks.afterRun({SyncInvalidation.alerts});
+
+      expect(CalendarChecks.all, isEmpty);
+      expect(calls, ['reconcile']);
+    });
+
+    test('beside a calendar page, reloads the checks and patches the event '
+        'cache, never reading it whole', () async {
+      await db.calendarCheckDao.upsertCheck(
+        CalendarChecksCompanion(
+          id: const Value('pulled'),
+          payload: Value(check('pulled').encodePayload()),
+        ),
+      );
+      counter.reset();
+
+      await hooks.beforePage('calendar_events');
+      await hooks.afterPage('calendar_events', [applied('gym')]);
+      await hooks.beforePage('calendar_checks');
+      await hooks.afterPage('calendar_checks', [applied('pulled')]);
+      await hooks.afterRun({
+        SyncInvalidation.calendar,
+        SyncInvalidation.alerts,
+      });
+
+      expect([for (final c in CalendarChecks.all) c.id], ['pulled']);
+      expect(selectsOn('calendar_events'), hasLength(1));
+      expect(selectsOn('calendar_events').single, contains(' IN '));
+      expect(selectsOn('calendar_event_absences'), isEmpty);
+    });
+  });
+
   test('a pulled event is one keyed read of the event table, patched into '
       'the cache and announced as current', () async {
     final now = DateTime.now();
@@ -280,13 +380,13 @@ void main() {
 
     expect(selectsOn('calendar_events'), hasLength(1));
     expect(selectsOn('calendar_event_absences'), hasLength(1));
-    // Every live service's whole table, once — eleven reads: no row names an
-    // owner, so the events never ask whose rows are a partner's; the
-    // templates, presets and views are not live here, so none is built to
-    // be read.
+    // Every live service's whole table, once — twelve reads, the checks'
+    // among them: no row names an owner, so the events never ask whose rows
+    // are a partner's; the templates, presets and views are not live here,
+    // so none is built to be read.
     expect(
       counter.selects,
-      hasLength(11),
+      hasLength(12),
       reason: counter.statements.join('\n'),
     );
     expect(calls, ['reconcile']);

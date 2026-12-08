@@ -6,11 +6,8 @@ import 'package:drift/drift.dart';
 /// `event_digests` column for column plus [notifies]: rules, period, start,
 /// left-out periods and notices ride one JSON blob ([payload],
 /// `CalendarCheck.encodePayload`) a newer build can extend. Born in its final
-/// shape, CRDT block and `owner_id` included, so the slice that joins it to
-/// sync changes no column. No index: fifty rows.
-///
-/// Stamped and never queued until then (record W): `CalendarCheckDao` takes
-/// `newStamp()` and nothing reaches `sync_outbox`.
+/// shape, CRDT block and `owner_id` included, so the slice that joined it to
+/// sync (**v60**) changed no column. No index: fifty rows.
 @DataClassName('CalendarCheckRow')
 class CalendarChecks extends Table {
   @override

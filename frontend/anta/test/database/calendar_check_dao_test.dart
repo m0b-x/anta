@@ -5,10 +5,10 @@ import 'package:anta/database/database.dart';
 
 import 'support/db_test_support.dart';
 
-/// `CalendarCheckDao`, `EventDigestDao` member for member with one
-/// difference that is the point of this slice: every write stamps and none
-/// queues (`docs/calendar-checks-roadmap.md` W), so `sync_outbox` never holds
-/// a `calendar_checks` row whatever the DAO does.
+/// `CalendarCheckDao`, `EventDigestDao` member for member, the outbox
+/// included since v60 (`docs/calendar-checks-roadmap.md` §4.12): every write
+/// that changes a row queues it, and a refused or unchanged one queues
+/// nothing.
 void main() {
   late AppDatabase db;
 
@@ -223,39 +223,76 @@ void main() {
     expect(imported.hlcTimestamp, isNotEmpty);
   });
 
-  Future<int> queuedInAll() async {
+  /// The `calendar_checks` entry under [id]: its stamp and op, or null.
+  Future<(String, String)?> entry(String id) async {
     final row = await db
-        .customSelect('SELECT COUNT(*) AS n FROM sync_outbox')
-        .getSingle();
-    return row.read<int>('n');
+        .customSelect(
+          'SELECT hlc, op FROM sync_outbox '
+          "WHERE table_name = 'calendar_checks' AND row_key = ?",
+          variables: [Variable<String>(id)],
+        )
+        .getSingleOrNull();
+    return row == null
+        ? null
+        : (row.read<String>('hlc'), row.read<String>('op'));
   }
 
-  test('no write of a check reaches sync_outbox', () async {
+  group('each write queues its row at the stamp it stored', () {
+    test('an insert and an edit queue an upsert', () async {
+      await db.calendarCheckDao.upsertCheck(check('c1'));
+      expect(await entry('c1'), ((await row('c1')).hlcTimestamp, 'upsert'));
+
+      await db.calendarCheckDao.upsertCheck(check('c1', name: 'Edited'));
+      expect(await entry('c1'), ((await row('c1')).hlcTimestamp, 'upsert'));
+      expect(await queued('calendar_checks'), 1, reason: 'one entry per row');
+    });
+
+    test('a pause queues an upsert', () async {
+      await db.calendarCheckDao.upsertCheck(check('c1'));
+
+      await db.calendarCheckDao.setEnabled('c1', false);
+
+      expect(await entry('c1'), ((await row('c1')).hlcTimestamp, 'upsert'));
+    });
+
+    test('a delete queues a tombstone, and a resurrection an upsert', () async {
+      await db.calendarCheckDao.upsertCheck(check('c1'));
+
+      await db.calendarCheckDao.softDeleteById('c1');
+      expect(await entry('c1'), ((await row('c1')).hlcTimestamp, 'tombstone'));
+
+      await db.calendarCheckDao.upsertCheck(check('c1'));
+      expect(await entry('c1'), ((await row('c1')).hlcTimestamp, 'upsert'));
+    });
+
+    test('an import queues every row it stored', () async {
+      await db.calendarCheckDao.importAll([
+        for (final id in ['i1', 'i2'])
+          check(id).copyWith(
+            createdAt: Value(DateTime(2026)),
+            updatedAt: Value(DateTime(2026)),
+          ),
+      ]);
+
+      expect(await entry('i1'), ((await row('i1')).hlcTimestamp, 'upsert'));
+      expect(await entry('i2'), ((await row('i2')).hlcTimestamp, 'upsert'));
+    });
+  });
+
+  test('a refused or unchanged write queues nothing', () async {
     final dao = db.calendarCheckDao;
-    final before = await queuedInAll();
     await dao.upsertCheck(check('c1'));
-    await dao.upsertCheck(check('c1', name: 'Edited'));
-    await dao.setEnabled('c1', false);
-    await dao.softDeleteById('c1');
+    await dao.upsertCheck(check('gone'));
+    await dao.softDeleteById('gone');
+    await db.customStatement('DELETE FROM sync_outbox');
+
     await dao.upsertCheck(check('c1'));
-    await dao.importAll([
-      check('i1').copyWith(
-        createdAt: Value(DateTime(2026)),
-        updatedAt: Value(DateTime(2026)),
-      ),
-    ]);
-    await dao.deleteAll();
+    await dao.setEnabled('c1', true);
+    await dao.setEnabled('missing', false);
+    await dao.softDeleteById('missing');
+    await dao.softDeleteById('gone');
+    await dao.setEnabled('gone', false);
 
     expect(await queued('calendar_checks'), 0);
-    expect(
-      await queuedInAll(),
-      before,
-      reason: 'no entry under any other name either',
-    );
-    // The query is not vacuous: the digests' twin write is queued under it.
-    await db.eventDigestDao.upsertDigest(
-      const EventDigestsCompanion(id: Value('d1'), payload: Value('{}')),
-    );
-    expect(await queued('event_digests'), 1);
   });
 }

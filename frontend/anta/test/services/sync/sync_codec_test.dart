@@ -13,6 +13,7 @@ import 'package:anta/database/crdt/hlc.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/migrations/database_schema.dart';
 import 'package:anta/models/note_metadata.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
 import 'package:anta/services/category_service.dart';
@@ -30,6 +31,7 @@ import 'package:anta/services/sync/sync_table_binding.dart';
 import 'package:anta/services/sync/sync_tables.dart';
 import 'package:anta/services/sync/tables/calendar_categories_binding.dart';
 import 'package:anta/services/sync/tables/calendar_category_alerts_binding.dart';
+import 'package:anta/services/sync/tables/calendar_checks_binding.dart';
 import 'package:anta/services/sync/tables/calendar_category_profiles_binding.dart';
 import 'package:anta/services/sync/tables/calendar_event_absences_binding.dart';
 import 'package:anta/services/sync/tables/calendar_event_alerts_binding.dart';
@@ -1685,6 +1687,33 @@ void main() {
   );
 
   calendarTable(
+    const CalendarChecksBinding(),
+    key: 'k1',
+    row: ({bool deleted = false}) => CalendarCheckRow(
+      id: 'k1',
+      name: 'Cardio',
+      payload: '{"v":1,"rules":[],"fromTheFuture":true}',
+      enabled: false,
+      notifies: true,
+      sortOrder: 4,
+      createdAt: created,
+      updatedAt: updated,
+      hlcTimestamp: hlc,
+      deviceId: 'dev-a',
+      version: 5,
+      isDeleted: deleted,
+      deletedAt: deleted ? deletedAt : null,
+      ownerId: uid,
+    ),
+    insert: (row) => db.into(db.calendarChecks).insert(row),
+    exported: () async =>
+        (await (await CalendarCheckService.forTesting(db)).exportData()).single,
+    requiredKey: 'notifies',
+    mismatched: const {'id': 'another-row'},
+    reset: CalendarCheckService.reset,
+  );
+
+  calendarTable(
     const CalendarFilterPresetsBinding(),
     key: 'p1',
     row: ({bool deleted = false}) => CalendarFilterPresetRow(
@@ -1912,7 +1941,8 @@ const String _wireChanged =
 /// read as false where absent, and a build before it that edits the list
 /// pushes it back without the key — D14 of
 /// `docs/vocabulary-autocomplete-rework-roadmap.md` accepts that over
-/// pausing every such build as outdated.
+/// pausing every such build as outdated. So is `calendar_checks` (schema
+/// v60), a table a build before it has no binding for and never pulls.
 const Map<String, Set<String>> _wireKeys = {
   'content_chunks': {'hash', 'gz', 'length'},
   'calendar_categories': {
@@ -2054,6 +2084,17 @@ const Map<String, Set<String>> _wireKeys = {
     'name',
     'payload',
     'enabled',
+    'sortOrder',
+    'createdAtMs',
+    'updatedAtMs',
+    'ownerId',
+  },
+  'calendar_checks': {
+    'id',
+    'name',
+    'payload',
+    'enabled',
+    'notifies',
     'sortOrder',
     'createdAtMs',
     'updatedAtMs',

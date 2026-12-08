@@ -32,6 +32,7 @@ void main() {
       'calendar_category_alerts',
       'calendar_category_profiles',
       'event_digests',
+      'calendar_checks',
       'calendar_filter_presets',
       'overview_views',
       'folders',

@@ -1,25 +1,18 @@
 import 'package:drift/drift.dart';
 
+import '../crdt/crdt_merge.dart';
 import '../crdt/crdt_write.dart';
+import '../crdt/merge_outcome.dart';
 import '../database.dart';
 import '../tables/calendar_checks_table.dart';
 
 part 'calendar_check_dao.g.dart';
 
 /// All CRDT stamping for `calendar_checks` lives here, never in the service
-/// — [EventDigestDao] member for member, so the table merges like the other
-/// saved lists once it syncs.
-///
-/// Every write stamps with `db.newStamp()` and **queues nothing**: until the
-/// checks rework's last slice no check may reach `sync_outbox`, whose pusher
-/// ends its run on an entry no binding answers
-/// (`docs/calendar-checks-roadmap.md` W, §4.12). That slice moves these
-/// writes to `stampLocal` and queues the rows written meanwhile.
-///
-/// Queueing is what stores the clock, so until then every write stores it
-/// itself ([CrdtWrite.persistClock], `sync_metadata` only, in the write's
-/// transaction): otherwise a restart with the wall clock set back would
-/// stamp a check's next edit below the stamp its row already carries.
+/// — [EventDigestDao] member for member, the outbox included (**v60**,
+/// `docs/calendar-checks-roadmap.md` §4.12): every write queues its row, and
+/// the rows written before v60 were queued by that step. Conflicts are the
+/// row's last write.
 @DriftAccessor(tables: [CalendarChecks])
 class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
     with _$CalendarCheckDaoMixin {
@@ -61,8 +54,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
       final now = DateTime.now();
 
       if (existing == null) {
-        final stamp = db.newStamp();
-        await db.persistClock();
+        final stamp = await db.stampLocal(calendarChecks, id);
         await into(calendarChecks).insert(
           entry.copyWith(
             createdAt: entry.createdAt.present ? entry.createdAt : Value(now),
@@ -78,8 +70,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
       }
 
       if (!existing.isDeleted && db.changesNothing(existing, entry)) return;
-      final stamp = db.newStamp();
-      await db.persistClock();
+      final stamp = await db.stampLocal(calendarChecks, id);
       await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
         entry.copyWith(
           createdAt: const Value.absent(),
@@ -107,8 +98,7 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
           existing.enabled == enabled) {
         return;
       }
-      final stamp = db.newStamp();
-      await db.persistClock();
+      final stamp = await db.stampLocal(calendarChecks, id);
       await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
         CalendarChecksCompanion(
           enabled: Value(enabled),
@@ -129,8 +119,11 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
       if (existing == null || existing.isDeleted) return;
 
       final now = DateTime.now();
-      final stamp = db.newStamp();
-      await db.persistClock();
+      final stamp = await db.stampLocal(
+        calendarChecks,
+        id,
+        op: OutboxOp.tombstone,
+      );
       await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
         CalendarChecksCompanion(
           isDeleted: const Value(true),
@@ -156,18 +149,18 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
 
   /// Inserts checks while preserving the caller's audit fields; identity is
   /// stamped **fresh** — a backup is not a sync channel. One batch for the
-  /// whole archive.
+  /// whole archive, each row queued in it as any new local row is.
   Future<void> importAll(List<CalendarChecksCompanion> entries) {
     if (entries.isEmpty) return Future.value();
     return transaction(() async {
       final stamps = [for (final _ in entries) db.newStamp()];
-      await db.persistClock();
       await batch((b) {
         for (var i = 0; i < entries.length; i++) {
+          final entry = entries[i];
           final stamp = stamps[i];
           b.insert(
             calendarChecks,
-            entries[i].copyWith(
+            entry.copyWith(
               hlcTimestamp: Value(stamp.hlc),
               deviceId: Value(stamp.deviceId),
               version: const Value(1),
@@ -176,8 +169,59 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
             ),
             mode: InsertMode.insertOrReplace,
           );
+          db.enqueueIn(b, calendarChecks, entry.id.value, stamp.hlc);
         }
       });
+    });
+  }
+
+  /// The rows under [ids], tombstones included: the sync push sends the
+  /// tombstone a delete queued, so it reads past the live-row filter.
+  Future<List<CalendarCheckRow>> getByIdsIncludingDeleted(List<String> ids) {
+    if (ids.isEmpty) return Future.value(const []);
+    return (select(calendarChecks)..where((t) => t.id.isIn(ids))).get();
+  }
+
+  /// Merges one remote check on the contract of [CrdtMerge.mergeRemoteRow],
+  /// its payload verbatim — [EventDigestDao.mergeRemoteDigest]'s twin. A
+  /// tombstone writes the stamps, the deletion and the owner and keeps the
+  /// rest; what the planner arms follows from the pass the sync hooks ask,
+  /// never from here.
+  Future<MergeOutcome> mergeRemoteCheck(
+    CalendarCheckRow remote, {
+    String? floor,
+  }) {
+    return transaction(() async {
+      final local = await _byId(remote.id);
+      return CrdtMerge.mergeRemoteRow(
+        db,
+        table: calendarChecks,
+        rowKey: remote.id,
+        remoteHlc: remote.hlcTimestamp,
+        localHlc: local?.hlcTimestamp,
+        floor: floor,
+        insert: () => into(calendarChecks).insert(remote),
+        overwrite: (applied) async {
+          if (remote.isDeleted) {
+            await (update(
+              calendarChecks,
+            )..where((t) => t.id.equals(remote.id))).write(
+              CalendarChecksCompanion(
+                hlcTimestamp: Value(remote.hlcTimestamp),
+                deviceId: Value(remote.deviceId),
+                version: Value(remote.version),
+                isDeleted: const Value(true),
+                deletedAt: Value(remote.deletedAt),
+                updatedAt: CrdtMerge.tombstoneUpdatedAt(remote.deletedAt),
+                ownerId: Value(remote.ownerId),
+              ),
+            );
+          } else {
+            await update(calendarChecks).replace(remote);
+          }
+          return applied;
+        },
+      );
     });
   }
 

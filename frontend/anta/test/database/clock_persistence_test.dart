@@ -219,9 +219,8 @@ void main() {
       expect(reopened.hlc.seedAhead, greaterThan(Duration.zero));
     });
 
-    // A check queues nothing until the checks' sync slice
-    // (`docs/calendar-checks-roadmap.md` W), so each of its writes has to
-    // store the clock itself.
+    // Every write of a check stores the clock with the entry it queues (v60,
+    // `docs/calendar-checks-roadmap.md` §4.12), the import's batch included.
     CalendarChecksCompanion check(String id, String name) =>
         CalendarChecksCompanion(
           id: Value(id),
@@ -283,10 +282,6 @@ void main() {
 
         final after = await checkStamp(reopened);
         expect(after.compareTo(stored), greaterThan(0));
-        final outbox = await reopened
-            .customSelect('SELECT COUNT(*) AS n FROM sync_outbox')
-            .getSingle();
-        expect(outbox.read<int>('n'), 0, reason: 'the clock, never the queue');
       });
     }
 

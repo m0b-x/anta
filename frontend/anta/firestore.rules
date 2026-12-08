@@ -390,8 +390,8 @@ service cloud.firestore {
             'calendar_category_profiles', 'calendar_event_occurrences', 'calendar_event_absences',
             'calendar_event_skips', 'calendar_event_alerts',
             'calendar_event_templates', 'calendar_filter_presets',
-            'overview_views', 'event_digests', 'vocabularies', 'vocabulary_items',
-            'content_chunks'];
+            'overview_views', 'event_digests', 'calendar_checks', 'vocabularies',
+            'vocabulary_items', 'content_chunks'];
         }
         // A chunk document (wire 46): immutable text under its hash, never a
         // tombstone, its gzip'd UTF-8 under `gz` no larger than the largest

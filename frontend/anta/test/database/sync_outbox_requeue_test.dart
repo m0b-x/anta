@@ -39,10 +39,6 @@ void main() {
   test('the registry names exactly the tables with a row stamp', () async {
     final stamped = <String>{};
     for (final table in await tableNames(db)) {
-      // Stamped now, it joins the sync in the checks rework's last slice,
-      // which removes this exemption (`docs/calendar-checks-roadmap.md`
-      // §4.12).
-      if (table == 'calendar_checks') continue;
       final columns = await db.customSelect('PRAGMA table_info($table)').get();
       if (columns.any((c) => c.read<String>('name') == 'hlc_timestamp')) {
         stamped.add(table);
@@ -50,7 +46,7 @@ void main() {
     }
 
     expect({for (final t in syncedTables) t.name}, stamped);
-    expect(syncedTables, hasLength(19));
+    expect(syncedTables, hasLength(20));
     expect(
       [
         for (final t in syncedTables)

@@ -1,5 +1,6 @@
 import 'sync_table_binding.dart';
 import 'tables/calendar_categories_binding.dart';
+import 'tables/calendar_checks_binding.dart';
 import 'tables/calendar_category_alerts_binding.dart';
 import 'tables/calendar_category_profiles_binding.dart';
 import 'tables/calendar_event_absences_binding.dart';
@@ -44,6 +45,7 @@ const List<SyncTableBinding<Object>> syncTableBindings = [
   CalendarCategoryAlertsBinding(),
   CalendarCategoryProfilesBinding(),
   EventDigestsBinding(),
+  CalendarChecksBinding(),
   CalendarFilterPresetsBinding(),
   OverviewViewsBinding(),
   FoldersBinding(),

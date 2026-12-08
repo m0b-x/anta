@@ -303,6 +303,11 @@ class DatabaseMigrations {
       toVersion: DatabaseSchema.v59CalendarChecks,
       migrate: _migrateV58ToV59,
     ),
+    Migration(
+      fromVersion: DatabaseSchema.v59CalendarChecks,
+      toVersion: DatabaseSchema.v60CalendarChecksSync,
+      migrate: _migrateV59ToV60,
+    ),
   ];
 
   Future<void> runMigrations(Migrator m, int from, int to) async {
@@ -2521,5 +2526,32 @@ class DatabaseMigrations {
         PRIMARY KEY ("id")
       )
     ''');
+  }
+
+  /// v59→v60: `calendar_checks` joins the sync
+  /// (`docs/calendar-checks-roadmap.md` §4.12). Its writes stamped and
+  /// queued nothing until now, so every row already stored is queued here at
+  /// the stamp it carries, as the write that stored it would have queued it:
+  /// `tombstone` for a deleted row, `upsert` for the rest — the v49 entry
+  /// shape, `enqueued_at` in unix seconds. Nothing is stamped: the rows did
+  /// not change, and the clock already stood above their stamps.
+  ///
+  /// Frozen at this version, raw SQL rather than `CrdtWrite`. Idempotent: an
+  /// entry already queued for a row moves only to a newer stamp, so a re-run
+  /// adds none.
+  Future<void> _migrateV59ToV60(Migrator m, GeneratedDatabase db) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    // `WHERE true`: without a WHERE, SQLite reads the upsert's `ON` as a
+    // join constraint of the SELECT.
+    await _db.customStatement(
+      'INSERT INTO sync_outbox (table_name, row_key, hlc, op, enqueued_at) '
+      "SELECT 'calendar_checks', id, hlc_timestamp, "
+      "CASE WHEN is_deleted = 1 THEN 'tombstone' ELSE 'upsert' END, ? "
+      'FROM calendar_checks WHERE true '
+      'ON CONFLICT (table_name, row_key) DO UPDATE SET hlc = excluded.hlc, '
+      'op = excluded.op, enqueued_at = excluded.enqueued_at, republish = 0 '
+      'WHERE excluded.hlc > sync_outbox.hlc',
+      [now],
+    );
   }
 }

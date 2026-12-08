@@ -314,6 +314,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     if (touched.contains(SyncInvalidation.shareMarks)) {
       await _guard('share marks', _refreshShareMarks);
     }
+    final notifiedBefore = await _checksNotifiedBefore(scope.tables);
     if (touched.contains(SyncInvalidation.calendar)) {
       await _guard('calendar reload', () => _reloadCalendar(scope));
     } else if (touched.contains(SyncInvalidation.alerts)) {
@@ -322,7 +323,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     }
     if ((touched.contains(SyncInvalidation.calendar) ||
             touched.contains(SyncInvalidation.alerts)) &&
-        await _replans(scope.tables)) {
+        (notifiedBefore || await _replans(scope.tables))) {
       await _guard('alert reconcile', _reconcileAlerts);
     }
     // The counters reloaded after their own pages; the values of notes a pull
@@ -404,16 +405,33 @@ class AppSyncApplyHooks implements SyncApplyHooks {
 
   /// Whether this run's rows can change what the alert planner arms: every
   /// calendar row can, except a presence mark and a category's profile, which
-  /// only a report digest's words and a check's verdict read — those re-plan
-  /// under `AlertScheduler.reportDigestOrCheckNotifies`, the rule the
-  /// scheduler and a local mark apply. A run whose tables are unknown
-  /// re-plans, as every run did.
-  /// An answer that cannot be read re-plans too: a pass too many costs time,
-  /// a pass too few a stale digest.
+  /// only a report digest's words and a check's verdict read, and a check,
+  /// which arms only while one notifies — those re-plan under
+  /// `AlertScheduler.reportDigestOrCheckNotifies`, the rule the scheduler, a
+  /// local mark and a local write of a check apply. A run whose tables are
+  /// unknown re-plans, as every run did.
   Future<bool> _replans(Set<String>? tables) async {
-    if (tables == null || !tables.every(_reportOnlyTables.contains)) {
-      return true;
+    if (tables == null || !tables.every(_underTheRule)) return true;
+    return _ruleHolds();
+  }
+
+  /// [_replans]' rule as it stood before this run's reload, for a run that
+  /// merged checks: a check that stopped notifying — its last notice off,
+  /// paused, deleted on another device — needs the pass that takes its
+  /// notice down, which a rule read only after the reload would not ask. A
+  /// local write of a check asks on either side of the write alike.
+  Future<bool> _checksNotifiedBefore(Set<String>? tables) async {
+    if (tables == null ||
+        !tables.contains(_checksTable) ||
+        !tables.every(_underTheRule)) {
+      return false;
     }
+    return _ruleHolds();
+  }
+
+  /// An answer that cannot be read re-plans: a pass too many costs time, a
+  /// pass too few a stale digest or notice.
+  Future<bool> _ruleHolds() async {
     try {
       return await _reportDigestOrCheckNotifies();
     } catch (error, stack) {
@@ -496,13 +514,22 @@ class AppSyncApplyHooks implements SyncApplyHooks {
 
   static const _eventsTable = 'calendar_events';
 
+  /// A check's own table: it arms only its own notices, so it re-plans under
+  /// the rule beside the two below (see [_replans]).
+  static const _checksTable = 'calendar_checks';
+
   /// The two tables whose rows arm nothing (see [_replans]).
   static const _reportOnlyTables = {
     'calendar_event_absences',
     'calendar_category_profiles',
   };
 
-  /// Every table the calendar reload has a service for.
+  static bool _underTheRule(String table) =>
+      table == _checksTable || _reportOnlyTables.contains(table);
+
+  /// Every table the calendar reload has a service for. The checks are
+  /// among them so a run that merged one reloads the check service alone,
+  /// never the event cache whole.
   static const _calendarTables = {
     'calendar_categories',
     'calendar_category_profiles',
@@ -514,6 +541,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     'calendar_event_alerts',
     'calendar_category_alerts',
     'event_digests',
+    _checksTable,
     'calendar_filter_presets',
     'overview_views',
   };
@@ -584,6 +612,9 @@ class AppSyncApplyHooks implements SyncApplyHooks {
       if (touched('event_digests'))
         'digests': () async =>
             (await EventDigestService.getInstance()).reload(),
+      if (touched(_checksTable))
+        'checks': () async =>
+            (await CalendarCheckService.getInstance()).reload(),
       if (touched('calendar_filter_presets'))
         'filter presets': FilterPresetService.refreshAfterSync,
       if (touched('overview_views'))
@@ -595,16 +626,17 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     );
   }
 
-  /// The two alert services, then the same signal the calendar reload ends
-  /// on: an alerts-only pull arms new alerts, and an open calendar page or
-  /// Alerts hub would otherwise keep the badges it was built with until an
-  /// unrelated change forced an emit — the phone ringing for something the
-  /// screen does not show (R78). The event cache is untouched by an alert
-  /// row, so the signal vouches for it.
+  /// The alert services and the checks, then the same signal the calendar
+  /// reload ends on: an alerts-only pull arms new alerts, and an open
+  /// calendar page or Alerts hub would otherwise keep the badges it was
+  /// built with until an unrelated change forced an emit — the phone ringing
+  /// for something the screen does not show (R78). The event cache is
+  /// untouched by an alert row or a check, so the signal vouches for it.
   static Future<void> _appReloadAlerts() async {
     await _reloadEach({
       'alerts': () async => (await EventAlertService.getInstance()).reload(),
       'digests': () async => (await EventDigestService.getInstance()).reload(),
+      'checks': () async => (await CalendarCheckService.getInstance()).reload(),
     });
     CalendarEventService.notifyExternalChange(cacheCurrent: true);
   }

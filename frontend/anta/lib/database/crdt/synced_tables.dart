@@ -103,6 +103,7 @@ const List<SyncedTable> syncedTables = [
   SyncedTable('calendar_filter_presets'),
   SyncedTable('overview_views'),
   SyncedTable('event_digests'),
+  SyncedTable('calendar_checks'),
   SyncedTable('vocabularies'),
   SyncedTable('vocabulary_items'),
 ];

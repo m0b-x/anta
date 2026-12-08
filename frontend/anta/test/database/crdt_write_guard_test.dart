@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:anta/database/crdt/synced_tables.dart';
-
 /// Guards the one route a synced write takes: every HLC a local write stamps
 /// comes from `CrdtWrite` (`lib/database/crdt/crdt_write.dart`), the only code
 /// that also queues the row in `sync_outbox`.
@@ -78,12 +76,14 @@ void main() {
 
   /// The migration steps that queue rows: the v45 sweep tombstones skip rows
   /// and the v49 sweep the counter values of tombstoned notes (S20), each as
-  /// this device's own edit, which must reach the space — a backfill queues
+  /// this device's own edit, which must reach the space, and v60 queues the
+  /// checks stored before their table joined the sync — a backfill queues
   /// nothing. Frozen raw SQL, since a step never calls a helper that follows
   /// the live schema; every other step stays schema-only.
   const outboxSteps = {
     ('lib/database/migrations/database_migrations.dart', '_migrateV44ToV45'),
     ('lib/database/migrations/database_migrations.dart', '_migrateV48ToV49'),
+    ('lib/database/migrations/database_migrations.dart', '_migrateV59ToV60'),
   };
 
   final units = [
@@ -240,19 +240,9 @@ void main() {
     };
     bool queues(_Unit unit) => enqueues.hasMatch(unit.text);
 
-    // Stamped now, it joins the sync in the checks rework's last slice
-    // (`docs/calendar-checks-roadmap.md` §4.12): the exemption lasts only
-    // while the table is unregistered, so that slice's registration ends it.
-    final checksUnsynced = syncedTables.every(
-      (t) => t.name != 'calendar_checks',
-    );
     final strays = <String>[];
     for (final unit in units) {
       if (may(unit).contains(_May.clock)) continue;
-      if (checksUnsynced &&
-          unit.path == 'lib/database/daos/calendar_check_dao.dart') {
-        continue;
-      }
       if (!RegExp(r'\b(newStamp|seedStamp) ?\(').hasMatch(unit.text)) {
         continue;
       }

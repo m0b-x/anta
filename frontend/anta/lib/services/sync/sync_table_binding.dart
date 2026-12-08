@@ -26,8 +26,8 @@ enum SyncInvalidation {
   /// presets and overview views.
   calendar,
 
-  /// The alert services — event alerts, category alerts, digests — after
-  /// which the device-local `alert_registrations` are reconciled.
+  /// The alert services — event alerts, category alerts, digests, checks —
+  /// after which the device-local `alert_registrations` are reconciled.
   alerts,
 
   /// The share marks of this database's own rows, which the shared reader

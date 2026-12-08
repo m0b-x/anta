@@ -59,8 +59,11 @@ void main() {
     notifies: const Value(true),
   );
 
-  test('the schema is at v59 and the sync wire stays at 48', () {
-    expect(DatabaseSchema.currentVersion, DatabaseSchema.v59CalendarChecks);
+  test('the schema is at v59 or past it and the sync wire stays at 48', () {
+    expect(
+      DatabaseSchema.currentVersion,
+      greaterThanOrEqualTo(DatabaseSchema.v59CalendarChecks),
+    );
     expect(DatabaseSchema.syncSchemaVersion, 48);
   });
 
