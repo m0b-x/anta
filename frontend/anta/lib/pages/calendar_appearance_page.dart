@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -9,6 +11,7 @@ import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
+import '../services/alert_scheduler.dart';
 import '../services/calendar_palette_service.dart';
 import '../services/settings_service.dart';
 import '../utils/custom_snackbar.dart';
@@ -38,7 +41,18 @@ import '../widgets/value_change_highlight.dart';
 /// drawer — which is why its [NavDestinationKind] does not reopen the drawer
 /// on pop.
 class CalendarAppearancePage extends StatefulWidget {
-  const CalendarAppearancePage({super.key});
+  const CalendarAppearancePage({super.key})
+    : _reconcile = AlertScheduler.reconcileAllQuietly;
+
+  /// The page over a stand-in for the scheduler, `AlertSettingsPage`'s seam:
+  /// a widget suite cannot run a reconcile pass.
+  @visibleForTesting
+  const CalendarAppearancePage.forTesting({
+    super.key,
+    required Future<void> Function(AlertReconcileReason reason) reconcile,
+  }) : _reconcile = reconcile;
+
+  final Future<void> Function(AlertReconcileReason reason) _reconcile;
 
   @override
   State<CalendarAppearancePage> createState() => _CalendarAppearancePageState();
@@ -159,6 +173,16 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
     _onHapticFeedback();
     setState(() => _appearance = _appearance.copyWith(weekStart: next));
     await _settings?.setCalendarWeekStart(next);
+    _afterWeekStartWritten();
+  }
+
+  /// A weekly check's periods and a weekly report digest's span are cut on
+  /// the week start and fixed when armed, so a new one asks for a pass under
+  /// the rule a presence mark follows. Unawaited: the page never waits on
+  /// the platform. Nothing else on this page reaches an armed alert.
+  void _afterWeekStartWritten() {
+    if (!AlertScheduler.reportDigestOrCheckNotifies) return;
+    unawaited(widget._reconcile(AlertReconcileReason.eventChanged));
   }
 
   /// One handler for every dot in the accent row: a swatch, a colour just
@@ -834,9 +858,11 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
       maxDayBars: SettingsKeys.defaultCalendarMaxDayBars,
       maxDayRailMarks: SettingsKeys.defaultCalendarMaxDayRailMarks,
     );
+    final weekStartMoves = _appearance.weekStart != defaults.weekStart;
     await _settings?.setCalendarTodayStyle(defaults.todayStyle);
     await _settings?.setCalendarMarkerStyle(defaults.markerStyle);
     await _settings?.setCalendarWeekStart(defaults.weekStart);
+    if (weekStartMoves) _afterWeekStartWritten();
     await _settings?.setCalendarAccentColor(defaults.accentColorValue);
     await _settings?.setCalendarHighlightWeekends(defaults.highlightWeekends);
     await _settings?.setCalendarShowWeekNumbers(defaults.showWeekNumbers);

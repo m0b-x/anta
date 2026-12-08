@@ -15,6 +15,7 @@ import '../../models/calendar_appearance.dart';
 import '../../models/calendar_check.dart';
 import '../../models/calendar_check_report.dart';
 import '../../models/calendar_event.dart';
+import '../../services/alert_scheduler.dart';
 import '../../services/calendar_check_report_service.dart';
 import '../../services/calendar_check_service.dart';
 import '../../services/settings_service.dart';
@@ -59,6 +60,8 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// slice. A suite
   /// with no binding passes a [nextFrame] that completes at once, and a
   /// [sliceClock] that ends a slice after a known number of reads.
+  /// [allAlertsReconciler] is the pass a spent or forgiven pattern asks for
+  /// ([_heedSpent]), the calendar bloc's seam.
   CalendarChecksBloc({
     required CalendarCheckReportService service,
     required CalendarBloc calendar,
@@ -67,6 +70,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     DateTime Function()? clock,
     Future<void> Function()? nextFrame,
     Duration Function()? sliceClock,
+    AllAlertsReconciler? allAlertsReconciler,
   }) : _service = service,
        _calendarBloc = calendar,
        _settingsSeed = settings,
@@ -74,6 +78,8 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
        _clock = clock ?? DateTime.now,
        _nextFrame = nextFrame ?? _endOfFrame,
        _sliceClock = sliceClock ?? _stopwatch(),
+       _reconcileAllAlerts =
+           allAlertsReconciler ?? AlertScheduler.reconcileAllQuietly,
        super(const ChecksLoading()) {
     // Listened to at once: a seed that fails before the page opens would
     // otherwise surface as an uncaught error.
@@ -96,6 +102,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   final DateTime Function() _clock;
   final Future<void> Function() _nextFrame;
   final Duration Function() _sliceClock;
+  final AllAlertsReconciler _reconcileAllAlerts;
   late final StreamSubscription<CalendarPageState> _calendarSubscription;
   late final StreamSubscription<void> _storeSubscription;
 
@@ -128,6 +135,10 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// reads is published from, and so the one a write goes through. Null
   /// with no seed and after a seed failed: a write is then refused.
   CalendarCheckService? _store;
+
+  /// The [CheckNumberReader.spentRevision] this bloc last heard of, from the
+  /// moment it was built: a move before then is not its to report.
+  int _spentSeen = CheckNumberReader.spentRevision;
 
   /// What the list being read or shown was made from: a context that moves
   /// none of it lists the same, so nothing new is emitted. Null once a fold
@@ -671,6 +682,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       _advance(run, over);
       if (CheckNumberReader.spentRevision != spent &&
           run.refolds < _mostRefolds) {
+        _heedSpent();
         final context = _context();
         if (context != null) _lastKey = _keyOf(context);
         final checks = CalendarChecks.all;
@@ -812,6 +824,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   }
 
   _FoldKey _keyOf(_Context context) {
+    _heedSpent();
     final calendar = context.calendar;
     return _FoldKey(
       events: calendar.allEvents,
@@ -827,6 +840,20 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       weekStart: context.weekStart,
       timeframe: context.timeframe,
     );
+  }
+
+  /// A pattern spent (AW) or forgiven changes a check's verdict, and an
+  /// armed notice was worded with the old one: so a move of the revision
+  /// asks for one pass, once, while a check notifies. Heard where a fold key
+  /// is taken and where a read restarts its run — a pattern spent on this
+  /// page, on a check's page (the list folds again when it is left) or
+  /// forgiven in the rule sheet. Unawaited: the list never waits on it.
+  void _heedSpent() {
+    final revision = CheckNumberReader.spentRevision;
+    if (revision == _spentSeen) return;
+    _spentSeen = revision;
+    if (!CalendarChecks.anyNotifying) return;
+    unawaited(_reconcileAllAlerts(AlertReconcileReason.eventChanged));
   }
 
   @override

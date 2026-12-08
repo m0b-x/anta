@@ -21,6 +21,7 @@ import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/services/alert_scheduler.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
@@ -310,6 +311,7 @@ void main() {
     SettingsService? settingsFrom,
     FutureOr<CalendarCheckService>? checks,
     DateTime Function()? now,
+    AllAlertsReconciler? reconcile,
   }) => CalendarChecksBloc(
     service: service,
     calendar: calendar,
@@ -318,6 +320,7 @@ void main() {
     clock: now ?? clock,
     nextFrame: frames.next,
     sliceClock: ticking(slice),
+    allAlertsReconciler: reconcile,
   );
 
   void loadCalendar([CalendarPageLoaded? state]) {
@@ -1063,6 +1066,98 @@ void main() {
         reason: 'read again from its first check, the list stays on screen',
       );
     });
+
+    group('asks an alert pass', () {
+      const on = CheckNotice(on: true, offset: 1, minute: 540);
+      final asked = <AlertReconcileReason>[];
+      late CalendarChecksBloc bloc;
+
+      setUp(() {
+        asked.clear();
+        bloc = build(
+          _RecordingService(),
+          reconcile: (reason) async => asked.add(reason),
+        );
+      });
+
+      tearDown(() => bloc.close());
+
+      test(
+        'once while a check notifies, and not again on the next fold',
+        () async {
+          seed([weekly.copyWith(result: on), slow]);
+
+          await openReady(bloc, calendarState: logged);
+          expect(
+            ready(bloc).summaries.last.block,
+            CheckBlock.slowPattern,
+            reason: 'the pattern was spent during the read',
+          );
+          expect(asked, [AlertReconcileReason.eventChanged]);
+
+          bloc.add(const ChecksStoreChanged());
+          await pumpEventQueue();
+          expect(asked, hasLength(1));
+        },
+      );
+
+      test('never while no check notifies', () async {
+        seed([weekly, slow]);
+
+        await openReady(bloc, calendarState: logged);
+        expect(ready(bloc).summaries.last.block, CheckBlock.slowPattern);
+        expect(asked, isEmpty);
+      });
+    });
+  });
+
+  group('a pattern spent before the list bloc was built', () {
+    const pattern = CheckNumber(
+      mode: CheckNumberMode.pattern,
+      key: r'(\d).*x|(\d)',
+    );
+    final asked = <AlertReconcileReason>[];
+    late CalendarChecksBloc bloc;
+
+    setUp(() {
+      final reader = CheckNumberReader.of(pattern);
+      for (var i = 0; i < CheckMetrics.patternRanOutLimit; i++) {
+        reader.read('${'1' * 1000}$i');
+      }
+      asked.clear();
+      bloc = build(
+        _RecordingService(),
+        reconcile: (reason) async => asked.add(reason),
+      );
+    });
+
+    tearDown(() => bloc.close());
+
+    test('asks no alert pass on its first fold', () async {
+      expect(CheckNumberReader.spentRevision, greaterThan(0));
+      seed([weekly.copyWith(result: const CheckNotice(on: true))]);
+
+      await openReady(bloc);
+
+      expect(asked, isEmpty);
+    });
+
+    test(
+      'forgiven, asks one on the next fold while a check notifies',
+      () async {
+        seed([weekly.copyWith(result: const CheckNotice(on: true))]);
+        await openReady(bloc);
+        expect(asked, isEmpty);
+
+        final spent = CheckNumberReader.spentRevision;
+        CheckNumberReader.of(pattern).forgive();
+        expect(CheckNumberReader.spentRevision, spent + 1);
+        bloc.add(const ChecksStoreChanged());
+        await pumpEventQueue();
+
+        expect(asked, [AlertReconcileReason.eventChanged]);
+      },
+    );
   });
 
   // A text on three days of each of the last two weeks, read by a pattern:

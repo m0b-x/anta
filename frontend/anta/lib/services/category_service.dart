@@ -427,8 +427,20 @@ class CategoryService {
   /// False, too, for a partner's category, refused before anything is
   /// stamped ([CalendarCategoryDao.updateCategory]): the database would turn
   /// the write into nothing, and "saved" would be a lie.
-  Future<bool> updateCategory(CalendarCategory category) {
-    return _serialize(() => _persistUpdate(category));
+  ///
+  /// A written row asks for an alert pass under
+  /// [AlertScheduler.reportDigestOrCheckNotifies], [deleteCategory]'s way —
+  /// once the link has completed, unawaited: a check's notice wears its
+  /// first category's tint and glyph and, unnamed, is titled from its
+  /// categories, and a report digest names them, all fixed when armed.
+  Future<bool> updateCategory(CalendarCategory category) async {
+    final written = await _serialize(() => _persistUpdate(category));
+    if (written && AlertScheduler.reportDigestOrCheckNotifies) {
+      unawaited(
+        AlertScheduler.reconcileAllQuietly(AlertReconcileReason.eventChanged),
+      );
+    }
+    return written;
   }
 
   Future<bool> _persistUpdate(CalendarCategory category) async {

@@ -11,6 +11,7 @@ import '../database/daos/calendar_check_dao.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/calendar_check.dart';
+import 'alert_scheduler.dart';
 
 /// Owns `calendar_checks` (**v59**) and publishes it to the synchronous
 /// [CalendarChecks] facade — [EventDigestService]'s twin
@@ -21,7 +22,8 @@ import '../models/calendar_check.dart';
 /// It derives the row's `notifies` from the check on every write, and it
 /// never writes a check this build cannot read: only [delete] may touch an
 /// unreadable row, so a newer build's payload is never replaced by the
-/// placeholders it decoded to here. It calls no scheduler and no bloc.
+/// placeholders it decoded to here. It calls no bloc, and the alert
+/// scheduler only to ask a pass after a write ([_serializeAsking]).
 class CalendarCheckService {
   static CalendarCheckService? _instance;
   static const Uuid _uuid = Uuid();
@@ -146,6 +148,37 @@ class CalendarCheckService {
     }
   }
 
+  /// [_serialize] for a write an armed notice must hear of. A check's notice
+  /// is judged and worded when it is armed, so after an edit, a pause, a
+  /// resume, a delete or a period left out it would keep its old words — or
+  /// stand at all — until the next launch or resume. A pass is asked when the
+  /// facade moved across the write and a check notified on either side of it
+  /// (switching the last notice off still asks: the pass cancels it); a
+  /// refused or unchanged write asks none. Any check notifying, not the
+  /// written one — the facade's rule that
+  /// [AlertScheduler.reportDigestOrCheckNotifies] reads — so a write to a
+  /// quiet check beside a notifying one asks a pass that changes nothing.
+  /// Unawaited and after the write's link, never inside it: the pass reads
+  /// this store.
+  Future<T> _serializeAsking<T>(Future<T> Function() write) async {
+    var ask = false;
+    final written = await _serialize(() async {
+      final revision = CalendarChecks.revision;
+      final notified = CalendarChecks.anyNotifying;
+      final result = await write();
+      ask =
+          CalendarChecks.revision != revision &&
+          (notified || CalendarChecks.anyNotifying);
+      return result;
+    });
+    if (ask) {
+      unawaited(
+        AlertScheduler.reconcileAllQuietly(AlertReconcileReason.eventChanged),
+      );
+    }
+    return written;
+  }
+
   /// Re-reads the table and publishes it. A read that fails publishes
   /// nothing and keeps the cache it had: an empty facade would read as "no
   /// checks" to whatever plans from it.
@@ -179,7 +212,7 @@ class CalendarCheckService {
   /// refusals the caller reports. What is stored and published is the
   /// normalised check ([_normalised]), not the draft.
   Future<CalendarCheck?> create(CalendarCheck draft) {
-    return _serialize(() async {
+    return _serializeAsking(() async {
       if (isFull) return null;
       final id = _uuid.v4();
       final check = _normalised(
@@ -209,7 +242,7 @@ class CalendarCheckService {
   /// resurrect it — for one whose stored row this build cannot read, and
   /// for a draft that cannot be stored readable.
   Future<bool> save(CalendarCheck check) {
-    return _serialize(() async {
+    return _serializeAsking(() async {
       final stored = _liveById(check.id);
       if (stored == null || !stored.isReadable) return false;
       final normalised = _normalised(check.copyWith(name: check.name.trim()));
@@ -229,7 +262,7 @@ class CalendarCheckService {
   /// Refused (`false`) for a check that is not live or not readable — a
   /// paused unreadable row stays paused, since this build cannot judge it.
   Future<bool> setEnabled(String id, bool enabled) {
-    return _serialize(() async {
+    return _serializeAsking(() async {
       final stored = _liveById(id);
       if (stored == null || !stored.isReadable) return false;
       await _dao.setEnabled(id, enabled);
@@ -240,7 +273,7 @@ class CalendarCheckService {
 
   /// The one write allowed on an unreadable row.
   Future<void> delete(String id) {
-    return _serialize(() async {
+    return _serializeAsking(() async {
       await _dao.softDeleteById(id);
       await _load();
     });

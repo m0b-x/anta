@@ -8,14 +8,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/pages/calendar_appearance_page.dart';
 import 'package:anta/pages/calendar_settings_page.dart';
+import 'package:anta/services/alert_scheduler.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/calendar_palette_service.dart';
 import 'package:anta/services/public_holiday_service.dart';
@@ -70,9 +73,25 @@ void main() {
   tearDown(() async {
     SettingsService.reset();
     CalendarPaletteService.reset();
+    CalendarChecks.resetCache();
     DatabaseLifecycle.notifyDatabaseSwitching();
     await db.close();
   });
+
+  /// A check with its result on in the facade: what makes a week start's
+  /// write ask an alert pass.
+  void publishNotifyingCheck() => CalendarChecks.updateCache(
+    List.unmodifiable([
+      CalendarCheck(
+        id: 'c1',
+        rules: const [
+          CheckRule(categoryIds: {'gym'}, target: 3),
+        ],
+        result: const CheckNotice(on: true, offset: 1, minute: 540),
+        createdAt: DateTime.utc(2026),
+      ),
+    ]),
+  );
 
   /// Pumps until [ready] holds. Both pages render a `CircularProgressIndicator`
   /// while they load and that animates forever, so `pumpAndSettle` spins on it
@@ -108,6 +127,7 @@ void main() {
     Size size = const Size(900, 2000),
     Locale locale = const Locale('en'),
     double textScale = 1.0,
+    Future<void> Function(AlertReconcileReason reason)? reconcile,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -123,7 +143,12 @@ void main() {
           ).copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
-        home: CalendarAppearancePage(key: ValueKey(pumps++)),
+        home: reconcile == null
+            ? CalendarAppearancePage(key: ValueKey(pumps++))
+            : CalendarAppearancePage.forTesting(
+                key: ValueKey(pumps++),
+                reconcile: reconcile,
+              ),
       ),
     );
     await pumpUntil(
@@ -443,6 +468,60 @@ void main() {
         CalendarWeekStart.monday,
       );
     });
+
+    group('and the alert pass', () {
+      final asked = <AlertReconcileReason>[];
+      setUp(asked.clear);
+
+      Future<void> pick(WidgetTester tester, CalendarWeekStart start) async {
+        await tester.runAsync(
+          () => settings.setCalendarWeekStart(CalendarWeekStart.monday),
+        );
+        await pumpAppearancePage(
+          tester,
+          reconcile: (reason) async => asked.add(reason),
+        );
+        await tester.tap(
+          find.bySemanticsIdentifier(SemanticsIds.appearanceWeekStart),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.bySemanticsIdentifier(
+            SemanticsIds.appearanceWeekStartItem(start.name),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await settleWrites(tester);
+      }
+
+      testWidgets('a new day asks one pass while a check notifies', (
+        tester,
+      ) async {
+        publishNotifyingCheck();
+
+        await pick(tester, CalendarWeekStart.sunday);
+
+        expect(asked, [AlertReconcileReason.eventChanged]);
+      });
+
+      testWidgets('a new day asks none while nothing notifies', (tester) async {
+        await pick(tester, CalendarWeekStart.sunday);
+
+        expect(
+          await tester.runAsync(settings.getCalendarWeekStart),
+          CalendarWeekStart.sunday,
+        );
+        expect(asked, isEmpty);
+      });
+
+      testWidgets('the day already chosen asks none', (tester) async {
+        publishNotifyingCheck();
+
+        await pick(tester, CalendarWeekStart.monday);
+
+        expect(asked, isEmpty);
+      });
+    });
   });
 
   group('the tint conflict', () {
@@ -637,6 +716,53 @@ void main() {
         'false',
       );
       expect((await settings.getCalendarAppearance()).showFilterChips, isFalse);
+    });
+
+    Future<List<AlertReconcileReason>> resetFrom(
+      WidgetTester tester,
+      CalendarWeekStart start,
+    ) async {
+      final asked = <AlertReconcileReason>[];
+      publishNotifyingCheck();
+      await tester.runAsync(() => settings.setCalendarWeekStart(start));
+      await pumpAppearancePage(
+        tester,
+        reconcile: (reason) async => asked.add(reason),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Reset to defaults'),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsSectionList),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pump();
+      await tester.tap(find.text('Reset to defaults'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
+      await settleWrites(tester);
+      return asked;
+    }
+
+    testWidgets('asks one alert pass when it moves the week start', (
+      tester,
+    ) async {
+      expect(await resetFrom(tester, CalendarWeekStart.sunday), [
+        AlertReconcileReason.eventChanged,
+      ]);
+      expect(
+        await tester.runAsync(settings.getCalendarWeekStart),
+        CalendarWeekStart.monday,
+      );
+    });
+
+    testWidgets('asks none when the week start was already the default', (
+      tester,
+    ) async {
+      expect(await resetFrom(tester, CalendarWeekStart.monday), isEmpty);
     });
   });
 

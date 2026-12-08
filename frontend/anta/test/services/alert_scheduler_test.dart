@@ -6750,7 +6750,10 @@ void main() {
       await scheduler.reconcileAll(AlertReconcileReason.launch);
       expect(armedChecks(), hasLength(4));
 
+      // Each write asks a pass of its own (S5b-2); the turn queues it ahead
+      // of the case's, which then waits it out.
       await checks.save(check.copyWith(reminder: const CheckNotice()));
+      await pumpEventQueue();
       await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
       expect(armedChecks().map((p) => p.alertId).toSet(), {
         '${check.id}#result',
@@ -6758,14 +6761,17 @@ void main() {
       expect(gateway.cancelled, hasLength(2));
 
       await checks.setEnabled(check.id, false);
+      await pumpEventQueue();
       await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
       expect(armedChecks(), isEmpty);
 
       await checks.setEnabled(check.id, true);
+      await pumpEventQueue();
       await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
       expect(armedChecks(), hasLength(2));
 
       await checks.delete(check.id);
+      await pumpEventQueue();
       await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
       expect(armedChecks(), isEmpty);
       expect(
@@ -6779,7 +6785,10 @@ void main() {
     test('a reminder with nothing left to do is not armed: secured, or a '
         'check of "at most" rules alone', () async {
       await seedCheck(draftOf(target: 2));
-      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      // One scheduler: the create below asks a pass of the one standing,
+      // which a second scheduler would run beside rather than after.
+      final scheduler = schedulerOf();
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
       expect(
         gateway.scheduledChecks.map((fire) => fire.notice).toSet(),
         {CheckNoticeKind.result},
@@ -6790,7 +6799,8 @@ void main() {
       await checks.create(
         draftOf(target: 1, comparison: CheckComparison.atMost),
       );
-      await schedulerOf().reconcileAll(AlertReconcileReason.eventChanged);
+      await pumpEventQueue();
+      await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
       expect(
         gateway.scheduledChecks.where(
           (fire) => fire.notice == CheckNoticeKind.reminder,
@@ -7028,6 +7038,236 @@ void main() {
       await pumpEventQueue();
 
       expect(gateway.armContextReads, 0);
+    });
+
+    // A check's own write asks the pass (S5b-2). The scheduler is built
+    // before the write, as the app's stands; after the write each case lets
+    // the asked pass run out with the event queue and runs none of its own.
+
+    test('a check created with a notice on is armed by the pass its create '
+        'asks, and by no other', () async {
+      schedulerOf();
+
+      final check = await seedCheck();
+      await pumpEventQueue();
+
+      expect(gateway.armContextReads, 1);
+      expect(armedChecks(), hasLength(4));
+      expect(armedChecks().map((p) => p.checkId).toSet(), {check.id});
+    });
+
+    test("an edit of a notifying check's rule re-arms it with the new words",
+        () async {
+      final check = await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      gateway.resetCalls();
+
+      await checks.save(
+        check.copyWith(
+          rules: const [CheckRule(categoryIds: {'gym'}, target: 4)],
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(gateway.scheduledChecks, isNotEmpty);
+      for (final payload in armedChecks()) {
+        expect(plain(payload.title), 'Gym · at least 4 times a week');
+      }
+    });
+
+    test('a pause cancels the notices, a resume arms them again', () async {
+      final check = await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      expect(armedChecks(), hasLength(4));
+
+      await checks.setEnabled(check.id, false);
+      await pumpEventQueue();
+      expect(armedChecks(), isEmpty);
+
+      await checks.setEnabled(check.id, true);
+      await pumpEventQueue();
+      expect(armedChecks(), hasLength(4));
+    });
+
+    test('a delete cancels the notices and leaves no pending row', () async {
+      final check = await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      expect(armedChecks(), hasLength(4));
+
+      await checks.delete(check.id);
+      await pumpEventQueue();
+
+      expect(armedChecks(), isEmpty);
+      expect(
+        (await registrations()).where(
+          (row) => row.state == AlertRegistrationState.pending.name,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('switching the last notice off cancels what it had armed', () async {
+      final check = await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      expect(armedChecks(), hasLength(4));
+
+      const off = CheckNotice();
+      await checks.save(check.copyWith(result: off, reminder: off));
+      await pumpEventQueue();
+
+      expect(CalendarChecks.anyNotifying, isFalse);
+      expect(armedChecks(), isEmpty);
+    });
+
+    test('a write while no check notifies asks no pass', () async {
+      const quiet = CheckNotice();
+      final check = await seedCheck(draftOf(result: quiet, reminder: quiet));
+      schedulerOf();
+
+      await checks.save(check.copyWith(name: 'Cardio'));
+      await checks.setEnabled(check.id, false);
+      await checks.setEnabled(check.id, true);
+      final other = await checks.create(
+        draftOf(result: quiet, reminder: quiet),
+      );
+      await checks.delete(other!.id);
+      await pumpEventQueue();
+
+      expect(gateway.armContextReads, 0);
+    });
+
+    test('an unchanged save asks no pass, nor a refused one', () async {
+      final check = await seedCheck();
+      final gone = await seedCheck();
+      await checks.delete(gone.id);
+      await schedulerOf().reconcileAll(AlertReconcileReason.eventChanged);
+      await pumpEventQueue();
+      gateway.armContextReads = 0;
+
+      expect(await checks.save(check), isTrue);
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 0, reason: 'a save that changed nothing');
+
+      expect(
+        await checks.save(gone.copyWith(name: 'Back')),
+        isFalse,
+        reason: 'no longer live',
+      );
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 0, reason: 'a refused save');
+    });
+
+    test("a restore's import asks no pass from the store", () async {
+      await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      gateway.armContextReads = 0;
+
+      await checks.importData(const []);
+      await pumpEventQueue();
+
+      expect(CalendarChecks.all, isEmpty);
+      expect(gateway.armContextReads, 0);
+    });
+
+    test('a check deleted while a pass judges is cancelled by the pass its '
+        'delete asks', () async {
+      final check = await seedCheck();
+      final held = Completer<void>();
+      var holding = false;
+      final scheduler = schedulerOf(
+        sliceClock: () => Duration.zero,
+        nextTurn: () {
+          if (holding) return Future<void>.delayed(Duration.zero);
+          holding = true;
+          return held.future;
+        },
+      );
+
+      final pass = scheduler.reconcileAll(AlertReconcileReason.launch);
+      await pumpEventQueue();
+      expect(holding, isTrue, reason: 'held between two judgments');
+      await checks.delete(check.id);
+      held.complete();
+      await pass;
+      await pumpEventQueue();
+
+      expect(armedChecks(), isEmpty);
+      expect(
+        (await registrations()).where(
+          (row) =>
+              row.alertId.startsWith(check.id) &&
+              row.state == AlertRegistrationState.pending.name,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a category renamed while a check notifies asks a pass: a check '
+        'with no name of its own is titled by the new name', () async {
+      final categories = await CategoryService.getInstance();
+      final swim = await categories.create(
+        name: 'Swim',
+        colorValue: 0xFF2196F3,
+        iconKey: CalendarCategories.resolve('gym').iconKey,
+      );
+      await events.upsert(cardio.copyWith(categoryId: swim.id));
+      await checks.create(
+        draftOf().copyWith(
+          rules: [CheckRule(categoryIds: {swim.id}, target: 3)],
+        ),
+      );
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      expect(
+        plain(armedChecks().first.title),
+        'Swim · at least 3 times a week',
+      );
+      gateway.armContextReads = 0;
+
+      expect(
+        await categories.updateCategory(swim.copyWith(name: 'Pool')),
+        isTrue,
+      );
+      await pumpEventQueue();
+
+      expect(gateway.armContextReads, 1);
+      for (final payload in armedChecks()) {
+        expect(plain(payload.title), 'Pool · at least 3 times a week');
+      }
+    });
+
+    test('a category update asks no pass while nothing notifies and no '
+        'report digest is on, nor when it is refused', () async {
+      final categories = await CategoryService.getInstance();
+      const quiet = CheckNotice();
+      await seedCheck(draftOf(result: quiet, reminder: quiet));
+      schedulerOf();
+      final gym = CalendarCategories.resolve('gym');
+
+      expect(
+        await categories.updateCategory(gym.copyWith(colorValue: 0xFF2196F3)),
+        isTrue,
+      );
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 0, reason: 'nothing notifies');
+
+      await checks.create(draftOf());
+      await pumpEventQueue();
+      gateway.armContextReads = 0;
+      expect(
+        await categories.updateCategory(
+          CalendarCategory(
+            id: 'gone',
+            name: 'Gone',
+            colorValue: 0xFF2196F3,
+            iconKey: gym.iconKey,
+            sortOrder: 0,
+            isBuiltIn: false,
+          ),
+        ),
+        isFalse,
+      );
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 0, reason: 'a refused update');
     });
 
     test('in the app a judgment reads its texts in slices with a turn of the '
