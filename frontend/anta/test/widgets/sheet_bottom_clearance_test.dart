@@ -33,6 +33,7 @@ import 'package:anta/widgets/bar_switcher_sheet.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_number_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
@@ -1049,6 +1050,44 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.digestSheetClose));
     await tester.pumpAndSettle();
     expect(find.byType(DigestEditorSheet), findsNothing);
+  });
+
+  Future<CalendarCheckEditorResult?> openCheckEditor(BuildContext context) =>
+      CalendarCheckEditorSheet.show(
+        context,
+        initial: null,
+        input: CheckReportInput(
+          events: const [],
+          today: DateTime.utc(2026, 12, 4),
+          weekStart: CalendarWeekStart.monday,
+        ),
+        appearance: const CalendarAppearance(),
+      );
+
+  testWidgets('the check editor sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openCheckEditor);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+  });
+
+  testWidgets('the check editor sheet keeps its header when the keyboard is '
+      'taller than the sheet', (tester) async {
+    sizeSurfaceWithTallKeyboard(tester);
+    await openFrom(tester, openCheckEditor);
+
+    final box = tester.getSize(find.byType(CalendarCheckEditorSheet));
+    expect(box.height, surface.height * 0.92);
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.checkEditorSave),
+      findsOneWidget,
+    );
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.checkEditorClose));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarCheckEditorSheet), findsNothing);
   });
 
   testWidgets('the event editor sheet clears the navigation bar', (

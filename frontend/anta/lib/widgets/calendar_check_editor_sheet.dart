@@ -1,0 +1,819 @@
+import 'dart:math' as math;
+
+import 'package:intl/intl.dart' show DateFormat;
+import 'package:material_ui/material_ui.dart';
+
+import '../constants/app_constants.dart';
+import '../constants/calendar_categories.dart';
+import '../constants/calendar_check_metrics.dart';
+import '../constants/calendar_checks.dart';
+import '../constants/calendar_icons.dart';
+import '../constants/category_kinds.dart';
+import '../constants/row_metrics.dart';
+import '../constants/semantics_ids.dart';
+import '../l10n/app_localizations.dart';
+import '../models/calendar_appearance.dart';
+import '../models/calendar_category.dart';
+import '../models/calendar_check.dart';
+import '../services/calendar_check_report_service.dart';
+import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_rule_problem.dart';
+import '../utils/report_labels.dart';
+import 'app_dialogs.dart';
+import 'calendar_check_rule_sheet.dart';
+import 'calendar_check_sheet_parts.dart';
+import 'calendar_date_picker_sheet.dart';
+import 'event_avatar.dart';
+import 'form_rows.dart';
+import 'overlay_snackbar.dart';
+import 'report_category_group.dart'
+    show reportCaptionLines, reportCaptionStyleOf;
+import 'report_detail_cues.dart';
+
+/// What the check editor hands back; `null` when it was left, or saved with
+/// nothing changed.
+sealed class CalendarCheckEditorResult {
+  const CalendarCheckEditorResult();
+}
+
+/// The check as the sheet left it: a new one with the id `''` and the day
+/// it was opened as its creation — the store gives both when it creates —
+/// or an edit with its id, switch, position, left-out days and notices as
+/// they were stored.
+final class CalendarCheckEditorSaved extends CalendarCheckEditorResult {
+  final CalendarCheck check;
+
+  const CalendarCheckEditorSaved(this.check);
+}
+
+/// The check with [id] is to go — already confirmed inside the sheet.
+final class CalendarCheckEditorDeleted extends CalendarCheckEditorResult {
+  final String id;
+
+  const CalendarCheckEditorDeleted(this.id);
+}
+
+/// The form a whole check is made or changed in (`sheets.md` §2): its name,
+/// its rules and how they combine, its period and where its history starts.
+///
+/// Writes nothing and waits for nothing: the caller's bloc writes the result
+/// (record AM), as the Alerts hub does a digest's. A form sheet on
+/// [FormSheetFrame]: leaving asks first once anything differs from what the
+/// form opened with, and Save is held while there is no rule or a rule has
+/// a problem ([checkRuleProblemOf]).
+class CalendarCheckEditorSheet extends StatefulWidget {
+  /// The check to edit, or null for a new one. Never a check this build
+  /// cannot read: such a check opens its page, where Delete is the one live
+  /// action (AC).
+  final CalendarCheck? initial;
+
+  /// The caller's snapshot of the calendar: its day is the sheet's today —
+  /// a new check's creation, a new check's "this week", the date picker's
+  /// bounds — and the rule sheet's number preview reads it.
+  final CheckReportInput input;
+
+  /// What the date picker draws its grid with, passed in rather than re-read
+  /// (the picker's own rule).
+  final CalendarAppearance appearance;
+
+  CalendarCheckEditorSheet({
+    super.key,
+    required this.initial,
+    required this.input,
+    required this.appearance,
+  }) : assert(initial?.isReadable ?? true, 'an unreadable check is not edited');
+
+  static Future<CalendarCheckEditorResult?> show(
+    BuildContext context, {
+    required CalendarCheck? initial,
+    required CheckReportInput input,
+    required CalendarAppearance appearance,
+  }) {
+    return showModalBottomSheet<CalendarCheckEditorResult>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: false,
+      // The frame owns the drag (the route's own would pop past the guard)
+      // and paints the ground and the radius itself.
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      // It opens the rule sheet, the date picker, menus and dialogs over
+      // itself.
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: FractionallySizedBox(
+          heightFactor: FormMetrics.sheetHeightFactor,
+          child: CalendarCheckEditorSheet(
+            initial: initial,
+            input: input,
+            appearance: appearance,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  State<CalendarCheckEditorSheet> createState() =>
+      _CalendarCheckEditorSheetState();
+}
+
+class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
+  late final TextEditingController _nameController;
+  final FormHeaderHairline _hairline = FormHeaderHairline();
+
+  /// What the form opened on; every field it does not edit passes through
+  /// from here.
+  late final CalendarCheck _base;
+  late final CalendarCheck _initialDraft;
+
+  late List<CheckRule> _rules;
+  late CheckMatch _match;
+  late TargetPeriod _period;
+  late CheckStart _start;
+  DateTime? _startDay;
+
+  /// The one notice field the form changes before the notice sheet exists:
+  /// an offset above the period's ceiling is not storable.
+  late CheckNotice _reminder;
+
+  bool _leaving = false;
+
+  /// Held while a sub-sheet is up, so a second tap during its opening
+  /// animation cannot stack a second one.
+  bool _sheetOpen = false;
+
+  /// Each rule's caption lines, measured once per rule while the width, the
+  /// scale, the style and the locale they were measured in hold.
+  final Map<CheckRule, int> _captionLines = {};
+  Object? _captionLinesIn;
+
+  bool get _isEditing => widget.initial != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _base =
+        widget.initial ?? CalendarCheck(id: '', createdAt: widget.input.today);
+    _nameController = TextEditingController(text: _base.name);
+    _rules = [..._base.rules];
+    _match = _base.match;
+    _period = _base.period;
+    _start = _base.start;
+    _startDay = _base.startDay;
+    _reminder = _base.reminder;
+    _initialDraft = _buildDraft();
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _hairline.dispose();
+    super.dispose();
+  }
+
+  /// Everything the form edits, as the check it would save.
+  CalendarCheck _buildDraft() => _base.copyWith(
+    name: _nameController.text.trim(),
+    period: _period,
+    match: _match,
+    rules: List.unmodifiable(_rules),
+    start: _start,
+    startDay: _startDay,
+    clearStartDay: _startDay == null,
+    reminder: _reminder,
+  );
+
+  /// The form's fingerprint: [CalendarCheck] compares by every stored field.
+  bool get _isDirty => _buildDraft() != _initialDraft;
+
+  CheckRuleProblem? _problemOf(CheckRule rule, CheckLabels labels) =>
+      checkRuleProblemOf(rule, _period, needsCategory: labels.needsCategory);
+
+  bool _canSave(List<CheckRule> rules, CheckLabels labels) =>
+      rules.isNotEmpty &&
+      rules.every((rule) => _problemOf(rule, labels) == null);
+
+  // --- Leaving and saving -------------------------------------------------
+
+  /// Serves ✕, back, the system back gesture, the barrier and a dismissing
+  /// drag.
+  Future<void> _leave() async {
+    if (_leaving) return;
+    _leaving = true;
+    try {
+      final leave = !_isDirty || await AppDialogs.confirmDiscard(context);
+      if (!leave || !mounted) return;
+      Navigator.of(context).pop();
+    } finally {
+      _leaving = false;
+    }
+  }
+
+  /// Never through the guard: saving is the one exit that keeps what was
+  /// entered. The draft and its problems are judged again here, never taken
+  /// from the last build: a category deleted while the sheet stood open
+  /// holds it. An edit that changed nothing hands back `null`, so no write
+  /// bumps the check's version for nothing. A new check past the cap is
+  /// refused here, in the overlay — a restore or a sync may have filled the
+  /// list since the caller's + was live — and the form stays.
+  void _onSave() {
+    final l10n = AppLocalizations.of(context)!;
+    final draft = _buildDraft();
+    if (!_canSave(draft.rules, CheckLabels.fromCatalogue(l10n))) return;
+    if (_isEditing) {
+      Navigator.of(
+        context,
+      ).pop(draft != _initialDraft ? CalendarCheckEditorSaved(draft) : null);
+      return;
+    }
+    if (CalendarChecks.all.length >= CheckMetrics.maxChecks) {
+      OverlaySnackbar.show(
+        context,
+        l10n.calendarCheckAddFull(CheckMetrics.maxChecks),
+        duration: AppConstants.snackbarDuration,
+      );
+      return;
+    }
+    Navigator.of(context).pop(CalendarCheckEditorSaved(draft));
+  }
+
+  Future<void> _delete() async {
+    final id = widget.initial?.id;
+    if (id == null) return;
+    _blur();
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await AppDialogs.confirm(
+      context,
+      title: l10n.calendarCheckDeleteTitle,
+      content: l10n.calendarCheckDeleteBody,
+      confirmText: l10n.delete,
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    Navigator.of(context).pop(CalendarCheckEditorDeleted(id));
+  }
+
+  // --- Sub-sheets and choices ----------------------------------------------
+
+  /// Before every sub-sheet and dialog: a name field left focused takes the
+  /// focus back when it closes, and the keyboard comes up over a form the
+  /// user had finished typing in.
+  void _blur() => FocusManager.instance.primaryFocus?.unfocus();
+
+  /// The rule sheet on the rule at [index], or on a new rule when null:
+  /// Done replaces or appends, Remove deletes, a cancel keeps.
+  Future<void> _openRule(int? index) async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final CheckRuleSheetResult? result;
+    try {
+      result = await CalendarCheckRuleSheet.show(
+        context,
+        initial: index == null ? null : _rules[index],
+        period: _period,
+        canRemove: index != null && _rules.length > 1,
+        input: widget.input,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (!mounted) return;
+    switch (result) {
+      case CheckRuleSaved(:final rule):
+        setState(() {
+          if (index == null) {
+            _rules.add(rule);
+          } else {
+            _rules[index] = rule;
+          }
+        });
+      case CheckRuleRemoved():
+        if (index != null) setState(() => _rules.removeAt(index));
+      case null:
+    }
+  }
+
+  /// A period re-judges every rule against its length (a days target can
+  /// become refused) and pulls a stored reminder's offset under its ceiling.
+  void _selectPeriod(TargetPeriod period) => setState(() {
+    _period = period;
+    final ceiling = CheckNotice.maxReminderOffset(period);
+    if (_reminder.offset > ceiling) {
+      _reminder = _reminder.copyWith(offset: ceiling);
+    }
+  });
+
+  /// "A date…" opens the picker at once; a cancel keeps the start and the
+  /// day the check had. Leaving a date drops its day.
+  Future<void> _selectStart(CheckStart start) async {
+    if (start != CheckStart.date) {
+      setState(() {
+        _start = start;
+        _startDay = null;
+      });
+      return;
+    }
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final today = widget.input.today;
+    final DateTime? picked;
+    try {
+      picked = await CalendarDatePickerSheet.pickSingle(
+        context,
+        initialDate: _startDay ?? today,
+        firstDate: DateTime.utc(
+          today.year - CheckMetrics.historyYears,
+          today.month,
+          today.day,
+        ),
+        lastDate: DateTime.utc(
+          today.year + CheckMetrics.historyYears,
+          today.month,
+          today.day,
+        ),
+        appearance: widget.appearance,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (!mounted || picked == null) return;
+    setState(() {
+      _start = CheckStart.date;
+      _startDay = picked;
+    });
+  }
+
+  // --- Words ----------------------------------------------------------------
+
+  static String _periodWord(AppLocalizations l10n, TargetPeriod period) =>
+      switch (period) {
+        TargetPeriod.day => l10n.categoryGoalPeriodDay,
+        TargetPeriod.week => l10n.categoryGoalPeriodWeek,
+        TargetPeriod.month => l10n.categoryGoalPeriodMonth,
+        TargetPeriod.year => l10n.categoryGoalPeriodYear,
+      };
+
+  static String _matchWord(AppLocalizations l10n, CheckMatch match) =>
+      switch (match) {
+        CheckMatch.all => l10n.calendarCheckMatchAll,
+        CheckMatch.any => l10n.calendarCheckMatchAny,
+      };
+
+  /// A new check is not made yet, so its own start is the period it would
+  /// be made in; a stored one's is the day it was made (AG).
+  String _createdWord(AppLocalizations l10n, TargetPeriod period) => _isEditing
+      ? l10n.calendarCheckStartCreated
+      : l10n.calendarCheckStartThisPeriod(period.name);
+
+  String _startItem(AppLocalizations l10n, CheckStart start) => switch (start) {
+    CheckStart.firstEvent => l10n.calendarCheckStartFirstEvent,
+    CheckStart.created => _createdWord(l10n, _period),
+    CheckStart.date => l10n.calendarCheckStartDate,
+  };
+
+  String _startValue(AppLocalizations l10n) {
+    final day = _startDay;
+    if (_start == CheckStart.date && day != null) {
+      return DateFormat.yMMMd(l10n.localeName).format(day);
+    }
+    return _startItem(l10n, _start);
+  }
+
+  /// The day of this year the locale's short date writes longest, on a
+  /// two-digit day; ties keep September, the spec's template (§2.2).
+  String _widestDate(AppLocalizations l10n) {
+    final format = DateFormat.yMMMd(l10n.localeName);
+    final year = widget.input.today.year;
+    const september = 9;
+    var widest = '';
+    for (var i = 0; i < DateTime.monthsPerYear; i++) {
+      final month = (september - 1 + i) % DateTime.monthsPerYear + 1;
+      final text = format.format(DateTime.utc(year, month, _twoDigitDay));
+      if (text.length > widest.length) widest = text;
+    }
+    return widest;
+  }
+
+  /// A day every month has, written in two digits.
+  static const int _twoDigitDay = 28;
+
+  /// What a screen reader hears for a rule (sheets §8): the sentence with the
+  /// period, then the problem; a rule whose every category is gone says its
+  /// problem once, first, in the categories' place.
+  String _spoken(
+    CheckRule rule,
+    CheckRuleProblem? problem,
+    CheckLabels labels,
+  ) {
+    final sentence = labels.sentenceWithPeriod(rule, _period);
+    if (problem == null) return sentence;
+    final words = labels.ruleProblem(problem, _period);
+    if (problem == CheckRuleProblem.needsCategory) {
+      final rest = sentence.substring(
+        labels.categories(rule).length + ReportLabels.separator.length,
+      );
+      return '$words: $rest';
+    }
+    return '$sentence. $words';
+  }
+
+  // --- Rows -----------------------------------------------------------------
+
+  /// The first of [rule]'s categories still in the catalogue, in its order:
+  /// the one its label names first.
+  static CalendarCategory? _firstLive(CheckRule rule) {
+    if (rule.categoryIds.isEmpty) return null;
+    for (final category in CalendarCategories.all) {
+      if (!category.fromPartner && rule.categoryIds.contains(category.id)) {
+        return category;
+      }
+    }
+    return null;
+  }
+
+  /// The caption's width in a group [groupWidth] wide: the text column of a
+  /// row with a leading box, which narrows at a large scale.
+  static double _captionWidthOf(double groupWidth, TextScaler scaler) =>
+      groupWidth -
+      RowMetrics.groupInset -
+      (FormMeterRow.isCompact(scaler)
+          ? RowMetrics.glyphSize
+          : FormMetrics.rowLeadingSize) -
+      FormMetrics.gap -
+      FormMetrics.rowEndPadding;
+
+  /// What [rule]'s caption can say until the rule sheet hands back another
+  /// rule: the rest of its sentence, and the problem it would have under
+  /// each period — a days target another period refuses — or once its custom
+  /// pattern is spent this session (AW). Every other problem is fixed by the
+  /// rule itself, and an all-gone rule keeps its caption.
+  Set<String> _captionTemplates(CheckRule rule, CheckLabels labels) => {
+    labels.ruleCaption(rule),
+    for (final period in TargetPeriod.values)
+      if (checkRuleProblemOf(rule, period, needsCategory: (_) => false)
+          case final problem?)
+        labels.ruleProblem(problem, period),
+    if (rule.number?.mode == CheckNumberMode.pattern)
+      labels.ruleProblem(CheckRuleProblem.patternRanOut, _period),
+  };
+
+  /// The most lines [_captionTemplates] take at the caption's width, capped:
+  /// a problem coming or going — a category deleted elsewhere, the Every
+  /// row — never moves the row.
+  int _captionLinesOf(
+    BuildContext context,
+    CheckRule rule,
+    CheckLabels labels, {
+    required double groupWidth,
+  }) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = reportCaptionStyleOf(context);
+    final direction = Directionality.of(context);
+    final width = _captionWidthOf(groupWidth, scaler);
+    final measuredIn = (
+      width,
+      scaler,
+      style,
+      direction,
+      labels.l10n.localeName,
+    );
+    if (measuredIn != _captionLinesIn) {
+      _captionLinesIn = measuredIn;
+      _captionLines.clear();
+    }
+    return _captionLines.putIfAbsent(
+      rule,
+      () => math.min(
+        reportCaptionLines(
+          _captionTemplates(rule, labels),
+          style: style,
+          scaler: scaler,
+          direction: direction,
+          width: width,
+        ),
+        CheckMetrics.ruleCaptionMaxLines,
+      ),
+    );
+  }
+
+  /// One rule (sheets §2.3, D): its categories as the label, the rest of its
+  /// sentence as the caption — or the problem's words — and the problem's
+  /// glyph before the chevron. Sized by its own value: it changes only
+  /// behind the rule sheet (BP).
+  Widget _buildRule(
+    BuildContext context,
+    int index,
+    CheckLabels labels, {
+    required double groupWidth,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final rule = _rules[index];
+    final problem = _problemOf(rule, labels);
+    final gone = problem == CheckRuleProblem.needsCategory;
+    final category = _firstLive(rule);
+    final Widget leading;
+    final Widget compactLeading;
+    if (category == null) {
+      leading = FormGlyph(
+        icon: Icons.category_rounded,
+        color: scheme.onSurfaceVariant,
+      );
+      compactLeading = leading;
+    } else {
+      final icon =
+          CalendarIcons.forKey(category.iconKey) ?? Icons.event_rounded;
+      leading = EventAvatar(icon: icon, color: category.color);
+      compactLeading = FormGlyph(icon: icon, color: category.color);
+    }
+    return FormMeterRow(
+      leading: leading,
+      compactLeading: compactLeading,
+      label: labels.categories(rule),
+      // The state's box is held on a healthy rule too, so the label wraps
+      // the same with or without a problem.
+      labelTrailing: reportLabelEnd(
+        state: problem == null
+            ? const SizedBox.square(dimension: FormMetrics.trailingIconSize)
+            : FormTrailingGlyph(
+                icon: gone
+                    ? Icons.link_off_rounded
+                    : Icons.warning_amber_rounded,
+                color: scheme.error,
+              ),
+        opens: true,
+      ),
+      // "Needs a category" is the label already; its caption keeps the
+      // measure.
+      caption: problem == null || gone
+          ? labels.ruleCaption(rule)
+          : labels.ruleProblem(problem, _period),
+      captionLines: _captionLinesOf(
+        context,
+        rule,
+        labels,
+        groupWidth: groupWidth,
+      ),
+      onTap: () => _openRule(index),
+      semanticsLabel: _spoken(rule, problem, labels),
+      identifier: SemanticsIds.checkEditorRule(index),
+    );
+  }
+
+  Widget _buildMatch(
+    AppLocalizations l10n,
+    CheckMatch match, {
+    required bool live,
+  }) => FormMenuRow<CheckMatch>(
+    glyph: Icons.rule_rounded,
+    label: l10n.calendarCheckKeptWhen,
+    value: _matchWord(l10n, match),
+    // Every answer decides beside or under the label together (BO).
+    valueTemplates: [
+      for (final each in CheckMatch.values) _matchWord(l10n, each),
+    ],
+    selected: match,
+    menuWidth: FormMetrics.menuWidth,
+    identifier: live ? SemanticsIds.checkEditorMatch : null,
+    items: [
+      for (final item in CheckMatch.values)
+        FormMenuItem(
+          value: item,
+          label: _matchWord(l10n, item),
+          identifier: SemanticsIds.checkEditorMatchItem(item.name),
+        ),
+    ],
+    // One rule has nothing to combine; the stored answer stays.
+    onSelected: live && _rules.length > 1
+        ? (match) => setState(() => _match = match)
+        : null,
+  );
+
+  Widget _buildPeriod(
+    AppLocalizations l10n,
+    TargetPeriod period, {
+    required bool live,
+  }) => FormMenuRow<TargetPeriod>(
+    glyph: Icons.repeat_rounded,
+    label: l10n.digestEvery,
+    value: _periodWord(l10n, period),
+    valueTemplates: [
+      for (final each in TargetPeriod.values) _periodWord(l10n, each),
+    ],
+    selected: period,
+    menuWidth: FormMetrics.menuWidth,
+    identifier: live ? SemanticsIds.checkEditorPeriod : null,
+    items: [
+      for (final item in TargetPeriod.values)
+        FormMenuItem(
+          value: item,
+          label: _periodWord(l10n, item),
+          identifier: SemanticsIds.checkEditorPeriodItem(item.name),
+        ),
+    ],
+    onSelected: live ? _selectPeriod : null,
+  );
+
+  /// Every value the Counts from row can show: the three items' words — a
+  /// new check's "This week" in each period — and the widest date.
+  List<String> _startTemplates(AppLocalizations l10n) => [
+    l10n.calendarCheckStartFirstEvent,
+    if (_isEditing)
+      l10n.calendarCheckStartCreated
+    else
+      for (final period in TargetPeriod.values) _createdWord(l10n, period),
+    l10n.calendarCheckStartDate,
+    _widestDate(l10n),
+  ];
+
+  Widget _buildStart(
+    AppLocalizations l10n,
+    String value,
+    List<String> templates, {
+    required bool live,
+  }) => FormMenuRow<CheckStart>(
+    glyph: Icons.start_rounded,
+    label: l10n.calendarCheckCountsFrom,
+    value: value,
+    valueTemplates: templates,
+    selected: _start,
+    menuWidth: FormMetrics.menuWidth,
+    identifier: live ? SemanticsIds.checkEditorStart : null,
+    items: [
+      for (final item in CheckStart.values)
+        FormMenuItem(
+          value: item,
+          label: _startItem(l10n, item),
+          identifier: SemanticsIds.checkEditorStartItem(item.name),
+        ),
+    ],
+    onSelected: live ? _selectStart : null,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final labels = CheckLabels.fromCatalogue(l10n);
+    // The larger of the keyboard inset and the system's bottom inset pads the
+    // scroll view, never the whole body (`sheet_bottom_clearance_test.dart`).
+    final clearance = math.max(
+      MediaQuery.viewInsetsOf(context).bottom,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
+    final draft = _buildDraft();
+    final startTemplates = _startTemplates(l10n);
+    return FormSheetFrame(
+      onLeave: _leave,
+      isClean: () => !_isDirty,
+      onDismiss: () => Navigator.of(context).pop(),
+      chrome: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FormSheetHandle(),
+          FormSheetHeader(
+            leadingIcon: Icons.close_rounded,
+            leadingTooltip: l10n.cancel,
+            leadingIdentifier: SemanticsIds.checkEditorClose,
+            onLeading: _leave,
+            title: _isEditing ? l10n.calendarCheckEdit : l10n.calendarCheckNew,
+            stackTitleAtLargeText: true,
+            scrolled: _hairline.scrolled,
+            trailingInset: FormMetrics.headerActionInset,
+            trailing: FormHeaderTextButton(
+              label: l10n.save,
+              identifier: SemanticsIds.checkEditorSave,
+              onPressed: _canSave(_rules, labels) ? _onSave : null,
+            ),
+          ),
+        ],
+      ),
+      body: [
+        Expanded(
+          child: _hairline.watch(
+            child: Semantics(
+              identifier: SemanticsIds.checkEditorBody,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  RowMetrics.groupInset,
+                  FormMetrics.bodyTop,
+                  RowMetrics.groupInset,
+                  FormMetrics.bodyBottom + clearance,
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FormRowGroup(
+                        children: [
+                          FormTitleRow(
+                            leading: const FormGlyph(
+                              icon: Icons.drive_file_rename_outline_rounded,
+                            ),
+                            controller: _nameController,
+                            // The name the check takes while it has none.
+                            hint: _rules.isEmpty
+                                ? l10n.calendarCheckNameHint
+                                : labels.derivedName(draft),
+                            hintMaxLines: CheckMetrics.nameHintMaxLines,
+                            maxLength: CheckMetrics.nameMaxLength,
+                            counterFrom: CheckMetrics.nameCounterFrom,
+                            counterLabel: l10n.eventTitleCount,
+                            textCapitalization: TextCapitalization.sentences,
+                            identifier: SemanticsIds.checkEditorName,
+                          ),
+                        ],
+                      ),
+                      FormSectionLabel(
+                        text: l10n.calendarCheckRules,
+                        trailing: l10n.reportOfTotal(
+                          '${_rules.length}',
+                          '${CheckMetrics.maxRules}',
+                        ),
+                      ),
+                      FormRowGroup(
+                        children: [
+                          for (var i = 0; i < _rules.length; i++)
+                            _buildRule(
+                              context,
+                              i,
+                              labels,
+                              groupWidth: constraints.maxWidth,
+                            ),
+                          FormActionRow(
+                            glyph: Icons.add_rounded,
+                            label: l10n.calendarCheckAddRule,
+                            identifier: SemanticsIds.checkEditorAddRule,
+                            onTap: _rules.length < CheckMetrics.maxRules
+                                ? () => _openRule(null)
+                                : null,
+                          ),
+                          CheckSizedRow(
+                            dividerIndent: FormMetrics.dividerIndentGlyph,
+                            candidates: [
+                              for (final match in CheckMatch.values)
+                                _buildMatch(l10n, match, live: false),
+                            ],
+                            child: _buildMatch(l10n, _match, live: true),
+                          ),
+                        ],
+                      ),
+                      FormSectionLabel(text: l10n.overviewPeriod),
+                      FormRowGroup(
+                        trailingGap: false,
+                        children: [
+                          CheckSizedRow(
+                            dividerIndent: FormMetrics.dividerIndentGlyph,
+                            candidates: [
+                              for (final period in TargetPeriod.values)
+                                _buildPeriod(l10n, period, live: false),
+                            ],
+                            child: _buildPeriod(l10n, _period, live: true),
+                          ),
+                          CheckSizedRow(
+                            dividerIndent: FormMetrics.dividerIndentGlyph,
+                            candidates: [
+                              for (final value in startTemplates)
+                                _buildStart(
+                                  l10n,
+                                  value,
+                                  startTemplates,
+                                  live: false,
+                                ),
+                            ],
+                            child: _buildStart(
+                              l10n,
+                              _startValue(l10n),
+                              startTemplates,
+                              live: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_isEditing) ...[
+                        const SizedBox(height: RowMetrics.groupGap),
+                        FormRowGroup(
+                          trailingGap: false,
+                          children: [
+                            FormActionRow(
+                              glyph: Icons.delete_outline_rounded,
+                              label: l10n.calendarCheckDelete,
+                              destructive: true,
+                              identifier: SemanticsIds.checkEditorDelete,
+                              onTap: _delete,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
