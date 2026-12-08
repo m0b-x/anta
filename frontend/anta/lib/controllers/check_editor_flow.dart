@@ -46,8 +46,9 @@ class CheckEditorFlow {
   /// nothing; a named copy opens under [copyName] — and hands what it
   /// returns to the bloc read at the press, while that is open, even once
   /// [context] has gone. A write the store took says nothing, since the
-  /// list shows it; one it refused says so once, where [context] still
-  /// stands. Answers whether the store took a write.
+  /// list shows it; one it refused says so once — where [context] still
+  /// stands, else over the page beneath, the Checks page under a check's
+  /// page that left (EM). Answers whether the store took a write.
   ///
   /// The list is asked again once the editor has closed, on every path: a
   /// sheet never reaches the page's `didPopNext`, and a pattern its
@@ -64,6 +65,11 @@ class CheckEditorFlow {
   }) async {
     assert(editing == null || copying == null, 'an edit or a copy');
     if (_editing) return false;
+    // What can say a refusal once [context]'s page has gone — a check's page
+    // leaves from under its editor when the check goes — taken now, while
+    // the page stands (EM).
+    final host = CustomSnackbar.hostOf(context);
+    final l10n = AppLocalizations.of(context)!;
     final bloc = context.read<CalendarChecksBloc>();
     final state = bloc.state;
     final calendar = context.read<CalendarBloc>().state;
@@ -75,9 +81,7 @@ class CheckEditorFlow {
         ? null
         : live.name.trim().isEmpty
         ? live
-        : live.copyWith(
-            name: copyName(live.name, AppLocalizations.of(context)!),
-          );
+        : live.copyWith(name: copyName(live.name, l10n));
     _editing = true;
     final CalendarCheckEditorResult? result;
     try {
@@ -114,26 +118,31 @@ class CheckEditorFlow {
     final written = await done.future;
     if (!bloc.isClosed) bloc.askAgain();
     // A paused check arms nothing, and neither does one with nothing it can
-    // send (EC), so nothing is asked for either yet. An edit is judged as it
-    // landed (EH): paused elsewhere meanwhile, it is paused.
+    // send (EC), so nothing is asked for either yet. An edit is judged only
+    // as the store holds it (EH): paused elsewhere meanwhile, it is paused,
+    // and one gone since asks nothing.
     if (written &&
         context.mounted &&
         result is CalendarCheckEditorSaved &&
-        CheckNotifyingRule.counts(
-          result.base == null
-              ? result.check
-              : CalendarChecks.byId(result.check.id) ?? result.check,
-        )) {
+        switch (result.base == null
+            ? result.check
+            : CalendarChecks.byId(result.check.id)) {
+          final judged? => CheckNotifyingRule.counts(judged),
+          null => false,
+        }) {
       unawaited(_afterSave(context));
     }
-    if (written || !context.mounted) return written;
-    final l10n = AppLocalizations.of(context)!;
-    CustomSnackbar.showError(
-      context,
-      result is CalendarCheckEditorDeleted
-          ? l10n.calendarCheckDeleteFailed
-          : l10n.calendarCheckSaveFailed,
-    );
+    if (written) return true;
+    // Said once: where the editor was opened while that page stands, else
+    // over the page beneath it, through what was taken at the press.
+    final message = result is CalendarCheckEditorDeleted
+        ? l10n.calendarCheckDeleteFailed
+        : l10n.calendarCheckSaveFailed;
+    if (context.mounted) {
+      CustomSnackbar.showError(context, message);
+    } else {
+      host.showError(message);
+    }
     return false;
   }
 

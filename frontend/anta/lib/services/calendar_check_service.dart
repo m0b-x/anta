@@ -6,12 +6,33 @@ import 'package:uuid/uuid.dart';
 
 import '../constants/calendar_check_metrics.dart';
 import '../constants/calendar_checks.dart';
+import '../constants/category_kinds.dart';
 import '../constants/json_keys.dart';
 import '../database/daos/calendar_check_dao.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/calendar_check.dart';
 import 'alert_scheduler.dart';
+
+/// What a write to a stored check came to ([CalendarCheckService.save],
+/// [CalendarCheckService.leaveOut], [CalendarCheckService.setEnabled]).
+enum CheckWriteOutcome {
+  /// The row was written, decided on the row as the table held it.
+  written,
+
+  /// The decision changed nothing, and nothing was written.
+  unchanged,
+
+  /// Nothing was written: the row is gone, deleted or unreadable here, or
+  /// the change cannot be stored as asked.
+  refused,
+}
+
+/// What a write decided on a stored row: the columns to write, or none.
+typedef _Decision = ({
+  CalendarChecksCompanion? write,
+  CheckWriteOutcome answer,
+});
 
 /// Owns `calendar_checks` (**v59**) and publishes it to the synchronous
 /// [CalendarChecks] facade — [EventDigestService]'s twin
@@ -236,45 +257,70 @@ class CalendarCheckService {
     });
   }
 
-  /// Writes [check] back in place — an edit. Keeps its `created_at`, and
-  /// never writes `enabled` or the position: the companion leaves both
-  /// columns as stored, since the editor's copy — and this service's cache,
-  /// when a re-read after a pause failed — can be older than the row, and
+  /// Writes [draft] in place — an edit. With [base], the draft its form
+  /// opened with, it lands field by field on the check as the table holds
+  /// it ([CalendarCheck.landOn], EH, EL); with none it is written whole.
+  /// Either way `created_at`, `enabled` and the position stay the row's:
   /// [setEnabled] is the one writer of `enabled`. The name is trimmed as
   /// [create] trims it.
   ///
-  /// Refused (`false`) for a check no longer live — the editor may be open
-  /// on a row a pull tombstones underneath it, and the upsert would
-  /// resurrect it — for one whose stored row this build cannot read, and
-  /// for a draft that cannot be stored readable.
-  Future<bool> save(CalendarCheck check) {
-    return _serializeAsking(() async {
-      final stored = _liveById(check.id);
-      if (stored == null || !stored.isReadable) return false;
-      final normalised = _normalised(check.copyWith(name: check.name.trim()));
-      if (normalised == null) return false;
-      await _dao.upsertCheck(
-        _toCompanion(normalised).copyWith(
-          enabled: const Value.absent(),
-          sortOrder: const Value.absent(),
-        ),
+  /// Refused for a check gone, deleted or unreadable in the table — the
+  /// editor may stand open over a pull that took it, and the write would
+  /// bring it back or flatten a newer build's payload — and for a landing
+  /// that cannot be stored readable. A landing equal to the row is
+  /// [CheckWriteOutcome.unchanged] and writes nothing: a stamped no-op
+  /// could win a merge over a real edit made on another device.
+  Future<CheckWriteOutcome> save(CalendarCheck draft, {CalendarCheck? base}) {
+    return _rewrite(
+      draft.id,
+      (stored) => _payloadWrite(
+        stored,
+        base == null ? draft : draft.landOn(stored, from: base),
+      ),
+    );
+  }
+
+  /// A period left out ([leaveOut]) or counted again (N, EI), from [start]
+  /// to [end] as the sheet showed it per [kind], applied to the left-out
+  /// days of the row as stored; every other field is the row's.
+  /// [CheckWriteOutcome.unchanged] when the check is judged per another
+  /// period now — under it the start would leave out a whole month under a
+  /// week's words (DZ) — or when the set would not change; refused past
+  /// [CheckMetrics.maxExcused], where the store would keep the newest days
+  /// and drop this one or the oldest unsaid (CV).
+  Future<CheckWriteOutcome> leaveOut(
+    String id, {
+    required DateTime start,
+    required DateTime end,
+    required bool leaveOut,
+    required TargetPeriod kind,
+  }) {
+    return _rewrite(id, (stored) {
+      if (stored.period != kind) return _unchanged;
+      final excused = stored.excusedWith(
+        start: start,
+        end: end,
+        leaveOut: leaveOut,
       );
-      await _load();
-      return true;
+      if (excused.length > CheckMetrics.maxExcused) return _refused;
+      if (setEquals(excused, stored.excused)) return _unchanged;
+      return _payloadWrite(stored, stored.copyWith(excused: excused));
     });
   }
 
   /// Pause or resume: the `enabled` column alone, never the payload.
-  /// Refused (`false`) for a check that is not live or not readable — a
+  /// Refused for a check gone, deleted or unreadable in the table — a
   /// paused unreadable row stays paused, since this build cannot judge it.
-  Future<bool> setEnabled(String id, bool enabled) {
-    return _serializeAsking(() async {
-      final stored = _liveById(id);
-      if (stored == null || !stored.isReadable) return false;
-      await _dao.setEnabled(id, enabled);
-      await _load();
-      return true;
-    });
+  Future<CheckWriteOutcome> setEnabled(String id, bool enabled) {
+    return _rewrite(
+      id,
+      (stored) => stored.enabled == enabled
+          ? _unchanged
+          : (
+              write: CalendarChecksCompanion(enabled: Value(enabled)),
+              answer: CheckWriteOutcome.written,
+            ),
+    );
   }
 
   /// The one write allowed on an unreadable row.
@@ -285,11 +331,58 @@ class CalendarCheckService {
     });
   }
 
-  CalendarCheck? _liveById(String id) {
-    for (final check in _cache) {
-      if (check.id == id) return check;
-    }
-    return null;
+  static const _Decision _refused = (
+    write: null,
+    answer: CheckWriteOutcome.refused,
+  );
+  static const _Decision _unchanged = (
+    write: null,
+    answer: CheckWriteOutcome.unchanged,
+  );
+
+  /// A write to a stored check, decided by [decide] on the row as the table
+  /// holds it, in the transaction that writes it (EK): this service's list
+  /// is behind the table from the moment a pull's pages commit until the
+  /// apply hook reloads it, and a decision on it put a pulled rename back,
+  /// brought a deleted check back and flattened a newer payload. A row gone,
+  /// deleted or unreadable here never reaches [decide]. The list is read
+  /// again after a write only, so it holds the row as written.
+  Future<CheckWriteOutcome> _rewrite(
+    String id,
+    _Decision Function(CalendarCheck stored) decide,
+  ) {
+    return _serializeAsking(() async {
+      final outcome = await _dao.rewriteLive(id, (row) {
+        if (row == null) return _refused;
+        final stored = _rowToCheck(row);
+        return stored.isReadable ? decide(stored) : _refused;
+      });
+      if (outcome == CheckWriteOutcome.written) await _load();
+      return outcome;
+    });
+  }
+
+  /// [check] stored over [stored]'s payload and name, `enabled` and the
+  /// position left as the row holds them; compared after normalising, so a
+  /// check that would read back as [stored] writes nothing.
+  static _Decision _payloadWrite(CalendarCheck stored, CalendarCheck check) {
+    final normalised = _normalised(
+      check.copyWith(
+        name: check.name.trim(),
+        enabled: stored.enabled,
+        sortOrder: stored.sortOrder,
+        createdAt: stored.createdAt,
+      ),
+    );
+    if (normalised == null) return _refused;
+    if (normalised == stored) return _unchanged;
+    return (
+      write: _toCompanion(normalised).copyWith(
+        enabled: const Value.absent(),
+        sortOrder: const Value.absent(),
+      ),
+      answer: CheckWriteOutcome.written,
+    );
   }
 
   /// [check] as this build reads it back from its own payload, or `null`

@@ -95,9 +95,9 @@ final class ChecksResumed extends ChecksEvent {
 /// page says the outcome it got; it is no part of the event's identity.
 ///
 /// [base] is the draft an edit's form opened with: given, the save lands on
-/// the check as the store holds it when the bloc reaches it, carrying only
-/// the units [check] changed from [base] (EH). A save with none is written
-/// whole.
+/// the check as the table holds it when the store writes it, carrying only
+/// the units [check] changed from [base] (EH, EK). A save with none is
+/// written whole.
 final class ChecksSaveRequested extends ChecksEvent {
   final CalendarCheck check;
   final CalendarCheck? base;
@@ -153,9 +153,9 @@ enum CheckLeaveOutOutcome {
 /// A period sheet's press (N): the period from [start] to [end] of the
 /// check with [id] left out ([leaveOut]) or counted again, as the sheet
 /// showed it — judged per [kind]. It carries what is wanted, never a copy
-/// of the check: the bloc reads the check as stored when it reaches the
-/// request, behind any write queued before it, and writes only the
-/// left-out days onto it (EI). [done] answers once, never with an error.
+/// of the check: the store reads the check as the table holds it, behind
+/// any write queued before the press, and writes only the left-out days
+/// onto it (EI, EK). [done] answers once, never with an error.
 final class ChecksLeaveOutRequested extends ChecksEvent {
   final String id;
   final DateTime start;

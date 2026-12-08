@@ -261,7 +261,8 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       case ChecksEnabledRequested(:final id, :final enabled, :final done):
         final written = await _write(
           'enable',
-          (store) => store.setEnabled(id, enabled),
+          (store) async =>
+              await store.setEnabled(id, enabled) != CheckWriteOutcome.refused,
         );
         done?.complete(written);
       case ChecksLeaveOutRequested(:final done):
@@ -274,41 +275,32 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     }
   }
 
-  /// [request] applied to its check as stored now, in this one-at-a-time
-  /// handler (EI): an edit queued before the press has landed, so its
-  /// period is the one judged and its fields are the ones kept. Left out,
-  /// the period's start joins the set; counted again, every stored day the
-  /// period holds leaves it, since a stored day need not be its start once
-  /// the week start has moved. Counting again is never past the cap.
+  /// [request] sent to the store, which applies it to the check as the
+  /// table holds it (EI, EK); this one-at-a-time handler reaches it behind
+  /// any write queued before the press, so an edit's period is the one
+  /// judged. Nothing is said for a check judged per another period now (DZ)
+  /// — the read under the new period closes the sheet. A written set
+  /// forgives the check's patterns as any save does.
   Future<CheckLeaveOutOutcome> _leaveOut(
     CalendarCheckService store,
     ChecksLeaveOutRequested request,
   ) async {
-    final check = CalendarChecks.byId(request.id);
-    if (check == null || !check.isReadable) {
-      return CheckLeaveOutOutcome.refused;
+    final outcome = await store.leaveOut(
+      request.id,
+      start: request.start,
+      end: request.end,
+      leaveOut: request.leaveOut,
+      kind: request.kind,
+    );
+    switch (outcome) {
+      case CheckWriteOutcome.refused:
+        return CheckLeaveOutOutcome.refused;
+      case CheckWriteOutcome.unchanged:
+        return CheckLeaveOutOutcome.nothingToSend;
+      case CheckWriteOutcome.written:
+        _forgive([...?CalendarChecks.byId(request.id)?.rules]);
+        return CheckLeaveOutOutcome.written;
     }
-    // The sheet's figures and words were a [request.kind]'s: under another
-    // period its start would leave out a whole month under a week's words
-    // (DZ). Nothing is said — the read under the new period closes it.
-    if (check.period != request.kind) return CheckLeaveOutOutcome.nothingToSend;
-    final excused = request.leaveOut
-        ? {...check.excused, request.start}
-        : {
-            for (final day in check.excused)
-              if (day.isBefore(request.start) || day.isAfter(request.end)) day,
-          };
-    // Past the cap the store keeps the newest days, and would drop this one
-    // or the oldest unsaid (CV).
-    if (excused.length > CheckMetrics.maxExcused) {
-      return CheckLeaveOutOutcome.refused;
-    }
-    if (setEquals(excused, check.excused)) {
-      return CheckLeaveOutOutcome.nothingToSend;
-    }
-    return await _save(store, check.copyWith(excused: excused))
-        ? CheckLeaveOutOutcome.written
-        : CheckLeaveOutOutcome.refused;
   }
 
   /// Runs [write] against the store once it has resolved; `false` with no
@@ -332,34 +324,27 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     }
   }
 
-  /// Creates [check] when it has no id, else writes it in place; then
-  /// forgives every pattern of the check as stored (AW), before the relist
-  /// the write queued reads it.
+  /// Creates [check] when it has no id, else routes it to the store, which
+  /// decides on the row as the table holds it (EK): with its form's [base]
+  /// the edit lands field by field on that row (EH, EL), and a row gone,
+  /// deleted or unreadable there refuses it. The facade can be behind the
+  /// table — a pull's pages commit before its apply hook reloads the
+  /// checks — so nothing here reads it to decide. A landing equal to the
+  /// row writes nothing and answers true.
   ///
-  /// The patterns of [check] are forgiven too, each number once: a re-read
-  /// that fails leaves the facade on the old check, and only its patterns
-  /// would be forgiven.
-  ///
-  /// A forgiveness that throws is logged and the save still answers true:
-  /// the row is written, and a refusal would say it was not.
-  ///
-  /// A save equal to the live check asks nothing of the store (the digests'
-  /// rule): a stamped no-op could win a merge over a real edit made on
-  /// another device. The DAO skips an unchanged upsert too; this answers
-  /// before the write chain and the re-read, and leans on no store's own
-  /// guard.
-  ///
-  /// An edit with its form's [base] lands on the live check as read here,
-  /// in this one-at-a-time handler, so a save queued behind another — or
-  /// behind a pull — reads what that one left (EH); what is written, and
-  /// compared, is that landing. One whose check is gone or no longer
-  /// readable goes to the store as it came, which refuses it.
+  /// A write then forgives every pattern of the check as stored (AW),
+  /// before the relist the write queued reads it — and those of the rules
+  /// [check] carried to the store, each number once: a re-read that fails
+  /// leaves the facade on the old check, and only its patterns would be
+  /// forgiven. Rules an edit left as its form opened them land as the row's
+  /// and are not [check]'s to forgive. A forgiveness that throws is logged
+  /// and the save still answers true: the row is written, and a refusal
+  /// would say it was not.
   Future<bool> _save(
     CalendarCheckService store,
     CalendarCheck check, {
     CalendarCheck? base,
   }) async {
-    var written = check;
     final CalendarCheck stored;
     if (check.id.isEmpty) {
       final created = await store.create(check);
@@ -367,25 +352,32 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       stored = created;
       _created = created.id;
     } else {
-      final live = CalendarChecks.byId(check.id);
-      if (base != null && live != null && live.isReadable) {
-        written = check.landOn(live, from: base);
+      switch (await store.save(check, base: base)) {
+        case CheckWriteOutcome.refused:
+          return false;
+        case CheckWriteOutcome.unchanged:
+          return true;
+        case CheckWriteOutcome.written:
+          // The store normalises what it writes, and a reader is keyed on
+          // the number as stored.
+          stored = CalendarChecks.byId(check.id) ?? check;
       }
-      if (live == written) return true;
-      if (!await store.save(written)) return false;
-      // The store normalises what it writes, and a reader is keyed on the
-      // number as stored.
-      stored = CalendarChecks.byId(check.id) ?? written;
     }
+    _forgive([
+      ...stored.rules,
+      if (base == null || !listEquals(check.rules, base.rules)) ...check.rules,
+    ]);
+    return true;
+  }
+
+  /// Forgives the pattern of each of [rules], each number once (AW).
+  void _forgive(List<CheckRule> rules) {
     try {
-      final numbers = {
-        for (final rule in [...stored.rules, ...written.rules]) ?rule.number,
-      };
+      final numbers = {for (final rule in rules) ?rule.number};
       numbers.forEach(_service.forgive);
     } catch (e, st) {
       debugPrint('[CalendarChecksBloc] forgive failed: $e\n$st');
     }
-    return true;
   }
 
   Future<void> _open(Emitter<ChecksState> emit) async {

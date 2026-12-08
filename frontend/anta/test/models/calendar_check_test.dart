@@ -576,6 +576,67 @@ void main() {
   // An editor's Save lands on the check as it is now, field by field (EH):
   // [full] is the draft the form opened with, [stored] the check as the
   // store holds it at the Save, [changed] a draft with every unit changed.
+  group('landOn, Every and the rules as a pair (EL)', () {
+    CheckRule days(int target) =>
+        CheckRule(measure: CheckMeasure.days, target: target.toDouble());
+    final monthly = CalendarCheck(
+      id: 'c1',
+      period: TargetPeriod.month,
+      rules: [days(10)],
+      createdAt: DateTime(2025),
+    );
+
+    test('a pair the period cannot take lands as the form\'s: month and 20, '
+        'never a week asking for 20 days', () {
+      final weekly = monthly.copyWith(period: TargetPeriod.week);
+      final draft = monthly.copyWith(rules: [days(20)]);
+      final landed = draft.landOn(weekly, from: monthly);
+      expect(landed.period, TargetPeriod.month);
+      expect(landed.rules, [days(20)]);
+    });
+
+    test('the same the other way: Every changed here, the target raised '
+        'elsewhere past what the form\'s period holds', () {
+      final opened = monthly.copyWith(rules: [days(5)]);
+      final raised = opened.copyWith(rules: [days(20)]);
+      final draft = opened.copyWith(period: TargetPeriod.week);
+      final landed = draft.landOn(raised, from: opened);
+      expect(landed.period, TargetPeriod.week);
+      expect(landed.rules, [days(5)]);
+    });
+
+    test('a pair the period can take lands field by field, as EH', () {
+      final weekly = monthly.copyWith(period: TargetPeriod.week);
+      final draft = monthly.copyWith(rules: [days(5)]);
+      final landed = draft.landOn(weekly, from: monthly);
+      expect(landed.period, TargetPeriod.week);
+      expect(landed.rules, [days(5)]);
+    });
+
+    test('a form\'s pair the period cannot take either lands field by '
+        'field', () {
+      final weekly = monthly.copyWith(period: TargetPeriod.week);
+      final draft = monthly.copyWith(rules: [days(40)]);
+      final landed = draft.landOn(weekly, from: monthly);
+      expect(landed.period, TargetPeriod.week);
+      expect(landed.rules, [days(40)]);
+    });
+
+    test('the reminder lands under the pair\'s period', () {
+      final weekly = monthly.copyWith(
+        period: TargetPeriod.week,
+        reminder: const CheckNotice(on: true, offset: 6),
+      );
+      final opened = monthly.copyWith(
+        reminder: const CheckNotice(on: true, offset: 6),
+      );
+      final draft = opened.copyWith(rules: [days(20)]);
+      final landed = draft.landOn(weekly, from: opened);
+      expect(landed.period, TargetPeriod.month);
+      expect(landed.reminder, const CheckNotice(on: true, offset: 6));
+    });
+  });
+
   group('landOn (EH)', () {
     final stored = CalendarCheck(
       id: 'c1',

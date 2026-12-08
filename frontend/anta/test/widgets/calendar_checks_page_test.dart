@@ -158,13 +158,27 @@ class _PublishingStore implements CalendarCheckService {
     return check;
   }
 
+  /// Lands an edit on the facade — its table here — as the real store does
+  /// on its row.
   @override
-  Future<bool> save(CalendarCheck check) async {
-    if (CalendarChecks.byId(check.id) == null) return false;
+  Future<CheckWriteOutcome> save(
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async {
+    final stored = CalendarChecks.byId(check.id);
+    if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
+    final landed = (base == null ? check : check.landOn(stored, from: base))
+        .copyWith(
+          enabled: stored.enabled,
+          sortOrder: stored.sortOrder,
+          createdAt: stored.createdAt,
+        );
+    if (landed == stored) return CheckWriteOutcome.unchanged;
     _publish([
-      for (final live in CalendarChecks.all) live.id == check.id ? check : live,
+      for (final live in CalendarChecks.all)
+        live.id == check.id ? landed : live,
     ]);
-    return true;
+    return CheckWriteOutcome.written;
   }
 
   @override
@@ -173,6 +187,22 @@ class _PublishingStore implements CalendarCheckService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A [_PublishingStore] whose written edit is gone from the facade by the
+/// time the write answers: a pull's delete reloaded right behind it.
+class _GoneAfterWriteStore extends _PublishingStore {
+  @override
+  Future<CheckWriteOutcome> save(
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async {
+    final outcome = await super.save(check, base: base);
+    _PublishingStore._publish(
+      CalendarChecks.all.where((live) => live.id != check.id),
+    );
+    return outcome;
+  }
 }
 
 /// Every event a page's bloc is handed, through the global observer, which
@@ -1650,6 +1680,17 @@ void main() {
       expect((await run(tester, editing: 'mute', act: rename)).asked, 0);
       expect(CalendarChecks.byId('mute')!.name, 'Renamed');
       expect(CalendarChecks.byId('mute')!.reminder.on, isTrue);
+    });
+
+    testWidgets('an edit whose check is gone once its write has answered asks '
+        'nothing: only the stored check is judged, never the draft '
+        '(point 6)', (tester) async {
+      final loud = check('loud').copyWith(result: evening);
+      seed([loud]);
+      await open(tester, checks: _GoneAfterWriteStore());
+      expect((await run(tester, editing: 'loud', act: rename)).asked, 0);
+      expect(CalendarChecks.byId('loud'), isNull);
+      expect(find.text(en.calendarCheckSaveFailed), findsNothing);
     });
 
     testWidgets('never asked after a refused write', (tester) async {

@@ -70,19 +70,57 @@ class CalendarCheckDao extends DatabaseAccessor<AppDatabase>
       }
 
       if (!existing.isDeleted && db.changesNothing(existing, entry)) return;
-      final stamp = await db.stampLocal(calendarChecks, id);
-      await (update(calendarChecks)..where((t) => t.id.equals(id))).write(
-        entry.copyWith(
-          createdAt: const Value.absent(),
-          updatedAt: Value(now),
-          hlcTimestamp: Value(stamp.hlc),
-          deviceId: Value(stamp.deviceId),
-          version: Value(existing.version + 1),
-          isDeleted: const Value(false),
-          deletedAt: const Value(null),
-        ),
-      );
+      await _writeOver(existing, entry);
     });
+  }
+
+  /// Reads the row under [id] and writes what [decide] makes of it, in one
+  /// transaction (EK): the decision is taken on the row as the table holds
+  /// it, never on a copy a pull may have moved since. [decide] is handed
+  /// `null` for a row that is gone or tombstoned, and nothing is written
+  /// then whatever it answers — this path never brings a check back. A
+  /// write is [upsertCheck]'s in place: what [decide]'s companion leaves
+  /// absent stays the row's, and one that changes nothing is not written.
+  /// Answers [decide]'s answer.
+  Future<T> rewriteLive<T>(
+    String id,
+    ({CalendarChecksCompanion? write, T answer}) Function(
+      CalendarCheckRow? live,
+    )
+    decide,
+  ) {
+    return transaction(() async {
+      final existing = await _byId(id);
+      final live = existing == null || existing.isDeleted ? null : existing;
+      final decision = decide(live);
+      final write = decision.write;
+      if (live != null && write != null && !db.changesNothing(live, write)) {
+        await _writeOver(live, write);
+      }
+      return decision.answer;
+    });
+  }
+
+  /// [entry] written over [existing] with a fresh stamp and a version bump,
+  /// `created_at` left alone, the row live afterwards.
+  Future<void> _writeOver(
+    CalendarCheckRow existing,
+    CalendarChecksCompanion entry,
+  ) async {
+    final stamp = await db.stampLocal(calendarChecks, existing.id);
+    await (update(
+      calendarChecks,
+    )..where((t) => t.id.equals(existing.id))).write(
+      entry.copyWith(
+        createdAt: const Value.absent(),
+        updatedAt: Value(DateTime.now()),
+        hlcTimestamp: Value(stamp.hlc),
+        deviceId: Value(stamp.deviceId),
+        version: Value(existing.version + 1),
+        isDeleted: const Value(false),
+        deletedAt: const Value(null),
+      ),
+    );
   }
 
   /// Writes the `enabled` column alone, with the stamps — never the payload,

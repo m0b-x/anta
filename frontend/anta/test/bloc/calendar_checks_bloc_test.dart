@@ -14,6 +14,7 @@ import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/category_profiles.dart';
 import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/database/crdt/crdt_write.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_appearance.dart';
@@ -142,28 +143,70 @@ class _Answer implements Completer<bool> {
   }
 }
 
-/// A store that publishes through the facade as the real one does, counts
-/// the saves it is asked for, and throws on every write while [failWith] is
-/// set. While [rereadFails] is set a save is taken and published nowhere,
-/// as when the store's re-read after the write fails.
+/// A store that decides on the facade — its table here — as the real one
+/// decides on its row: an edit lands on it ([CalendarCheck.landOn]), a
+/// check gone or unreadable refuses, a decision that changes nothing writes
+/// nothing. It counts the saves it writes, and throws on every write while
+/// [failWith] is set. While [rereadFails] is set a save is taken and
+/// published nowhere, as when the store's re-read after the write fails.
 class _FakeStore implements CalendarCheckService {
   Object? failWith;
   bool rereadFails = false;
   int saves = 0;
 
   @override
-  Future<bool> save(CalendarCheck check) async {
+  Future<CheckWriteOutcome> save(
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async {
     final failure = failWith;
     if (failure != null) throw failure;
+    final stored = CalendarChecks.byId(check.id);
+    if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
+    final landed = (base == null ? check : check.landOn(stored, from: base))
+        .copyWith(
+          enabled: stored.enabled,
+          sortOrder: stored.sortOrder,
+          createdAt: stored.createdAt,
+        );
+    return _write(stored, landed);
+  }
+
+  @override
+  Future<CheckWriteOutcome> leaveOut(
+    String id, {
+    required DateTime start,
+    required DateTime end,
+    required bool leaveOut,
+    required TargetPeriod kind,
+  }) async {
+    final failure = failWith;
+    if (failure != null) throw failure;
+    final stored = CalendarChecks.byId(id);
+    if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
+    if (stored.period != kind) return CheckWriteOutcome.unchanged;
+    final excused = stored.excusedWith(
+      start: start,
+      end: end,
+      leaveOut: leaveOut,
+    );
+    if (excused.length > CheckMetrics.maxExcused) {
+      return CheckWriteOutcome.refused;
+    }
+    return _write(stored, stored.copyWith(excused: excused));
+  }
+
+  CheckWriteOutcome _write(CalendarCheck stored, CalendarCheck check) {
+    if (check == stored) return CheckWriteOutcome.unchanged;
     saves++;
-    if (rereadFails) return true;
+    if (rereadFails) return CheckWriteOutcome.written;
     CalendarChecks.updateCache(
       List.unmodifiable([
         for (final live in CalendarChecks.all)
           live.id == check.id ? check : live,
       ]),
     );
-    return true;
+    return CheckWriteOutcome.written;
   }
 
   @override
@@ -192,18 +235,22 @@ class _FakeStore implements CalendarCheckService {
   bool refusesEnable = false;
 
   @override
-  Future<bool> setEnabled(String id, bool enabled) async {
+  Future<CheckWriteOutcome> setEnabled(String id, bool enabled) async {
     final failure = failWith;
     if (failure != null) throw failure;
     enables.add((id, enabled));
-    if (refusesEnable) return false;
+    final stored = CalendarChecks.byId(id);
+    if (refusesEnable || stored == null || !stored.isReadable) {
+      return CheckWriteOutcome.refused;
+    }
+    if (stored.enabled == enabled) return CheckWriteOutcome.unchanged;
     CalendarChecks.updateCache(
       List.unmodifiable([
         for (final live in CalendarChecks.all)
           live.id == id ? live.copyWith(enabled: enabled) : live,
       ]),
     );
-    return true;
+    return CheckWriteOutcome.written;
   }
 
   @override
@@ -2099,7 +2146,7 @@ void main() {
       expect(await db.calendarCheckDao.getAll(), rows);
     });
 
-    test('a save equal to the live check never reaches the store', () async {
+    test('a save equal to the stored check is written by no store', () async {
       seed([weekly]);
       final fake = _FakeStore();
       final bloc = build(_RecordingService(), checks: fake);
@@ -2200,17 +2247,20 @@ void main() {
         await openReady(bloc);
         final lastWeek = day(2026, 11, 23);
 
-        // The check's page sends the live check whole, with no base.
-        expect(
-          await answer(
-            bloc,
-            (done) => ChecksSaveRequested(
-              CalendarChecks.byId(opened.id)!.copyWith(excused: {lastWeek}),
-              done: done,
-            ),
+        // The period sheet's press: what is wanted, never a copy (EI).
+        final leftOut = Completer<CheckLeaveOutOutcome>();
+        bloc.add(
+          ChecksLeaveOutRequested(
+            opened.id,
+            start: lastWeek,
+            end: day(2026, 11, 29),
+            leaveOut: true,
+            kind: TargetPeriod.week,
+            done: leftOut,
           ),
-          isTrue,
         );
+        expect(await leftOut.future, CheckLeaveOutOutcome.written);
+        await pumpEventQueue();
         expect(
           await answer(
             bloc,
@@ -2283,6 +2333,77 @@ void main() {
         expect(await db.calendarCheckDao.getAll(), rows);
         expect(CalendarChecks.byId(opened.id)!.period, TargetPeriod.month);
       });
+
+      test(
+        'in the gap before a pull\'s reload: an edit and a period left out '
+        'land on the row as merged, and a deleted check is refused (EK)',
+        () async {
+          final opened = (await store.create(draft('Cardio')))!;
+          final gone = (await store.create(draft('Swim')))!;
+          final bloc = build(_RecordingService(), checks: store);
+          addTearDown(bloc.close);
+          await openReady(bloc);
+          // Merged as a pull's page merges them; the apply hook's reload has
+          // not run, so the facade still holds the old copies.
+          final rows = await db.calendarCheckDao.getAll();
+          for (final row in rows) {
+            await db.calendarCheckDao.mergeRemoteCheck(
+              (row.id == opened.id
+                      ? row.copyWith(name: 'Remote')
+                      : row.copyWith(isDeleted: true))
+                  .copyWith(
+                    hlcTimestamp: db.newStamp().hlc,
+                    version: row.version + 1,
+                  ),
+            );
+          }
+          expect(CalendarChecks.byId(opened.id)!.name, 'Cardio');
+          expect(CalendarChecks.byId(gone.id), isNotNull);
+
+          expect(
+            await answer(
+              bloc,
+              (done) => ChecksSaveRequested(
+                opened.copyWith(match: CheckMatch.any),
+                base: opened,
+                done: done,
+              ),
+            ),
+            isTrue,
+          );
+          final leftOut = Completer<CheckLeaveOutOutcome>();
+          bloc.add(
+            ChecksLeaveOutRequested(
+              opened.id,
+              start: day(2026, 11, 23),
+              end: day(2026, 11, 29),
+              leaveOut: true,
+              kind: TargetPeriod.week,
+              done: leftOut,
+            ),
+          );
+          expect(await leftOut.future, CheckLeaveOutOutcome.written);
+          expect(
+            await answer(
+              bloc,
+              (done) => ChecksSaveRequested(
+                gone.copyWith(name: 'Back'),
+                base: gone,
+                done: done,
+              ),
+            ),
+            isFalse,
+          );
+
+          final stored = CalendarChecks.byId(opened.id)!;
+          expect(stored.name, 'Remote');
+          expect(stored.match, CheckMatch.any);
+          expect(stored.excused, {day(2026, 11, 23)});
+          expect((await db.calendarCheckDao.getAll()).map((row) => row.id), [
+            opened.id,
+          ]);
+        },
+      );
 
       test('a check deleted by a pull while its editor stood open: the save '
           'is refused and nothing comes back', () async {

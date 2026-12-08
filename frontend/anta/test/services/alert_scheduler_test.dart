@@ -7144,13 +7144,13 @@ void main() {
       await pumpEventQueue();
       gateway.armContextReads = 0;
 
-      expect(await checks.save(check), isTrue);
+      expect(await checks.save(check), CheckWriteOutcome.unchanged);
       await pumpEventQueue();
       expect(gateway.armContextReads, 0, reason: 'a save that changed nothing');
 
       expect(
         await checks.save(gone.copyWith(name: 'Back')),
-        isFalse,
+        CheckWriteOutcome.refused,
         reason: 'no longer live',
       );
       await pumpEventQueue();

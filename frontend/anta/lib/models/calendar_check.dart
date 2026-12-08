@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/category_kinds.dart';
 import '../constants/event_alerts.dart';
+import '../utils/calendar_check_rule_problem.dart';
 
 /// How a check's rules combine. Every enum of this file is stored by name:
 /// the names are frozen and values are only ever appended
@@ -316,19 +317,31 @@ class CalendarCheck extends Equatable {
   /// be written in its place. The one taken lands under the period that
   /// results.
   ///
+  /// Every and the rules land as one pair when the pair the fields make
+  /// holds a rule its period cannot take — the judgement the form's Save
+  /// holds on, [checkRuleProblemOf] — and this draft's own pair can (EL): a
+  /// monthly "at least 10 days" made weekly elsewhere and raised to 20 here
+  /// lands as the form's month and 20, never as a week asking for 20 days.
+  ///
   /// Every field is named here, edited or kept, through the constructor and
   /// never a `copyWith`: a field the model gains must be put on one side,
   /// or the count in `calendar_check_test.dart` fails.
   CalendarCheck landOn(CalendarCheck stored, {required CalendarCheck from}) {
     final keepsStart = start == from.start && startDay == from.startDay;
-    final landedPeriod = period == from.period ? stored.period : period;
+    var landedPeriod = period == from.period ? stored.period : period;
+    var landedRules = listEquals(rules, from.rules) ? stored.rules : rules;
+    if (!_periodTakes(landedRules, landedPeriod) &&
+        _periodTakes(rules, period)) {
+      landedPeriod = period;
+      landedRules = rules;
+    }
     final keepsReminder = reminder == from.reminder.reminderWithin(period);
     return CalendarCheck(
       // Edited: this draft's where its user changed it.
       name: name == from.name ? stored.name : name,
       period: landedPeriod,
       match: match == from.match ? stored.match : match,
-      rules: listEquals(rules, from.rules) ? stored.rules : rules,
+      rules: landedRules,
       start: keepsStart ? stored.start : start,
       startDay: keepsStart ? stored.startDay : startDay,
       result: result == from.result ? stored.result : result,
@@ -344,6 +357,31 @@ class CalendarCheck extends Equatable {
       isReadable: stored.isReadable,
     );
   }
+
+  /// Whether [period] can hold every target of [rules]. Only the period's
+  /// own problem counts: a category gone or a pattern spent is no fault of
+  /// the pair, and the form says those once it opens.
+  static bool _periodTakes(List<CheckRule> rules, TargetPeriod period) =>
+      rules.every(
+        (rule) =>
+            checkRuleProblemOf(rule, period, needsCategory: (_) => false) !=
+            CheckRuleProblem.daysTooMany,
+      );
+
+  /// The left-out days once the period from [start] to [end] is left out
+  /// ([leaveOut]) or counted again (N, EI): left out, its start joins the
+  /// set; counted again, every stored day the period holds leaves it, since
+  /// a stored day need not be its start once the week start has moved.
+  Set<DateTime> excusedWith({
+    required DateTime start,
+    required DateTime end,
+    required bool leaveOut,
+  }) => leaveOut
+      ? {...excused, start}
+      : {
+          for (final day in excused)
+            if (day.isBefore(start) || day.isAfter(end)) day,
+        };
 
   CalendarCheck copyWith({
     String? id,

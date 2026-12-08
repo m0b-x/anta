@@ -1,9 +1,10 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/database/crdt/crdt_write.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_check.dart';
@@ -124,12 +125,12 @@ void main() {
     final noisy = CalendarChecks.byId(
       id,
     )!.copyWith(reminder: const CheckNotice(on: true, offset: 1));
-    expect(await service.save(noisy), isTrue);
+    expect(await service.save(noisy), CheckWriteOutcome.written);
     expect((await row(id)).notifies, isTrue);
     expect(CalendarChecks.anyNotifying, isTrue);
     expect(await db.calendarCheckDao.hasNotifying(), isTrue);
 
-    expect(await service.setEnabled(id, false), isTrue);
+    expect(await service.setEnabled(id, false), CheckWriteOutcome.written);
     expect(CalendarChecks.anyNotifying, isFalse, reason: 'paused');
     expect((await row(id)).notifies, isTrue, reason: 'the column is kept');
     expect(await db.calendarCheckDao.hasNotifying(), isFalse);
@@ -148,7 +149,7 @@ void main() {
     final before = CalendarChecks.revision;
     final version = (await row(id)).version;
 
-    expect(await service.save(stored), isTrue);
+    expect(await service.save(stored), CheckWriteOutcome.unchanged);
     expect(CalendarChecks.revision, before);
     expect((await row(id)).version, version);
 
@@ -192,10 +193,16 @@ void main() {
     expect(CalendarChecks.byId(id)!.createdAt, stored.createdAt);
 
     await service.delete(id);
-    expect(await service.save(stored.copyWith(name: 'Back')), isFalse);
+    expect(
+      await service.save(stored.copyWith(name: 'Back')),
+      CheckWriteOutcome.refused,
+    );
     expect((await row(id)).isDeleted, isTrue);
-    expect(await service.save(stored.copyWith(id: 'never')), isFalse);
-    expect(await service.setEnabled(id, false), isFalse);
+    expect(
+      await service.save(stored.copyWith(id: 'never')),
+      CheckWriteOutcome.refused,
+    );
+    expect(await service.setEnabled(id, false), CheckWriteOutcome.refused);
   });
 
   test('save leaves enabled and the position as stored', () async {
@@ -205,7 +212,7 @@ void main() {
 
     expect(
       await service.save(editorCopy.copyWith(name: 'Edited', sortOrder: 42)),
-      isTrue,
+      CheckWriteOutcome.written,
     );
 
     final saved = CalendarChecks.byId(id)!;
@@ -226,7 +233,7 @@ void main() {
 
     expect(
       await service.save(CalendarChecks.byId(id)!.copyWith(name: 'Edited')),
-      isTrue,
+      CheckWriteOutcome.written,
     );
 
     final stored = await row(id);
@@ -241,7 +248,10 @@ void main() {
     final id = await save();
     final before = await row(id);
 
-    expect(await service.save(CalendarChecks.byId(id)!), isTrue);
+    expect(
+      await service.save(CalendarChecks.byId(id)!),
+      CheckWriteOutcome.unchanged,
+    );
 
     final after = await row(id);
     expect(after.version, before.version);
@@ -314,7 +324,10 @@ void main() {
         expect(stored.payload, readBack.encodePayload());
 
         final before = CalendarChecks.revision;
-        expect(await service.save(CalendarChecks.byId(created.id)!), isTrue);
+        expect(
+          await service.save(CalendarChecks.byId(created.id)!),
+          CheckWriteOutcome.unchanged,
+        );
         final again = await row(created.id);
         expect(again.version, stored.version);
         expect(again.hlcTimestamp, stored.hlcTimestamp);
@@ -340,7 +353,7 @@ void main() {
           expect(await service.create(draft), isNull, reason: '$rule');
           expect(
             await service.save(live.copyWith(rules: [rule])),
-            isFalse,
+            CheckWriteOutcome.refused,
             reason: '$rule',
           );
         }
@@ -348,7 +361,7 @@ void main() {
 
       expect(service.checks.map((c) => c.id), [id]);
       expect((await row(id)).version, version);
-      expect(await service.setEnabled(id, false), isTrue);
+      expect(await service.setEnabled(id, false), CheckWriteOutcome.written);
       expect(await service.exportData(), hasLength(1));
     });
   });
@@ -378,13 +391,19 @@ void main() {
       );
       final stored = await row('future');
 
-      expect(await service.save(listed.copyWith(name: 'Renamed')), isFalse);
+      expect(
+        await service.save(listed.copyWith(name: 'Renamed')),
+        CheckWriteOutcome.refused,
+      );
       expect(
         await service.save(listed.copyWith(rules: cardio.rules)),
-        isFalse,
+        CheckWriteOutcome.refused,
         reason: 'not even with readable rules in its place',
       );
-      expect(await service.setEnabled('future', false), isFalse);
+      expect(
+        await service.setEnabled('future', false),
+        CheckWriteOutcome.refused,
+      );
 
       final untouched = await row('future');
       expect(untouched.payload, stored.payload);
@@ -552,6 +571,140 @@ void main() {
       expect(only.id, 'bare');
       expect(only.isReadable, isFalse);
       expect(only.enabled, isFalse);
+    });
+  });
+
+  // A pull's pages commit to the table before its apply hook reloads this
+  // store, so its list is behind in that gap: each write reads the row in
+  // the transaction that writes it (EK; the review's probes R1–R3).
+  group('a write decides on the row as the table holds it (EK)', () {
+    late CalendarCheck opened;
+    final lastWeek = DateTime.utc(2026, 11, 23);
+
+    setUp(() async => opened = CalendarChecks.byId(await save())!);
+
+    /// What another device wrote, merged past this service as a pull's page
+    /// merges it, under a newer stamp; no reload follows, and the outbox
+    /// starts empty so what a write queues is all it holds.
+    Future<CalendarCheckRow> pull(
+      CalendarCheckRow Function(CalendarCheckRow row) change,
+    ) async {
+      final local = await row(opened.id);
+      await db.calendarCheckDao.mergeRemoteCheck(
+        change(local).copyWith(
+          hlcTimestamp: db.newStamp().hlc,
+          deviceId: 'remote',
+          version: local.version + 1,
+        ),
+      );
+      await db.customStatement('DELETE FROM sync_outbox');
+      return row(opened.id);
+    }
+
+    Future<List<(String, String)>> outbox() async => [
+      for (final entry
+          in await db
+              .customSelect(
+                'SELECT hlc, op FROM sync_outbox '
+                "WHERE table_name = 'calendar_checks' AND row_key = ?",
+                variables: [Variable<String>(opened.id)],
+              )
+              .get())
+        (entry.read<String>('hlc'), entry.read<String>('op')),
+    ];
+
+    final writes = <String, Future<CheckWriteOutcome> Function()>{
+      'an edit landing': () =>
+          service.save(opened.copyWith(match: CheckMatch.any), base: opened),
+      'a period left out': () => service.leaveOut(
+        opened.id,
+        start: lastWeek,
+        end: DateTime.utc(2026, 11, 29),
+        leaveOut: true,
+        kind: TargetPeriod.week,
+      ),
+      'a pause': () => service.setEnabled(opened.id, false),
+      'a resume': () => service.setEnabled(opened.id, true),
+    };
+
+    for (final MapEntry(key: what, value: write) in writes.entries) {
+      test('$what keeps a rename pulled under a newer stamp, and queues the '
+          'row it wrote', () async {
+        // Paused with the rename, so a resume has something to write.
+        final pulled = await pull(
+          (row) => row.copyWith(name: 'Remote', enabled: what != 'a resume'),
+        );
+        expect(CalendarChecks.byId(opened.id)!.name, 'Cardio');
+
+        expect(await write(), CheckWriteOutcome.written);
+        final written = await row(opened.id);
+        expect(written.name, 'Remote');
+        expect(written.version, pulled.version + 1);
+        expect(written.isDeleted, isFalse);
+        expect(await outbox(), [(written.hlcTimestamp, 'upsert')]);
+        expect(
+          CalendarChecks.byId(opened.id)!.name,
+          'Remote',
+          reason: 'the list holds the row as written',
+        );
+      });
+
+      test('$what is refused over a tombstone, which stays one', () async {
+        final pulled = await pull(
+          (row) => row.copyWith(
+            isDeleted: true,
+            deletedAt: Value(DateTime(2026, 12, 8)),
+          ),
+        );
+        expect(CalendarChecks.byId(opened.id), isNotNull);
+
+        expect(await write(), CheckWriteOutcome.refused);
+        expect(await row(opened.id), pulled);
+        expect(await outbox(), isEmpty);
+      });
+
+      test('$what is refused over a newer build\'s payload, which stays as '
+          'it came, byte for byte', () async {
+        final pulled = await pull(
+          (row) => row.copyWith(
+            payload: '{"v":2,"rules":[{"measure":"tide"}],"later":true}',
+            enabled: what != 'a resume',
+          ),
+        );
+        expect(CalendarChecks.byId(opened.id)!.isReadable, isTrue);
+
+        expect(await write(), CheckWriteOutcome.refused);
+        expect(await row(opened.id), pulled);
+        expect(await outbox(), isEmpty);
+      });
+    }
+
+    test('an edit landing on a pulled Every keeps the pair the form judged: '
+        'a monthly "at least 10 days", made weekly elsewhere and raised to '
+        '20 here, stays monthly (EL)', () async {
+      CheckRule days(double target) =>
+          CheckRule(measure: CheckMeasure.days, target: target);
+      final monthly = CalendarChecks.byId(
+        await save(
+          cardio.copyWith(period: TargetPeriod.month, rules: [days(10)]),
+        ),
+      )!;
+      final local = await row(monthly.id);
+      await db.calendarCheckDao.mergeRemoteCheck(
+        local.copyWith(
+          payload: monthly.copyWith(period: TargetPeriod.week).encodePayload(),
+          hlcTimestamp: db.newStamp().hlc,
+          version: local.version + 1,
+        ),
+      );
+
+      expect(
+        await service.save(monthly.copyWith(rules: [days(20)]), base: monthly),
+        CheckWriteOutcome.written,
+      );
+      final stored = CalendarChecks.byId(monthly.id)!;
+      expect(stored.period, TargetPeriod.month);
+      expect(stored.rules, [days(20)]);
     });
   });
 }

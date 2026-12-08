@@ -185,24 +185,52 @@ class CustomSnackbar {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      _scaffoldBar(
         content: content,
-        behavior: SnackBarBehavior.floating,
         margin: margin,
         duration: duration,
         showCloseIcon: showCloseIcon,
-        // A padding of our own also drops the 14 dp `SnackBar` keeps around
-        // its content, which the action content restores around its text.
-        padding: verticalPadding == null
-            ? null
-            : EdgeInsetsDirectional.only(
-                start: SnackbarMetrics.barStartPadding,
-                top: verticalPadding,
-                bottom: verticalPadding,
-              ),
+        verticalPadding: verticalPadding,
       ),
     );
   }
+
+  static SnackBar _scaffoldBar({
+    required Widget content,
+    required EdgeInsets margin,
+    required Duration duration,
+    required bool showCloseIcon,
+    double? verticalPadding,
+  }) {
+    return SnackBar(
+      content: content,
+      behavior: SnackBarBehavior.floating,
+      margin: margin,
+      duration: duration,
+      showCloseIcon: showCloseIcon,
+      // A padding of our own also drops the 14 dp `SnackBar` keeps around
+      // its content, which the action content restores around its text.
+      padding: verticalPadding == null
+          ? null
+          : EdgeInsetsDirectional.only(
+              start: SnackbarMetrics.barStartPadding,
+              top: verticalPadding,
+              bottom: verticalPadding,
+            ),
+    );
+  }
+
+  /// What raises [showError]'s bar for [context]'s page, taken while the
+  /// page stands: the overlay and the messenger above every route outlive
+  /// the page, so a message due after it has left — a refusal answered
+  /// behind a write — is still said, over the page beneath, on the road
+  /// this page's bar would have taken.
+  static SnackbarHost hostOf(BuildContext context) => SnackbarHost._(
+    overlay: Overlay.maybeOf(context),
+    messenger: ScaffoldMessenger.maybeOf(context),
+    overlayRoad:
+        _hostScaffold(context)?.widget.resizeToAvoidBottomInset == false,
+  );
 
   /// The [Scaffold] that will lay this bar out, looked up in both directions.
   ///
@@ -233,6 +261,54 @@ class CustomSnackbar {
 
     context.visitChildElements(visit);
     return below;
+  }
+}
+
+/// [CustomSnackbar.hostOf]'s capture: never a [BuildContext], which is dead
+/// once its page has gone.
+final class SnackbarHost {
+  final OverlayState? _overlay;
+  final ScaffoldMessengerState? _messenger;
+  final bool _overlayRoad;
+
+  const SnackbarHost._({
+    required OverlayState? overlay,
+    required ScaffoldMessengerState? messenger,
+    required bool overlayRoad,
+  }) : _overlay = overlay,
+       _messenger = messenger,
+       _overlayRoad = overlayRoad;
+
+  /// [CustomSnackbar.showError]'s bar, raised through what was taken;
+  /// nothing once the app has gone.
+  void showError(String message) {
+    final overlay = _overlay;
+    final messenger = _messenger;
+    CustomSnackbar._actionBarUntil = null;
+    OverlaySnackbar.hide();
+    if (messenger != null && messenger.mounted) {
+      messenger.hideCurrentSnackBar();
+    }
+    final margin = AppSpacing.snackbarMargin();
+    if (_overlayRoad && overlay != null && overlay.mounted) {
+      OverlaySnackbar.showContentIn(
+        overlay,
+        content: Text(message),
+        duration: AppConstants.snackbarErrorDuration,
+        bottomOffset: margin.bottom,
+        showCloseIcon: true,
+      );
+      return;
+    }
+    if (messenger == null || !messenger.mounted) return;
+    messenger.showSnackBar(
+      CustomSnackbar._scaffoldBar(
+        content: Text(message),
+        margin: margin,
+        duration: AppConstants.snackbarErrorDuration,
+        showCloseIcon: true,
+      ),
+    );
   }
 }
 

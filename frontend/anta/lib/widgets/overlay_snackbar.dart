@@ -67,6 +67,27 @@ class OverlaySnackbar {
     bool showCloseIcon = true,
     double verticalPadding = SnackbarMetrics.barVerticalPadding,
   }) {
+    showContentIn(
+      Overlay.of(context),
+      content: content,
+      duration: duration,
+      bottomOffset: bottomOffset,
+      showCloseIcon: showCloseIcon,
+      verticalPadding: verticalPadding,
+    );
+  }
+
+  /// [showContent] into [overlay], taken from a page's context while the
+  /// page stood: a message due after the page has left still has the
+  /// navigator's overlay, over whatever page stands there then.
+  static void showContentIn(
+    OverlayState overlay, {
+    required Widget content,
+    required Duration duration,
+    double bottomOffset = sheetBottomOffset,
+    bool showCloseIcon = true,
+    double verticalPadding = SnackbarMetrics.barVerticalPadding,
+  }) {
     hide();
 
     late final _ShownMessage shown;
@@ -83,7 +104,7 @@ class OverlaySnackbar {
       ),
     );
     _current = shown;
-    Overlay.of(context).insert(shown.entry);
+    overlay.insert(shown.entry);
   }
 
   static void hide() {

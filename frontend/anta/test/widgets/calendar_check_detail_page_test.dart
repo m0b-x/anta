@@ -68,13 +68,17 @@ class _QuietCalendarBloc extends CalendarBloc {
 /// answers false, a copy is not created, a delete throws.
 class _RefusingStore implements CalendarCheckService {
   @override
-  Future<bool> save(CalendarCheck check) async => false;
+  Future<CheckWriteOutcome> save(
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async => CheckWriteOutcome.refused;
 
   @override
   Future<CalendarCheck?> create(CalendarCheck draft) async => null;
 
   @override
-  Future<bool> setEnabled(String id, bool enabled) async => false;
+  Future<CheckWriteOutcome> setEnabled(String id, bool enabled) async =>
+      CheckWriteOutcome.refused;
 
   @override
   Future<void> delete(String id) async => throw StateError('refused');
@@ -98,19 +102,58 @@ class _AskCounter extends BlocObserver {
   }
 }
 
-/// A store that takes every save and publishes it through the facade as the
-/// real one does, with no database under the widget tests' fake clock.
+/// A store that decides on the facade — its table here — as the real one
+/// decides on its row, and publishes what it writes through the facade,
+/// with no database under the widget tests' fake clock.
 class _PublishingStore implements CalendarCheckService {
   @override
-  Future<bool> save(CalendarCheck check) async {
-    if (CalendarChecks.byId(check.id) == null) return false;
+  Future<CheckWriteOutcome> save(
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async {
+    final stored = CalendarChecks.byId(check.id);
+    if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
+    return _write(
+      stored,
+      (base == null ? check : check.landOn(stored, from: base)).copyWith(
+        enabled: stored.enabled,
+        sortOrder: stored.sortOrder,
+        createdAt: stored.createdAt,
+      ),
+    );
+  }
+
+  @override
+  Future<CheckWriteOutcome> leaveOut(
+    String id, {
+    required DateTime start,
+    required DateTime end,
+    required bool leaveOut,
+    required TargetPeriod kind,
+  }) async {
+    final stored = CalendarChecks.byId(id);
+    if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
+    if (stored.period != kind) return CheckWriteOutcome.unchanged;
+    final excused = stored.excusedWith(
+      start: start,
+      end: end,
+      leaveOut: leaveOut,
+    );
+    if (excused.length > CheckMetrics.maxExcused) {
+      return CheckWriteOutcome.refused;
+    }
+    return _write(stored, stored.copyWith(excused: excused));
+  }
+
+  CheckWriteOutcome _write(CalendarCheck stored, CalendarCheck check) {
+    if (check == stored) return CheckWriteOutcome.unchanged;
     CalendarChecks.updateCache(
       List.unmodifiable([
         for (final live in CalendarChecks.all)
           live.id == check.id ? check : live,
       ]),
     );
-    return true;
+    return CheckWriteOutcome.written;
   }
 
   @override
@@ -123,15 +166,17 @@ class _PublishingStore implements CalendarCheckService {
   }
 
   @override
-  Future<bool> setEnabled(String id, bool enabled) async {
-    if (CalendarChecks.byId(id) == null) return false;
+  Future<CheckWriteOutcome> setEnabled(String id, bool enabled) async {
+    final stored = CalendarChecks.byId(id);
+    if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
+    if (stored.enabled == enabled) return CheckWriteOutcome.unchanged;
     CalendarChecks.updateCache(
       List.unmodifiable([
         for (final live in CalendarChecks.all)
           live.id == id ? live.copyWith(enabled: enabled) : live,
       ]),
     );
-    return true;
+    return CheckWriteOutcome.written;
   }
 
   @override
@@ -149,9 +194,12 @@ class _HeldStore extends _PublishingStore {
   Completer<void>? gate;
 
   @override
-  Future<bool> save(CalendarCheck check) async {
+  Future<CheckWriteOutcome> save(
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async {
     await gate?.future;
-    return super.save(check);
+    return super.save(check, base: base);
   }
 }
 
@@ -1619,8 +1667,8 @@ void main() {
       });
 
       testWidgets('Edit open, Save: sent and refused, nothing comes back, '
-          'nothing said with no page left to say it on (CT), the list asked '
-          'again once', (tester) async {
+          'said once over the Checks page (CT, EM), the list asked again '
+          'once', (tester) async {
         await openChecks(tester, checks: _PublishingStore());
         await openCheck(tester, 'named');
         await tester.tap(byId(SemanticsIds.checkDetailEdit));
@@ -1638,8 +1686,11 @@ void main() {
         expect(sent<ChecksSaveRequested>().single.check.id, 'named');
         expect(CalendarChecks.byId('named'), isNull);
         expect(log.asks - before, 1);
-        expect(find.text(en.calendarCheckSaveFailed), findsNothing);
+        expect(find.text(en.calendarCheckSaveFailed), findsOneWidget);
+        expect(byId(SemanticsIds.checksBody), findsOneWidget);
         expect(editor(), findsNothing);
+        expect(tester.takeException(), isNull);
+        await hideMessage(tester);
       });
     });
 

@@ -67,11 +67,18 @@ class _PublishingStore implements CalendarCheckService {
   }
 
   @override
-  Future<bool> save(CalendarCheck check) async {
+  Future<CheckWriteOutcome> save(
+    CalendarCheck check, {
+    CalendarCheck? base,
+  }) async {
+    final stored = CalendarChecks.byId(check.id);
+    if (stored == null) return CheckWriteOutcome.refused;
+    final landed = base == null ? check : check.landOn(stored, from: base);
     _publish([
-      for (final live in CalendarChecks.all) live.id == check.id ? check : live,
+      for (final live in CalendarChecks.all)
+        live.id == check.id ? landed : live,
     ]);
-    return true;
+    return CheckWriteOutcome.written;
   }
 
   @override
