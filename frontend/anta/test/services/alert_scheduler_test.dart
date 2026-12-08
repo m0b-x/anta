@@ -7270,6 +7270,131 @@ void main() {
       expect(gateway.armContextReads, 0, reason: 'a refused update');
     });
 
+    test('a recolour and an icon change each ask a pass: the notice wears '
+        'the new tint, then the new glyph', () async {
+      final categories = await CategoryService.getInstance();
+      await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      final gym = CalendarCategories.resolve('gym');
+      final glyph = CalendarCategories.resolve('other').iconKey;
+      expect(glyph, isNot(gym.iconKey));
+      gateway.armContextReads = 0;
+
+      expect(
+        await categories.updateCategory(gym.copyWith(colorValue: 0xFF2196F3)),
+        isTrue,
+      );
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 1, reason: 'a recolour');
+      for (final payload in armedChecks()) {
+        expect(payload.tintValue, 0xFF2196F3);
+      }
+
+      expect(
+        await categories.updateCategory(
+          CalendarCategories.resolve('gym').copyWith(iconKey: glyph),
+        ),
+        isTrue,
+      );
+      await pumpEventQueue();
+      expect(gateway.armContextReads, 2, reason: 'an icon change');
+      for (final payload in armedChecks()) {
+        expect(payload.glyphKey, glyph);
+      }
+    });
+
+    test('a category saved with its name, colour and icon as they were asks '
+        'no pass', () async {
+      final categories = await CategoryService.getInstance();
+      await seedCheck();
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      final gym = CalendarCategories.resolve('gym');
+      gateway.armContextReads = 0;
+
+      expect(await categories.updateCategory(gym), isTrue);
+      expect(
+        await categories.updateCategory(gym.copyWith(name: ' ${gym.name} ')),
+        isTrue,
+        reason: 'the name is stored trimmed',
+      );
+      await pumpEventQueue();
+
+      expect(gateway.armContextReads, 0);
+    });
+
+    test("a reorder that changes an unnamed two-category check's title asks "
+        'a pass: the notice is titled and tinted in the new order', () async {
+      final categories = await CategoryService.getInstance();
+      final alpha = await categories.create(
+        name: 'Alpha',
+        colorValue: 0xFF2196F3,
+        iconKey: CalendarCategories.resolve('gym').iconKey,
+      );
+      final beta = await categories.create(
+        name: 'Beta',
+        colorValue: 0xFFE91E63,
+        iconKey: CalendarCategories.resolve('other').iconKey,
+      );
+      await events.upsert(cardio.copyWith(categoryId: alpha.id));
+      await checks.create(
+        draftOf().copyWith(
+          rules: [
+            CheckRule(categoryIds: {alpha.id, beta.id}, target: 3),
+          ],
+        ),
+      );
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+      expect(
+        plain(armedChecks().first.title),
+        'Alpha, Beta · at least 3 times a week',
+      );
+      expect(armedChecks().first.categoryId, alpha.id);
+      gateway.armContextReads = 0;
+
+      final ids = [for (final category in CalendarCategories.all) category.id];
+      final a = ids.indexOf(alpha.id);
+      final b = ids.indexOf(beta.id);
+      ids[a] = beta.id;
+      ids[b] = alpha.id;
+      expect(await categories.reorder(ids), isTrue);
+      await pumpEventQueue();
+
+      expect(gateway.armContextReads, 1);
+      for (final payload in armedChecks()) {
+        expect(plain(payload.title), 'Beta, Alpha · at least 3 times a week');
+        expect(payload.categoryId, beta.id);
+        expect(payload.tintValue, 0xFFE91E63);
+      }
+    });
+
+    test("a new week start moves a weekly check's armed result to the new "
+        'week\'s last day', () async {
+      await seedCheck(
+        draftOf(
+          result: const CheckNotice(on: true, minute: 20 * 60),
+          reminder: const CheckNotice(),
+        ),
+      );
+      final scheduler = schedulerOf();
+      await scheduler.reconcileAll(AlertReconcileReason.launch);
+      List<DateTime> fires() => [
+        for (final p in armedChecks())
+          DateTime.fromMillisecondsSinceEpoch(p.fireAtMs!),
+      ];
+      expect(fires(), [DateTime(2026, 9, 20, 20), DateTime(2026, 9, 27, 20)]);
+
+      await (await SettingsService.getInstance()).setCalendarWeekStart(
+        CalendarWeekStart.sunday,
+      );
+      await scheduler.reconcileAll(AlertReconcileReason.eventChanged);
+
+      expect(fires(), [DateTime(2026, 9, 19, 20), DateTime(2026, 9, 26, 20)]);
+      expect(
+        armedChecks().first.spanStartMs,
+        DateTime.utc(2026, 9, 13).millisecondsSinceEpoch,
+      );
+    });
+
     test('in the app a judgment reads its texts in slices with a turn of the '
         'event loop between two, and arms word for word what one piece '
         'arms; away from the app it reads in one piece and gives no turn',
@@ -7654,6 +7779,39 @@ void main() {
       for (final (i, (what, _, _, armed)) in cases.indexed) {
         expect(reminded.contains(ids[i]), armed, reason: what);
       }
+    });
+
+    test('a reminder under "at most" rules alone arms nothing while its '
+        'period is open: with the result on the result alone, with it off '
+        'nothing (EC)', () async {
+      await events.upsert(cardio);
+      const atMost5 = CheckRule(
+        categoryIds: {'gym'},
+        comparison: CheckComparison.atMost,
+        target: 5,
+      );
+      const atMost9 = CheckRule(
+        categoryIds: {'gym'},
+        comparison: CheckComparison.atMost,
+        target: 9,
+      );
+      final withResult = await checks.create(
+        draftOf().copyWith(rules: const [atMost5, atMost9]),
+      );
+      final reminderOnly = await checks.create(
+        draftOf(
+          result: const CheckNotice(),
+        ).copyWith(rules: const [atMost5, atMost9]),
+      );
+
+      await schedulerOf().reconcileAll(AlertReconcileReason.launch);
+
+      final armed = armedChecks();
+      expect(armed, isNotEmpty);
+      expect(armed.map((p) => p.alertId).toSet(), {
+        '${withResult!.id}#result',
+      });
+      expect(armed.map((p) => p.checkId), isNot(contains(reminderOnly!.id)));
     });
 
     test('at most ten checks notify: an eleventh arms nothing', () async {

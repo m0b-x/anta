@@ -53,12 +53,25 @@ DigestNotificationContent calendarCheckNotificationContent(
   );
 }
 
-/// [name] on one line: its line breaks and runs of blanks one space. A
+/// [name] on one line: a run of blanks that holds a line break or an
+/// ordinary space is one space, and the zero-width characters are gone — a
 /// restored or pulled row can carry them, where the editor's field cannot.
-/// The no-break spaces — U+00A0, U+2007 and U+202F — are left as they are:
-/// the derived name binds its parts with them.
-String checkNoticeTitle(String name) => name.replaceAll(_breaksAndBlanks, ' ');
+/// A run of no-break spaces alone — U+00A0, U+2007 and U+202F — is left as
+/// it is: the derived name binds its parts with them. One beside an
+/// ordinary blank binds nothing, so it folds with the run.
+String checkNoticeTitle(String name) => name
+    .replaceAll(_zeroWidth, '')
+    .replaceAllMapped(
+      _blanks,
+      (match) => _noBreakOnly.hasMatch(match[0]!) ? match[0]! : ' ',
+    );
 
-/// Every white space `\s` matches but the three no-break spaces, and U+0085,
-/// a line break `\s` misses where [String.trim] does not.
-final RegExp _breaksAndBlanks = RegExp('(?:[^\\S\xa0\u{2007}\u{202f}]|\x85)+');
+/// U+200B and U+FEFF: nothing to see, and a notification draws U+FEFF as a
+/// space. The joiners stay, since an emoji is built with them.
+final RegExp _zeroWidth = RegExp('[\u{200b}\u{feff}]');
+
+/// Every white space `\s` matches, and U+0085, a line break `\s` misses
+/// where [String.trim] does not.
+final RegExp _blanks = RegExp('[\\s\x85]+');
+
+final RegExp _noBreakOnly = RegExp('^[\xa0\u{2007}\u{202f}]+\$');

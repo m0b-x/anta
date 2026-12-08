@@ -96,11 +96,22 @@ typedef CheckNotifyingPlace = ({bool full, bool waits});
 /// facade's and the notice sheet's, so what the sheet refuses and what the
 /// planner arms cannot drift apart (DX).
 abstract final class CheckNotifyingRule {
-  /// Readable, enabled and with a notice on. A paused check is not counted:
-  /// ten that "notify" would not be true, and a resume past ten is left to
-  /// the planner's cap and the sheet's "waits".
+  /// Readable, enabled and able to send: a result on, or a reminder on with
+  /// an "at least" rule (EC). A paused check is not counted: ten that
+  /// "notify" would not be true, and a resume past ten is left to the
+  /// planner's cap and the sheet's "waits".
+  ///
+  /// Not [CalendarCheck.notifies], the stored switch: a reminder under
+  /// "at most" rules alone has nothing ever to remind of, and counted it
+  /// would hold a place, send nothing and keep an eleventh check silent.
   static bool counts(CalendarCheck check) =>
-      check.isReadable && check.enabled && check.notifies;
+      check.isReadable &&
+      check.enabled &&
+      (check.result.on ||
+          (check.reminder.on &&
+              check.rules.any(
+                (rule) => rule.comparison == CheckComparison.atLeast,
+              )));
 
   /// The checks of [checks] that hold a place: the first
   /// [CheckMetrics.maxNotifying] that count, in list order (the display

@@ -311,6 +311,42 @@ void main() {
       );
     });
 
+    test('a run of blanks with a break or an ordinary space in it is one '
+        'space, no-break spaces and all; a run of no-break spaces alone '
+        'stays', () {
+      for (final run in [
+        ' \n\xa0',
+        '\xa0\n',
+        '\u{202f} ',
+        ' \u{2007}\xa0',
+        '\xa0\t\u{202f}',
+      ]) {
+        expect(
+          checkNoticeTitle('Cardio${run}week'),
+          'Cardio week',
+          reason: run.codeUnits.map((unit) => unit.toRadixString(16)).join(),
+        );
+      }
+      expect(
+        checkNoticeTitle('Cardio\xa0\u{202f}week'),
+        'Cardio\xa0\u{202f}week',
+      );
+    });
+
+    test('the zero-width characters are dropped, a run around them folded; '
+        'the joiners stay', () {
+      expect(checkNoticeTitle('Car\u{feff}dio\u{200b}week'), 'Cardioweek');
+      expect(checkNoticeTitle('Cardio \u{feff} week'), 'Cardio week');
+      expect(
+        checkNoticeTitle('Cardio\xa0\u{200b}\xa0week'),
+        'Cardio\xa0\xa0week',
+      );
+      expect(
+        checkNoticeTitle('\u{1f3c3}\u{200d}\u{2640}'),
+        '\u{1f3c3}\u{200d}\u{2640}',
+      );
+    });
+
     test('a streak of exactly two is said; of one it is not', () {
       String textWith(int streak) => plain(
         calendarCheckNotificationContent(

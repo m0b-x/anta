@@ -1590,6 +1590,20 @@ void main() {
       );
     });
 
+    testWidgets('never asked after a save of a check that cannot send: a '
+        'reminder alone, under "at most" rules alone (EC)', (tester) async {
+      seed([
+        check(
+          'mute',
+          rule: const CheckRule(target: 3, comparison: CheckComparison.atMost),
+        ).copyWith(reminder: const CheckNotice(on: true, minute: 1200)),
+      ]);
+      await open(tester, checks: _PublishingStore());
+      expect((await run(tester, editing: 'mute', act: rename)).asked, 0);
+      expect(CalendarChecks.byId('mute')!.name, 'Renamed');
+      expect(CalendarChecks.byId('mute')!.reminder.on, isTrue);
+    });
+
     testWidgets('never asked after a refused write', (tester) async {
       seed([check('loud').copyWith(result: evening)]);
       await open(tester);

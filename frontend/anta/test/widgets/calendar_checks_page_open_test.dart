@@ -485,6 +485,32 @@ void main() {
     expect(editor.isOpen, isTrue);
   });
 
+  testWidgets("over the Checks page's editor, a tapped check that must be "
+      'edited first opens nothing, and the request is spent', (tester) async {
+    await open(tester);
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.checksAdd));
+    await tester.pumpAndSettle();
+    final editor = CheckEditorRobot(tester);
+    await editor.typeName('Cardio');
+
+    await tapNotification(tester, 'blocked');
+    expect(CheckOpenNotice.instance.hasPending, isFalse);
+    expect(detailPages(), findsNothing);
+    final sheets = find.byType(CalendarCheckEditorSheet, skipOffstage: false);
+    expect(sheets, findsOneWidget, reason: 'no second editor');
+    expect(tester.widget<CalendarCheckEditorSheet>(sheets).initial, isNull);
+    expect(editor.isOpen, isTrue);
+    expect(editor.name, 'Cardio');
+
+    // Nothing waits to open once the editor has gone.
+    await editor.close();
+    await editor.discard();
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarCheckEditorSheet), findsNothing);
+    expect(detailPages(), findsNothing);
+  });
+
   testWidgets('the serve drops focus: a field focused in the sheet in front '
       'is not focused again on the way back', (tester) async {
     addSecond();

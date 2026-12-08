@@ -22,10 +22,11 @@ void main() {
     CheckNotice reminder = const CheckNotice(),
     bool enabled = true,
     bool isReadable = true,
+    List<CheckRule> rules = const [CheckRule(target: 5)],
   }) => CalendarCheck(
     id: id,
     period: period,
-    rules: const [CheckRule(target: 5)],
+    rules: rules,
     result: result,
     reminder: reminder,
     enabled: enabled,
@@ -468,6 +469,33 @@ void main() {
         });
       }
     }
+
+    // Where 03:00 → 04:00 on Sunday 28 March 2027 (eastern Europe), a
+    // result at 03:30 is built at 04:30, the reminder's own minute: that
+    // week's reminder alone is left out, and the next ones still come two.
+    test(
+      'two minutes a spring gap folds into one instant: that period\'s '
+      'reminder is skipped, the later ones kept',
+      () {
+        final plan = planOf([
+          checkOf(
+            result: const CheckNotice(on: true, minute: 3 * 60 + 30),
+            reminder: reminderOf(0, minute: 4 * 60 + 30),
+          ),
+        ], at: DateTime(2027, 3, 27, 12));
+
+        expect(plan.map((fire) => (fire.notice, fire.periodEnd)), [
+          (CheckNoticeKind.result, DateTime.utc(2027, 3, 28)),
+          (CheckNoticeKind.result, DateTime.utc(2027, 4, 4)),
+          (CheckNoticeKind.reminder, DateTime.utc(2027, 4, 4)),
+          (CheckNoticeKind.reminder, DateTime.utc(2027, 4, 11)),
+        ]);
+        expect(plan.first.fireAt, DateTime(2027, 3, 28, 4, 30));
+      },
+      skip: DateTime(2027, 3, 28, 3, 30).hour == 4
+          ? false
+          : 'the host zone does not fold 03:30 on 28 March 2027',
+    );
   });
 
   group('the instant', () {
@@ -692,6 +720,56 @@ void main() {
       expect(CheckNotifyingRule.counts(checkOf(enabled: false)), isFalse);
       expect(CheckNotifyingRule.counts(checkOf(isReadable: false)), isFalse);
       expect(CheckNotifyingRule.counts(checkOf(result: off)), isFalse);
+    });
+
+    test('a reminder alone under "at most" rules can send nothing (EC): it '
+        'takes no place among ten and is not taken; with its result on it '
+        'counts', () {
+      const atMost = [
+        CheckRule(target: 5, comparison: CheckComparison.atMost),
+        CheckRule(target: 2, comparison: CheckComparison.atMost),
+      ];
+      final reminderOnly = checkOf(
+        id: 'me',
+        result: off,
+        reminder: reminderOf(2),
+        rules: atMost,
+      );
+      expect(reminderOnly.notifies, isTrue, reason: 'the stored switch');
+      expect(CheckNotifyingRule.counts(reminderOnly), isFalse);
+
+      final ten = [reminderOnly, ...notifyingRun(max - 1)];
+      expect(
+        CheckNotifyingRule.taken(ten).map((check) => check.id),
+        isNot(contains('me')),
+      );
+      expect(placeOf('', ten), (full: false, waits: false));
+      expect(planOf(ten).where((fire) => fire.check.id == 'me'), isEmpty);
+
+      final withResult = reminderOnly.copyWith(
+        result: const CheckNotice(on: true, minute: evening),
+      );
+      expect(CheckNotifyingRule.counts(withResult), isTrue);
+      expect(
+        CheckNotifyingRule.taken([
+          withResult,
+          ...notifyingRun(max - 1),
+        ]).map((check) => check.id),
+        contains('me'),
+      );
+      expect(placeOf('', [withResult, ...notifyingRun(max - 1)]), (
+        full: true,
+        waits: true,
+      ));
+
+      final oneAtLeast = reminderOnly.copyWith(
+        rules: [...atMost, const CheckRule(target: 1)],
+      );
+      expect(
+        CheckNotifyingRule.counts(oneAtLeast),
+        isTrue,
+        reason: 'one "at least" rule leaves the reminder something to say',
+      );
     });
 
     test('a new check beside nine is neither full nor waiting; beside ten '

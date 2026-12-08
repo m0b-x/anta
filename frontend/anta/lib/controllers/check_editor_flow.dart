@@ -9,6 +9,7 @@ import '../bloc/calendar_checks/calendar_checks_bloc.dart';
 import '../constants/calendar_check_metrics.dart';
 import '../constants/calendar_checks.dart';
 import '../l10n/app_localizations.dart';
+import '../utils/calendar_check_notice_planner.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/calendar_check_editor_sheet.dart';
 import 'alert_permission_check.dart';
@@ -24,8 +25,9 @@ import 'alert_permission_check.dart';
 /// back goes to the `CalendarChecksBloc` above that page — the one writer
 /// (`docs/calendar-checks-roadmap.md` CI).
 class CheckEditorFlow {
-  /// [afterSave] is asked once the store took a check that is on and has a
-  /// notice on (`sheets.md` §2.1): what the Report page asks after a digest,
+  /// [afterSave] is asked once the store took a check that counts among the
+  /// notifying ([CheckNotifyingRule.counts], `sheets.md` §2.1): what the
+  /// Report page asks after a digest,
   /// [AlertPermissionCheck.afterSave]. A test hands one that counts.
   CheckEditorFlow({
     Future<bool> Function(BuildContext context) afterSave =
@@ -111,12 +113,12 @@ class CheckEditorFlow {
     }
     final written = await done.future;
     if (!bloc.isClosed) bloc.askAgain();
-    // A paused check arms nothing, so nothing is asked for it yet.
+    // A paused check arms nothing, and neither does one with nothing it can
+    // send (EC), so nothing is asked for either yet.
     if (written &&
         context.mounted &&
         result is CalendarCheckEditorSaved &&
-        result.check.enabled &&
-        result.check.notifies) {
+        CheckNotifyingRule.counts(result.check)) {
       unawaited(_afterSave(context));
     }
     if (written || !context.mounted) return written;

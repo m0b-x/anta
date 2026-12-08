@@ -428,14 +428,16 @@ class CategoryService {
   /// stamped ([CalendarCategoryDao.updateCategory]): the database would turn
   /// the write into nothing, and "saved" would be a lie.
   ///
-  /// A written row asks for an alert pass under
-  /// [AlertScheduler.reportDigestOrCheckNotifies], [deleteCategory]'s way —
-  /// once the link has completed, unawaited: a check's notice wears its
-  /// first category's tint and glyph and, unnamed, is titled from its
-  /// categories, and a report digest names them, all fixed when armed.
+  /// A written row that changed the name, the colour or the icon asks for an
+  /// alert pass under [AlertScheduler.reportDigestOrCheckNotifies],
+  /// [deleteCategory]'s way — once the link has completed, unawaited: a
+  /// check's notice wears its first category's tint and glyph and, unnamed,
+  /// is titled from its categories, and a report digest names them, all
+  /// fixed when armed. A save that changed none of the three asks nothing:
+  /// nothing armed reads anything else of the row.
   Future<bool> updateCategory(CalendarCategory category) async {
-    final written = await _serialize(() => _persistUpdate(category));
-    if (written && AlertScheduler.reportDigestOrCheckNotifies) {
+    final (:written, :shown) = await _serialize(() => _persistUpdate(category));
+    if (written && shown && AlertScheduler.reportDigestOrCheckNotifies) {
       unawaited(
         AlertScheduler.reconcileAllQuietly(AlertReconcileReason.eventChanged),
       );
@@ -443,7 +445,18 @@ class CategoryService {
     return written;
   }
 
-  Future<bool> _persistUpdate(CalendarCategory category) async {
+  /// [shown]: whether the write changed what a notice shows of the row —
+  /// against the row the facade held before it, read inside the link, so a
+  /// write queued ahead of this one is already in it.
+  Future<({bool written, bool shown})> _persistUpdate(
+    CalendarCategory category,
+  ) async {
+    final before = CalendarCategories.byId(category.id);
+    final shown =
+        before == null ||
+        before.name != category.name.trim() ||
+        before.colorValue != category.colorValue ||
+        before.iconKey != category.iconKey;
     final written = await _dao.updateCategory(
       CalendarCategoriesCompanion(
         id: Value(category.id),
@@ -454,7 +467,7 @@ class CategoryService {
       ),
     );
     await _load();
-    return written;
+    return (written: written, shown: shown);
   }
 
   /// Persists a new display order, given every id in the order it should
@@ -472,8 +485,18 @@ class CategoryService {
   /// An order that names a partner's category writes nothing and answers
   /// false: its row would keep the partner's order while the rest were
   /// numbered around a slot it never took. True once the order is written.
-  Future<bool> reorder(List<String> idsInOrder) {
-    return _serialize(() => _persistReorder(idsInOrder));
+  ///
+  /// A written order asks for an alert pass as [updateCategory] does: the
+  /// order decides an unnamed check's title and which category's tint and
+  /// glyph its notice wears.
+  Future<bool> reorder(List<String> idsInOrder) async {
+    final written = await _serialize(() => _persistReorder(idsInOrder));
+    if (written && AlertScheduler.reportDigestOrCheckNotifies) {
+      unawaited(
+        AlertScheduler.reconcileAllQuietly(AlertReconcileReason.eventChanged),
+      );
+    }
+    return written;
   }
 
   Future<bool> _persistReorder(List<String> idsInOrder) async {
