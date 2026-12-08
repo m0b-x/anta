@@ -7074,6 +7074,40 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarCheckNothingCounted => 'Nimic numărat';
 
   @override
+  String calendarCheckSampleAdded(String value) {
+    return '+$value';
+  }
+
+  @override
+  String get calendarCheckSampleAddedMissed => '+1 ratat';
+
+  @override
+  String get calendarCheckSampleMissed => 'ratat';
+
+  @override
+  String get calendarCheckSamplePlanned => 'planificat';
+
+  @override
+  String get calendarCheckSampleNoNumber => 'niciun număr găsit';
+
+  @override
+  String calendarCheckSampleSpokenAdded(String value) {
+    return 'a adăugat $value';
+  }
+
+  @override
+  String calendarCheckSampleTicked(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count de bifate',
+      few: '$count bifate',
+      one: '1 bifată',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get calendarCheckSoFar => 'Până acum';
 
   @override

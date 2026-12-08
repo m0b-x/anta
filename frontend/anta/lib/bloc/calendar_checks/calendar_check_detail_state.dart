@@ -111,6 +111,12 @@ final class CheckDetailShown extends CheckDetailState {
   /// other fields, [complete] included, are that drawn read's.
   final bool reading;
 
+  /// What the period the sheet stands on counted, rule by rule and event by
+  /// event: null with no sheet open, until its first read lands, and where
+  /// the check can no longer be judged on that period. Read with the read
+  /// this state shows, so a state that only marks [reading] keeps it (BW).
+  final CheckEvidence? evidence;
+
   const CheckDetailShown({
     required this.check,
     required this.today,
@@ -130,6 +136,7 @@ final class CheckDetailShown extends CheckDetailState {
     this.yearShown,
     this.year,
     this.reading = false,
+    this.evidence,
   });
 
   /// The year holding [today], the last a nav reaches (AS); null with no
@@ -157,7 +164,7 @@ final class CheckDetailShown extends CheckDetailState {
   bool get isYearly => check.period == TargetPeriod.year;
 
   /// [clearFigures] drops the four figures, for a check whose rules
-  /// changed since they were read.
+  /// changed since they were read; [clearEvidence] drops [evidence].
   CheckDetailShown copyWith({
     CalendarCheck? check,
     DateTime? today,
@@ -168,6 +175,8 @@ final class CheckDetailShown extends CheckDetailState {
     CheckHistoryYear? year,
     bool? reading,
     bool clearFigures = false,
+    CheckEvidence? evidence,
+    bool clearEvidence = false,
   }) => CheckDetailShown(
     check: check ?? this.check,
     today: today ?? this.today,
@@ -187,6 +196,7 @@ final class CheckDetailShown extends CheckDetailState {
     yearShown: yearShown ?? this.yearShown,
     year: year ?? this.year,
     reading: reading ?? this.reading,
+    evidence: clearEvidence ? null : evidence ?? this.evidence,
   );
 
   @override
@@ -209,5 +219,6 @@ final class CheckDetailShown extends CheckDetailState {
     yearShown,
     year,
     reading,
+    evidence,
   ];
 }

@@ -30,6 +30,23 @@ final class CheckDetailYearHome extends CheckDetailEvent {
   const CheckDetailYearHome();
 }
 
+/// The period sheet opened on the period starting [day] (date-only UTC):
+/// the state carries what that period counted from now until
+/// [CheckDetailPeriodClosed], read again with every read that lands.
+final class CheckDetailPeriodOpened extends CheckDetailEvent {
+  final DateTime day;
+
+  const CheckDetailPeriodOpened(this.day);
+
+  @override
+  List<Object?> get props => [day];
+}
+
+/// The period sheet closed: the state drops its evidence.
+final class CheckDetailPeriodClosed extends CheckDetailEvent {
+  const CheckDetailPeriodClosed();
+}
+
 /// The bloc's own: the list's bloc emitted — today, the week start, the
 /// catalogue or the look may have moved. A page never adds it.
 final class CheckDetailListChanged extends CheckDetailEvent {

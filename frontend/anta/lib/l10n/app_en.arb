@@ -8772,6 +8772,49 @@
   "@calendarCheckNothingCounted": {
     "description": "A check's period sheet, under a rule: no event counted towards it in the period"
   },
+  "calendarCheckSampleAdded": "+{value}",
+  "@calendarCheckSampleAdded": {
+    "description": "A check's period sheet, an event's row: what the event added to the rule, e.g. +1, +35 min, +1.5 h, +3 ticked; value is already formatted with its unit",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckSampleAddedMissed": "+1 missed",
+  "@calendarCheckSampleAddedMissed": {
+    "description": "A check's period sheet, an event's row under a rule that counts missed events: this missed event added one"
+  },
+  "calendarCheckSampleMissed": "missed",
+  "@calendarCheckSampleMissed": {
+    "description": "A check's period sheet, an event's row: the event was missed, so it added nothing to the rule"
+  },
+  "calendarCheckSamplePlanned": "planned",
+  "@calendarCheckSamplePlanned": {
+    "description": "A check's period sheet, an event's row: the event is still to come (planned), not yet counted"
+  },
+  "calendarCheckSampleNoNumber": "no number found",
+  "@calendarCheckSampleNoNumber": {
+    "description": "A check's period sheet, an event's row under a rule that reads a number from the event's text: the text held no number"
+  },
+  "calendarCheckSampleSpokenAdded": "added {value}",
+  "@calendarCheckSampleSpokenAdded": {
+    "description": "Screen reader text of an event's row on a check's period sheet: what the event added, e.g. added 1, added 35 minutes; value is already formatted",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckSampleTicked": "{count} ticked",
+  "@calendarCheckSampleTicked": {
+    "description": "A check's period sheet, an event's row under a tasks rule: the task boxes it had ticked, e.g. 3 ticked (shown as +3 ticked)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "calendarCheckSoFar": "So far",
   "@calendarCheckSoFar": {
     "description": "A check's page: the section label over the check's history in figures (streak, share kept, since when)"

@@ -631,10 +631,12 @@ class CheckLabels {
   /// check row's caption, and each rule row of a check's page, so the two
   /// say a rule's progress in one sentence.
   ///
-  /// [doneCount] says a running period already kept by its count ("3 of 3
-  /// · done for the week") rather than its word: a check's page shows the
-  /// word beside the period's name and the glyph on the row, and the count
-  /// nowhere else (CC).
+  /// [ruleRow] says the facts are a rule row's of a check's page or its
+  /// period sheet. A running period already kept says its count ("3 of 3
+  /// · done for the week") rather than its word: the page shows the word
+  /// beside the period's name and the glyph on the row, and the count
+  /// nowhere else (CC). A closed period says its count first ("3 of 5 ·
+  /// Kept"), the way round the period row the sheet opens from reads.
   List<String> _ruleFacts(
     CheckRowState state,
     CheckRule rule,
@@ -648,12 +650,12 @@ class CheckLabels {
     num? needed,
     bool spoken = false,
     bool word = true,
-    bool doneCount = false,
+    bool ruleRow = false,
   }) {
     final said = [if (word && state != CheckRowState.open) stateWord(state)];
     if (state == CheckRowState.kept && running) {
       return [
-        if (doneCount)
+        if (ruleRow)
           ..._progress(rule, value, target, spoken: spoken)
         else
           ...said,
@@ -670,6 +672,7 @@ class CheckLabels {
       ];
     }
     final progress = _progress(rule, value, target, spoken: spoken);
+    if (ruleRow && !running) return [...progress, ...said];
     if (state != CheckRowState.open) return [...said, ...progress];
     final amount = needed ?? target - (value ?? 0);
     return [
@@ -1072,7 +1075,7 @@ class CheckLabels {
     lastDay: period.end == today,
     spoken: spoken,
     word: !spoken,
-    doneCount: true,
+    ruleRow: true,
   );
 
   /// Every caption [rule]'s row can take over one period of [kind], from
@@ -1110,7 +1113,7 @@ class CheckLabels {
           end: end,
           lastDay: lastDay,
           needed: needed,
-          doneCount: true,
+          ruleRow: true,
         ),
   );
 
@@ -1377,6 +1380,154 @@ class CheckLabels {
         TargetPeriod.month => DateTime.monthsPerYear,
         TargetPeriod.year => 1,
       };
+
+  // ---------------------------------------------------------------------
+  // O. A check's period sheet (the pages spec §4).
+
+  late final DateFormat _dayTitle = DateFormat.MMMMEEEEd(l10n.localeName);
+  late final DateFormat _monthTitle = DateFormat.yMMMM(l10n.localeName);
+
+  /// The period sheet's title: a day "Monday, December 7", a week "Dec 7 –
+  /// 13", a month "December 2026", a year "2026" — the month and the year
+  /// named in full, since the sheet stands alone over the page.
+  String periodTitle(CheckPeriodResult period, TargetPeriod kind) =>
+      switch (kind) {
+        TargetPeriod.day => _dayTitle.format(period.start),
+        TargetPeriod.week => _report.weekSpan(period.start, period.end),
+        TargetPeriod.month => _monthTitle.format(period.start),
+        TargetPeriod.year => _yearName.format(period.start),
+      };
+
+  /// An event's row on the period sheet: its day, then what it added to
+  /// [rule] — "Mon, Dec 7 · +1", "· +35 min", "· +3 ticked", a number that
+  /// is not summed bare ("· 35"); "· +1 missed" under the missed measure,
+  /// "· missed" under any other, "· planned · +1", "· no number found". An
+  /// occurrence that adds nothing — a day already counted — is its day
+  /// alone.
+  String sampleCaption(CheckRule rule, CheckEvidenceRow row) =>
+      _join([_dayRow.format(row.day), ..._sampleFacts(rule, row)]);
+
+  /// What a screen reader hears for an event's row (§7.2): "{title},
+  /// {day}, added 1", "…, missed", "…, planned, added 1" — the units said.
+  String sampleSpoken(CheckRule rule, CheckEvidenceRow row) => [
+    row.title,
+    _dayRow.format(row.day),
+    ..._sampleFacts(rule, row, spoken: true),
+  ].join(ReportLabels.spokenSeparator);
+
+  /// Every caption [rule]'s event rows can take: the locale's widest day,
+  /// alone and with each form of [sampleCaption] the rule can show, the
+  /// figures in 8s — so a row's height follows the rule, never its value.
+  List<String> sampleCaptionTemplates(
+    CheckRule rule,
+    DateTime today, {
+    DateTime Function(List<DateTime> days, DateFormat format)? widest,
+  }) {
+    final day = _dayRow.format(
+      (widest ?? _longest)([
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          for (var d = 0; d < DateTime.daysPerWeek; d++)
+            DateTime.utc(today.year, m, _twoDigitDay - d),
+      ], _dayRow),
+    );
+    final amount = _sampleAmount(rule, _sampleEights(rule), spoken: false);
+    final missedMeasure = rule.measure == CheckMeasure.missed;
+    return [
+      day,
+      _join([
+        day,
+        missedMeasure
+            ? l10n.calendarCheckSampleAddedMissed
+            : l10n.calendarCheckSampleMissed,
+      ]),
+      _join([day, l10n.calendarCheckSamplePlanned]),
+      if (!missedMeasure) ...[
+        _join([day, amount]),
+        _join([day, l10n.calendarCheckSamplePlanned, amount]),
+      ],
+      if (rule.measure == CheckMeasure.number)
+        _join([day, l10n.calendarCheckSampleNoNumber]),
+    ];
+  }
+
+  /// The most whole digits one occurrence adds where it is not 1: a day's
+  /// minutes (1440), its hours (24), a description's ticked boxes.
+  static const int _sampleMinutesDigits = 4;
+  static const int _sampleHoursDigits = 2;
+  static const int _sampleTasksDigits = 2;
+
+  num _sampleEights(CheckRule rule) => switch (rule.measure) {
+    CheckMeasure.minutes => _eights(_sampleMinutesDigits),
+    CheckMeasure.hours => _figureEights(rule, _sampleHoursDigits),
+    CheckMeasure.tasks => _eights(_sampleTasksDigits),
+    CheckMeasure.number => _figureEights(
+      rule,
+      '${rule.target.abs().floor()}'.length + 1,
+    ),
+    _ => _eights(1),
+  };
+
+  List<String> _sampleFacts(
+    CheckRule rule,
+    CheckEvidenceRow row, {
+    bool spoken = false,
+  }) {
+    if (row.noValue) return [l10n.calendarCheckSampleNoNumber];
+    final added = row.added;
+    if (row.missed) {
+      if (rule.measure != CheckMeasure.missed || added == null) {
+        return [l10n.calendarCheckSampleMissed];
+      }
+      return spoken
+          ? [
+              l10n.calendarCheckSampleMissed,
+              _sampleAmount(rule, added, spoken: true),
+            ]
+          : [l10n.calendarCheckSampleAddedMissed];
+    }
+    // A found 0 is a fact of the text; any other 0 is an occurrence that
+    // adds nothing, as a day already counted.
+    final adds =
+        added != null && (added != 0 || rule.measure == CheckMeasure.number);
+    return [
+      if (row.planned) l10n.calendarCheckSamplePlanned,
+      if (adds) _sampleAmount(rule, added, spoken: spoken),
+    ];
+  }
+
+  /// One occurrence's [added] in [rule]'s words: "+1", "+35 min", "+1.5 h",
+  /// "+3 ticked", "+35"; spoken "added 35 minutes". A number the rule does
+  /// not sum stands bare, since the rows are not to be added up.
+  String _sampleAmount(CheckRule rule, num added, {required bool spoken}) {
+    final value = switch (rule.measure) {
+      CheckMeasure.minutes =>
+        spoken ? l10n.reportMinutesSpoken(_int(added)) : figure(rule, added),
+      CheckMeasure.hours => spoken ? _hoursSpoken(added) : figure(rule, added),
+      CheckMeasure.tasks => l10n.calendarCheckSampleTicked(_int(added)),
+      // Never [figure], which rounds a "times" use's value to a count.
+      CheckMeasure.number => _decimal.format(added),
+      _ => _count.format(_int(added)),
+    };
+    final summed =
+        rule.measure != CheckMeasure.number ||
+        rule.number?.use == CheckNumberUse.total;
+    if (!summed) return value;
+    return spoken
+        ? l10n.calendarCheckSampleSpokenAdded(value)
+        : l10n.calendarCheckSampleAdded(value);
+  }
+
+  /// [hours] with the unit spelled out, the figure the caption draws: "1.5
+  /// hours", a whole "1 hour".
+  String _hoursSpoken(num hours) {
+    final drawn = _decimal.format(hours);
+    final whole = int.tryParse(
+      drawn.replaceAll(_decimal.symbols.GROUP_SEP, ''),
+    );
+    return whole != null
+        ? l10n.reportWholeHoursSpoken(whole)
+        : l10n.reportHoursSpoken(drawn);
+  }
 
   // ---------------------------------------------------------------------
   // K. The band's count line.

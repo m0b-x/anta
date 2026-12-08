@@ -1977,12 +1977,16 @@ abstract final class SemanticsIds {
       'check-detail-period-${_isoDate(start)}';
 
   /// The period sheet: its close and leave-out rows, a rule's section, a
-  /// sample row by its event and day, a rule's empty caption.
+  /// sample row by its rule, event and day, a rule's empty caption.
   static const String checkPeriodClose = 'check-period-close';
   static const String checkPeriodExclude = 'check-period-exclude';
   static String checkPeriodRule(int n) => 'check-period-rule-$n';
-  static String checkPeriodSample(String eventId, DateTime day) =>
-      'check-period-sample-$eventId-${_isoDate(day)}';
+
+  /// Carries the rule's index ([checkPeriodRule]'s `n`): one occurrence can
+  /// count under two rules of a check, and the sheet then draws it once
+  /// under each.
+  static String checkPeriodSample(int rule, String eventId, DateTime day) =>
+      'check-period-sample-$rule-$eventId-${_isoDate(day)}';
   static String checkPeriodEmpty(int n) => 'check-period-empty-$n';
 
   /// The check editor (`sheets.md` §8); a menu item by the stored enum's

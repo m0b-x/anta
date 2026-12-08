@@ -520,6 +520,22 @@ void main() {
       );
     });
 
+    testWidgets('a running period left out: the fills take the quiet '
+        'colour (BN)', (tester) async {
+      await pump(
+        tester,
+        shown(
+          check(),
+          now: running([result(rule)], state: CheckPeriodState.excused),
+        ),
+      );
+      final primary = AppTheme.light().colorScheme.primary;
+      expect(
+        meterRow(tester, SemanticsIds.checkDetailRule(0)).meterColor,
+        primary.withValues(alpha: primary.a * FormMetrics.switchedOffTextAlpha),
+      );
+    });
+
     testWidgets('the seam unwired: the state glyph alone, no button, no '
         'chevron', (tester) async {
       final handle = tester.ensureSemantics();

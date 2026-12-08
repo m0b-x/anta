@@ -103,6 +103,9 @@ class CalendarCheckRuleRow extends FormDividedRow {
             result.state == CheckRuleState.unsatisfied
         ? scheme.onSurfaceVariant
         : scheme.primary;
+    // A period left out wears a paused check's fill, as the list's row and
+    // the year's period rows do (BN).
+    final quiet = paused || period.state == CheckPeriodState.excused;
     final opens = onTap != null;
     return FormMeterRow(
       leading: leading,
@@ -119,7 +122,7 @@ class CalendarCheckRuleRow extends FormDividedRow {
       captionLines: captionLines,
       reserveUnderLabel: true,
       fraction: result.fraction,
-      meterColor: paused
+      meterColor: quiet
           ? fill.withValues(alpha: fill.a * FormMetrics.switchedOffTextAlpha)
           : fill,
       onTap: onTap,

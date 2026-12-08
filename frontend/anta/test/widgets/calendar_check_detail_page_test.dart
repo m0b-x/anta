@@ -24,12 +24,15 @@ import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
+import 'package:anta/utils/report_labels.dart';
+import 'package:anta/widgets/calendar_check_period_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 import '../database/support/db_test_support.dart';
@@ -60,6 +63,25 @@ class _AskCounter extends BlocObserver {
       count++;
     }
   }
+}
+
+/// A store that takes every save and publishes it through the facade as the
+/// real one does, with no database under the widget tests' fake clock.
+class _PublishingStore implements CalendarCheckService {
+  @override
+  Future<bool> save(CalendarCheck check) async {
+    if (CalendarChecks.byId(check.id) == null) return false;
+    CalendarChecks.updateCache(
+      List.unmodifiable([
+        for (final live in CalendarChecks.all)
+          live.id == check.id ? check : live,
+      ]),
+    );
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Counts the routes that leave the navigator.
@@ -170,6 +192,7 @@ void main() {
     double? textScale,
     Size surface = const Size(360, 780),
     FutureOr<SettingsService>? settings,
+    FutureOr<CalendarCheckService>? checks,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -201,6 +224,7 @@ void main() {
           home: CalendarChecksPage.forTesting(
             service: CalendarCheckReportService(),
             settings: settings,
+            checks: checks,
             clock: () => now,
             nextFrame: () => Future.value(),
             sliceClock: () => Duration.zero,
@@ -417,6 +441,149 @@ void main() {
       expect(byId(SemanticsIds.checksBody), findsOneWidget);
       expect(leaves.count, 1);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the period sheet (S4c)', () {
+    // The running week, Monday-first, and the one before it.
+    final thisWeek = DateTime.utc(2026, 12, 7);
+    final lastWeek = DateTime.utc(2026, 11, 30);
+
+    Finder sheet() => find.byType(CalendarCheckPeriodSheet);
+
+    String titleOf(WidgetTester tester) => tester
+        .widget<FormSheetHeader>(
+          find.descendant(of: sheet(), matching: find.byType(FormSheetHeader)),
+        )
+        .title;
+
+    String weekSpan(DateTime start) =>
+        ReportLabels(en).weekSpan(start, start.add(const Duration(days: 6)));
+
+    Future<void> openPeriodRow(WidgetTester tester, DateTime start) async {
+      final row = byId(SemanticsIds.checkDetailPeriod(start));
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find
+            .descendant(
+              of: byId(SemanticsIds.checkDetailBody),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(row);
+      await settle(tester);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a period row opens the sheet on its period', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      expect(sheet(), findsOneWidget);
+      expect(titleOf(tester), weekSpan(lastWeek));
+      expect(
+        find.descendant(
+          of: sheet(),
+          matching: find.bySemanticsIdentifier(SemanticsIds.checkPeriodExclude),
+        ),
+        findsOneWidget,
+        reason: 'the period\'s evidence has landed',
+      );
+    });
+
+    testWidgets('a Now rule row opens the sheet on the running period', (
+      tester,
+    ) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      await tester.tap(byId(SemanticsIds.checkDetailRule(0)));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sheet(), findsOneWidget);
+      expect(titleOf(tester), weekSpan(thisWeek));
+      // Closed, the page is as it was, and opens it again.
+      await tester.tap(byId(SemanticsIds.checkPeriodClose));
+      await tester.pumpAndSettle();
+      expect(sheet(), findsNothing);
+      await tester.tap(byId(SemanticsIds.checkDetailRule(0)));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sheet(), findsOneWidget);
+    });
+
+    testWidgets('two presses in one frame open one sheet', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      final row = tester.widget<FormMeterRow>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is FormMeterRow &&
+              w.identifier == SemanticsIds.checkDetailRule(0),
+        ),
+      );
+      row.onTap!();
+      row.onTap!();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sheet(), findsOneWidget);
+    });
+
+    testWidgets('leaving out adds the period\'s start, and the sheet '
+        'flips', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      expect(find.text(en.calendarCheckLeaveOut('week')), findsWidgets);
+      await tester.tap(byId(SemanticsIds.checkPeriodExclude));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(CalendarChecks.byId('named')!.excused, {lastWeek});
+      final action = tester.widget<FormActionRow>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is FormActionRow &&
+              w.identifier == SemanticsIds.checkPeriodExclude,
+        ),
+      );
+      expect(action.label, en.calendarCheckCountAgain('week'));
+      expect(action.onTap, isNotNull);
+    });
+
+    testWidgets('counting again removes every day the period holds, its '
+        'start or not', (tester) async {
+      final outside = DateTime.utc(2026, 10, 1);
+      seed([
+        named.copyWith(
+          excused: {
+            DateTime.utc(2026, 12, 2), // inside last week, not its start
+            lastWeek,
+            outside,
+          },
+        ),
+        unnamed,
+      ]);
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      expect(find.text(en.calendarCheckCountAgain('week')), findsWidgets);
+      await tester.tap(byId(SemanticsIds.checkPeriodExclude));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(CalendarChecks.byId('named')!.excused, {outside});
+    });
+
+    testWidgets('a gone check answers false', (tester) async {
+      await openChecks(tester, checks: _PublishingStore());
+      await openCheck(tester, 'named');
+      await openPeriodRow(tester, lastWeek);
+      final opened = tester.widget<CalendarCheckPeriodSheet>(sheet());
+      seed([unnamed]);
+      expect(await opened.onLeaveOut(true), isFalse);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sheet(), findsNothing);
     });
   });
 

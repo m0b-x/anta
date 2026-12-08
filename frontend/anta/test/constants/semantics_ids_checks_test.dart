@@ -20,8 +20,8 @@ void main() {
     );
     expect(SemanticsIds.checkPeriodRule(1), 'check-period-rule-1');
     expect(
-      SemanticsIds.checkPeriodSample('e9', DateTime.utc(2026, 12, 6)),
-      'check-period-sample-e9-2026-12-06',
+      SemanticsIds.checkPeriodSample(1, 'e9', DateTime.utc(2026, 12, 6)),
+      'check-period-sample-1-e9-2026-12-06',
     );
     expect(SemanticsIds.checkPeriodEmpty(2), 'check-period-empty-2');
     expect(SemanticsIds.checkEditorRule(3), 'check-editor-rule-3');

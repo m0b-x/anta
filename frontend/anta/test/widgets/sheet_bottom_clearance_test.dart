@@ -36,6 +36,9 @@ import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_number_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
+import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
+import 'package:anta/models/calendar_check_report.dart';
+import 'package:anta/widgets/calendar_check_period_sheet.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
 import 'package:anta/services/category_service.dart';
@@ -102,6 +105,7 @@ import 'package:anta/widgets/shared_category_sheet.dart';
 import '../database/support/db_test_support.dart';
 import '../services/pairing_support.dart';
 import '../support/fake_share_service.dart';
+import 'support/calendar_check_period_robot.dart' show CheckPeriodStates;
 
 /// `showModalBottomSheet(useSafeArea: true)` guards the **status bar** only —
 /// its route wraps the sheet in `SafeArea(bottom: false)`. A sheet sitting on
@@ -923,6 +927,88 @@ void main() {
       lessThanOrEqualTo(surface.height - navBar),
       reason: 'Remove rule ran under the gesture bar',
     );
+  });
+
+  testWidgets('a check\'s period sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    const rule = CheckRule(target: 3);
+    const result = CheckRuleResult(
+      rule: rule,
+      value: 1,
+      target: 3,
+      state: CheckRuleState.unsatisfied,
+    );
+    final period = CheckPeriodResult(
+      start: DateTime.utc(2026, 11, 30),
+      end: DateTime.utc(2026, 12, 6),
+      state: CheckPeriodState.missed,
+      running: false,
+      rules: const [result],
+      fraction: result.fraction,
+    );
+    final states = CheckPeriodStates();
+    addTearDown(states.close);
+    states.set(
+      CheckDetailShown(
+        check: CalendarCheck(
+          id: 'c',
+          rules: const [rule],
+          createdAt: DateTime.utc(2026),
+        ),
+        today: DateTime.utc(2026, 12, 9),
+        appearance: const CalendarAppearance(),
+        hapticFeedback: false,
+        categoriesRevision: 0,
+        evidence: CheckEvidence(
+          period: period,
+          rules: [
+            CheckRuleEvidence(
+              result: result,
+              rows: [
+                CheckEvidenceRow(
+                  day: DateTime.utc(2026, 12, 2),
+                  eventId: 'e1',
+                  title: 'Gym',
+                  added: 1,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    await openFrom(
+      tester,
+      (context) => CalendarCheckPeriodSheet.show(
+        context,
+        states: states,
+        period: period,
+        kind: TargetPeriod.week,
+        eventOf: (_) => null,
+        onLeaveOut: (_) async => true,
+        onOpenEvent: (_, _) {},
+      ),
+    );
+
+    // A `CustomScrollView`, so its clearance is the sliver padding's; the
+    // body drew, so the padding is the one under its rows.
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.checkPeriodExclude),
+      findsOneWidget,
+    );
+    final padding = tester
+        .widget<SliverPadding>(
+          find.descendant(
+            of: find.byType(CalendarCheckPeriodSheet),
+            matching: find.byType(SliverPadding),
+          ),
+        )
+        .padding
+        .resolve(TextDirection.ltr)
+        .bottom;
+    expect(padding, greaterThanOrEqualTo(navBar));
   });
 
   testWidgets('the category delete sheet clears the navigation bar', (

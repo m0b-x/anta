@@ -6975,6 +6975,33 @@ class AppLocalizationsDe extends AppLocalizations {
   String get calendarCheckNothingCounted => 'Nichts gezählt';
 
   @override
+  String calendarCheckSampleAdded(String value) {
+    return '+$value';
+  }
+
+  @override
+  String get calendarCheckSampleAddedMissed => '+1 verfehlt';
+
+  @override
+  String get calendarCheckSampleMissed => 'verfehlt';
+
+  @override
+  String get calendarCheckSamplePlanned => 'geplant';
+
+  @override
+  String get calendarCheckSampleNoNumber => 'keine Zahl gefunden';
+
+  @override
+  String calendarCheckSampleSpokenAdded(String value) {
+    return 'zählt $value';
+  }
+
+  @override
+  String calendarCheckSampleTicked(int count) {
+    return '$count abgehakt';
+  }
+
+  @override
   String get calendarCheckSoFar => 'Bisher';
 
   @override

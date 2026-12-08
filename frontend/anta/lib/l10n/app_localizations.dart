@@ -11269,6 +11269,48 @@ abstract class AppLocalizations {
   /// **'Nothing counted'**
   String get calendarCheckNothingCounted;
 
+  /// A check's period sheet, an event's row: what the event added to the rule, e.g. +1, +35 min, +1.5 h, +3 ticked; value is already formatted with its unit
+  ///
+  /// In en, this message translates to:
+  /// **'+{value}'**
+  String calendarCheckSampleAdded(String value);
+
+  /// A check's period sheet, an event's row under a rule that counts missed events: this missed event added one
+  ///
+  /// In en, this message translates to:
+  /// **'+1 missed'**
+  String get calendarCheckSampleAddedMissed;
+
+  /// A check's period sheet, an event's row: the event was missed, so it added nothing to the rule
+  ///
+  /// In en, this message translates to:
+  /// **'missed'**
+  String get calendarCheckSampleMissed;
+
+  /// A check's period sheet, an event's row: the event is still to come (planned), not yet counted
+  ///
+  /// In en, this message translates to:
+  /// **'planned'**
+  String get calendarCheckSamplePlanned;
+
+  /// A check's period sheet, an event's row under a rule that reads a number from the event's text: the text held no number
+  ///
+  /// In en, this message translates to:
+  /// **'no number found'**
+  String get calendarCheckSampleNoNumber;
+
+  /// Screen reader text of an event's row on a check's period sheet: what the event added, e.g. added 1, added 35 minutes; value is already formatted
+  ///
+  /// In en, this message translates to:
+  /// **'added {value}'**
+  String calendarCheckSampleSpokenAdded(String value);
+
+  /// A check's period sheet, an event's row under a tasks rule: the task boxes it had ticked, e.g. 3 ticked (shown as +3 ticked)
+  ///
+  /// In en, this message translates to:
+  /// **'{count} ticked'**
+  String calendarCheckSampleTicked(int count);
+
   /// A check's page: the section label over the check's history in figures (streak, share kept, since when)
   ///
   /// In en, this message translates to:

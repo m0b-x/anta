@@ -1,0 +1,579 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../bloc/calendar_checks/calendar_check_detail_state.dart';
+import '../constants/app_colors.dart';
+import '../constants/calendar_categories.dart';
+import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
+import '../constants/row_metrics.dart';
+import '../constants/semantics_ids.dart';
+import '../l10n/app_localizations.dart';
+import '../models/calendar_check.dart';
+import '../models/calendar_check_report.dart';
+import '../models/calendar_event.dart';
+import '../services/day_summary_resolver.dart' show EventSummaryProvider;
+import '../utils/calendar_check_labels.dart';
+import '../utils/lru_cache.dart';
+import 'automation_id.dart';
+import 'calendar_check_rule_row.dart';
+import 'calendar_check_sheet_parts.dart';
+import 'event_avatar.dart';
+import 'form_rows.dart';
+import 'overlay_snackbar.dart';
+import 'report_category_group.dart'
+    show ReportTagCaptions, reportCaptionLines, reportCaptionStyleOf;
+
+/// What one period of a check counted (`docs/calendar-checks-specs/pages.md`
+/// §4): rule by rule, each rule's row as the page draws it, then the events
+/// behind its figure in day order — and the one write a period takes,
+/// leaving it out (N) or counting it again. A filler: the form sheet's box,
+/// route drag, no `PopScope`.
+///
+/// It draws the page's bloc's state and judges nothing: the evidence is the
+/// bloc's, read with the read the page shows, so the sheet never disagrees
+/// with the row it was opened from. The write goes through the page, which
+/// hands it to the list's bloc; the sheet learns its outcome as the page
+/// does, from the read that follows.
+class CalendarCheckPeriodSheet extends StatefulWidget {
+  const CalendarCheckPeriodSheet({
+    super.key,
+    required this.states,
+    required this.period,
+    required this.kind,
+    required this.eventOf,
+    required this.onLeaveOut,
+    required this.onOpenEvent,
+  });
+
+  /// The page's bloc: the sheet shows its [CheckDetailShown.evidence] for
+  /// [period], and closes when the check goes.
+  final StateStreamable<CheckDetailState> states;
+
+  /// The period tapped: its start names it, and the title is drawn from it
+  /// before the evidence lands.
+  final CheckPeriodResult period;
+
+  /// What the check is judged per, as the page opened the sheet.
+  final TargetPeriod kind;
+
+  /// The calendar's event of an id; null for one it no longer holds, whose
+  /// row then opens nothing.
+  final CalendarEvent? Function(String eventId) eventOf;
+
+  /// Leaves the period out (`true`) or counts it again; answers whether the
+  /// store took the write.
+  final Future<bool> Function(bool leaveOut) onLeaveOut;
+
+  /// Opens [event]'s detail sheet on [day], over this sheet.
+  final void Function(CalendarEvent event, DateTime day) onOpenEvent;
+
+  /// Resolves when the sheet has closed.
+  static Future<void> show(
+    BuildContext context, {
+    required StateStreamable<CheckDetailState> states,
+    required CheckPeriodResult period,
+    required TargetPeriod kind,
+    required CalendarEvent? Function(String eventId) eventOf,
+    required Future<bool> Function(bool leaveOut) onLeaveOut,
+    required void Function(CalendarEvent event, DateTime day) onOpenEvent,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: false,
+      backgroundColor: colorScheme.pageGround,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(FormMetrics.sheetRadius),
+        ),
+      ),
+      // It opens an event's detail sheet over itself.
+      builder: (_) => FormSheetSemanticsRefresh(
+        child: FractionallySizedBox(
+          heightFactor: FormMetrics.sheetHeightFactor,
+          child: CalendarCheckPeriodSheet(
+            states: states,
+            period: period,
+            kind: kind,
+            eventOf: eventOf,
+            onLeaveOut: onLeaveOut,
+            onOpenEvent: onOpenEvent,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  State<CalendarCheckPeriodSheet> createState() =>
+      _CalendarCheckPeriodSheetState();
+}
+
+class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
+  final CalendarCheckRuleCaptionLines _ruleLines =
+      CalendarCheckRuleCaptionLines();
+  final _SampleCaptionLines _sampleLines = _SampleCaptionLines();
+
+  /// The labels and what they were built for: a rename of a category is
+  /// the only state that builds them again.
+  ({AppLocalizations l10n, int revision, CheckLabels labels})? _labels;
+
+  /// Whether the sheet has shown this period's evidence: its turning null
+  /// afterwards — the check can no longer be judged there — closes it.
+  bool _hadEvidence = false;
+
+  bool _closed = false;
+
+  /// From the press until the sheet shows the outcome: the action row is
+  /// disabled in place.
+  bool _writing = false;
+
+  /// The write was taken: the next evidence other than [_pressedOn] is its
+  /// outcome.
+  bool _taken = false;
+  CheckEvidence? _pressedOn;
+
+  CheckEvidence? _evidenceIn(CheckDetailState state) {
+    if (state is! CheckDetailShown) return null;
+    final evidence = state.evidence;
+    return evidence != null && evidence.period.start == widget.period.start
+        ? evidence
+        : null;
+  }
+
+  CheckLabels _labelsFor(AppLocalizations l10n, CheckDetailState state) {
+    final revision = state is CheckDetailShown
+        ? state.categoriesRevision
+        : CalendarCategories.revision;
+    final kept = _labels;
+    if (kept != null &&
+        identical(kept.l10n, l10n) &&
+        kept.revision == revision) {
+      return kept.labels;
+    }
+    final labels = CheckLabels.fromCatalogue(l10n);
+    _labels = (l10n: l10n, revision: revision, labels: labels);
+    return labels;
+  }
+
+  /// Takes the sheet's route away — popped when on top, removed from under
+  /// an event's sheet otherwise; once.
+  void _close() {
+    if (_closed || !mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    _closed = true;
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // A period opened over a shown page has its evidence before the sheet
+    // listens.
+    _hadEvidence = _evidenceIn(widget.states.state) != null;
+  }
+
+  void _heard(BuildContext context, CheckDetailState state) {
+    if (state is CheckDetailGone) {
+      _close();
+      return;
+    }
+    final evidence = _evidenceIn(state);
+    if (evidence == null) {
+      if (_hadEvidence) _close();
+      return;
+    }
+    _hadEvidence = true;
+    if (_writing && _taken && !identical(evidence, _pressedOn)) {
+      setState(() => _writing = false);
+    }
+  }
+
+  Future<void> _press(CheckEvidence evidence, {required bool leaveOut}) async {
+    if (_writing) return;
+    final l10n = AppLocalizations.of(context)!;
+    setState(() {
+      _writing = true;
+      _taken = false;
+      _pressedOn = evidence;
+    });
+    bool taken;
+    try {
+      taken = await widget.onLeaveOut(leaveOut);
+    } catch (e, st) {
+      debugPrint('[CalendarCheckPeriodSheet] write failed: $e\n$st');
+      taken = false;
+    }
+    if (!mounted || _closed) return;
+    if (!taken) {
+      OverlaySnackbar.show(context, l10n.calendarCheckSaveFailed);
+      setState(() => _writing = false);
+      return;
+    }
+    _taken = true;
+    // The read after the write may already have landed.
+    if (!identical(_evidenceIn(widget.states.state), _pressedOn)) {
+      setState(() => _writing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final labels = _labelsFor(l10n, widget.states.state);
+    final clearance = math.max(
+      MediaQuery.viewInsetsOf(context).bottom,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FormSheetHandle(),
+        // Live-apply: the one write is the action row, so ✕ closes and the
+        // trailing slot stays empty. No hairline (the filler's rule).
+        FormSheetHeader(
+          leadingIcon: Icons.close_rounded,
+          leadingTooltip: l10n.close,
+          onLeading: _close,
+          leadingIdentifier: SemanticsIds.checkPeriodClose,
+          title: labels.periodTitle(widget.period, widget.kind),
+          trailing: const SizedBox.shrink(),
+          trailingInset: FormMetrics.headerActionInset,
+          stackTitleAtLargeText: true,
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) =>
+                BlocConsumer<
+                  StateStreamable<CheckDetailState>,
+                  CheckDetailState
+                >(
+                  bloc: widget.states,
+                  listener: _heard,
+                  buildWhen: (_, state) => state is CheckDetailShown,
+                  builder: (context, state) => CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          RowMetrics.groupInset,
+                          FormMetrics.bodyTop,
+                          RowMetrics.groupInset,
+                          FormMetrics.bodyBottom + clearance,
+                        ),
+                        sliver: SliverMainAxisGroup(
+                          slivers: _body(
+                            context,
+                            l10n,
+                            _labelsFor(l10n, state),
+                            state,
+                            constraints.maxWidth,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Empty until this period's evidence lands: the action first, then one
+  /// group per rule.
+  List<Widget> _body(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckLabels labels,
+    CheckDetailState state,
+    double width,
+  ) {
+    final evidence = _evidenceIn(state);
+    if (state is! CheckDetailShown || evidence == null) return const [];
+    final check = state.check;
+    return [
+      SliverToBoxAdapter(child: _action(l10n, check, evidence)),
+      for (var i = 0; i < evidence.rules.length; i++)
+        ..._rule(context, l10n, labels, state, evidence, i, width),
+    ];
+  }
+
+  /// "Don't count this week" / "Count this week again", sized over both
+  /// forms so the flip never moves the groups below (default I).
+  Widget _action(
+    AppLocalizations l10n,
+    CalendarCheck check,
+    CheckEvidence evidence,
+  ) {
+    final excused = evidence.period.state == CheckPeriodState.excused;
+    final kind = check.period.name;
+    final leaveOut = FormActionRow(
+      glyph: Icons.remove_circle_outline_rounded,
+      label: l10n.calendarCheckLeaveOut(kind),
+      onTap: null,
+    );
+    final countAgain = FormActionRow(
+      glyph: Icons.add_circle_outline_rounded,
+      label: l10n.calendarCheckCountAgain(kind),
+      onTap: null,
+    );
+    final VoidCallback? onTap = _writing
+        ? null
+        : () => _press(evidence, leaveOut: !excused);
+    return FormRowGroup(
+      children: [
+        CheckSizedRow(
+          dividerIndent: FormMetrics.dividerIndentGlyph,
+          candidates: [leaveOut, countAgain],
+          child: FormActionRow(
+            glyph: excused
+                ? Icons.add_circle_outline_rounded
+                : Icons.remove_circle_outline_rounded,
+            label: excused
+                ? l10n.calendarCheckCountAgain(kind)
+                : l10n.calendarCheckLeaveOut(kind),
+            onTap: onTap,
+            identifier: SemanticsIds.checkPeriodExclude,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Rule [i]'s group: its row, then its events lazily — a yearly check's
+  /// period can hold several hundred — or "Nothing counted".
+  List<Widget> _rule(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckLabels labels,
+    CheckDetailShown state,
+    CheckEvidence evidence,
+    int i,
+    double width,
+  ) {
+    final check = state.check;
+    final rule = evidence.rules[i];
+    final rows = rule.rows;
+    final header = CalendarCheckRuleRow(
+      result: rule.result,
+      period: evidence.period,
+      kind: check.period,
+      today: state.today,
+      labels: labels,
+      captionLines: _ruleLines.linesFor(
+        context,
+        result: rule.result,
+        period: evidence.period,
+        kind: check.period,
+        today: state.today,
+        labels: labels,
+        bodyWidth: width,
+      ),
+      paused: !check.enabled,
+      identifier: SemanticsIds.checkPeriodRule(i),
+    );
+    if (rows.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: FormRowShell(
+            first: true,
+            last: true,
+            trailingGap: false,
+            child: header,
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: RowMetrics.groupGap),
+            child: AutomationId(
+              identifier: SemanticsIds.checkPeriodEmpty(i),
+              child: FormCaption(
+                text: l10n.calendarCheckNothingCounted,
+                padding: FormMetrics.groupCaptionPadding,
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+    return [
+      SliverList.builder(
+        itemCount: rows.length + 1,
+        itemBuilder: (context, index) => FormRowShell(
+          first: index == 0,
+          last: index == rows.length,
+          child: index == 0
+              ? header
+              : _sample(
+                  context,
+                  l10n,
+                  labels,
+                  i,
+                  rule.result.rule,
+                  rows[index - 1],
+                  state.today,
+                  width,
+                ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _sample(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckLabels labels,
+    int ruleIndex,
+    CheckRule rule,
+    CheckEvidenceRow row,
+    DateTime today,
+    double width,
+  ) {
+    final event = widget.eventOf(row.eventId);
+    final caption = labels.sampleCaption(rule, row);
+    final Widget leading;
+    final Widget compactLeading;
+    if (event == null) {
+      // The calendar no longer holds it: no look to draw and nothing to
+      // open, so the row names the field, as a rule with no category does.
+      leading = compactLeading = FormGlyph(
+        icon: Icons.event_rounded,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      );
+    } else {
+      final icon = CalendarCategories.iconFor(event);
+      final color = EventSummaryProvider.colorFor(
+        event,
+        CalendarCategories.resolve(event.categoryId),
+      );
+      leading = EventAvatar(icon: icon, color: color);
+      compactLeading = FormGlyph(icon: icon, color: color);
+    }
+    final opens = event != null;
+    return FormMeterRow(
+      leading: leading,
+      compactLeading: compactLeading,
+      label: row.title,
+      labelTrailing: opens ? const FormChevron() : null,
+      caption: caption,
+      captionLines: _sampleLines.linesFor(
+        context,
+        rule: rule,
+        caption: caption,
+        today: today,
+        labels: labels,
+        bodyWidth: width,
+      ),
+      onTap: opens ? () => widget.onOpenEvent(event, row.day) : null,
+      semanticsLabel: labels.sampleSpoken(rule, row),
+      // The button role alone does not say an event's sheet opens; Android
+      // only, as `reportDetailHint`.
+      semanticsHint: opens && defaultTargetPlatform == TargetPlatform.android
+          ? l10n.calendarCheckOpensEventHint
+          : null,
+      identifier: SemanticsIds.checkPeriodSample(
+        ruleIndex,
+        row.eventId,
+        row.day,
+      ),
+    );
+  }
+}
+
+/// The caption lines of a rule's event rows: the most any caption the
+/// rule's rows can take wraps to at the caption width, or the caption shown
+/// where a value its templates did not foresee wraps further — as
+/// [CalendarCheckRuleCaptionLines] sizes a rule row.
+class _SampleCaptionLines {
+  final LruCache<Object, int> _templates = LruCache(
+    maxSize: CheckMetrics.captionLayoutCacheSize,
+  );
+  final LruCache<Object, int> _shown = LruCache(
+    maxSize: CheckMetrics.captionLayoutCacheSize,
+  );
+
+  int linesFor(
+    BuildContext context, {
+    required CheckRule rule,
+    required String caption,
+    required DateTime today,
+    required CheckLabels labels,
+    required double bodyWidth,
+  }) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = reportCaptionStyleOf(context);
+    final direction = Directionality.of(context);
+    final width = CalendarCheckRuleCaptionLines.widthOf(bodyWidth, scaler);
+    final layout = (
+      width: width,
+      scaler: scaler,
+      style: style,
+      direction: direction,
+      labels: labels,
+    );
+    final templateKey = (layout: layout, rule: rule, year: today.year);
+    var lines = _templates.get(templateKey);
+    if (lines == null) {
+      lines = _measure(
+        labels.sampleCaptionTemplates(
+          rule,
+          today,
+          widest: (days, format) {
+            final names = [for (final day in days) format.format(day)];
+            final widest = ReportTagCaptions.widestOf(
+              names,
+              style,
+              scaler,
+              direction,
+            );
+            return days[names.indexOf(widest)];
+          },
+        ),
+        width: width,
+        scaler: scaler,
+        style: style,
+        direction: direction,
+      );
+      _templates.put(templateKey, lines);
+    }
+    final shownKey = (layout: layout, caption: caption);
+    var shown = _shown.get(shownKey);
+    if (shown == null) {
+      shown = _measure(
+        [caption],
+        width: width,
+        scaler: scaler,
+        style: style,
+        direction: direction,
+      );
+      _shown.put(shownKey, shown);
+    }
+    return math.max(lines, shown);
+  }
+
+  static int _measure(
+    List<String> templates, {
+    required double width,
+    required TextScaler scaler,
+    required TextStyle style,
+    required TextDirection direction,
+  }) => reportCaptionLines(
+    templates,
+    style: style,
+    scaler: scaler,
+    direction: direction,
+    width: width,
+  );
+}

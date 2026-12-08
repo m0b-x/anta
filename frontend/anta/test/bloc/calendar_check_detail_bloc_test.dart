@@ -53,6 +53,16 @@ class _RecordingService extends CalendarCheckReportService {
     asks.add('history:$years');
     return super.history(check, input, years: years);
   }
+
+  @override
+  CheckEvidence? evidence(
+    CalendarCheck check,
+    DateTime day,
+    CheckReportInput input,
+  ) {
+    asks.add('evidence');
+    return super.evidence(check, day, input);
+  }
 }
 
 /// Frames a case releases by hand while [hold] is on; otherwise each wait
@@ -1326,5 +1336,136 @@ void main() {
         expect(states, hasLength(count));
       });
     }
+  });
+
+  group('the period sheet (S4c)', () {
+    // The running week, Monday-first: Mon Nov 30 – Sun Dec 6.
+    final week = day(2026, 11, 30);
+    int evidenceAsks(_RecordingService service) =>
+        service.asks.where((a) => a == 'evidence').length;
+
+    test('a period opened over a shown state has its evidence at once, '
+        'read with the read shown', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      expect(shown(bloc).evidence, isNull);
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      final evidence = shown(bloc).evidence;
+      expect(evidence, isNotNull);
+      expect(evidence!.period.start, week);
+      expect(
+        evidence,
+        CalendarCheckReportService().evidence(weekly, week, inputOn(twoYears)),
+      );
+      expect(evidence.rules.single.rows, isNotEmpty);
+      expect(evidenceAsks(service), 1);
+    });
+
+    test('one opened before the first read lands gets it with that '
+        'read', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      await open(bloc);
+      expect(bloc.state, isA<CheckDetailLoading>());
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      expect(bloc.state, isA<CheckDetailLoading>());
+      expect(evidenceAsks(service), 0);
+      await frames.drain();
+      expect(shown(bloc).evidence!.period.start, week);
+      expect(evidenceAsks(service), 1);
+    });
+
+    test('closed clears it, and nothing more is read', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      expect(shown(bloc).evidence, isNotNull);
+      bloc.add(const CheckDetailPeriodClosed());
+      await pumpEventQueue();
+      expect(shown(bloc).evidence, isNull);
+      final asks = evidenceAsks(service);
+      loadCalendar(threeYears);
+      await pumpEventQueue();
+      expect(shown(bloc).complete, isTrue);
+      expect(shown(bloc).evidence, isNull);
+      expect(evidenceAsks(service), asks);
+    });
+
+    test('an event edited while it is open reads it again', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      final before = shown(bloc).evidence!;
+      expect(
+        before.rules.single.rows.map((r) => r.eventId),
+        isNot(contains('run')),
+      );
+      loadCalendar(
+        loadedWith([
+          daily('gym', day(2025, 1, 1)),
+          CalendarEvent(
+            id: 'run',
+            title: 'Run',
+            categoryId: 'gym',
+            startDate: day(2026, 12, 1),
+          ),
+        ]),
+      );
+      await pumpEventQueue();
+      final after = shown(bloc).evidence!;
+      expect(after, isNot(before));
+      expect(after.rules.single.rows.map((r) => r.eventId), contains('run'));
+    });
+
+    test('a left-out save turns its period\'s state', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      expect(
+        shown(bloc).evidence!.period.state,
+        isNot(CheckPeriodState.excused),
+      );
+      seed([
+        weekly.copyWith(excused: {day(2026, 12, 2)}),
+        other,
+      ]);
+      await pumpEventQueue();
+      expect(shown(bloc).evidence!.period.state, CheckPeriodState.excused);
+    });
+
+    test('a state that only marks reading keeps the same instance', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      await open(bloc);
+      await frames.drain();
+      bloc.add(CheckDetailPeriodOpened(week));
+      await pumpEventQueue();
+      final before = shown(bloc).evidence;
+      expect(before, isNotNull);
+      loadCalendar(threeYears);
+      await pumpEventQueue();
+      expect(shown(bloc).reading, isTrue);
+      expect(identical(shown(bloc).evidence, before), isTrue);
+      await frames.drain();
+      expect(shown(bloc).reading, isFalse);
+      expect(shown(bloc).evidence!.period.start, week);
+    });
   });
 }

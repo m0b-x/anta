@@ -119,6 +119,17 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
   /// state draws, and what a read that throws puts back.
   CheckDetailShown? _landed;
 
+  /// The read [_landed] was shown from: an opened period's evidence is read
+  /// with its check and its input, so the sheet agrees with the page.
+  _DetailRun? _landedRun;
+
+  /// The start of the period the sheet stands on; null with none open.
+  DateTime? _periodOpen;
+
+  /// The read the evidence on [_landed] was read with: a read that lands
+  /// reads it again, a year step within the same read does not.
+  _DetailRun? _evidenceRun;
+
   /// The figures of the last whole read, and the rules they were read
   /// under: what a read that is not whole yet shows while the rules are
   /// the same. Null before one, and after a whole read of a blocked check.
@@ -190,6 +201,45 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
         _retarget(emit);
       case CheckDetailReadDue(:final generation):
         _continueRead(generation, emit);
+      case CheckDetailPeriodOpened(:final day):
+        _periodOpen = day;
+        _putEvidence(emit);
+      case CheckDetailPeriodClosed():
+        _periodOpen = null;
+        _putEvidence(emit);
+    }
+  }
+
+  /// A period opened or closed: the open period's evidence, read with the
+  /// read the page shows, goes on the landed state and on the one drawn.
+  /// Before the first read lands there is nothing to read it with; that
+  /// read's [_show] reads it.
+  void _putEvidence(Emitter<CheckDetailState> emit) {
+    final landed = _landed;
+    final run = _landedRun;
+    if (landed == null || run == null) return;
+    final evidence = _evidenceOf(run);
+    _landed = landed.copyWith(
+      evidence: evidence,
+      clearEvidence: evidence == null,
+    );
+    final shown = state;
+    if (shown is CheckDetailShown) {
+      emit(shown.copyWith(evidence: evidence, clearEvidence: evidence == null));
+    }
+  }
+
+  /// The open period's evidence under [run]; null with none open, where the
+  /// service has no period for the day, and when the read throws.
+  CheckEvidence? _evidenceOf(_DetailRun run) {
+    _evidenceRun = run;
+    final day = _periodOpen;
+    if (day == null) return null;
+    try {
+      return _service.evidence(run.check, day, run.input);
+    } catch (e, st) {
+      debugPrint('[CalendarCheckDetailBloc] evidence failed: $e\n$st');
+      return null;
     }
   }
 
@@ -313,7 +363,7 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     run.generation = ++_generation;
     final shown = _shownOf(run);
     if (shown != null) {
-      _show(shown, emit);
+      _show(shown, run, emit);
     } else {
       _emitReading(emit);
     }
@@ -340,7 +390,7 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     do {
       if (_advance(run, over)) {
         final shown = _shownOf(run);
-        if (shown != null) _show(shown, emit);
+        if (shown != null) _show(shown, run, emit);
       }
     } while (run.pending && !over());
   }
@@ -471,9 +521,24 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     );
   }
 
-  void _show(CheckDetailShown shown, Emitter<CheckDetailState> emit) {
-    _landed = shown;
-    emit(shown);
+  /// Shows what [run] read, with the open period's evidence: read again
+  /// when [run] is a new read, the same instance while it is not.
+  void _show(
+    CheckDetailShown shown,
+    _DetailRun run,
+    Emitter<CheckDetailState> emit,
+  ) {
+    final evidence = _periodOpen == null
+        ? null
+        : identical(run, _evidenceRun)
+        ? _landed?.evidence
+        : _evidenceOf(run);
+    final landed = _landed = shown.copyWith(
+      evidence: evidence,
+      clearEvidence: evidence == null,
+    );
+    _landedRun = run;
+    emit(landed);
   }
 
   /// The last state shown whole, on the year asked and marked reading; the
