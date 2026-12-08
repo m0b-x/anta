@@ -9271,7 +9271,7 @@
   "@calendarCheckNumberTitle": {
     "description": "Title of the number sheet"
   },
-  "calendarCheckPreviewSection": "Found in your events",
+  "calendarCheckPreviewSection": "In your events",
   "@calendarCheckPreviewSection": {
     "description": "Section label of the number sheet's preview of numbers found"
   },

@@ -7623,7 +7623,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarCheckNumberTitle => 'Număr din text';
 
   @override
-  String get calendarCheckPreviewSection => 'Găsit în evenimente';
+  String get calendarCheckPreviewSection => 'În evenimentele tale';
 
   @override
   String calendarCheckPreviewCount(int count) {

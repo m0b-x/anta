@@ -462,7 +462,9 @@ class FormStepperRow extends FormDividedRow {
   /// buttons off and the field read-only, unfocusable and marked disabled:
   /// a value the form keeps but does not read in its current state (a
   /// threshold under a use that takes none), shown where it stays so
-  /// nothing below moves when it comes back.
+  /// nothing below moves when it comes back. The buttons keep their own
+  /// colour then, so the row's opacity is the one dim: the theme's
+  /// disabled grey under it would draw them under 1.5 : 1.
   final bool enabled;
 
   /// A `SemanticsIds` value for the field's own node, the one a script
@@ -628,6 +630,7 @@ class FormStepperRow extends FormDividedRow {
                   icon: Icons.remove_rounded,
                   tooltip: decrementTooltip,
                   color: colorScheme.primary,
+                  disabledColor: enabled ? null : colorScheme.primary,
                   identifier: decrementIdentifier,
                   onPressed: enabled ? onDecrement : null,
                 ),
@@ -641,6 +644,7 @@ class FormStepperRow extends FormDividedRow {
                   icon: Icons.add_rounded,
                   tooltip: incrementTooltip,
                   color: colorScheme.primary,
+                  disabledColor: enabled ? null : colorScheme.primary,
                   identifier: incrementIdentifier,
                   onPressed: enabled ? onIncrement : null,
                 ),

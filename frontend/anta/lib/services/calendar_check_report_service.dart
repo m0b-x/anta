@@ -715,13 +715,20 @@ class CalendarCheckReportService {
   /// occurrences, today back `AnalyticsMetrics.lookbackDays`, whose text
   /// gives a value, with how many did and how many texts the pattern ran
   /// out on — read as a probe, so it spends no pattern (AY). The number
-  /// sheet reads it through a [CheckSlicedRead] (AZ).
+  /// sheet reads it through a [CheckSlicedRead] (AZ). A pattern the guard
+  /// refuses reads nothing, so its preview is empty before any event is
+  /// sampled.
   CheckPreview preview(
     CheckRule rule,
     CheckReportInput input, {
     required int rows,
   }) => _settled(() {
-    if (rule.number == null) return CheckPreview.empty;
+    final number = rule.number;
+    if (number == null) return CheckPreview.empty;
+    if (number.mode == CheckNumberMode.pattern &&
+        CheckPattern.problemOf(number.key) != null) {
+      return CheckPreview.empty;
+    }
     final scope = _scopeOf(input);
     final today = scope.today;
     final DateRange span = (
@@ -740,6 +747,16 @@ class CalendarCheckReportService {
       rows: rows,
     );
   });
+
+  /// Takes back a pattern [number] put aside this session (AW), so its
+  /// check is judged again; a number with no such problem is left as it
+  /// is. Called when the owner's fix is seen to read: by the number sheet
+  /// on a whole preview that ran out on nothing, and from S3b by the
+  /// check's save.
+  void forgive(CheckNumber number) {
+    final reader = CheckNumberReader.of(number);
+    if (reader.problem == CheckPatternProblem.ranOut) reader.forgive();
+  }
 
   /// The samples of [span] under [allowlist], from the memo when the scope
   /// has not moved; a span past the scan's cap is sampled in pieces.

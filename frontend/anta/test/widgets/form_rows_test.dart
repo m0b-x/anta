@@ -3566,6 +3566,32 @@ void main() {
         expect(await type('1a'), ',5');
       });
 
+      testWidgets('deleting the mark where the digits left would pass '
+          'maxDigits is refused whole: no digit the user did not touch is '
+          'rewritten', (tester) async {
+        await tester.pumpWidget(
+          host(
+            FormStepperRow(
+              label: 'Threshold',
+              value: '',
+              widestValue: '999999.99',
+              controller: controller,
+              focusNode: focusNode,
+              maxDigits: 6,
+              decimals: 2,
+              decrementTooltip: 'Less',
+              incrementTooltip: 'More',
+              onDecrement: () {},
+              onIncrement: () {},
+            ),
+          ),
+        );
+        await tester.enterText(find.byType(TextField), '123456.12');
+        expect(controller.text, '123456.12');
+        await tester.enterText(find.byType(TextField), '12345612');
+        expect(controller.text, '123456.12');
+      });
+
       testWidgets('decimals: 0 is the digits-only field', (tester) async {
         await tester.pumpWidget(host(typed()));
         expect(
@@ -3648,6 +3674,96 @@ void main() {
       )) {
         expect(button.onPressed, isNull);
       }
+    });
+
+    group('the buttons\' colour', () {
+      Color glyphOf(WidgetTester tester, IconData icon) => tester
+          .widget<RichText>(
+            find.descendant(
+              of: find.byIcon(icon),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text
+          .style!
+          .color!;
+
+      List<double> dimsOver(WidgetTester tester, IconData icon) => [
+        for (final o in tester.widgetList<Opacity>(
+          find.ancestor(of: find.byIcon(icon), matching: find.byType(Opacity)),
+        ))
+          if (o.opacity < 1) o.opacity,
+      ];
+
+      FormStepperRow row({bool? enabled, VoidCallback? onDecrement}) =>
+          enabled == null
+          ? FormStepperRow(
+              label: 'Days',
+              value: '3',
+              decrementTooltip: 'Less',
+              incrementTooltip: 'More',
+              onDecrement: onDecrement,
+              onIncrement: () {},
+            )
+          : FormStepperRow(
+              label: 'Days',
+              value: '3',
+              enabled: enabled,
+              decrementTooltip: 'Less',
+              incrementTooltip: 'More',
+              onDecrement: onDecrement,
+              onIncrement: () {},
+            );
+
+      testWidgets('a disabled row dims its buttons once: both glyphs keep '
+          'primary under the row\'s one opacity', (tester) async {
+        await tester.pumpWidget(host(row(enabled: false, onDecrement: () {})));
+        final primary = Theme.of(
+          tester.element(find.byType(FormStepperRow)),
+        ).colorScheme.primary;
+        for (final icon in [Icons.remove_rounded, Icons.add_rounded]) {
+          expect(glyphOf(tester, icon), primary, reason: '$icon');
+          expect(dimsOver(tester, icon), [FormMetrics.disabledOpacity]);
+        }
+      });
+
+      testWidgets('in an enabled row a button off at its limit draws in the '
+          'theme\'s disabled colour, as before', (tester) async {
+        await tester.pumpWidget(host(row(enabled: true)));
+        final less = glyphOf(tester, Icons.remove_rounded);
+        final more = glyphOf(tester, Icons.add_rounded);
+        await tester.pumpWidget(
+          host(
+            Builder(
+              builder: (context) => FormTrailingButton(
+                icon: Icons.remove_rounded,
+                tooltip: 'Less',
+                color: Theme.of(context).colorScheme.primary,
+                onPressed: null,
+              ),
+            ),
+          ),
+        );
+        expect(less, glyphOf(tester, Icons.remove_rounded));
+        expect(less, isNot(more));
+        expect(dimsOver(tester, Icons.remove_rounded), isEmpty);
+      });
+
+      testWidgets('a stepper built without enabled: draws as before', (
+        tester,
+      ) async {
+        await tester.pumpWidget(host(row(onDecrement: () {})));
+        final primary = Theme.of(
+          tester.element(find.byType(FormStepperRow)),
+        ).colorScheme.primary;
+        for (final icon in [Icons.remove_rounded, Icons.add_rounded]) {
+          expect(glyphOf(tester, icon), primary);
+          expect(dimsOver(tester, icon), isEmpty);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(host(row()));
+        expect(glyphOf(tester, Icons.remove_rounded), isNot(primary));
+      });
     });
 
     testWidgets('widestLabel decides beside or stacked for every label the '

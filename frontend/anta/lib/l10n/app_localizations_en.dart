@@ -7402,7 +7402,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarCheckNumberTitle => 'Number in the text';
 
   @override
-  String get calendarCheckPreviewSection => 'Found in your events';
+  String get calendarCheckPreviewSection => 'In your events';
 
   @override
   String calendarCheckPreviewCount(int count) {

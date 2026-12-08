@@ -11726,7 +11726,7 @@ abstract class AppLocalizations {
   /// Section label of the number sheet's preview of numbers found
   ///
   /// In en, this message translates to:
-  /// **'Found in your events'**
+  /// **'In your events'**
   String get calendarCheckPreviewSection;
 
   /// Number sheet preview: how many events hold a number, e.g. 12 found

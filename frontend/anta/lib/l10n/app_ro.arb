@@ -2196,7 +2196,7 @@
   "calendarCheckDaysTooMany": "{period, select, day{O zi e doar o zi} week{O săptămână are doar 7 zile} month{O lună are cel mult 31 de zile} year{Un an are cel mult 366 de zile} other{Prea multe zile}}",
   "calendarCheckNumberMissing": "Alege numărul de citit",
   "calendarCheckNumberTitle": "Număr din text",
-  "calendarCheckPreviewSection": "Găsit în evenimente",
+  "calendarCheckPreviewSection": "În evenimentele tale",
   "calendarCheckPreviewCount": "{count, plural, one{{count} găsit} few{{count} găsite} other{{count} de găsite}}",
   "calendarCheckPreviewNothing": "Nimic găsit în ultimul an",
   "calendarCheckReadBySection": "Citit după",

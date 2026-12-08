@@ -1,12 +1,17 @@
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart' show RenderBox, RenderParagraph;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
@@ -15,14 +20,18 @@ import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
+import 'package:anta/widgets/calendar_check_number_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 
+import '../goldens/support/golden_fonts.dart';
 import 'support/calendar_check_number_robot.dart';
 import 'support/layout_errors.dart';
 
-/// A report service that counts the preview's reads: one per slice.
+/// A report service that counts the preview's reads, one per slice, and
+/// keeps what the sheet forgave.
 class _CountingService extends CalendarCheckReportService {
   int reads = 0;
+  final List<CheckNumber> forgiven = [];
 
   @override
   CheckPreview preview(
@@ -32,6 +41,12 @@ class _CountingService extends CalendarCheckReportService {
   }) {
     reads++;
     return super.preview(rule, input, rows: rows);
+  }
+
+  @override
+  void forgive(CheckNumber number) {
+    forgiven.add(number);
+    super.forgive(number);
   }
 }
 
@@ -72,6 +87,16 @@ void main() {
     startDate: day(2026, 12, 1),
     rule: const OneTimeRecurrence(),
     description: 'km 12',
+  );
+  // An event with no title, older than the run: with it the run's minutes
+  // are found twelve times.
+  final untitled = CalendarEvent(
+    id: 'untitled',
+    title: '',
+    categoryId: 'friends',
+    startDate: day(2026, 11, 20),
+    rule: const OneTimeRecurrence(),
+    description: 'minutes: 7',
   );
   // The distinct texts the calendar holds: the run's ten, the intervals'
   // and the bike's — each a slice of its own under a one-text clock.
@@ -343,16 +368,18 @@ void main() {
       expect(robot.count, isNull);
     });
 
-    testWidgets('each refusal in its own words, in the error style, with no '
-        'count', (tester) async {
+    testWidgets('each refusal in its own words, with no count: a field not '
+        'yet edited asks, every other refusal is in the error style', (
+      tester,
+    ) async {
       final robot = CheckNumberRobot(tester);
       await robot.show(input: calendar);
-      expect(robot.caption, (text: 'Enter a label', error: true));
+      expect(robot.caption, (text: 'Enter a label', error: false));
       expect(robot.count, isNull);
 
       await robot.custom();
       await robot.settle();
-      expect(robot.caption, (text: 'Enter a pattern', error: true));
+      expect(robot.caption, (text: 'Enter a pattern', error: false));
       for (final (pattern, words) in [
         ('(minutes', 'This pattern cannot be read'),
         ('a{101}', 'This pattern is too big — use smaller counts'),
@@ -375,40 +402,159 @@ void main() {
       expect(robot.canDone, isFalse);
     });
 
-    for (final (locale, scale) in [('en', 1.0), ('de', 1.0), ('en', 1.3)]) {
-      testWidgets('$locale at $scale on 360 × 780: one height in every '
-          'state', (tester) async {
+    for (final (locale, scale, label) in [
+      ('en', 1.0, 'Fri, Dec 4 · Morning run\n40'),
+      ('en', 2.0, '12/4 · Morning run\n40'),
+      ('de', 1.0, 'Fr., 4. Dez. · Morning run\n40'),
+      ('de', 2.0, '4.12. · Morning run\n40'),
+    ]) {
+      testWidgets('$locale at $scale a row reads its day '
+          '${scale > 1 ? 'short' : 'with its weekday'}, its title and its '
+          'value', (tester) async {
+        final handle = tester.ensureSemantics();
         final robot = CheckNumberRobot(tester);
-        final errors = await layoutErrorsDuring(() async {
-          await robot.show(
-            initial: minutes,
-            input: inputOf([run, intervals, bike, log(1)]),
-            locale: Locale(locale),
-            textScale: scale,
-            surface: const Size(360, 780),
-          );
-          final height = robot.sheetRect.height;
-          Future<void> expectHeight(String state) async {
-            await robot.settle();
-            expect(robot.sheetRect.height, height, reason: state);
-          }
-
-          await robot.typeLabel('km');
-          await expectHeight('one row');
-          await robot.typeLabel('pages');
-          await expectHeight('nothing found');
-          await robot.typeLabel('');
-          await expectHeight('label empty');
-          await robot.custom();
-          await expectHeight('pattern empty');
-          for (final pattern in ['(x', 'a{101}', slow.key, 'a' * 200]) {
-            await robot.typePattern(pattern);
-            await expectHeight(pattern);
-          }
-        });
-        expect(errors, isEmpty);
+        await robot.show(
+          initial: minutes,
+          input: calendar,
+          locale: Locale(locale),
+          textScale: scale,
+        );
+        final day = label.split('\n').first;
+        expect(robot.rows.first, '$day|40');
+        expect(
+          tester.getSemantics(find.text(day).last).getSemanticsData().label,
+          label,
+        );
+        handle.dispose();
       });
     }
+
+    testWidgets('an event with no title reads its day alone', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      await robot.show(initial: minutes, input: inputOf([untitled]));
+      expect(robot.rows, ['Fri, Nov 20|7']);
+    });
+
+    testWidgets('the rows carry no glyph: every hairline starts at the plain '
+        'inset', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      await robot.show(initial: minutes, input: calendar);
+      final hairlines = tester.widgetList<Divider>(
+        find.descendant(
+          of: robot.byId(SemanticsIds.checkNumberPreview),
+          matching: find.byType(Divider),
+        ),
+      );
+      expect(hairlines, isNotEmpty);
+      for (final hairline in hairlines) {
+        expect(hairline.indent, FormMetrics.dividerIndentPlain);
+      }
+    });
+
+    testWidgets('a keystroke builds no new candidate: the slots keep the '
+        'lists the sheet built for its locale, theme and text scale', (
+      tester,
+    ) async {
+      final robot = CheckNumberRobot(tester);
+      await robot.show(initial: minutes, input: calendar);
+      List<List<Widget>> candidates() => [
+        for (final slot in tester.widgetList<FormCaptionSlot>(
+          find.descendant(
+            of: find.byType(CalendarCheckNumberSheet),
+            matching: find.byType(FormCaptionSlot),
+          ),
+        ))
+          slot.candidates,
+      ];
+      final before = candidates();
+      expect(before, hasLength(3), reason: 'the count, the preview, the use');
+      await robot.typeLabel('km');
+      await robot.settle();
+      await robot.typeLabel('');
+      final after = candidates();
+      for (var i = 0; i < before.length; i++) {
+        expect(identical(before[i], after[i]), isTrue, reason: 'slot $i');
+      }
+    });
+  });
+
+  group('the first screen asks, it does not accuse (BG)', () {
+    bool live(WidgetTester tester, String text) => tester
+        .getSemantics(find.text(text).last)
+        .getSemanticsData()
+        .flagsCollection
+        .isLiveRegion;
+
+    testWidgets('a new number opens on a neutral ask, not announced, with '
+        'Done held', (tester) async {
+      final handle = tester.ensureSemantics();
+      final robot = CheckNumberRobot(tester);
+      await robot.show(input: calendar);
+      expect(robot.caption, (text: 'Enter a label', error: false));
+      expect(live(tester, 'Enter a label'), isFalse);
+      expect(robot.canDone, isFalse);
+      handle.dispose();
+    });
+
+    testWidgets('a stored number opens on its rows', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      await robot.show(initial: minutes, input: calendar);
+      expect(robot.caption, isNull);
+      expect(robot.rows, rows);
+    });
+
+    testWidgets('typing then emptying the label refuses it at once, in the '
+        'error style and announced; typing again clears it in that frame '
+        'and the last rows stay until the new read lands', (tester) async {
+      final handle = tester.ensureSemantics();
+      final service = _CountingService();
+      final robot = CheckNumberRobot(tester);
+      await robot.show(input: calendar, service: service);
+      await robot.typeLabel('minutes');
+      await robot.settle();
+      expect(robot.rows, rows);
+      await robot.typeLabel('');
+      expect(robot.caption, (text: 'Enter a label', error: true));
+      expect(live(tester, 'Enter a label'), isTrue);
+      expect(robot.rows, isEmpty);
+      expect(robot.canDone, isFalse);
+      final reads = service.reads;
+      await tester.pump(CheckMetrics.previewDebounce * 2);
+      expect(service.reads, reads, reason: 'a refusal starts no read');
+
+      await robot.typeLabel('km');
+      expect(robot.caption, isNull);
+      expect(robot.rows, rows, reason: 'the last result stays');
+      expect(robot.canDone, isTrue);
+      await robot.settle();
+      expect(robot.rows, ['Tue, Dec 1 · Bike|12']);
+      handle.dispose();
+    });
+
+    testWidgets('pattern mode the same: a flip with nothing to seed from '
+        'asks; an emptied or broken pattern is refused at once', (
+      tester,
+    ) async {
+      final service = _CountingService();
+      final robot = CheckNumberRobot(tester);
+      await robot.show(input: calendar, service: service);
+      await robot.custom();
+      expect(robot.caption, (text: 'Enter a pattern', error: false));
+      await robot.typePattern(minutesPattern.key);
+      await robot.settle();
+      expect(robot.rows, rows);
+      await robot.typePattern('');
+      expect(robot.caption, (text: 'Enter a pattern', error: true));
+      await robot.typePattern('(minutes');
+      expect(robot.caption, (text: 'This pattern cannot be read', error: true));
+      final reads = service.reads;
+      await tester.pump(CheckMetrics.previewDebounce * 2);
+      expect(service.reads, reads, reason: 'a refusal starts no read');
+      await robot.typePattern('km (\\d+)');
+      expect(robot.caption, isNull);
+      expect(robot.rows, rows, reason: 'the last result stays');
+      expect(robot.canDone, isFalse, reason: 'a pattern waits for its own');
+    });
   });
 
   group('the read', () {
@@ -552,6 +698,64 @@ void main() {
       await tester.pump(CheckMetrics.previewDebounce * 2);
       expect(service.reads, typed, reason: 'the debounce went with it');
     });
+
+    testWidgets('a read made stale before its next slice leaves that slice '
+        'nowhere: the next read takes one slice a frame', (tester) async {
+      final service = _CountingService();
+      final robot = CheckNumberRobot(tester);
+      await robot.show(
+        initial: minutes,
+        input: calendar,
+        service: service,
+        sliceClock: oneTextClock(),
+      );
+      await robot.typeLabel('km');
+      await tester.pump(CheckMetrics.previewDebounce);
+      // A keystroke with no frame after it: the stale read's next slice is
+      // still scheduled when the next read starts.
+      await tester.enterText(
+        find.descendant(
+          of: robot.byId(SemanticsIds.checkNumberLabel),
+          matching: find.byType(EditableText),
+        ),
+        'kmh',
+      );
+      final reads = service.reads;
+      await tester.pump(CheckMetrics.previewDebounce);
+      expect(service.reads, reads + 2, reason: 'its own slice and one frame');
+      for (var frame = 1; frame < 4; frame++) {
+        await tester.pump();
+        expect(service.reads, reads + 2 + frame, reason: 'frame $frame');
+      }
+    });
+
+    testWidgets('a whole, clean read forgives through the service — never a '
+        'read still in slices, nor one that ran out', (tester) async {
+      final service = _CountingService();
+      final robot = CheckNumberRobot(tester);
+      await robot.show(
+        initial: minutes,
+        input: calendar,
+        service: service,
+        sliceClock: oneTextClock(),
+        settle: false,
+      );
+      for (var frame = 1; frame < texts; frame++) {
+        expect(service.forgiven, isEmpty, reason: 'frame $frame');
+        await tester.pump();
+      }
+      expect(service.forgiven, [minutes]);
+      await robot.close();
+
+      final ranOut = _CountingService();
+      await robot.show(
+        initial: slow,
+        input: inputOf([run, intervals, bike, log(1)]),
+        service: ranOut,
+      );
+      expect(robot.caption!.text, 'This pattern takes too long on your events');
+      expect(ranOut.forgiven, isEmpty);
+    });
   });
 
   group('a pattern that runs out (BA, AW, AY)', () {
@@ -633,7 +837,7 @@ void main() {
       await robot.custom();
       await robot.settle();
       expect(robot.pattern, isEmpty);
-      expect(robot.caption, (text: 'Enter a pattern', error: true));
+      expect(robot.caption, (text: 'Enter a pattern', error: false));
     });
 
     testWidgets('a pattern already typed is kept, flips keep both texts, '
@@ -701,12 +905,89 @@ void main() {
     });
   });
 
-  semanticsAndSizes(calendar: () => calendar, minutes: minutes);
+  group('the threshold (BJ)', () {
+    Future<CheckNumberOutcome> open(CheckNumberRobot robot) async {
+      final outcome = await robot.show(
+        initial: const CheckNumber(
+          key: 'minutes',
+          use: CheckNumberUse.timesAtLeast,
+          threshold: 12,
+        ),
+        input: calendar,
+      );
+      return outcome;
+    }
+
+    void blur() => FocusManager.instance.primaryFocus?.unfocus();
+
+    for (final typed in ['', '.', ',']) {
+      testWidgets('"$typed" holds Done while the field has the focus; the '
+          'focus leaving gives back the last value', (tester) async {
+        final robot = CheckNumberRobot(tester);
+        await open(robot);
+        await robot.typeThreshold('7');
+        await robot.typeThreshold(typed);
+        expect(robot.canDone, isFalse);
+        blur();
+        await tester.pump();
+        expect(robot.threshold.controller!.text, '7');
+        expect(robot.canDone, isTrue);
+      });
+    }
+
+    testWidgets('− and + from an emptied field step from the last value', (
+      tester,
+    ) async {
+      final robot = CheckNumberRobot(tester);
+      await open(robot);
+      await robot.typeThreshold('');
+      expect(robot.threshold.onDecrement, isNotNull);
+      await robot.more();
+      expect(robot.threshold.controller!.text, '13');
+      await robot.typeThreshold('');
+      await robot.less();
+      expect(robot.threshold.controller!.text, '12');
+    });
+
+    testWidgets('a use that takes none gives an emptied field its value '
+        'back', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      await open(robot);
+      await robot.typeThreshold('');
+      await robot.pickUse(CheckNumberUse.total);
+      expect(robot.threshold.controller!.text, '12');
+      await robot.pickUse(CheckNumberUse.timesAtMost);
+      expect(robot.canDone, isTrue);
+    });
+
+    testWidgets('one typed past the ceiling is stored as the ceiling, and + '
+        'is off there', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      final outcome = await open(robot);
+      await robot.typeThreshold('${CheckMetrics.targetMax}.5');
+      expect(robot.threshold.onIncrement, isNull);
+      await robot.done();
+      expect(outcome.result!.threshold, CheckMetrics.targetMax);
+    });
+  });
+
+  semanticsAndSizes(
+    calendar: () => calendar,
+    withLog: () => inputOf([run, intervals, bike, log(1)]),
+    twelve: () => inputOf([run, intervals, bike, untitled]),
+    minutes: minutes,
+    slow: slow,
+  );
 }
 
+/// [withLog] adds a log the slow pattern runs out on; [twelve] an untitled
+/// event that makes the minutes found twelve times.
 void semanticsAndSizes({
   required CheckReportInput Function() calendar,
+  required CheckReportInput Function() withLog,
+  required CheckReportInput Function() twelve,
   required CheckNumber minutes,
+  required CheckNumber slow,
 }) {
   group('semantics', () {
     testWidgets('every id of the sheet, the menu\'s items among them', (
@@ -783,47 +1064,228 @@ void semanticsAndSizes({
     }
   });
 
-  group('sizes', () {
-    for (final (locale, scale, surface) in [
-      ('de', 2.0, const Size(360, 780)),
-      ('ro', 1.0, const Size(360, 780)),
-      ('en', 1.0, const Size(412, 915)),
+  // In Roboto, as on a phone (`sheets.md` §4.2, §4.3): the test font's
+  // wider glyphs stack the stepper and wrap the labels, so its heights say
+  // nothing of the sheet's. Last in the file: the fonts stay loaded.
+  group('sizes, in the real fonts', () {
+    setUpAll(loadGoldenFonts);
+
+    const phone = Size(360, 780);
+    final clamp = phone.height * FormMetrics.sheetHeightFactor;
+    const slot = 146.0;
+    const slotLarge = 158.0;
+
+    Finder sheet() => find.byType(CalendarCheckNumberSheet);
+
+    for (final (locale, scale, surface, expected) in [
+      ('en', 1.0, phone, 605.0),
+      ('de', 1.0, phone, 605.0),
+      ('ro', 1.0, phone, null),
+      ('en', 1.0, const Size(412, 915), 605.0),
+      ('en', 1.3, phone, 629.0),
+      ('de', 1.3, phone, 647.0),
+      ('ro', 1.3, phone, null),
+      ('en', 2.0, phone, clamp),
+      ('de', 2.0, phone, clamp),
+      ('ro', 2.0, phone, clamp),
     ]) {
-      testWidgets('$locale at $scale on $surface: no overflow, and one height '
-          'in every state', (tester) async {
+      testWidgets('$locale at $scale on $surface: '
+          '${expected?.toStringAsFixed(1) ?? 'one height'} in every state of '
+          'the slot and under every use, no overflow', (tester) async {
         final robot = CheckNumberRobot(tester);
+        late double height;
         final errors = await layoutErrorsDuring(() async {
           await robot.show(
-            initial: minutes,
-            input: calendar(),
+            input: withLog(),
             locale: Locale(locale),
             textScale: scale,
             surface: surface,
           );
-          final height = robot.sheetRect.height;
+          height = robot.sheetRect.height;
+          if (expected != null) {
+            expect(height, moreOrLessEquals(expected, epsilon: 0.5));
+          }
+          expect(
+            tester.getSize(robot.byId(SemanticsIds.checkNumberPreview)).height,
+            moreOrLessEquals(scale < 2 ? slot : slotLarge, epsilon: 0.5),
+          );
+          Future<void> expectHeight(String state) async {
+            await robot.settle();
+            expect(robot.sheetRect.height, height, reason: state);
+          }
+
+          await robot.typeLabel('minutes');
+          await expectHeight('rows');
+          await robot.typeLabel('km');
+          await expectHeight('one row');
+          await robot.typeLabel('pages');
+          await expectHeight('nothing found');
           await robot.typeLabel('');
-          await robot.settle();
-          expect(robot.sheetRect.height, height);
+          await expectHeight('label refused');
           await robot.custom();
-          await robot.typePattern('(x');
-          await robot.settle();
-          expect(robot.sheetRect.height, height);
-          await robot.pickUse(CheckNumberUse.timesAtLeast);
-          expect(robot.sheetRect.height, height);
+          await expectHeight('pattern asked');
+          for (final pattern in ['(x', 'a{101}', slow.key, '']) {
+            await robot.typePattern(pattern);
+            await expectHeight(pattern);
+          }
+          for (final use in CheckNumberUse.values) {
+            await robot.pickUse(use);
+            expect(robot.sheetRect.height, height, reason: use.name);
+          }
         });
         expect(errors, isEmpty);
+        // The field's own cap cuts a typed pattern at the limit, so one too
+        // long comes only from a stored number.
+        await robot.close();
+        await robot.show(
+          initial: CheckNumber(
+            mode: CheckNumberMode.pattern,
+            key: 'a' * (CheckMetrics.patternMaxLength + 1),
+          ),
+          input: withLog(),
+          locale: Locale(locale),
+          textScale: scale,
+          surface: surface,
+        );
+        expect(robot.caption!.error, isTrue);
+        expect(robot.sheetRect.height, height, reason: 'too long');
       });
     }
 
-    for (final custom in [false, true]) {
-      testWidgets('with a 300 dp keyboard on 360 × 780 the '
-          '${custom ? 'pattern' : 'label'} field is above it and the preview '
-          'whole', (tester) async {
+    for (final locale in ['en', 'de', 'ro']) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        testWidgets('$locale at $scale: the section label is one height with '
+            'a count of 12, of 1, with none, and in its 9,999 template', (
+          tester,
+        ) async {
+          final robot = CheckNumberRobot(tester);
+          await robot.show(
+            initial: minutes,
+            input: twelve(),
+            locale: Locale(locale),
+            textScale: scale,
+            surface: phone,
+          );
+          final box = find
+              .descendant(of: sheet(), matching: find.byType(FormCaptionSlot))
+              .first;
+          FormCaptionSlot label() => tester.widget<FormCaptionSlot>(box);
+          double heightOf(Widget widget) =>
+              tester.getSize(find.byWidget(widget)).height;
+          // The box is its tallest template's, and no count outgrows it.
+          final height = tester.getSize(box).height;
+          expect(label().candidates.map(heightOf).reduce(math.max), height);
+          expect(robot.count, contains('12'));
+          expect(heightOf(label().child), lessThanOrEqualTo(height));
+          await robot.typeLabel('km');
+          await robot.settle();
+          expect(robot.count, contains('1'));
+          expect(tester.getSize(box).height, height, reason: '1');
+          await robot.typeLabel('pages');
+          await robot.settle();
+          expect(robot.count, isNull);
+          expect(tester.getSize(box).height, height, reason: 'none');
+          if (locale == 'de' && scale == 1.3) {
+            expect(robot.sheetRect.height, moreOrLessEquals(647, epsilon: 0.5));
+            for (final paragraph in tester.renderObjectList<RenderParagraph>(
+              find.descendant(
+                of: find.byWidget(label().child),
+                matching: find.byType(RichText),
+              ),
+            )) {
+              // One line: the height the text takes with no width bound.
+              final line = TextPainter(
+                text: paragraph.text,
+                textDirection: paragraph.textDirection,
+                textScaler: paragraph.textScaler,
+              )..layout();
+              expect(paragraph.size.height, line.height);
+              line.dispose();
+            }
+          }
+        });
+      }
+    }
+
+    for (final locale in ['en', 'de', 'ro']) {
+      testWidgets('$locale at 2.0: no count up to 9,999 draws the label taller '
+          'than its templates', (tester) async {
+        late AppLocalizations l10n;
+        Widget labels(Iterable<int> counts) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final count in counts)
+              FormSectionLabel(
+                text: l10n.calendarCheckPreviewSection,
+                trailing: l10n.calendarCheckPreviewCount(count),
+              ),
+          ],
+        );
+        double tallest() => tester
+            .renderObjectList<RenderBox>(find.byType(FormSectionLabel))
+            .map((label) => label.size.height)
+            .reduce(math.max);
+        Future<double> tallestOf(Iterable<int> counts) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.light(),
+              locale: Locale(locale),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (context) {
+                  l10n = AppLocalizations.of(context)!;
+                  return MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                    // The sheet's body width on 360 dp.
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: phone.width - 2 * RowMetrics.groupInset,
+                        child: SingleChildScrollView(child: labels(counts)),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+          return tallest();
+        }
+
+        final templates = await tallestOf(CheckMetrics.previewCountTemplates);
+        final every = await tallestOf([
+          for (
+            var count = 1;
+            count <= CheckMetrics.previewCountTemplate;
+            count++
+          )
+            count,
+        ]);
+        expect(every, templates);
+      });
+    }
+
+    // The preview sits at 160–306 at 1.0; the header's larger title moves
+    // it 4 dp down at 1.3. At 2.0 the label row is pinned where it is
+    // built, which is not the spec's 412–480: it ends under the keyboard.
+    for (final (scale, custom, rowTop, rowBottom, previewAtSpec) in [
+      (1.0, false, 344.0, 392.0, true),
+      (1.0, true, 393.0, 441.0, true),
+      (1.3, true, null, 461.0, false),
+      (2.0, false, 471.4, 539.4, false),
+    ]) {
+      testWidgets('at $scale with a 300 dp keyboard on 360 × 780 the '
+          '${custom ? 'pattern' : 'label'} row sits at '
+          '${rowTop ?? '…'}–$rowBottom, the preview whole', (tester) async {
         final robot = CheckNumberRobot(tester);
         await robot.show(
           initial: minutes,
           input: calendar(),
-          surface: const Size(360, 780),
+          textScale: scale,
+          surface: phone,
         );
         if (custom) await robot.custom();
         final id = custom
@@ -840,28 +1302,80 @@ void semanticsAndSizes({
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        const top = 780.0 - 300;
-        expect(
-          tester
-              .getRect(
-                find.descendant(
-                  of: robot.byId(id),
-                  matching: find.byType(EditableText),
-                ),
-              )
-              .bottom,
-          lessThanOrEqualTo(top),
+        final row = tester.getRect(
+          find.ancestor(
+            of: robot.byId(id),
+            matching: find.byType(FormEntryRow),
+          ),
         );
+        if (rowTop != null) {
+          expect(row.top, moreOrLessEquals(rowTop, epsilon: 0.5));
+        }
+        expect(row.bottom, moreOrLessEquals(rowBottom, epsilon: 0.5));
         final preview = tester.getRect(
           robot.byId(SemanticsIds.checkNumberPreview),
         );
-        final header = tester.getRect(
-          robot.byId(SemanticsIds.checkNumberClose),
-        );
-        expect(preview.top, greaterThanOrEqualTo(header.bottom));
-        expect(preview.bottom, lessThanOrEqualTo(top));
+        if (previewAtSpec) {
+          expect(preview.top, moreOrLessEquals(160, epsilon: 0.5));
+          expect(preview.bottom, moreOrLessEquals(306, epsilon: 0.5));
+        } else {
+          final header = tester.getRect(
+            robot.byId(SemanticsIds.checkNumberClose),
+          );
+          expect(preview.top, greaterThanOrEqualTo(header.bottom));
+          expect(preview.bottom, lessThanOrEqualTo(row.top));
+        }
       });
     }
+
+    testWidgets('de at 2.0: no text of the sheet is cut but the preview '
+        'rows\' titles, over rows and over nothing found', (tester) async {
+      final robot = CheckNumberRobot(tester);
+      await robot.show(
+        initial: minutes,
+        input: calendar(),
+        locale: const Locale('de'),
+        textScale: 2.0,
+        surface: phone,
+      );
+      // The entry row keeps a hint to one line, and the label's is cut at
+      // this size; the field holds text in these states, so it is not on
+      // show.
+      final hints = {
+        AppLocalizations.of(tester.element(sheet()))!.calendarCheckLabelHint,
+      };
+      void expectNoneCut(String state) {
+        final titles = tester
+            .renderObjectList<RenderParagraph>(
+              find.descendant(
+                of: find.descendant(
+                  of: robot.byId(SemanticsIds.checkNumberPreview),
+                  matching: find.byType(FormPickerRow),
+                ),
+                matching: find.byType(RichText),
+              ),
+            )
+            .toSet();
+        expect(
+          [
+            for (final paragraph in tester.renderObjectList<RenderParagraph>(
+              find.descendant(of: sheet(), matching: find.byType(RichText)),
+            ))
+              if (!titles.contains(paragraph) &&
+                  !hints.contains(paragraph.text.toPlainText()) &&
+                  paragraph.didExceedMaxLines)
+                paragraph.text.toPlainText(),
+          ],
+          isEmpty,
+          reason: state,
+        );
+      }
+
+      expectNoneCut('rows');
+      await robot.typeLabel('pages');
+      await robot.settle();
+      expectNoneCut('nothing found');
+    });
   });
 }
 

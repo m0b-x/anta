@@ -1098,6 +1098,74 @@ void main() {
         );
         expect(CheckNumberReader.spentRevision, revision);
       });
+
+      test('a pattern the guard refuses reads no event', () {
+        var reads = 0;
+        final counting = CheckReportInput(
+          events: logged,
+          today: today,
+          weekStart: CalendarWeekStart.monday,
+          isMissed: isMissed,
+          skipsFor: (_) {
+            reads++;
+            return const {};
+          },
+          descriptionsFor: (id) {
+            reads++;
+            return id == 'log' ? texts : const {};
+          },
+        );
+        for (final key in ['', '(x', 'a{101}', 'a' * 201]) {
+          final preview = CalendarCheckReportService().preview(
+            CheckRule(
+              categoryIds: const {'friends'},
+              measure: CheckMeasure.number,
+              number: CheckNumber(mode: CheckNumberMode.pattern, key: key),
+            ),
+            counting,
+            rows: 3,
+          );
+          expect(preview, CheckPreview.empty, reason: key);
+        }
+        expect(reads, 0);
+        CalendarCheckReportService().preview(rule, counting, rows: 3);
+        expect(reads, greaterThan(0), reason: 'a pattern it reads does');
+      });
+    });
+
+    group('forgiven through the service', () {
+      test('a pattern spent this session reads again', () {
+        final service = CalendarCheckReportService();
+        expect(
+          service.summaries([byWeek], running, dear).single.block,
+          CheckBlock.slowPattern,
+        );
+        final revision = CheckNumberReader.spentRevision;
+        service.forgive(number);
+        expect(CheckNumberReader.of(number).problem, isNull);
+        expect(CheckNumberReader.spentRevision, greaterThan(revision));
+      });
+
+      test('one it ran out on fewer times than the limit is left as it is', () {
+        CheckNumberReader.of(number).read('${'1' * 1000}once');
+        final revision = CheckNumberReader.spentRevision;
+        CalendarCheckReportService().forgive(number);
+        expect(
+          CheckNumberReader.spentRevision,
+          revision,
+          reason: 'its one text still counts',
+        );
+      });
+
+      test('a label is never put aside, and forgiving one does nothing', () {
+        final revision = CheckNumberReader.spentRevision;
+        CalendarCheckReportService().forgive(const CheckNumber(key: 'km'));
+        expect(
+          CheckNumberReader.of(const CheckNumber(key: 'km')).problem,
+          null,
+        );
+        expect(CheckNumberReader.spentRevision, revision);
+      });
     });
 
     test('forgiven between two reads of its history, it ends as a fresh '

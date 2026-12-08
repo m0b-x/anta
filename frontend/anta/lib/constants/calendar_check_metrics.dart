@@ -237,6 +237,28 @@ abstract final class CheckMetrics {
   /// Rows the number sheet's preview lists (`sheets.md` §7).
   static const int previewRows = 3;
 
+  /// The widest count the preview's section label keeps room for: 27
+  /// events a day for a year would pass it, and past it the label only
+  /// wraps. A threshold's ceiling in its place reserved lines at a large
+  /// text scale that no calendar's count ever draws.
+  static const int previewCountTemplate = 9999;
+
+  /// The counts the section label is sized by, up to [previewCountTemplate]:
+  /// of each length the widest, and the one ending in 19. The label's lines
+  /// do not follow the count's width — a wide count can break a long word
+  /// inside it and take fewer lines than a narrower one that wraps it whole —
+  /// and Romanian writes 2–19 shorter ("19 găsite", "20 de găsite"): at 2.0
+  /// its 12 takes three lines where 9999 takes two.
+  static const List<int> previewCountTemplates = [
+    1,
+    19,
+    99,
+    119,
+    999,
+    1019,
+    previewCountTemplate,
+  ];
+
   /// How long the number sheet's preview waits on typing before it
   /// recomputes (`sheets.md` §7, record §4.5).
   static const Duration previewDebounce = Duration(milliseconds: 250);

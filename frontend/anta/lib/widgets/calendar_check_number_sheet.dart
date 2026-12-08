@@ -125,9 +125,8 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
   /// it makes that read stale.
   late CheckNumber _subject;
 
-  /// Bumped by every change of subject and by dispose: a read of an older
-  /// generation advances no more and shows nothing.
-  int _generation = 0;
+  /// The read under way. A change of subject, a pop and dispose drop it and
+  /// cancel its next slice together, so no slice of a stale read runs.
   CheckSlicedRead<CheckPreview>? _read;
   Timer? _debounce;
   int? _frame;
@@ -137,9 +136,29 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
   CheckPreview? _landed;
   CheckNumber? _landedSubject;
 
-  /// The refusal on show, set when a recompute finds the number as typed
-  /// cannot be read; a landed preview clears it.
+  /// Why [_subject] cannot be read, known with the subject itself: it shows
+  /// in the frame of the edit that makes it and starts no read.
   _Refusal? _refusal;
+
+  /// Whether each field has held text in this sheet, opened with it or
+  /// typed (BG): until then an empty one asks for its text, in the caption's
+  /// neutral style and unannounced; once emptied, it refuses it.
+  bool _labelEdited = false;
+  bool _patternEdited = false;
+
+  /// The threshold's last readable value: what − and + step from while the
+  /// field is unreadable, and what it takes back when the focus leaves it
+  /// so (BJ).
+  late num _lastThreshold;
+
+  /// Built in [didChangeDependencies], never per keystroke: they read only
+  /// the locale, the theme and the text scale, and an identical widget is
+  /// not rebuilt.
+  late DateFormat _day;
+  late CheckLabels _labels;
+  late List<Widget> _countCandidates;
+  late List<Widget> _slotCandidates;
+  late List<Widget> _useCandidates;
 
   static Duration Function() _stopwatch() {
     final watch = Stopwatch()..start();
@@ -155,36 +174,64 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     if (initial != null) {
       (_custom ? _pattern : _label).text = initial.key;
     }
+    _labelEdited = _label.text.isNotEmpty;
+    _patternEdited = _pattern.text.isNotEmpty;
     _subject = _subjectNow;
-    _recompute();
-    _label.addListener(_onKeyChanged);
-    _pattern.addListener(_onKeyChanged);
+    _refusal = _refusalOf(_subject);
+    if (_refusal == null) _startRead();
+    _label.addListener(_onLabelChanged);
+    _pattern.addListener(_onPatternChanged);
+    _thresholdFocus.addListener(_onThresholdFocus);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final l10n = AppLocalizations.of(context)!;
+    // A large text scale writes the day short, so the title keeps room.
+    _day = FormMeterRow.isCompact(MediaQuery.textScalerOf(context))
+        ? DateFormat.Md(l10n.localeName)
+        : DateFormat.MMMEd(l10n.localeName);
+    _labels = CheckLabels(l10n, categories: const []);
+    _countCandidates = [
+      for (final count in CheckMetrics.previewCountTemplates)
+        FormSectionLabel(
+          text: l10n.calendarCheckPreviewSection,
+          trailing: l10n.calendarCheckPreviewCount(count),
+        ),
+    ];
+    _slotCandidates = [
+      _buildRows(l10n, null),
+      for (final refusal in _Refusal.values)
+        _buildProblem(_refusalText(l10n, refusal)),
+      _buildProblem(l10n.calendarCheckPatternRanOut),
+      _buildCaption(l10n.calendarCheckPreviewNothing),
+    ];
+    _useCandidates = [
+      for (final use in CheckNumberUse.values)
+        _buildUse(l10n, use, live: false),
+    ];
     if (_plain != null) return;
     // The threshold is written once, in the locale the sheet opens in.
     _plain = NumberFormat(
       '0.${'#' * CheckMetrics.targetDecimals}',
-      AppLocalizations.of(context)!.localeName,
+      l10n.localeName,
     );
     final initial = widget.initial;
-    _threshold.text = _format(
-      initial != null && _isTimes(initial.use)
-          ? initial.threshold
-          : CheckMetrics.thresholdSeed,
-    );
+    _lastThreshold = initial != null && _isTimes(initial.use)
+        ? initial.threshold
+        : CheckMetrics.thresholdSeed;
+    _threshold.text = _format(_lastThreshold);
     _threshold.addListener(_onThresholdChanged);
   }
 
   @override
   void dispose() {
     _stale();
-    _label.removeListener(_onKeyChanged);
-    _pattern.removeListener(_onKeyChanged);
+    _label.removeListener(_onLabelChanged);
+    _pattern.removeListener(_onPatternChanged);
     _threshold.removeListener(_onThresholdChanged);
+    _thresholdFocus.removeListener(_onThresholdFocus);
     _label.dispose();
     _pattern.dispose();
     _threshold.dispose();
@@ -213,27 +260,64 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
       ? CheckNumber(mode: CheckNumberMode.pattern, key: _pattern.text)
       : CheckNumber(key: _label.text.trim());
 
+  void _onLabelChanged() {
+    if (!_labelEdited && _label.text.isNotEmpty) {
+      setState(() => _labelEdited = true);
+    }
+    _onKeyChanged();
+  }
+
+  void _onPatternChanged() {
+    if (!_patternEdited && _pattern.text.isNotEmpty) {
+      setState(() => _patternEdited = true);
+    }
+    _onKeyChanged();
+  }
+
   void _onKeyChanged() {
     if (_subjectNow == _subject) return;
     _changeSubject();
   }
 
-  void _onThresholdChanged() => setState(() {});
+  void _onThresholdChanged() {
+    if (_thresholdValue case final value?) _lastThreshold = value;
+    setState(() {});
+  }
 
-  /// A new subject: the read under way goes stale at once and the next
-  /// starts [CheckMetrics.previewDebounce] after the last change.
+  void _onThresholdFocus() {
+    if (!_thresholdFocus.hasFocus) _restoreThreshold();
+  }
+
+  /// Gives an unreadable threshold back its last readable value, once
+  /// nothing more is being typed into it: an empty field holds Done only
+  /// while it has the focus (BJ).
+  void _restoreThreshold() {
+    if (_thresholdValue != null) return;
+    final text = _format(_lastThreshold);
+    _threshold.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  /// A new subject: the read under way goes stale at once. A refusal needs
+  /// no read, so it shows in this frame and starts none; otherwise the next
+  /// read starts [CheckMetrics.previewDebounce] after the last change, and
+  /// the last landed result stays until it lands.
   void _changeSubject() {
     _stale();
     _subject = _subjectNow;
-    _debounce = Timer(CheckMetrics.previewDebounce, () {
-      _debounce = null;
-      if (mounted) setState(_recompute);
-    });
+    _refusal = _refusalOf(_subject);
+    if (_refusal == null) {
+      _debounce = Timer(CheckMetrics.previewDebounce, () {
+        _debounce = null;
+        if (mounted) setState(_startRead);
+      });
+    }
     setState(() {});
   }
 
   void _stale() {
-    _generation++;
     _read = null;
     _debounce?.cancel();
     _debounce = null;
@@ -257,40 +341,32 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     };
   }
 
-  /// Shows the subject's refusal, or starts reading its preview — the
+  /// Starts reading the preview of [_subject], which has no refusal — the
   /// first slice at once, then one a frame.
-  void _recompute() {
-    final subject = _subject;
-    final refusal = _refusalOf(subject);
-    if (refusal != null) {
-      _refusal = refusal;
-      return;
-    }
+  void _startRead() {
     final rule = CheckRule(
       categoryIds: widget.categoryIds,
       measure: CheckMeasure.number,
       contains: widget.contains,
-      number: subject,
+      number: _subject,
     );
     _read = CheckSlicedRead(
       () =>
           _service.preview(rule, widget.input, rows: CheckMetrics.previewRows),
     );
-    _slice(_generation);
+    _slice();
   }
 
-  void _slice(int generation) {
+  void _slice() {
     _frame = null;
     final read = _read;
-    if (read == null || generation != _generation) return;
+    if (read == null) return;
     final started = _sliceClock();
     final whole = read.advance(
       () => _sliceClock() - started >= CheckMetrics.readSlice,
     );
     if (!whole) {
-      _frame = SchedulerBinding.instance.scheduleFrameCallback(
-        (_) => _slice(generation),
-      );
+      _frame = SchedulerBinding.instance.scheduleFrameCallback((_) => _slice());
       SchedulerBinding.instance.scheduleFrame();
       return;
     }
@@ -298,14 +374,10 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     final preview = read.answer;
     // A clean read of a pattern spent this session is how the owner's fix
     // earns it back (AW): of its texts or of the pattern itself.
-    if (preview.ranOut == 0) {
-      final reader = CheckNumberReader.of(_subject);
-      if (reader.problem == CheckPatternProblem.ranOut) reader.forgive();
-    }
+    if (preview.ranOut == 0) _service.forgive(_subject);
     void land() {
       _landed = preview;
       _landedSubject = _subject;
-      _refusal = null;
     }
 
     // The first slice runs inside initState or a setState already.
@@ -361,7 +433,10 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
   }
 
   void _step(int by) {
-    final next = ((_thresholdValue ?? 0) + by).clamp(0, CheckMetrics.targetMax);
+    final next = ((_thresholdValue ?? _lastThreshold) + by).clamp(
+      0,
+      CheckMetrics.targetMax,
+    );
     final text = _format(next);
     _threshold.value = TextEditingValue(
       text: text,
@@ -457,17 +532,10 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
                 children: [
                   // The count comes and goes with the rows, and at a large
                   // scale it pushes the label to a second line: the label
-                  // is sized with the widest count, so the slot below
-                  // never moves.
+                  // is sized with the counts that wrap it most, so the
+                  // slot below never moves.
                   FormCaptionSlot(
-                    candidates: [
-                      FormSectionLabel(
-                        text: l10n.calendarCheckPreviewSection,
-                        trailing: l10n.calendarCheckPreviewCount(
-                          CheckMetrics.targetMax,
-                        ),
-                      ),
-                    ],
+                    candidates: _countCandidates,
                     child: FormSectionLabel(
                       text: l10n.calendarCheckPreviewSection,
                       trailing: found > 0
@@ -479,13 +547,7 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
                     container: true,
                     identifier: SemanticsIds.checkNumberPreview,
                     child: FormCaptionSlot(
-                      candidates: [
-                        _buildRows(l10n, null),
-                        for (final refusal in _Refusal.values)
-                          _buildProblem(_refusalText(l10n, refusal)),
-                        _buildProblem(l10n.calendarCheckPatternRanOut),
-                        _buildNothing(l10n),
-                      ],
+                      candidates: _slotCandidates,
                       child: _buildNow(l10n),
                     ),
                   ),
@@ -527,10 +589,7 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
                     children: [
                       CheckSizedRow(
                         dividerIndent: FormMetrics.dividerIndentGlyph,
-                        candidates: [
-                          for (final use in CheckNumberUse.values)
-                            _buildUse(l10n, use, live: false),
-                        ],
+                        candidates: _useCandidates,
                         child: _buildUse(l10n, _use, live: true),
                       ),
                       _buildThreshold(l10n),
@@ -549,15 +608,28 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
   /// found, the rows — or blank before the first preview lands.
   Widget _buildNow(AppLocalizations l10n) {
     final refusal = _refusal;
-    if (refusal != null) return _buildProblem(_refusalText(l10n, refusal));
+    if (refusal != null) {
+      final text = _refusalText(l10n, refusal);
+      return _asking(refusal) ? _buildCaption(text) : _buildProblem(text);
+    }
     final landed = _landed;
     if (landed == null) return const SizedBox.shrink();
     if (landed.ranOut > 0) {
       return _buildProblem(l10n.calendarCheckPatternRanOut);
     }
-    if (landed.rows.isEmpty) return _buildNothing(l10n);
+    if (landed.rows.isEmpty) {
+      return _buildCaption(l10n.calendarCheckPreviewNothing);
+    }
     return _buildRows(l10n, landed.rows);
   }
+
+  /// Whether [refusal] is a field's first ask rather than a problem: its
+  /// field is empty and has not been edited in this sheet (BG).
+  bool _asking(_Refusal refusal) => switch (refusal) {
+    _Refusal.labelEmpty => !_labelEdited,
+    _Refusal.patternEmpty => !_patternEdited,
+    _ => false,
+  };
 
   /// A problem is announced as it appears, without moving focus (WCAG
   /// 4.1.3); the rows change per keystroke and are not.
@@ -570,26 +642,26 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
     ),
   );
 
-  Widget _buildNothing(AppLocalizations l10n) => FormCaption(
-    text: l10n.calendarCheckPreviewNothing,
-    padding: FormMetrics.groupCaptionPadding,
-  );
+  /// A state rather than a problem — nothing found, or a field's first ask:
+  /// the problem's words in its padding, so it takes no other height.
+  Widget _buildCaption(String text) =>
+      FormCaption(text: text, padding: FormMetrics.groupCaptionPadding);
 
   /// The preview's rows, read and never tapped — or, with [rows] null, the
   /// slot's template of [CheckMetrics.previewRows] of them.
   Widget _buildRows(AppLocalizations l10n, List<CheckPreviewRow>? rows) {
-    final day = DateFormat.MMMEd(l10n.localeName);
-    final labels = CheckLabels(l10n, categories: const []);
     const figureOf = CheckRule(
       measure: CheckMeasure.number,
       number: CheckNumber(),
     );
+    // The rows carry no glyph, so their hairlines start at the plain inset.
     FormPickerRow row(String label, String value) => FormPickerRow(
       label: label,
       value: value,
       valueColor: Theme.of(context).colorScheme.onSurface,
       singleLine: true,
       showChevron: false,
+      dividerIndent: FormMetrics.dividerIndentPlain,
       onTap: null,
     );
     return FormRowGroup(
@@ -605,8 +677,10 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
           : [
               for (final found in rows)
                 row(
-                  '${day.format(found.day)} · ${found.title}',
-                  labels.figure(figureOf, found.value),
+                  found.title.trim().isEmpty
+                      ? _day.format(found.day)
+                      : '${_day.format(found.day)} · ${found.title}',
+                  _labels.figure(figureOf, found.value),
                 ),
             ],
     );
@@ -631,11 +705,15 @@ class _CalendarCheckNumberSheetState extends State<CalendarCheckNumberSheet> {
           identifier: SemanticsIds.checkNumberUseItem(item.name),
         ),
     ],
+    // The menu takes the focus first, so a threshold left unreadable is
+    // given back before a use that takes none disables its field (BJ).
     onSelected: live ? (picked) => setState(() => _use = picked) : null,
   );
 
   Widget _buildThreshold(AppLocalizations l10n) {
-    final value = _thresholdValue ?? 0;
+    // While the field is unreadable the buttons step from the last value,
+    // so − is live under a finger that comes down on it from the field.
+    final value = _thresholdValue ?? _lastThreshold;
     return FormStepperRow(
       label: l10n.calendarCheckThreshold,
       value: _threshold.text,
