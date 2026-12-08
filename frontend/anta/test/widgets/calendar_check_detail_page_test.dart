@@ -17,7 +17,6 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_event.dart';
-import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/pages/calendar_check_detail_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
@@ -75,9 +74,11 @@ class _LeaveCounter extends NavigatorObserver {
 }
 
 /// A check's page, the shell (`docs/calendar-checks-roadmap.md` S4a): the
-/// route that opens it over the Checks page, the check's name as the bar's
-/// heading, the pop when the check is gone, the asks it makes for the
-/// covered Checks page, and the German bar at 2.0.
+/// check's name as the bar's heading, the leave when the check is gone —
+/// on top, covered, or already popping — the asks it makes for the covered
+/// Checks page, and the German bar at 2.0. The route that opens it is
+/// pinned beside the navigator's other calendar routes
+/// (`app_navigator_calendar_switch_test.dart`).
 void main() {
   late _QuietCalendarBloc calendar;
   late ImportExportBloc importExport;
@@ -236,40 +237,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  group('the route', () {
-    testWidgets('AppNavigator.toCalendarCheck pushes the page over the '
-        'Checks page, unstamped, under the list\'s bloc; back returns', (
-      tester,
-    ) async {
-      await openChecks(tester);
-      final list = listOf(tester);
-      unawaited(
-        AppNavigator.toCalendarCheck(
-          tester.element(byId(SemanticsIds.checksBody)),
-          bloc: list,
-          id: 'named',
-        ),
-      );
-      await settle(tester);
-      await tester.pumpAndSettle();
-
-      final page = find.byType(CalendarCheckDetailPage);
-      expect(page, findsOneWidget);
-      expect(tester.widget<CalendarCheckDetailPage>(page).id, 'named');
-      final element = tester.element(page);
-      expect(identical(element.read<CalendarChecksBloc>(), list), isTrue);
-      final route = ModalRoute.of(element)!;
-      expect(route.isCurrent, isTrue);
-      expect(route.settings.arguments, isNot(isA<NavDestination>()));
-      expect(find.text('Leg day'), findsOneWidget);
-
-      AppNavigator.navigatorKey.currentState!.pop();
-      await tester.pumpAndSettle();
-      expect(page, findsNothing);
-      expect(byId(SemanticsIds.checksBody), findsOneWidget);
-    });
-  });
-
   group('the bar', () {
     testWidgets('the name is the level-1 heading while loading', (
       tester,
@@ -343,6 +310,69 @@ void main() {
       await settle(tester);
       await tester.pumpAndSettle();
       expect(leaves.count, 1);
+    });
+
+    testWidgets('deleted while open: the bar keeps the name while the route '
+        'leaves', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      final page = find.byType(CalendarCheckDetailPage);
+      final route = ModalRoute.of(tester.element(page))!;
+      seed([unnamed]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(route.isActive, isFalse, reason: 'its pop has begun');
+      expect(page, findsOneWidget);
+      expect(
+        find.descendant(of: page, matching: find.text('Leg day')),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+    });
+
+    testWidgets('deleted while a page covers it: removed from under that '
+        'page, which stays', (tester) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      unawaited(
+        AppNavigator.navigatorKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('above')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      seed([unnamed]);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarCheckDetailPage), findsNothing);
+      expect(find.text('above'), findsOneWidget);
+      expect(leaves.count, 1);
+
+      AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(leaves.count, 2);
+    });
+
+    testWidgets('deleted while its own pop runs: nothing more leaves', (
+      tester,
+    ) async {
+      await openChecks(tester);
+      await openCheck(tester, 'named');
+      AppNavigator.navigatorKey.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+      seed([unnamed]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarCheckDetailPage), findsNothing);
+      expect(byId(SemanticsIds.checksBody), findsOneWidget);
+      expect(leaves.count, 1);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('an unknown id pops at once', (tester) async {

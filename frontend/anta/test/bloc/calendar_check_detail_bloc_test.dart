@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_bloc.dart';
 import 'package:anta/bloc/calendar_checks/calendar_checks_bloc.dart';
+import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/category_kinds.dart';
@@ -77,6 +79,36 @@ class _Frames {
     }
     await pumpEventQueue();
   }
+
+  /// Fails every frame waited on so far with [error], and lets what they
+  /// release run.
+  Future<void> fail(Object error) async {
+    final now = List.of(_waiting);
+    _waiting.clear();
+    for (final frame in now) {
+      frame.completeError(error);
+    }
+    await pumpEventQueue();
+  }
+
+  /// Releases frames until no slice waits on one.
+  Future<void> drain() async {
+    for (var i = 0; i < 20 && waiting > 0; i++) {
+      await release();
+    }
+  }
+}
+
+/// Every event added to a check's page's bloc — one whose add threw
+/// included, since the observer hears it first.
+class _AddedEvents extends BlocObserver {
+  final List<Object?> added = [];
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    if (bloc is CalendarCheckDetailBloc) added.add(event);
+  }
 }
 
 /// A check's page's bloc (`docs/calendar-checks-roadmap.md` §4.9) against
@@ -148,10 +180,11 @@ void main() {
   CalendarChecksBloc listBloc({
     Future<void> Function()? nextFrame,
     Duration Function()? sliceClock,
+    FutureOr<SettingsService>? settingsSeed,
   }) => CalendarChecksBloc(
     service: CalendarCheckReportService(),
     calendar: calendar,
-    settings: settings,
+    settings: settingsSeed ?? settings,
     clock: () => now,
     nextFrame: nextFrame ?? () => Future.value(),
     sliceClock: sliceClock ?? () => Duration.zero,
@@ -302,8 +335,16 @@ void main() {
       expect(whole.year, first.year);
     });
 
-    test('Loading until the list knows today and the calendar has '
-        'loaded', () async {
+    test('Loading until the list knows today, the calendar loaded', () async {
+      // The list's settings hold it on Loading: only its guard can hold.
+      await list.close();
+      final settingsSeed = Completer<SettingsService>();
+      list = listBloc(settingsSeed: settingsSeed.future);
+      loadCalendar(twoYears);
+      list.add(const ChecksOpened());
+      await pumpEventQueue();
+      expect(list.state, isA<ChecksLoading>());
+
       final service = _RecordingService();
       final bloc = detail(service);
       addTearDown(bloc.close);
@@ -314,10 +355,32 @@ void main() {
       expect(states, isEmpty);
       expect(service.asks, isEmpty);
 
-      loadCalendar(twoYears);
-      list.add(const ChecksOpened());
+      settingsSeed.complete(settings);
       await pumpEventQueue();
+      expect(list.state, isA<ChecksShown>());
+      expect(service.asks, isNotEmpty);
       expect(bloc.state, isA<CheckDetailShown>());
+    });
+
+    test('a first read has no figures until it is whole', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      final states = await open(bloc, over: threeYears);
+      await frames.drain();
+      final all = states.cast<CheckDetailShown>();
+      expect(all.last.complete, isTrue);
+      expect(all.last.bestStreak, isNotNull);
+      expect(all.last.kept, isNotNull);
+      final before = all.take(all.length - 1).toList();
+      expect(before, isNotEmpty);
+      for (final state in before) {
+        expect(state.complete, isFalse);
+        expect(state.bestStreak, isNull);
+        expect(state.shareKept, isNull);
+        expect(state.kept, isNull);
+        expect(state.decided, isNull);
+      }
     });
   });
 
@@ -333,15 +396,113 @@ void main() {
     });
 
     test('deleted while open is Gone, and nothing follows', () async {
-      final bloc = detail(_RecordingService());
+      final service = _RecordingService();
+      final bloc = detail(service);
       addTearDown(bloc.close);
       final states = await open(bloc);
       seed([other]);
       await pumpEventQueue();
       expect(states.last, const CheckDetailGone());
-      seed([weekly, other]);
+      final count = states.length;
+      final asks = service.asks.length;
+
+      // A check of that id again, the events and the day all moved.
+      seed([weekly.copyWith(name: 'Back again'), other]);
+      loadCalendar(threeYears);
+      now = DateTime(2026, 12, 8, 10);
+      list.askAgain();
       await pumpEventQueue();
-      expect(states.last, const CheckDetailGone());
+      expect(states, hasLength(count));
+      expect(service.asks, hasLength(asks));
+      expect(bloc.state, const CheckDetailGone());
+    });
+
+    test('a rename at rest: one state, under the new name, reading '
+        'nothing', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      final states = await open(bloc);
+      final before = shown(bloc);
+      final asks = service.asks.length;
+      final count = states.length;
+      final renamed = weekly.copyWith(name: 'Legs');
+      seed([renamed, other]);
+      await pumpEventQueue();
+      expect(states, hasLength(count + 1));
+      expect(shown(bloc).check, renamed);
+      expect(shown(bloc).reading, isFalse);
+      expect(shown(bloc), before.copyWith(check: renamed));
+      expect(service.asks, hasLength(asks));
+    });
+
+    test('a pause at rest: one state, the paused check, reading '
+        'nothing', () async {
+      final service = _RecordingService();
+      final bloc = detail(service);
+      addTearDown(bloc.close);
+      final states = await open(bloc);
+      final asks = service.asks.length;
+      final count = states.length;
+      final paused = weekly.copyWith(enabled: false);
+      seed([paused, other]);
+      await pumpEventQueue();
+      expect(states, hasLength(count + 1));
+      expect(shown(bloc).check, paused);
+      expect(shown(bloc).reading, isFalse);
+      expect(service.asks, hasLength(asks));
+    });
+
+    test('a rename mid-read: the name moves at once, and the read goes on '
+        'and lands once, under it', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      final states = await open(bloc);
+      await frames.drain();
+      loadCalendar(threeYears);
+      await pumpEventQueue();
+      expect(shown(bloc).reading, isTrue);
+      final asks = List.of(service.asks);
+
+      final from = states.length;
+      final renamed = weekly.copyWith(name: 'Legs');
+      seed([renamed, other]);
+      await pumpEventQueue();
+      expect(states, hasLength(from + 1));
+      expect(shown(bloc).check, renamed);
+      expect(shown(bloc).reading, isTrue);
+      expect(service.asks, asks, reason: 'the read is not begun again');
+
+      await frames.drain();
+      final after = states.sublist(from).cast<CheckDetailShown>();
+      for (final state in after) {
+        expect(state.check, renamed);
+      }
+      expect(after.where((s) => s.complete && !s.reading), hasLength(1));
+      expect(shown(bloc).allYears, [2026, 2025, 2024]);
+      expect(
+        service.asks.skip(asks.length).where((a) => a == 'period'),
+        isEmpty,
+      );
+    });
+
+    test('a rename on Loading: the bar takes it, and the read goes '
+        'on', () async {
+      final service = _RecordingService();
+      final bloc = detail(service, slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      await open(bloc);
+      expect(bloc.state, CheckDetailLoading(check: weekly));
+      final renamed = weekly.copyWith(name: 'Legs');
+      seed([renamed, other]);
+      await pumpEventQueue();
+      expect(bloc.state, CheckDetailLoading(check: renamed));
+      await frames.drain();
+      expect(shown(bloc).check, renamed);
+      expect(service.asks.where((a) => a == 'period'), hasLength(1));
     });
 
     test('another check changing emits nothing and reads nothing', () async {
@@ -406,7 +567,8 @@ void main() {
       expect(states, hasLength(2));
     });
 
-    test('a read begun before a change never emits', () async {
+    test('a read begun before a change never emits: its queued slice reads '
+        'nothing', () async {
       final service = _RecordingService();
       final bloc = detail(service, slice: CheckMetrics.readSlice);
       addTearDown(bloc.close);
@@ -415,9 +577,15 @@ void main() {
       expect(service.asks, ['period'], reason: 'one read a slice');
       loadCalendar(threeYears);
       await pumpEventQueue();
-      for (var i = 0; i < 10; i++) {
-        await frames.release();
-      }
+      expect(service.asks, ['period', 'period']);
+      expect(frames.waiting, 2, reason: 'the old read\'s slice and the new');
+      await frames.release();
+      expect(service.asks, [
+        'period',
+        'period',
+        'history:1',
+      ], reason: 'two slices due in one frame, one of them stale: one read');
+      await frames.drain();
       final shownStates = states.whereType<CheckDetailShown>().toList();
       expect(shownStates, isNotEmpty);
       for (final state in shownStates) {
@@ -466,6 +634,109 @@ void main() {
       expect(shown(bloc).allYears, [2027, 2026, 2025]);
       expect(shown(bloc).yearShown, 2025);
       expect(shown(bloc).year!.year, 2025);
+    });
+
+    /// Opens on [over] with held frames and a slice of one read, reads it
+    /// whole, then moves the day to Monday 4 January 2027 and leaves the
+    /// new read waiting on its first frame.
+    Future<List<CheckDetailState>> acrossNewYear(
+      CalendarCheckDetailBloc bloc, {
+      int stepsBack = 0,
+    }) async {
+      frames.hold = true;
+      final states = await open(bloc);
+      await frames.drain();
+      expect(shown(bloc).complete, isTrue);
+      for (var i = 0; i < stepsBack; i++) {
+        bloc.add(const CheckDetailYearStepped(-1));
+        await pumpEventQueue();
+      }
+      now = DateTime(2027, 1, 4, 10);
+      list.askAgain();
+      await pumpEventQueue();
+      expect(shown(bloc).reading, isTrue);
+      expect(shown(bloc).allYears, [2026, 2025], reason: 'not landed yet');
+      return states;
+    }
+
+    test('across New Year mid-read: every state is home on the new year, '
+        'Home changes nothing, and it lands there', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      final states = await acrossNewYear(bloc);
+      expect(shown(bloc).yearShown, 2027);
+      expect(shown(bloc).isHome, isTrue);
+
+      final count = states.length;
+      bloc.add(const CheckDetailYearHome());
+      await pumpEventQueue();
+      expect(states, hasLength(count), reason: 'on the running year');
+
+      await frames.drain();
+      expect(shown(bloc).reading, isFalse);
+      expect(shown(bloc).complete, isTrue);
+      expect(shown(bloc).allYears, [2027, 2026, 2025]);
+      expect(shown(bloc).year!.year, 2027);
+    });
+
+    test('across New Year mid-read: no state after the move answers the '
+        'old year', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      await open(bloc);
+      await frames.drain();
+      final states = <CheckDetailState>[];
+      bloc.stream.listen(states.add);
+      now = DateTime(2027, 1, 4, 10);
+      list.askAgain();
+      await pumpEventQueue();
+      bloc.add(const CheckDetailYearHome());
+      await pumpEventQueue();
+      await frames.drain();
+      expect(states, isNotEmpty);
+      for (final state in states.cast<CheckDetailShown>()) {
+        expect(state.yearShown, 2027);
+        expect(state.runningYear, 2027);
+        expect(state.isHome, isTrue);
+        expect(state.canStepForward, isFalse);
+        expect(state.canStepBack, isTrue);
+      }
+    });
+
+    test('across New Year mid-read, ◄ lands on the year before', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await acrossNewYear(bloc);
+      bloc.add(const CheckDetailYearStepped(-1));
+      await pumpEventQueue();
+      expect(shown(bloc).yearShown, 2026);
+      await frames.drain();
+      expect(shown(bloc).reading, isFalse);
+      expect(shown(bloc).yearShown, 2026);
+      expect(shown(bloc).year!.year, 2026);
+      expect(shown(bloc).isHome, isFalse);
+      expect(shown(bloc).canStepForward, isTrue);
+    });
+
+    test('across New Year mid-read on a past year: it stays, is not home, '
+        'and ► reaches the new year', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      await acrossNewYear(bloc, stepsBack: 1);
+      expect(shown(bloc).yearShown, 2025);
+      expect(shown(bloc).isHome, isFalse);
+      expect(shown(bloc).canStepForward, isTrue);
+
+      bloc.add(const CheckDetailYearStepped(1));
+      bloc.add(const CheckDetailYearStepped(1));
+      await pumpEventQueue();
+      expect(shown(bloc).yearShown, 2027);
+      expect(shown(bloc).isHome, isTrue);
+      await frames.drain();
+      expect(shown(bloc).reading, isFalse);
+      expect(shown(bloc).yearShown, 2027);
+      expect(shown(bloc).year!.year, 2027);
     });
 
     test('the week start moving re-anchors the periods', () async {
@@ -556,6 +827,33 @@ void main() {
       expect(shown(bloc).year!.year, 2025);
     });
 
+    test('Home while a stepped year is still being read lands on the '
+        'running year', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      frames.hold = true;
+      final states = await open(bloc, over: threeYears);
+      await frames.release();
+      bloc.add(const CheckDetailYearStepped(-1));
+      await pumpEventQueue();
+      expect(shown(bloc).reading, isTrue);
+      expect(shown(bloc).yearShown, 2025);
+
+      final from = states.length;
+      bloc.add(const CheckDetailYearHome());
+      await pumpEventQueue();
+      await frames.drain();
+      final after = states.sublist(from).cast<CheckDetailShown>();
+      expect(after, isNotEmpty);
+      for (final state in after) {
+        expect(state.yearShown, 2026);
+        expect(state.isHome, isTrue);
+      }
+      expect(shown(bloc).reading, isFalse);
+      expect(shown(bloc).complete, isTrue);
+      expect(shown(bloc).year!.year, 2026);
+    });
+
     test('a yearly check answers every year and has no nav', () async {
       final yearly = check('yearly', period: TargetPeriod.year);
       seed([weekly, yearly]);
@@ -594,6 +892,10 @@ void main() {
       expect(state.year, isNull);
       expect(state.hasYearNav, isFalse);
       expect(state.complete, isTrue);
+      expect(state.bestStreak, isNull, reason: 'a blocked check has none');
+      expect(state.shareKept, isNull);
+      expect(state.kept, isNull);
+      expect(state.decided, isNull);
     }
 
     test('a rule whose categories are gone', () async {
@@ -683,7 +985,9 @@ void main() {
       expect(shown(bloc).now, isNull);
     });
 
-    test('a paused check reads as any other', () async {
+    // The bloc has no paused branch: this pins the service, which judges a
+    // paused check as any other.
+    test('a paused check reads as any other (the service\'s pin)', () async {
       final paused = check('paused', enabled: false);
       seed([weekly, paused]);
       final bloc = detail(_RecordingService(), id: 'paused');
@@ -693,6 +997,113 @@ void main() {
       expect(shown(bloc).now, isNotNull);
       expect(shown(bloc).complete, isTrue);
       expect(shown(bloc).year!.year, 2026);
+    });
+  });
+
+  group('the figures through a re-read', () {
+    /// Opens with held frames and a slice of one read, reads it whole;
+    /// the whole state.
+    Future<CheckDetailShown> wholeRead(CalendarCheckDetailBloc bloc) async {
+      frames.hold = true;
+      await open(bloc);
+      await frames.drain();
+      final whole = shown(bloc);
+      expect(whole.complete, isTrue);
+      expect(whole.bestStreak, isNotNull);
+      expect(whole.shareKept, isNotNull);
+      expect(whole.kept, isNotNull);
+      expect(whole.decided, isNotNull);
+      return whole;
+    }
+
+    /// [bloc]'s states from [change] until the re-read it starts is whole.
+    Future<List<CheckDetailShown>> reread(
+      CalendarCheckDetailBloc bloc,
+      void Function() change,
+    ) async {
+      final states = <CheckDetailState>[];
+      bloc.stream.listen(states.add);
+      change();
+      await pumpEventQueue();
+      await frames.drain();
+      final shownStates = states.cast<CheckDetailShown>();
+      expect(shownStates.length, greaterThan(1));
+      expect(shownStates.where((s) => s.reading), isNotEmpty);
+      expect(shownStates.last.complete, isTrue);
+      expect(shownStates.last.reading, isFalse);
+      return shownStates;
+    }
+
+    void expectFigures(CheckDetailShown state, CheckDetailShown of) {
+      expect(state.bestStreak, of.bestStreak);
+      expect(state.shareKept, of.shareKept);
+      expect(state.kept, of.kept);
+      expect(state.decided, of.decided);
+    }
+
+    test('an event edit keeps the last figures until the new ones are '
+        'whole', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      final whole = await wholeRead(bloc);
+      final states = await reread(bloc, () => loadCalendar(threeYears));
+      for (final state in states.take(states.length - 1)) {
+        expectFigures(state, whole);
+      }
+      final yardstick = historyOf(weekly, threeYears);
+      final last = states.last;
+      expect(last.bestStreak, yardstick.bestStreak);
+      expect(last.shareKept, yardstick.shareKept);
+      expect(last.kept, isNot(whole.kept));
+      expect(last.kept, yardstick.years.fold<int>(0, (sum, y) => sum + y.kept));
+    });
+
+    test(
+      'a changed target drops all four in the first state after it',
+      () async {
+        final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+        addTearDown(bloc.close);
+        await wholeRead(bloc);
+        final edited = weekly.copyWith(rules: const [CheckRule(target: 6)]);
+        final states = await reread(bloc, () => seed([edited, other]));
+        final first = states.first;
+        expect(first.check, edited);
+        expect(first.bestStreak, isNull);
+        expect(first.shareKept, isNull);
+        expect(first.kept, isNull);
+        expect(first.decided, isNull);
+        final yardstick = historyOf(edited, twoYears);
+        expect(states.last.bestStreak, yardstick.bestStreak);
+        expect(states.last.shareKept, yardstick.shareKept);
+      },
+    );
+
+    test('a renamed category keeps them', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      final whole = await wholeRead(bloc);
+      final states = await reread(bloc, () {
+        CalendarCategories.updateCache(CalendarCategories.all);
+        list.askAgain();
+      });
+      for (final state in states) {
+        expectFigures(state, whole);
+      }
+    });
+
+    test('a new day keeps them', () async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      addTearDown(bloc.close);
+      final whole = await wholeRead(bloc);
+      final states = await reread(bloc, () {
+        now = DateTime(2026, 12, 8, 10);
+        list.askAgain();
+      });
+      for (final state in states.take(states.length - 1)) {
+        expectFigures(state, whole);
+      }
+      expect(states.last.today, day(2026, 12, 8));
+      expect(states.last.kept, isNotNull);
     });
   });
 
@@ -844,5 +1255,76 @@ void main() {
       expect(service.asks, hasLength(asks));
       expect(states, hasLength(count));
     });
+  });
+
+  // A page that leaves mid-read closes its bloc inside a frame whose end
+  // releases the slice waiting on it, so that slice — or a stream — can
+  // land between `close()` and the end of the close. In bloc 9.2.2
+  // `isClosed` turns with the event controller, on the first synchronous
+  // step of `close()`, which is when `add` starts to throw: the guards ask
+  // it, and these pin that nothing gets through.
+  group('a close that a frame or a stream crosses', () {
+    late BlocObserver previous;
+    late _AddedEvents events;
+
+    setUp(() {
+      previous = Bloc.observer;
+      events = _AddedEvents();
+      Bloc.observer = events;
+    });
+
+    tearDown(() => Bloc.observer = previous);
+
+    /// A bloc whose next slice waits on a held frame, and its states.
+    Future<(CalendarCheckDetailBloc, List<CheckDetailState>)> midRead() async {
+      final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+      frames.hold = true;
+      final states = await open(bloc, over: threeYears);
+      expect(frames.waiting, 1);
+      events.added.clear();
+      return (bloc, states);
+    }
+
+    test('the frame ends in the turn of an unawaited close: nothing is '
+        'added and no state follows', () async {
+      final (bloc, states) = await midRead();
+      final count = states.length;
+      final closing = bloc.close();
+      await frames.release();
+      await closing;
+      expect(events.added, isEmpty);
+      expect(states, hasLength(count));
+    });
+
+    test('the frame fails in the turn of an unawaited close: nothing is '
+        'added and no state follows', () async {
+      final (bloc, states) = await midRead();
+      final count = states.length;
+      final closing = bloc.close();
+      await frames.fail(StateError('frame'));
+      await closing;
+      expect(events.added, isEmpty);
+      expect(states, hasLength(count));
+    });
+
+    final deliveries = <(String, void Function())>[
+      // ignore: invalid_use_of_visible_for_testing_member
+      ('a list state', () => list.emit(const ChecksLoading())),
+      ('a calendar state', () => loadCalendar(twoYears)),
+      ('a store change', () => seed([weekly.copyWith(name: 'Legs'), other])),
+    ];
+    for (final (what, deliver) in deliveries) {
+      test('$what delivered right after an unawaited close: nothing is '
+          'added and no state follows', () async {
+        final (bloc, states) = await midRead();
+        final count = states.length;
+        final closing = bloc.close();
+        deliver();
+        await pumpEventQueue();
+        await closing;
+        expect(events.added, isEmpty);
+        expect(states, hasLength(count));
+      });
+    }
   });
 }

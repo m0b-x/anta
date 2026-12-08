@@ -983,8 +983,12 @@ abstract final class AppNavigator {
   /// A check's own page over the Checks page (`docs/calendar-checks-roadmap.md`
   /// §4.9): pushed as a Report card's detail page is — with no destination,
   /// so it is never stamped and a relaunch returns to the Checks page — and
-  /// read under the list's own [bloc], whose day, week start and look it
-  /// takes.
+  /// read under the list's own [bloc], whose day, week start, look and
+  /// catalogue it takes. The bloc is required, not built here: those have
+  /// one owner, and a second would be a second place a new day must be
+  /// noticed. So the page always opens over the Checks page, and a tap from
+  /// outside (a notification's) opens that page and calls this once its
+  /// list has landed; an [id] the store does not hold pops the page at once.
   static Future<void> toCalendarCheck(
     BuildContext context, {
     required CalendarChecksBloc bloc,

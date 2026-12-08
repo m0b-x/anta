@@ -1,11 +1,22 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/bloc/calendar_checks/calendar_checks_bloc.dart';
+import 'package:anta/constants/calendar_checks.dart';
+import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/pages/calendar_check_detail_page.dart';
 import 'package:anta/pages/sync_settings_page.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/settings_service.dart';
 
 /// The calendar's views are views of one feature, so the view menu's switch
 /// never stacks them (D6 of `docs/calendar-header-roadmap.md`):
@@ -13,6 +24,8 @@ import 'package:anta/services/app_navigator.dart';
 /// push. The routes carry plain bodies — the decision is made from
 /// `RouteSettings.arguments` alone — so only the pop branch of the real
 /// wrappers runs here; the push branch goes through a recorded callback.
+/// The one real page is a check's (checks record §4.9), which
+/// `toCalendarCheck` pushes over a checks route under the list's bloc.
 void main() {
   final navigatorKey = GlobalKey<NavigatorState>();
   late _RecordingObserver observer;
@@ -47,13 +60,24 @@ void main() {
     );
   }
 
-  Future<void> pumpApp(WidgetTester tester) async {
+  /// [calendar], when given, is provided above the app, which is then
+  /// localized: what a real calendar page needs.
+  Future<void> pumpApp(WidgetTester tester, {CalendarBloc? calendar}) async {
+    final app = MaterialApp(
+      navigatorKey: navigatorKey,
+      navigatorObservers: [AppNavigator.routeObserver, observer],
+      localizationsDelegates: calendar == null
+          ? null
+          : AppLocalizations.localizationsDelegates,
+      supportedLocales: calendar == null
+          ? const [Locale('en', 'US')]
+          : AppLocalizations.supportedLocales,
+      home: const Scaffold(body: Text('root')),
+    );
     await tester.pumpWidget(
-      MaterialApp(
-        navigatorKey: navigatorKey,
-        navigatorObservers: [AppNavigator.routeObserver, observer],
-        home: const Scaffold(body: Text('root')),
-      ),
+      calendar == null
+          ? app
+          : BlocProvider<CalendarBloc>.value(value: calendar, child: app),
     );
   }
 
@@ -381,6 +405,74 @@ void main() {
       await tester.pumpAndSettle();
       expect(pushes, 1, reason: 'the hub the user walked through survives');
       expect(observer.popped, isEmpty);
+    });
+
+    group('a check\'s page (§4.9)', () {
+      late CalendarBloc calendar;
+      late CalendarChecksBloc list;
+
+      setUp(() {
+        CalendarChecks.updateCache(
+          List.unmodifiable([
+            CalendarCheck(
+              id: 'named',
+              name: 'Leg day',
+              period: TargetPeriod.week,
+              rules: const [CheckRule(target: 3)],
+              sortOrder: 0,
+              createdAt: DateTime.utc(2026, 1, 1),
+            ),
+          ]),
+        );
+        calendar = CalendarBloc(
+          service: Completer<CalendarEventService>().future,
+        );
+        // Settings that never resolve keep the list, and so the page, on
+        // Loading: the route is the subject, and nothing is read.
+        list = CalendarChecksBloc(
+          service: CalendarCheckReportService(),
+          calendar: calendar,
+          settings: Completer<SettingsService>().future,
+        );
+      });
+
+      tearDown(() async {
+        await list.close();
+        await calendar.close();
+        CalendarChecks.resetCache();
+      });
+
+      testWidgets('toCalendarCheck pushes it over the Checks page, '
+          'unstamped, under the list\'s bloc; back returns', (tester) async {
+        await pumpApp(tester, calendar: calendar);
+        final checksRoute = await push(
+          tester,
+          pageRoute('checks', destination: checks),
+        );
+
+        unawaited(
+          AppNavigator.toCalendarCheck(
+            contexts['checks']!,
+            bloc: list,
+            id: 'named',
+          ),
+        );
+        await tester.pumpAndSettle();
+        final page = find.byType(CalendarCheckDetailPage);
+        expect(page, findsOneWidget);
+        expect(tester.widget<CalendarCheckDetailPage>(page).id, 'named');
+        final element = tester.element(page);
+        expect(identical(element.read<CalendarChecksBloc>(), list), isTrue);
+        final route = ModalRoute.of(element)!;
+        expect(route.isCurrent, isTrue);
+        expect(route.settings.arguments, isNot(isA<NavDestination>()));
+        expect(find.text('Leg day'), findsOneWidget);
+
+        navigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(page, findsNothing);
+        expect(checksRoute.isCurrent, isTrue);
+      });
     });
   });
 

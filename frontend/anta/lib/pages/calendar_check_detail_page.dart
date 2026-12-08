@@ -17,7 +17,11 @@ import '../widgets/unified_app_bars.dart';
 
 /// A check's own page (`docs/calendar-checks-roadmap.md` §4.9, S): one
 /// check through time, read by its own [CalendarCheckDetailBloc] under the
-/// list's [CalendarChecksBloc], which the route provides.
+/// list's [CalendarChecksBloc], which the route provides and which is
+/// required: the day, the week start, the look and the catalogue have that
+/// one owner. So the page always opens over the Checks page — a tap from
+/// outside opens that page and pushes this one once its list has landed —
+/// and a check the store does not hold pops it at once.
 ///
 /// While this page covers the Checks page, that page asks nothing on a
 /// resume, so this one asks the list's bloc for it — on a resume while on
@@ -69,9 +73,6 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// check takes away, even under a route above it.
   ModalRoute<dynamic>? _route;
 
-  /// The page has asked to leave: a second Gone never pops twice.
-  bool _leaving = false;
-
   /// The bar's labels and what they were built for: a rename is the only
   /// state that builds them again.
   ({AppLocalizations l10n, int revision, CheckLabels labels})? _labels;
@@ -115,13 +116,13 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// ([CalendarChecksBloc.askAgain]).
   void _askAgain() => context.read<CalendarChecksBloc>().askAgain();
 
-  /// Takes this page's route away once — popped when it is on top, removed
-  /// from under a route above it otherwise. Called from a listener, never
-  /// during a build.
+  /// Takes this page's route away — popped when it is on top, removed from
+  /// under a route above it otherwise; nothing when its pop is already
+  /// running. Gone is final and emitted once, so this runs once. Called
+  /// from a listener, never during a build.
   void _leave() {
     final route = _route;
-    if (_leaving || !mounted || route == null || !route.isActive) return;
-    _leaving = true;
+    if (!mounted || route == null || !route.isActive) return;
     final navigator = Navigator.of(context);
     if (route.isCurrent) {
       navigator.pop();
@@ -156,6 +157,9 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
         bloc: _bloc,
         listenWhen: (_, state) => state is CheckDetailGone,
         listener: (_, _) => _leave(),
+        // Gone rebuilds nothing: the page stays as last drawn, its name in
+        // the bar, while its route leaves.
+        buildWhen: (_, state) => state is! CheckDetailGone,
         builder: (context, state) {
           final check = switch (state) {
             CheckDetailLoading(:final check) => check,

@@ -35,9 +35,13 @@ final class CheckDetailGone extends CheckDetailState {
 /// the pages spec §3): the running period, the history so far and one year
 /// of its periods.
 final class CheckDetailShown extends CheckDetailState {
+  /// The store's newest: a rename or a pause reaches the bar at once and
+  /// reads nothing, since neither changes how a period is judged.
   final CalendarCheck check;
 
-  /// The day it was judged as of, date-only UTC: the list's.
+  /// The day the list is on, date-only UTC: the running period holds it.
+  /// On a state marked [reading], or put back after a read that threw,
+  /// [now] and the history may still be judged as of an earlier day.
   final DateTime today;
 
   /// The list's: its week start placed every period.
@@ -67,24 +71,31 @@ final class CheckDetailShown extends CheckDetailState {
   final int streak;
 
   /// The longest run and kept ÷ decided over every year, with the two
-  /// counts the share is written from ("31 of 40 weeks"): all four null
-  /// until every year is read ([complete]); [shareKept] stays null after
-  /// that when nothing was decided.
+  /// counts the share is written from ("31 of 40 weeks"). They are the last
+  /// whole read's under the check's rules: a re-read keeps them until it is
+  /// whole itself, so a page's figures never blink out on an edit or a new
+  /// day. All four are null before the first whole read, from the moment
+  /// the rules change until the read under the new ones is whole (they
+  /// would be another rule's figures), and on a blocked check, which has
+  /// none; [shareKept] is also null when nothing was decided.
   final int? bestStreak;
   final double? shareKept;
   final int? kept;
   final int? decided;
 
-  /// Every year read: the best streak and the share have landed.
+  /// Every year of this read is read; the figures beside it are this
+  /// read's. While false, they are the last whole read's, if any.
   final bool complete;
 
   /// Every year the history holds, newest first: from the running year back
   /// to the year of the check's first period. Empty when blocked or when the
-  /// first period is still to come.
+  /// first period is still to come. While [reading] after the day moved
+  /// into a new year, it does not hold that year yet.
   final List<int> allYears;
 
   /// The year the nav is on; null with no nav — a yearly check, a blocked
-  /// one, or a history with no year yet.
+  /// one, or a history with no year yet. While [reading] it is the year
+  /// asked, which [allYears] may not hold yet.
   final int? yearShown;
 
   /// The periods drawn, oldest first (the page reverses): [yearShown]'s once
@@ -95,7 +106,9 @@ final class CheckDetailShown extends CheckDetailState {
 
   /// What is drawn is not yet what was asked — a year stepped to that is
   /// not read yet, or a change whose read has not landed: the page dims
-  /// and, past a delay, says so.
+  /// and, past a delay, says so. Such a state is the last one drawn whole
+  /// under the newest [check], the list's [today] and the year asked; its
+  /// other fields, [complete] included, are that drawn read's.
   final bool reading;
 
   const CheckDetailShown({
@@ -119,8 +132,10 @@ final class CheckDetailShown extends CheckDetailState {
     this.reading = false,
   });
 
-  /// The year holding today, the last a nav reaches (AS); null with no year.
-  int? get runningYear => allYears.isEmpty ? null : allYears.first;
+  /// The year holding [today], the last a nav reaches (AS); null with no
+  /// year. Read off the day rather than [allYears], so a state still
+  /// reading across a New Year already answers the new year.
+  int? get runningYear => allYears.isEmpty ? null : today.year;
 
   /// The year of the check's first period, the first a nav reaches.
   int? get firstYear => allYears.isEmpty ? null : allYears.last;
@@ -141,16 +156,21 @@ final class CheckDetailShown extends CheckDetailState {
   /// A yearly check: its rows are its years, and it has no nav.
   bool get isYearly => check.period == TargetPeriod.year;
 
+  /// [clearFigures] drops the four figures, for a check whose rules
+  /// changed since they were read.
   CheckDetailShown copyWith({
+    CalendarCheck? check,
+    DateTime? today,
     CalendarAppearance? appearance,
     bool? hapticFeedback,
     int? categoriesRevision,
     int? yearShown,
     CheckHistoryYear? year,
     bool? reading,
+    bool clearFigures = false,
   }) => CheckDetailShown(
-    check: check,
-    today: today,
+    check: check ?? this.check,
+    today: today ?? this.today,
     appearance: appearance ?? this.appearance,
     hapticFeedback: hapticFeedback ?? this.hapticFeedback,
     categoriesRevision: categoriesRevision ?? this.categoriesRevision,
@@ -158,10 +178,10 @@ final class CheckDetailShown extends CheckDetailState {
     now: now,
     since: since,
     streak: streak,
-    bestStreak: bestStreak,
-    shareKept: shareKept,
-    kept: kept,
-    decided: decided,
+    bestStreak: clearFigures ? null : bestStreak,
+    shareKept: clearFigures ? null : shareKept,
+    kept: clearFigures ? null : kept,
+    decided: clearFigures ? null : decided,
     complete: complete,
     allYears: allYears,
     yearShown: yearShown ?? this.yearShown,

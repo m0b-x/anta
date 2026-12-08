@@ -27,11 +27,16 @@ export 'calendar_check_detail_state.dart';
 /// one check, by id, read through time — the running period, the streak and
 /// the share kept, and a year of its periods.
 ///
-/// It lives under the list's [CalendarChecksBloc], whose today, week start
-/// and look it takes, so the day, the settings and a database switch reach
-/// it the way they reach the list; the [CalendarBloc] gives it the events,
-/// and `CalendarChecks.changes` (AM) the check. Read-only: a check is
-/// written elsewhere.
+/// It lives under the list's [CalendarChecksBloc], which it requires: today,
+/// the week start, the look and the catalogue's revision have that one
+/// owner, so the day, the settings and a database switch reach it the way
+/// they reach the list, and a new day is noticed in one place. A check's
+/// page therefore always opens over the Checks page — from a row, or, for a
+/// tap from outside, through a list that has landed — so a
+/// [CheckDetailOpened] whose check the store does not hold answers
+/// [CheckDetailGone]. The [CalendarBloc] gives it the events, and
+/// `CalendarChecks.changes` (AM) the check. Read-only: a check is written
+/// elsewhere.
 ///
 /// It reads as the list does (AZ): every ask of its own
 /// [CalendarCheckReportService] is a [CheckSlicedRead], advanced one slice
@@ -114,6 +119,11 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
   /// state draws, and what a read that throws puts back.
   CheckDetailShown? _landed;
 
+  /// The figures of the last whole read, and the rules they were read
+  /// under: what a read that is not whole yet shows while the rules are
+  /// the same. Null before one, and after a whole read of a blocked check.
+  _Figures? _figures;
+
   /// The generation whose slices read; a slice queued under an older one
   /// reads nothing.
   int _generation = 0;
@@ -158,16 +168,25 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
           return;
         }
         if (check == _check) return;
+        final judged = _check?.judging == check.judging;
         _check = check;
-        if (state is CheckDetailLoading) emit(CheckDetailLoading(check: check));
-        if (_opened) _read(emit);
+        final shown = state;
+        if (shown is CheckDetailLoading) {
+          emit(CheckDetailLoading(check: check));
+        } else if (shown is CheckDetailShown && judged) {
+          // A rename or a pause: what is drawn takes the new check at once,
+          // and a read in flight goes on and lands under it.
+          emit(shown.copyWith(check: check));
+        }
+        if (_opened && !judged) _read(emit);
       case CheckDetailYearStepped(:final direction):
         _step(direction, emit);
       case CheckDetailYearHome():
         final landed = _landed;
-        if (landed == null || !landed.hasYearNav) return;
-        if (_yearAsked == landed.runningYear) return;
-        _yearAsked = landed.runningYear;
+        final running = _runningYear;
+        if (landed == null || !landed.hasYearNav || running == null) return;
+        if (_yearAsked == running) return;
+        _yearAsked = running;
         _retarget(emit);
       case CheckDetailReadDue(:final generation):
         _continueRead(generation, emit);
@@ -201,13 +220,18 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     if (calendar is CalendarPageLoaded) _calendar = calendar;
   }
 
+  /// The year of the day the list is on: the last a nav reaches, and Home.
+  /// Never the last landed history's, which a read across a New Year has
+  /// not replaced yet.
+  int? get _runningYear => _list?.today.year;
+
   _ReadKey? _keyNow() {
     final check = _check;
     final calendar = _calendar;
     final list = _list;
     if (check == null || calendar == null || list == null) return null;
     return _ReadKey(
-      check: check,
+      judging: check.judging,
       events: calendar.allEvents,
       occurrenceRevision: calendar.occurrenceRevision,
       membershipRevision: calendar.membershipRevision,
@@ -225,7 +249,8 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
   /// is shown under the list's look, which no verdict reads.
   void _read(Emitter<CheckDetailState> emit) {
     final key = _keyNow();
-    if (key == null) return;
+    final check = _check;
+    if (key == null || check == null) return;
     if (key == _key) {
       _relook(emit);
       return;
@@ -233,7 +258,7 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     _key = key;
     final run = _run = _DetailRun(
       generation: ++_generation,
-      check: key.check,
+      check: check,
       today: key.today,
       input: CalendarChecksBloc.inputOf(
         _calendar!,
@@ -263,9 +288,11 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
 
   void _step(int direction, Emitter<CheckDetailState> emit) {
     final landed = _landed;
-    if (landed == null || !landed.hasYearNav || direction == 0) return;
+    final running = _runningYear;
+    if (landed == null || !landed.hasYearNav || running == null) return;
+    if (direction == 0) return;
     final asked = (_yearAsked ?? landed.yearShown!) + direction.sign;
-    if (asked < landed.firstYear! || asked > landed.runningYear!) return;
+    if (asked < landed.firstYear! || asked > running) return;
     _yearAsked = asked;
     _retarget(emit);
   }
@@ -340,9 +367,31 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     if (!read.advance(over)) return false;
     run.historyRead = null;
     final history = run.history = read.answer;
-    if (!history.complete) run.years++;
+    if (history.complete) {
+      _figures = history.block == null ? _figuresOf(run.check, history) : null;
+    } else {
+      run.years++;
+    }
     _clampYear(history);
     return true;
+  }
+
+  static _Figures _figuresOf(CalendarCheck check, CheckHistory history) {
+    final kept = history.years.fold<int>(0, (sum, y) => sum + y.kept);
+    final missed = history.years.fold<int>(0, (sum, y) => sum + y.missed);
+    return (
+      judging: check.judging,
+      bestStreak: history.bestStreak,
+      shareKept: history.shareKept,
+      kept: kept,
+      decided: kept + missed,
+    );
+  }
+
+  /// The last whole read's figures, while [check] judges as they were read.
+  _Figures? _figuresFor(CalendarCheck check) {
+    final figures = _figures;
+    return figures != null && figures.judging == check.judging ? figures : null;
   }
 
   /// Keeps the asked year inside [history]'s years: the running year at
@@ -360,11 +409,15 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
 
   /// What [run] shows for the year asked, or null while that is not whole:
   /// the running period and the asked year's periods (a yearly check: every
-  /// year read).
+  /// year read), under the newest check, with the figures of the last whole
+  /// read under its rules.
   CheckDetailShown? _shownOf(_DetailRun run) {
     final history = run.history;
     final list = _list;
-    if (!run.nowDone || history == null || list == null) return null;
+    final check = _check;
+    if (!run.nowDone || history == null || list == null || check == null) {
+      return null;
+    }
     final block = history.block;
     final yearly = run.check.period == TargetPeriod.year;
     final hasNav = block == null && !yearly && history.allYears.isNotEmpty;
@@ -378,15 +431,9 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     } else {
       year = null;
     }
-    final complete = history.complete;
-    final kept = complete
-        ? history.years.fold<int>(0, (sum, y) => sum + y.kept)
-        : null;
-    final missed = complete
-        ? history.years.fold<int>(0, (sum, y) => sum + y.missed)
-        : null;
+    final figures = block == null ? _figuresFor(check) : null;
     return CheckDetailShown(
-      check: run.check,
+      check: check,
       today: run.today,
       appearance: list.appearance,
       hapticFeedback: list.hapticFeedback,
@@ -398,11 +445,11 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
       now: block == null ? run.now : null,
       since: history.since,
       streak: history.streak,
-      bestStreak: history.bestStreak,
-      shareKept: history.shareKept,
-      kept: kept,
-      decided: kept == null || missed == null ? null : kept + missed,
-      complete: complete,
+      bestStreak: figures?.bestStreak,
+      shareKept: figures?.shareKept,
+      kept: figures?.kept,
+      decided: figures?.decided,
+      complete: history.complete,
       allYears: history.allYears,
       yearShown: yearShown,
       year: year,
@@ -434,11 +481,20 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
   void _emitReading(Emitter<CheckDetailState> emit) {
     final landed = _landed;
     if (landed == null) return;
-    emit(
-      landed.copyWith(
-        yearShown: landed.hasYearNav ? _yearAsked : null,
-        reading: true,
-      ),
+    emit(_remarked(landed, reading: true));
+  }
+
+  /// [landed] as it may be drawn now: under the newest check and the list's
+  /// day — so its running year is today's — on the year asked, without the
+  /// figures once the rules they were read under have changed.
+  CheckDetailShown _remarked(CheckDetailShown landed, {required bool reading}) {
+    final check = _check ?? landed.check;
+    return landed.copyWith(
+      check: check,
+      today: _list?.today,
+      yearShown: landed.hasYearNav ? _yearAsked : null,
+      reading: reading,
+      clearFigures: _figuresFor(check) == null,
     );
   }
 
@@ -456,8 +512,8 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
   }
 
   /// A read or a frame wait that threw: the last state shown whole comes
-  /// back, on its own year, and the next change reads again. With none, the
-  /// page stays on Loading.
+  /// back, on its own year and re-marked as [_remarked] says, and the next
+  /// change reads again. With none, the page stays on Loading.
   void _failed(
     Emitter<CheckDetailState> emit,
     String what,
@@ -470,7 +526,7 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     final landed = _landed;
     if (landed == null) return;
     _yearAsked = landed.yearShown ?? _yearAsked;
-    emit(landed);
+    emit(_remarked(landed, reading: false));
   }
 
   /// The next slice waits for a frame outside the handler, so the events
@@ -519,6 +575,9 @@ class _DetailRun {
 
   /// Moves on a year step: the read goes on, its queued slice goes stale.
   int generation;
+
+  /// The check as the read began: a rename or a pause since reaches the
+  /// state through the bloc's newest, not here.
   final CalendarCheck check;
   final DateTime today;
   final CheckReportInput input;
@@ -537,14 +596,25 @@ class _DetailRun {
   bool get pending => !nowDone || history == null || !history!.complete;
 }
 
+/// The four figures a whole read leaves, with the rules they were read
+/// under.
+typedef _Figures = ({
+  CheckJudging judging,
+  int? bestStreak,
+  double? shareKept,
+  int kept,
+  int decided,
+});
+
 /// Everything a read reads, by identity where the calendar compares by
-/// identity: two equal keys read the same. The facades' revisions move
+/// identity: two equal keys read the same. Of the check, only how it judges
+/// a period: a rename or a pause reads nothing. The facades' revisions move
 /// with no calendar revision — a holiday, a profile, a pattern spent — so
 /// each is here; the store's is not, since a write to another check
 /// changes nothing here.
 class _ReadKey {
   const _ReadKey({
-    required this.check,
+    required this.judging,
     required this.events,
     required this.occurrenceRevision,
     required this.membershipRevision,
@@ -557,7 +627,7 @@ class _ReadKey {
     required this.weekStart,
   });
 
-  final CalendarCheck check;
+  final CheckJudging judging;
   final List<CalendarEvent> events;
   final int occurrenceRevision;
   final int membershipRevision;
@@ -572,7 +642,7 @@ class _ReadKey {
   @override
   bool operator ==(Object other) =>
       other is _ReadKey &&
-      check == other.check &&
+      judging == other.judging &&
       identical(events, other.events) &&
       occurrenceRevision == other.occurrenceRevision &&
       membershipRevision == other.membershipRevision &&
@@ -586,7 +656,7 @@ class _ReadKey {
 
   @override
   int get hashCode => Object.hash(
-    check,
+    judging,
     identityHashCode(events),
     occurrenceRevision,
     membershipRevision,
