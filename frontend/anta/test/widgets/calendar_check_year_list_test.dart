@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +7,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_bloc.dart';
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
@@ -22,6 +25,7 @@ import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/widgets/calendar_check_detail_body.dart';
 import 'package:anta/widgets/calendar_check_strip.dart';
 import 'package:anta/widgets/calendar_check_year_list.dart';
+import 'package:anta/widgets/calendar_check_year_strip.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -140,30 +144,69 @@ void main() {
     excused: 1,
   );
 
+  /// A 2025 the check started late in: three weeks, far shorter a list.
+  final lateWeeks = CheckHistoryYear(
+    year: 2025,
+    periods: [
+      week(2025, 12, 8, CheckPeriodState.kept),
+      week(2025, 12, 15, CheckPeriodState.missed, value: 2),
+      week(2025, 12, 22, CheckPeriodState.kept),
+    ],
+    kept: 2,
+    missed: 1,
+    excused: 0,
+  );
+
   /// Every day of 2026 up to today, each kept but every third missed.
+  final dayPeriods = [
+    for (
+      var d = DateTime.utc(2026);
+      !d.isAfter(today);
+      d = DateTime.utc(d.year, d.month, d.day + 1)
+    )
+      period(
+        d,
+        d,
+        d == today
+            ? CheckPeriodState.open
+            : d.day % 3 == 0
+            ? CheckPeriodState.missed
+            : CheckPeriodState.kept,
+        value: d.day % 3 == 0 ? 0 : 5,
+        running: d == today,
+      ),
+  ];
   final days = CheckHistoryYear(
     year: 2026,
+    periods: dayPeriods,
+    kept: dayPeriods.where((p) => p.state == CheckPeriodState.kept).length,
+    missed: dayPeriods.where((p) => p.state == CheckPeriodState.missed).length,
+    excused: 0,
+  );
+
+  /// Every month of 2026, kept but March missed and June left out, December
+  /// running.
+  final months = CheckHistoryYear(
+    year: 2026,
     periods: [
-      for (
-        var d = DateTime.utc(2026);
-        !d.isAfter(today);
-        d = DateTime.utc(d.year, d.month, d.day + 1)
-      )
+      for (var m = 1; m <= DateTime.monthsPerYear; m++)
         period(
-          d,
-          d,
-          d == today
+          DateTime.utc(2026, m),
+          DateTime.utc(2026, m + 1, 0),
+          m == 12
               ? CheckPeriodState.open
-              : d.day % 3 == 0
+              : m == 3
               ? CheckPeriodState.missed
+              : m == 6
+              ? CheckPeriodState.excused
               : CheckPeriodState.kept,
-          value: d.day % 3 == 0 ? 0 : 5,
-          running: d == today,
+          value: m == 12 || m == 3 ? 3 : 5,
+          running: m == 12,
         ),
     ],
-    kept: 0,
-    missed: 0,
-    excused: 0,
+    kept: 9,
+    missed: 1,
+    excused: 1,
   );
 
   CheckDetailShown shown(
@@ -175,6 +218,7 @@ void main() {
     int? kept = 30,
     int? decided = 40,
     TargetPeriod? kind,
+    List<int> allYears = const [2026, 2025],
   }) => CheckDetailShown(
     check: of,
     kind: kind ?? of.period,
@@ -190,7 +234,7 @@ void main() {
     decided: decided,
     shareKept: kept == null ? null : kept / decided!,
     complete: true,
-    allYears: const [2026, 2025],
+    allYears: allYears,
     yearShown: (kind ?? of.period) == TargetPeriod.year ? null : yearShown,
     year: year ?? weeks,
     reading: reading,
@@ -264,6 +308,86 @@ void main() {
 
   String periodId(int y, int m, int d) =>
       SemanticsIds.checkDetailPeriod(DateTime.utc(y, m, d));
+
+  /// The names the strip's axis draws, left to right: each one's box and
+  /// the scale it is drawn at.
+  List<({String name, Rect box, double scale})> axisNames(
+    WidgetTester tester,
+  ) => [
+    for (final element
+        in find
+            .descendant(
+              of: find.byType(CheckYearAxis),
+              matching: find.byType(Text),
+            )
+            .evaluate())
+      () {
+        final box = tester.getRect(
+          find
+              .ancestor(
+                of: find.byWidget(element.widget),
+                matching: find.byType(FittedBox),
+              )
+              .first,
+        );
+        return (
+          name: (element.widget as Text).data!,
+          box: box,
+          scale: box.width / (element.renderObject! as RenderBox).size.width,
+        );
+      }(),
+  ]..sort((a, b) => a.box.left.compareTo(b.box.left));
+
+  ScrollPosition scrollOf(WidgetTester tester) =>
+      tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+  double opacityAbove(WidgetTester tester, Finder finder) => find
+      .ancestor(of: finder, matching: find.byType(SliverOpacity))
+      .evaluate()
+      .map((element) => (element.widget as SliverOpacity).opacity)
+      .fold(1.0, math.min);
+
+  double contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  /// A weekly check on [day] under [start], [year] shown with the running
+  /// week its one period.
+  CheckDetailShown across(
+    DateTime day,
+    CheckHistoryYear year,
+    CalendarWeekStart start,
+  ) => CheckDetailShown(
+    check: check(),
+    kind: TargetPeriod.week,
+    today: day,
+    appearance: CalendarAppearance(weekStart: start),
+    hapticFeedback: false,
+    categoriesRevision: 0,
+    now: year.periods.last,
+    since: DateTime.utc(2024, 3, 3),
+    allYears: [day.year, day.year - 1],
+    yearShown: year.year,
+    year: year,
+  );
+
+  CheckHistoryYear runningWeek(int year, DateTime start) => CheckHistoryYear(
+    year: year,
+    periods: [
+      week(
+        start.year,
+        start.month,
+        start.day,
+        CheckPeriodState.open,
+        value: 3,
+        running: true,
+      ),
+    ],
+    kept: 0,
+    missed: 0,
+    excused: 0,
+  );
 
   group('the nav', () {
     testWidgets('the year shown; ◄ live back to the first year, ► and Today '
@@ -464,6 +588,295 @@ void main() {
       expect(strip.marks.first.share, closeTo(21 / 31, 1e-9));
       expect(strip.marks[11].running, isTrue);
     });
+
+    testWidgets('a daily year: its tally and what it missed, and its spoken '
+        'line counts the days still to come, not the months', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, shown(check(period: TargetPeriod.day), year: days));
+      final row = meterRow(tester, SemanticsIds.checkDetailStrip);
+      // 1 January to 8 December decided, every third day missed.
+      expect(plain(row.label), 'Kept 231 of 342 days');
+      expect(plain(row.caption!), '111 missed');
+      expect(
+        plain(
+          tester
+              .getSemantics(byId(SemanticsIds.checkDetailStrip))
+              .getSemanticsData()
+              .label,
+        ),
+        '2026: 231 days kept, 111 missed, today open, 22 to come',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('a monthly year: a slot per month, every month named, the '
+        'tally in months, its rows newest first', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        shown(check(period: TargetPeriod.month), year: months),
+      );
+      final strip = tester.widget<CalendarCheckStrip>(
+        find.byType(CalendarCheckStrip),
+      );
+      expect(strip.slots, DateTime.monthsPerYear);
+      expect(strip.marks, [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          CheckMark(
+            m - 1,
+            m == 12
+                ? CheckMarkKind.running
+                : m == 3
+                ? CheckMarkKind.missed
+                : m == 6
+                ? CheckMarkKind.leftOut
+                : CheckMarkKind.kept,
+          ),
+      ]);
+      expect([
+        for (final name in axisNames(tester)) name.name,
+      ], 'JFMAMJJASOND'.split(''));
+      final row = meterRow(tester, SemanticsIds.checkDetailStrip);
+      expect(plain(row.label), 'Kept 9 of 11 months');
+      expect(plain(row.caption!), '1 missed · 1 not counted');
+      expect(
+        plain(
+          tester
+              .getSemantics(byId(SemanticsIds.checkDetailStrip))
+              .getSemanticsData()
+              .label,
+        ),
+        '2026: 9 months kept, 1 missed, 1 not counted, this month open',
+      );
+      expect(
+        find.text(FormSectionLabel.capitals(en.reportDetailMonths)),
+        findsOneWidget,
+      );
+      await scrollTo(tester, byId(periodId(2026, 1, 1)));
+      expect(
+        [
+          for (final element in find.byType(CalendarCheckPeriodRow).evaluate())
+            (element.widget as CalendarCheckPeriodRow).period.start,
+        ],
+        [for (final p in months.periods.reversed) p.start],
+      );
+      final now = meterRow(tester, periodId(2026, 12, 1));
+      expect(now.label, 'December');
+      expect(now.labelColor, AppTheme.light().colorScheme.primary);
+      expect(plain(now.caption!), '3 of 5 · Open');
+      expect(
+        plain(meterRow(tester, periodId(2026, 3, 1)).caption!),
+        '3 of 5 · Missed',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the marks are kept across builds over the same inputs, and '
+        'computed again for another year', (tester) async {
+      CheckYearMarks marks() => tester
+          .widget<CalendarCheckYearStripRow>(
+            find.byType(CalendarCheckYearStripRow),
+          )
+          .marks;
+      await pump(tester, shown(check(period: TargetPeriod.day), year: days));
+      final first = marks();
+      await pump(
+        tester,
+        shown(check(period: TargetPeriod.day), year: days, haptics: true),
+      );
+      expect(marks(), same(first));
+      await pump(
+        tester,
+        shown(
+          check(period: TargetPeriod.day),
+          year: CheckHistoryYear(
+            year: 2026,
+            periods: dayPeriods,
+            kept: days.kept,
+            missed: days.missed,
+            excused: 0,
+          ),
+        ),
+      );
+      expect(marks(), isNot(same(first)));
+    });
+
+    test('a year read the day before New Year, drawn on New Year\'s Day: '
+        'the week of 28 December has no slot in 2026 and no mark, the others '
+        'keep theirs', () {
+      final read = CheckHistoryYear(
+        year: 2026,
+        periods: [
+          week(2026, 11, 30, CheckPeriodState.kept),
+          week(2026, 12, 7, CheckPeriodState.kept),
+          week(2026, 12, 21, CheckPeriodState.missed, value: 2),
+          week(2026, 12, 28, CheckPeriodState.open, value: 3, running: true),
+        ],
+        kept: 2,
+        missed: 1,
+        excused: 0,
+      );
+      final marks = CheckYearMarks.of(
+        across(DateTime.utc(2027), read, CalendarWeekStart.monday),
+        read,
+        locale: 'en',
+      );
+      expect(marks.marks, const [
+        CheckMark(48, CheckMarkKind.kept),
+        CheckMark(49, CheckMarkKind.kept),
+        CheckMark(51, CheckMarkKind.missed),
+      ]);
+    });
+
+    test('a year read on 3 January, drawn on the 4th: the week of 28 '
+        'December, closed now and listed in 2026, has no slot and no mark '
+        'in 2027', () {
+      final read = runningWeek(2027, DateTime.utc(2026, 12, 28));
+      final marks = CheckYearMarks.of(
+        across(DateTime.utc(2027, 1, 4), read, CalendarWeekStart.monday),
+        read,
+        locale: 'en',
+      );
+      expect(marks.marks.where((m) => m.kind != CheckMarkKind.future), isEmpty);
+      expect(marks.marks.first, const CheckMark(1, CheckMarkKind.future));
+    });
+  });
+
+  group('the axis across New Year (the year review 2)', () {
+    for (final (start, day, runs, next) in [
+      (
+        CalendarWeekStart.monday,
+        DateTime.utc(2027, 1, 2),
+        DateTime.utc(2026, 12, 28),
+        DateTime.utc(2027, 1, 4),
+      ),
+      (
+        CalendarWeekStart.sunday,
+        DateTime.utc(2027, 1, 2),
+        DateTime.utc(2026, 12, 27),
+        DateTime.utc(2027, 1, 3),
+      ),
+    ]) {
+      testWidgets('${start.name} start, on 2 January: the running week from '
+          'the year before names no month, January is at slot 1, and the '
+          'axis draws what it draws a week on', (tester) async {
+        final year = runningWeek(2027, runs);
+        final marks = CheckYearMarks.of(
+          across(day, year, start),
+          year,
+          locale: 'en',
+        );
+        expect(marks.axis.first, (slot: 1, short: 'Jan', narrow: 'J'));
+        expect(marks.marks.first, const CheckMark(0, CheckMarkKind.running));
+        await pump(tester, across(day, year, start));
+        final drawn = [for (final name in axisNames(tester)) name.name];
+        expect(drawn, hasLength(DateTime.monthsPerYear));
+        final later = runningWeek(2027, next);
+        await pump(tester, across(next, later, start));
+        expect([for (final name in axisNames(tester)) name.name], drawn);
+      });
+    }
+
+    for (final (start, day, runs) in [
+      (
+        CalendarWeekStart.monday,
+        DateTime.utc(2025, 12, 30),
+        DateTime.utc(2025, 12, 29),
+      ),
+      (
+        CalendarWeekStart.sunday,
+        DateTime.utc(2024, 12, 31),
+        DateTime.utc(2024, 12, 29),
+      ),
+    ]) {
+      test('${start.name} start, on ${day.day} December: the running week '
+          'whose middle is in the next year keeps its slot and its mark, and '
+          'the axis ends with December', () {
+        final year = runningWeek(day.year, runs);
+        final marks = CheckYearMarks.of(
+          across(day, year, start),
+          year,
+          locale: 'en',
+        );
+        expect(marks.axis.last.short, 'Dec');
+        expect(marks.marks.single.kind, CheckMarkKind.running);
+      });
+    }
+  });
+
+  group('the axis once it steps (DJ)', () {
+    testWidgets('English at 2.0 on 360, a weekly year: the months it keeps '
+        'by their short names, scaled no further than the floor, never '
+        'closer than the gap, none outside the strip', (tester) async {
+      await pump(tester, shown(check()), scale: 2.0);
+      final names = axisNames(tester);
+      expect(
+        [for (final name in names) name.name],
+        ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'],
+      );
+      final axis = tester.getRect(find.byType(CheckYearAxis));
+      for (final name in names) {
+        expect(
+          name.scale,
+          inInclusiveRange(CheckMetrics.yearAxisMinScale, 1),
+          reason: name.name,
+        );
+        expect(name.box.left, greaterThanOrEqualTo(axis.left - 1e-6));
+        expect(name.box.right, lessThanOrEqualTo(axis.right + 1e-6));
+      }
+      for (var i = 1; i < names.length; i++) {
+        expect(
+          names[i].box.left - names[i - 1].box.right,
+          greaterThanOrEqualTo(ReportMetrics.axisLabelMinGap - 1e-6),
+          reason: '${names[i - 1].name} ${names[i].name}',
+        );
+      }
+    });
+
+    testWidgets('where even the floor does not fit, the letters: English at '
+        '2.0 on 320', (tester) async {
+      await pump(
+        tester,
+        shown(check()),
+        scale: 2.0,
+        surface: const Size(320, 780),
+      );
+      expect([
+        for (final name in axisNames(tester)) name.name,
+      ], 'JMMJSN'.split(''));
+    });
+
+    for (final (kind, locale, scale, width, names) in [
+      (TargetPeriod.week, 'de', 2.0, 360.0, 'Jan Mär Mai Jul Sep Nov'),
+      (TargetPeriod.week, 'en', 1.0, 360.0, 'J F M A M J J A S O N D'),
+      (TargetPeriod.month, 'en', 1.0, 360.0, 'J F M A M J J A S O N D'),
+      (
+        TargetPeriod.month,
+        'en',
+        1.0,
+        412.0,
+        'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+      ),
+    ]) {
+      testWidgets('what it drew before: ${kind.name}, $locale at $scale on '
+          '$width', (tester) async {
+        await pump(
+          tester,
+          shown(
+            check(period: kind),
+            year: kind == TargetPeriod.month ? months : weeks,
+          ),
+          locale: Locale(locale),
+          scale: scale,
+          surface: Size(width, 780),
+        );
+        final drawn = axisNames(tester);
+        expect([for (final name in drawn) name.name].join(' '), names);
+        for (final name in drawn) {
+          expect(name.scale, closeTo(1, 1e-9), reason: name.name);
+        }
+      });
+    }
   });
 
   group('the period rows', () {
@@ -557,16 +970,22 @@ void main() {
       (Locale('en'), 1.3),
       (Locale('de'), 2.0),
     ]) {
-      for (final width in const [360.0, 412.0]) {
-        testWidgets('${locale.languageCode} at $scale, $width wide: the '
-            'tallest row fills its slot, none outgrows it, a label is its '
-            'slot', (tester) async {
+      for (final (width, opens) in const [
+        (360.0, false),
+        (412.0, false),
+        (360.0, true),
+        (412.0, true),
+      ]) {
+        testWidgets('${locale.languageCode} at $scale, $width wide, the rows '
+            '${opens ? '' : 'un'}wired: the tallest row fills its slot, none '
+            'outgrows it, a label is its slot', (tester) async {
           await pump(
             tester,
             shown(check()),
             locale: locale,
             scale: scale,
             surface: Size(width, 780),
+            onOpen: opens ? (_) {} : null,
           );
           await scrollTo(tester, byId(periodId(2025, 12, 29)));
           final shells = find.byType(FormRowShell);
@@ -581,14 +1000,16 @@ void main() {
             tester.getSize(shells.first).height,
             closeTo(slot + RowMetrics.dividerThickness, 1e-6),
           );
-          // Every week a label can name — inside each month and across
-          // its end — and the year's own, laid out alone at the group's
-          // width at their own heights.
+          // Every week a label can name — the templates' inside each month
+          // and across its end, others inside and across it, and the one
+          // across New Year — and the year's own, laid out alone at the
+          // group's width at their own heights.
           final candidates = [
             ...listed.map((row) => row.period),
             for (var m = 1; m <= DateTime.monthsPerYear; m++)
-              for (final day in const [21, 28])
+              for (final day in const [21, 24, 28, 30])
                 week(2026, m, day, CheckPeriodState.kept),
+            week(2026, 12, 29, CheckPeriodState.kept),
           ];
           final first = listed.first;
           await tester.pumpWidget(
@@ -618,6 +1039,7 @@ void main() {
                               kind: first.kind,
                               labels: first.labels,
                               captionLines: first.captionLines,
+                              onTap: opens ? () {} : null,
                             ),
                         ],
                       ),
@@ -704,7 +1126,7 @@ void main() {
       );
       expect(dimmed(), findsNothing);
       await tester.pump(const Duration(milliseconds: 1));
-      expect(dimmed(), findsNWidgets(2));
+      expect(dimmed(), findsNWidgets(3));
       expect(
         find.ancestor(
           of: byId(SemanticsIds.checkDetailNavTitle),
@@ -783,6 +1205,217 @@ void main() {
       );
       await tester.pump(CheckMetrics.readingCueDelay);
       expect([for (final id in ids) tester.getRect(byId(id))], before);
+      await pump(
+        tester,
+        shown(check(), yearShown: 2025, year: lateWeeks, kept: null),
+      );
+      expect([for (final id in ids) tester.getRect(byId(id))], before);
+    });
+
+    testWidgets('past the delays the list\'s label keeps its ink while the '
+        'strip and the rows dim (DF)', (tester) async {
+      await pump(tester, shown(check()));
+      await pump(tester, shown(check(), reading: true));
+      await tester.pump(ReportMetrics.refoldDimDelay);
+      await tester.pump(CheckMetrics.readingCueDelay);
+      final cue = find.text(FormSectionLabel.capitals(en.calendarCheckReading));
+      expect(cue, findsOneWidget);
+      final label = find.ancestor(
+        of: cue,
+        matching: find.byType(CheckDetailHeading),
+      );
+      expect(opacityAbove(tester, label), 1);
+      expect(
+        opacityAbove(tester, byId(SemanticsIds.checkDetailStrip)),
+        ReportMetrics.refoldOpacity,
+      );
+      expect(
+        opacityAbove(tester, byId(periodId(2026, 12, 7))),
+        ReportMetrics.refoldOpacity,
+      );
+    });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('the reading line reads 4.5 : 1 on the page\'s ground, '
+          '${brightness.name}', (tester) async {
+        await pump(tester, shown(check()), brightness: brightness);
+        await pump(
+          tester,
+          shown(check(), reading: true),
+          brightness: brightness,
+        );
+        await tester.pump(CheckMetrics.readingCueDelay);
+        final ink = tester
+            .renderObject<RenderParagraph>(
+              find.text(FormSectionLabel.capitals(en.calendarCheckReading)),
+            )
+            .text
+            .style!
+            .color!;
+        final scheme = brightness == Brightness.light
+            ? AppTheme.lightScheme
+            : AppTheme.darkScheme;
+        expect(contrast(ink, scheme.pageGround), greaterThanOrEqualTo(4.5));
+      });
+    }
+
+    testWidgets('a shorter year landing keeps the nav under the finger; the '
+        'room it keeps drains back to the content\'s end, and a longer year '
+        'leaves none (the year review 1)', (tester) async {
+      final long = CheckHistoryYear(
+        year: 2026,
+        periods: [
+          for (var i = 0; i < 49; i++)
+            week(
+              2025,
+              12,
+              29 + i * DateTime.daysPerWeek,
+              CheckPeriodState.kept,
+            ),
+          running,
+        ],
+        kept: 49,
+        missed: 0,
+        excused: 0,
+      );
+      CheckDetailShown on(
+        CheckHistoryYear year,
+        int yearShown, {
+        bool reading = false,
+      }) => shown(
+        check(),
+        year: year,
+        yearShown: yearShown,
+        reading: reading,
+        allYears: const [2026, 2025, 2024],
+      );
+      Future<double> endOf(CheckDetailShown state) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pump(tester, state);
+        return scrollOf(tester).maxScrollExtent;
+      }
+
+      // Where the oldest row sits once the list is scrolled as far as it
+      // goes: the lazy list settles its extent as it builds, so jump until
+      // the end stops moving.
+      Future<Rect> oldestAtEnd() async {
+        var end = double.nan;
+        while (scrollOf(tester).maxScrollExtent != end) {
+          end = scrollOf(tester).maxScrollExtent;
+          scrollOf(tester).jumpTo(end);
+          await tester.pump();
+        }
+        return tester.getRect(byId(periodId(2025, 12, 29)));
+      }
+
+      final lateEnd = await endOf(on(lateWeeks, 2025));
+      await endOf(on(long, 2026));
+      final longEnd = await oldestAtEnd();
+      final steps = <int>[];
+      final previous = byId(SemanticsIds.checkDetailNavPrevious);
+      Future<Rect> landLate() async {
+        await pump(tester, on(long, 2026), onStepped: steps.add);
+        final position = scrollOf(tester)..jumpTo(0);
+        await tester.pump();
+        position.jumpTo(tester.getRect(previous).top - 60);
+        await tester.pump();
+        final at = tester.getRect(previous);
+        expect(at.top, closeTo(60, 1e-6));
+        await tester.tap(previous);
+        await pump(tester, on(long, 2025, reading: true), onStepped: steps.add);
+        expect(tester.getRect(previous), at);
+        await pump(tester, on(lateWeeks, 2025), onStepped: steps.add);
+        expect(tester.getRect(previous), at);
+        return at;
+      }
+
+      final at = await landLate();
+      await tester.tapAt(at.center);
+      expect(steps, [-1, -1]);
+
+      await pump(
+        tester,
+        on(lateWeeks, 2026, reading: true),
+        onStepped: steps.add,
+      );
+      await pump(tester, on(long, 2026), onStepped: steps.add);
+      expect(await oldestAtEnd(), longEnd);
+
+      await landLate();
+      scrollOf(tester).jumpTo(0);
+      await tester.pump();
+      expect(scrollOf(tester).maxScrollExtent, closeTo(lateEnd, 1e-6));
+    });
+
+    final longYear = CheckHistoryYear(
+      year: 2026,
+      periods: [
+        for (var i = 0; i < 49; i++)
+          week(2025, 12, 29 + i * DateTime.daysPerWeek, CheckPeriodState.kept),
+        running,
+      ],
+      kept: 49,
+      missed: 0,
+      excused: 0,
+    );
+    final blocked = CheckDetailShown(
+      check: check(),
+      kind: TargetPeriod.week,
+      today: today,
+      appearance: const CalendarAppearance(),
+      hapticFeedback: false,
+      categoriesRevision: 0,
+      block: CheckBlock.needsCategory,
+    );
+
+    // The blocked body's own end, laid out in a tree of its own.
+    Future<double> blockedEnd(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester, blocked);
+      final end = scrollOf(tester).maxScrollExtent;
+      await tester.pumpWidget(const SizedBox.shrink());
+      return end;
+    }
+
+    void expectBlockOnScreen(WidgetTester tester) {
+      final row = tester.getRect(
+        find.byType(FormMeterRow, skipOffstage: false),
+      );
+      expect(row.top, greaterThanOrEqualTo(0));
+      expect(row.bottom, lessThanOrEqualTo(780));
+    }
+
+    testWidgets('a block landing at the end of a long year keeps no room: '
+        'its row is on screen at the body\'s own end', (tester) async {
+      final end = await blockedEnd(tester);
+      await pump(tester, shown(check(), year: longYear));
+      var reached = double.nan;
+      while (scrollOf(tester).maxScrollExtent != reached) {
+        reached = scrollOf(tester).maxScrollExtent;
+        scrollOf(tester).jumpTo(reached);
+        await tester.pump();
+      }
+      await pump(tester, blocked);
+      expect(scrollOf(tester).maxScrollExtent, end);
+      expectBlockOnScreen(tester);
+    });
+
+    testWidgets('room kept after a step to a shorter year is dropped when a '
+        'block lands', (tester) async {
+      final end = await blockedEnd(tester);
+      const years = [2026, 2025, 2024];
+      await pump(tester, shown(check(), year: longYear, allYears: years));
+      final previous = byId(SemanticsIds.checkDetailNavPrevious);
+      scrollOf(tester).jumpTo(tester.getRect(previous).top - 60);
+      await tester.pump();
+      await pump(
+        tester,
+        shown(check(), year: lateWeeks, yearShown: 2025, allYears: years),
+      );
+      expect(tester.getRect(previous).top, closeTo(60, 1e-6));
+      await pump(tester, blocked);
+      expect(scrollOf(tester).maxScrollExtent, end);
+      expectBlockOnScreen(tester);
     });
   });
 
@@ -832,6 +1465,44 @@ void main() {
         handle.dispose();
       });
     }
+
+    testWidgets('tap targets with the rows wired to open', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        shown(check()),
+        onOpen: (_) {},
+        onStepped: (_) {},
+        onHome: () {},
+      );
+      await scrollTo(tester, byId(periodId(2026, 11, 9)));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      handle.dispose();
+    });
+
+    testWidgets('Romanian at 2.0 on 360: its words, no overflow through the '
+        'year', (tester) async {
+      await pump(
+        tester,
+        shown(check()),
+        locale: const Locale('ro'),
+        scale: 2.0,
+      );
+      final row = meterRow(tester, SemanticsIds.checkDetailStrip);
+      expect(plain(row.label), 'Respectat 4 din 6 săptămâni');
+      expect(plain(row.caption!), '1 ratată · 1 nu se numără');
+      expect(
+        find.text(FormSectionLabel.capitals('Săptămâni'), skipOffstage: false),
+        findsOneWidget,
+      );
+      await scrollTo(tester, byId(periodId(2025, 12, 29)));
+      expect(
+        plain(meterRow(tester, periodId(2026, 11, 9)).caption!),
+        '2 din 5 · Ratat',
+      );
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('German at 2.0 on 360: no overflow through the year', (
       tester,

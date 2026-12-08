@@ -28,11 +28,11 @@ import 'report_category_group.dart'
 import 'report_detail_cues.dart';
 
 /// The refold's dim (`ReportRefoldDim`) over a check's page's slivers (CA):
-/// while a read lasts the slivers [before] and [after] the year nav dim
-/// after [ReportMetrics.refoldDimDelay] and take no taps, and un-dim at
-/// once when it lands. The [nav] between them stays live at full ink, so a
-/// second step is never absorbed — the bloc retargets it. One timer for the
-/// whole body.
+/// while a read lasts the slivers [before] and [after] the year nav, and
+/// [below] the period list's [label], dim after
+/// [ReportMetrics.refoldDimDelay] and take no taps, and un-dim at once when
+/// it lands. The [nav] stays live at full ink, so a second step is never
+/// absorbed — the bloc retargets it. One timer for the whole body.
 class CheckReadingDim extends StatefulWidget {
   const CheckReadingDim({
     super.key,
@@ -40,6 +40,8 @@ class CheckReadingDim extends StatefulWidget {
     required this.before,
     this.nav,
     this.after = const [],
+    this.label,
+    this.below = const [],
   });
 
   /// [CheckDetailShown.reading].
@@ -47,6 +49,13 @@ class CheckReadingDim extends StatefulWidget {
   final List<Widget> before;
   final Widget? nav;
   final List<Widget> after;
+
+  /// The period list's label, at full ink between [after] and [below]: the
+  /// one line that says why the rest is dim (DF). It takes no taps either
+  /// way. The slivers keep one structure whether a read runs or not, so
+  /// none moves to another parent when [reading] flips.
+  final Widget? label;
+  final List<Widget> below;
 
   @override
   State<CheckReadingDim> createState() => _CheckReadingDimState();
@@ -101,6 +110,8 @@ class _CheckReadingDimState extends State<CheckReadingDim> {
       _dimmed(widget.before),
       if (widget.nav case final nav?) SliverToBoxAdapter(child: nav),
       _dimmed(widget.after),
+      ?widget.label,
+      _dimmed(widget.below),
     ],
   );
 }
@@ -283,10 +294,15 @@ class CalendarCheckYearList {
   TargetPeriod? _itemsKind;
   List<_Item> _items = const [];
 
+  CheckHistoryYear? _marksOf;
+  Object? _marksKey;
+  CheckYearMarks? _marks;
+
   /// The slivers after the nav for [state]'s [year] in a body [width]
-  /// wide. [cue] puts the reading line on the list's label and makes it a
-  /// live region (CA, BM).
-  List<Widget> slivers(
+  /// wide: the strip row's group, the period list's label and the list,
+  /// apart so the label can stay out of the dim (DF). [cue] puts the
+  /// reading line on the label and makes it a live region (CA, BM).
+  ({Widget strip, Widget label, Widget rows}) slivers(
     BuildContext context, {
     required CheckDetailShown state,
     required CheckHistoryYear year,
@@ -308,8 +324,8 @@ class CalendarCheckYearList {
       opens: onOpenPeriod != null,
     );
     final items = _itemsFor(year, kind);
-    return [
-      SliverToBoxAdapter(
+    return (
+      strip: SliverToBoxAdapter(
         child: FormRowGroup(
           children: [
             CalendarCheckYearStripRow(
@@ -317,11 +333,12 @@ class CalendarCheckYearList {
               year: year,
               labels: labels,
               captionLines: _stripLinesOf(context, labels, kind, width),
+              marks: _marksFor(state, year, l10n.localeName),
             ),
           ],
         ),
       ),
-      SliverToBoxAdapter(
+      label: SliverToBoxAdapter(
         child: CheckDetailHeading(
           text: switch (kind) {
             TargetPeriod.day => l10n.reportDetailDays,
@@ -334,7 +351,7 @@ class CalendarCheckYearList {
           singleLine: true,
         ),
       ),
-      SliverVariedExtentList.builder(
+      rows: SliverVariedExtentList.builder(
         itemCount: items.length,
         itemExtentBuilder: (index, _) => index >= items.length
             ? null
@@ -380,7 +397,31 @@ class CalendarCheckYearList {
           ),
         },
       ),
-    ];
+    );
+  }
+
+  /// [year]'s strip marks, computed again only when something they read
+  /// moved: the drawn year (by identity, as the items are), the kind, the
+  /// day, the first period's start, the week start or the locale.
+  CheckYearMarks _marksFor(
+    CheckDetailShown state,
+    CheckHistoryYear year,
+    String locale,
+  ) {
+    final key = (
+      kind: state.kind,
+      today: state.today,
+      since: state.since,
+      weekStart: state.appearance.weekStart,
+      locale: locale,
+    );
+    final marks = _marks;
+    if (marks != null && identical(year, _marksOf) && key == _marksKey) {
+      return marks;
+    }
+    _marksOf = year;
+    _marksKey = key;
+    return _marks = CheckYearMarks.of(state, year, locale: locale);
   }
 
   /// [year]'s items, newest first; a daily year's under a label per month.

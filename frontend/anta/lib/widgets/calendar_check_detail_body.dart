@@ -17,6 +17,7 @@ import 'calendar_check_rule_row.dart';
 import 'calendar_check_year_list.dart';
 import 'form_rows.dart';
 import 'report_detail_scroll.dart';
+import 'report_group_stack.dart' show EndSlackSliver;
 
 /// A check's page's body (`docs/calendar-checks-specs/pages.md` §3), drawn
 /// from its bloc's [state] alone: the page computes no verdict and reads no
@@ -98,6 +99,26 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   static bool _reading(CheckDetailState state) =>
       state is CheckDetailShown && state.reading;
 
+  /// Moved on every update that hands over another year to draw, before
+  /// the frame that lays it out: a shorter year would shrink the content
+  /// under the nav, and the clamped offset would slide the nav from under
+  /// the finger that stepped (the year review's finding 1). The slack keeps
+  /// the room until the user scrolls back up; a longer year needs none.
+  int _yearLandings = 0;
+
+  /// Moved when the year goes away — the check blocked, or its first
+  /// period moved past today: the body shrinks to its top group, and room
+  /// kept for a nav that is gone would leave blank ground on screen with
+  /// that group scrolled out above it. A release drops the room at once,
+  /// whatever an arm before it kept.
+  int _yearReleases = 0;
+
+  /// The year the body draws, null where it draws none.
+  static CheckHistoryYear? _yearOf(CheckDetailState state) =>
+      state is CheckDetailShown && state.block == null && state.now != null
+      ? state.year
+      : null;
+
   @override
   void initState() {
     super.initState();
@@ -115,6 +136,13 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
       _loadingTimer?.cancel();
       _loadingTimer = null;
       _loadingCue = false;
+    }
+    final year = _yearOf(widget.state);
+    final drawnBefore = _yearOf(oldWidget.state);
+    if (year == null) {
+      if (drawnBefore != null) _yearReleases++;
+    } else if (!identical(year, drawnBefore)) {
+      _yearLandings++;
     }
     final reading = _reading(widget.state);
     if (reading && !_reading(oldWidget.state)) {
@@ -179,6 +207,11 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
               ),
               sliver: SliverMainAxisGroup(slivers: slivers),
             ),
+            EndSlackSliver(
+              arms: _yearLandings,
+              releases: _yearReleases,
+              clearance: widget.bottomClearance,
+            ),
           ],
         );
       },
@@ -207,6 +240,17 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     }
     final year = state.year;
     final drawsYear = block == null && now != null;
+    final drawn = drawsYear && year != null
+        ? _yearList.slivers(
+            context,
+            state: state,
+            year: year,
+            labels: widget.labels,
+            width: width,
+            cue: _readingCue,
+            onOpenPeriod: widget.onOpenPeriod,
+          )
+        : null;
     return [
       CheckReadingDim(
         reading: state.reading,
@@ -218,17 +262,9 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
                 onHome: widget.onYearHome,
               )
             : null,
-        after: drawsYear && year != null
-            ? _yearList.slivers(
-                context,
-                state: state,
-                year: year,
-                labels: widget.labels,
-                width: width,
-                cue: _readingCue,
-                onOpenPeriod: widget.onOpenPeriod,
-              )
-            : const [],
+        after: drawn == null ? const [] : [drawn.strip],
+        label: drawn?.label,
+        below: drawn == null ? const [] : [drawn.rows],
       ),
     ];
   }

@@ -38,7 +38,8 @@ final class CheckYearMarks {
   /// at its own.
   final List<({int slot, String short, String narrow})> axis;
 
-  /// The slots after today: what the strip row says is still to come.
+  /// What the strip row says is still to come: the slots after today, a
+  /// daily check's days after it.
   final int toCome;
 
   /// The running period is in [CheckDetailShown.year] and still open.
@@ -67,6 +68,14 @@ final class CheckYearMarks {
         );
         final listed = timeframe.periodsIn(periods, today: today);
         final slotOf = {for (var i = 0; i < listed.length; i++) listed[i]: i};
+        // A week has no slot only while the day has moved past the read
+        // that drew it (a state still reading, or put back after a read
+        // that threw): the running week of New Year's Eve is listed in the
+        // year after once the day turns, and one running over New Year is
+        // listed by its middle day once it closes. Its tally beside the
+        // strip is as old for those frames, and the read under the new day
+        // redraws both, so it is left out rather than drawn on a slot that
+        // is another week's.
         final marks = [
           for (final period in year.periods)
             if (slotOf[period.start] case final slot?)
@@ -78,7 +87,13 @@ final class CheckYearMarks {
         ];
         final axis = <({int slot, String short, String narrow})>[];
         for (var i = 0; i < listed.length; i++) {
-          final month = periods.middleOf(listed[i]).month;
+          final middle = periods.middleOf(listed[i]);
+          // The running week keeps its slot across New Year (AS), but a
+          // name from the year beside would set the axis's pitch for the
+          // whole year: "Dec" at slot 0 and "Jan" at 1 leave room for
+          // letters only.
+          if (middle.year != year.year) continue;
+          final month = middle.month;
           if (axis.isNotEmpty && axis.last.short == months.short[month - 1]) {
             continue;
           }
@@ -117,11 +132,9 @@ final class CheckYearMarks {
       case TargetPeriod.day:
         final since = state.since;
         final marks = <CheckMark>[];
-        var toCome = 0;
         for (final share in _sharesOf(year, today, since)) {
           if (share.afterToday) {
             marks.add(CheckMark(share.month - 1, CheckMarkKind.future));
-            toCome++;
           } else if (!share.beforeStart) {
             marks.add(
               CheckMark.share(
@@ -137,7 +150,7 @@ final class CheckYearMarks {
           marks: marks,
           slots: DateTime.monthsPerYear,
           axis: months.everyMonth,
-          toCome: toCome,
+          toCome: _daysAfter(today, year.year),
           open: open,
         );
       case TargetPeriod.year:
@@ -162,6 +175,17 @@ final class CheckYearMarks {
           open: open,
         );
     }
+  }
+
+  /// The days of [year] after [today]: what a daily check's strip says is
+  /// still to come, in the unit its tally counts — never its month shares,
+  /// though a month still to come keeps its ring.
+  static int _daysAfter(DateTime today, int year) {
+    final first = DateTime.utc(year);
+    final from = today.isBefore(first)
+        ? first
+        : DateTime.utc(today.year, today.month, today.day + 1);
+    return math.max(0, DateTime.utc(year + 1).difference(from).inDays);
   }
 
   /// A daily check's twelve months as the Checks page's year shares them:
@@ -232,6 +256,7 @@ class CalendarCheckYearStripRow extends FormDividedRow {
     required this.year,
     required this.labels,
     required this.captionLines,
+    required this.marks,
   });
 
   final CheckDetailShown state;
@@ -244,17 +269,17 @@ class CalendarCheckYearStripRow extends FormDividedRow {
   /// year with more periods never grows the row.
   final int captionLines;
 
+  /// [CheckYearMarks.of] for [state] and [year], kept by
+  /// [CalendarCheckYearList]: a daily year is a scan of its days per
+  /// month, and the row builds on every emit.
+  final CheckYearMarks marks;
+
   @override
   double get dividerIndent => RowMetrics.dividerIndentPlain;
 
   @override
   Widget build(BuildContext context) {
     final kind = state.kind;
-    final marks = CheckYearMarks.of(
-      state,
-      year,
-      locale: labels.l10n.localeName,
-    );
     final title = state.isYearly
         ? labels.l10n.calendarCheckYears
         : DateFormat.y(labels.l10n.localeName).format(DateTime.utc(year.year));
@@ -288,12 +313,15 @@ class CalendarCheckYearStripRow extends FormDividedRow {
   }
 }
 
-/// The names under a check's strip — the Months card's axis rule, copied:
-/// the short names at the smallest of [ReportMetrics.yearAxisSteps] whose
-/// names keep [ReportMetrics.axisLabelMinGap], else the narrow ones, each
-/// centred on its tile and kept inside the strip, in a box of one line it
-/// shrinks to. Measured once per width, scale, style and names. Decoration:
-/// the row's spoken label is its twin.
+/// The names under a check's strip — the Months card's axis rule, but for
+/// one step (DJ): the short names at the smallest of
+/// [ReportMetrics.yearAxisSteps] whose names keep
+/// [ReportMetrics.axisLabelMinGap], else the narrow ones — except that once
+/// the axis steps, the short names scaled down to no less than
+/// [CheckMetrics.yearAxisMinScale] come before the letters. Each is centred
+/// on its tile and kept inside the strip, in a box of one line it shrinks
+/// to. Measured once per width, scale, style, pixel ratio and names.
+/// Decoration: the row's spoken label is its twin.
 class CheckYearAxis extends StatefulWidget {
   const CheckYearAxis({super.key, required this.entries, required this.slots});
 
@@ -347,13 +375,14 @@ class _CheckYearAxisState extends State<CheckYearAxis> {
               style: style,
               direction: direction,
               slots: widget.slots,
+              ratio: ratio,
               names: widget.entries.map((e) => '${e.slot} ${e.short}').join(),
             );
+            final size = Size(width, CheckMetrics.markHeight);
             if (key != _key) {
               _key = key;
-              _shown = _layOut(width, scaler, style, direction);
+              _shown = _layOut(size, scaler, style, direction, ratio);
             }
-            final size = Size(width, CheckMetrics.markHeight);
             return Stack(
               clipBehavior: Clip.none,
               children: [
@@ -380,11 +409,13 @@ class _CheckYearAxisState extends State<CheckYearAxis> {
   }
 
   List<({int slot, String name, double width})> _layOut(
-    double width,
+    Size size,
     TextScaler scaler,
     TextStyle style,
     TextDirection direction,
+    double ratio,
   ) {
+    final width = size.width;
     final widths = <String, double>{};
     double measure(String text) => widths.putIfAbsent(text, () {
       final painter = TextPainter(
@@ -410,12 +441,54 @@ class _CheckYearAxisState extends State<CheckYearAxis> {
     final narrowWidest = entries.map((e) => measure(e.narrow)).reduce(math.max);
     bool fits(double widest, int step) =>
         step * namePitch >= widest + ReportMetrics.axisLabelMinGap;
+    double centreOf(int slot) => CalendarCheckStripPainter.tileOf(
+      slot,
+      slots: widget.slots,
+      size: size,
+      devicePixelRatio: ratio,
+    ).center.dx;
+    // The largest scale, at most 1, at which the short names [step] apart
+    // keep the gap where they are drawn: each centred on its tile, an end
+    // one pushed inside the strip. A name's near edge is the nearer of
+    // those two places, so all four pairings of a neighbour's must hold.
+    double shortScale(int step) {
+      var scale = 1.0;
+      for (var i = step; i < entries.length; i += step) {
+        final ca = centreOf(entries[i - step].slot);
+        final cb = centreOf(entries[i].slot);
+        final wa = measure(entries[i - step].short);
+        final wb = measure(entries[i].short);
+        for (final (room, span) in [
+          (cb - ca, (wa + wb) / 2),
+          (cb, wa + wb / 2),
+          (width - ca, wa / 2 + wb),
+          (width, wa + wb),
+        ]) {
+          scale = math.min(
+            scale,
+            (room - ReportMetrics.axisLabelMinGap) / span,
+          );
+        }
+      }
+      return scale;
+    }
+
     var short = false;
+    var scale = 1.0;
     var step = ReportMetrics.yearAxisSteps.last;
     for (final candidate in ReportMetrics.yearAxisSteps) {
       if (fits(shortWidest, candidate)) {
         (short, step) = (true, candidate);
         break;
+      }
+      // Once the axis steps, a month's name a little smaller reads better
+      // than its letter, which names two months alike (DJ).
+      if (candidate > ReportMetrics.yearAxisSteps.first) {
+        final scaled = shortScale(candidate);
+        if (scaled >= CheckMetrics.yearAxisMinScale) {
+          (short, scale, step) = (true, math.min(1.0, scaled), candidate);
+          break;
+        }
       }
       if (fits(narrowWidest, candidate)) {
         (short, step) = (false, candidate);
@@ -426,7 +499,11 @@ class _CheckYearAxisState extends State<CheckYearAxis> {
       for (var i = 0; i < entries.length; i += step)
         () {
           final name = short ? entries[i].short : entries[i].narrow;
-          return (slot: entries[i].slot, name: name, width: measure(name));
+          return (
+            slot: entries[i].slot,
+            name: name,
+            width: measure(name) * scale,
+          );
         }(),
     ];
   }

@@ -184,6 +184,11 @@ abstract final class CheckMetrics {
   /// The running tick's height in the axis gap (`pages.md` §6).
   static const double runningTickHeight = 2;
 
+  /// The smallest a year axis scales a month's short name to before it
+  /// writes the month's letter instead (DJ): a fifth smaller still reads as
+  /// the axis's type, where a letter names June and July alike.
+  static const double yearAxisMinScale = 0.8;
+
   /// A meter's fill when quiet — a paused check's, a period left out — on
   /// the Checks page's rows, a rule row and a year's period rows. Text's
   /// [FormMetrics.switchedOffTextAlpha] (0.72) leaves `primary` over the
