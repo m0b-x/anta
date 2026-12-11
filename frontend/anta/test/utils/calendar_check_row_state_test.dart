@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
@@ -119,5 +120,79 @@ void main() {
   test('5. nothing listed has no state', () {
     expect(checkRowStateOf(summary(null), one), isNull);
     expect(checkRowStateOf(summary(null), CheckRowForm.marks), isNull);
+  });
+
+  group('6. a check that has ended (EW, FE)', () {
+    CheckSummary ended({
+      CheckPeriodResult? listed,
+      CheckPeriodResult? focus,
+      bool once = false,
+      bool enabled = true,
+      CheckBlock? block,
+    }) => CheckSummary(
+      check: CalendarCheck(
+        id: 'e',
+        period: once ? TargetPeriod.day : TargetPeriod.week,
+        once: once,
+        rules: const [CheckRule(target: 5)],
+        start: CheckStart.date,
+        startDay: DateTime.utc(2026, 10, 1),
+        endDay: DateTime.utc(2026, 10, 31),
+        enabled: enabled,
+        createdAt: created,
+      ),
+      block: block,
+      periods: [?listed],
+      focus: focus ?? listed,
+      until: DateTime.utc(2026, 11, 1),
+      ended: true,
+    );
+
+    test('past its end it is ended, paused or not, in every form', () {
+      for (final enabled in [true, false]) {
+        for (final form in CheckRowForm.values) {
+          expect(
+            checkRowStateOf(ended(enabled: enabled), form),
+            CheckRowState.ended,
+            reason: '$enabled $form',
+          );
+        }
+      }
+    });
+
+    test('a one-time check keeps its verdict past its end', () {
+      expect(
+        checkRowStateOf(
+          ended(
+            once: true,
+            focus: period(state: CheckPeriodState.kept, running: false),
+          ),
+          one,
+        ),
+        CheckRowState.kept,
+      );
+      expect(
+        checkRowStateOf(
+          ended(
+            once: true,
+            enabled: false,
+            focus: period(state: CheckPeriodState.missed, running: false),
+          ),
+          one,
+        ),
+        CheckRowState.missed,
+      );
+    });
+
+    test('over a timeframe holding its periods it wears its shape\'s state; '
+        'a block still wins', () {
+      final kept = period(state: CheckPeriodState.kept, running: false);
+      expect(checkRowStateOf(ended(listed: kept), one), CheckRowState.kept);
+      expect(checkRowStateOf(ended(listed: kept), CheckRowForm.marks), isNull);
+      expect(
+        checkRowStateOf(ended(block: CheckBlock.needsCategory), one),
+        CheckRowState.needsCategory,
+      );
+    });
   });
 }

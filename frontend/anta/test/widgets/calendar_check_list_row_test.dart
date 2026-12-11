@@ -1633,5 +1633,464 @@ void main() {
         );
       }
     });
+
+    group('custom timeframes (FA, FE, the timeframes spec §4)', () {
+      final month = CheckTimeframe.holding(
+        CheckScale.month,
+        today,
+        weekStart: DateTime.monday,
+      );
+      final dimmedInk = light.onSurface.withValues(
+        alpha: light.onSurface.a * FormMetrics.switchedOffTextAlpha,
+      );
+      Color quiet(Color fill) =>
+          fill.withValues(alpha: fill.a * CheckMetrics.quietMeterAlpha);
+      // A date's spaces are bound (the timeframes spec's H).
+      String plain(String text) => text.replaceAll(' ', ' ');
+
+      CalendarCheck shaped({
+        String name = '',
+        TargetPeriod unit = TargetPeriod.day,
+        int every = 1,
+        bool once = false,
+        DateTime? startDay,
+        DateTime? endDay,
+      }) => CalendarCheck(
+        id: 's',
+        name: name,
+        period: unit,
+        every: every,
+        once: once,
+        rules: const [CheckRule(target: 5)],
+        start: CheckStart.date,
+        startDay: startDay ?? DateTime.utc(2026, 12, 1),
+        endDay: endDay,
+        createdAt: DateTime.utc(2026),
+      );
+
+      CheckPeriodResult result(
+        CalendarCheck of,
+        DateTime start,
+        DateTime end, {
+        required CheckPeriodState state,
+        required bool running,
+        num value = 3,
+      }) => CheckPeriodResult(
+        start: start,
+        end: end,
+        state: state,
+        running: running,
+        rules: [
+          CheckRuleResult(
+            rule: of.rules.single,
+            value: value,
+            target: 5,
+            state: switch (state) {
+              CheckPeriodState.kept => CheckRuleState.satisfied,
+              CheckPeriodState.missed => CheckRuleState.unsatisfied,
+              _ => CheckRuleState.open,
+            },
+          ),
+        ],
+        fraction: value / 5,
+      );
+
+      /// [of] over [over] as the service lists it: kept before today, the
+      /// period holding today running, the later ones to come; none past
+      /// [until].
+      CheckSummary listed(
+        CalendarCheck of,
+        CheckTimeframe over, {
+        num value = 3,
+        DateTime? until,
+        bool ended = false,
+      }) {
+        final periods = CalendarCheckPeriods.of(of, weekStart: DateTime.monday);
+        final results = [
+          for (final start in over.periodsIn(periods, today: today))
+            if (until == null || !start.isAfter(until))
+              result(
+                of,
+                start,
+                periods.endOf(start),
+                state: periods.holds(start, today)
+                    ? CheckPeriodState.open
+                    : start.isAfter(today)
+                    ? CheckPeriodState.future
+                    : CheckPeriodState.kept,
+                running: periods.holds(start, today),
+                value: periods.holds(start, today) ? value : 5,
+              ),
+        ];
+        final running = results.where((r) => r.running);
+        return CheckSummary(
+          check: of,
+          since: of.startDay,
+          periods: results,
+          focus: running.isEmpty ? results.lastOrNull : running.single,
+          kept: results.where((r) => r.state == CheckPeriodState.kept).length,
+          open: running.length,
+          monthShares:
+              CheckTimeframe.formOf(of.shape, over.scale) ==
+                  CheckRowForm.monthShares
+              ? const []
+              : null,
+          until: until,
+          ended: ended,
+        );
+      }
+
+      CalendarCheckStrip? stripOf(WidgetTester tester) {
+        final found = find.byType(CalendarCheckStrip);
+        return found.evaluate().isEmpty
+            ? null
+            : tester.widget<CalendarCheckStrip>(found);
+      }
+
+      testWidgets('a 3-day and a 2-day check on the week and the month: the '
+          'most periods the scale holds plus one, a mark per own period', (
+        tester,
+      ) async {
+        for (final (every, over, slots) in [
+          (3, week, 4),
+          (2, week, 5),
+          (3, month, 12),
+          (2, month, 17),
+        ]) {
+          final of = listed(shaped(every: every), over);
+          await pump(tester, of, timeframe: over);
+          final at = '$every days on ${over.scale.name}';
+          expect(
+            CalendarCheckListRow.formFor(of.check, over.scale),
+            CheckRowForm.marks,
+            reason: at,
+          );
+          final strip = stripOf(tester)!;
+          expect(strip.slots, slots, reason: at);
+          expect(strip.dimmed, isFalse, reason: at);
+          expect(of.periods, isNotEmpty, reason: at);
+          expect(strip.marks, [
+            for (var i = 0; i < of.periods.length; i++)
+              CheckMark(i, CheckMark.kindOf(of.periods[i])),
+          ], reason: at);
+          expect(meter(tester).fraction, isNull, reason: at);
+        }
+
+        // 1 – 3, 4 – 6, 7 – 9 and 10 – 12 December: the week of the 7th
+        // lists the two whose middle day it holds, at its first two slots.
+        await pump(tester, listed(shaped(every: 3), week));
+        expect(stripOf(tester)!.marks, const [
+          CheckMark(0, CheckMarkKind.running),
+          CheckMark(1, CheckMarkKind.future),
+        ]);
+      });
+
+      testWidgets('a 2-week check is one period on the week, marks on the '
+          'month and month shares on the year; a 2-month check marks the '
+          'year', (tester) async {
+        final twoWeeks = shaped(
+          unit: TargetPeriod.week,
+          every: 2,
+          startDay: DateTime.utc(2026, 11, 30),
+        );
+        await pump(tester, listed(twoWeeks, week, value: 2));
+        expect(stripOf(tester), isNull);
+        expect(meter(tester).fraction, closeTo(0.4, 1e-9));
+        expect(glyph(tester)!.icon, Icons.radio_button_unchecked_rounded);
+
+        await pump(tester, listed(twoWeeks, month), timeframe: month);
+        expect(stripOf(tester)!.slots, 4);
+        expect(stripOf(tester)!.marks, isNotEmpty);
+
+        await pump(tester, listed(twoWeeks, year), timeframe: year);
+        expect(
+          CalendarCheckListRow.formFor(twoWeeks, CheckScale.year),
+          CheckRowForm.monthShares,
+        );
+        expect(stripOf(tester)!.slots, DateTime.monthsPerYear);
+
+        final twoMonths = shaped(
+          unit: TargetPeriod.month,
+          every: 2,
+          startDay: DateTime.utc(2026, 11, 1),
+        );
+        final onYear = listed(twoMonths, year);
+        await pump(tester, onYear, timeframe: year);
+        expect(
+          CalendarCheckListRow.formFor(twoMonths, CheckScale.year),
+          CheckRowForm.marks,
+        );
+        expect(stripOf(tester)!.slots, 8);
+        // January – February to November – December.
+        expect(onYear.periods, hasLength(6));
+        expect(
+          [for (final mark in stripOf(tester)!.marks) mark.slot],
+          [0, 1, 2, 3, 4, 5],
+        );
+        expect(stripOf(tester)!.marks.last.kind, CheckMarkKind.running);
+      });
+
+      testWidgets('a one-time check is the one period\'s meter while it runs '
+          'and keeps its verdict on every later timeframe, dimmed by parts', (
+        tester,
+      ) async {
+        final running = shaped(once: true, endDay: DateTime.utc(2027, 2, 28));
+        for (final over in [week, month, year]) {
+          final of = listed(running, over, value: 1);
+          await pump(tester, of, timeframe: over);
+          expect(stripOf(tester), isNull, reason: over.scale.name);
+          expect(meter(tester).fraction, closeTo(0.2, 1e-9));
+          expect(meter(tester).labelColor, isNull);
+          expect(meter(tester).meterColor, light.primary);
+          expect(glyph(tester)!.icon, Icons.radio_button_unchecked_rounded);
+          expect(meter(tester).caption, labels.caption(of, over, today: today));
+        }
+
+        final october = shaped(
+          once: true,
+          startDay: DateTime.utc(2026, 10, 1),
+          endDay: DateTime.utc(2026, 10, 31),
+        );
+        for (final (state, icon, ink, fill, word) in [
+          (
+            CheckPeriodState.kept,
+            Icons.check_circle_rounded,
+            light.primary,
+            light.primary,
+            'Kept',
+          ),
+          (
+            CheckPeriodState.missed,
+            Icons.error_outline_rounded,
+            light.onSurface,
+            light.onSurfaceVariant,
+            'Missed',
+          ),
+        ]) {
+          final judged = result(
+            october,
+            DateTime.utc(2026, 10, 1),
+            DateTime.utc(2026, 10, 31),
+            state: state,
+            running: false,
+            value: state == CheckPeriodState.kept ? 5 : 2,
+          );
+          final of = CheckSummary(
+            check: october,
+            since: october.startDay,
+            focus: judged,
+            until: DateTime.utc(2026, 10, 31),
+            ended: true,
+          );
+          await pump(tester, of, onOpen: () {});
+          expect(glyph(tester)!.icon, icon, reason: word);
+          expect(glyph(tester)!.color, ink, reason: word);
+          expect(meter(tester).fraction, judged.fraction, reason: word);
+          expect(meter(tester).meterColor, quiet(fill), reason: word);
+          expect(meter(tester).labelColor, dimmedInk, reason: word);
+          expect(meter(tester).caption, labels.caption(of, week, today: today));
+          expect(plain(meter(tester).caption!), startsWith('$word · '));
+          expect(
+            meter(tester).semanticsLabel,
+            labels.spoken(of, week, today: today),
+          );
+          expect(
+            plain(meter(tester).semanticsLabel!),
+            startsWith(plain('${labels.displayName(october)}. Ended. $word: ')),
+          );
+        }
+      });
+
+      testWidgets('a repeating check that has ended: past its end the stop '
+          'glyph, a bare track and the day it ended, dimmed by parts and '
+          'still a button; over its periods its own form', (tester) async {
+        final ended = shaped(
+          unit: TargetPeriod.week,
+          startDay: DateTime.utc(2026, 9, 1),
+          endDay: DateTime.utc(2026, 11, 20),
+        );
+        final until = DateTime.utc(2026, 11, 22);
+        for (final over in [week, month, year]) {
+          final of = CheckSummary(
+            check: ended,
+            since: ended.startDay,
+            until: until,
+            ended: true,
+          );
+          await pump(tester, of, timeframe: over, onOpen: () {});
+          final at = over.scale.name;
+          expect(stripOf(tester), isNull, reason: at);
+          expect(meter(tester).fraction, 0, reason: at);
+          expect(meter(tester).meterColor, quiet(light.primary), reason: at);
+          expect(meter(tester).labelColor, dimmedInk, reason: at);
+          expect(glyph(tester)!.icon, Icons.stop_circle_outlined, reason: at);
+          expect(glyph(tester)!.color, light.onSurfaceVariant, reason: at);
+          expect(
+            plain(meter(tester).caption!),
+            'Ended Nov 22, 2026',
+            reason: at,
+          );
+          expect(
+            plain(meter(tester).semanticsLabel!),
+            plain('${labels.displayName(ended)}. Ended November 22, 2026.'),
+            reason: at,
+          );
+          expect(meter(tester).onTap, isNotNull, reason: at);
+          expect(
+            find.descendant(of: row(), matching: find.byType(Opacity)),
+            findsNothing,
+          );
+        }
+
+        final november = CheckTimeframe.holding(
+          CheckScale.month,
+          DateTime.utc(2026, 11, 15),
+          weekStart: DateTime.monday,
+        );
+        final over = listed(ended, november, until: until, ended: true);
+        await pump(tester, over, timeframe: november);
+        final strip = stripOf(tester)!;
+        expect(strip.dimmed, isTrue);
+        expect(
+          strip.slots,
+          CheckTimeframe.slotsOf(ended.shape, november.scale),
+        );
+        expect(strip.marks, hasLength(over.periods.length));
+        expect(glyph(tester), isNull, reason: 'a past strip');
+        expect(meter(tester).labelColor, dimmedInk);
+        expect(
+          meter(tester).caption,
+          labels.caption(over, november, today: today),
+        );
+        expect(meter(tester).caption, isNot(startsWith('Ended')));
+      });
+
+      testWidgets('every caption whole and one height across a row\'s '
+          'states, en / de / ro at 1.0 and 2.0, 360 wide', (tester) async {
+        const name = 'Cardio';
+        final october = shaped(
+          name: name,
+          once: true,
+          startDay: DateTime.utc(2026, 10, 1),
+          endDay: DateTime.utc(2026, 10, 31),
+        );
+        CheckSummary verdict(CheckPeriodState state) => CheckSummary(
+          check: october,
+          since: october.startDay,
+          focus: result(
+            october,
+            DateTime.utc(2026, 10, 1),
+            DateTime.utc(2026, 10, 31),
+            state: state,
+            running: false,
+            value: state == CheckPeriodState.kept ? 5 : 2,
+          ),
+          until: DateTime.utc(2026, 10, 31),
+          ended: true,
+        );
+        final threeDays = shaped(name: name, every: 3);
+        final twoWeeks = shaped(
+          name: name,
+          unit: TargetPeriod.week,
+          every: 2,
+          startDay: DateTime.utc(2026, 11, 30),
+        );
+        final running = shaped(
+          name: name,
+          once: true,
+          endDay: DateTime.utc(2027, 2, 28),
+        );
+        final weekly = shaped(
+          name: name,
+          unit: TargetPeriod.week,
+          startDay: DateTime.utc(2026, 9, 1),
+          endDay: DateTime.utc(2026, 11, 20),
+        );
+        final ended = CheckSummary(
+          check: weekly,
+          since: weekly.startDay,
+          until: DateTime.utc(2026, 11, 22),
+          ended: true,
+        );
+        final cases = [
+          (
+            '3 days on the month',
+            month,
+            [
+              for (final value in const [0, 3, 5])
+                listed(threeDays, month, value: value),
+              CheckSummary(check: threeDays, since: DateTime.utc(2026, 12, 20)),
+            ],
+          ),
+          (
+            '2 weeks on the week',
+            week,
+            [
+              for (final value in const [0, 2, 5])
+                listed(twoWeeks, week, value: value),
+            ],
+          ),
+          (
+            'one-time, running',
+            week,
+            [
+              for (final value in const [0, 1, 5])
+                listed(running, week, value: value),
+            ],
+          ),
+          (
+            'one-time, ended',
+            week,
+            [verdict(CheckPeriodState.kept), verdict(CheckPeriodState.missed)],
+          ),
+          ('ended', month, [ended]),
+        ];
+        for (final locale in const ['en', 'de', 'ro']) {
+          final using = labelsIn(locale);
+          for (final scale in const [1.0, 2.0]) {
+            await app(tester, locale: locale, scale: scale);
+            final memo = CalendarCheckCaptionLines();
+            for (final (what, over, states) in cases) {
+              double? height;
+              for (final of in states) {
+                final lines = memo.linesFor(
+                  context,
+                  summary: of,
+                  timeframe: over,
+                  today: today,
+                  labels: using,
+                  groupWidth: groupOf(360),
+                );
+                await app(
+                  tester,
+                  locale: locale,
+                  scale: scale,
+                  rows: [rowOf(of, lines, using: using, over: over)],
+                );
+                final at = '$locale $scale $what';
+                final [(drawn, paragraph)] = captions(tester);
+                expectWhole(
+                  drawn,
+                  paragraph,
+                  MediaQuery.textScalerOf(context),
+                  at,
+                );
+                final size = tester.getSize(row()).height;
+                height ??= size;
+                expect(size, height, reason: '$at: "${meter(tester).caption}"');
+              }
+            }
+          }
+        }
+        expect(
+          plain(labelsIn('de').caption(ended, month, today: today)),
+          'Beendet am 22. Nov. 2026',
+        );
+        expect(
+          plain(labelsIn('ro').caption(ended, month, today: today)),
+          startsWith('Încheiată pe 22 '),
+        );
+      });
+    });
   });
 }

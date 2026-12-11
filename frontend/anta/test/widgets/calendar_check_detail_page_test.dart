@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -39,10 +40,14 @@ import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/report_labels.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_period_sheet.dart';
+import 'package:anta/widgets/calendar_check_strip.dart' show CheckMarkKind;
+import 'package:anta/widgets/calendar_check_year_list.dart';
+import 'package:anta/widgets/calendar_check_year_strip.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
+import 'package:anta/widgets/report_detail_scroll.dart';
 
 import '../database/support/db_test_support.dart';
 import 'support/calendar_check_editor_robot.dart';
@@ -129,11 +134,11 @@ class _PublishingStore implements CalendarCheckService {
     required DateTime start,
     required DateTime end,
     required bool leaveOut,
-    required TargetPeriod kind,
+    required PeriodShape kind,
   }) async {
     final stored = CalendarChecks.byId(id);
     if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
-    if (stored.period != kind) return CheckWriteOutcome.unchanged;
+    if (stored.shape != kind) return CheckWriteOutcome.unchanged;
     final excused = stored.excusedWith(
       start: start,
       end: end,
@@ -2022,5 +2027,453 @@ void main() {
       await tester.pumpAndSettle();
       expect(asks.count, 2);
     });
+  });
+
+  group('custom timeframes (T6)', () {
+    CalendarCheck shaped(
+      String id, {
+      TargetPeriod period = TargetPeriod.week,
+      int every = 1,
+      bool once = false,
+      DateTime? startDay,
+      DateTime? endDay,
+    }) => CalendarCheck(
+      id: id,
+      name: 'Gym $id',
+      period: period,
+      every: every,
+      once: once,
+      start: once ? CheckStart.date : CheckStart.firstEvent,
+      startDay: startDay,
+      endDay: endDay,
+      rules: const [CheckRule(target: 3)],
+      sortOrder: created,
+      createdAt: DateTime.utc(2026, 1, 1).add(Duration(minutes: created++)),
+    );
+
+    DateTime day(int y, int m, int d) => DateTime.utc(y, m, d);
+
+    // Today is Monday 7 December 2026; Gym happens every day since 2025.
+    final twoWeeks = shaped(
+      'two-weeks',
+      every: 2,
+      startDay: day(2026, 1, 5),
+      endDay: day(2027, 3, 31),
+    );
+    final threeDays = shaped(
+      'three-days',
+      period: TargetPeriod.day,
+      every: 3,
+      startDay: day(2026, 1, 1),
+    );
+    final twoYears = shaped(
+      'two-years',
+      period: TargetPeriod.year,
+      every: 2,
+      startDay: day(2025, 1, 1),
+    );
+    final ended = shaped('ended', endDay: day(2026, 6, 17));
+    final none = shaped('none', endDay: day(2024, 3, 1));
+    CalendarCheck once(String id, DateTime from, DateTime to) => shaped(
+      id,
+      period: TargetPeriod.day,
+      once: true,
+      startDay: from,
+      endDay: to,
+    );
+    final before = once('before', day(2027, 1, 4), day(2027, 4, 3));
+    final during = once('during', day(2026, 11, 1), day(2027, 1, 29));
+    final after = once('after', day(2026, 9, 1), day(2026, 11, 29));
+    final all = [
+      twoWeeks,
+      threeDays,
+      twoYears,
+      ended,
+      none,
+      before,
+      during,
+      after,
+    ];
+
+    final labels = CheckLabels.fromCatalogue(en);
+
+    Future<void> openOn(
+      WidgetTester tester,
+      CalendarCheck stored, {
+      Locale locale = const Locale('en'),
+      double? textScale,
+      FutureOr<CalendarCheckService>? checks,
+    }) async {
+      seed(all);
+      await openChecks(
+        tester,
+        locale: locale,
+        textScale: textScale,
+        checks: checks,
+      );
+      await openCheck(tester, stored.id);
+    }
+
+    Finder heading(String text) => find.text(FormSectionLabel.capitals(text));
+
+    String valueOf(WidgetTester tester, String id) => tester
+        .widget<ReportDetailReadRow>(
+          find.byWidgetPredicate(
+            (w) => w is ReportDetailReadRow && w.identifier == id,
+          ),
+        )
+        .value;
+
+    Finder scrollable() => find
+        .descendant(
+          of: byId(SemanticsIds.checkDetailBody),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+
+    Future<void> reveal(WidgetTester tester, Finder target) async {
+      await tester.scrollUntilVisible(target, 200, scrollable: scrollable());
+      await tester.pump();
+    }
+
+    Finder sheet() => find.byType(CalendarCheckPeriodSheet);
+
+    String sheetTitle(WidgetTester tester) => tester
+        .widget<FormSheetHeader>(
+          find.descendant(of: sheet(), matching: find.byType(FormSheetHeader)),
+        )
+        .title;
+
+    testWidgets('every 2 weeks with an end: This period, an Until row, a '
+        'strip of its periods without an axis, rows headed Periods and '
+        'labelled by their range', (tester) async {
+      await openOn(tester, twoWeeks);
+      expect(heading(en.calendarCheckThisPeriod), findsOneWidget);
+      expect(byId(SemanticsIds.checkDetailStreak), findsOneWidget);
+      // The last period is the two weeks that hold 31 March 2027.
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailUntil),
+        labels.longDate(day(2027, 4, 11)),
+      );
+      await reveal(tester, byId(SemanticsIds.checkDetailStrip));
+      final strip = tester.widget<CalendarCheckYearStripRow>(
+        find.byType(CalendarCheckYearStripRow),
+      );
+      // The most two-week periods a year can list, ceil(366 ÷ 14), and one
+      // for a running period listed out of place.
+      expect(strip.marks.slots, 28);
+      final kinds = {
+        for (final mark in strip.marks.marks) mark.slot: mark.kind,
+      };
+      expect(
+        kinds[strip.marks.marks.map((m) => m.slot).reduce(math.max)],
+        CheckMarkKind.future,
+        reason: 'periods to come, up to the year\'s end',
+      );
+      expect(strip.marks.axis, isEmpty);
+      expect(
+        find.descendant(
+          of: find.byType(CalendarCheckYearStripRow),
+          matching: find.byType(CheckYearAxis),
+        ),
+        findsNothing,
+      );
+      expect(heading(en.calendarCheckPeriodsSection), findsOneWidget);
+      final running = day(2026, 12, 7);
+      await reveal(tester, byId(SemanticsIds.checkDetailPeriod(running)));
+      final row = tester.widget<CalendarCheckPeriodRow>(
+        find.byWidgetPredicate(
+          (w) => w is CalendarCheckPeriodRow && w.period.start == running,
+        ),
+      );
+      expect(row.period.end, day(2026, 12, 20));
+      expect(row.kind, twoWeeks.shape);
+      expect(
+        tester
+            .widget<FormMeterRow>(
+              find.descendant(
+                of: find.byWidget(row),
+                matching: find.byType(FormMeterRow),
+              ),
+            )
+            .label,
+        labels.range(running, day(2026, 12, 20), today: running, row: true),
+      );
+    });
+
+    testWidgets('every 3 days: the daily form — month shares, rows under '
+        'month labels', (tester) async {
+      await openOn(tester, threeDays);
+      expect(byId(SemanticsIds.checkDetailNavTitle), findsOneWidget);
+      await reveal(tester, byId(SemanticsIds.checkDetailStrip));
+      final strip = tester.widget<CalendarCheckYearStripRow>(
+        find.byType(CalendarCheckYearStripRow),
+      );
+      expect(strip.marks.slots, DateTime.monthsPerYear);
+      expect(strip.marks.axis, hasLength(DateTime.monthsPerYear));
+      expect(heading(en.calendarCheckPeriodsSection), findsOneWidget);
+      expect(heading(labels.monthName(2026, 12)), findsOneWidget);
+    });
+
+    testWidgets('every 2 years: no nav, the rows are the periods', (
+      tester,
+    ) async {
+      await openOn(tester, twoYears);
+      expect(byId(SemanticsIds.checkDetailNavTitle), findsNothing);
+      await reveal(
+        tester,
+        byId(SemanticsIds.checkDetailPeriod(day(2025, 1, 1))),
+      );
+      expect(
+        find.byType(CalendarCheckPeriodRow),
+        findsOneWidget,
+        reason: 'one period, 2025 – 2026',
+      );
+    });
+
+    testWidgets('an ended weekly check: Ended in place of Now, the streak '
+        'read back, Until, the nav on its last year, Pause held in place', (
+      tester,
+    ) async {
+      await openOn(tester, ended);
+      expect(byId(SemanticsIds.checkDetailEnded), findsOneWidget);
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailEnded),
+        labels.longDate(day(2026, 6, 21)),
+      );
+      expect(byId(SemanticsIds.checkDetailRule(0)), findsNothing);
+      expect(heading(en.overviewPeriodThisWeek), findsNothing);
+      expect(byId(SemanticsIds.checkDetailStreak), findsOneWidget);
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailUntil),
+        labels.longDate(day(2026, 6, 21)),
+      );
+      expect(byId(SemanticsIds.checkDetailNavTitle), findsOneWidget);
+
+      await tester.tap(byId(SemanticsIds.checkDetailMore));
+      await tester.pumpAndSettle();
+      final pause = find.byWidgetPredicate(
+        (w) =>
+            w is FormMenuItemRow &&
+            w.identifier == SemanticsIds.checkDetailPause,
+      );
+      expect(pause, findsOneWidget, reason: 'held in place, never hidden');
+      expect(tester.widget<FormMenuItemRow>(pause).enabled, isFalse);
+      expect(
+        tester
+            .widget<PopupMenuItem<Object?>>(
+              find.ancestor(
+                of: pause,
+                matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+              ),
+            )
+            .enabled,
+        isFalse,
+      );
+    });
+
+    testWidgets('a last day before the first period: ended, no year, no '
+        'error', (tester) async {
+      await openOn(tester, none);
+      expect(tester.takeException(), isNull);
+      expect(byId(SemanticsIds.checkDetailEnded), findsOneWidget);
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailEnded),
+        labels.longDate(day(2024, 3, 1)),
+      );
+      expect(byId(SemanticsIds.checkDetailStrip), findsNothing);
+      expect(byId(SemanticsIds.checkDetailNavTitle), findsNothing);
+    });
+
+    void timeframeIs(WidgetTester tester, CalendarCheck check) {
+      expect(heading(en.calendarCheckTimeframe), findsOneWidget);
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailFrom),
+        labels.longDate(check.startDay!),
+      );
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailUntil),
+        labels.longDate(check.endDay!),
+      );
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailLength),
+        labels.lengthValue(90),
+      );
+      expect(byId(SemanticsIds.checkDetailWhatCounted), findsOneWidget);
+      for (final id in [
+        SemanticsIds.checkDetailStreak,
+        SemanticsIds.checkDetailKept,
+        SemanticsIds.checkDetailStrip,
+        SemanticsIds.checkDetailNavTitle,
+      ]) {
+        expect(byId(id), findsNothing, reason: '$id: no So far, no year');
+      }
+      expect(heading(en.calendarCheckSoFar), findsNothing);
+    }
+
+    FormPickerRow whatCounted(WidgetTester tester) =>
+        tester.widget<FormPickerRow>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is FormPickerRow &&
+                w.identifier == SemanticsIds.checkDetailWhatCounted,
+          ),
+        );
+
+    testWidgets('one-time, before its first day: Counts from, the '
+        'Timeframe, What counted held in place', (tester) async {
+      await openOn(tester, before);
+      expect(byId(SemanticsIds.checkDetailSince), findsOneWidget);
+      expect(byId(SemanticsIds.checkDetailRule(0)), findsNothing);
+      timeframeIs(tester, before);
+      expect(whatCounted(tester).enabled, isFalse);
+    });
+
+    testWidgets('one-time, during: Now over its rules, the Timeframe; What '
+        'counted opens the one period\'s sheet, which has no action', (
+      tester,
+    ) async {
+      await openOn(tester, during);
+      expect(heading(en.calendarCheckStartThisPeriod('other')), findsOneWidget);
+      expect(byId(SemanticsIds.checkDetailRule(0)), findsOneWidget);
+      timeframeIs(tester, during);
+      expect(whatCounted(tester).enabled, isTrue);
+      await reveal(tester, byId(SemanticsIds.checkDetailWhatCounted));
+      await tester.tap(byId(SemanticsIds.checkDetailWhatCounted));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(sheet(), findsOneWidget);
+      expect(
+        sheetTitle(tester),
+        labels.range(
+          day(2026, 11, 1),
+          day(2027, 1, 29),
+          today: day(2026, 12, 7),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: sheet(),
+          matching: byId(SemanticsIds.checkPeriodRule(0)),
+        ),
+        findsOneWidget,
+        reason: 'the evidence has landed',
+      );
+      expect(byId(SemanticsIds.checkPeriodExclude), findsNothing);
+    });
+
+    testWidgets('one-time, after: Ended with the verdict\'s word over its '
+        'last figures, no separate Ended row', (tester) async {
+      await openOn(tester, after);
+      expect(heading(en.calendarCheckStateEnded), findsOneWidget);
+      expect(byId(SemanticsIds.checkDetailRule(0)), findsOneWidget);
+      expect(byId(SemanticsIds.checkDetailEnded), findsNothing);
+      expect(
+        find.text(FormSectionLabel.capitals(en.calendarCheckStateKept)),
+        findsOneWidget,
+      );
+      timeframeIs(tester, after);
+      expect(whatCounted(tester).enabled, isTrue);
+    });
+
+    testWidgets('a custom period\'s sheet: its range as the title, the '
+        'other branch\'s words, and the press carries the shape', (
+      tester,
+    ) async {
+      await openOn(tester, twoWeeks, checks: _PublishingStore());
+      final previous = day(2026, 11, 23);
+      await reveal(tester, byId(SemanticsIds.checkDetailPeriod(previous)));
+      await tester.tap(byId(SemanticsIds.checkDetailPeriod(previous)));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(
+        sheetTitle(tester),
+        labels.range(previous, day(2026, 12, 6), today: day(2026, 12, 7)),
+      );
+      expect(find.text(en.calendarCheckLeaveOut('other')), findsWidgets);
+      await tester.tap(byId(SemanticsIds.checkPeriodExclude));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(CalendarChecks.byId(twoWeeks.id)!.excused, {previous});
+      expect(
+        tester
+            .widget<FormActionRow>(
+              find.byWidgetPredicate(
+                (w) =>
+                    w is FormActionRow &&
+                    w.identifier == SemanticsIds.checkPeriodExclude,
+              ),
+            )
+            .label,
+        en.calendarCheckCountAgain('other'),
+      );
+    });
+
+    testWidgets('a range title wraps in the sheet\'s header in German at '
+        '2.0, never clipped', (tester) async {
+      await openOn(
+        tester,
+        twoWeeks,
+        locale: const Locale('de'),
+        textScale: 2.0,
+      );
+      final row = byId(SemanticsIds.checkDetailPeriod(day(2026, 12, 7)));
+      await reveal(tester, row);
+      await tester.tap(row);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final title = find.descendant(
+        of: find.byType(FormSheetHeader),
+        matching: find.byWidgetPredicate(
+          (w) => w is Text && w.data == sheetTitle(tester),
+        ),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: title, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+    });
+
+    // Every state at 360 wide in en, de and ro at 1.0 and 2.0: nothing
+    // overflows, the date rows reserve one count of lines — the templates',
+    // whatever date each shows — and the period rows are one height.
+    for (final stored in all) {
+      for (final locale in const ['en', 'de', 'ro']) {
+        for (final scale in const [1.0, 2.0]) {
+          testWidgets('${stored.id} in $locale at $scale: no overflow, rows '
+              'sized by templates', (tester) async {
+            await openOn(
+              tester,
+              stored,
+              locale: Locale(locale),
+              textScale: scale,
+            );
+            expect(tester.takeException(), isNull);
+            final dates = find.byWidgetPredicate(
+              (w) =>
+                  w is ReportDetailReadRow &&
+                  const {
+                    SemanticsIds.checkDetailUntil,
+                    SemanticsIds.checkDetailEnded,
+                    SemanticsIds.checkDetailFrom,
+                  }.contains(w.identifier),
+            );
+            expect({
+              for (final row in tester.widgetList<ReportDetailReadRow>(dates))
+                row.captionLines,
+            }, hasLength(lessThanOrEqualTo(1)));
+            final rows = find.byType(CalendarCheckPeriodRow);
+            expect(
+              {
+                for (final element in rows.evaluate())
+                  tester.getSize(find.byWidget(element.widget)).height,
+              }.length,
+              lessThanOrEqualTo(1),
+            );
+          });
+        }
+      }
+    }
   });
 }

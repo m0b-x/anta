@@ -15,6 +15,7 @@ import '../../models/calendar_check_report.dart';
 import '../../models/calendar_event.dart';
 import '../../services/calendar_check_report_service.dart';
 import '../../utils/calendar_check_numbers.dart';
+import '../../utils/calendar_check_periods.dart';
 import '../calendar/calendar_bloc.dart';
 import 'calendar_check_detail_event.dart';
 import 'calendar_check_detail_state.dart';
@@ -279,8 +280,13 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
 
   /// The year of the day the list is on: the last a nav reaches, and Home.
   /// Never the last landed history's, which a read across a New Year has
-  /// not replaced yet.
-  int? get _runningYear => _list?.today.year;
+  /// not replaced yet. An ended check's is its last period's year, as its
+  /// landed history says: a step past it would ask a year no read holds.
+  int? get _runningYear {
+    final landed = _landed;
+    if (landed != null && landed.ended) return landed.runningYear;
+    return _list?.today.year;
+  }
 
   _ReadKey? _keyNow() {
     final check = _check;
@@ -476,14 +482,19 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
       return null;
     }
     final block = history.block;
-    final yearly = run.check.period == TargetPeriod.year;
-    final hasNav = block == null && !yearly && history.allYears.isNotEmpty;
+    final shape = run.check.shape;
+    // A period at least a year long lists one per history year (FA), and a
+    // one-time check its one period: both are drawn as one list, unpaged.
+    final asOne =
+        shape.isOnce ||
+        !CalendarCheckPeriods.isShorter(shape, TargetPeriod.year);
+    final hasNav = block == null && !asOne && history.allYears.isNotEmpty;
     final yearShown = hasNav ? _yearAsked : null;
     final CheckHistoryYear? year;
     if (yearShown != null) {
       year = history.years.where((y) => y.year == yearShown).firstOrNull;
       if (year == null) return null;
-    } else if (yearly && history.years.isNotEmpty) {
+    } else if (asOne && history.years.isNotEmpty) {
       year = _yearsAsOne(history);
     } else {
       year = null;
@@ -491,7 +502,10 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     final figures = block == null ? _figuresFor(check) : null;
     return CheckDetailShown(
       check: check,
-      kind: run.check.period,
+      kind: shape,
+      judged: run.check,
+      until: history.until,
+      ended: history.ended,
       today: run.today,
       appearance: list.appearance,
       hapticFeedback: list.hapticFeedback,
@@ -514,8 +528,9 @@ class CalendarCheckDetailBloc extends Bloc<CheckDetailEvent, CheckDetailState> {
     );
   }
 
-  /// A yearly check's years read so far as one list of rows, oldest first,
-  /// under the running year's number.
+  /// A yearly check's years read so far — or a longer period's, or a
+  /// one-time check's — as one list of rows, oldest first, under the
+  /// newest year's number.
   static CheckHistoryYear _yearsAsOne(CheckHistory history) {
     final years = history.years;
     return CheckHistoryYear(

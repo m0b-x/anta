@@ -692,9 +692,15 @@ class _ChecksViewState extends State<_ChecksView>
           for (final group in ready.groups) ...[
             SliverToBoxAdapter(
               child: _GroupHeading(
-                text: switch (group.period) {
-                  final period? => labels.periodGroup(period),
-                  null => labels.pausedGroup,
+                text: switch (group.kind) {
+                  ChecksGroupKind.custom => labels.customGroup,
+                  ChecksGroupKind.once => labels.onceGroup,
+                  ChecksGroupKind.paused => labels.pausedGroup,
+                  ChecksGroupKind.ended => labels.endedGroup,
+                  ChecksGroupKind.day ||
+                  ChecksGroupKind.week ||
+                  ChecksGroupKind.month ||
+                  ChecksGroupKind.year => labels.periodGroup(group.period!),
                 },
               ),
             ),
@@ -722,7 +728,7 @@ class _ChecksViewState extends State<_ChecksView>
   }) {
     final summaries = group.summaries;
     return SliverList.builder(
-      key: ValueKey<Object>(group.period ?? 'paused'),
+      key: ValueKey(group.kind),
       itemCount: summaries.length,
       itemBuilder: (context, index) {
         final summary = summaries[index];

@@ -15,6 +15,7 @@ import '../l10n/app_localizations.dart';
 import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
 import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_periods.dart';
 import '../utils/calendar_check_row_state.dart';
 import '../utils/report_labels.dart';
 import 'agenda_period_nav.dart';
@@ -186,7 +187,7 @@ class CalendarCheckPeriodRow extends FormDividedRow {
 
   /// What [period] was judged per: the drawn read's
   /// ([CheckDetailShown.kind]), which [check] may no longer be.
-  final TargetPeriod kind;
+  final PeriodShape kind;
   final CheckLabels labels;
 
   /// From [CalendarCheckYearList]: every row of the year is one height.
@@ -291,7 +292,7 @@ class CalendarCheckYearList {
   int _stripLines = 1;
 
   CheckHistoryYear? _itemsOf;
-  TargetPeriod? _itemsKind;
+  PeriodShape? _itemsKind;
   List<_Item> _items = const [];
 
   CheckHistoryYear? _marksOf;
@@ -323,7 +324,7 @@ class CalendarCheckYearList {
       width: width,
       opens: onOpenPeriod != null,
     );
-    final items = _itemsFor(year, kind);
+    final items = _itemsFor(state, year);
     return (
       strip: SliverToBoxAdapter(
         child: FormRowGroup(
@@ -340,12 +341,14 @@ class CalendarCheckYearList {
       ),
       label: SliverToBoxAdapter(
         child: CheckDetailHeading(
-          text: switch (kind) {
-            TargetPeriod.day => l10n.reportDetailDays,
-            TargetPeriod.week => l10n.reportDetailWeeks,
-            TargetPeriod.month => l10n.reportDetailMonths,
-            TargetPeriod.year => l10n.calendarCheckYears,
-          },
+          text: !kind.isCalendar
+              ? labels.periodsHeading
+              : switch (kind.unit) {
+                  TargetPeriod.day => l10n.reportDetailDays,
+                  TargetPeriod.week => l10n.reportDetailWeeks,
+                  TargetPeriod.month => l10n.reportDetailMonths,
+                  TargetPeriod.year => l10n.calendarCheckYears,
+                },
           trailing: cue ? l10n.calendarCheckReading : null,
           live: cue,
           singleLine: true,
@@ -402,7 +405,8 @@ class CalendarCheckYearList {
 
   /// [year]'s strip marks, computed again only when something they read
   /// moved: the drawn year (by identity, as the items are), the kind, the
-  /// day, the first period's start, the week start or the locale.
+  /// check its periods are counted by, the day, the first period's start,
+  /// the last day, the week start or the locale.
   CheckYearMarks _marksFor(
     CheckDetailShown state,
     CheckHistoryYear year,
@@ -410,8 +414,10 @@ class CalendarCheckYearList {
   ) {
     final key = (
       kind: state.kind,
+      judged: state.judged,
       today: state.today,
       since: state.since,
+      until: state.until,
       weekStart: state.appearance.weekStart,
       locale: locale,
     );
@@ -424,13 +430,17 @@ class CalendarCheckYearList {
     return _marks = CheckYearMarks.of(state, year, locale: locale);
   }
 
-  /// [year]'s items, newest first; a daily year's under a label per month.
-  List<_Item> _itemsFor(CheckHistoryYear year, TargetPeriod kind) {
+  /// [year]'s items, newest first; a daily year's — and one of any period
+  /// shorter than a week (FA) — under a label per month.
+  List<_Item> _itemsFor(CheckDetailShown state, CheckHistoryYear year) {
+    final kind = state.kind;
     if (identical(year, _itemsOf) && kind == _itemsKind) return _items;
     _itemsOf = year;
     _itemsKind = kind;
     final periods = year.periods.reversed.toList();
-    if (kind != TargetPeriod.day) {
+    if (kind != TargetPeriod.day &&
+        (kind.isCalendar ||
+            !CalendarCheckPeriods.isShorter(kind, TargetPeriod.week))) {
       return _items = [
         for (var i = 0; i < periods.length; i++)
           _Row(periods[i], first: i == 0, last: i == periods.length - 1),
@@ -438,11 +448,12 @@ class CalendarCheckYearList {
     }
     final items = <_Item>[];
     var i = 0;
+    final months = [for (final p in periods) CheckYearMarks.monthOf(state, p)];
     while (i < periods.length) {
-      final month = periods[i].start.month;
+      final month = months[i];
       var end = i;
       var kept = 0, decided = 0;
-      while (end < periods.length && periods[end].start.month == month) {
+      while (end < periods.length && months[end] == month) {
         if (periods[end].state == CheckPeriodState.kept) kept++;
         if (periods[end].decided) decided++;
         end++;
@@ -459,7 +470,7 @@ class CalendarCheckYearList {
   _Extents _extentsOf(
     BuildContext context, {
     required CalendarCheck check,
-    required TargetPeriod kind,
+    required PeriodShape kind,
     required DateTime today,
     required CheckLabels labels,
     required double width,
@@ -588,7 +599,7 @@ class CalendarCheckYearList {
   int _stripLinesOf(
     BuildContext context,
     CheckLabels labels,
-    TargetPeriod kind,
+    PeriodShape kind,
     double width,
   ) {
     final scaler = MediaQuery.textScalerOf(context);

@@ -176,13 +176,13 @@ class _FakeStore implements CalendarCheckService {
     required DateTime start,
     required DateTime end,
     required bool leaveOut,
-    required TargetPeriod kind,
+    required PeriodShape kind,
   }) async {
     final failure = failWith;
     if (failure != null) throw failure;
     final stored = CalendarChecks.byId(id);
     if (stored == null || !stored.isReadable) return CheckWriteOutcome.refused;
-    if (stored.period != kind) return CheckWriteOutcome.unchanged;
+    if (stored.shape != kind) return CheckWriteOutcome.unchanged;
     final excused = stored.excusedWith(
       start: start,
       end: end,
@@ -522,6 +522,136 @@ void main() {
       final byId = {for (final s in shown.summaries) s.check.id: s};
       expect(byId['blocked']!.block, CheckBlock.needsCategory);
       expect(byId['newer']!.block, CheckBlock.unreadable);
+    });
+
+    group('the timeframes\' groups (FB)', () {
+      CalendarCheck shaped(
+        String id, {
+        TargetPeriod period = TargetPeriod.week,
+        int every = 1,
+        bool once = false,
+        DateTime? startDay,
+        DateTime? endDay,
+        bool enabled = true,
+      }) => CalendarCheck(
+        id: id,
+        period: period,
+        every: every,
+        once: once,
+        rules: const [CheckRule(target: 3)],
+        start: startDay == null ? CheckStart.firstEvent : CheckStart.date,
+        startDay: startDay,
+        endDay: endDay,
+        enabled: enabled,
+        sortOrder: created,
+        createdAt: DateTime.utc(2026, 1, 1).add(Duration(minutes: created++)),
+      );
+
+      List<String> groupsOf(ChecksReady shown) => [
+        for (final group in shown.groups)
+          '${group.kind.name}: '
+              '${group.summaries.map((s) => s.check.id).join(', ')}',
+      ];
+
+      test('one check of every kind: the four units, Custom periods, '
+          'One-time, Paused, Ended — in that order', () async {
+        seed([
+          shaped('ended-weekly', endDay: day(2026, 11, 20)),
+          shaped('yearly', period: TargetPeriod.year),
+          shaped('two-weeks', every: 2, startDay: day(2026, 11, 2)),
+          shaped(
+            'once',
+            once: true,
+            period: TargetPeriod.day,
+            startDay: day(2026, 12, 1),
+            endDay: day(2027, 2, 28),
+          ),
+          shaped(
+            'paused-three-days',
+            period: TargetPeriod.day,
+            every: 3,
+            startDay: day(2026, 11, 1),
+            enabled: false,
+          ),
+          shaped('monthly', period: TargetPeriod.month),
+          shaped('daily', period: TargetPeriod.day),
+          shaped('weekly'),
+        ]);
+        final bloc = build(_RecordingService());
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        final shown = ready(bloc);
+        expect(groupsOf(shown), [
+          'day: daily',
+          'week: weekly',
+          'month: monthly',
+          'year: yearly',
+          'custom: two-weeks',
+          'once: once',
+          'paused: paused-three-days',
+          'ended: ended-weekly',
+        ]);
+        expect(
+          [for (final group in shown.groups) group.period],
+          [
+            TargetPeriod.day,
+            TargetPeriod.week,
+            TargetPeriod.month,
+            TargetPeriod.year,
+            null,
+            null,
+            null,
+            null,
+          ],
+        );
+        expect(
+          [for (final group in shown.groups) group.paused],
+          [false, false, false, false, false, false, true, false],
+        );
+      });
+
+      test('Ended outranks Paused, One-time and Custom periods; a paused '
+          'custom check is under Paused; an empty group is absent', () async {
+        seed([
+          shaped('live-weekly'),
+          shaped('ended-paused', endDay: day(2026, 11, 20), enabled: false),
+          shaped(
+            'ended-once',
+            once: true,
+            period: TargetPeriod.day,
+            startDay: day(2026, 10, 1),
+            endDay: day(2026, 10, 31),
+          ),
+          shaped(
+            'ended-custom',
+            period: TargetPeriod.month,
+            every: 2,
+            startDay: day(2026, 1, 1),
+            endDay: day(2026, 6, 1),
+          ),
+          shaped(
+            'paused-custom',
+            every: 2,
+            startDay: day(2026, 11, 2),
+            enabled: false,
+          ),
+        ]);
+        final bloc = build(_RecordingService());
+        addTearDown(bloc.close);
+        await openReady(bloc);
+
+        final shown = ready(bloc);
+        expect(groupsOf(shown), [
+          'week: live-weekly',
+          'paused: paused-custom',
+          'ended: ended-paused, ended-once, ended-custom',
+        ]);
+        for (final summary in shown.groups.last.summaries) {
+          expect(summary.ended, isTrue, reason: summary.check.id);
+          expect(summary.tally, isNull, reason: summary.check.id);
+        }
+      });
     });
 
     test('no check at all is the empty state', () async {

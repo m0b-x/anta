@@ -4,6 +4,7 @@ import '../../constants/category_kinds.dart';
 import '../../models/calendar_appearance.dart';
 import '../../models/calendar_check.dart';
 import '../../models/calendar_check_report.dart';
+import '../../utils/calendar_check_periods.dart';
 
 sealed class CheckDetailState extends Equatable {
   const CheckDetailState();
@@ -45,8 +46,23 @@ final class CheckDetailShown extends CheckDetailState {
   /// differ, and everything drawn per period — the running period's name,
   /// the rules' "by …", So far's units, the year's slots and labels, the
   /// period sheet — follows this one, or the old figures would be drawn in
-  /// the new period's words and shapes.
-  final TargetPeriod kind;
+  /// the new period's words and shapes. A shape, not a unit: an edit from
+  /// every week to every 2 weeks, or to one timeframe, changes it too.
+  final PeriodShape kind;
+
+  /// The check the drawn read judged: a custom length's periods are counted
+  /// from its stored day (EU), so the year's slots are placed by this one,
+  /// never by [check], which may be a newer copy with another day. Null on a
+  /// state built without one, which reads [check].
+  final CalendarCheck? judged;
+
+  /// The last day of the check's last period, or its last day itself when
+  /// it has no period (FH); null for a check without an end.
+  final DateTime? until;
+
+  /// Today is after [until] (EW): the check keeps its history, judges no
+  /// running period, and its year nav ends on its last period's year.
+  final bool ended;
 
   /// The day the list is on, date-only UTC: the running period holds it.
   /// On a state marked [reading], or put back after a read that threw,
@@ -102,15 +118,16 @@ final class CheckDetailShown extends CheckDetailState {
   /// into a new year, it does not hold that year yet.
   final List<int> allYears;
 
-  /// The year the nav is on; null with no nav — a yearly check, a blocked
-  /// one, or a history with no year yet. While [reading] it is the year
+  /// The year the nav is on; null with no nav — a period at least a year
+  /// long, a one-time check, a blocked one, or a history with no year yet. While [reading] it is the year
   /// asked, which [allYears] may not hold yet.
   final int? yearShown;
 
   /// The periods drawn, oldest first (the page reverses): [yearShown]'s once
   /// it has landed, the year drawn before it while [reading]. A yearly
   /// check's is every year read so far, one period each, under the running
-  /// year's number, so the page draws one shape for every check.
+  /// year's number, so the page draws one shape for every check; a longer
+  /// period's and a one-time check's are read alike.
   final CheckHistoryYear? year;
 
   /// What is drawn is not yet what was asked — a year stepped to that is
@@ -136,6 +153,9 @@ final class CheckDetailShown extends CheckDetailState {
   const CheckDetailShown({
     required this.check,
     required this.kind,
+    this.judged,
+    this.until,
+    this.ended = false,
     required this.today,
     required this.appearance,
     required this.hapticFeedback,
@@ -159,8 +179,13 @@ final class CheckDetailShown extends CheckDetailState {
 
   /// The year holding [today], the last a nav reaches (AS); null with no
   /// year. Read off the day rather than [allYears], so a state still
-  /// reading across a New Year already answers the new year.
-  int? get runningYear => allYears.isEmpty ? null : today.year;
+  /// reading across a New Year already answers the new year. An [ended]
+  /// check's is its last period's year, the newest its history holds.
+  int? get runningYear => allYears.isEmpty
+      ? null
+      : ended
+      ? allYears.first
+      : today.year;
 
   /// The year of the check's first period, the first a nav reaches.
   int? get firstYear => allYears.isEmpty ? null : allYears.last;
@@ -178,11 +203,24 @@ final class CheckDetailShown extends CheckDetailState {
   /// The running year is shown: the Today slot has nowhere to go.
   bool get isHome => !hasYearNav || yearShown == runningYear;
 
-  /// A yearly check, as drawn: its rows are its years, and it has no nav.
-  bool get isYearly => kind == TargetPeriod.year;
+  /// A period at least a year long, as drawn (FA): its rows are its
+  /// periods, one per history year, and it has no nav. A one-time check is
+  /// not: it draws no year at all.
+  bool get isYearly =>
+      !kind.isOnce && !CalendarCheckPeriods.isShorter(kind, TargetPeriod.year);
 
-  /// [kind] is never given: it is the drawn read's, and only a read's
-  /// result sets it. [clearFigures] drops the four figures, for a check
+  /// The periods of the drawn read: a calendar unit's on the list's week
+  /// start, else the [judged] check's own layout.
+  CalendarCheckPeriods get periods {
+    final weekStart = appearance.weekStart.weekday;
+    final kind = this.kind;
+    return kind is TargetPeriod
+        ? CalendarCheckPeriods(kind, weekStart: weekStart)
+        : CalendarCheckPeriods.of(judged ?? check, weekStart: weekStart);
+  }
+
+  /// [kind], [judged], [until] and [ended] are never given: they are the
+  /// drawn read's, and only a read's result sets them. [clearFigures] drops the four figures, for a check
   /// whose rules changed since they were read; [clearEvidence] drops
   /// [evidence] and [evidenceFor], unless an [evidenceFor] is given with
   /// it: a period answered with nothing.
@@ -202,6 +240,9 @@ final class CheckDetailShown extends CheckDetailState {
   }) => CheckDetailShown(
     check: check ?? this.check,
     kind: kind,
+    judged: judged,
+    until: until,
+    ended: ended,
     today: today ?? this.today,
     appearance: appearance ?? this.appearance,
     hapticFeedback: hapticFeedback ?? this.hapticFeedback,
@@ -227,6 +268,9 @@ final class CheckDetailShown extends CheckDetailState {
   List<Object?> get props => [
     check,
     kind,
+    judged,
+    until,
+    ended,
     today,
     appearance,
     hapticFeedback,

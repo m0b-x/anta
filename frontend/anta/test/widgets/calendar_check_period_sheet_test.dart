@@ -1556,4 +1556,119 @@ void main() {
       });
     }
   });
+
+  group('custom timeframes (T6)', () {
+    final twoWeeks = CalendarCheck(
+      id: 'c',
+      every: 2,
+      startDay: DateTime.utc(2026, 1, 5),
+      rules: const [three],
+      createdAt: DateTime.utc(2026),
+    );
+    final once = CalendarCheck(
+      id: 'c',
+      period: TargetPeriod.day,
+      once: true,
+      start: CheckStart.date,
+      startDay: DateTime.utc(2026, 11, 1),
+      endDay: DateTime.utc(2027, 1, 29),
+      rules: const [three],
+      createdAt: DateTime.utc(2026),
+    );
+
+    Future<CheckPeriodOutcome> openOn(
+      WidgetTester tester,
+      CalendarCheck check,
+      DateTime start,
+      DateTime end, {
+      Locale locale = const Locale('en'),
+      double? textScale,
+    }) {
+      final rules = [result(three, 3, CheckRuleState.satisfied)];
+      final evidence = CheckEvidence(
+        period: period(rules, start: start, end: end),
+        rules: [
+          CheckRuleEvidence(result: rules[0], rows: [sample('e1', 1)]),
+        ],
+      );
+      states.set(
+        CheckDetailShown(
+          check: check,
+          kind: check.shape,
+          judged: check,
+          today: today,
+          appearance: const CalendarAppearance(),
+          hapticFeedback: false,
+          categoriesRevision: 0,
+          evidence: evidence,
+          evidenceFor: start,
+        ),
+      );
+      return CheckPeriodRobot(tester).show(
+        states: states,
+        period: evidence.period,
+        kind: check.shape,
+        events: events,
+        locale: locale,
+        textScale: textScale,
+      );
+    }
+
+    String titleOf(WidgetTester tester) =>
+        tester.widget<FormSheetHeader>(find.byType(FormSheetHeader)).title;
+
+    testWidgets('a custom period: its range as the title, the other '
+        'branch\'s words, and a press is sent', (tester) async {
+      final start = DateTime.utc(2026, 11, 23);
+      final end = DateTime.utc(2026, 12, 6);
+      final outcome = await openOn(tester, twoWeeks, start, end);
+      final robot = CheckPeriodRobot(tester);
+      expect(titleOf(tester), labelsOf(en).range(start, end, today: today));
+      expect(robot.action.label, en.calendarCheckLeaveOut('other'));
+      await robot.tapExclude();
+      expect(outcome.writes, [true]);
+    });
+
+    testWidgets('a one-time period: no action row; the body starts with the '
+        'rule groups', (tester) async {
+      final start = DateTime.utc(2026, 11, 1);
+      final end = DateTime.utc(2027, 1, 29);
+      await openOn(tester, once, start, end);
+      final robot = CheckPeriodRobot(tester);
+      expect(titleOf(tester), labelsOf(en).range(start, end, today: today));
+      expect(robot.exclude, findsNothing);
+      expect(robot.byId(SemanticsIds.checkPeriodRule(0)), findsOneWidget);
+      expect(
+        tester.getTopLeft(robot.byId(SemanticsIds.checkPeriodRule(0))).dy,
+        lessThan(
+          tester.getBottomLeft(find.byType(FormSheetHeader)).dy +
+              FormMetrics.bodyTop +
+              1,
+        ),
+      );
+    });
+
+    for (final locale in const ['en', 'de', 'ro']) {
+      testWidgets('a one-time period\'s range title in $locale at 2.0: '
+          'wrapped, never clipped', (tester) async {
+        await openOn(
+          tester,
+          once,
+          DateTime.utc(2026, 11, 1),
+          DateTime.utc(2027, 1, 29),
+          locale: Locale(locale),
+          textScale: 2.0,
+        );
+        expect(tester.takeException(), isNull);
+        for (final paragraph in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byType(FormSheetHeader),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          expect(paragraph.didExceedMaxLines, isFalse);
+        }
+      });
+    }
+  });
 }

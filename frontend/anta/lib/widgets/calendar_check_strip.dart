@@ -93,8 +93,9 @@ final class CheckMark extends Equatable {
             ),
       ];
     }
-    final periods = CalendarCheckPeriods(
-      summary.check.period,
+    // A custom length's marks sit on its own periods, not its unit's.
+    final periods = CalendarCheckPeriods.of(
+      summary.check,
       weekStart: weekStart,
     );
     final slots = timeframe.slotsFor(periods, [

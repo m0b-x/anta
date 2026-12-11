@@ -1,0 +1,434 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../constants/app_colors.dart';
+import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
+import '../constants/row_metrics.dart';
+import '../constants/semantics_ids.dart';
+import '../l10n/app_localizations.dart';
+import '../models/calendar_check.dart';
+import '../utils/calendar_check_labels.dart';
+import '../utils/calendar_check_periods.dart';
+import 'calendar_check_sheet_parts.dart';
+import 'form_rows.dart';
+
+/// What [CalendarCheckLengthSheet] asks for: how long a repeat's period is,
+/// or how long a timeframe lasts until its last day (EX).
+enum CheckLengthForm { every, lasts }
+
+/// A count of days, weeks, months or years (record §11.3.7, the look's §3):
+/// a custom period's length in its Every form, a duration that fills a last
+/// day in its Lasts form. A sub-sheet that hands back `(count, unit)`, or
+/// null on a cancel, and reads nothing but what it is handed — no store, no
+/// bloc.
+///
+/// The number is typed or stepped, never autofocused (the look's E): the
+/// seed is usually right, and −/+ reach the common few. A number past the
+/// unit's ceiling stays as typed and holds Done with the reason (D). One
+/// height in every state: the Unit row is sized over its four words and the
+/// read-back over every sentence and reason either form can say.
+class CalendarCheckLengthSheet extends StatefulWidget {
+  final CheckLengthForm form;
+
+  /// The number the sheet opens on.
+  final int count;
+
+  /// The unit the sheet opens on.
+  final TargetPeriod unit;
+
+  /// In the Every form the day the periods are counted from (EU), in the
+  /// Lasts form the day the duration runs from (EX); date-only UTC, null
+  /// for [today].
+  final DateTime? from;
+
+  /// Date-only UTC: what "This period" is told from "The first period" by,
+  /// and the Until row's bound ([untilBound]).
+  final DateTime today;
+
+  /// `DateTime.monday..sunday`: where a week's period starts.
+  final int weekStart;
+
+  /// Whether the Lasts form fills a one-time timeframe, which is held past
+  /// `CheckMetrics.onceMaxDays`; a repeat's last day is held past
+  /// [untilBound].
+  final bool once;
+
+  const CalendarCheckLengthSheet({
+    super.key,
+    required this.form,
+    required this.count,
+    required this.unit,
+    this.from,
+    required this.today,
+    required this.weekStart,
+    this.once = false,
+  });
+
+  static Future<(int, TargetPeriod)?> show(
+    BuildContext context, {
+    required CheckLengthForm form,
+    required int count,
+    required TargetPeriod unit,
+    DateTime? from,
+    required DateTime today,
+    required int weekStart,
+    bool once = false,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return showModalBottomSheet<(int, TargetPeriod)>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: false,
+      backgroundColor: colorScheme.pageGround,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(FormMetrics.sheetRadius),
+        ),
+      ),
+      // It opens only a sized menu over itself (the look's P).
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight:
+              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
+        ),
+        child: CalendarCheckLengthSheet(
+          form: form,
+          count: count,
+          unit: unit,
+          from: from,
+          today: today,
+          weekStart: weekStart,
+          once: once,
+        ),
+      ),
+    );
+  }
+
+  /// The last day of [count] [unit]s from [base] (EX): "today for 3 months"
+  /// from Dec 11 ends Mar 10. Months and years land on [base]'s day of the
+  /// month, clamped to the target month's length — Nov 30 and three months
+  /// is Feb 28, so the last day is Feb 27 — on calendar constructors over
+  /// date-only UTC days, never a `Duration` added to a midnight.
+  static DateTime lastDayOf(DateTime base, int count, TargetPeriod unit) {
+    final end = switch (unit) {
+      TargetPeriod.day => DateTime.utc(base.year, base.month, base.day + count),
+      TargetPeriod.week => DateTime.utc(
+        base.year,
+        base.month,
+        base.day + count * DateTime.daysPerWeek,
+      ),
+      TargetPeriod.month => _addMonths(base, count),
+      TargetPeriod.year => _addMonths(base, count * DateTime.monthsPerYear),
+    };
+    return DateTime.utc(end.year, end.month, end.day - 1);
+  }
+
+  /// The latest last day a check may have: today and
+  /// `CheckMetrics.untilMaxYears` years, the Until date picker's bound.
+  static DateTime untilBound(DateTime today) =>
+      _addMonths(today, CheckMetrics.untilMaxYears * DateTime.monthsPerYear);
+
+  static DateTime _addMonths(DateTime day, int months) {
+    final month = DateTime.utc(day.year, day.month + months);
+    final length = DateTime.utc(month.year, month.month + 1, 0).day;
+    return DateTime.utc(month.year, month.month, math.min(day.day, length));
+  }
+
+  @override
+  State<CalendarCheckLengthSheet> createState() =>
+      _CalendarCheckLengthSheetState();
+}
+
+class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
+  final FormHeaderHairline _hairline = FormHeaderHairline();
+  final CheckKeyboardReveal _reveal = CheckKeyboardReveal();
+  late final TextEditingController _count = TextEditingController(
+    text: '${widget.count}',
+  );
+  final FocusNode _focus = FocusNode();
+  final GlobalKey _readBackKey = GlobalKey();
+
+  late TargetPeriod _unit = widget.unit;
+
+  List<Widget> _readBackCandidates = const [];
+  Object? _readBackFor;
+
+  bool get _lasts => widget.form == CheckLengthForm.lasts;
+
+  DateTime get _from => widget.from ?? widget.today;
+
+  /// The number typed, or null while the field holds none.
+  int? get _value => int.tryParse(_count.text);
+
+  int get _ceiling => CheckMetrics.everyMaxOf(_unit);
+
+  @override
+  void initState() {
+    super.initState();
+    _count.addListener(_onChanged);
+    _focus.addListener(_onFocus);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reveal.insetChanged(
+      context,
+      _focus.hasFocus ? _readBackKey : null,
+      keep: _focus.hasFocus ? _focus.context : null,
+    );
+  }
+
+  @override
+  void dispose() {
+    _count.removeListener(_onChanged);
+    _focus.removeListener(_onFocus);
+    _count.dispose();
+    _focus.dispose();
+    _reveal.dispose();
+    _hairline.dispose();
+    super.dispose();
+  }
+
+  void _onChanged() => setState(() {});
+
+  /// The field reveals the read-back, not itself: the sentence under the
+  /// number says whether it is taken (BY) — as far as the field stays on
+  /// show.
+  void _onFocus() {
+    if (_focus.hasFocus) {
+      _reveal.afterFrame(context, _readBackKey, keep: _focus.context);
+    }
+  }
+
+  void _blur() => FocusManager.instance.primaryFocus?.unfocus();
+
+  /// Rewrites the field with the caret at its end, where the next typed
+  /// digit goes.
+  void _step(int by) {
+    final text = '${(_value ?? 0) + by}';
+    _count.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  /// A unit keeps the number typed and judges it against its own ceiling
+  /// (the look's D): nothing rewrites the number under the finger.
+  void _selectUnit(TargetPeriod unit) => setState(() => _unit = unit);
+
+  /// What the sheet says under the number and whether it holds Done: the
+  /// period or the last day the number makes, or why it is refused — no
+  /// number, past the unit's ceiling, a duration too long.
+  ({String text, bool held}) _readBack(CheckLabels labels) {
+    final l10n = labels.l10n;
+    final value = _value;
+    if (value == null || value < 1) {
+      return (text: l10n.calendarCheckTargetEmpty, held: true);
+    }
+    if (value > _ceiling) {
+      return (text: labels.lengthMax(_ceiling, _unit), held: true);
+    }
+    final today = widget.today;
+    if (_lasts) {
+      final last = CalendarCheckLengthSheet.lastDayOf(_from, value, _unit);
+      final tooLong = widget.once
+          ? last.difference(_from).inDays + 1 > CheckMetrics.onceMaxDays
+          : last.isAfter(CalendarCheckLengthSheet.untilBound(today));
+      if (tooLong) {
+        return (
+          text: l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
+          held: true,
+        );
+      }
+      return (text: labels.untilDayReadBack(last), held: false);
+    }
+    final periods = CalendarCheckPeriods.of(
+      CalendarCheck(
+        id: '',
+        period: _unit,
+        every: value,
+        startDay: _from,
+        createdAt: today,
+      ),
+      weekStart: widget.weekStart,
+    );
+    final start = periods.startOf(_from.isAfter(today) ? _from : today);
+    return (
+      text: labels.periodSpanReadBack(
+        start,
+        periods.endOf(start),
+        today: today,
+      ),
+      held: false,
+    );
+  }
+
+  /// Every read-back at its widest, in both forms, built again only when the
+  /// locale or the day moves.
+  List<Widget> _readBackCandidatesFor(CheckLabels labels) {
+    final key = (labels.l10n.localeName, widget.today);
+    if (key != _readBackFor) {
+      _readBackFor = key;
+      _readBackCandidates = [
+        for (final text in labels.lengthReadBackTemplates(widget.today))
+          _buildReadBack(text, error: false),
+      ];
+    }
+    return _readBackCandidates;
+  }
+
+  static Widget _buildReadBack(String text, {required bool error}) =>
+      FormCaption(
+        text: text,
+        error: error,
+        padding: FormMetrics.groupCaptionPadding,
+      );
+
+  void _done() {
+    final value = _value;
+    if (value == null) return;
+    _blur();
+    Navigator.of(context).pop((value, _unit));
+  }
+
+  Widget _buildUnit(
+    CheckLabels labels,
+    TargetPeriod unit, {
+    required bool live,
+  }) => FormMenuRow<TargetPeriod>(
+    glyph: Icons.date_range_rounded,
+    label: labels.l10n.calendarCheckLengthUnit,
+    value: labels.unitWord(unit),
+    valueTemplates: [
+      for (final each in TargetPeriod.values) labels.unitWord(each),
+    ],
+    selected: unit,
+    menuWidth: FormMetrics.menuWidth,
+    identifier: live ? SemanticsIds.checkLengthUnit : null,
+    items: [
+      for (final item in TargetPeriod.values)
+        FormMenuItem(
+          value: item,
+          label: labels.unitWord(item),
+          identifier: SemanticsIds.checkLengthUnitItem(item.name),
+        ),
+    ],
+    onSelected: live ? _selectUnit : null,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final labels = CheckLabels.fromCatalogue(l10n);
+    final clearance = math.max(
+      MediaQuery.viewInsetsOf(context).bottom,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
+    final readBack = _readBack(labels);
+    final value = _value ?? 0;
+    final label = _lasts
+        ? l10n.calendarCheckLengthLasts
+        : l10n.calendarCheckLengthEvery;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FormSheetHandle(),
+        FormSheetHeader(
+          leadingIcon: Icons.close_rounded,
+          leadingTooltip: l10n.cancel,
+          leadingIdentifier: SemanticsIds.checkLengthClose,
+          onLeading: () {
+            _blur();
+            Navigator.of(context).pop();
+          },
+          title: _lasts
+              ? l10n.calendarCheckDurationTitle
+              : l10n.calendarCheckRepeats,
+          stackTitleAtLargeText: true,
+          scrolled: _hairline.scrolled,
+          trailingInset: FormMetrics.headerActionInset,
+          trailing: FormHeaderTextButton(
+            label: l10n.eventDescriptionDone,
+            identifier: SemanticsIds.checkLengthDone,
+            onPressed: readBack.held ? null : _done,
+          ),
+        ),
+        Flexible(
+          child: _hairline.watch(
+            child: Semantics(
+              identifier: SemanticsIds.checkLengthBody,
+              child: SingleChildScrollView(
+                controller: _reveal.controller,
+                padding: EdgeInsets.fromLTRB(
+                  RowMetrics.groupInset,
+                  FormMetrics.bodyTop,
+                  RowMetrics.groupInset,
+                  FormMetrics.bodyBottom + clearance,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FormRowGroup(
+                      trailingGap: false,
+                      children: [
+                        FormStepperRow(
+                          label: label,
+                          // Bound whole, as the notice sheet's "Days before":
+                          // "La fiecare" at Romanian 2.0 would break beside
+                          // the stepper, so the stepper drops under it.
+                          widestLabel: label.replaceAll(' ', '\u00a0'),
+                          value: _count.text,
+                          widestValue: CheckMetrics.lengthTemplate,
+                          controller: _count,
+                          focusNode: _focus,
+                          maxDigits: CheckMetrics.lengthMaxDigits,
+                          fieldIdentifier: SemanticsIds.checkLengthField,
+                          decrementTooltip: l10n.categoryGoalLess,
+                          incrementTooltip: l10n.categoryGoalMore,
+                          decrementIdentifier: SemanticsIds.checkLengthLess,
+                          incrementIdentifier: SemanticsIds.checkLengthMore,
+                          onDecrement: value > 1
+                              ? () => _step(-CheckMetrics.targetStep)
+                              : null,
+                          onIncrement: value < _ceiling
+                              ? () => _step(CheckMetrics.targetStep)
+                              : null,
+                        ),
+                        CheckSizedRow(
+                          dividerIndent: FormMetrics.dividerIndentGlyph,
+                          candidates: [
+                            for (final unit in TargetPeriod.values)
+                              _buildUnit(labels, unit, live: false),
+                          ],
+                          child: _buildUnit(labels, _unit, live: true),
+                        ),
+                      ],
+                    ),
+                    FormCaptionSlot(
+                      key: _readBackKey,
+                      candidates: _readBackCandidatesFor(labels),
+                      child: Semantics(
+                        liveRegion: true,
+                        identifier: SemanticsIds.checkLengthReadBack,
+                        child: _buildReadBack(
+                          readBack.text,
+                          error: readBack.held,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

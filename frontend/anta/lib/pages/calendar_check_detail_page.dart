@@ -326,24 +326,27 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// Read as the menu opens: the switch's word from [check], the one the
   /// page holds in whatever state — paused only when readable and switched
   /// off, since one this build cannot read is held off unread — and
-  /// whether the list has room for a copy.
+  /// whether the list has room for a copy. A check that has ended judges
+  /// nothing more and notifies nothing (EW), so its switch is held in place.
   List<PopupMenuEntry<_CheckAction>> _menuItems(
     AppLocalizations l10n,
     CalendarCheck? check,
   ) {
-    final live = _canChange(_bloc.state);
+    final state = _bloc.state;
+    final live = _canChange(state);
+    final switchable = live && !(state is CheckDetailShown && state.ended);
     final paused = check != null && check.isReadable && !check.enabled;
     final canCopy = live && CalendarChecks.all.length < CheckMetrics.maxChecks;
     return [
       PopupMenuItem<_CheckAction>(
         value: paused ? _CheckAction.resume : _CheckAction.pause,
         height: AppTheme.menuItemHeight,
-        enabled: live,
+        enabled: switchable,
         child: FormMenuItemRow(
           identifier: SemanticsIds.checkDetailPause,
           icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
           label: paused ? l10n.calendarCheckResume : l10n.calendarCheckPause,
-          enabled: live,
+          enabled: switchable,
         ),
       ),
       PopupMenuItem<_CheckAction>(
@@ -434,7 +437,7 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
   /// hears it through the store, as every other write.
   Future<CheckLeaveOutOutcome> _leaveOut(
     CheckPeriodResult period, {
-    required TargetPeriod kind,
+    required PeriodShape kind,
     required bool leaveOut,
   }) {
     if (_checks.isClosed) return Future.value(CheckLeaveOutOutcome.refused);

@@ -31,6 +31,10 @@ class FormMenuItem<T> {
   /// Null keeps the one-line row.
   final String? caption;
 
+  /// A hairline above the item, setting it apart from the choices before it
+  /// (a check's Repeats: the four units, then Custom… and Doesn't repeat).
+  final bool dividerBefore;
+
   const FormMenuItem({
     required this.value,
     required this.label,
@@ -39,6 +43,7 @@ class FormMenuItem<T> {
     this.enabled = true,
     this.color,
     this.caption,
+    this.dividerBefore = false,
   });
 }
 
@@ -251,7 +256,9 @@ Future<T?> showFormMenu<T>(
       maxWidth: FormMetrics.menuMaxWidth,
     ),
     items: [
-      for (final item in items)
+      for (final item in items) ...[
+        if (item.dividerBefore)
+          const PopupMenuDivider(height: AppTheme.menuDividerHeight),
         FormMenuChoiceItem<T>(
           value: item.value,
           checked: item.value == selected,
@@ -266,17 +273,20 @@ Future<T?> showFormMenu<T>(
             color: item.enabled ? item.color : null,
           ),
         ),
+      ],
     ],
   );
 }
 
-/// [formMenuHeight] counting a captioned item at its two-line estimate, so a
-/// menu of choices with captions flips above its anchor when it would not
-/// fit below; the same number as [formMenuHeight] when none has one.
+/// [formMenuHeight] counting a captioned item at its two-line estimate and
+/// each divider before an item, so a menu flips above its anchor when it
+/// would not fit below; the same number as [formMenuHeight] when no item
+/// has either.
 double _formMenuHeightOf<T>(List<FormMenuItem<T>> items) => items.fold<double>(
   FormMetrics.menuPadding.vertical,
   (height, item) =>
       height +
+      (item.dividerBefore ? AppTheme.menuDividerHeight : 0) +
       (item.caption == null
           ? FormMetrics.menuRowHeight
           : FormMetrics.menuCaptionRowHeight),

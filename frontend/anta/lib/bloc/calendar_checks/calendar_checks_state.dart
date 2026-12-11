@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../constants/category_kinds.dart';
 import '../../models/calendar_appearance.dart';
+import '../../models/calendar_check.dart';
 import '../../models/calendar_check_report.dart';
 import '../../utils/calendar_check_periods.dart';
 
@@ -29,42 +30,85 @@ final class ChecksLoading extends ChecksState {
   List<Object?> get props => [timeframe];
 }
 
-/// One section of the Checks page's body (R, AA): the enabled checks judged
-/// per [period], in creation order, or — [period] null — the paused ones,
-/// a check made by a newer version among them.
+/// Which section of the Checks page a check is listed under, in the page's
+/// order (R, FB): the four calendar units, then a custom length, a one-time
+/// timeframe, the paused checks and, last, the ones that have ended.
+enum ChecksGroupKind {
+  day,
+  week,
+  month,
+  year,
+  custom,
+  once,
+  paused,
+  ended;
+
+  /// The group of a calendar check judged per [period].
+  static ChecksGroupKind of(TargetPeriod period) => switch (period) {
+    TargetPeriod.day => day,
+    TargetPeriod.week => week,
+    TargetPeriod.month => month,
+    TargetPeriod.year => year,
+  };
+}
+
+/// One section of the Checks page's body (R, AA, FB): the enabled checks
+/// judged per one calendar unit, a custom length or one timeframe, in
+/// creation order; the paused ones, a check made by a newer version among
+/// them; or the ones that have ended.
 final class ChecksGroup extends Equatable {
-  final TargetPeriod? period;
+  final ChecksGroupKind kind;
   final List<CheckSummary> summaries;
 
-  const ChecksGroup({required this.period, required this.summaries});
+  const ChecksGroup({required this.kind, required this.summaries});
 
-  bool get paused => period == null;
+  /// The unit of a calendar group, null for the other four: a heading
+  /// worded per unit reads it.
+  TargetPeriod? get period => switch (kind) {
+    ChecksGroupKind.day => TargetPeriod.day,
+    ChecksGroupKind.week => TargetPeriod.week,
+    ChecksGroupKind.month => TargetPeriod.month,
+    ChecksGroupKind.year => TargetPeriod.year,
+    ChecksGroupKind.custom ||
+    ChecksGroupKind.once ||
+    ChecksGroupKind.paused ||
+    ChecksGroupKind.ended => null,
+  };
 
-  /// [summaries] in the page's order (the pages spec §2.3): Every day ·
-  /// Every week · Every month · Every year · Paused, a group only when it
-  /// holds a check, the facade's order inside. A check that is not enabled
-  /// is in Paused and nowhere else; a blocked but enabled one stays in its
-  /// period's group, where its row says why.
+  bool get paused => kind == ChecksGroupKind.paused;
+
+  /// [summaries] in the page's order (the pages spec §2.3, the timeframes
+  /// spec §4): Every day · Every week · Every month · Every year · Custom
+  /// periods · One-time · Paused · Ended, a group only when it holds a
+  /// check, the facade's order inside. A check that has ended is in Ended
+  /// whatever else it is (FB); else one that is not enabled is in Paused and
+  /// nowhere else; a blocked but enabled one stays in its shape's group,
+  /// where its row says why.
   static List<ChecksGroup> of(List<CheckSummary> summaries) {
-    final byPeriod = {
-      for (final period in TargetPeriod.values) period: <CheckSummary>[],
+    final byKind = {
+      for (final kind in ChecksGroupKind.values) kind: <CheckSummary>[],
     };
-    final paused = <CheckSummary>[];
     for (final summary in summaries) {
-      final check = summary.check;
-      (check.enabled ? byPeriod[check.period]! : paused).add(summary);
+      byKind[_kindOf(summary)]!.add(summary);
     }
     return List.unmodifiable([
-      for (final MapEntry(key: period, value: listed) in byPeriod.entries)
+      for (final MapEntry(key: kind, value: listed) in byKind.entries)
         if (listed.isNotEmpty)
-          ChecksGroup(period: period, summaries: List.unmodifiable(listed)),
-      if (paused.isNotEmpty)
-        ChecksGroup(period: null, summaries: List.unmodifiable(paused)),
+          ChecksGroup(kind: kind, summaries: List.unmodifiable(listed)),
     ]);
   }
 
+  static ChecksGroupKind _kindOf(CheckSummary summary) {
+    final check = summary.check;
+    if (summary.ended) return ChecksGroupKind.ended;
+    if (!check.enabled) return ChecksGroupKind.paused;
+    if (check.once) return ChecksGroupKind.once;
+    if (!check.shape.isCalendar) return ChecksGroupKind.custom;
+    return ChecksGroupKind.of(check.period);
+  }
+
   @override
-  List<Object?> get props => [period, summaries];
+  List<Object?> get props => [kind, summaries];
 }
 
 /// What every state past loading knows: the timeframe on screen, the day it

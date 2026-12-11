@@ -613,6 +613,7 @@ void main() {
       'This pattern cannot be read',
       'This pattern takes too long on your events',
       'Made by a newer version',
+      'Ended',
     ]);
     for (final (locale, bad, slow) in const [
       (

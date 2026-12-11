@@ -35,6 +35,7 @@ import 'package:anta/models/calendar_check.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
 import 'package:anta/widgets/calendar_check_number_sheet.dart';
+import 'package:anta/widgets/calendar_check_length_sheet.dart';
 import 'package:anta/widgets/calendar_check_notice_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
@@ -957,6 +958,33 @@ void main() {
     expect(
       tester
           .getRect(find.bySemanticsIdentifier(SemanticsIds.checkNoticeReadBack))
+          .bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+      reason: 'the read-back ran under the gesture bar',
+    );
+  });
+
+  testWidgets('the checks\' length sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => CalendarCheckLengthSheet.show(
+        context,
+        form: CheckLengthForm.every,
+        count: 2,
+        unit: TargetPeriod.week,
+        today: DateTime.utc(2026, 12, 11),
+        weekStart: DateTime.monday,
+      ),
+    );
+
+    // Content-tall, the read-back last: exactly what a nav bar eats.
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+    expect(
+      tester
+          .getRect(find.bySemanticsIdentifier(SemanticsIds.checkLengthReadBack))
           .bottom,
       lessThanOrEqualTo(surface.height - navBar),
       reason: 'the read-back ran under the gesture bar',

@@ -1860,4 +1860,150 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('a custom shape (T6)', () {
+    // Two-week blocks from the week of 5 January 2026: the one of 7
+    // December holds today, the 25th of the year; the next, to 3 January,
+    // is still this year's by its middle day.
+    final twoWeeks = CalendarCheck(
+      id: 'c',
+      every: 2,
+      startDay: DateTime.utc(2026, 1, 5),
+      rules: const [rule],
+      createdAt: DateTime.utc(2025),
+    );
+
+    CheckPeriodResult block(
+      DateTime start,
+      CheckPeriodState state, {
+      bool running = false,
+    }) => CheckPeriodResult(
+      start: start,
+      end: DateTime.utc(start.year, start.month, start.day + 13),
+      state: state,
+      running: running,
+      rules: [
+        CheckRuleResult(
+          rule: rule,
+          value: 3,
+          target: rule.target,
+          state: CheckRuleState.open,
+        ),
+      ],
+      fraction: 0.6,
+    );
+
+    CheckHistoryYear yearOf(List<CheckPeriodResult> periods) =>
+        CheckHistoryYear(
+          year: 2026,
+          periods: periods,
+          kept: 1,
+          missed: 1,
+          excused: 0,
+        );
+
+    final late2026 = yearOf([
+      block(DateTime.utc(2026, 11, 9), CheckPeriodState.kept),
+      block(DateTime.utc(2026, 11, 23), CheckPeriodState.missed),
+      block(DateTime.utc(2026, 12, 7), CheckPeriodState.open, running: true),
+    ]);
+    final early2026 = yearOf([
+      block(DateTime.utc(2026, 1, 5), CheckPeriodState.kept),
+      block(DateTime.utc(2026, 1, 19), CheckPeriodState.missed),
+      block(DateTime.utc(2026, 12, 7), CheckPeriodState.open, running: true),
+    ]);
+
+    CheckDetailShown state(CheckHistoryYear year) => CheckDetailShown(
+      check: twoWeeks,
+      kind: twoWeeks.shape,
+      judged: twoWeeks,
+      today: today,
+      appearance: const CalendarAppearance(),
+      hapticFeedback: false,
+      categoriesRevision: 0,
+      now: year.periods.last,
+      since: DateTime.utc(2026, 1, 5),
+      complete: true,
+      allYears: const [2026],
+      yearShown: 2026,
+      year: year,
+    );
+
+    test('marks: one per period on its own slot of the year\'s listing, '
+        'oldest first, the periods to come after it, no axis', () {
+      final marks = CheckYearMarks.of(state(late2026), late2026, locale: 'en');
+      expect(marks.slots, 28);
+      expect(marks.axis, isEmpty);
+      expect(marks.toCome, 1);
+      expect(
+        {for (final m in marks.marks) m.slot: m.kind},
+        {
+          22: CheckMarkKind.kept,
+          23: CheckMarkKind.missed,
+          24: CheckMark.kindOf(late2026.periods.last),
+          25: CheckMarkKind.future,
+        },
+      );
+    });
+
+    test('marks follow the read\'s check, not a newer copy counted from '
+        'another day', () {
+      final moved = state(
+        late2026,
+      ).copyWith(check: twoWeeks.copyWith(startDay: DateTime.utc(2026, 1, 12)));
+      expect(
+        CheckYearMarks.of(
+          moved,
+          late2026,
+          locale: 'en',
+        ).marks.map((m) => m.slot),
+        containsAll([22, 23, 24]),
+      );
+    });
+
+    for (final (locale, scale) in const [
+      (Locale('en'), 1.0),
+      (Locale('de'), 2.0),
+      (Locale('ro'), 2.0),
+    ]) {
+      testWidgets('${locale.languageCode} at $scale: rows by period, headed '
+          'Periods, one height from the templates whatever ranges they '
+          'show', (tester) async {
+        final slots = <double>{};
+        for (final year in [late2026, early2026]) {
+          await pump(tester, state(year), locale: locale, scale: scale);
+          expect(tester.takeException(), isNull);
+          final labels = labelsOf(
+            AppLocalizations.of(tester.element(find.byType(Scaffold)))!,
+          );
+          await scrollTo(tester, byId(SemanticsIds.checkDetailStrip));
+          final heading = find.text(
+            FormSectionLabel.capitals(labels.periodsHeading),
+          );
+          await scrollTo(tester, heading);
+          expect(heading, findsOneWidget);
+          final strip = tester.widget<CalendarCheckYearStripRow>(
+            find.byType(CalendarCheckYearStripRow),
+          );
+          expect(strip.marks.slots, 28);
+          final start = year.periods.first.start;
+          await scrollTo(tester, byId(SemanticsIds.checkDetailPeriod(start)));
+          final row = tester.widget<CalendarCheckPeriodRow>(
+            find.byWidgetPredicate(
+              (w) => w is CalendarCheckPeriodRow && w.period.start == start,
+            ),
+          );
+          expect(
+            meterRow(tester, SemanticsIds.checkDetailPeriod(start)).label,
+            labels.periodLabel(row.period, twoWeeks.shape),
+          );
+          for (final element
+              in find.byType(CalendarCheckPeriodRow).evaluate()) {
+            slots.add((element.widget as CalendarCheckPeriodRow).height!);
+          }
+        }
+        expect(slots, hasLength(1));
+      });
+    }
+  });
 }

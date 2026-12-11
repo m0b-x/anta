@@ -1705,4 +1705,174 @@ void main() {
       expect(withEvidence.copyWith(), withEvidence);
     });
   });
+
+  group('custom timeframes (T6)', () {
+    CalendarCheck shaped(
+      String id, {
+      TargetPeriod period = TargetPeriod.week,
+      int every = 1,
+      bool once = false,
+      DateTime? startDay,
+      DateTime? endDay,
+    }) => CalendarCheck(
+      id: id,
+      period: period,
+      every: every,
+      once: once,
+      start: once ? CheckStart.date : CheckStart.firstEvent,
+      startDay: startDay,
+      endDay: endDay,
+      rules: const [CheckRule(target: 3)],
+      sortOrder: created,
+      createdAt: DateTime.utc(2026, 1, 1).add(Duration(minutes: created++)),
+    );
+
+    Future<CalendarCheckDetailBloc> openOn(CalendarCheck stored) async {
+      seed([stored, other]);
+      final bloc = detail(_RecordingService(), id: stored.id);
+      addTearDown(bloc.close);
+      await open(bloc);
+      await frames.drain();
+      return bloc;
+    }
+
+    test('kind is the read\'s shape, and the read\'s check is kept to place '
+        'its periods', () async {
+      final twoWeeks = shaped('two-weeks', every: 2, startDay: day(2026, 1, 5));
+      final bloc = await openOn(twoWeeks);
+      final state = shown(bloc);
+      expect(state.kind, const CheckShape(unit: TargetPeriod.week, every: 2));
+      expect(state.judged, twoWeeks);
+      expect(state.isYearly, isFalse);
+      expect(state.hasYearNav, isTrue);
+      expect(state.yearShown, 2026);
+      // Two-week blocks from the week of 5 January: 23 November – 6
+      // December holds today, 46 weeks on.
+      expect(state.now!.start, day(2026, 11, 23));
+      expect(state.now!.end, day(2026, 12, 6));
+      expect(state.periods.startOf(today), day(2026, 11, 23));
+    });
+
+    for (final (name, edit)
+        in <(String, CalendarCheck Function(CalendarCheck))>[
+          (
+            'a changed count',
+            (c) => c.copyWith(every: 2, startDay: day(2026, 1, 5)),
+          ),
+          ('a changed unit', (c) => c.copyWith(period: TargetPeriod.month)),
+          (
+            'made one-time',
+            (c) => c.copyWith(
+              once: true,
+              start: CheckStart.date,
+              startDay: day(2026, 11, 1),
+              endDay: day(2027, 1, 29),
+            ),
+          ),
+        ]) {
+      test('$name: held under the read\'s shape until the read under the '
+          'new one lands', () async {
+        final bloc = detail(_RecordingService(), slice: CheckMetrics.readSlice);
+        addTearDown(bloc.close);
+        frames.hold = true;
+        final states = await open(bloc);
+        await frames.drain();
+        expect(shown(bloc).kind, TargetPeriod.week);
+
+        final from = states.length;
+        final edited = edit(weekly);
+        expect(edited.shape, isNot(TargetPeriod.week));
+        seed([edited, other]);
+        await pumpEventQueue();
+        final remarked = states.sublist(from).cast<CheckDetailShown>();
+        expect(remarked, isNotEmpty);
+        for (final state in remarked) {
+          expect(state.reading, isTrue);
+          expect(state.check.shape, edited.shape);
+          expect(state.kind, TargetPeriod.week);
+          expect(state.check.shape != state.kind, isTrue);
+        }
+
+        await frames.drain();
+        expect(shown(bloc).reading, isFalse);
+        expect(shown(bloc).kind, edited.shape);
+        expect(shown(bloc).judged, edited);
+      });
+    }
+
+    test(
+      'a period of two years has no nav; its rows are its periods',
+      () async {
+        final bloc = await openOn(
+          shaped(
+            'two-years',
+            period: TargetPeriod.year,
+            every: 2,
+            startDay: day(2025, 1, 1),
+          ),
+        );
+        final state = shown(bloc);
+        expect(state.isYearly, isTrue);
+        expect(state.hasYearNav, isFalse);
+        expect(state.yearShown, isNull);
+        expect(state.year!.periods.map((p) => (p.start, p.end)), [
+          (day(2025, 1, 1), day(2026, 12, 31)),
+        ]);
+      },
+    );
+
+    test('a one-time check has no nav, no streak and no share', () async {
+      final bloc = await openOn(
+        shaped(
+          'once',
+          period: TargetPeriod.day,
+          once: true,
+          startDay: day(2026, 11, 1),
+          endDay: day(2027, 1, 29),
+        ),
+      );
+      final state = shown(bloc);
+      expect(state.kind.isOnce, isTrue);
+      expect(state.isYearly, isFalse);
+      expect(state.hasYearNav, isFalse);
+      expect(state.streak, 0);
+      expect(state.shareKept, isNull);
+      expect(state.now!.start, day(2026, 11, 1));
+      expect(state.year!.periods.single.start, day(2026, 11, 1));
+      expect(state.until, day(2027, 1, 29));
+      expect(state.ended, isFalse);
+    });
+
+    test('an ended check: its nav starts on its last period\'s year, and '
+        'steps no further', () async {
+      final bloc = await openOn(shaped('ended', endDay: day(2025, 6, 18)));
+      final state = shown(bloc);
+      expect(state.ended, isTrue);
+      // The week of Wednesday 18 June 2025, Monday-first.
+      expect(state.until, day(2025, 6, 22));
+      expect(state.now, isNull);
+      expect(state.allYears, [2025]);
+      expect(state.yearShown, 2025);
+      expect(state.runningYear, 2025);
+      expect(state.isHome, isTrue);
+      expect(state.canStepForward, isFalse);
+      expect(state.year!.periods.last.end, day(2025, 6, 22));
+      bloc.add(const CheckDetailYearStepped(1));
+      await pumpEventQueue();
+      expect(shown(bloc).yearShown, 2025);
+      expect(shown(bloc).reading, isFalse);
+    });
+
+    test('a last day before the first period (FH): ended, with no year, '
+        'never an error', () async {
+      final bloc = await openOn(shaped('none', endDay: day(2024, 3, 1)));
+      final state = shown(bloc);
+      expect(state.block, isNull);
+      expect(state.ended, isTrue);
+      expect(state.until, day(2024, 3, 1));
+      expect(state.allYears, isEmpty);
+      expect(state.year, isNull);
+      expect(state.hasYearNav, isFalse);
+    });
+  });
 }

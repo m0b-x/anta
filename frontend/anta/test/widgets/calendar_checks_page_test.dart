@@ -1889,6 +1889,167 @@ void main() {
     });
   });
 
+  group('custom timeframes (FB, the timeframes spec §4)', () {
+    CalendarCheck shaped(
+      String id, {
+      TargetPeriod period = TargetPeriod.week,
+      int every = 1,
+      bool once = false,
+      DateTime? startDay,
+      DateTime? endDay,
+      bool enabled = true,
+      CheckRule rule = const CheckRule(target: 3),
+    }) => CalendarCheck(
+      id: id,
+      period: period,
+      every: every,
+      once: once,
+      rules: [rule],
+      start: startDay == null ? CheckStart.firstEvent : CheckStart.date,
+      startDay: startDay,
+      endDay: endDay,
+      enabled: enabled,
+      sortOrder: created,
+      createdAt: DateTime.utc(2026, 1, 1).add(Duration(minutes: created++)),
+    );
+
+    testWidgets('Custom periods and One-time after Every year, then Paused, '
+        'Ended last; an ended row wears the stop glyph, says when it ended '
+        'and still opens', (tester) async {
+      seed([
+        shaped('ended', endDay: DateTime.utc(2026, 11, 20)),
+        shaped(
+          'once',
+          once: true,
+          period: TargetPeriod.day,
+          startDay: DateTime.utc(2026, 12, 1),
+          endDay: DateTime.utc(2027, 2, 28),
+          rule: const CheckRule(target: 60),
+        ),
+        shaped(
+          'three-days',
+          period: TargetPeriod.day,
+          every: 3,
+          startDay: DateTime.utc(2026, 12, 1),
+        ),
+        shaped('paused', enabled: false),
+        shaped('yearly', period: TargetPeriod.year),
+        shaped('monthly', period: TargetPeriod.month),
+        shaped('weekly'),
+        shaped('daily', period: TargetPeriod.day, rule: const CheckRule()),
+      ]);
+      await open(tester, surface: const Size(360, 1800));
+      expect(tester.takeException(), isNull);
+      var previous = double.negativeInfinity;
+      for (final text in [
+        en.calendarCheckEveryDay,
+        en.calendarCheckEveryWeek,
+        en.calendarCheckEveryMonth,
+        en.calendarCheckEveryYear,
+        en.calendarCheckCustomSection,
+        en.calendarCheckOnceSection,
+        en.calendarCheckPausedSection,
+        en.calendarCheckEndedSection,
+      ]) {
+        expect(sectionLabel(text), findsOneWidget, reason: text);
+        final top = tester.getTopLeft(sectionLabel(text)).dy;
+        expect(top, greaterThan(previous), reason: text);
+        previous = top;
+      }
+      previous = double.negativeInfinity;
+      for (final id in [
+        'daily',
+        'weekly',
+        'monthly',
+        'yearly',
+        'three-days',
+        'once',
+        'paused',
+        'ended',
+      ]) {
+        final top = tester.getTopLeft(byId(SemanticsIds.checksRow(id))).dy;
+        expect(top, greaterThan(previous), reason: id);
+        previous = top;
+      }
+
+      final strip = tester.widget<CalendarCheckStrip>(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('three-days')),
+          matching: find.byType(CalendarCheckStrip),
+        ),
+      );
+      expect(strip.slots, 4, reason: 'a week holds two 3-day periods');
+      expect(strip.marks, isNotEmpty);
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('once')),
+          matching: find.byType(CalendarCheckStrip),
+        ),
+        findsNothing,
+        reason: 'a one-time check is always its one period\'s meter',
+      );
+
+      final ended = tester.widget<CalendarCheckListRow>(
+        find.byWidgetPredicate(
+          (w) => w is CalendarCheckListRow && w.summary.check.id == 'ended',
+        ),
+      );
+      expect(ended.summary.ended, isTrue);
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('ended')),
+          matching: find.byIcon(Icons.stop_circle_outlined),
+        ),
+        findsOneWidget,
+      );
+      final labels = CheckLabels(en, categories: const []);
+      final spoken = labels.spoken(
+        ended.summary,
+        ended.timeframe,
+        today: ended.today,
+      );
+      expect(
+        spoken.replaceAll(' ', ' '),
+        endsWith('. Ended November 22, 2026.'),
+      );
+      final data = dataOf(tester, SemanticsIds.checksRow('ended'));
+      expect(data.label, spoken);
+      expect(data.flagsCollection.isButton, isTrue);
+    });
+
+    testWidgets('the count line skips a check that has ended, even over a '
+        'timeframe that holds its last period', (tester) async {
+      seed([
+        shaped('kept'),
+        shaped('missed', rule: const CheckRule(target: 10)),
+        // Its last period is last week, which the gym kept.
+        shaped('ended', endDay: DateTime.utc(2026, 12, 2)),
+      ]);
+      await open(tester);
+      await tester.tap(byId(SemanticsIds.checksNavPrevious));
+      await settle(tester);
+      final state = checksOf(tester).state as ChecksReady;
+      final ended = state.summaries.singleWhere((s) => s.check.id == 'ended');
+      expect(ended.ended, isTrue);
+      expect(ended.periods, isNotEmpty, reason: 'its last week is listed');
+      expect(ended.tally, isNull);
+      expect(state.groups.last.kind, ChecksGroupKind.ended);
+      final labels = CheckLabels(en, categories: const []);
+      expect(
+        navOf(tester).subtitle,
+        labels.countLine(kept: 1, missed: 1, open: 0),
+      );
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.checksRow('ended')),
+          matching: find.byIcon(Icons.check_circle_rounded),
+        ),
+        findsOneWidget,
+        reason: 'over its periods its own form and state',
+      );
+    });
+  });
+
   group('the list\'s look', () {
     for (final (locale, l10n) in [
       (const Locale('en'), en as AppLocalizations),

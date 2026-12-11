@@ -298,15 +298,12 @@ class CalendarCheckService {
   /// [end] is still one of its periods: a length or a first day edited
   /// elsewhere moves the blocks under an open sheet. A one-time check is
   /// never left out (FE): its one period is the whole check.
-  ///
-  /// [kind] is `covariant` so a fake store written when it was a
-  /// `TargetPeriod` still overrides this.
   Future<CheckWriteOutcome> leaveOut(
     String id, {
     required DateTime start,
     required DateTime end,
     required bool leaveOut,
-    required covariant PeriodShape kind,
+    required PeriodShape kind,
   }) {
     return _rewrite(id, (stored) {
       final shape = stored.shape;

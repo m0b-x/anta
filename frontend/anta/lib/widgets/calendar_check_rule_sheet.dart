@@ -50,8 +50,8 @@ class CalendarCheckRuleSheet extends StatefulWidget {
   final CheckRule? initial;
 
   /// The check's period, which a `days` target is judged against and the
-  /// read-back names.
-  final TargetPeriod period;
+  /// read-back names — a custom length's or a one-time timeframe's too.
+  final PeriodShape period;
 
   /// False on a check's only rule: Remove stays, disabled.
   final bool canRemove;
@@ -71,7 +71,7 @@ class CalendarCheckRuleSheet extends StatefulWidget {
   static Future<CheckRuleSheetResult?> show(
     BuildContext context, {
     required CheckRule? initial,
-    required TargetPeriod period,
+    required PeriodShape period,
     required bool canRemove,
     required CheckReportInput input,
   }) {

@@ -49,7 +49,7 @@ class CalendarCheckRuleRow extends FormDividedRow {
   final CheckPeriodResult period;
 
   /// What the check is judged per: "2 more by Sunday" or "by Dec 31".
-  final TargetPeriod kind;
+  final PeriodShape kind;
 
   /// Date-only UTC: the running period's last day says "today".
   final DateTime today;
@@ -188,7 +188,7 @@ class CalendarCheckRuleCaptionLines {
     BuildContext context, {
     required CheckRuleResult result,
     required CheckPeriodResult period,
-    required TargetPeriod kind,
+    required PeriodShape kind,
     required DateTime today,
     required CheckLabels labels,
     required double bodyWidth,

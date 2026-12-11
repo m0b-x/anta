@@ -2726,7 +2726,111 @@ void main() {
           ).colorScheme.onSurfaceVariant,
         );
         const defaults = FormMenuItem(value: 1, label: 'A');
-        expect((defaults.enabled, defaults.color), (true, null));
+        expect(
+          (defaults.enabled, defaults.color, defaults.dividerBefore),
+          (true, null, false),
+        );
+        expect(find.byType(PopupMenuDivider), findsNothing);
+      });
+
+      /// A menu of two items, the second set apart by a divider when
+      /// [divided], opened from a 48 dp anchor whose room below holds the
+      /// two rows and the padding with [spare] dp left over.
+      Future<void> openDivided(
+        WidgetTester tester, {
+        required bool divided,
+        double spare = 200,
+      }) async {
+        picked = null;
+        const anchorHeight = 48.0;
+        final room = formMenuHeight(2) + spare;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: LayoutBuilder(
+                builder: (context, constraints) => Stack(
+                  children: [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: constraints.maxHeight - room - anchorHeight,
+                      height: anchorHeight,
+                      child: Builder(
+                        builder: (context) => TextButton(
+                          onPressed: () async {
+                            picked = await showFormMenu<String>(
+                              context,
+                              selected: 'unit',
+                              menuWidth: FormMetrics.menuWidth,
+                              items: [
+                                const FormMenuItem(
+                                  value: 'unit',
+                                  label: 'Every week',
+                                  identifier: 'menu-unit',
+                                ),
+                                FormMenuItem(
+                                  value: 'custom',
+                                  label: 'Custom…',
+                                  identifier: 'menu-custom',
+                                  dividerBefore: divided,
+                                ),
+                              ],
+                            );
+                          },
+                          child: const Text('Open'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('dividerBefore draws one menu divider right before its '
+          'item, and the item still picks', (tester) async {
+        await openDivided(tester, divided: true);
+        final divider = find.byType(PopupMenuDivider);
+        expect(divider, findsOneWidget);
+        expect(
+          tester.widget<PopupMenuDivider>(divider).height,
+          AppTheme.menuDividerHeight,
+        );
+        final unit = tester.getRect(find.text('Every week'));
+        final custom = tester.getRect(find.text('Custom…'));
+        final line = tester.getRect(divider);
+        expect(line.top, greaterThanOrEqualTo(unit.bottom));
+        expect(line.bottom, lessThanOrEqualTo(custom.top));
+        expect(dataOf(tester, 'menu-custom').role, SemanticsRole.menuItemRadio);
+
+        await tester.tap(find.text('Custom…'));
+        await tester.pumpAndSettle();
+        expect(picked, 'custom');
+      });
+
+      testWidgets('the divider counts in the flip: a menu that fits below '
+          'without it opens above with it', (tester) async {
+        final spare = AppTheme.menuDividerHeight / 2;
+        await openDivided(tester, divided: false, spare: spare);
+        final anchor = tester.getRect(find.text('Open'));
+        expect(
+          tester.getRect(find.text('Every week')).top,
+          greaterThan(anchor.bottom),
+          reason: 'it fits below without the divider',
+        );
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+
+        await openDivided(tester, divided: true, spare: spare);
+        expect(
+          tester.getRect(find.text('Custom…')).bottom,
+          lessThan(tester.getRect(find.text('Open')).top),
+          reason: 'with the divider it does not, and flips above',
+        );
       });
     });
 

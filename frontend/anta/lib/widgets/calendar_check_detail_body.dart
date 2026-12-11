@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bloc/calendar_checks/calendar_check_detail_bloc.dart';
 import '../constants/calendar_check_metrics.dart';
+import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
+import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
 import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_row_state.dart';
@@ -18,6 +20,7 @@ import 'calendar_check_rule_row.dart';
 import 'calendar_check_year_list.dart';
 import 'form_rows.dart';
 import 'report_category_group.dart' show reportCaptionStyleOf;
+import 'report_detail_cues.dart' show reportDetailHint;
 import 'report_detail_scroll.dart';
 import 'report_group_stack.dart' show EndSlackSliver;
 
@@ -25,7 +28,9 @@ import 'report_group_stack.dart' show EndSlackSliver;
 /// from its bloc's [state] alone: the page computes no verdict and reads no
 /// service. Loading is empty, saying so once it lasts; a blocked check is
 /// its block's words; a check whose first period is still to come says from
-/// when it counts; otherwise Now, So far and a year of periods.
+/// when it counts; otherwise Now, So far and a year of periods. A check
+/// that has ended says so in place of Now; a one-time check draws its
+/// timeframe in place of So far and the year (FE).
 ///
 /// The geometry is `ReportDetailScroll`'s — the groups inset from the
 /// page's edges, padded above the larger of the keyboard and the system
@@ -76,6 +81,11 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   final ReportDetailCaptionLines _streakLines = ReportDetailCaptionLines();
   final ReportDetailCaptionLines _keptLines = ReportDetailCaptionLines();
   final ReportDetailCaptionLines _sinceLines = ReportDetailCaptionLines();
+
+  /// Until, Ended and From: the Since row's templates, apart from it so the
+  /// Counts from row beside them keeps its own measure.
+  final ReportDetailCaptionLines _dateLines = ReportDetailCaptionLines();
+  final ReportDetailCaptionLines _lengthLines = ReportDetailCaptionLines();
   final CheckDetailHeadingHeight _nowHeading = CheckDetailHeadingHeight();
   final CalendarCheckYearList _yearList = CalendarCheckYearList();
 
@@ -117,7 +127,10 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
 
   /// The year the body draws, null where it draws none.
   static CheckHistoryYear? _yearOf(CheckDetailState state) =>
-      state is CheckDetailShown && state.block == null && state.now != null
+      state is CheckDetailShown &&
+          state.block == null &&
+          !state.kind.isOnce &&
+          (state.now != null || state.ended)
       ? state.year
       : null;
 
@@ -229,9 +242,26 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     final block = state.block;
     final now = state.now;
     final width = constraints.maxWidth;
+    final once = state.kind.isOnce;
     final List<Widget> before;
     if (block != null) {
       before = [_group(_BlockRow(block: block, labels: widget.labels))];
+    } else if (once) {
+      // FE: the timeframe's rules — once ended, the one period's last
+      // figures — then the timeframe itself, in place of So far and a year.
+      final period = now ?? (state.ended ? _onePeriod(state) : null);
+      before = [
+        if (period != null)
+          ..._now(context, state, period, width)
+        else if (!state.ended)
+          _group(_countsFrom(context, l10n, state, width)),
+        ..._timeframe(context, l10n, state, now ?? _onePeriod(state), width),
+      ];
+    } else if (state.ended) {
+      before = [
+        _group(_ended(context, l10n, state, width)),
+        ..._soFar(context, l10n, state, null, width),
+      ];
     } else if (now == null) {
       before = [_group(_countsFrom(context, l10n, state, width))];
     } else {
@@ -241,7 +271,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
       ];
     }
     final year = state.year;
-    final drawsYear = block == null && now != null;
+    final drawsYear = block == null && !once && (now != null || state.ended);
     final drawn = drawsYear && year != null
         ? _yearList.slivers(
             context,
@@ -306,7 +336,8 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   }
 
   /// Now (§3.2): the running period's name with the check's state word,
-  /// and one rule row per rule.
+  /// and one rule row per rule. A one-time check that has ended draws its
+  /// one period here under "Ended" (the look's K as amended).
   List<Widget> _now(
     BuildContext context,
     CheckDetailShown state,
@@ -319,7 +350,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     final word = labels.stateWord(
       paused ? CheckRowState.paused : checkPeriodRowState(now),
     );
-    final name = labels.runningPeriodName(kind);
+    final name = labels.runningPeriodName(kind, ended: state.ended);
     final open = widget.onOpenPeriod;
     return [
       SliverToBoxAdapter(
@@ -366,13 +397,14 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   }
 
   /// So far (§3.3): the streak, the share kept and the first period's
-  /// start, each row sized over its templates from the first frame, so a
-  /// figure landing later moves nothing.
+  /// start, then the last period's end for a check with one (EW), each row
+  /// sized over its templates from the first frame, so a figure landing
+  /// later moves nothing. [now] is null once the check has ended.
   List<Widget> _soFar(
     BuildContext context,
     AppLocalizations l10n,
     CheckDetailShown state,
-    CheckPeriodResult now,
+    CheckPeriodResult? now,
     double width,
   ) {
     final labels = widget.labels;
@@ -414,7 +446,8 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
                   share: state.shareKept,
                   period: period,
                   open:
-                      now.state == CheckPeriodState.open && state.check.enabled,
+                      now?.state == CheckPeriodState.open &&
+                      state.check.enabled,
                 ),
               ),
               captionLines: _keptLines.measure(
@@ -440,11 +473,141 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
               ),
               identifier: SemanticsIds.checkDetailSince,
             ),
+            if (state.until case final until?)
+              _dateRow(
+                context,
+                state,
+                glyph: Icons.keyboard_tab_rounded,
+                label: l10n.calendarCheckUntil,
+                day: until,
+                width: width,
+                identifier: SemanticsIds.checkDetailUntil,
+              ),
           ],
         ),
       ),
     ];
   }
+
+  /// A check that has ended, in place of Now (EW, the look's J): the day
+  /// its last period ended.
+  Widget _ended(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckDetailShown state,
+    double width,
+  ) => _dateRow(
+    context,
+    state,
+    glyph: Icons.stop_circle_outlined,
+    label: l10n.calendarCheckStateEnded,
+    day: state.until,
+    width: width,
+    identifier: SemanticsIds.checkDetailEnded,
+  );
+
+  /// A read row of a date, its lines from the Since row's templates.
+  Widget _dateRow(
+    BuildContext context,
+    CheckDetailShown state, {
+    required IconData glyph,
+    required String label,
+    required DateTime? day,
+    required double width,
+    required String identifier,
+  }) {
+    final labels = widget.labels;
+    return ReportDetailReadRow(
+      glyph: glyph,
+      label: label,
+      value: day == null ? '' : labels.longDate(day),
+      captionLines: _dateLines.measure(
+        context,
+        width: _glyphWidth(context, width),
+        subject: (labels, state.today.year),
+        templates: () => labels.longDateTemplates(
+          state.today,
+          widest: _ruleLines.widestIn(context),
+        ),
+      ),
+      identifier: identifier,
+    );
+  }
+
+  /// A one-time check's one period, as its history holds it: null before
+  /// its first day and until the year holding it is read.
+  static CheckPeriodResult? _onePeriod(CheckDetailShown state) =>
+      state.year?.periods.lastOrNull;
+
+  /// A one-time check's Timeframe (FE): its first and last day, its length
+  /// in days (M), and What counted, which opens the period's sheet — held
+  /// in place while there is no judged period to open.
+  List<Widget> _timeframe(
+    BuildContext context,
+    AppLocalizations l10n,
+    CheckDetailShown state,
+    CheckPeriodResult? period,
+    double width,
+  ) {
+    final labels = widget.labels;
+    final open = widget.onOpenPeriod;
+    final days = state.kind.onceDays!;
+    final opens = open != null && period != null;
+    return [
+      SliverToBoxAdapter(
+        child: CheckDetailHeading(text: l10n.calendarCheckTimeframe),
+      ),
+      SliverToBoxAdapter(
+        child: FormRowGroup(
+          children: [
+            _dateRow(
+              context,
+              state,
+              glyph: Icons.start_rounded,
+              label: l10n.calendarCheckFrom,
+              day: state.since,
+              width: width,
+              identifier: SemanticsIds.checkDetailFrom,
+            ),
+            _dateRow(
+              context,
+              state,
+              glyph: Icons.keyboard_tab_rounded,
+              label: l10n.calendarCheckUntil,
+              day: state.until,
+              width: width,
+              identifier: SemanticsIds.checkDetailUntil,
+            ),
+            ReportDetailReadRow(
+              glyph: Icons.date_range_rounded,
+              label: l10n.calendarCheckLength,
+              value: labels.lengthValue(days),
+              captionLines: _lengthLines.measure(
+                context,
+                width: _glyphWidth(context, width),
+                subject: labels,
+                templates: () => [labels.lengthValue(_lengthTemplate)],
+              ),
+              identifier: SemanticsIds.checkDetailLength,
+            ),
+            FormPickerRow(
+              glyph: Icons.checklist_rounded,
+              label: l10n.calendarCheckWhatCounted,
+              onTap: opens ? () => open(period) : null,
+              enabled: period != null,
+              semanticsHint: reportDetailHint(ReportLabels(l10n), opens: opens),
+              identifier: SemanticsIds.checkDetailWhatCounted,
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// The longest a one-time timeframe runs, in 8s: its Length row's lines.
+  static final int _lengthTemplate = int.parse(
+    ReportMetrics.goalTemplateDigit * '${CheckMetrics.onceMaxDays}'.length,
+  );
 
   static double _glyphWidth(BuildContext context, double width) =>
       ReportDetailScroll.glyphRowTextWidth(

@@ -10,12 +10,16 @@ import 'package:anta/models/calendar_check.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/services/event_time_formatter.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
+import 'package:anta/widgets/calendar_check_length_sheet.dart';
 import 'package:anta/widgets/calendar_check_notice_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/widgets/calendar_check_sheet_parts.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/form_rows.dart';
+
+import 'calendar_check_length_robot.dart';
 
 /// What `CalendarCheckEditorSheet.show` resolved to.
 class CheckEditorOutcome {
@@ -270,6 +274,90 @@ class CheckEditorRobot {
     SemanticsIds.checkEditorStart,
     SemanticsIds.checkEditorStartItem(start.name),
   );
+
+  /// The Repeats item [name] — `day` … `year`, `custom`, `once`. Custom…
+  /// leaves the length sheet open.
+  Future<void> pickRepeats(String name) => pick(
+    SemanticsIds.checkEditorPeriod,
+    SemanticsIds.checkEditorPeriodItem(name),
+  );
+
+  /// The Until item [name] — `none`, `date`, `duration`. A date… leaves the
+  /// date picker open, a duration… the length sheet.
+  Future<void> pickUntil(String name) => pick(
+    SemanticsIds.checkEditorUntil,
+    SemanticsIds.checkEditorUntilItem(name),
+  );
+
+  /// The open menu's item [id]: its menu row, for its tick and its state.
+  FormMenuChoiceItem<Object?> menuItem(String id) =>
+      tester.widget<FormMenuChoiceItem<Object?>>(
+        find.ancestor(
+          of: find.bySemanticsIdentifier(id),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is FormMenuChoiceItem,
+          ),
+        ),
+      );
+
+  /// The open menu's item [id]'s words.
+  String menuLabel(String id) => (menuItem(id).child! as FormMenuItemRow).label;
+
+  Future<void> dismissMenu() async {
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+  }
+
+  bool get lengthSheetOpen =>
+      find.byType(CalendarCheckLengthSheet).evaluate().isNotEmpty;
+
+  /// Every [count] [unit]s through Custom… and the length sheet's Done.
+  Future<void> repeatEvery(int count, TargetPeriod unit) async {
+    await pickRepeats('custom');
+    final length = CheckLengthRobot(tester);
+    await length.pickUnit(unit);
+    await length.type('$count');
+    await length.done();
+  }
+
+  /// A duration of [count] [unit]s through A duration… and Done.
+  Future<void> lastFor(int count, TargetPeriod unit) async {
+    await pickUntil('duration');
+    final length = CheckLengthRobot(tester);
+    await length.pickUnit(unit);
+    await length.type('$count');
+    await length.done();
+  }
+
+  // --- The Period read-back ---------------------------------------------------
+
+  FormCaption get _readBack =>
+      tester.widget<Semantics>(carrier(SemanticsIds.checkEditorReadBack)).child!
+          as FormCaption;
+
+  /// The read-back's words, its no-break spaces made plain.
+  String get readBack => plain(_readBack.text);
+
+  bool get readBackIsError => _readBack.error;
+
+  Finder get readBackSlot => find
+      .ancestor(
+        of: carrier(SemanticsIds.checkEditorReadBack),
+        matching: find.byType(FormCaptionSlot),
+      )
+      .first;
+
+  /// The scroll view's column: what a part's place within the form is read
+  /// against, whatever the scroll.
+  Finder get formColumn => find
+      .descendant(
+        of: find.descendant(
+          of: _sheet,
+          matching: find.byType(SingleChildScrollView),
+        ),
+        matching: find.byType(Column),
+      )
+      .first;
 
   bool get datePickerOpen =>
       find.byType(CalendarDatePickerSheet).evaluate().isNotEmpty;

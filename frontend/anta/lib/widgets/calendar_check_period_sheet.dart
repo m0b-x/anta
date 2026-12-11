@@ -66,7 +66,9 @@ class CalendarCheckPeriodSheet extends StatefulWidget {
   /// sheet ([CheckDetailShown.kind]). The sheet is one period of one kind:
   /// its title, its action's words and its rule rows read this, never the
   /// check's newest period, and a read landed under another kind closes it.
-  final TargetPeriod kind;
+  /// A one-time check's sheet has no action: its one period is never left
+  /// out (FE).
+  final PeriodShape kind;
 
   /// The calendar's event of an id; null for one it no longer holds, whose
   /// row then opens nothing.
@@ -87,7 +89,7 @@ class CalendarCheckPeriodSheet extends StatefulWidget {
     BuildContext context, {
     required StateStreamable<CheckDetailState> states,
     required CheckPeriodResult period,
-    required TargetPeriod kind,
+    required PeriodShape kind,
     required CalendarEvent? Function(String eventId) eventOf,
     required Future<CheckLeaveOutOutcome> Function(bool leaveOut) onLeaveOut,
     required void Function(CalendarEvent event, DateTime day) onOpenEvent,
@@ -222,13 +224,22 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
       );
     }
     return _shownTitle ??
-        (
-          today: CalendarCheckPeriods(
-            widget.kind,
-            weekStart: widget.period.start.weekday,
-          ).middleOf(widget.period.start),
-          revision: CalendarCategories.revision,
-        );
+        (today: _middleDay, revision: CalendarCategories.revision);
+  }
+
+  /// The period's middle day; a custom or one-time period's from its own
+  /// ends, since its unit alone does not say where it ends.
+  DateTime get _middleDay {
+    final kind = widget.kind;
+    final start = widget.period.start;
+    if (kind is TargetPeriod) {
+      return CalendarCheckPeriods(
+        kind,
+        weekStart: start.weekday,
+      ).middleOf(start);
+    }
+    final days = CalendarCheckPeriods.dayCount(start, widget.period.end);
+    return DateTime.utc(start.year, start.month, start.day + (days - 1) ~/ 2);
   }
 
   CheckLabels _labelsFor(AppLocalizations l10n, int revision) {
@@ -412,8 +423,8 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     );
   }
 
-  /// Empty until this period's evidence lands: the action first, then one
-  /// group per rule.
+  /// Empty until this period's evidence lands: the action first — none for
+  /// a one-time check — then one group per rule.
   List<Widget> _body(
     BuildContext context,
     AppLocalizations l10n,
@@ -424,9 +435,14 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     final evidence = _evidenceIn(state);
     if (state is! CheckDetailShown || evidence == null) return const [];
     return [
-      SliverToBoxAdapter(
-        child: _action(l10n, evidence, held: state.check.period != widget.kind),
-      ),
+      if (!widget.kind.isOnce)
+        SliverToBoxAdapter(
+          child: _action(
+            l10n,
+            evidence,
+            held: state.check.shape != widget.kind,
+          ),
+        ),
       for (var i = 0; i < evidence.rules.length; i++)
         ..._rule(context, l10n, labels, state, evidence, i, width),
     ];
@@ -444,7 +460,7 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     required bool held,
   }) {
     final excused = evidence.period.state == CheckPeriodState.excused;
-    final kind = widget.kind.name;
+    final kind = widget.kind.selectName;
     final leaveOut = FormActionRow(
       glyph: Icons.remove_circle_outline_rounded,
       label: l10n.calendarCheckLeaveOut(kind),

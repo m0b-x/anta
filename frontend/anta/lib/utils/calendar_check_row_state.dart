@@ -17,12 +17,22 @@ enum CheckRowState {
   badPattern,
   slowPattern,
   newerVersion,
+
+  /// A check that has ended, over a timeframe that holds none of its
+  /// periods (EW): the row says the day it ended on a bare track.
+  ended,
 }
 
 /// The state [summary]'s row wears in [form], or null where the row has no
 /// one state: a timeframe before the check began, or a strip over a past
 /// timeframe, whose caption and marks tell it. A block wins over a pause,
 /// because a paused check that cannot be judged still needs the user.
+///
+/// A check that has ended is [CheckRowState.ended] over a timeframe that
+/// lists none of its periods, whether paused or not (FB) — a one-time one
+/// its judged period's verdict instead, which it keeps saying (FE). Over a
+/// timeframe that holds its periods it wears what its shape's row wears
+/// there, as the caption words it.
 CheckRowState? checkRowStateOf(CheckSummary summary, CheckRowForm form) {
   switch (summary.block) {
     case CheckBlock.needsCategory:
@@ -36,8 +46,13 @@ CheckRowState? checkRowStateOf(CheckSummary summary, CheckRowForm form) {
     case null:
       break;
   }
-  if (!summary.check.enabled) return CheckRowState.paused;
   final focus = summary.focus;
+  if (summary.ended && summary.periods.isEmpty) {
+    return summary.check.once && focus != null
+        ? checkPeriodRowState(focus)
+        : CheckRowState.ended;
+  }
+  if (!summary.check.enabled) return CheckRowState.paused;
   if (summary.periods.isEmpty || focus == null) return null;
   if (form != CheckRowForm.onePeriod && !focus.running) return null;
   return checkPeriodRowState(focus);

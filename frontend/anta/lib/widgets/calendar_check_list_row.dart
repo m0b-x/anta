@@ -25,8 +25,9 @@ import 'report_detail_cues.dart';
 /// end, the caption, and the meter of the one period the timeframe holds
 /// (form 1) or a [CalendarCheckStrip] of its periods (forms 2 and 3).
 ///
-/// A paused check is dimmed by parts — the name and the fills — never by an
-/// `Opacity` over the row, so its caption keeps full ink (default M).
+/// A paused check, and one that has ended, is dimmed by parts — the name
+/// and the fills — never by an `Opacity` over the row, so its caption keeps
+/// full ink (default M, the timeframes spec's I).
 class CalendarCheckListRow extends FormDividedRow {
   const CalendarCheckListRow({
     super.key,
@@ -75,11 +76,12 @@ class CalendarCheckListRow extends FormDividedRow {
     CheckBlock.unreadable || null => false,
   };
 
-  /// The form [check]'s row takes on [scale]: a check this build cannot read
-  /// has no periods to draw and wears a bare track (form 1).
+  /// The form [check]'s row takes on [scale], by its shape's length (FA): a
+  /// check this build cannot read has no periods to draw and wears a bare
+  /// track (form 1).
   static CheckRowForm formFor(CalendarCheck check, CheckScale scale) =>
       check.isReadable
-      ? CheckTimeframe.formOf(check.period, scale)
+      ? CheckTimeframe.formOf(check.shape, scale)
       : CheckRowForm.onePeriod;
 
   /// The caption's width in a group [groupWidth] wide: the text column of a
@@ -94,9 +96,15 @@ class CalendarCheckListRow extends FormDividedRow {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final check = summary.check;
-    final form = formFor(check, timeframe.scale);
-    final state = checkRowStateOf(summary, form);
-    final paused = !check.enabled;
+    final shapeForm = formFor(check, timeframe.scale);
+    final state = checkRowStateOf(summary, shapeForm);
+    // Past its end a check has no period here to draw: a bare track under
+    // the day it ended.
+    final form = state == CheckRowState.ended
+        ? CheckRowForm.onePeriod
+        : shapeForm;
+    // An ended check is dimmed by the same parts as a paused one (I).
+    final paused = !check.enabled || summary.ended;
     final focus = summary.focus;
     // A period left out wears a paused check's fill, once: a bar at full
     // ink under "Not counted" reads as progress where there is none.
@@ -139,7 +147,7 @@ class CalendarCheckListRow extends FormDividedRow {
               ),
               slots: form == CheckRowForm.monthShares
                   ? DateTime.monthsPerYear
-                  : CheckTimeframe.slotsOf(check.period, timeframe.scale)!,
+                  : CheckTimeframe.slotsOf(check.shape, timeframe.scale)!,
               dimmed: paused,
             ),
       onTap: onOpen,
@@ -173,6 +181,7 @@ enum CheckStateGlyph {
   needsCategory(Icons.link_off_rounded),
   pattern(Icons.warning_amber_rounded),
   newerVersion(Icons.system_update_alt_rounded),
+  ended(Icons.stop_circle_outlined),
 
   /// No row state: a period sheet's event row for an occurrence still to
   /// come, told by its shape beside the missed one's rather than by a word
@@ -196,6 +205,7 @@ enum CheckStateGlyph {
     // both are fixed in the editor; the words tell them apart.
     CheckRowState.badPattern || CheckRowState.slowPattern => pattern,
     CheckRowState.newerVersion => newerVersion,
+    CheckRowState.ended => ended,
   };
 
   Color colorIn(ColorScheme scheme) => switch (this) {
@@ -208,6 +218,7 @@ enum CheckStateGlyph {
     notCounted ||
     paused ||
     newerVersion ||
+    ended ||
     planned => scheme.onSurfaceVariant,
   };
 }

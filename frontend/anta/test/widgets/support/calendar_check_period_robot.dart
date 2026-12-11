@@ -80,7 +80,7 @@ class CheckPeriodRobot {
   Future<CheckPeriodOutcome> show({
     required CheckPeriodStates states,
     required CheckPeriodResult period,
-    TargetPeriod kind = TargetPeriod.week,
+    PeriodShape kind = TargetPeriod.week,
     Map<String, CalendarEvent> events = const {},
     Locale locale = const Locale('en'),
     double? textScale,

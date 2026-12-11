@@ -21,6 +21,7 @@ import '../utils/calendar_check_labels.dart';
 import '../utils/calendar_check_notice_planner.dart';
 import '../utils/calendar_check_rule_problem.dart';
 import 'app_dialogs.dart';
+import 'calendar_check_length_sheet.dart';
 import 'calendar_check_notice_sheet.dart';
 import 'calendar_check_rule_sheet.dart';
 import 'calendar_check_sheet_parts.dart';
@@ -67,8 +68,9 @@ final class CalendarCheckEditorDeleted extends CalendarCheckEditorResult {
 /// Writes nothing and waits for nothing: the caller's bloc writes the result
 /// (record AM), as the Alerts hub does a digest's. A form sheet on
 /// [FormSheetFrame]: leaving asks first once anything differs from what the
-/// form opened with, and Save is held while there is no rule or a rule has
-/// a problem ([checkRuleProblemOf]).
+/// form opened with, and Save is held while there is no rule, a rule has a
+/// problem ([checkRuleProblemOf]) or the Period read-back refuses the
+/// timeframe.
 class CalendarCheckEditorSheet extends StatefulWidget {
   /// The check to edit, or null for a new one. Never a check this build
   /// cannot read: such a check opens its page, where Delete is the one live
@@ -77,9 +79,10 @@ class CalendarCheckEditorSheet extends StatefulWidget {
 
   /// A check to copy (a check page's Duplicate), never with [initial]: the
   /// form is a new check's, opened filled with what the template says the
-  /// check judges — its name, rules, match, period and start — and nothing
-  /// it holds as a check of its own: no id, no left-out day, no notice (a
-  /// new check arms nothing), the switch on, created on the sheet's today.
+  /// check judges — its name, rules, match, period, start and last day — and
+  /// nothing it holds as a check of its own: no id, no left-out day, no
+  /// notice (a new check arms nothing), the switch on, created on the
+  /// sheet's today.
   final CalendarCheck? template;
 
   /// The caller's snapshot of the calendar: its day is the sheet's today —
@@ -153,8 +156,11 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   late List<CheckRule> _rules;
   late CheckMatch _match;
   late TargetPeriod _period;
+  late int _every;
+  late bool _once;
   late CheckStart _start;
   DateTime? _startDay;
+  DateTime? _endDay;
 
   late CheckNotice _result;
 
@@ -188,6 +194,9 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   List<Widget>? _noticeRows;
   List<String>? _noticeRowsOf;
 
+  List<Widget> _periodReadBackCandidates = const [];
+  Object? _periodReadBackFor;
+
   bool get _isEditing => widget.initial != null;
 
   @override
@@ -204,20 +213,27 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
                 id: '',
                 name: template.name,
                 period: template.period,
+                every: template.every,
+                once: template.once,
                 match: template.match,
                 rules: template.rules,
                 start: template.start,
                 startDay: template.startDay,
+                endDay: template.endDay,
                 createdAt: widget.input.today,
               ));
     _nameController = TextEditingController(text: _base.name);
     _rules = [..._base.rules];
     _match = _base.match;
     _period = _base.period;
+    _every = _base.every;
+    _once = _base.once;
     _start = _base.start;
     _startDay = _base.startDay;
+    _endDay = _base.endDay;
     _result = _base.result;
     _reminder = _base.reminder;
+    _leaveCreatedStart();
     _initialDraft = _buildDraft();
   }
 
@@ -236,38 +252,90 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   }
 
   /// Everything the form edits, as the check it would save; the reminder's
-  /// offset under the period's ceiling, on or off, since a higher one is not
-  /// storable.
-  CalendarCheck _buildDraft() => _base.copyWith(
-    name: _nameController.text.trim(),
-    period: _period,
-    match: _match,
-    rules: List.unmodifiable(_rules),
-    start: _start,
-    startDay: _startDay,
-    clearStartDay: _startDay == null,
-    result: _result,
-    reminder: _reminder.reminderWithin(_period),
-  );
+  /// offset under the shape's ceiling, on or off, since a higher one is not
+  /// storable. The start's day is stored only where it means something (EU)
+  /// — a date start, a custom length, a one-time check — so a check set back
+  /// to a calendar repeat without a date writes version 1's bytes again.
+  CalendarCheck _buildDraft() {
+    final calendar = !_once && _every == 1;
+    final startDay = _start == CheckStart.date || _once
+        ? _startDay
+        : calendar
+        ? null
+        : _countedFrom;
+    final draft = _base.copyWith(
+      name: _nameController.text.trim(),
+      period: _period,
+      every: _every,
+      once: _once,
+      match: _match,
+      rules: List.unmodifiable(_rules),
+      start: _start,
+      startDay: startDay,
+      clearStartDay: startDay == null,
+      endDay: _endDay,
+      clearEndDay: _endDay == null,
+      result: _result,
+    );
+    return draft.copyWith(reminder: _reminder.reminderWithin(draft.shape));
+  }
+
+  /// The day a first-event check of a custom length counts its periods from
+  /// (EU): the stored day while the check keeps the length it was stored
+  /// with — taken back to it, too — else today, the day it is chosen.
+  DateTime get _countedFrom =>
+      !_base.once && _base.every == _every && _base.period == _period
+      ? _base.startDay ?? _localDay(_base.createdAt)
+      : widget.input.today;
+
+  static DateTime _localDay(DateTime moment) {
+    final local = moment.toLocal();
+    return DateTime.utc(local.year, local.month, local.day);
+  }
+
+  /// A custom length or a one-time check counts from a day, never from when
+  /// the check was made, whose local day moves with the reader's time zone
+  /// (EU): such a start becomes a date start on the day it was made — today
+  /// for a new check.
+  void _leaveCreatedStart() {
+    if (_start != CheckStart.created || (!_once && _every == 1)) return;
+    _start = CheckStart.date;
+    _startDay = _isEditing ? _localDay(_base.createdAt) : widget.input.today;
+  }
 
   /// The form's fingerprint: [CalendarCheck] compares by every stored field.
   bool get _isDirty => _buildDraft() != _initialDraft;
 
-  CheckRuleProblem? _problemOf(CheckRule rule, CheckLabels labels) =>
-      checkRuleProblemOf(rule, _period, needsCategory: labels.needsCategory);
+  CheckRuleProblem? _problemOf(
+    CheckRule rule,
+    CheckLabels labels,
+    PeriodShape shape,
+  ) => checkRuleProblemOf(rule, shape, needsCategory: labels.needsCategory);
 
   /// What holds Save, in words — no rule yet, or the first rule's problem —
   /// or null while it may save. Save's hint too: a dimmed Save gives a
-  /// screen reader's user no reason.
-  String? _heldBy(CheckLabels labels) {
+  /// screen reader's user no reason. A period the read-back refuses holds
+  /// Save as well, said there ([_periodReadBack]).
+  String? _heldBy(CheckLabels labels, CalendarCheck draft) {
     if (_rules.isEmpty) return labels.l10n.calendarCheckSaveNeedsRule;
     for (final rule in _rules) {
-      if (_problemOf(rule, labels) case final problem?) {
-        return labels.ruleProblem(problem, _period);
+      if (_problemOf(rule, labels, draft.shape) case final problem?) {
+        return labels.ruleProblem(problem, draft.shape);
       }
     }
     return null;
   }
+
+  /// The Period read-back for [draft] and whether it holds Save (the look's
+  /// G): a last day before a date start, a one-time timeframe too long.
+  ({String text, bool held}) _periodReadBack(
+    CheckLabels labels,
+    CalendarCheck draft,
+  ) => labels.periodReadBack(
+    draft,
+    today: widget.input.today,
+    weekStart: widget.input.weekStart.weekday,
+  );
 
   // --- Leaving and saving -------------------------------------------------
 
@@ -298,7 +366,8 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     if (_saved) return;
     final l10n = AppLocalizations.of(context)!;
     final draft = _buildDraft();
-    if (_heldBy(CheckLabels.fromCatalogue(l10n)) != null) {
+    final labels = CheckLabels.fromCatalogue(l10n);
+    if (_heldBy(labels, draft) != null || _periodReadBack(labels, draft).held) {
       setState(() {});
       return;
     }
@@ -359,7 +428,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       result = await CalendarCheckRuleSheet.show(
         context,
         initial: index == null ? null : _rules[index],
-        period: _period,
+        period: _shape,
         canRemove: index != null && _rules.length > 1,
         input: widget.input,
       );
@@ -423,9 +492,16 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     }
     if (!mounted || picked == null) return;
     final (result, reminder) = picked;
+    // The sheet clamps the days before under the unit it is handed, which
+    // for a custom length is below the shape's own ceiling: an offset it
+    // handed back as it showed it is the one the draft holds.
+    final shown = math.min(
+      draft.reminder.offset,
+      CheckNotice.maxReminderOffset(_period),
+    );
     setState(() {
       _result = result;
-      _reminder = reminder.offset == draft.reminder.offset
+      _reminder = reminder.offset == shown
           ? _reminder.copyWith(on: reminder.on, minute: reminder.minute)
           : reminder;
     });
@@ -436,13 +512,193 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   bool get _canRemind =>
       _rules.any((rule) => rule.comparison == CheckComparison.atLeast);
 
+  /// What the form's period is, as the draft judges it.
+  PeriodShape get _shape => _buildDraft().shape;
+
+  /// The Repeats menu's ticked item.
+  _Repeats get _repeats => _once
+      ? _Repeats.once
+      : _every > 1
+      ? _Repeats.custom
+      : _Repeats.values.byName(_period.name);
+
   /// A period re-judges every rule against its length (a days target can
-  /// become refused); the draft clamps the reminder under its ceiling.
-  void _selectPeriod(TargetPeriod period) => setState(() => _period = period);
+  /// become refused); the draft clamps the reminder under its ceiling. A
+  /// unit is that unit once; Custom… asks for a count; Doesn't repeat
+  /// gives the timeframe both its days when it lacks one (§11.3.7), and a
+  /// repeat chosen again keeps them.
+  void _selectRepeats(_Repeats choice) {
+    switch (choice) {
+      case _Repeats.custom:
+        _pickEvery();
+      case _Repeats.once:
+        setState(() {
+          _once = true;
+          _every = 1;
+          if (_start != CheckStart.date || _startDay == null) {
+            _start = CheckStart.date;
+            _startDay = widget.input.today;
+          }
+          _endDay ??= CalendarCheckLengthSheet.lastDayOf(
+            _startDay!,
+            CheckMetrics.durationSeedMonths,
+            TargetPeriod.month,
+          );
+        });
+      case _:
+        _setLength(TargetPeriod.values.byName(choice.name), 1);
+    }
+  }
+
+  /// A repeat of [count] [unit]s; a count of one is the unit's own row.
+  void _setLength(TargetPeriod unit, int count) => setState(() {
+    _period = unit;
+    _every = count;
+    _once = false;
+    _leaveCreatedStart();
+  });
+
+  /// The length sheet in its Every form, on the count the check has or the
+  /// seed of the unit on show; a cancel changes nothing.
+  Future<void> _pickEvery() async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final (int, TargetPeriod)? picked;
+    try {
+      picked = await CalendarCheckLengthSheet.show(
+        context,
+        form: CheckLengthForm.every,
+        count: _every > 1 ? _every : CheckMetrics.everySeed,
+        unit: _period,
+        from: _start == CheckStart.date ? _startDay : null,
+        today: widget.input.today,
+        weekStart: widget.input.weekStart.weekday,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (!mounted || picked == null) return;
+    final (count, unit) = picked;
+    _setLength(unit, count);
+  }
+
+  /// The day a duration is counted from (EX): a date start's or a one-time
+  /// timeframe's first day, else today.
+  DateTime get _durationBase =>
+      (_start == CheckStart.date || _once ? _startDay : null) ??
+      widget.input.today;
+
+  /// No end, a day from the picker, or the day a duration fills; a cancel
+  /// changes nothing.
+  Future<void> _selectUntil(_Until choice) async {
+    switch (choice) {
+      case _Until.none:
+        setState(() => _endDay = null);
+      case _Until.date:
+        await _pickEndDay();
+      case _Until.duration:
+        await _pickDuration();
+    }
+  }
+
+  Future<void> _pickEndDay() async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final today = widget.input.today;
+    final first =
+        (_start == CheckStart.date || _once ? _startDay : null) ??
+        DateTime.utc(
+          today.year - CheckMetrics.historyYears,
+          today.month,
+          today.day,
+        );
+    final last = CalendarCheckLengthSheet.untilBound(today);
+    final shown = _endDay ?? (today.isBefore(first) ? first : today);
+    final DateTime? picked;
+    try {
+      picked = await CalendarDatePickerSheet.pickSingle(
+        context,
+        initialDate: shown.isBefore(first)
+            ? first
+            : shown.isAfter(last)
+            ? last
+            : shown,
+        firstDate: first,
+        lastDate: last,
+        appearance: widget.appearance,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (!mounted || picked == null) return;
+    setState(() => _endDay = picked);
+  }
+
+  /// The length sheet in its Lasts form, on what the two days make when
+  /// they make a whole count of a unit, else the seed's months; its answer
+  /// fills the last day (EX).
+  Future<void> _pickDuration() async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final base = _durationBase;
+    final (count, unit) = _durationOf(base, _endDay);
+    final (int, TargetPeriod)? picked;
+    try {
+      picked = await CalendarCheckLengthSheet.show(
+        context,
+        form: CheckLengthForm.lasts,
+        count: count,
+        unit: unit,
+        from: base,
+        today: widget.input.today,
+        weekStart: widget.input.weekStart.weekday,
+        once: _once,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (!mounted || picked == null) return;
+    final (pickedCount, pickedUnit) = picked;
+    setState(
+      () => _endDay = CalendarCheckLengthSheet.lastDayOf(
+        base,
+        pickedCount,
+        pickedUnit,
+      ),
+    );
+  }
+
+  /// The largest unit a whole count of which runs from [base] through
+  /// [endDay], within its ceiling; the seed's months when none does.
+  static (int, TargetPeriod) _durationOf(DateTime base, DateTime? endDay) {
+    if (endDay != null && !endDay.isBefore(base)) {
+      for (final unit in TargetPeriod.values.reversed) {
+        for (var count = 1; count <= CheckMetrics.everyMaxOf(unit); count++) {
+          final last = CalendarCheckLengthSheet.lastDayOf(base, count, unit);
+          if (last == endDay) return (count, unit);
+          if (last.isAfter(endDay)) break;
+        }
+      }
+    }
+    return (CheckMetrics.durationSeedMonths, TargetPeriod.month);
+  }
 
   /// "A date…" opens the picker at once; a cancel keeps the start and the
-  /// day the check had. Leaving a date drops its day.
+  /// day the check had. Leaving a date drops its day. Under a custom length
+  /// or a one-time check the middle item is a date start on today ("Now",
+  /// "Today"), and a first-event start keeps the day the periods count
+  /// from ([_countedFrom]).
   Future<void> _selectStart(CheckStart start) async {
+    if (start == CheckStart.created && (_once || _every > 1)) {
+      setState(() {
+        _start = CheckStart.date;
+        _startDay = widget.input.today;
+      });
+      return;
+    }
     if (start != CheckStart.date) {
       setState(() {
         _start = start;
@@ -483,12 +739,20 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
 
   // --- Words ----------------------------------------------------------------
 
-  static String _periodWord(AppLocalizations l10n, TargetPeriod period) =>
-      switch (period) {
-        TargetPeriod.day => l10n.categoryGoalPeriodDay,
-        TargetPeriod.week => l10n.categoryGoalPeriodWeek,
-        TargetPeriod.month => l10n.categoryGoalPeriodMonth,
-        TargetPeriod.year => l10n.categoryGoalPeriodYear,
+  /// The Repeats menu's item words: the four units' phrases, then Custom…
+  /// and Doesn't repeat.
+  static String _repeatsItem(CheckLabels labels, _Repeats choice) =>
+      switch (choice) {
+        _Repeats.custom => labels.l10n.calendarCheckRepeatCustom,
+        _Repeats.once => labels.l10n.calendarCheckRepeatOnce,
+        _ => labels.repeatEvery(1, TargetPeriod.values.byName(choice.name)),
+      };
+
+  static String _untilItem(AppLocalizations l10n, _Until choice) =>
+      switch (choice) {
+        _Until.none => l10n.calendarCheckUntilNone,
+        _Until.date => l10n.calendarCheckStartDate,
+        _Until.duration => l10n.calendarCheckUntilDuration,
       };
 
   static String _matchWord(AppLocalizations l10n, CheckMatch match) =>
@@ -498,23 +762,27 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       };
 
   /// A new check is not made yet, so its own start is the period it would
-  /// be made in; a stored one's is the day it was made (AG).
-  String _createdWord(AppLocalizations l10n, TargetPeriod period) => _isEditing
-      ? l10n.calendarCheckStartCreated
-      : l10n.calendarCheckStartThisPeriod(period.name);
+  /// be made in; a stored one's is the day it was made (AG). A custom length
+  /// or a one-time check reads the date start on today it stores, "Now" or
+  /// "Today".
+  String _createdWord(CheckLabels labels, PeriodShape shape) =>
+      _isEditing && shape.isCalendar
+      ? labels.l10n.calendarCheckStartCreated
+      : labels.startCreatedWord(shape);
 
-  String _startItem(AppLocalizations l10n, CheckStart start) => switch (start) {
-    CheckStart.firstEvent => l10n.calendarCheckStartFirstEvent,
-    CheckStart.created => _createdWord(l10n, _period),
-    CheckStart.date => l10n.calendarCheckStartDate,
-  };
+  String _startItem(CheckLabels labels, CheckStart start, PeriodShape shape) =>
+      switch (start) {
+        CheckStart.firstEvent => labels.l10n.calendarCheckStartFirstEvent,
+        CheckStart.created => _createdWord(labels, shape),
+        CheckStart.date => labels.l10n.calendarCheckStartDate,
+      };
 
-  String _startValue(AppLocalizations l10n) {
+  String _startValue(CheckLabels labels, PeriodShape shape) {
     final day = _startDay;
     if (_start == CheckStart.date && day != null) {
-      return DateFormat.yMMMd(l10n.localeName).format(day);
+      return DateFormat.yMMMd(labels.l10n.localeName).format(day);
     }
-    return _startItem(l10n, _start);
+    return _startItem(labels, _start, shape);
   }
 
   /// The day of this year the locale's short date writes longest, on a
@@ -543,11 +811,12 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     CheckRuleProblem? problem,
     CheckLabels labels,
   ) {
-    final sentence = labels.sentenceWithPeriodSpoken(rule, _period);
+    final shape = _shape;
+    final sentence = labels.sentenceWithPeriodSpoken(rule, shape);
     if (problem == null || problem == CheckRuleProblem.needsCategory) {
       return sentence;
     }
-    return '$sentence. ${labels.ruleProblem(problem, _period)}';
+    return '$sentence. ${labels.ruleProblem(problem, shape)}';
   }
 
   // --- Rows -----------------------------------------------------------------
@@ -565,20 +834,29 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
 
   /// What [rule]'s caption can say until the rule sheet hands back another
   /// rule: the rest of its sentence, and the problem it would have under
-  /// each period — a days target another period refuses — or once its custom
-  /// pattern is spent this session (AW), which only a rule that counts the
-  /// number reads. Every other problem is fixed by the rule itself, and an
+  /// each period — a days target another period refuses, a custom length's
+  /// at the most days that still refuse it — or once its custom pattern is
+  /// spent this session (AW), which only a rule that counts the number
+  /// reads. Every other problem is fixed by the rule itself, and an
   /// all-gone rule keeps its caption.
   Set<String> _captionTemplates(CheckRule rule, CheckLabels labels) => {
     labels.ruleCaption(rule),
-    for (final period in TargetPeriod.values)
+    for (final period in [...TargetPeriod.values, ?_refusing(rule)])
       if (checkRuleProblemOf(rule, period, needsCategory: (_) => false)
           case final problem?)
         labels.ruleProblem(problem, period),
     if (rule.measure == CheckMeasure.number &&
         rule.number?.mode == CheckNumberMode.pattern)
-      labels.ruleProblem(CheckRuleProblem.patternRanOut, _period),
+      labels.ruleProblem(CheckRuleProblem.patternRanOut, _shape),
   };
+
+  /// The longest custom length a days [rule] is too many for, whose refusal
+  /// names the most days; null for another rule, or one every length holds.
+  static PeriodShape? _refusing(CheckRule rule) {
+    if (rule.measure != CheckMeasure.days) return null;
+    final most = math.min(rule.target.ceil() - 1, CheckMetrics.everyMaxDays);
+    return most > 1 ? CheckShape(unit: TargetPeriod.day, every: most) : null;
+  }
 
   /// The most lines [_captionTemplates] take at the caption's width, capped:
   /// a problem coming or going — a category deleted elsewhere, the Every
@@ -631,7 +909,8 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     final rule = _rules[index];
-    final problem = _problemOf(rule, labels);
+    final shape = _shape;
+    final problem = _problemOf(rule, labels, shape);
     final gone = problem == CheckRuleProblem.needsCategory;
     final categoryId = labels.firstCategoryId(rule);
     final Widget leading;
@@ -671,7 +950,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       // measure.
       caption: problem == null || gone
           ? labels.ruleCaption(rule)
-          : labels.ruleProblem(problem, _period),
+          : labels.ruleProblem(problem, shape),
       captionColor: problem == null || gone ? null : scheme.error,
       captionLines: _captionLinesOf(
         context,
@@ -717,51 +996,75 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         : null,
   );
 
-  Widget _buildPeriod(
-    AppLocalizations l10n,
-    TargetPeriod period, {
+  /// Every value the Repeats row can show (the look's §2): the four units'
+  /// phrases, each unit at its ceiling, "Doesn't repeat" and the value on
+  /// show.
+  List<String> _repeatsTemplates(CheckLabels labels, String value) => [
+    ...labels.repeatsTemplates(),
+    value,
+  ];
+
+  Widget _buildRepeats(
+    CheckLabels labels,
+    String value,
+    List<String> templates, {
     required bool live,
-  }) => FormMenuRow<TargetPeriod>(
+  }) => FormMenuRow<_Repeats>(
     glyph: Icons.repeat_rounded,
-    label: l10n.digestEvery,
-    value: _periodWord(l10n, period),
-    valueTemplates: [
-      for (final each in TargetPeriod.values) _periodWord(l10n, each),
-    ],
-    selected: period,
+    label: labels.l10n.calendarCheckRepeats,
+    value: value,
+    valueTemplates: templates,
+    selected: _repeats,
     menuWidth: FormMetrics.menuWidth,
     identifier: live ? SemanticsIds.checkEditorPeriod : null,
     items: [
-      for (final item in TargetPeriod.values)
+      for (final item in _Repeats.values)
         FormMenuItem(
           value: item,
-          label: _periodWord(l10n, item),
+          label: _repeatsItem(labels, item),
           identifier: SemanticsIds.checkEditorPeriodItem(item.name),
+          dividerBefore: item == _Repeats.custom,
         ),
     ],
-    onSelected: live ? _selectPeriod : null,
+    onSelected: live ? _selectRepeats : null,
   );
 
   /// Every value the Counts from row can show: the three items' words — a
-  /// new check's "This week" in each period — and the widest date.
-  List<String> _startTemplates(AppLocalizations l10n) => [
-    l10n.calendarCheckStartFirstEvent,
+  /// new check's "This week" in each period, a custom length's "Now", a
+  /// one-time check's "Today" — and the widest date.
+  List<String> _startTemplates(CheckLabels labels) => [
+    labels.l10n.calendarCheckStartFirstEvent,
     if (_isEditing)
-      l10n.calendarCheckStartCreated
+      labels.l10n.calendarCheckStartCreated
     else
-      for (final period in TargetPeriod.values) _createdWord(l10n, period),
-    l10n.calendarCheckStartDate,
-    _widestDate(l10n),
+      for (final period in TargetPeriod.values) _createdWord(labels, period),
+    labels.startCreatedWord(_customSample),
+    labels.startCreatedWord(_onceSample),
+    labels.l10n.calendarCheckStartDate,
+    _widestDate(labels.l10n),
   ];
 
+  /// A custom length and a one-time timeframe, for the words they take.
+  static const PeriodShape _customSample = CheckShape(
+    unit: TargetPeriod.day,
+    every: CheckMetrics.everySeed,
+  );
+  static const PeriodShape _onceSample = CheckShape(
+    unit: TargetPeriod.day,
+    onceDays: 1,
+  );
+
+  /// The first event is no start for a one-time timeframe, which runs
+  /// between two days (EV): dimmed in place, never dropped.
   Widget _buildStart(
-    AppLocalizations l10n,
+    CheckLabels labels,
+    PeriodShape shape,
     String value,
     List<String> templates, {
     required bool live,
   }) => FormMenuRow<CheckStart>(
     glyph: Icons.start_rounded,
-    label: l10n.calendarCheckCountsFrom,
+    label: labels.l10n.calendarCheckCountsFrom,
     value: value,
     valueTemplates: templates,
     selected: _start,
@@ -771,19 +1074,79 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       for (final item in CheckStart.values)
         FormMenuItem(
           value: item,
-          label: _startItem(l10n, item),
+          label: _startItem(labels, item, shape),
           identifier: SemanticsIds.checkEditorStartItem(item.name),
+          enabled: !(shape.isOnce && item == CheckStart.firstEvent),
         ),
     ],
     onSelected: live ? _selectStart : null,
   );
+
+  /// Every value the Until row can show: "No end", the locale's widest short
+  /// date and the value on show — never "A duration…", which fills a day.
+  List<String> _untilTemplates(CheckLabels labels, String value) => [
+    ...labels.untilTemplates(widget.input.today),
+    value,
+  ];
+
+  /// A one-time timeframe has a last day by definition (EV): its No end is
+  /// dimmed in place. A date ticks A date… however it was filled (the look's
+  /// Q).
+  Widget _buildUntil(
+    CheckLabels labels,
+    PeriodShape shape,
+    String value,
+    List<String> templates, {
+    required bool live,
+  }) => FormMenuRow<_Until>(
+    glyph: Icons.keyboard_tab_rounded,
+    label: labels.l10n.calendarCheckUntil,
+    value: value,
+    valueTemplates: templates,
+    selected: _endDay == null ? _Until.none : _Until.date,
+    menuWidth: FormMetrics.menuWidth,
+    identifier: live ? SemanticsIds.checkEditorUntil : null,
+    items: [
+      for (final item in _Until.values)
+        FormMenuItem(
+          value: item,
+          label: _untilItem(labels.l10n, item),
+          identifier: SemanticsIds.checkEditorUntilItem(item.name),
+          enabled: !(shape.isOnce && item == _Until.none),
+        ),
+    ],
+    onSelected: live ? _selectUntil : null,
+  );
+
+  /// Every read-back the Period group can show in this open, whatever
+  /// Repeats is set to (the look's F), built again only when the locale or
+  /// the day moves.
+  List<Widget> _periodReadBackCandidatesFor(CheckLabels labels) {
+    final key = (labels.l10n.localeName, widget.input.today);
+    if (key != _periodReadBackFor) {
+      _periodReadBackFor = key;
+      _periodReadBackCandidates = [
+        for (final text in labels.periodReadBackTemplates(widget.input.today))
+          _buildPeriodReadBack(text, error: false),
+      ];
+    }
+    return _periodReadBackCandidates;
+  }
+
+  static Widget _buildPeriodReadBack(String text, {required bool error}) =>
+      FormCaption(
+        text: text,
+        error: error,
+        padding: FormMetrics.groupCaptionPadding,
+        maxLines: CheckMetrics.periodReadBackMaxLines,
+      );
 
   /// The Result or the Reminder row's value (§5.4) under [period], the
   /// reminder's offset read under that period's ceiling as the draft clamps
   /// it.
   String _noticeValue(
     CheckLabels labels,
-    TargetPeriod period, {
+    PeriodShape period, {
     required bool reminder,
   }) {
     final notice = reminder ? _reminder : _result;
@@ -811,10 +1174,13 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   /// Every or a switch makes of them so moves nothing below.
   List<String> _noticeTemplates(CheckLabels labels) {
     final weekStart = widget.input.weekStart.weekday;
+    final shape = _shape;
+    // A custom length or a one-time timeframe words its notices as a month
+    // and a year do, up to the year's ceiling: the units cover them.
     final templates = {
       labels.l10n.calendarCheckNoticeOff,
-      _noticeValue(labels, _period, reminder: false),
-      _noticeValue(labels, _period, reminder: true),
+      _noticeValue(labels, shape, reminder: false),
+      _noticeValue(labels, shape, reminder: true),
     };
     for (final minute in CheckMetrics.noticeTemplateMinutes) {
       final time = EventTimeFormatter.formatMinute(minute, context);
@@ -870,9 +1236,10 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       l10n.calendarCheckResult,
       l10n.calendarCheckReminder,
     ];
+    final shape = _shape;
     final values = [
       for (final reminder in [false, true])
-        _noticeValue(labels, _period, reminder: reminder),
+        _noticeValue(labels, shape, reminder: reminder),
     ];
     final drawn = [
       ...labelTemplates,
@@ -937,8 +1304,14 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
       MediaQuery.viewPaddingOf(context).bottom,
     );
     final draft = _buildDraft();
-    final heldBy = _heldBy(labels);
-    final startTemplates = _startTemplates(l10n);
+    final shape = draft.shape;
+    final heldBy = _heldBy(labels, draft);
+    final readBack = _periodReadBack(labels, draft);
+    final repeatsValue = labels.repeatsValue(shape);
+    final repeatsTemplates = _repeatsTemplates(labels, repeatsValue);
+    final startTemplates = _startTemplates(labels);
+    final untilValue = labels.untilValue(_endDay);
+    final untilTemplates = _untilTemplates(labels, untilValue);
     return FormSheetFrame(
       onLeave: _leave,
       isClean: () => !_isDirty,
@@ -960,7 +1333,9 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
               label: l10n.save,
               identifier: SemanticsIds.checkEditorSave,
               semanticsHint: heldBy,
-              onPressed: heldBy == null ? _onSave : null,
+              // A period the read-back refuses says why there, as a live
+              // region; Save takes no hint for it (the look's §2).
+              onPressed: heldBy == null && !readBack.held ? _onSave : null,
             ),
           ),
         ],
@@ -1037,35 +1412,80 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
                       ),
                       FormSectionLabel(text: l10n.overviewPeriod),
                       FormRowGroup(
+                        trailingGap: false,
                         children: [
                           CheckSizedRow(
                             dividerIndent: FormMetrics.dividerIndentGlyph,
                             candidates: [
-                              for (final period in TargetPeriod.values)
-                                _buildPeriod(l10n, period, live: false),
+                              for (final value in repeatsTemplates)
+                                _buildRepeats(
+                                  labels,
+                                  value,
+                                  repeatsTemplates,
+                                  live: false,
+                                ),
                             ],
-                            child: _buildPeriod(l10n, _period, live: true),
+                            child: _buildRepeats(
+                              labels,
+                              repeatsValue,
+                              repeatsTemplates,
+                              live: true,
+                            ),
                           ),
                           CheckSizedRow(
                             dividerIndent: FormMetrics.dividerIndentGlyph,
                             candidates: [
                               for (final value in startTemplates)
                                 _buildStart(
-                                  l10n,
+                                  labels,
+                                  shape,
                                   value,
                                   startTemplates,
                                   live: false,
                                 ),
                             ],
                             child: _buildStart(
-                              l10n,
-                              _startValue(l10n),
+                              labels,
+                              shape,
+                              _startValue(labels, shape),
                               startTemplates,
+                              live: true,
+                            ),
+                          ),
+                          CheckSizedRow(
+                            dividerIndent: FormMetrics.dividerIndentGlyph,
+                            candidates: [
+                              for (final value in untilTemplates)
+                                _buildUntil(
+                                  labels,
+                                  shape,
+                                  value,
+                                  untilTemplates,
+                                  live: false,
+                                ),
+                            ],
+                            child: _buildUntil(
+                              labels,
+                              shape,
+                              untilValue,
+                              untilTemplates,
                               live: true,
                             ),
                           ),
                         ],
                       ),
+                      FormCaptionSlot(
+                        candidates: _periodReadBackCandidatesFor(labels),
+                        child: Semantics(
+                          liveRegion: true,
+                          identifier: SemanticsIds.checkEditorReadBack,
+                          child: _buildPeriodReadBack(
+                            readBack.text,
+                            error: readBack.held,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: RowMetrics.groupGap),
                       FormSectionLabel(text: l10n.alertsNotifications),
                       FormRowGroup(
                         trailingGap: false,
@@ -1097,3 +1517,10 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     );
   }
 }
+
+/// The Repeats menu's items, by the names their ids take: the four units,
+/// then a custom length and a one-time timeframe.
+enum _Repeats { day, week, month, year, custom, once }
+
+/// The Until menu's items, by the names their ids take.
+enum _Until { none, date, duration }

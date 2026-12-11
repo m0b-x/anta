@@ -1,3 +1,4 @@
+import 'dart:convert' show jsonDecode;
 import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
@@ -24,12 +25,14 @@ import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
 import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/calendar_check_editor_sheet.dart';
+import 'package:anta/widgets/calendar_check_length_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/calendar_check_editor_robot.dart';
+import 'support/calendar_check_length_robot.dart';
 import 'support/calendar_check_notice_robot.dart';
 import 'support/calendar_check_rule_robot.dart';
 import 'support/layout_errors.dart';
@@ -130,7 +133,7 @@ void main() {
       expect(robot.canSave, isFalse);
       expect(robot.enabled(SemanticsIds.checkEditorMatch), isFalse);
       expect(robot.valueOf(SemanticsIds.checkEditorMatch), 'All rules');
-      expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Week');
+      expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every week');
       expect(robot.valueOf(SemanticsIds.checkEditorStart), 'The first event');
       expect(robot.hasDelete, isFalse);
       expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
@@ -226,7 +229,7 @@ void main() {
       expect(CheckEditorRobot.plain(robot.rule(1).caption!), 'at least 3 days');
       expect(robot.valueOf(SemanticsIds.checkEditorMatch), 'Any rule');
       expect(robot.enabled(SemanticsIds.checkEditorMatch), isTrue);
-      expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Month');
+      expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every month');
       expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Mar 3, 2026');
       expect(robot.hasDelete, isTrue);
       expect(robot.canSave, isTrue, reason: 'an unchanged save is allowed');
@@ -379,7 +382,7 @@ void main() {
         expect(robot.isOpen, isTrue);
         expect(outcome.returned, isFalse);
         expect(robot.name, 'Gym days');
-        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Week');
+        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every week');
         await leave(robot);
         expect(robot.isAskingToDiscard, isTrue);
         await robot.discard();
@@ -438,7 +441,7 @@ void main() {
       expect(robot.rule(0).label, 'Cardio');
       expect(robot.rule(1).label, 'Running');
       expect(robot.valueOf(SemanticsIds.checkEditorMatch), 'Any rule');
-      expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Month');
+      expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every month');
       expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Mar 3, 2026');
       expect(robot.hasDelete, isFalse);
       expect(robot.noticeValue(SemanticsIds.checkEditorResult), 'Off');
@@ -1258,10 +1261,18 @@ void main() {
 
     /// The two rows' heights and forms, and how far below the Result row's
     /// top Delete stands.
+    /// Delete's offset to the nearest hundredth: a scroll to a fractional
+    /// offset — the Period read-back's height at 1.5 — leaves the difference
+    /// of two scrolled positions a rounding error off.
     (Object, double) groupOf(WidgetTester tester, CheckEditorRobot robot) => (
       rowsOf(tester, robot),
-      tester.getRect(robot.carrier(SemanticsIds.checkEditorDelete)).top -
-          tester.getRect(robot.slotOf(SemanticsIds.checkEditorResult)).top,
+      ((tester.getRect(robot.carrier(SemanticsIds.checkEditorDelete)).top -
+                      tester
+                          .getRect(robot.slotOf(SemanticsIds.checkEditorResult))
+                          .top) *
+                  100)
+              .round() /
+          100,
     );
 
     /// The rows as drawn: their group's geometry and both values.
@@ -2074,8 +2085,10 @@ void main() {
         ),
         'kept when': of(robot.slotOf(SemanticsIds.checkEditorMatch)),
         'period': of(labels.at(1)),
-        'every': of(robot.slotOf(SemanticsIds.checkEditorPeriod)),
+        'repeats': of(robot.slotOf(SemanticsIds.checkEditorPeriod)),
         'counts from': of(robot.slotOf(SemanticsIds.checkEditorStart)),
+        'until': of(robot.slotOf(SemanticsIds.checkEditorUntil)),
+        'read-back': of(robot.readBackSlot),
         'notifications': of(labels.at(2)),
         'result': of(robot.slotOf(SemanticsIds.checkEditorResult)),
         'reminder': of(robot.slotOf(SemanticsIds.checkEditorReminder)),
@@ -2087,20 +2100,24 @@ void main() {
     // the stacked 66 there; Result and Reminder stand stacked on a 360
     // phone whatever their notices say (EE), and at en 1.3 on a 12-hour
     // clock they keep two lines for "20 days before · 10:00 AM" (EJ).
+    // Repeats stacks from en 1.3 for its whole phrases, and the read-back
+    // reserves 2 and 3 lines (timeframes.md §2, N and F).
     const built = {
       'new 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, add 48.0, '
-          'kept when 48.0, period 20.0, every 48.0, counts from 48.0, '
+          'kept when 48.0, period 20.0, repeats 48.0, counts from 48.0, '
+          'until 48.0, read-back 44.0, '
           'notifications 20.0, result 54.0, reminder 54.0',
       'new 1.3':
           'handle 22.0, header 48.0, name 57.0, rules 24.0, add 48.0, '
-          'kept when 48.0, period 24.0, every 48.0, counts from 66.0, '
+          'kept when 48.0, period 24.0, repeats 66.0, counts from 66.0, '
+          'until 48.0, read-back 77.0, '
           'notifications 24.0, result 92.0, reminder 92.0',
       'three rules 1.0':
           'handle 22.0, header 48.0, name 56.0, rules 20.0, rule 0 62.0, '
           'rule 1 62.0, rule 2 62.0, add 48.0, kept when 48.0, period 20.0, '
-          'every 48.0, counts from 48.0, notifications 20.0, result 54.0, '
-          'reminder 54.0',
+          'repeats 48.0, counts from 48.0, until 48.0, read-back 44.0, '
+          'notifications 20.0, result 54.0, reminder 54.0',
     };
 
     for (final (form, scale) in [
@@ -2134,8 +2151,9 @@ void main() {
           ].join(', '),
           built['$form $scale'],
         );
-        // The rows of four groups with their hairlines, three group gaps,
-        // and Delete's gap and row while editing.
+        // The rows of four groups with their hairlines, the Period
+        // read-back, three group gaps, and Delete's gap and row while
+        // editing.
         final column = tester.getSize(
           find
               .descendant(
@@ -2147,7 +2165,7 @@ void main() {
         final rows = parts.entries
             .where((part) => part.key != 'handle' && part.key != 'header')
             .fold(0.0, (sum, part) => sum + part.value);
-        final hairlines = parts.length - 2 - 7;
+        final hairlines = parts.length - 2 - 8;
         final delete = form == 'new'
             ? 0.0
             : RowMetrics.groupGap + FormMetrics.rowMinHeight;
@@ -2172,8 +2190,9 @@ void main() {
             )
             .position;
         // Three rules with the notices and Delete scroll, as the spec's
-        // content of 783 dp in a 647.6 box does (§9.1).
-        if (form == 'new') {
+        // content of 783 dp in a 647.6 box does (§9.1); a new check still
+        // fits at 1.0 with Until and the read-back, and scrolls at 1.3.
+        if (form == 'new' && scale == 1.0) {
           expect(position.maxScrollExtent, 0, reason: 'it fits the box');
         }
       });
@@ -2222,7 +2241,13 @@ void main() {
             await pick();
             heights.add(tester.getSize(robot.slotOf(id)).height);
             forms.add(robot.stacked(id));
-            below.add(tester.getRect(robot.slotOf(id)).bottom);
+            // Within the form, not the screen: a phrase shorter than the
+            // Repeats slot sits centred in it, and the robot scrolls its
+            // row's own top into view (timeframes.md §2).
+            below.add(
+              tester.getRect(robot.slotOf(id)).bottom -
+                  tester.getRect(robot.formColumn).top,
+            );
           }
           expect(heights, hasLength(1), reason: '$id: one height');
           expect(forms, hasLength(1), reason: '$id: one form');
@@ -2661,7 +2686,7 @@ void main() {
       }
       for (final (id, label) in [
         (SemanticsIds.checkEditorMatch, 'Kept when'),
-        (SemanticsIds.checkEditorPeriod, 'Every'),
+        (SemanticsIds.checkEditorPeriod, 'Repeats'),
         (SemanticsIds.checkEditorStart, 'Counts from'),
       ]) {
         final node = find.semantics
@@ -2726,9 +2751,9 @@ void main() {
     testWidgets('en, de and ro titles and rows', (tester) async {
       final robot = CheckEditorRobot(tester);
       for (final (locale, title, rules, every) in [
-        ('en', 'Edit check', 'RULES', 'Month'),
-        ('de', 'Check bearbeiten', 'REGELN', 'Monat'),
-        ('ro', 'Editează verificarea', 'REGULI', 'Lună'),
+        ('en', 'Edit check', 'RULES', 'Every month'),
+        ('de', 'Check bearbeiten', 'REGELN', 'Jeden Monat'),
+        ('ro', 'Editează verificarea', 'REGULI', 'În fiecare lună'),
       ]) {
         await robot.show(initial: stored, input: input, locale: Locale(locale));
         expect(find.text(title), findsOneWidget, reason: locale);
@@ -2790,6 +2815,618 @@ void main() {
           find.textContaining(text).first,
         );
         expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+      }
+    });
+  });
+
+  group('custom timeframes (record §11.3.7, timeframes.md §2)', () {
+    final labels = CheckLabels.fromCatalogue(en);
+    String plain(String text) => CheckEditorRobot.plain(text);
+
+    /// A weekly check with one times rule from its first event, copied into
+    /// a new check: Save hands it back untouched.
+    final weekly = CalendarCheck(
+      id: 'w1',
+      rules: const [cardio5],
+      createdAt: today,
+    );
+
+    /// A stored check of every 2 weeks from its first event, counted from
+    /// June 1.
+    final fortnightly = CalendarCheck(
+      id: 'f1',
+      name: 'Swim',
+      rules: const [cardio5],
+      every: 2,
+      startDay: day(2026, 6, 1),
+      createdAt: day(2026, 1, 5),
+    );
+
+    int versionOf(CalendarCheck check) =>
+        (jsonDecode(check.encodePayload()) as Map<String, Object?>)['v']!
+            as int;
+
+    DateTime localDay(DateTime moment) {
+      final local = moment.toLocal();
+      return DateTime.utc(local.year, local.month, local.day);
+    }
+
+    group('Repeats', () {
+      testWidgets('the menu: four units, a divider, Custom… and Doesn\'t '
+          'repeat; the tick follows the shape', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        await robot.show(template: weekly, input: input);
+        expect(robot.menuRow(SemanticsIds.checkEditorPeriod).label, 'Repeats');
+        Future<String> ticked() async {
+          await robot.openMenu(SemanticsIds.checkEditorPeriod);
+          final names = [
+            for (final name in [
+              'day',
+              'week',
+              'month',
+              'year',
+              'custom',
+              'once',
+            ])
+              if (robot
+                  .menuItem(SemanticsIds.checkEditorPeriodItem(name))
+                  .checked)
+                name,
+          ];
+          expect(find.byType(PopupMenuDivider), findsOneWidget);
+          expect(
+            tester.getRect(find.byType(PopupMenuDivider)).top,
+            greaterThanOrEqualTo(
+              tester
+                  .getRect(
+                    find.bySemanticsIdentifier(
+                      SemanticsIds.checkEditorPeriodItem('year'),
+                    ),
+                  )
+                  .bottom,
+            ),
+          );
+          await robot.dismissMenu();
+          return names.single;
+        }
+
+        expect(await ticked(), 'week');
+        expect(find.text('Custom…'), findsNothing, reason: 'menu closed');
+        await robot.repeatEvery(2, TargetPeriod.week);
+        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every 2 weeks');
+        expect(await ticked(), 'custom');
+        await robot.pickRepeats('once');
+        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), "Doesn't repeat");
+        expect(await ticked(), 'once');
+      });
+
+      testWidgets('a unit stores that unit once, repeating, no day or end, '
+          'and encodes as version 1', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        for (final unit in TargetPeriod.values) {
+          final outcome = await robot.show(template: weekly, input: input);
+          await robot.pickRepeats(unit.name);
+          expect(
+            robot.valueOf(SemanticsIds.checkEditorPeriod),
+            plain(labels.repeatEvery(1, unit)),
+          );
+          await robot.save();
+          final saved = outcome.saved!;
+          expect(
+            (
+              saved.period,
+              saved.every,
+              saved.once,
+              saved.startDay,
+              saved.endDay,
+            ),
+            (unit, 1, false, null, null),
+            reason: unit.name,
+          );
+          expect(versionOf(saved), 1, reason: unit.name);
+        }
+      });
+
+      testWidgets('Custom… every 2 weeks from the first event stores today '
+          'as the day it counts from, reads this period, and is version 2', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        final outcome = await robot.show(template: weekly, input: input);
+        await robot.repeatEvery(2, TargetPeriod.week);
+        expect(robot.valueOf(SemanticsIds.checkEditorStart), 'The first event');
+        // Today is Friday Dec 4: two weeks from the week of Nov 30.
+        expect(
+          robot.readBack,
+          plain(
+            labels.periodSpanReadBack(
+              day(2026, 11, 30),
+              day(2026, 12, 13),
+              today: today,
+            ),
+          ),
+        );
+        await robot.save();
+        final saved = outcome.saved!;
+        expect(
+          (saved.period, saved.every, saved.once, saved.start, saved.startDay),
+          (TargetPeriod.week, 2, false, CheckStart.firstEvent, today),
+        );
+        expect(saved.endDay, isNull);
+        expect(versionOf(saved), 2);
+      });
+
+      testWidgets('Custom… seeds 2 of the unit shown, else the check\'s own '
+          'count; a cancel keeps; a count of 1 is the unit\'s own row', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        final length = CheckLengthRobot(tester);
+        await robot.show(
+          template: weekly.copyWith(period: TargetPeriod.month),
+          input: input,
+        );
+        await robot.pickRepeats('custom');
+        expect((length.count, length.unit), ('2', 'Months'));
+        expect(length.sheet.form, CheckLengthForm.every);
+        await length.close();
+        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every month');
+
+        await robot.repeatEvery(3, TargetPeriod.month);
+        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every 3 months');
+        await robot.pickRepeats('custom');
+        expect((length.count, length.unit), ('3', 'Months'));
+        await length.type('1');
+        await length.done();
+        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every month');
+      });
+
+      testWidgets('a "this period" start that arrives at a custom length '
+          'becomes a date start: today new, the day it was made stored', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        var outcome = await robot.show(template: weekly, input: input);
+        await robot.pickStart(CheckStart.created);
+        await robot.repeatEvery(2, TargetPeriod.week);
+        expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Dec 4, 2026');
+        await robot.save();
+        expect(
+          (outcome.saved!.start, outcome.saved!.startDay),
+          (CheckStart.date, today),
+        );
+
+        final made = withRules([
+          cardio5,
+        ]).copyWith(start: CheckStart.created, clearStartDay: true);
+        outcome = await robot.show(initial: made, input: input);
+        await robot.repeatEvery(2, TargetPeriod.month);
+        await robot.save();
+        expect(
+          (outcome.saved!.start, outcome.saved!.startDay),
+          (CheckStart.date, localDay(made.createdAt)),
+        );
+      });
+
+      testWidgets('a stored custom length keeps its day for the first event; '
+          'a changed one counts from today; taken back, it is clean', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        var outcome = await robot.show(initial: fortnightly, input: input);
+        expect(robot.valueOf(SemanticsIds.checkEditorPeriod), 'Every 2 weeks');
+        await robot.typeName('Swim more');
+        await robot.save();
+        expect(outcome.saved!.startDay, day(2026, 6, 1));
+
+        outcome = await robot.show(initial: fortnightly, input: input);
+        await robot.repeatEvery(3, TargetPeriod.week);
+        await robot.save();
+        expect((outcome.saved!.every, outcome.saved!.startDay), (3, today));
+
+        outcome = await robot.show(initial: fortnightly, input: input);
+        await robot.repeatEvery(3, TargetPeriod.week);
+        await robot.repeatEvery(2, TargetPeriod.week);
+        await robot.close();
+        expect(robot.isAskingToDiscard, isFalse, reason: 'a clean form');
+        expect(outcome.result, isNull);
+      });
+
+      testWidgets('set back to a calendar repeat, a first-event check stores '
+          'no day and encodes as version 1 again', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        final outcome = await robot.show(initial: fortnightly, input: input);
+        await robot.pickRepeats('week');
+        await robot.save();
+        final saved = outcome.saved!;
+        expect((saved.every, saved.startDay), (1, null));
+        expect(versionOf(saved), 1);
+        expect(
+          saved.encodePayload(),
+          CalendarCheck(
+            id: saved.id,
+            name: saved.name,
+            rules: saved.rules,
+            createdAt: saved.createdAt,
+          ).encodePayload(),
+        );
+      });
+    });
+
+    group('Counts from', () {
+      testWidgets('"Now" under a custom length and "Today" under a one-time '
+          'check store a date start on today', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        final outcome = await robot.show(template: weekly, input: input);
+        await robot.repeatEvery(2, TargetPeriod.week);
+        await robot.openMenu(SemanticsIds.checkEditorStart);
+        expect(
+          robot.menuLabel(
+            SemanticsIds.checkEditorStartItem(CheckStart.created.name),
+          ),
+          'Now',
+        );
+        await robot.dismissMenu();
+        await robot.pickStart(CheckStart.created);
+        expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Dec 4, 2026');
+
+        await robot.pickRepeats('once');
+        await robot.openMenu(SemanticsIds.checkEditorStart);
+        expect(
+          robot.menuLabel(
+            SemanticsIds.checkEditorStartItem(CheckStart.created.name),
+          ),
+          'Today',
+        );
+        final first = robot.menuItem(
+          SemanticsIds.checkEditorStartItem(CheckStart.firstEvent.name),
+        );
+        expect(first.enabled, isFalse, reason: 'dimmed, never dropped');
+        await robot.dismissMenu();
+        await robot.save();
+        expect(
+          (outcome.saved!.start, outcome.saved!.startDay),
+          (CheckStart.date, today),
+        );
+      });
+    });
+
+    group("Doesn't repeat", () {
+      testWidgets('a first-event check takes today and three months; No end '
+          'is dimmed; a repeat chosen again keeps both days', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        var outcome = await robot.show(template: weekly, input: input);
+        await robot.pickRepeats('once');
+        expect(robot.valueOf(SemanticsIds.checkEditorStart), 'Dec 4, 2026');
+        expect(robot.valueOf(SemanticsIds.checkEditorUntil), 'Mar 3, 2027');
+        expect(robot.readBack, en.calendarCheckReadOnce(90));
+        await robot.openMenu(SemanticsIds.checkEditorUntil);
+        expect(
+          robot.menuItem(SemanticsIds.checkEditorUntilItem('none')).enabled,
+          isFalse,
+        );
+        await robot.dismissMenu();
+        await robot.save();
+        var saved = outcome.saved!;
+        expect(
+          (saved.once, saved.every, saved.start, saved.startDay, saved.endDay),
+          (true, 1, CheckStart.date, today, day(2027, 3, 3)),
+        );
+        expect(versionOf(saved), 2);
+
+        outcome = await robot.show(template: weekly, input: input);
+        await robot.pickRepeats('once');
+        await robot.pickRepeats('month');
+        await robot.save();
+        saved = outcome.saved!;
+        expect(
+          (saved.once, saved.start, saved.startDay, saved.endDay),
+          (false, CheckStart.date, today, day(2027, 3, 3)),
+        );
+      });
+
+      testWidgets('a date start keeps its day; an end kept', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        var outcome = await robot.show(initial: stored, input: input);
+        await robot.pickRepeats('once');
+        await robot.save();
+        expect(
+          (outcome.saved!.startDay, outcome.saved!.endDay),
+          (day(2026, 3, 3), day(2026, 6, 2)),
+        );
+
+        outcome = await robot.show(
+          initial: stored.copyWith(endDay: day(2026, 12, 31)),
+          input: input,
+        );
+        await robot.pickRepeats('once');
+        await robot.save();
+        expect(outcome.saved!.endDay, day(2026, 12, 31));
+      });
+    });
+
+    group('Until', () {
+      testWidgets('A date… runs the picker from the date start to today and '
+          '10 years; the day is stored, read back and ticks A date…', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        final outcome = await robot.show(initial: stored, input: input);
+        await robot.openMenu(SemanticsIds.checkEditorUntil);
+        expect(
+          robot.menuItem(SemanticsIds.checkEditorUntilItem('none')).checked,
+          isTrue,
+        );
+        await robot.dismissMenu();
+        await robot.pickUntil('date');
+        expect(robot.datePickerOpen, isTrue);
+        expect(
+          (robot.datePicker.firstDate, robot.datePicker.lastDate),
+          (day(2026, 3, 3), day(2036, 12, 4)),
+        );
+        await robot.pickDay(day(2026, 12, 30));
+        expect(robot.valueOf(SemanticsIds.checkEditorUntil), 'Dec 30, 2026');
+        // A month's last period is December's.
+        expect(
+          robot.readBack,
+          'Each month is kept or missed on its own. The last one ends on '
+          'Dec 31, 2026.',
+        );
+        await robot.openMenu(SemanticsIds.checkEditorUntil);
+        expect(
+          robot.menuItem(SemanticsIds.checkEditorUntilItem('date')).checked,
+          isTrue,
+        );
+        await robot.dismissMenu();
+        await robot.save();
+        expect(outcome.saved!.endDay, day(2026, 12, 30));
+        expect(versionOf(outcome.saved!), 2);
+      });
+
+      testWidgets('without a date start the picker reaches back the history '
+          'years; a cancel keeps; No end clears to version 1', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        final outcome = await robot.show(template: weekly, input: input);
+        await robot.pickUntil('date');
+        expect(robot.datePicker.firstDate, day(2021, 12, 4));
+        await robot.cancelDatePicker();
+        expect(robot.valueOf(SemanticsIds.checkEditorUntil), 'No end');
+        await robot.pickUntil('date');
+        await robot.pickDay(day(2026, 12, 30));
+        // The week holding Wednesday Dec 30 ends on Sunday Jan 3.
+        expect(
+          robot.readBack,
+          'Each week is kept or missed on its own. The last one ends on '
+          'Jan 3, 2027.',
+        );
+        await robot.pickUntil('none');
+        expect(robot.valueOf(SemanticsIds.checkEditorUntil), 'No end');
+        await robot.save();
+        expect(outcome.saved!.endDay, isNull);
+        expect(versionOf(outcome.saved!), 1);
+      });
+
+      for (final (start, count, unit, end) in [
+        (null, 3, TargetPeriod.month, day(2027, 3, 3)),
+        (day(2026, 11, 30), 3, TargetPeriod.month, day(2027, 2, 27)),
+        (day(2027, 12, 1), 3, TargetPeriod.month, day(2028, 2, 29)),
+        (day(2028, 2, 29), 1, TargetPeriod.year, day(2029, 2, 27)),
+        (null, 2, TargetPeriod.week, day(2026, 12, 17)),
+      ]) {
+        testWidgets('A duration… of $count ${unit.name}s from '
+            '${start ?? 'today'} ends $end', (tester) async {
+          final robot = CheckEditorRobot(tester);
+          final outcome = await robot.show(
+            template: start == null
+                ? weekly
+                : weekly.copyWith(start: CheckStart.date, startDay: start),
+            input: input,
+          );
+          await robot.lastFor(count, unit);
+          await robot.save();
+          expect(outcome.saved!.endDay, end);
+        });
+      }
+
+      testWidgets('A duration… opens on 3 months, then on what the two days '
+          'make; a cancel keeps the day', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        final length = CheckLengthRobot(tester);
+        await robot.show(template: weekly, input: input);
+        await robot.pickUntil('duration');
+        expect(length.sheet.form, CheckLengthForm.lasts);
+        expect((length.count, length.unit), ('3', 'Months'));
+        await length.close();
+        expect(robot.valueOf(SemanticsIds.checkEditorUntil), 'No end');
+
+        await robot.lastFor(2, TargetPeriod.week);
+        await robot.pickUntil('duration');
+        expect((length.count, length.unit), ('2', 'Weeks'));
+        await length.close();
+        expect(robot.valueOf(SemanticsIds.checkEditorUntil), 'Dec 17, 2026');
+
+        await robot.lastFor(10, TargetPeriod.day);
+        await robot.pickUntil('duration');
+        expect((length.count, length.unit), ('10', 'Days'));
+        await length.close();
+      });
+    });
+
+    group('held', () {
+      testWidgets('an end before a date start holds Save, its reason in the '
+          'read-back in the error colour, Save without a hint', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        await robot.show(
+          initial: stored.copyWith(endDay: day(2026, 2, 1)),
+          input: input,
+        );
+        expect(robot.readBack, en.calendarCheckEndBeforeStart);
+        expect(robot.readBackIsError, isTrue);
+        expect(robot.canSave, isFalse);
+        expect(robot.saveHint, isEmpty);
+        await robot.pickUntil('none');
+        expect(robot.readBackIsError, isFalse);
+        expect(robot.canSave, isTrue);
+      });
+
+      testWidgets('a one-time timeframe past 3,660 days holds Save', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        await robot.show(
+          initial: withRules([cardio5]).copyWith(
+            once: true,
+            startDay: day(2020, 1, 1),
+            endDay: day(2030, 12, 31),
+          ),
+          input: input,
+        );
+        expect(robot.readBack, en.calendarCheckOnceTooLong(10));
+        expect(robot.readBackIsError, isTrue);
+        expect(robot.canSave, isFalse);
+      });
+
+      testWidgets('a days rule is judged against the shape: 10 days is too '
+          'many for a week and fits every 2 weeks', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        await robot.show(
+          initial: withRules([
+            running10Days,
+          ]).copyWith(period: TargetPeriod.week),
+          input: input,
+        );
+        expect(robot.canSave, isFalse);
+        await robot.repeatEvery(2, TargetPeriod.week);
+        expect(robot.canSave, isTrue);
+        expect(robot.ruleGlyph(0), isNull);
+        await robot.tapRule(0);
+        expect(
+          robot.ruleSheet.period,
+          const CheckShape(unit: TargetPeriod.week, every: 2),
+        );
+        await CheckRuleRobot(tester).close();
+      });
+    });
+
+    group('carried', () {
+      testWidgets('a copy carries every, once and the last day', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        for (final template in [
+          fortnightly.copyWith(endDay: day(2027, 6, 30)),
+          withRules([cardio5]).copyWith(
+            once: true,
+            startDay: day(2026, 12, 1),
+            endDay: day(2027, 2, 28),
+          ),
+        ]) {
+          final outcome = await robot.show(template: template, input: input);
+          await robot.save();
+          final saved = outcome.saved!;
+          expect(
+            (
+              saved.period,
+              saved.every,
+              saved.once,
+              saved.startDay,
+              saved.endDay,
+            ),
+            (
+              template.period,
+              template.every,
+              template.once,
+              template.startDay,
+              template.endDay,
+            ),
+          );
+        }
+      });
+
+      testWidgets('a Save over a stored check lands Repeats, Counts from and '
+          'Until each as a unit', (tester) async {
+        final robot = CheckEditorRobot(tester);
+        final opened = withRules([cardio5]);
+        // The store meanwhile: renamed, given an end, made every 2 months.
+        final meanwhile = opened.copyWith(
+          name: 'Elsewhere',
+          endDay: day(2027, 1, 31),
+          every: 2,
+        );
+        Future<CalendarCheck> landed(Future<void> Function() change) async {
+          final outcome = await robot.show(initial: opened, input: input);
+          await change();
+          await robot.save();
+          final saved = outcome.result! as CalendarCheckEditorSaved;
+          return saved.check.landOn(meanwhile, from: saved.base!);
+        }
+
+        var check = await landed(() => robot.repeatEvery(3, TargetPeriod.week));
+        expect(
+          (check.period, check.every, check.endDay, check.name),
+          (TargetPeriod.week, 3, day(2027, 1, 31), 'Elsewhere'),
+        );
+        expect(check.start, meanwhile.start);
+
+        check = await landed(() => robot.pickStart(CheckStart.firstEvent));
+        expect(
+          (check.start, check.startDay, check.every, check.endDay),
+          (CheckStart.firstEvent, null, 2, day(2027, 1, 31)),
+        );
+
+        check = await landed(() => robot.lastFor(1, TargetPeriod.year));
+        expect(
+          (check.endDay, check.every, check.start),
+          (day(2027, 3, 2), 2, meanwhile.start),
+        );
+      });
+    });
+
+    group('one height', () {
+      for (final locale in ['en', 'de', 'ro']) {
+        for (final scale in [1.0, 2.0]) {
+          testWidgets('$locale at $scale: Repeats, Counts from, Until and the '
+              'read-back keep their heights and places under every choice', (
+            tester,
+          ) async {
+            final robot = CheckEditorRobot(tester);
+            await robot.show(
+              initial: stored,
+              input: input,
+              locale: Locale(locale),
+              textScale: scale,
+              surface: const Size(360, 780),
+            );
+            final ids = [
+              SemanticsIds.checkEditorPeriod,
+              SemanticsIds.checkEditorStart,
+              SemanticsIds.checkEditorUntil,
+            ];
+            String shapeOf() => [
+              for (final id in ids)
+                '${tester.getSize(robot.slotOf(id)).height} '
+                    '${robot.stacked(id)}',
+              '${tester.getSize(robot.readBackSlot).height}',
+              '${tester.getRect(robot.readBackSlot).bottom - tester.getRect(robot.formColumn).top}',
+            ].join(' | ');
+            final first = shapeOf();
+            for (final (name, choose) in [
+              ('every 2 weeks', () => robot.repeatEvery(2, TargetPeriod.week)),
+              (
+                'every 999 days',
+                () => robot.repeatEvery(999, TargetPeriod.day),
+              ),
+              ('once', () => robot.pickRepeats('once')),
+              ('year', () => robot.pickRepeats('year')),
+              ('a duration', () => robot.lastFor(10, TargetPeriod.year)),
+              ('no end', () => robot.pickUntil('none')),
+              ('day', () => robot.pickRepeats('day')),
+            ]) {
+              await choose();
+              expect(shapeOf(), first, reason: name);
+            }
+          });
+        }
       }
     });
   });
