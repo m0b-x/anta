@@ -526,6 +526,165 @@ void main() {
     });
   });
 
+  group('a custom length (FF, §11.3.6)', () {
+    const tenDays = CheckShape(unit: TargetPeriod.day, every: 10);
+    const twoWeeks = CheckShape(unit: TargetPeriod.week, every: 2);
+
+    testWidgets('the days before stop at the shortest length less one: 9 '
+        'under 10 days, 13 under 2 weeks', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (shape, most) in [(tenDays, 9), (twoWeeks, 13)]) {
+        final outcome = await robot.show(
+          period: shape,
+          reminder: CheckNotice(on: true, offset: most, minute: 1080),
+        );
+        expect(robot.daysBefore.value, '$most', reason: '$most');
+        expect(robot.daysBefore.onIncrement, isNull, reason: '$most');
+        await robot.later();
+        expect(robot.daysBefore.value, '${most - 1}', reason: '$most');
+        await robot.earlier();
+        expect(robot.daysBefore.onIncrement, isNull, reason: '$most');
+        await robot.done();
+        expect(outcome.result?.$2.offset, most, reason: '$most');
+      }
+    });
+
+    testWidgets('a notice never set takes the seeds: the last day at 20:00, '
+        '2 days before at 18:00', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final shape in [tenDays, twoWeeks]) {
+        final outcome = await robot.show(period: shape);
+        await robot.tapResult();
+        await robot.tapReminder();
+        expect(robot.daysBefore.value, '2', reason: '${shape.leastDays}');
+        await robot.done();
+        expect(outcome.result, (
+          CheckNotice.resultSeed,
+          const CheckNotice(
+            on: true,
+            offset: CheckMetrics.reminderSeedOffset,
+            minute: CheckMetrics.reminderSeedMinute,
+          ),
+        ), reason: '${shape.leastDays}');
+      }
+    });
+
+    testWidgets("When reads as a month's, never a weekday: the last day and "
+        'the day after', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final shape in [tenDays, twoWeeks]) {
+        await robot.show(period: shape, result: evening, reminder: twoBefore);
+        final reason = '${shape.leastDays}';
+        expect(robot.when.value, 'The last day', reason: reason);
+        expect(robot.when.items.map((item) => item.label), [
+          'The last day',
+          'The day after',
+        ], reason: reason);
+        expect(
+          robot.readBack,
+          "The result arrives on the period's last day at 20:00. A reminder "
+          '2 days before the end at 18:00, only while something is still to '
+          'do.',
+          reason: reason,
+        );
+        await robot.pickWhen(1);
+        expect(robot.when.value, 'The day after', reason: reason);
+      }
+    });
+  });
+
+  group('ended (EW, §11.3.6)', () {
+    testWidgets('one line in place of every other, in en, de and ro; the '
+        'rows above still show what is set, live', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      for (final (locale, line) in [
+        ('en', 'Nothing is sent — the check has ended.'),
+        ('de', 'Es wird nichts gesendet – der Check ist beendet.'),
+        ('ro', 'Nu se trimite nimic — verificarea s-a încheiat.'),
+      ]) {
+        await robot.show(
+          result: evening,
+          reminder: twoBefore,
+          period: TargetPeriod.month,
+          ended: true,
+          locale: Locale(locale),
+        );
+        expect(robot.readBack, line, reason: locale);
+        expect(robot.readBackNode.properties.liveRegion, isTrue);
+        expect(robot.resultSwitch.value, isTrue, reason: locale);
+        expect(robot.resultSwitch.onChanged, isNotNull, reason: locale);
+        expect(robot.when.onSelected, isNotNull, reason: locale);
+        expect(robot.daysBefore.value, '2', reason: locale);
+        expect(robot.daysBefore.enabled, isTrue, reason: locale);
+      }
+    });
+
+    testWidgets('before paused, held and waits; a switch that is on can '
+        'still be turned off, and the line stays', (tester) async {
+      final robot = CheckNoticeRobot(tester);
+      final outcome = await robot.show(
+        result: evening,
+        ended: true,
+        paused: true,
+        held: true,
+        waits: true,
+      );
+      const line = 'Nothing is sent — the check has ended.';
+      expect(robot.readBack, line);
+      expect(robot.resultSwitch.onChanged, isNotNull);
+      await robot.tapResult();
+      expect(robot.resultSwitch.value, isFalse);
+      expect(robot.readBack, line);
+      await robot.done();
+      expect(outcome.result?.$1, evening.copyWith(on: false));
+    });
+
+    for (final locale in ['en', 'de', 'ro']) {
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('$locale $scale: live, paused and ended are one '
+            'height', (tester) async {
+          final robot = CheckNoticeRobot(tester);
+          final heights = <String, double>{};
+          final rects = <String, Rect>{};
+          for (final (name, period, paused, ended) in [
+            ('live', TargetPeriod.month as PeriodShape, false, false),
+            (
+              'live, 10 days',
+              const CheckShape(unit: TargetPeriod.day, every: 10),
+              false,
+              false,
+            ),
+            ('paused', TargetPeriod.month, true, false),
+            ('ended', TargetPeriod.month, false, true),
+            (
+              'ended, 10 days',
+              const CheckShape(unit: TargetPeriod.day, every: 10),
+              false,
+              true,
+            ),
+          ]) {
+            await robot.show(
+              result: evening,
+              reminder: twoBefore,
+              period: period,
+              paused: paused,
+              ended: ended,
+              locale: Locale(locale),
+              textScale: scale,
+              surface: const Size(360, 780),
+            );
+            heights[name] = tester.getSize(robot.body).height;
+            rects[name] = robot.sheetRect;
+          }
+          for (final name in heights.keys) {
+            expect(heights[name], heights['live'], reason: name);
+            expect(rects[name], rects['live'], reason: name);
+          }
+        });
+      }
+    }
+  });
+
   group('one height', () {
     for (final locale in ['en', 'de']) {
       testWidgets('$locale 1.0: the same rect in every state', (tester) async {

@@ -95,7 +95,7 @@ void main() {
       await robot.type('999');
       expect(robot.count, '999', reason: 'nothing rewrites it (D)');
       expect(robot.canDone, isFalse);
-      expect(robot.readBack, 'At most 99 weeks');
+      expect(robot.readBack, 'At most 99 weeks.');
       expect(robot.readBackIsError, isTrue);
       expect(robot.canMore, isFalse);
 
@@ -105,7 +105,7 @@ void main() {
       expect(robot.readBackIsError, isFalse);
 
       await robot.pickUnit(TargetPeriod.year);
-      expect(robot.readBack, 'At most 10 years');
+      expect(robot.readBack, 'At most 10 years.');
       expect(robot.canDone, isFalse);
 
       await robot.pickUnit(TargetPeriod.day);
@@ -113,7 +113,7 @@ void main() {
       expect(outcome.result, (999, TargetPeriod.day));
     });
 
-    testWidgets('an empty field and 0 hold Done with "Enter a number"', (
+    testWidgets('an empty field and 0 hold Done with "Enter a number."', (
       tester,
     ) async {
       final robot = CheckLengthRobot(tester);
@@ -121,10 +121,84 @@ void main() {
       for (final text in ['', '0']) {
         await robot.type(text);
         expect(robot.canDone, isFalse, reason: '"$text"');
-        expect(robot.readBack, en.calendarCheckTargetEmpty, reason: '"$text"');
+        expect(robot.readBack, 'Enter a number.', reason: '"$text"');
         expect(robot.readBackIsError, isTrue);
         expect(robot.canLess, isFalse);
       }
+    });
+
+    testWidgets('fromOf is asked for each count and unit: the periods read '
+        'are counted from the day it answers', (tester) async {
+      final robot = CheckLengthRobot(tester);
+      final asked = <(int, TargetPeriod)>[];
+      await robot.show(
+        today: today,
+        // Two weeks count from June 1, anything else from today.
+        fromOf: (count, unit) {
+          asked.add((count, unit));
+          return (count, unit) == (2, TargetPeriod.week)
+              ? day(2026, 6, 1)
+              : today;
+        },
+      );
+      String span(DateTime start, DateTime end) =>
+          plain(labels.periodSpanReadBack(start, end, today: today));
+      // From June 1 the fortnights reach Nov 30 – Dec 13, where today's
+      // own would be Dec 7 – 20.
+      expect(robot.readBack, span(day(2026, 11, 30), day(2026, 12, 13)));
+      await robot.type('3');
+      expect(robot.readBack, span(day(2026, 12, 7), day(2026, 12, 27)));
+      await robot.type('2');
+      expect(robot.readBack, span(day(2026, 11, 30), day(2026, 12, 13)));
+      expect(
+        asked,
+        containsAll([(2, TargetPeriod.week), (3, TargetPeriod.week)]),
+      );
+    });
+
+    testWidgets('a held Done says why to a screen reader; a live one says '
+        'nothing more', (tester) async {
+      final robot = CheckLengthRobot(tester);
+      await robot.show(today: today);
+      expect(robot.doneHint, isEmpty);
+      for (final (text, reason) in [
+        ('', 'Enter a number.'),
+        ('999', 'At most 99 weeks.'),
+      ]) {
+        await robot.type(text);
+        expect(robot.canDone, isFalse);
+        expect(plain(robot.doneHint), reason, reason: '"$text"');
+        expect(plain(robot.doneHint), robot.readBack);
+      }
+      await robot.type('3');
+      expect(robot.doneHint, isEmpty);
+
+      // A last day past today and 10 years: the duration is too long.
+      await robot.show(
+        form: CheckLengthForm.lasts,
+        count: 10,
+        unit: TargetPeriod.year,
+        from: day(2027, 6, 1),
+        today: today,
+      );
+      expect(robot.canDone, isFalse);
+      expect(robot.doneHint, 'At most 10 years.');
+      await robot.type('9');
+      expect(robot.doneHint, isEmpty);
+    });
+
+    testWidgets('a caret moved in the field builds nothing; a digit typed '
+        'does', (tester) async {
+      final robot = CheckLengthRobot(tester);
+      await robot.show(today: today);
+      await robot.type('12');
+      final built = robot.readBackCarrier;
+      await robot.moveCaret(1);
+      expect(identical(robot.readBackCarrier, built), isTrue);
+      await robot.moveCaret(0);
+      expect(identical(robot.readBackCarrier, built), isTrue);
+      await robot.type('13');
+      expect(identical(robot.readBackCarrier, built), isFalse);
     });
 
     testWidgets('Done hands back the count and unit; ✕, back and the barrier '
@@ -180,7 +254,7 @@ void main() {
         today: today,
       );
       expect(robot.canDone, isFalse);
-      expect(robot.readBack, en.calendarCheckOnceTooLong(10));
+      expect(robot.readBack, 'At most 10 years.');
       expect(robot.readBackIsError, isTrue);
       await robot.type('9');
       expect(robot.canDone, isTrue);
@@ -198,13 +272,25 @@ void main() {
   });
 
   group('lastDayOf', () {
-    test('a day less than the units added, months clamped to their length', () {
+    test('the day before the same day of the month; where that month has no '
+        'such day, its last day', () {
       DateTime last(DateTime base, int count, TargetPeriod unit) =>
           CalendarCheckLengthSheet.lastDayOf(base, count, unit);
       expect(last(day(2026, 12, 11), 3, TargetPeriod.month), day(2027, 3, 10));
-      expect(last(day(2026, 11, 30), 3, TargetPeriod.month), day(2027, 2, 27));
+      expect(last(day(2026, 11, 30), 3, TargetPeriod.month), day(2027, 2, 28));
       expect(last(day(2027, 12, 1), 3, TargetPeriod.month), day(2028, 2, 29));
-      expect(last(day(2028, 2, 29), 1, TargetPeriod.year), day(2029, 2, 27));
+      expect(last(day(2028, 2, 29), 1, TargetPeriod.year), day(2029, 2, 28));
+      for (final (base, end) in [
+        (day(2027, 1, 28), day(2027, 2, 27)),
+        (day(2027, 1, 29), day(2027, 2, 28)),
+        (day(2027, 1, 30), day(2027, 2, 28)),
+        (day(2027, 1, 31), day(2027, 2, 28)),
+        (day(2028, 1, 29), day(2028, 2, 28)),
+        (day(2028, 1, 30), day(2028, 2, 29)),
+        (day(2028, 1, 31), day(2028, 2, 29)),
+      ]) {
+        expect(last(base, 1, TargetPeriod.month), end, reason: '$base');
+      }
       expect(last(day(2026, 12, 11), 2, TargetPeriod.week), day(2026, 12, 24));
       expect(last(day(2026, 12, 11), 1, TargetPeriod.day), day(2026, 12, 11));
       expect(
@@ -212,6 +298,55 @@ void main() {
         day(2038, 2, 28),
       );
     });
+  });
+
+  group('the read-back is sized for the open form', () {
+    // Measured on 360 × 780 at 1.0 / 1.3 / 2.0. The Every form's third line
+    // at 2.0 is a cross-year range dated at both ends, "The first period:
+    // Jan 28, 2026 – Jan 28, 2027.", its dates unbreakable; the Lasts form's
+    // every sentence is one line.
+    const slots = {
+      CheckLengthForm.every: [26.0, 54.0, 116.0],
+      CheckLengthForm.lasts: [26.0, 31.0, 44.0],
+    };
+    const sheets = {
+      CheckLengthForm.every: {
+        'en': [225.0, 253.0, 323.0],
+        'de': [225.0, 253.0, 323.0],
+        'ro': [225.0, 253.0, 413.0],
+      },
+      CheckLengthForm.lasts: {
+        'en': [225.0, 230.0, 251.0],
+        'de': [225.0, 230.0, 251.0],
+        'ro': [225.0, 230.0, 293.0],
+      },
+    };
+    for (final form in CheckLengthForm.values) {
+      for (final locale in ['en', 'de', 'ro']) {
+        testWidgets('${form.name}, $locale: the slot and the sheet at 1.0, '
+            '1.3 and 2.0', (tester) async {
+          final robot = CheckLengthRobot(tester);
+          final measured = <(double, double)>[];
+          for (final scale in [1.0, 1.3, 2.0]) {
+            await robot.show(
+              form: form,
+              today: today,
+              locale: Locale(locale),
+              textScale: scale,
+              surface: const Size(360, 780),
+            );
+            measured.add((
+              robot.readBackSlotRect.height,
+              robot.sheetRect.height,
+            ));
+          }
+          expect(measured, [
+            for (var i = 0; i < 3; i++)
+              (slots[form]![i], sheets[form]![locale]![i]),
+          ]);
+        });
+      }
+    }
   });
 
   group('one height', () {

@@ -9799,10 +9799,13 @@
       }
     }
   },
-  "calendarCheckReadLastEnds": "The last one ends on {date}.",
+  "calendarCheckReadLastEnds": "{period, select, other{The last one ends on {date}.}}",
   "@calendarCheckReadLastEnds": {
-    "description": "Check editor's read-back, after the sentence on the periods, for a repeating check with a last day: the day its last period ends",
+    "description": "Check editor's read-back, after the sentence on the periods, for a repeating check with a last day: the day its last period ends. 'period' is the period's name (day, week, month, year, or other for a custom length), so the pronoun can agree with it",
     "placeholders": {
+      "period": {
+        "type": "String"
+      },
       "date": {
         "type": "String",
         "example": "Mar 14, 2027"
@@ -9931,6 +9934,16 @@
   "calendarCheckLength": "Length",
   "@calendarCheckLength": {
     "description": "Row on the page of a check that does not repeat: how many days its timeframe holds"
+  },
+  "calendarCheckLengthDays": "{count, plural, =1{1 day} other{{count} days}}",
+  "@calendarCheckLengthDays": {
+    "description": "Value of the Length row on the page of a check that does not repeat: the days its timeframe holds, the number written as the editor's read-back writes it",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
   },
   "calendarCheckWhatCounted": "What counted",
   "@calendarCheckWhatCounted": {

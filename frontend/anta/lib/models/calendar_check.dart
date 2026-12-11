@@ -444,13 +444,24 @@ class CalendarCheck extends Equatable {
   /// What an editor's Save writes when this is its draft, [from] the draft
   /// it opened with and [stored] the check as the store holds it at the
   /// Save (EH). Each unit the form edits — the name, Repeats ([period],
-  /// [every] and [once]), the match, the rules, Counts from ([start] with
-  /// [startDay]), Until ([endDay]), the result, the reminder — is this
-  /// draft's only where it differs from [from]; every other unit, and every
-  /// field the form never shows, is [stored]'s. An editor that stood open
-  /// over a pull, or under a second editor, so never writes back its copy
-  /// of what was changed meanwhile; where both sides changed one unit, the
-  /// editor's wins: the user saw it and chose it.
+  /// [every] and [once]), the match, the rules, Counts from ([start], and
+  /// [startDay] under a date start), Until ([endDay]), the result, the
+  /// reminder — is this draft's only where it differs from [from]; every
+  /// other unit, and every field the form never shows, is [stored]'s. An
+  /// editor that stood open over a pull, or under a second editor, so never
+  /// writes back its copy of what was changed meanwhile; where both sides
+  /// changed one unit, the editor's wins: the user saw it and chose it.
+  ///
+  /// [startDay] means two things (FL): a date start's day, which lands with
+  /// Counts from, and under any other start the day a custom length counts
+  /// from (EU), which the form sets whenever the length changes and which
+  /// so lands with Repeats — none under a calendar repeat, which counts from
+  /// nothing. Counted with Counts from, a length changed here over a date
+  /// start set elsewhere would land the form's first event and lose that
+  /// date; counted with nothing, a start set to the first event here over
+  /// a length made elsewhere would land a custom length with no day, which
+  /// then counts from `createdAt`'s local day and moves with the reader's
+  /// time zone. Where both units are the store's, so is the day as stored.
   ///
   /// The draft's reminder is compared with the opened one as this draft's
   /// shape would clamp it: a changed period alone moves the draft's clamped
@@ -476,13 +487,20 @@ class CalendarCheck extends Equatable {
   CalendarCheck landOn(CalendarCheck stored, {required CalendarCheck from}) {
     final keepsRepeats =
         period == from.period && every == from.every && once == from.once;
-    final keepsStart = start == from.start && startDay == from.startDay;
+    final keepsStart =
+        start == from.start &&
+        (start != CheckStart.date || startDay == from.startDay);
     final keepsUntil = endDay == from.endDay;
     var landedPeriod = keepsRepeats ? stored.period : period;
     var landedEvery = keepsRepeats ? stored.every : every;
     var landedOnce = keepsRepeats ? stored.once : once;
     var landedStart = keepsStart ? stored.start : start;
-    var landedStartDay = keepsStart ? stored.startDay : startDay;
+    var landedStartDay = switch (landedStart) {
+      CheckStart.date => keepsStart ? stored.startDay : startDay,
+      _ when keepsRepeats && keepsStart => stored.startDay,
+      _ when landedEvery == 1 && !landedOnce => null,
+      _ => keepsRepeats ? stored.startDay : startDay,
+    };
     var landedEndDay = keepsUntil ? stored.endDay : endDay;
     var landedRules = listEquals(rules, from.rules) ? stored.rules : rules;
     if (!_formWouldSave(
@@ -548,7 +566,8 @@ class CalendarCheck extends Equatable {
   }
 
   /// Whether these fields make a check some form would save (FG): a
-  /// one-time check has both days and a date start, a last day is never
+  /// one-time check has both days, a date start and at most
+  /// [CheckMetrics.onceMaxDays] days — the codec's bound — a last day is never
   /// before a date start, and the shape holds every target of [rules].
   /// Only the fields' own problems count: a category gone or a pattern
   /// spent is no fault of theirs, and the form says those once it opens. A
@@ -565,7 +584,11 @@ class CalendarCheck extends Equatable {
     required DateTime createdAt,
   }) {
     if (once &&
-        (startDay == null || endDay == null || start != CheckStart.date)) {
+        (startDay == null ||
+            endDay == null ||
+            start != CheckStart.date ||
+            _onceDays(startDay, endDay, createdAt) >
+                CheckMetrics.onceMaxDays)) {
       return false;
     }
     if (start == CheckStart.date &&
@@ -746,7 +769,9 @@ class CalendarCheck extends Equatable {
   ///   string, an `excused` or `endDay` that is not a `yyyy-MM-dd` day, a
   ///   `number` rule without its `num`, a date start without its day, and a
   ///   one-time check without `startDay` or `endDay`, with a start other
-  ///   than a date, or with its last day before its first.
+  ///   than a date, with its last day before its first, or longer than
+  ///   [CheckMetrics.onceMaxDays] days — every read samples the whole
+  ///   timeframe, so an unbounded one would cost thousands of years' events.
   /// - **a number outside its range** → clamped, since limits may differ
   ///   between builds: targets and thresholds to `0..targetMax`, the minute
   ///   to the day, the offsets to their kind's range under the decoded
@@ -797,6 +822,10 @@ class CalendarCheck extends Equatable {
                 endDay == null ||
                 endDay.isBefore(startDay))) {
           throw const _Unreadable('a one-time timeframe without both days');
+        }
+        if (once &&
+            _onceDays(startDay, endDay, createdAt) > CheckMetrics.onceMaxDays) {
+          throw const _Unreadable('a one-time timeframe too long');
         }
       }
       final rawRules = json[_rules];

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/calendar_checks/calendar_checks_state.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/event_alerts.dart';
@@ -13,9 +14,11 @@ import 'package:anta/constants/event_skips.dart';
 import 'package:anta/constants/occurrence_descriptions.dart';
 import 'package:anta/constants/public_holidays.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/backup_service.dart';
+import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/calendar_palette_service.dart';
@@ -28,6 +31,7 @@ import 'package:anta/services/event_skip_service.dart';
 import 'package:anta/services/event_template_service.dart';
 import 'package:anta/services/filter_preset_service.dart';
 import 'package:anta/services/public_holiday_service.dart';
+import 'package:anta/utils/calendar_check_periods.dart';
 
 import '../../tool/qa/src/placeholders.dart';
 
@@ -246,6 +250,42 @@ void main() {
         sortOrder: 2,
         createdAt: today,
       ),
+      // The custom timeframes' three (§11): their days are `{{day±N}}` in
+      // the payload, so they stay around today.
+      CalendarCheck(
+        id: 'qa-check-fortnight',
+        name: 'Lift every 2 weeks',
+        every: 2,
+        startDay: day(-28),
+        rules: const [
+          CheckRule(categoryIds: {'qa-cal-strength'}, target: 3),
+        ],
+        sortOrder: 3,
+        createdAt: today,
+      ),
+      CalendarCheck(
+        id: 'qa-check-once',
+        name: 'Strength block',
+        once: true,
+        start: CheckStart.date,
+        startDay: day(-30),
+        endDay: day(59),
+        rules: const [
+          CheckRule(categoryIds: {'qa-cal-strength'}, target: 20),
+        ],
+        sortOrder: 4,
+        createdAt: today,
+      ),
+      CalendarCheck(
+        id: 'qa-check-ended',
+        name: 'Autumn run',
+        endDay: day(-10),
+        rules: const [
+          CheckRule(categoryIds: {'qa-cal-strength'}, target: 1),
+        ],
+        sortOrder: 5,
+        createdAt: today,
+      ),
     ];
     final checks = (await CalendarCheckService.getInstance()).checks;
     expect(checks.map((c) => c.id), built.map((c) => c.id));
@@ -256,9 +296,12 @@ void main() {
         built[i].copyWith(createdAt: check.createdAt),
         reason: '${check.id} decodes to the check it was printed from',
       );
-      // Judged from the first event: a date in a payload would rot.
-      expect(check.start, CheckStart.firstEvent, reason: check.id);
-      expect(check.startDay, isNull, reason: check.id);
+      // The first three are judged from the first event: a date in their
+      // payload would rot.
+      if (i < 3) {
+        expect(check.start, CheckStart.firstEvent, reason: check.id);
+        expect(check.startDay, isNull, reason: check.id);
+      }
       expect(check.excused, isEmpty, reason: check.id);
       // A seed arms nothing.
       expect(check.notifies, isFalse, reason: check.id);
@@ -278,6 +321,35 @@ void main() {
     ]);
     final rows = await db.calendarCheckDao.getAll();
     expect(rows.where((row) => row.notifies), isEmpty);
+  });
+
+  // Flows 39 and 42 reach the three under these headings; the ended one's
+  // last period closes at least four days back on any day the pass runs.
+  test('the custom timeframes\' three land under Custom periods, One-time '
+      'and Ended', () async {
+    final checks = (await CalendarCheckService.getInstance()).checks;
+    final events = (await CalendarEventService.getInstance()).events;
+    final summaries = CalendarCheckReportService().summaries(
+      checks,
+      CheckTimeframe.holding(
+        CheckScale.month,
+        today,
+        weekStart: DateTime.monday,
+      ),
+      CheckReportInput(
+        events: events,
+        today: today,
+        weekStart: CalendarWeekStart.monday,
+      ),
+      streaks: false,
+    );
+    final groups = {
+      for (final group in ChecksGroup.of(summaries))
+        group.kind: [for (final summary in group.summaries) summary.check.id],
+    };
+    expect(groups[ChecksGroupKind.custom], ['qa-check-fortnight']);
+    expect(groups[ChecksGroupKind.once], ['qa-check-once']);
+    expect(groups[ChecksGroupKind.ended], ['qa-check-ended']);
   });
 
   test('the seeded settings are what the flows assume', () async {

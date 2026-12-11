@@ -120,14 +120,19 @@ class CheckEditorFlow {
     // A paused check arms nothing, and neither does one with nothing it can
     // send (EC), so nothing is asked for either yet. An edit is judged only
     // as the store holds it (EH): paused elsewhere meanwhile, it is paused,
-    // and one gone since asks nothing.
+    // and one gone since asks nothing. Judged on the editor's today, as the
+    // planner judges it: a check that has ended arms nothing either (EW).
     if (written &&
         context.mounted &&
         result is CalendarCheckEditorSaved &&
         switch (result.base == null
             ? result.check
             : CalendarChecks.byId(result.check.id)) {
-          final judged? => CheckNotifyingRule.counts(judged),
+          final judged? => CheckNotifyingRule.counts(
+            judged,
+            today: state.today,
+            weekStart: state.appearance.weekStart.weekday,
+          ),
           null => false,
         }) {
       unawaited(_afterSave(context));

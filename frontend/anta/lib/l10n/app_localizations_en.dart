@@ -7849,8 +7849,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String calendarCheckReadLastEnds(String date) {
-    return 'The last one ends on $date.';
+  String calendarCheckReadLastEnds(String period, String date) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'other': 'The last one ends on $date.',
+    });
+    return '$_temp0';
   }
 
   @override
@@ -7988,6 +7991,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get calendarCheckLength => 'Length';
+
+  @override
+  String calendarCheckLengthDays(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString days',
+      one: '1 day',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get calendarCheckWhatCounted => 'What counted';

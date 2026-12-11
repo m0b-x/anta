@@ -8,14 +8,20 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_check_report.dart';
+import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/services/calendar_check_report_service.dart';
 import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/calendar_check_periods.dart';
 import 'package:anta/widgets/calendar_check_list_row.dart';
@@ -129,6 +135,7 @@ void main() {
     bool opensEditor = false,
     int captionLines = 1,
     ThemeData? theme,
+    DateTime? on,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -145,7 +152,7 @@ void main() {
                 child: CalendarCheckListRow(
                   summary: of,
                   timeframe: timeframe ?? week,
-                  today: today,
+                  today: on ?? today,
                   weekStart: DateTime.monday,
                   labels: labels,
                   captionLines: captionLines,
@@ -1748,14 +1755,13 @@ void main() {
       }
 
       testWidgets('a 3-day and a 2-day check on the week and the month: the '
-          'most periods the scale holds plus one, a mark per own period', (
-        tester,
-      ) async {
+          'most periods a timeframe of the scale lists, a mark per own '
+          'period', (tester) async {
         for (final (every, over, slots) in [
-          (3, week, 4),
-          (2, week, 5),
-          (3, month, 12),
-          (2, month, 17),
+          (3, week, 3),
+          (2, week, 4),
+          (3, month, 11),
+          (2, month, 16),
         ]) {
           final of = listed(shaped(every: every), over);
           await pump(tester, of, timeframe: over);
@@ -1799,7 +1805,7 @@ void main() {
         expect(glyph(tester)!.icon, Icons.radio_button_unchecked_rounded);
 
         await pump(tester, listed(twoWeeks, month), timeframe: month);
-        expect(stripOf(tester)!.slots, 4);
+        expect(stripOf(tester)!.slots, 3);
         expect(stripOf(tester)!.marks, isNotEmpty);
 
         await pump(tester, listed(twoWeeks, year), timeframe: year);
@@ -1820,7 +1826,7 @@ void main() {
           CalendarCheckListRow.formFor(twoMonths, CheckScale.year),
           CheckRowForm.marks,
         );
-        expect(stripOf(tester)!.slots, 8);
+        expect(stripOf(tester)!.slots, 7);
         // January – February to November – December.
         expect(onYear.periods, hasLength(6));
         expect(
@@ -1828,6 +1834,49 @@ void main() {
           [0, 1, 2, 3, 4, 5],
         );
         expect(stripOf(tester)!.marks.last.kind, CheckMarkKind.running);
+      });
+
+      testWidgets('a daily check ended in August draws no month after its end '
+          'on the year', (tester) async {
+        final ended = shaped(
+          startDay: DateTime.utc(2026, 3, 1),
+          endDay: DateTime.utc(2026, 8, 14),
+        );
+        await pump(
+          tester,
+          CheckSummary(
+            check: ended,
+            since: DateTime.utc(2026, 3, 1),
+            periods: [
+              result(
+                ended,
+                DateTime.utc(2026, 8, 14),
+                DateTime.utc(2026, 8, 14),
+                state: CheckPeriodState.kept,
+                running: false,
+              ),
+            ],
+            monthShares: [
+              for (var month = 1; month <= 12; month++)
+                CheckMonthShare(
+                  month: month,
+                  kept: month >= 3 && month <= 8 ? 10 : 0,
+                  decided: month >= 3 && month <= 8 ? 20 : 0,
+                  running: month == 12,
+                  afterToday: false,
+                  beforeStart: month < 3,
+                  afterEnd: month > 8,
+                ),
+            ],
+            until: DateTime.utc(2026, 8, 14),
+            ended: true,
+          ),
+          timeframe: year,
+        );
+        expect(
+          [for (final mark in stripOf(tester)!.marks) mark.slot],
+          [2, 3, 4, 5, 6, 7],
+        );
       });
 
       testWidgets('a one-time check is the one period\'s meter while it runs '
@@ -1963,6 +2012,81 @@ void main() {
           labels.caption(over, november, today: today),
         );
         expect(meter(tester).caption, isNot(startsWith('Ended')));
+      });
+
+      testWidgets('through the service, a weekly check whose last day is '
+          'Wednesday 25 November, on 11 December: its last week wears its '
+          'verdict, the week after says when it ended', (tester) async {
+        CalendarCategories.updateCache([
+          for (final (i, seed) in CalendarCategories.builtInSeeds.indexed)
+            CalendarCategory(
+              id: seed.id,
+              name: CalendarCategories.builtInSeedName(seed.kind),
+              colorValue: seed.colorValue,
+              iconKey: seed.iconKey,
+              sortOrder: i,
+              isBuiltIn: true,
+            ),
+        ]);
+        addTearDown(() => CalendarCategories.updateCache(const []));
+        final on = DateTime.utc(2026, 12, 11);
+        final weekly = shaped(
+          unit: TargetPeriod.week,
+          startDay: DateTime.utc(2026, 9, 7),
+          endDay: DateTime.utc(2026, 11, 25),
+        );
+        final input = CheckReportInput(
+          events: [
+            CalendarEvent(
+              id: 'gym',
+              title: 'Gym',
+              categoryId: 'gym',
+              startDate: DateTime.utc(2026),
+              rule: const DailyRecurrence(),
+              time: const EventTime(startMinute: 1080, durationMinutes: 60),
+            ),
+          ],
+          today: on,
+          weekStart: CalendarWeekStart.monday,
+          occurrenceRevision: 0,
+          membershipRevision: 0,
+          presenceRevision: 0,
+          isMissed: (_, _) => false,
+          skipsFor: (_) => const {},
+          descriptionsFor: (_) => const {},
+        );
+        CheckTimeframe weekOf(DateTime day) => CheckTimeframe.holding(
+          CheckScale.week,
+          day,
+          weekStart: DateTime.monday,
+        );
+
+        final last = weekOf(DateTime.utc(2026, 11, 23));
+        final lastWeek = CalendarCheckReportService()
+            .summaries([weekly], last, input)
+            .single;
+        expect(lastWeek.ended, isTrue);
+        expect(lastWeek.periods.map((p) => p.start), [last.start]);
+        expect(lastWeek.periods.single.state, CheckPeriodState.kept);
+        await pump(tester, lastWeek, timeframe: last, on: on);
+        expect(stripOf(tester), isNull);
+        expect(meter(tester).fraction, 1);
+        expect(
+          meter(tester).caption,
+          labels.caption(lastWeek, last, today: on),
+        );
+        expect(plain(meter(tester).caption!), isNot(startsWith('Ended')));
+        expect(glyph(tester)!.icon, Icons.check_circle_rounded);
+
+        final after = weekOf(DateTime.utc(2026, 11, 30));
+        final afterWeek = CalendarCheckReportService()
+            .summaries([weekly], after, input)
+            .single;
+        expect(afterWeek.periods, isEmpty);
+        await pump(tester, afterWeek, timeframe: after, on: on);
+        expect(meter(tester).fraction, 0);
+        expect(plain(meter(tester).caption!), 'Ended Nov 29, 2026');
+        expect(glyph(tester)!.icon, Icons.stop_circle_outlined);
       });
 
       testWidgets('every caption whole and one height across a row\'s '

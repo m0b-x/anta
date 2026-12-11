@@ -38,7 +38,10 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
   final bool resultSet;
   final bool reminderSet;
 
-  final TargetPeriod period;
+  /// The check's period as the editor's draft has it: a custom length or a
+  /// one-time timeframe sets the reminder's ceiling and the seed by its own
+  /// shortest length (FF) and reads its When items as a month's (§11.3.6).
+  final PeriodShape period;
   final CalendarWeekStart weekStart;
 
   /// Some rule is "at least": with none there is nothing still to do, so a
@@ -60,6 +63,12 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
   /// every other sentence (ED), while the rows still show what is set.
   final bool paused;
 
+  /// The draft's last day has passed: the read-back says only that nothing
+  /// is sent because the check has ended, before even [paused] (§11.3.6,
+  /// ED's twin), while the rows still show what is set and a switch that is
+  /// on can still be turned off.
+  final bool ended;
+
   const CalendarCheckNoticeSheet({
     super.key,
     required this.result,
@@ -72,6 +81,7 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
     required this.held,
     required this.waits,
     this.paused = false,
+    this.ended = false,
   });
 
   static Future<(CheckNotice result, CheckNotice reminder)?> show(
@@ -80,12 +90,13 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
     required CheckNotice reminder,
     required bool resultSet,
     required bool reminderSet,
-    required TargetPeriod period,
+    required PeriodShape period,
     required CalendarWeekStart weekStart,
     required bool canRemind,
     required bool held,
     required bool waits,
     bool paused = false,
+    bool ended = false,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<(CheckNotice, CheckNotice)>(
@@ -118,6 +129,7 @@ class CalendarCheckNoticeSheet extends StatefulWidget {
             held: held,
             waits: waits,
             paused: paused,
+            ended: ended,
           ),
         ),
       ),
@@ -311,6 +323,7 @@ class _CalendarCheckNoticeSheetState extends State<CalendarCheckNoticeSheet> {
       weekStart: widget.weekStart.weekday,
       canRemind: widget.canRemind,
       paused: widget.paused,
+      ended: widget.ended,
       held: widget.held,
       waits: widget.waits,
       resultTime: EventTimeFormatter.formatMinute(_result.minute, context),

@@ -608,8 +608,19 @@ enum CalendarGuideTopic {
           CheckMetrics.maxRules,
           l10n.categoryGoalTypeAtLeast,
           l10n.categoryGoalTypeAtMost,
-          l10n.digestEvery,
+          l10n.calendarCheckRepeats,
           l10n.calendarCheckKeptWhen,
+        ),
+      ),
+      CalendarGuideRow(
+        'checks-timeframe',
+        Icons.date_range_rounded,
+        l10n.calendarGuideChecksTimeframeTitle,
+        l10n.calendarGuideChecksTimeframeBody(
+          l10n.calendarCheckRepeats,
+          l10n.calendarCheckRepeatCustom,
+          l10n.calendarCheckUntil,
+          l10n.calendarCheckRepeatOnce,
         ),
       ),
       CalendarGuideRow(

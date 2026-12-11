@@ -351,11 +351,15 @@ final class _OncePeriods extends CalendarCheckPeriods {
       ? [_first]
       : const [];
 
-  /// A left-out day outside the timeframe names no period.
+  /// A one-time check reads no left-out day (FI): it has no Count again and
+  /// the service refuses to leave its period out, so a stored day — kept
+  /// from when the check repeated — would leave the timeframe uncounted for
+  /// good. The days stay in the payload and count again once it repeats.
   @override
-  Set<DateTime> excusedStartsOf(Set<DateTime> excused) => {
-    if (excused.any(covers)) _first,
-  };
+  bool isExcused(DateTime start, Set<DateTime> excused) => false;
+
+  @override
+  Set<DateTime> excusedStartsOf(Set<DateTime> excused) => const {};
 
   /// The period itself, never cut by the history floor (EV).
   @override
@@ -527,12 +531,20 @@ final class CheckTimeframe extends Equatable {
   /// no strip of periods is drawn: one period (form 1), or a year of days,
   /// drawn as month shares on both surfaces.
   ///
-  /// A custom length drawn as marks has the most periods the scale's
-  /// longest timeframe can hold, plus one for a running period listed out
-  /// of place (FA). On the year, as for a weekly check, any repeating
-  /// length from a week up to a year has them whatever its row's form: a
-  /// check's own page draws that year as a strip of its periods. Null for
-  /// any other custom or one-time shape.
+  /// A custom length drawn as marks has exactly the most periods a timeframe
+  /// of the scale can list (FA), so its marks fill the track. The most comes
+  /// with the running period listed out of place (AS): one that ends on the
+  /// timeframe's first day, its middle before it, today on that day, then
+  /// every period whose middle is by the longest timeframe's last day —
+  /// `1 + ⌊(span + L − 2 − m) ÷ L⌋` for periods of L days whose middle is m
+  /// days in, over the scale's most days. N months count in months over the
+  /// year's twelve, m the month their middle is in at the earliest: their
+  /// days vary, but only a middle's month decides where a period is listed.
+  /// `calendar_check_slots_sweep_test.dart` holds every such shape to
+  /// [periodsIn]. On the year, as for a weekly check, any repeating length
+  /// from a week up to a year has them whatever its row's form: a check's
+  /// own page draws that year as a strip of its periods. Null for any other
+  /// custom or one-time shape.
   static int? slotsOf(PeriodShape shape, CheckScale scale) {
     if (!shape.isCalendar) {
       final strip = scale == CheckScale.year
@@ -541,9 +553,11 @@ final class CheckTimeframe extends Equatable {
                 CalendarCheckPeriods.isShorter(shape, scale.period)
           : formOf(shape, scale) == CheckRowForm.marks;
       if (!strip) return null;
-      final most = scale.period.mostDays;
-      final least = shape.leastDays;
-      return (most + least - 1) ~/ least + 1;
+      final (span, length) = shape.unit == TargetPeriod.month
+          ? (DateTime.monthsPerYear, shape.every)
+          : (scale.period.mostDays, shape.leastDays);
+      final middle = (length - 1) ~/ 2;
+      return 1 + (span + length - 2 - middle) ~/ length;
     }
     return switch ((shape.unit, scale)) {
       (TargetPeriod.day, CheckScale.week) => CheckMetrics.weekDaySlots,

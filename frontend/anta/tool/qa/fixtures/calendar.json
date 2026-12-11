@@ -482,6 +482,36 @@
       "sortOrder": 2,
       "createdAtMs": "{{now}}",
       "updatedAtMs": "{{now}}"
+    },
+    {
+      "id": "qa-check-fortnight",
+      "name": "Lift every 2 weeks",
+      "payload": "{\"v\":2,\"period\":\"week\",\"match\":\"all\",\"start\":\"firstEvent\",\"startDay\":\"{{day-28}}\",\"rules\":[{\"cats\":[\"qa-cal-strength\"],\"measure\":\"times\",\"cmp\":\"atLeast\",\"target\":3,\"contains\":\"\"}],\"excused\":[],\"result\":{\"on\":false,\"offset\":0,\"minute\":540},\"reminder\":{\"on\":false,\"offset\":0,\"minute\":540},\"every\":2}",
+      "enabled": true,
+      "notifies": false,
+      "sortOrder": 3,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    },
+    {
+      "id": "qa-check-once",
+      "name": "Strength block",
+      "payload": "{\"v\":2,\"period\":\"week\",\"match\":\"all\",\"start\":\"date\",\"startDay\":\"{{day-30}}\",\"rules\":[{\"cats\":[\"qa-cal-strength\"],\"measure\":\"times\",\"cmp\":\"atLeast\",\"target\":20,\"contains\":\"\"}],\"excused\":[],\"result\":{\"on\":false,\"offset\":0,\"minute\":540},\"reminder\":{\"on\":false,\"offset\":0,\"minute\":540},\"once\":true,\"endDay\":\"{{day+59}}\"}",
+      "enabled": true,
+      "notifies": false,
+      "sortOrder": 4,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    },
+    {
+      "id": "qa-check-ended",
+      "name": "Autumn run",
+      "payload": "{\"v\":2,\"period\":\"week\",\"match\":\"all\",\"start\":\"firstEvent\",\"startDay\":null,\"rules\":[{\"cats\":[\"qa-cal-strength\"],\"measure\":\"times\",\"cmp\":\"atLeast\",\"target\":1,\"contains\":\"\"}],\"excused\":[],\"result\":{\"on\":false,\"offset\":0,\"minute\":540},\"reminder\":{\"on\":false,\"offset\":0,\"minute\":540},\"endDay\":\"{{day-10}}\"}",
+      "enabled": true,
+      "notifies": false,
+      "sortOrder": 5,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
     }
   ]
 }

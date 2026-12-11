@@ -1930,10 +1930,26 @@ void main() {
     );
 
     test('marks: one per period on its own slot of the year\'s listing, '
-        'oldest first, the periods to come after it, no axis', () {
+        'oldest first, the periods to come after it, under the weekly '
+        "strip's month axis", () {
       final marks = CheckYearMarks.of(state(late2026), late2026, locale: 'en');
-      expect(marks.slots, 28);
-      expect(marks.axis, isEmpty);
+      // The most two-week periods a year lists, so 2026's 26 nearly fill it.
+      expect(marks.slots, 27);
+      // A month at the first period whose middle day — its Sunday — it holds.
+      expect(marks.axis.map((a) => (a.slot, a.short)), [
+        (0, 'Jan'),
+        (2, 'Feb'),
+        (4, 'Mar'),
+        (6, 'Apr'),
+        (8, 'May'),
+        (11, 'Jun'),
+        (13, 'Jul'),
+        (15, 'Aug'),
+        (17, 'Sep'),
+        (19, 'Oct'),
+        (21, 'Nov'),
+        (24, 'Dec'),
+      ]);
       expect(marks.toCome, 1);
       expect(
         {for (final m in marks.marks) m.slot: m.kind},
@@ -1968,7 +1984,26 @@ void main() {
     ]) {
       testWidgets('${locale.languageCode} at $scale: rows by period, headed '
           'Periods, one height from the templates whatever ranges they '
-          'show', (tester) async {
+          'show; the strip row stands as tall as a weekly check\'s', (
+        tester,
+      ) async {
+        Future<double> stripHeight(CheckDetailState state) async {
+          await pump(tester, state, locale: locale, scale: scale);
+          await scrollTo(tester, byId(SemanticsIds.checkDetailStrip));
+          expect(
+            find.descendant(
+              of: find.byType(CalendarCheckYearStripRow),
+              matching: find.byType(CheckYearAxis),
+            ),
+            findsOneWidget,
+          );
+          return tester.getSize(find.byType(CalendarCheckYearStripRow)).height;
+        }
+
+        expect(
+          await stripHeight(state(late2026)),
+          await stripHeight(shown(check())),
+        );
         final slots = <double>{};
         for (final year in [late2026, early2026]) {
           await pump(tester, state(year), locale: locale, scale: scale);
@@ -1985,7 +2020,7 @@ void main() {
           final strip = tester.widget<CalendarCheckYearStripRow>(
             find.byType(CalendarCheckYearStripRow),
           );
-          expect(strip.marks.slots, 28);
+          expect(strip.marks.slots, 27);
           final start = year.periods.first.start;
           await scrollTo(tester, byId(SemanticsIds.checkDetailPeriod(start)));
           final row = tester.widget<CalendarCheckPeriodRow>(
@@ -2003,6 +2038,119 @@ void main() {
           }
         }
         expect(slots, hasLength(1));
+      });
+    }
+  });
+
+  group('a check ended in August, on its year (§11.3.3)', () {
+    final since = DateTime.utc(2026, 3, 1);
+    final until = DateTime.utc(2026, 8, 14);
+
+    CheckPeriodResult closed(DateTime start, DateTime end) => CheckPeriodResult(
+      start: start,
+      end: end,
+      state: CheckPeriodState.kept,
+      running: false,
+      rules: [
+        CheckRuleResult(
+          rule: rule,
+          value: 5,
+          target: rule.target,
+          state: CheckRuleState.satisfied,
+        ),
+      ],
+      fraction: 1,
+    );
+
+    CheckDetailShown endedState(
+      CalendarCheck of,
+      List<CheckPeriodResult> in2026, {
+      DateTime? lastPeriodEnd,
+    }) {
+      final year = CheckHistoryYear(
+        year: 2026,
+        periods: in2026,
+        kept: in2026.length,
+        missed: 0,
+        excused: 0,
+      );
+      return CheckDetailShown(
+        check: of,
+        kind: of.shape,
+        judged: of,
+        today: today,
+        appearance: const CalendarAppearance(),
+        hapticFeedback: false,
+        categoriesRevision: 0,
+        since: since,
+        complete: true,
+        allYears: const [2026],
+        yearShown: 2026,
+        year: year,
+        until: lastPeriodEnd ?? until,
+        ended: true,
+      );
+    }
+
+    for (final (name, every, periods) in [
+      (
+        'daily',
+        1,
+        [
+          closed(DateTime.utc(2026, 3, 5), DateTime.utc(2026, 3, 5)),
+          closed(until, until),
+        ],
+      ),
+      (
+        'every 3 days',
+        3,
+        [
+          closed(since, DateTime.utc(2026, 3, 3)),
+          closed(DateTime.utc(2026, 8, 10), DateTime.utc(2026, 8, 12)),
+        ],
+      ),
+    ]) {
+      test('$name: no mark on a month after its end, a share on the month '
+          'holding its last day', () {
+        final of = CalendarCheck(
+          id: 'ended',
+          period: TargetPeriod.day,
+          every: every,
+          rules: const [rule],
+          start: CheckStart.date,
+          startDay: since,
+          endDay: until,
+          createdAt: DateTime.utc(2026),
+        );
+        final state = endedState(of, periods);
+        final marks = CheckYearMarks.of(state, state.year!, locale: 'en');
+        expect([for (final m in marks.marks) m.slot], [2, 3, 4, 5, 6, 7]);
+        expect(marks.marks.last.kind, CheckMarkKind.share);
+        expect(marks.toCome, 0);
+      });
+
+      test('$name, ended on 5 December: the month holding today is no '
+          'longer running on the 9th', () {
+        final lastDay = DateTime.utc(2026, 12, 5);
+        final of = CalendarCheck(
+          id: 'ended',
+          period: TargetPeriod.day,
+          every: every,
+          rules: const [rule],
+          start: CheckStart.date,
+          startDay: since,
+          endDay: lastDay,
+          createdAt: DateTime.utc(2026),
+        );
+        final state = endedState(of, [
+          closed(DateTime.utc(2026, 12, 3), lastDay),
+        ], lastPeriodEnd: lastDay);
+        final marks = CheckYearMarks.of(state, state.year!, locale: 'en');
+        final december = marks.marks.singleWhere(
+          (m) => m.slot == DateTime.december - 1,
+        );
+        expect(december.kind, CheckMarkKind.share);
+        expect(december.running, isFalse);
       });
     }
   });

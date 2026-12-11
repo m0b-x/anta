@@ -437,22 +437,37 @@ class _CalendarCheckPeriodSheetState extends State<CalendarCheckPeriodSheet> {
     return [
       if (!widget.kind.isOnce)
         SliverToBoxAdapter(
-          child: _action(
-            l10n,
-            evidence,
-            held: state.check.shape != widget.kind,
-          ),
+          child: _action(l10n, evidence, held: !_isPeriodOf(state)),
         ),
       for (var i = 0; i < evidence.rules.length; i++)
         ..._rule(context, l10n, labels, state, evidence, i, width),
     ];
   }
 
+  /// Whether the sheet's period is still one of the check's as the store
+  /// holds it: the same shape, and — since a custom length whose stored day
+  /// moved keeps its shape — a period of its layout starting on the sheet's
+  /// first day. The newest check's layout, not the drawn read's: that is
+  /// the one a write is decided on.
+  bool _isPeriodOf(CheckDetailShown state) {
+    final check = state.check;
+    if (check.shape != widget.kind) return false;
+    if (check.shape.isCalendar) return true;
+    final start = widget.period.start;
+    final layout = CalendarCheckPeriods.of(
+      check,
+      weekStart: state.appearance.weekStart.weekday,
+    );
+    return layout.covers(start) && layout.startOf(start) == start;
+  }
+
   /// "Don't count this week" / "Count this week again", sized over both
   /// forms so the flip never moves the groups below (default I). [held]
   /// while the check is no longer judged per the sheet's kind — an edit
   /// whose read has not landed (DZ): a press would write a week's day into
-  /// a month under a week's words. The read that lands closes the sheet;
+  /// a month under a week's words — or while its period is no longer one of
+  /// the check's, which the store would refuse quietly. The read that lands
+  /// closes the sheet;
   /// the period put back gives the row back.
   Widget _action(
     AppLocalizations l10n,

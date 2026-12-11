@@ -181,12 +181,12 @@ enum CheckStateGlyph {
   needsCategory(Icons.link_off_rounded),
   pattern(Icons.warning_amber_rounded),
   newerVersion(Icons.system_update_alt_rounded),
-  ended(Icons.stop_circle_outlined),
 
   /// No row state: a period sheet's event row for an occurrence still to
   /// come, told by its shape beside the missed one's rather than by a word
   /// in its caption alone.
-  planned(Icons.schedule_rounded);
+  planned(Icons.schedule_rounded),
+  ended(Icons.stop_circle_outlined);
 
   const CheckStateGlyph(this.icon);
 

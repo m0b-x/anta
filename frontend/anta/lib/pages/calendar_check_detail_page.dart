@@ -275,11 +275,20 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
     _checks.add(ChecksEnabledRequested(check.id, enabled, done: done));
     final written = await done.future;
     final stored = CalendarChecks.byId(widget.id);
-    if (written &&
-        enabled &&
-        mounted &&
+    // On the list's today, as the planner judges it: a check that has ended
+    // arms nothing once resumed (EW).
+    final counts =
         stored != null &&
-        CheckNotifyingRule.counts(stored)) {
+        switch (_checks.state) {
+          ChecksShown(:final today, :final appearance) =>
+            CheckNotifyingRule.counts(
+              stored,
+              today: today,
+              weekStart: appearance.weekStart.weekday,
+            ),
+          _ => CheckNotifyingRule.counts(stored),
+        };
+    if (written && enabled && mounted && counts) {
       unawaited(_afterSave(context));
     }
     if (written || !mounted) return;

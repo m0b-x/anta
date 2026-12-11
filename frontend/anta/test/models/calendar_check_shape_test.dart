@@ -248,6 +248,22 @@ void main() {
       );
     });
 
+    test('a one-time timeframe longer than onceMaxDays is unreadable', () {
+      Map<String, dynamic> lasting(int days) => payloadOf(
+        base.copyWith(once: true, endDay: DateTime.utc(2026, 2, 28 + days - 1)),
+      );
+      final longest = decode(jsonEncode(lasting(CheckMetrics.onceMaxDays)));
+      expect(longest.isReadable, isTrue);
+      expect(longest.shape.onceDays, CheckMetrics.onceMaxDays);
+      expectUnreadable(lasting(CheckMetrics.onceMaxDays + 1), 'one day more');
+      expectUnreadable(
+        once()
+          ..['startDay'] = '0001-01-01'
+          ..['endDay'] = '9999-12-31',
+        'eight thousand years',
+      );
+    });
+
     test('absent keys take their defaults', () {
       final json = payloadOf(base.copyWith(endDay: DateTime.utc(2027)))
         ..['once'] = null
@@ -523,6 +539,24 @@ void main() {
       expect(landed.endDay, end);
     });
 
+    test('a one-time timeframe pulled past onceMaxDays: the form\'s Repeats, '
+        'Counts from and Until', () {
+      final opened = base.copyWith(endDay: end);
+      final stored = opened.copyWith(
+        once: true,
+        endDay: DateTime.utc(2026, 2, 28 + CheckMetrics.onceMaxDays),
+      );
+      final landed = opened.copyWith(name: 'Mine').landOn(stored, from: opened);
+      expect(landed.once, isFalse);
+      expect(landed.period, opened.period);
+      expect(landed.every, opened.every);
+      expect(landed.start, opened.start);
+      expect(landed.startDay, opened.startDay);
+      expect(landed.endDay, end);
+      expect(landed.name, 'Mine');
+      expect(roundTrip(landed).isReadable, isTrue);
+    });
+
     test("a last day set here before a start moved elsewhere: the form's", () {
       final stored = base.copyWith(startDay: DateTime.utc(2026, 9, 1));
       final draftEnd = DateTime.utc(2026, 6, 30);
@@ -578,6 +612,97 @@ void main() {
       final landed = draft.landOn(stored, from: base);
       expect(landed.shape, shape);
       expect(landed.reminder, const CheckNotice(offset: 3, minute: 420));
+    });
+  });
+
+  // FL: a custom length's stored day lands with Repeats, a date start's
+  // with Counts from; the form sets the day to today when the length moves.
+  group("landOn: a custom length's day", () {
+    final today = DateTime.utc(2026, 12, 11);
+    final counted = DateTime.utc(2026, 11, 2);
+    final elsewhere = DateTime.utc(2026, 10, 5);
+    final fortnightly = base.copyWith(
+      period: TargetPeriod.week,
+      every: 2,
+      start: CheckStart.firstEvent,
+      startDay: counted,
+      reminder: const CheckNotice(on: true, offset: 2, minute: 1080),
+    );
+    final weekly = base.copyWith(
+      period: TargetPeriod.week,
+      reminder: const CheckNotice(on: true, offset: 2, minute: 1080),
+    );
+
+    test('a length changed here over a date start set elsewhere: the '
+        "store's date stays", () {
+      final stored = fortnightly.copyWith(
+        start: CheckStart.date,
+        startDay: elsewhere,
+      );
+      final draft = fortnightly.copyWith(every: 3, startDay: today);
+      final landed = draft.landOn(stored, from: fortnightly);
+      expect(landed.period, TargetPeriod.week);
+      expect(landed.every, 3);
+      expect(landed.start, CheckStart.date);
+      expect(landed.startDay, elsewhere);
+    });
+
+    test('the first event set here over a length made elsewhere: the '
+        "store's day", () {
+      final stored = weekly.copyWith(every: 2);
+      final draft = weekly.copyWith(
+        start: CheckStart.firstEvent,
+        clearStartDay: true,
+      );
+      final landed = draft.landOn(stored, from: weekly);
+      expect(landed.every, 2);
+      expect(landed.start, CheckStart.firstEvent);
+      expect(landed.startDay, DateTime.utc(2026, 2, 28));
+      expect(roundTrip(landed).isReadable, isTrue);
+    });
+
+    test("a calendar repeat made custom here over a store untouched: the "
+        "form's day", () {
+      final opened = weekly.copyWith(
+        start: CheckStart.firstEvent,
+        clearStartDay: true,
+      );
+      final stored = opened.copyWith(name: 'Remote');
+      final landed = opened
+          .copyWith(every: 2, startDay: today)
+          .landOn(stored, from: opened);
+      expect(landed.every, 2);
+      expect(landed.start, CheckStart.firstEvent);
+      expect(landed.startDay, today);
+      expect(landed.name, 'Remote');
+    });
+
+    test('a custom length made a calendar repeat here: no day, version '
+        "1's bytes", () {
+      final draft = fortnightly.copyWith(every: 1, clearStartDay: true);
+      final landed = draft.landOn(fortnightly, from: fortnightly);
+      expect(landed.every, 1);
+      expect(landed.startDay, isNull);
+      expect(payloadOf(landed)['v'], 1);
+      expect(payloadOf(landed)['startDay'], isNull);
+      expect(landed.encodePayload(), draft.encodePayload());
+    });
+
+    test("an untouched draft over a changed store returns the store's "
+        'fields', () {
+      final end = DateTime.utc(2027, 3, 14);
+      final stored = fortnightly.copyWith(
+        name: 'Remote',
+        every: 3,
+        start: CheckStart.date,
+        startDay: elsewhere,
+        endDay: end,
+      );
+      expect(fortnightly.landOn(stored, from: fortnightly), stored);
+      // A calendar row that still holds a day under another start keeps it:
+      // nothing here touched Repeats or Counts from.
+      final strayDay = weekly.copyWith(start: CheckStart.firstEvent);
+      expect(weekly.landOn(strayDay, from: weekly), strayDay);
     });
   });
 }

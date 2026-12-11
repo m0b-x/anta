@@ -1,0 +1,88 @@
+# Custom timeframes (docs/calendar-checks-roadmap.md §11; the look's spec
+# docs/calendar-checks-specs/timeframes.md): the Checks page lists the
+# seed's three — qa-check-fortnight under Custom periods, qa-check-once
+# under One-time, qa-check-ended under Ended; the one-time check's page and
+# its Timeframe rows, What counted opening its period's sheet with no "Don't
+# count" action; the ended check's page with its Ended and Until rows; then
+# the fortnightly check's editor from its page — Repeats → Custom… opens the
+# length sheet, one step up and Done; Until → A duration… opens it again,
+# Done; the Period read-back; Save, and the page is back.
+# - Stands on the seed's qa-check-fortnight (every 2 weeks from the first
+#   event), qa-check-once (a date start 30 days back through 59 days ahead)
+#   and qa-check-ended (weekly, its last day 10 days back), all over
+#   Strength (qa-cal-strength), every notice off.
+# - Nothing here reads a verdict, a count, a date or a length: the rows are
+#   found by their ids on any day the pass runs.
+# - A check's page goes back to the list through its bar's back (nav-back).
+# - The flow saves an edit; the suite reseeds before every flow.
+tap id:calendar-view-menu
+wait id:calendar-checks-open
+tap id:calendar-checks-open
+wait id:checks-row-qa-check-lift
+scroll-to id:checks-row-qa-check-fortnight --in id:checks-body
+expect id:checks-row-qa-check-fortnight
+scroll-to id:checks-row-qa-check-once --in id:checks-body
+expect id:checks-row-qa-check-once
+scroll-to id:checks-row-qa-check-ended --in id:checks-body
+expect id:checks-row-qa-check-ended
+shot 42_checks_list
+scroll-to id:checks-row-qa-check-once --in id:checks-body --up
+tap id:checks-row-qa-check-once
+wait id:check-detail-edit
+expect id:check-detail-from id:check-detail-until id:check-detail-length id:check-detail-what-counted
+shot 42_once
+scroll-to id:check-detail-what-counted --in id:check-detail-body
+tap id:check-detail-what-counted
+wait id:check-period-close
+expect id:check-period-close --absent id:check-period-exclude
+shot 42_once_period
+tap id:check-period-close
+wait id:check-period-close --gone
+tap id:nav-back
+wait id:check-detail-edit --gone
+wait id:checks-body
+scroll-to id:checks-row-qa-check-ended --in id:checks-body
+tap id:checks-row-qa-check-ended
+wait id:check-detail-edit
+expect id:check-detail-ended id:check-detail-until
+shot 42_ended
+tap id:nav-back
+wait id:check-detail-edit --gone
+wait id:checks-body
+scroll-to id:checks-row-qa-check-fortnight --in id:checks-body --up
+tap id:checks-row-qa-check-fortnight
+wait id:check-detail-edit
+tap id:check-detail-edit
+wait id:check-editor-name
+tap id:check-editor-period
+wait id:check-editor-period-custom
+tap id:check-editor-period-custom
+wait id:check-length-done
+expect id:check-length-field id:check-length-unit id:check-length-read-back id:check-length-done
+shot 42_length_every
+tap id:check-length-more
+tap id:check-length-done
+wait id:check-length-done --gone
+scroll-to id:check-editor-until --in id:check-editor-body
+tap id:check-editor-until
+wait id:check-editor-until-duration
+tap id:check-editor-until-duration
+wait id:check-length-done
+shot 42_length_duration
+tap id:check-length-done
+wait id:check-length-done --gone
+scroll-to id:check-editor-read-back --in id:check-editor-body
+expect id:check-editor-read-back
+shot 42_editor
+tap id:check-editor-save
+wait id:check-editor-save --gone
+wait id:check-detail-edit
+shot 42_saved
+tap id:nav-back
+wait id:check-detail-edit --gone
+wait id:checks-body
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

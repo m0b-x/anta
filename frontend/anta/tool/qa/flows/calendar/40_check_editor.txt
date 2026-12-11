@@ -3,9 +3,11 @@
 # — Strength picked, Days from the Count menu, At least, the target one step
 # up; a second rule whose Count is A number in the text, which opens the
 # number sheet at once, closed and opened again from the rule's Number row,
-# then Minutes over the built-in Gym; Kept when set to Any rule, Every to
-# Every month, Counts from to its second item; the notice sheet opened from
-# the Result row and closed; Save, and the list holds the new check.
+# then Minutes over the built-in Gym; Kept when set to Any rule, Repeats to
+# Every month — its menu holding Custom… and Doesn't repeat too — Counts
+# from to its second item, then the Until row and the Period read-back
+# reached; the notice sheet opened from the Result row and closed; Save, and
+# the list holds the new check.
 # - Stands on the seed's Strength (qa-cal-strength) and Gym categories and
 #   on its weekly qa-check-lift, whose row says the list has landed.
 # - The notice sheet is closed by ✕ with nothing switched on: a switch-on
@@ -77,6 +79,7 @@ wait id:check-editor-match-any --gone
 tap id:check-editor-period
 wait id:check-editor-period-month
 expect id:check-editor-period-day id:check-editor-period-week id:check-editor-period-year
+expect id:check-editor-period-custom id:check-editor-period-once
 tap id:check-editor-period-month
 wait id:check-editor-period-month --gone
 scroll-to id:check-editor-start --in id:check-editor-body
@@ -86,6 +89,10 @@ expect id:check-editor-start-firstEvent id:check-editor-start-date
 tap id:check-editor-start-created
 wait id:check-editor-start-created --gone
 shot 40_editor_filled
+scroll-to id:check-editor-until --in id:check-editor-body
+expect id:check-editor-until
+scroll-to id:check-editor-read-back --in id:check-editor-body
+expect id:check-editor-read-back
 scroll-to id:check-editor-result --in id:check-editor-body
 tap id:check-editor-result
 wait id:check-notice-close

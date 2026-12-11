@@ -175,6 +175,33 @@ void main() {
       );
     });
 
+    test('freedOn answers what counts reads: not on the last day nor the day '
+        'after, from the second day after; never without an end', () {
+      for (final (on, freed) in [
+        (day(2026, 9, 20), false),
+        (day(2026, 9, 21), false),
+        (day(2026, 9, 22), true),
+      ]) {
+        expect(
+          CheckNotifyingRule.freedOn(
+            ending,
+            today: on,
+            weekStart: DateTime.monday,
+          ),
+          freed,
+          reason: '$on',
+        );
+      }
+      expect(
+        CheckNotifyingRule.freedOn(
+          checkOf(),
+          today: day(2030, 1, 1),
+          weekStart: DateTime.monday,
+        ),
+        isFalse,
+      );
+    });
+
     test('ten ended checks make room for an eleventh', () {
       final ended = [
         for (var i = 0; i < CheckMetrics.maxNotifying; i++)

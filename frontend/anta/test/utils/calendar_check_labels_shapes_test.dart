@@ -153,6 +153,39 @@ void main() {
       );
     });
 
+    test('Repeats and the length ceiling are bound from the figure to the end '
+        'and nowhere before it', () {
+      final noBreak = String.fromCharCode(0xa0);
+      for (final locale in ['en', 'de', 'ro']) {
+        final labels = labelsIn(locale);
+        for (final unit in TargetPeriod.values) {
+          for (final count in {2, 99, CheckMetrics.everyMaxOf(unit)}) {
+            for (final text in [
+              labels.repeatEvery(count, unit),
+              labels.lengthMax(count, unit),
+            ]) {
+              final figure = text.indexOf(RegExp(r'\d'));
+              final reason = '$locale ${unit.name} $count "$text"';
+              expect(
+                text.substring(0, figure),
+                isNot(contains(noBreak)),
+                reason: reason,
+              );
+              expect(
+                text.substring(figure),
+                isNot(contains(' ')),
+                reason: reason,
+              );
+            }
+          }
+        }
+      }
+      expect(
+        labelsIn('ro').repeatEvery(999, TargetPeriod.day),
+        'La fiecare 999${noBreak}de${noBreak}zile',
+      );
+    });
+
     test('a derived name ends "every 2 weeks" or "by" the last day', () {
       final en = labelsIn('en'), de = labelsIn('de'), ro = labelsIn('ro');
       expect(plain(en.per(twoWeeks)), 'every 2 weeks');
@@ -237,25 +270,54 @@ void main() {
         [for (final u in TargetPeriod.values) ro.unitWord(u)],
         ['Zile', 'Săptămâni', 'Luni', 'Ani'],
       );
-      expect(plain(en.lengthMax(99, TargetPeriod.week)), 'At most 99 weeks');
-      expect(plain(de.lengthMax(99, TargetPeriod.week)), 'Höchstens 99 Wochen');
+      // A reason in the read-back ends as its sentences do.
+      expect(plain(en.lengthMax(99, TargetPeriod.week)), 'At most 99 weeks.');
+      expect(
+        plain(de.lengthMax(99, TargetPeriod.week)),
+        'Höchstens 99 Wochen.',
+      );
       expect(
         [
           for (final n in [1, 2, 19, 20, 21])
             plain(ro.lengthMax(n, TargetPeriod.day)),
         ],
         [
-          'Cel mult 1 zi',
-          'Cel mult 2 zile',
-          'Cel mult 19 zile',
-          'Cel mult 20 de zile',
-          'Cel mult 21 de zile',
+          'Cel mult 1 zi.',
+          'Cel mult 2 zile.',
+          'Cel mult 19 zile.',
+          'Cel mult 20 de zile.',
+          'Cel mult 21 de zile.',
         ],
+      );
+      expect(
+        [en.lengthEmpty, en.tooLong, en.endBeforeStart],
+        [
+          'Enter a number.',
+          'At most 10 years.',
+          'The end is before the start.',
+        ],
+      );
+      expect(
+        [ro.lengthEmpty, ro.tooLong, ro.endBeforeStart],
+        [
+          'Introdu un număr.',
+          'Cel mult 10 ani.',
+          'Sfârșitul este înaintea începutului.',
+        ],
+      );
+      expect(
+        en.ruleProblem(CheckRuleProblem.targetEmpty, TargetPeriod.week),
+        'Enter a number',
+        reason: "a rule's caption keeps its text",
       );
       expect(en.lengthValue(90), '90 days');
       expect(de.lengthValue(90), '90 Tage');
       expect(ro.lengthValue(90), '90 de zile');
       expect(ro.lengthValue(19), '19 zile');
+      // Grouped as the editor's read-back groups its count.
+      expect(en.lengthValue(3660), '3,660 days');
+      expect(de.lengthValue(3660), '3.660 Tage');
+      expect(ro.lengthValue(3660), '3.660 de zile');
     });
 
     test('a one-time read-back, grouped, and its plural forms', () {
@@ -272,11 +334,11 @@ void main() {
           for (final n in [1, 2, 19, 20, 21]) ro.calendarCheckReadOnce(n),
         ],
         [
-          '1 zi, judecată ca întreg.',
-          '2 zile, judecate ca întreg.',
-          '19 zile, judecate ca întreg.',
-          '20 de zile, judecate ca întreg.',
-          '21 de zile, judecate ca întreg.',
+          '1 zi, judecată ca un întreg.',
+          '2 zile, judecate ca un întreg.',
+          '19 zile, judecate ca un întreg.',
+          '20 de zile, judecate ca un întreg.',
+          '21 de zile, judecate ca un întreg.',
         ],
       );
       expect(en.calendarCheckOnceTooLong(10), 'At most 10 years');
@@ -1017,11 +1079,144 @@ void main() {
         endDay: DateTime.utc(2026, 12, 1),
       );
       expect(readBack(backwards), (
-        text: 'The end is before the start',
+        text: 'The end is before the start.',
         held: true,
       ));
       final tooLong = onceCheck().copyWith(endDay: DateTime.utc(2037, 1, 1));
-      expect(readBack(tooLong), (text: 'At most 10 years', held: true));
+      expect(readBack(tooLong), (text: 'At most 10 years.', held: true));
+    });
+
+    test('a start "when it was made" is held by a last day before the period '
+        'it was made in; the first event never is (FH, FK)', () {
+      // Today is Thursday Dec 3: its week runs from Monday Nov 30.
+      final made = CalendarCheck(
+        id: 'm',
+        rules: const [cardio5],
+        start: CheckStart.created,
+        createdAt: created,
+      );
+      ({String text, bool held}) madeOn(CalendarCheck draft) =>
+          en.periodReadBack(
+            draft,
+            today: today,
+            weekStart: DateTime.monday,
+            madeOn: today,
+          );
+      expect(madeOn(made.copyWith(endDay: DateTime.utc(2026, 11, 20))), (
+        text: 'The end is before the start.',
+        held: true,
+      ));
+      expect(
+        madeOn(made.copyWith(endDay: DateTime.utc(2026, 11, 30))).held,
+        isFalse,
+      );
+      expect(
+        readBack(made.copyWith(endDay: DateTime.utc(2026, 11, 20))).held,
+        isFalse,
+        reason: 'without the day it was made nothing is judged',
+      );
+      final first = madeOn(
+        made.copyWith(
+          start: CheckStart.firstEvent,
+          endDay: DateTime.utc(2026, 11, 20),
+        ),
+      );
+      expect(first.held, isFalse);
+      expect(plain(first.text), contains('Ended'));
+    });
+
+    test('the last one agrees with the period it speaks of', () {
+      final end = DateTime.utc(2027, 3, 10);
+      final drafts = {
+        for (final unit in TargetPeriod.values)
+          unit.name: CalendarCheck(
+            id: unit.name,
+            period: unit,
+            rules: const [cardio5],
+            endDay: end,
+            createdAt: created,
+          ),
+        'custom': everyTwoWeeks(endDay: end),
+      };
+      final expected = {
+        'de': {
+          'day': 'Der letzte endet am',
+          'week': 'Die letzte endet am',
+          'month': 'Der letzte endet am',
+          'year': 'Das letzte endet am',
+          'custom': 'Der letzte endet am',
+        },
+        'ro': {
+          'day': 'Ultima se încheie pe',
+          'week': 'Ultima se încheie pe',
+          'month': 'Ultima se încheie pe',
+          'year': 'Ultimul se încheie pe',
+          'custom': 'Ultima se încheie pe',
+        },
+      };
+      for (final MapEntry(key: locale, value: lasts) in expected.entries) {
+        final labels = labelsIn(locale);
+        for (final MapEntry(key: name, value: last) in lasts.entries) {
+          final text = plain(
+            labels
+                .periodReadBack(
+                  drafts[name]!,
+                  today: today,
+                  weekStart: DateTime.monday,
+                )
+                .text,
+          );
+          expect(text, contains(' $last '), reason: '$locale $name');
+        }
+      }
+    });
+
+    test('a draft that has already ended names no running period', () {
+      final weekly = CalendarCheck(
+        id: 'w',
+        rules: const [cardio5],
+        endDay: DateTime.utc(2026, 11, 18),
+        createdAt: created,
+      );
+      // Its blocks run from Nov 30 both ways: the last is Nov 16 – 29.
+      final custom = everyTwoWeeks(endDay: DateTime.utc(2026, 11, 20));
+      final expected = {
+        'en': [
+          'Each week is kept or missed on its own. Ended Nov 22, 2026.',
+          'Each period is kept or missed on its own. Ended Nov 29, 2026.',
+        ],
+        'de': [
+          'Jede Woche wird für sich gewertet. Beendet am 22. Nov. 2026.',
+          'Jeder Zeitraum wird für sich gewertet. Beendet am 29. Nov. 2026.',
+        ],
+        'ro': [
+          'Fiecare săptămână se judecă separat. Încheiată pe 22 nov. 2026.',
+          'Fiecare perioadă se judecă separat. Încheiată pe 29 nov. 2026.',
+        ],
+      };
+      for (final MapEntry(key: locale, value: texts) in expected.entries) {
+        final labels = labelsIn(locale);
+        for (final (i, draft) in [weekly, custom].indexed) {
+          final back = labels.periodReadBack(
+            draft,
+            today: today,
+            weekStart: DateTime.monday,
+          );
+          expect(plain(back.text), texts[i], reason: locale);
+          expect(back.held, isFalse);
+        }
+      }
+      // A one-time draft keeps its own read-back once it is over.
+      expect(
+        en
+            .periodReadBack(
+              onceCheck(),
+              today: DateTime.utc(2027, 6, 1),
+              weekStart: DateTime.monday,
+            )
+            .text,
+        '90 days, judged as a whole.',
+      );
     });
 
     test('the length sheet reads its period or its last day', () {
@@ -1112,6 +1307,21 @@ void main() {
             endDay: DateTime.utc(2027, 9, 28),
             createdAt: created,
           ),
+          for (final unit in TargetPeriod.values)
+            CalendarCheck(
+              id: unit.name,
+              period: unit,
+              rules: const [cardio5],
+              endDay: DateTime.utc(2027, 9, 28),
+              createdAt: created,
+            ),
+          CalendarCheck(
+            id: 'ended',
+            rules: const [cardio5],
+            endDay: DateTime.utc(2026, 9, 28),
+            createdAt: created,
+          ),
+          everyTwoWeeks(endDay: DateTime.utc(2026, 9, 28)),
         ]) {
           final text = labels
               .periodReadBack(draft, today: today, weekStart: DateTime.monday)
@@ -1122,7 +1332,20 @@ void main() {
             reason: '$locale $text',
           );
         }
-        final lengths = labels.lengthReadBackTemplates(today);
+        final lengths = labels.lengthReadBackTemplates(today, lasts: false);
+        final lasts = labels.lengthReadBackTemplates(today, lasts: true);
+        expect(
+          widest(lasts),
+          greaterThanOrEqualTo(
+            labels.untilDayReadBack(DateTime.utc(2027, 9, 28)).length,
+          ),
+        );
+        expect(lasts, containsAll([labels.tooLong, labels.lengthEmpty]));
+        expect(lasts, isNot(contains(lengths.first)));
+        expect(
+          widest(lasts),
+          greaterThanOrEqualTo(labels.lengthMax(99, TargetPeriod.month).length),
+        );
         expect(
           widest(lengths),
           greaterThanOrEqualTo(

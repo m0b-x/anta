@@ -8115,8 +8115,12 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
-  String calendarCheckReadLastEnds(String date) {
-    return 'Ultima se încheie pe $date.';
+  String calendarCheckReadLastEnds(String period, String date) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'year': 'Ultimul se încheie pe $date.',
+      'other': 'Ultima se încheie pe $date.',
+    });
+    return '$_temp0';
   }
 
   @override
@@ -8128,9 +8132,9 @@ class AppLocalizationsRo extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$countString de zile, judecate ca întreg.',
-      few: '$countString zile, judecate ca întreg.',
-      one: '1 zi, judecată ca întreg.',
+      other: '$countString de zile, judecate ca un întreg.',
+      few: '$countString zile, judecate ca un întreg.',
+      one: '1 zi, judecată ca un întreg.',
     );
     return '$_temp0';
   }
@@ -8267,13 +8271,29 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
-  String get calendarCheckTimeframe => 'Perioadă';
+  String get calendarCheckTimeframe => 'Interval';
 
   @override
   String get calendarCheckFrom => 'De la';
 
   @override
   String get calendarCheckLength => 'Durată';
+
+  @override
+  String calendarCheckLengthDays(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de zile',
+      few: '$countString zile',
+      one: '1 zi',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get calendarCheckWhatCounted => 'Ce s-a numărat';
@@ -10019,7 +10039,7 @@ class AppLocalizationsRo extends AppLocalizations {
     String until,
     String once,
   ) {
-    return 'În formular, „$repeats” stabilește cât ține o perioadă: cu „$custom” ea vine la fiecare 2 săptămâni, la fiecare 10 zile sau cât de lungă vrei. „$until” îi dă unei verificări o ultimă zi; după ea verificarea s-a încheiat și își păstrează istoricul. „$once” judecă o singură perioadă ca întreg — cel puțin de 60 de ori în următoarele 3 luni.';
+    return 'În formular, „$repeats” stabilește cât ține o perioadă: cu „$custom” ea poate ține 2 săptămâni, 10 zile sau cât vrei tu. „$until” îi dă unei verificări o ultimă zi; după ea verificarea s-a încheiat și își păstrează istoricul. „$once” judecă un interval ca un întreg — de cel puțin 60 de ori în următoarele 3 luni.';
   }
 
   @override

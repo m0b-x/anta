@@ -36,6 +36,7 @@ class CheckLengthRobot {
     int count = 2,
     TargetPeriod unit = TargetPeriod.week,
     DateTime? from,
+    DateTime Function(int count, TargetPeriod unit)? fromOf,
     required DateTime today,
     int weekStart = DateTime.monday,
     bool once = false,
@@ -76,6 +77,7 @@ class CheckLengthRobot {
                   count: count,
                   unit: unit,
                   from: from,
+                  fromOf: fromOf,
                   today: today,
                   weekStart: weekStart,
                   once: once,
@@ -127,6 +129,13 @@ class CheckLengthRobot {
 
   Future<void> focusField() => _tap(_field);
 
+  /// Puts the caret at [offset] without changing the text.
+  Future<void> moveCaret(int offset) async {
+    tester.widget<EditableText>(_field).controller.selection =
+        TextSelection.collapsed(offset: offset);
+    await tester.pump();
+  }
+
   Future<void> less() => _tap(byId(SemanticsIds.checkLengthLess));
 
   Future<void> more() => _tap(byId(SemanticsIds.checkLengthMore));
@@ -158,21 +167,20 @@ class CheckLengthRobot {
 
   // --- The read-back ---------------------------------------------------------
 
-  FormCaption get _readBack =>
-      tester
-              .widget<Semantics>(
-                find.descendant(
-                  of: _sheet,
-                  matching: find.byWidgetPredicate(
-                    (widget) =>
-                        widget is Semantics &&
-                        widget.properties.identifier ==
-                            SemanticsIds.checkLengthReadBack,
-                  ),
-                ),
-              )
-              .child!
-          as FormCaption;
+  /// The read-back's live-region widget: a new instance after every build
+  /// of the sheet.
+  Semantics get readBackCarrier => tester.widget<Semantics>(
+    find.descendant(
+      of: _sheet,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.identifier == SemanticsIds.checkLengthReadBack,
+      ),
+    ),
+  );
+
+  FormCaption get _readBack => readBackCarrier.child! as FormCaption;
 
   /// The read-back's words, its no-break spaces made plain.
   String get readBack => _plain(_readBack.text);
@@ -202,6 +210,12 @@ class CheckLengthRobot {
           )
           .onPressed !=
       null;
+
+  /// What Done's node says holds it; empty while it is live.
+  String get doneHint => tester
+      .getSemantics(byId(SemanticsIds.checkLengthDone))
+      .getSemanticsData()
+      .hint;
 
   Future<void> done() => _tap(byId(SemanticsIds.checkLengthDone));
 

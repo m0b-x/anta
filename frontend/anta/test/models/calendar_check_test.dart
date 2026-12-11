@@ -792,7 +792,12 @@ void main() {
           final landed = draft.landOn(remote, from: full);
           final expected = switch (unit) {
             'the name' => remote.copyWith(name: draft.name),
-            'Every' => remote.copyWith(period: draft.period),
+            // FL: under a start that is not a date the day lands with
+            // Repeats, and a calendar repeat counts from none.
+            'Every' => remote.copyWith(
+              period: draft.period,
+              clearStartDay: true,
+            ),
             'Kept when' => remote.copyWith(match: draft.match),
             'the rules' => remote.copyWith(rules: draft.rules),
             'the start' => remote.copyWith(

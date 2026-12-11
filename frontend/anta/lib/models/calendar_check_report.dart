@@ -156,6 +156,11 @@ class CheckMonthShare extends Equatable {
   /// check's first period, so none of the check's periods falls in it.
   final bool beforeStart;
 
+  /// The month starts after the check's last day (§11.3.3): periods past
+  /// the last do not exist, as those before the first do not, so it draws
+  /// nothing either.
+  final bool afterEnd;
+
   const CheckMonthShare({
     required this.month,
     required this.kept,
@@ -163,6 +168,7 @@ class CheckMonthShare extends Equatable {
     required this.running,
     required this.afterToday,
     required this.beforeStart,
+    this.afterEnd = false,
   });
 
   /// kept ÷ decided, 0 with nothing decided.
@@ -176,6 +182,7 @@ class CheckMonthShare extends Equatable {
     running,
     afterToday,
     beforeStart,
+    afterEnd,
   ];
 }
 

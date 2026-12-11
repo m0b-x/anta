@@ -1682,6 +1682,24 @@ void main() {
       expect(CalendarChecks.byId('mute')!.reminder.on, isTrue);
     });
 
+    testWidgets('never asked after a save of a check that has ended, judged '
+        "on the list's today as the planner judges it; asked for one whose "
+        'last day is still to come (EW)', (tester) async {
+      seed([
+        check(
+          'ended',
+        ).copyWith(result: evening, endDay: DateTime.utc(2026, 11, 29)),
+        check(
+          'running',
+        ).copyWith(result: evening, endDay: DateTime.utc(2026, 12, 31)),
+      ]);
+      await open(tester, checks: _PublishingStore());
+      expect((await run(tester, editing: 'ended', act: rename)).asked, 0);
+      expect(CalendarChecks.byId('ended')!.name, 'Renamed');
+      expect((await run(tester, editing: 'running', act: rename)).asked, 1);
+      expect(CalendarChecks.byId('running')!.name, 'Renamed');
+    });
+
     testWidgets('an edit whose check is gone once its write has answered asks '
         'nothing: only the stored check is judged, never the draft '
         '(point 6)', (tester) async {
@@ -1978,7 +1996,11 @@ void main() {
           matching: find.byType(CalendarCheckStrip),
         ),
       );
-      expect(strip.slots, 4, reason: 'a week holds two 3-day periods');
+      expect(
+        strip.slots,
+        3,
+        reason: 'a week lists three 3-day periods at most, one running',
+      );
       expect(strip.marks, isNotEmpty);
       expect(
         find.descendant(

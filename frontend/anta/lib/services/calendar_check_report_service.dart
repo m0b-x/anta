@@ -447,7 +447,14 @@ class CalendarCheckReportService {
       monthShares:
           CheckTimeframe.formOf(check.shape, timeframe.scale) ==
               CheckRowForm.monthShares
-          ? _monthSharesOf(timeframe, periods, results, since, today)
+          ? _monthSharesOf(
+              timeframe,
+              periods,
+              results,
+              since,
+              frame.until,
+              today,
+            )
           : null,
       until: frame.until,
       ended: frame.ended,
@@ -485,12 +492,14 @@ class CalendarCheckReportService {
   /// the month of its middle day, and only when that day is in this year;
   /// the running one in the month holding today. A month earlier than the
   /// one the first period counts in is before the start — a week starting
-  /// 30 March whose Thursday is in April leaves March with nothing.
+  /// 30 March whose Thursday is in April leaves March with nothing. A month
+  /// starting after [until], the check's last day, is after its end.
   static List<CheckMonthShare> _monthSharesOf(
     CheckTimeframe timeframe,
     CalendarCheckPeriods periods,
     List<CheckPeriodResult> results,
     DateTime since,
+    DateTime? until,
     DateTime today,
   ) {
     final year = timeframe.start.year;
@@ -514,9 +523,14 @@ class CalendarCheckReportService {
             month: month,
             kept: kept,
             decided: decided,
-            running: !today.isBefore(first) && !today.isAfter(last),
+            // A check that has ended runs in no month (EW).
+            running:
+                !today.isBefore(first) &&
+                !today.isAfter(last) &&
+                (until == null || !today.isAfter(until)),
             afterToday: first.isAfter(today),
             beforeStart: first.isBefore(firstMonth),
+            afterEnd: until != null && first.isAfter(until),
           );
         }(),
     ]);

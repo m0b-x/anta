@@ -346,7 +346,9 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
   ) {
     final labels = widget.labels;
     final kind = state.kind;
-    final paused = !state.check.enabled;
+    // An ended check says its verdict whatever the switch says, as its row
+    // on the Checks page does: nothing is left to pause.
+    final paused = !state.check.enabled && !state.ended;
     final word = labels.stateWord(
       paused ? CheckRowState.paused : checkPeriodRowState(now),
     );
@@ -473,13 +475,13 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
               ),
               identifier: SemanticsIds.checkDetailSince,
             ),
-            if (state.until case final until?)
+            if (_lastDayOf(state) case final lastDay?)
               _dateRow(
                 context,
                 state,
                 glyph: Icons.keyboard_tab_rounded,
                 label: l10n.calendarCheckUntil,
-                day: until,
+                day: lastDay,
                 width: width,
                 identifier: SemanticsIds.checkDetailUntil,
               ),
@@ -505,6 +507,13 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     width: width,
     identifier: SemanticsIds.checkDetailEnded,
   );
+
+  /// The last day the check stores, as the editor's Until row shows it —
+  /// never [CheckDetailShown.until], the last day of the period holding it,
+  /// which Ended names. The judged check's, so the row agrees with the
+  /// figures drawn beside it.
+  static DateTime? _lastDayOf(CheckDetailShown state) =>
+      (state.judged ?? state.check).endDay;
 
   /// A read row of a date, its lines from the Since row's templates.
   Widget _dateRow(
@@ -574,7 +583,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
               state,
               glyph: Icons.keyboard_tab_rounded,
               label: l10n.calendarCheckUntil,
-              day: state.until,
+              day: _lastDayOf(state),
               width: width,
               identifier: SemanticsIds.checkDetailUntil,
             ),

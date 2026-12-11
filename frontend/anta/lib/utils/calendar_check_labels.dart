@@ -87,6 +87,21 @@ class CheckLabels {
 
   static String _bind(String text) => text.replaceAll(_numberSpace, _noBreak);
 
+  /// [text] bound from its first figure to its end, and nowhere before it:
+  /// "La fiecare [999 de zile]", "Every [2 weeks]". [_bind] also glues the
+  /// word before the figure, and at Romanian 2.0 "La [fiecare 2 săptămâni]"
+  /// is wider than the Repeats row's stacked value, which Flutter then
+  /// breaks inside a word ("săpt / ămâni").
+  static String _bindFromFigure(String text) {
+    final figure = text.indexOf(_digit);
+    return figure < 0
+        ? text
+        : text.substring(0, figure) +
+              text.substring(figure).replaceAll(' ', _noBreak);
+  }
+
+  static final RegExp _digit = RegExp(r'\d');
+
   /// The streak phrase as one piece: "11 in a row" wraps whole, never as
   /// "11 in a / row". Every space of it is bound, here and not in
   /// `reportGoalStreak`, which the Report shares.
@@ -1094,7 +1109,8 @@ class CheckLabels {
 
   /// The most periods of a repeating [shape] that share a span of [days]:
   /// as many of its shortest length as cover it, plus one for a period cut
-  /// by its edges — `CheckTimeframe.slotsOf`'s count.
+  /// by its edges. A bound to size a figure by, at or above
+  /// `CheckTimeframe.slotsOf`'s exact count (FQ) and never under it.
   static int _fits(int days, PeriodShape shape) =>
       (days + shape.leastDays - 1) ~/ shape.leastDays + 1;
 
@@ -1750,9 +1766,10 @@ class CheckLabels {
 
   /// The most periods of [period] a check's history reads: what a streak
   /// or a share can count up to. A one-time check has its one period; a
-  /// custom length as many per year as a year's strip of it has slots —
-  /// `CheckTimeframe.slotsOf(shape, CheckScale.year)`, counted here too
-  /// where the year draws month shares in its place.
+  /// custom length as many per year as [_fits] bounds — at or above the
+  /// slots a year's strip of it has (`CheckTimeframe.slotsOf(shape,
+  /// CheckScale.year)`), and counted here too where the year draws month
+  /// shares in its place.
   static int _mostInHistory(PeriodShape period) {
     if (period.isOnce) return 1;
     return _historySpan *
@@ -2305,10 +2322,12 @@ class CheckLabels {
       : repeatEvery(shape.every, shape.unit);
 
   /// "Every 2 weeks" for [count] [unit]s; a count of one is the unit's own
-  /// phrase, "Every week", as the Checks page's group names it.
+  /// phrase, "Every week", as the Checks page's group names it. Bound from
+  /// the figure on ([_bindFromFigure]): the phrase may break before it,
+  /// never inside a word.
   String repeatEvery(int count, TargetPeriod unit) => count == 1
       ? periodGroup(unit)
-      : _bind(l10n.calendarCheckRepeatEvery(count, unit.name));
+      : _bindFromFigure(l10n.calendarCheckRepeatEvery(count, unit.name));
 
   /// Every value the Repeats row can show: the four units' phrases, each
   /// unit at its ceiling ("Every 999 days", `CheckMetrics.everyMaxOf`) and
@@ -2331,9 +2350,27 @@ class CheckLabels {
   };
 
   /// What holds the length sheet's Done above [unit]'s ceiling (the look's
-  /// D): "At most 99 weeks".
+  /// D): "At most 99 weeks.", bound from the figure on as [repeatEvery] is.
   String lengthMax(int count, TargetPeriod unit) =>
-      _bind(l10n.calendarCheckLengthMax(count, unit.name));
+      _held(_bindFromFigure(l10n.calendarCheckLengthMax(count, unit.name)));
+
+  /// What holds the length sheet's Done while the field holds no number:
+  /// "Enter a number.".
+  String get lengthEmpty => _held(l10n.calendarCheckTargetEmpty);
+
+  /// What holds Save, or the length sheet's Done, while a one-time
+  /// timeframe or a last day reaches past its bound: "At most 10 years.".
+  String get tooLong =>
+      _held(l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears));
+
+  /// What holds Save while the last day is before the start: "The end is
+  /// before the start.".
+  String get endBeforeStart => _held(l10n.calendarCheckEndBeforeStart);
+
+  /// A held reason as the read-back slot stands it, among sentences that
+  /// each end in a full stop. Here, not in the catalogue: a rule's caption
+  /// says "Enter a number" without one.
+  static String _held(String reason) => _oneStop('$reason.');
 
   /// The editor's Until value: "No end", or the last day, "Mar 14, 2027".
   String untilValue(DateTime? endDay) => endDay == null
@@ -2360,8 +2397,9 @@ class CheckLabels {
         shape.isOnce ? TargetPeriod.day.name : shape.selectName,
       );
 
-  /// A one-time check's Length value (the look's M): "90 days".
-  String lengthValue(int days) => l10n.upcomingPeriodDays(days);
+  /// A one-time check's Length value (the look's M): "90 days", "3,660
+  /// days" — its digits grouped as the editor's read-back groups them.
+  String lengthValue(int days) => l10n.calendarCheckLengthDays(days);
 
   /// [day] as a short date that never wraps inside itself.
   String _tightDate(DateTime day) =>
@@ -2372,35 +2410,56 @@ class CheckLabels {
   /// own."; a custom length "This period: Dec 7 – 20." or, before a date
   /// start, "The first period: Jan 4 – 17, 2027."; either with an end adds
   /// "The last one ends on Mar 14, 2027." — the last day of the period
-  /// holding it; a one-time check "90 days, judged as a whole.". Held (the
-  /// look's G), and in this order: a last day before a date start, "The
-  /// end is before the start"; a timeframe past `CheckMetrics.onceMaxDays`,
-  /// "At most 10 years". A days rule above the shape is its rule row's to
+  /// holding it, its pronoun agreeing with the period's name; once [today]
+  /// is past that day, "Each week is kept or missed on its own. Ended Dec
+  /// 20, 2026." whatever the length; a one-time check "90 days, judged as
+  /// a whole.". Held (the
+  /// look's G), and in this order: a last day before the start, "The end
+  /// is before the start."; a timeframe past `CheckMetrics.onceMaxDays`,
+  /// "At most 10 years.". A days rule above the shape is its rule row's to
   /// say. [today] is date-only UTC; [weekStart] places a week.
+  ///
+  /// The start is a date start's day, or — given [madeOn], the local day
+  /// the check was made — for a start "when it was made" the first day of
+  /// the period holding [madeOn]: a last day before it leaves the check no
+  /// period at all (FH). A first-event start is never held, since an
+  /// earlier event can still give it a period (FK); a last day that is
+  /// merely past is allowed, and read as "Ended …".
   ({String text, bool held}) periodReadBack(
     CalendarCheck draft, {
     required DateTime today,
     required int weekStart,
+    DateTime? madeOn,
   }) {
     final first = draft.once || draft.start == CheckStart.date
         ? draft.startDay
+        : draft.start == CheckStart.created && madeOn != null
+        ? CalendarCheckPeriods.of(draft, weekStart: weekStart).startOf(madeOn)
         : null;
     final endDay = draft.endDay;
     if (endDay != null && first != null && endDay.isBefore(first)) {
-      return (text: l10n.calendarCheckEndBeforeStart, held: true);
+      return (text: endBeforeStart, held: true);
     }
     final shape = draft.shape;
     final once = shape.onceDays;
     if (once != null) {
       if (once > CheckMetrics.onceMaxDays) {
-        return (
-          text: l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
-          held: true,
-        );
+        return (text: tooLong, held: true);
       }
       return (text: l10n.calendarCheckReadOnce(once), held: false);
     }
     final periods = CalendarCheckPeriods.of(draft, weekStart: weekStart);
+    final last = periods.lastPeriodOf(draft);
+    if (last != null && today.isAfter(periods.endOf(last))) {
+      // No period runs any more: naming one would speak of a period that
+      // does not exist.
+      return (
+        text:
+            '${l10n.calendarCheckReadEach(shape.selectName)} '
+            '${_endedReadBack(periods.endOf(last))}',
+        held: false,
+      );
+    }
     final String lead;
     if (shape.isCalendar) {
       lead = l10n.calendarCheckReadEach(shape.unit.name);
@@ -2410,18 +2469,23 @@ class CheckLabels {
       );
       lead = periodSpanReadBack(start, periods.endOf(start), today: today);
     }
-    final last = periods.lastPeriodOf(draft);
     if (last == null) return (text: lead, held: false);
-    return (
-      text:
-          '$lead ${l10n.calendarCheckReadLastEnds(_tightDate(periods.endOf(last)))}',
-      held: false,
+    final lastEnds = l10n.calendarCheckReadLastEnds(
+      shape.selectName,
+      _tightDate(periods.endOf(last)),
     );
+    return (text: '$lead $lastEnds', held: false);
   }
+
+  /// The read-back's second sentence once a draft's last period is over:
+  /// "Ended Dec 20, 2026.".
+  String _endedReadBack(DateTime until) =>
+      _oneStop('${l10n.calendarCheckEndedOn(_tightDate(until))}.');
 
   /// Every text [periodReadBack] can show in one open of the editor,
   /// whatever Repeats is set to (the look's F): each unit's and a
-  /// period's "Each … on its own.", alone and with the last-ends sentence;
+  /// period's "Each … on its own.", alone, with its own last-ends sentence
+  /// and with "Ended …";
   /// "This period" and "The first period" at the widest range across a
   /// year's edge, alone and with it; "3,660 days, judged as a whole."; the
   /// two held texts. The dates are the locale's widest by [widest]; the
@@ -2430,21 +2494,28 @@ class CheckLabels {
     DateTime today, {
     DateTime Function(List<DateTime> days, DateFormat format)? widest,
   }) {
-    final lastEnds = l10n.calendarCheckReadLastEnds(
-      _tightDate(
-        (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
-      ),
+    final widestDay = (widest ?? _longest)(
+      _twoDigitDays(today.year),
+      _dayMonthYear,
     );
+    final date = _tightDate(widestDay);
+    final names = [...TargetPeriod.values.map((p) => p.name), 'other'];
+    // Each lead with the last-ends sentence of the period it names: a
+    // custom length's spans name `other`.
     final leads = [
-      for (final period in [...TargetPeriod.values.map((p) => p.name), 'other'])
-        l10n.calendarCheckReadEach(period),
-      ..._widestSpanReadBacks(today),
+      for (final name in names) (l10n.calendarCheckReadEach(name), name),
+      for (final span in _widestSpanReadBacks(today)) (span, 'other'),
     ];
     return [
-      for (final lead in leads) ...[lead, '$lead $lastEnds'],
+      for (final (lead, name) in leads) ...[
+        lead,
+        '$lead ${l10n.calendarCheckReadLastEnds(name, date)}',
+      ],
+      for (final name in names)
+        '${l10n.calendarCheckReadEach(name)} ${_endedReadBack(widestDay)}',
       l10n.calendarCheckReadOnce(CheckMetrics.onceMaxDays),
-      l10n.calendarCheckEndBeforeStart,
-      l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
+      endBeforeStart,
+      tooLong,
     ];
   }
 
@@ -2476,23 +2547,28 @@ class CheckLabels {
   String untilDayReadBack(DateTime day) =>
       l10n.calendarCheckReadUntilDay(_tightDate(day));
 
-  /// Every read-back the length sheet can show, in both its forms: "This
-  /// period" and "The first period" at every month's range across a
-  /// year's edge, "Until …" at the locale's widest date by [widest], and
-  /// what holds Done — an empty number, each unit's ceiling ("At most 99
-  /// weeks"), a duration too long.
+  /// Every read-back the length sheet can show in one of its forms — the
+  /// one it opened in and keeps ([lasts]), so its slot is not held at the
+  /// other form's longest sentence: in the Every form "This period" and
+  /// "The first period" at every month's range across a year's edge, in
+  /// the Lasts form "Until …" at the locale's widest date by [widest] and
+  /// a duration too long; in both what else holds Done — an empty number,
+  /// each unit's ceiling ("At most 99 weeks.").
   List<String> lengthReadBackTemplates(
     DateTime today, {
+    required bool lasts,
     DateTime Function(List<DateTime> days, DateFormat format)? widest,
   }) => [
-    ..._widestSpanReadBacks(today),
-    untilDayReadBack(
-      (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
-    ),
-    l10n.calendarCheckTargetEmpty,
+    if (lasts) ...[
+      untilDayReadBack(
+        (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
+      ),
+      tooLong,
+    ] else
+      ..._widestSpanReadBacks(today),
+    lengthEmpty,
     for (final unit in TargetPeriod.values)
       lengthMax(CheckMetrics.everyMaxOf(unit), unit),
-    l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
   ];
 
   /// [periodSpanReadBack]'s two sentences over a range across a year's edge

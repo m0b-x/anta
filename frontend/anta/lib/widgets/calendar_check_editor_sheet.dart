@@ -262,7 +262,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         ? _startDay
         : calendar
         ? null
-        : _countedFrom;
+        : _countsFrom(_every, _period);
     final draft = _base.copyWith(
       name: _nameController.text.trim(),
       period: _period,
@@ -280,27 +280,61 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     return draft.copyWith(reminder: _reminder.reminderWithin(draft.shape));
   }
 
-  /// The day a first-event check of a custom length counts its periods from
-  /// (EU): the stored day while the check keeps the length it was stored
-  /// with — taken back to it, too — else today, the day it is chosen.
-  DateTime get _countedFrom =>
-      !_base.once && _base.every == _every && _base.period == _period
-      ? _base.startDay ?? _localDay(_base.createdAt)
-      : widget.input.today;
+  /// The day periods of [count] [unit]s are counted from (EU), as Save
+  /// stores it and as the length sheet reads it before Done — one answer
+  /// for both, so the sheet never shows a period the form then does not
+  /// keep: a date start's day; a start "when it was made", which such a
+  /// length turns into a date start, that day ([_madeOn]); a first-event
+  /// start the stored day while [count] and [unit] are the length it was
+  /// stored with — taken back to it, too — else today, the day it is
+  /// chosen.
+  DateTime _countsFrom(int count, TargetPeriod unit) => switch (_start) {
+    CheckStart.date => _startDay ?? widget.input.today,
+    CheckStart.created => _madeOn,
+    CheckStart.firstEvent =>
+      !_base.once && _base.every == count && _base.period == unit
+          ? _base.startDay ?? _madeOn
+          : widget.input.today,
+  };
+
+  /// The day the check was made: a stored one's local day, a new check's
+  /// and a copy's today — their `createdAt` is today's UTC midnight, whose
+  /// local day is yesterday west of UTC.
+  DateTime get _madeOn =>
+      _isEditing ? _localDay(_base.createdAt) : widget.input.today;
 
   static DateTime _localDay(DateTime moment) {
     final local = moment.toLocal();
     return DateTime.utc(local.year, local.month, local.day);
   }
 
+  /// What Counts from held when the form itself turned a start "when it
+  /// was made" into a date start; null when it has not, or the user chose
+  /// in Counts from since.
+  ({DateTime? startDay})? _createdLeft;
+
   /// A custom length or a one-time check counts from a day, never from when
   /// the check was made, whose local day moves with the reader's time zone
   /// (EU): such a start becomes a date start on the day it was made — today
-  /// for a new check.
+  /// for a new check. The form remembers it did so ([_restoreCreatedStart]).
   void _leaveCreatedStart() {
     if (_start != CheckStart.created || (!_once && _every == 1)) return;
+    _createdLeft = (startDay: _startDay);
     _start = CheckStart.date;
-    _startDay = _isEditing ? _localDay(_base.createdAt) : widget.input.today;
+    _startDay = _madeOn;
+  }
+
+  /// Back on a calendar repeat, a start the form turned into a date is
+  /// "when it was made" again, with what it held: a custom length tried and
+  /// taken back leaves the form as it was — clean, and a new check's "This
+  /// week" rather than today's date. A choice in Counts from meanwhile
+  /// keeps the date ([_selectStart] forgets the conversion).
+  void _restoreCreatedStart() {
+    final left = _createdLeft;
+    if (left == null || _once || _every != 1) return;
+    _createdLeft = null;
+    _start = CheckStart.created;
+    _startDay = left.startDay;
   }
 
   /// The form's fingerprint: [CalendarCheck] compares by every stored field.
@@ -315,7 +349,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   /// What holds Save, in words — no rule yet, or the first rule's problem —
   /// or null while it may save. Save's hint too: a dimmed Save gives a
   /// screen reader's user no reason. A period the read-back refuses holds
-  /// Save as well, said there ([_periodReadBack]).
+  /// Save as well, said there ([_periodReadBack]) and in the hint.
   String? _heldBy(CheckLabels labels, CalendarCheck draft) {
     if (_rules.isEmpty) return labels.l10n.calendarCheckSaveNeedsRule;
     for (final rule in _rules) {
@@ -327,7 +361,8 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   }
 
   /// The Period read-back for [draft] and whether it holds Save (the look's
-  /// G): a last day before a date start, a one-time timeframe too long.
+  /// G): a last day before a date start or before the period the check was
+  /// made in (FH), a one-time timeframe too long.
   ({String text, bool held}) _periodReadBack(
     CheckLabels labels,
     CalendarCheck draft,
@@ -335,6 +370,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     draft,
     today: widget.input.today,
     weekStart: widget.input.weekStart.weekday,
+    madeOn: _madeOn,
   );
 
   // --- Leaving and saving -------------------------------------------------
@@ -463,13 +499,23 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   /// stands, by the planner's rule (DX, EC): a check that came into the
   /// editor without a place while ten others count is held; one that came
   /// in counting keeps live switches all session, since its stored row
-  /// still holds its place.
+  /// still holds its place. Both read the sheet's today, as the planner
+  /// does: a check that has ended holds no place (EW). The sheet says
+  /// "ended" by the same rule ([CheckNotifyingRule.freedOn]): the day after
+  /// the last day a result may still arrive.
   Future<void> _openNotices() async {
     if (_sheetOpen) return;
     _blur();
     _sheetOpen = true;
     final draft = _buildDraft();
-    final place = CheckNotifyingRule.placeOf(_base.id, CalendarChecks.all);
+    final today = widget.input.today;
+    final weekStart = widget.input.weekStart.weekday;
+    final place = CheckNotifyingRule.placeOf(
+      _base.id,
+      CalendarChecks.all,
+      today: today,
+      weekStart: weekStart,
+    );
     final (CheckNotice, CheckNotice)? picked;
     try {
       picked = await CalendarCheckNoticeSheet.show(
@@ -480,28 +526,32 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         // reads under Day as one never set, and would take the seed.
         resultSet: _result != const CheckNotice(),
         reminderSet: _reminder != const CheckNotice(),
-        period: _period,
+        period: draft.shape,
         weekStart: widget.input.weekStart,
         canRemind: _canRemind,
-        held: place.full && !CheckNotifyingRule.counts(_base),
+        held:
+            place.full &&
+            !CheckNotifyingRule.counts(
+              _base,
+              today: today,
+              weekStart: weekStart,
+            ),
         waits: place.waits,
         paused: !_base.enabled,
+        ended: CheckNotifyingRule.freedOn(
+          draft,
+          today: today,
+          weekStart: weekStart,
+        ),
       );
     } finally {
       _sheetOpen = false;
     }
     if (!mounted || picked == null) return;
     final (result, reminder) = picked;
-    // The sheet clamps the days before under the unit it is handed, which
-    // for a custom length is below the shape's own ceiling: an offset it
-    // handed back as it showed it is the one the draft holds.
-    final shown = math.min(
-      draft.reminder.offset,
-      CheckNotice.maxReminderOffset(_period),
-    );
     setState(() {
       _result = result;
-      _reminder = reminder.offset == shown
+      _reminder = reminder.offset == draft.reminder.offset
           ? _reminder.copyWith(on: reminder.on, minute: reminder.minute)
           : reminder;
     });
@@ -535,6 +585,9 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         setState(() {
           _once = true;
           _every = 1;
+          if (_start == CheckStart.created) {
+            _createdLeft = (startDay: _startDay);
+          }
           if (_start != CheckStart.date || _startDay == null) {
             _start = CheckStart.date;
             _startDay = widget.input.today;
@@ -555,11 +608,13 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     _period = unit;
     _every = count;
     _once = false;
+    _restoreCreatedStart();
     _leaveCreatedStart();
   });
 
   /// The length sheet in its Every form, on the count the check has or the
-  /// seed of the unit on show; a cancel changes nothing.
+  /// seed of the unit on show, reading each length's period from the day
+  /// Save would count it from ([_countsFrom]); a cancel changes nothing.
   Future<void> _pickEvery() async {
     if (_sheetOpen) return;
     _blur();
@@ -571,7 +626,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         form: CheckLengthForm.every,
         count: _every > 1 ? _every : CheckMetrics.everySeed,
         unit: _period,
-        from: _start == CheckStart.date ? _startDay : null,
+        fromOf: _countsFrom,
         today: widget.input.today,
         weekStart: widget.input.weekStart.weekday,
       );
@@ -584,10 +639,13 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   }
 
   /// The day a duration is counted from (EX): a date start's or a one-time
-  /// timeframe's first day, else today.
-  DateTime get _durationBase =>
-      (_start == CheckStart.date || _once ? _startDay : null) ??
-      widget.input.today;
+  /// timeframe's first day; for a start "when it was made", that day; for
+  /// the first event, today.
+  DateTime get _durationBase => _start == CheckStart.date || _once
+      ? _startDay ?? widget.input.today
+      : _start == CheckStart.created
+      ? _madeOn
+      : widget.input.today;
 
   /// No end, a day from the picker, or the day a duration fills; a cancel
   /// changes nothing.
@@ -690,10 +748,12 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
   /// day the check had. Leaving a date drops its day. Under a custom length
   /// or a one-time check the middle item is a date start on today ("Now",
   /// "Today"), and a first-event start keeps the day the periods count
-  /// from ([_countedFrom]).
+  /// from ([_countsFrom]). A choice made here is the user's: a start the
+  /// form converted no longer comes back ([_restoreCreatedStart]).
   Future<void> _selectStart(CheckStart start) async {
     if (start == CheckStart.created && (_once || _every > 1)) {
       setState(() {
+        _createdLeft = null;
         _start = CheckStart.date;
         _startDay = widget.input.today;
       });
@@ -701,6 +761,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     }
     if (start != CheckStart.date) {
       setState(() {
+        _createdLeft = null;
         _start = start;
         _startDay = null;
       });
@@ -732,6 +793,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
     }
     if (!mounted || picked == null) return;
     setState(() {
+      _createdLeft = null;
       _start = CheckStart.date;
       _startDay = picked;
     });
@@ -1332,9 +1394,10 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
             trailing: FormHeaderTextButton(
               label: l10n.save,
               identifier: SemanticsIds.checkEditorSave,
-              semanticsHint: heldBy,
               // A period the read-back refuses says why there, as a live
-              // region; Save takes no hint for it (the look's §2).
+              // region, and on Save too: a screen reader that reaches a
+              // dimmed Save after the region spoke would hear no reason.
+              semanticsHint: heldBy ?? (readBack.held ? readBack.text : null),
               onPressed: heldBy == null && !readBack.held ? _onSave : null,
             ),
           ),

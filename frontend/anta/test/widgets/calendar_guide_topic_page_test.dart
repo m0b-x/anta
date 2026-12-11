@@ -131,11 +131,12 @@ const Map<CalendarGuideTopic, List<String>> _slugs = {
     'report-missed',
     'report-digest',
   ],
-  // The record's AO: opening, the rules, the number, the history, the
-  // notices and how a check differs from a goal.
+  // The record's AO: opening, the rules, a period of one's own (§11), the
+  // number, the history, the notices and how a check differs from a goal.
   CalendarGuideTopic.checks: [
     'checks-open',
     'checks-rules',
+    'checks-timeframe',
     'checks-number',
     'checks-history',
     'checks-notices',
@@ -199,6 +200,26 @@ void main() {
         ...topic.rows(en).map((row) => row.slug),
     ];
     expect(all.toSet(), hasLength(all.length));
+  });
+
+  test("checks: a period of one's own follows the rules, which name the "
+      "editor's Repeats row (§11)", () {
+    final rows = {
+      for (final row in CalendarGuideTopic.checks.rows(en)) row.slug: row,
+    };
+    final timeframe = rows['checks-timeframe']!;
+    expect(timeframe.icon, Icons.date_range_rounded);
+    expect(timeframe.title, 'A period of your own');
+    expect(
+      timeframe.body,
+      'In the form, “Repeats” sets how long a period is: “Custom…” makes it '
+      'every 2 weeks, every 10 days or any length of your own. “Until” gives '
+      'a check a last day; after it the check has ended and keeps its '
+      "history. “Doesn't repeat” judges one timeframe as a whole — at least "
+      '60 times in the next 3 months.',
+    );
+    expect(rows['checks-rules']!.body, contains('“Repeats”'));
+    expect(rows['checks-rules']!.body, isNot(contains('“Every”')));
   });
 
   for (final topic in CalendarGuideTopic.values) {
@@ -386,8 +407,17 @@ void main() {
             [
               l10n.calendarCheckAdd,
               l10n.categoryGoalTypeAtLeast,
-              l10n.digestEvery,
+              l10n.calendarCheckRepeats,
               l10n.calendarCheckKeptWhen,
+            ],
+          ),
+          (
+            'checks-timeframe',
+            [
+              l10n.calendarCheckRepeats,
+              l10n.calendarCheckRepeatCustom,
+              l10n.calendarCheckUntil,
+              l10n.calendarCheckRepeatOnce,
             ],
           ),
           (

@@ -292,7 +292,7 @@ class CalendarCheckYearList {
   int _stripLines = 1;
 
   CheckHistoryYear? _itemsOf;
-  PeriodShape? _itemsKind;
+  Object? _itemsKey;
   List<_Item> _items = const [];
 
   CheckHistoryYear? _marksOf;
@@ -431,12 +431,21 @@ class CalendarCheckYearList {
   }
 
   /// [year]'s items, newest first; a daily year's — and one of any period
-  /// shorter than a week (FA) — under a label per month.
+  /// shorter than a week (FA) — under a label per month. Built again when
+  /// the drawn year, the kind or what [CheckYearMarks.monthOf] reads moved:
+  /// the day, which places the running period, and the judged check and the
+  /// week start, which lay the others out.
   List<_Item> _itemsFor(CheckDetailShown state, CheckHistoryYear year) {
     final kind = state.kind;
-    if (identical(year, _itemsOf) && kind == _itemsKind) return _items;
+    final key = (
+      kind: kind,
+      judged: state.judged,
+      today: state.today,
+      weekStart: state.appearance.weekStart,
+    );
+    if (identical(year, _itemsOf) && key == _itemsKey) return _items;
     _itemsOf = year;
-    _itemsKind = kind;
+    _itemsKey = key;
     final periods = year.periods.reversed.toList();
     if (kind != TargetPeriod.day &&
         (kind.isCalendar ||
@@ -448,7 +457,11 @@ class CalendarCheckYearList {
     }
     final items = <_Item>[];
     var i = 0;
-    final months = [for (final p in periods) CheckYearMarks.monthOf(state, p)];
+    final layout = state.periods;
+    final months = [
+      for (final p in periods)
+        CheckYearMarks.monthOf(state, p, periods: layout),
+    ];
     while (i < periods.length) {
       final month = months[i];
       var end = i;

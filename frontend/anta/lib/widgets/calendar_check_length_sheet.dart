@@ -28,7 +28,7 @@ enum CheckLengthForm { every, lasts }
 /// seed is usually right, and −/+ reach the common few. A number past the
 /// unit's ceiling stays as typed and holds Done with the reason (D). One
 /// height in every state: the Unit row is sized over its four words and the
-/// read-back over every sentence and reason either form can say.
+/// read-back over every sentence and reason its form can say.
 class CalendarCheckLengthSheet extends StatefulWidget {
   final CheckLengthForm form;
 
@@ -42,6 +42,13 @@ class CalendarCheckLengthSheet extends StatefulWidget {
   /// Lasts form the day the duration runs from (EX); date-only UTC, null
   /// for [today].
   final DateTime? from;
+
+  /// The Every form's day periods of a count and a unit would be counted
+  /// from, asked again as either changes; over [from]. The editor answers
+  /// it with what its Save would store — a first-event check keeps its
+  /// stored day only on the length it was stored with — so the period read
+  /// here is the one the form then reads back.
+  final DateTime Function(int count, TargetPeriod unit)? fromOf;
 
   /// Date-only UTC: what "This period" is told from "The first period" by,
   /// and the Until row's bound ([untilBound]).
@@ -61,6 +68,7 @@ class CalendarCheckLengthSheet extends StatefulWidget {
     required this.count,
     required this.unit,
     this.from,
+    this.fromOf,
     required this.today,
     required this.weekStart,
     this.once = false,
@@ -72,6 +80,7 @@ class CalendarCheckLengthSheet extends StatefulWidget {
     required int count,
     required TargetPeriod unit,
     DateTime? from,
+    DateTime Function(int count, TargetPeriod unit)? fromOf,
     required DateTime today,
     required int weekStart,
     bool once = false,
@@ -99,6 +108,7 @@ class CalendarCheckLengthSheet extends StatefulWidget {
           count: count,
           unit: unit,
           from: from,
+          fromOf: fromOf,
           today: today,
           weekStart: weekStart,
           once: once,
@@ -108,22 +118,31 @@ class CalendarCheckLengthSheet extends StatefulWidget {
   }
 
   /// The last day of [count] [unit]s from [base] (EX): "today for 3 months"
-  /// from Dec 11 ends Mar 10. Months and years land on [base]'s day of the
-  /// month, clamped to the target month's length — Nov 30 and three months
-  /// is Feb 28, so the last day is Feb 27 — on calendar constructors over
-  /// date-only UTC days, never a `Duration` added to a midnight.
+  /// from Dec 11 ends Mar 10 — the day before the same day of the month,
+  /// [count] months or years on. Where that month has no such day, its
+  /// last day: Jan 29, 30 and 31 and one month all end Feb 28 (Feb 29 in a
+  /// leap year for the 30th and 31st), Nov 30 and three months ends Feb 28.
+  /// A month counted from the 31st should not stop a day short of the
+  /// month it ends in, as clamping to Feb 28 and stepping back would. Days
+  /// and weeks are that many days on, less one. On calendar constructors
+  /// over date-only UTC days, never a `Duration` added to a midnight.
   static DateTime lastDayOf(DateTime base, int count, TargetPeriod unit) {
-    final end = switch (unit) {
-      TargetPeriod.day => DateTime.utc(base.year, base.month, base.day + count),
-      TargetPeriod.week => DateTime.utc(
-        base.year,
-        base.month,
-        base.day + count * DateTime.daysPerWeek,
-      ),
-      TargetPeriod.month => _addMonths(base, count),
-      TargetPeriod.year => _addMonths(base, count * DateTime.monthsPerYear),
+    final months = switch (unit) {
+      TargetPeriod.day || TargetPeriod.week => null,
+      TargetPeriod.month => count,
+      TargetPeriod.year => count * DateTime.monthsPerYear,
     };
-    return DateTime.utc(end.year, end.month, end.day - 1);
+    if (months == null) {
+      final days = unit == TargetPeriod.week
+          ? count * DateTime.daysPerWeek
+          : count;
+      return DateTime.utc(base.year, base.month, base.day + days - 1);
+    }
+    final month = DateTime.utc(base.year, base.month + months);
+    final length = DateTime.utc(month.year, month.month + 1, 0).day;
+    return base.day > length
+        ? DateTime.utc(month.year, month.month, length)
+        : DateTime.utc(month.year, month.month, base.day - 1);
   }
 
   /// The latest last day a check may have: today and
@@ -153,12 +172,19 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
 
   late TargetPeriod _unit = widget.unit;
 
+  /// The field's text as last built: a caret moved or a selection made
+  /// changes the controller and not the sheet.
+  late String _text;
+
   List<Widget> _readBackCandidates = const [];
   Object? _readBackFor;
 
   bool get _lasts => widget.form == CheckLengthForm.lasts;
 
   DateTime get _from => widget.from ?? widget.today;
+
+  /// The day [count] [unit]s are counted from in the Every form.
+  DateTime _everyFrom(int count) => widget.fromOf?.call(count, _unit) ?? _from;
 
   /// The number typed, or null while the field holds none.
   int? get _value => int.tryParse(_count.text);
@@ -168,6 +194,7 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
   @override
   void initState() {
     super.initState();
+    _text = _count.text;
     _count.addListener(_onChanged);
     _focus.addListener(_onFocus);
   }
@@ -193,7 +220,10 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
     super.dispose();
   }
 
-  void _onChanged() => setState(() {});
+  void _onChanged() {
+    if (_count.text == _text) return;
+    setState(() => _text = _count.text);
+  }
 
   /// The field reveals the read-back, not itself: the sentence under the
   /// number says whether it is taken (BY) — as far as the field stays on
@@ -224,10 +254,9 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
   /// period or the last day the number makes, or why it is refused — no
   /// number, past the unit's ceiling, a duration too long.
   ({String text, bool held}) _readBack(CheckLabels labels) {
-    final l10n = labels.l10n;
     final value = _value;
     if (value == null || value < 1) {
-      return (text: l10n.calendarCheckTargetEmpty, held: true);
+      return (text: labels.lengthEmpty, held: true);
     }
     if (value > _ceiling) {
       return (text: labels.lengthMax(_ceiling, _unit), held: true);
@@ -238,25 +267,21 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
       final tooLong = widget.once
           ? last.difference(_from).inDays + 1 > CheckMetrics.onceMaxDays
           : last.isAfter(CalendarCheckLengthSheet.untilBound(today));
-      if (tooLong) {
-        return (
-          text: l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
-          held: true,
-        );
-      }
+      if (tooLong) return (text: labels.tooLong, held: true);
       return (text: labels.untilDayReadBack(last), held: false);
     }
+    final from = _everyFrom(value);
     final periods = CalendarCheckPeriods.of(
       CalendarCheck(
         id: '',
         period: _unit,
         every: value,
-        startDay: _from,
+        startDay: from,
         createdAt: today,
       ),
       weekStart: widget.weekStart,
     );
-    final start = periods.startOf(_from.isAfter(today) ? _from : today);
+    final start = periods.startOf(from.isAfter(today) ? from : today);
     return (
       text: labels.periodSpanReadBack(
         start,
@@ -267,14 +292,18 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
     );
   }
 
-  /// Every read-back at its widest, in both forms, built again only when the
-  /// locale or the day moves.
+  /// Every read-back of the open form at its widest — a sheet keeps the form
+  /// it opened in, so the other's longest sentence would only be ground
+  /// left empty — built again only when the locale or the day moves.
   List<Widget> _readBackCandidatesFor(CheckLabels labels) {
-    final key = (labels.l10n.localeName, widget.today);
+    final key = (labels.l10n.localeName, widget.today, widget.form);
     if (key != _readBackFor) {
       _readBackFor = key;
       _readBackCandidates = [
-        for (final text in labels.lengthReadBackTemplates(widget.today))
+        for (final text in labels.lengthReadBackTemplates(
+          widget.today,
+          lasts: _lasts,
+        ))
           _buildReadBack(text, error: false),
       ];
     }
@@ -355,6 +384,9 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
           trailing: FormHeaderTextButton(
             label: l10n.eventDescriptionDone,
             identifier: SemanticsIds.checkLengthDone,
+            // A screen reader that reaches a dimmed Done after the live
+            // region spoke would hear no reason.
+            semanticsHint: readBack.held ? readBack.text : null,
             onPressed: readBack.held ? null : _done,
           ),
         ),

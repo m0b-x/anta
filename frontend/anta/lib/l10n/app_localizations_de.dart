@@ -7913,8 +7913,13 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String calendarCheckReadLastEnds(String date) {
-    return 'Der letzte endet am $date.';
+  String calendarCheckReadLastEnds(String period, String date) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'week': 'Die letzte endet am $date.',
+      'year': 'Das letzte endet am $date.',
+      'other': 'Der letzte endet am $date.',
+    });
+    return '$_temp0';
   }
 
   @override
@@ -8054,7 +8059,22 @@ class AppLocalizationsDe extends AppLocalizations {
   String get calendarCheckLength => 'Länge';
 
   @override
-  String get calendarCheckWhatCounted => 'Was gezählt hat';
+  String calendarCheckLengthDays(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Tage',
+      one: '1 Tag',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckWhatCounted => 'Was gezählt wurde';
 
   @override
   String get calendarCheckReadEnded =>
@@ -9785,7 +9805,7 @@ class AppLocalizationsDe extends AppLocalizations {
     String until,
     String once,
   ) {
-    return 'Im Formular legt „$repeats“ fest, wie lang ein Zeitraum ist: Mit „$custom“ wird er alle 2 Wochen, alle 10 Tage oder so lang, wie du willst. „$until“ gibt einem Check einen letzten Tag; danach ist der Check beendet und behält seinen Verlauf. „$once“ wertet einen Zeitraum als Ganzes – mindestens 60 Mal in den nächsten 3 Monaten.';
+    return 'Im Formular legt „$repeats“ fest, wie lang ein Zeitraum ist: Mit „$custom“ dauert er 2 Wochen, 10 Tage oder so lange, wie du willst. „$until“ gibt einem Check einen letzten Tag; danach ist der Check beendet und behält seinen Verlauf. „$once“ wertet einen Zeitraum als Ganzes – mindestens 60 Mal in den nächsten 3 Monaten.';
   }
 
   @override

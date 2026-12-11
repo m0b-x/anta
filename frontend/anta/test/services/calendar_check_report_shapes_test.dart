@@ -210,6 +210,65 @@ void main() {
       expect(history.years.first.periods.last.start, day(2025, 6, 1));
     });
 
+    test('a year of month shares: the months after the end are after it', () {
+      final daily = check(
+        period: TargetPeriod.day,
+        startDay: day(2026, 3, 1),
+        endDay: day(2026, 8, 14),
+        target: 1,
+      );
+      final shares = summaryOf(daily, CheckScale.year, today).monthShares!;
+      expect(
+        [for (final s in shares) s.afterEnd],
+        [for (var m = 1; m <= 12; m++) m > 8],
+      );
+      final august = shares[7];
+      expect(august.decided, 14);
+      expect(august.kept, 14);
+      expect(shares[1].beforeStart, isTrue);
+
+      final running = summaryOf(
+        check(period: TargetPeriod.day, startDay: day(2026, 3, 1), target: 1),
+        CheckScale.year,
+        today,
+      );
+      expect(running.monthShares!.any((s) => s.afterEnd), isFalse);
+    });
+
+    test('no month is running after the end, the month holding today '
+        'included', () {
+      for (final every in [1, 3]) {
+        final ended = check(
+          period: TargetPeriod.day,
+          every: every,
+          startDay: day(2026, 3, 1),
+          endDay: day(2026, 12, 1),
+          target: 1,
+        );
+        final s = summaryOf(ended, CheckScale.year, today);
+        expect(s.ended, isTrue, reason: '$every');
+        expect(s.monthShares!.where((m) => m.running), isEmpty);
+        final running = summaryOf(
+          check(
+            period: TargetPeriod.day,
+            every: every,
+            startDay: day(2026, 3, 1),
+            target: 1,
+          ),
+          CheckScale.year,
+          today,
+        );
+        expect(
+          [
+            for (final m in running.monthShares!)
+              if (m.running) m.month,
+          ],
+          [DateTime.december],
+          reason: '$every',
+        );
+      }
+    });
+
     test('a last day before the first period: no periods, ended (FH)', () {
       final reversed = check(
         period: TargetPeriod.month,
@@ -313,6 +372,32 @@ void main() {
       expect(history.years.single.periods.single.start, day(2026, 11, 1));
       expect(history.streak, 0);
       expect(history.shareKept, isNull);
+    });
+
+    test('a left-out day kept from when it repeated is not read (FI)', () {
+      final left = once.copyWith(excused: {day(2026, 11, 9)});
+      final during = day(2026, 11, 10);
+      final running = summaryOf(left, CheckScale.week, during, on: during);
+      expect(running.periods.single.state, CheckPeriodState.open);
+      expect(running.tally, isNotNull);
+
+      final kept = summaryOf(left, CheckScale.month, today);
+      expect(kept.focus!.state, CheckPeriodState.kept);
+      final missed = summaryOf(
+        left.copyWith(
+          rules: [
+            CheckRule(categoryIds: const {'gym'}, target: 100),
+          ],
+        ),
+        CheckScale.month,
+        today,
+      );
+      expect(missed.focus!.state, CheckPeriodState.missed);
+
+      final history = CalendarCheckReportService().history(left, input());
+      final period = history.years.single.periods.single;
+      expect(period.state, CheckPeriodState.kept);
+      expect(period.state, isNot(CheckPeriodState.excused));
     });
   });
 

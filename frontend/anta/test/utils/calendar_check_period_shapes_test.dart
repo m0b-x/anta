@@ -262,11 +262,11 @@ void main() {
       expect(steps, lessThan(400));
     });
 
-    test('left-out days outside it name no period', () {
-      expect(periods.isExcused(first, {d(2026, 4, 1)}), isTrue);
+    test('it reads no left-out day, inside the timeframe or out (FI)', () {
+      expect(periods.isExcused(first, {d(2026, 4, 1)}), isFalse);
       expect(periods.isExcused(first, {d(2026, 6, 1)}), isFalse);
       expect(periods.excusedStartsOf({d(2026, 6, 1)}), isEmpty);
-      expect(periods.excusedStartsOf({d(2026, 4, 1), d(2026, 6, 1)}), {first});
+      expect(periods.excusedStartsOf({d(2026, 4, 1), d(2026, 6, 1)}), isEmpty);
     });
 
     test('first, last and until: the timeframe, never cut by the floor', () {
@@ -428,14 +428,16 @@ void main() {
     test('custom lengths', () {
       CheckShape every(TargetPeriod unit, int n) =>
           CheckShape(unit: unit, every: n);
+      // The most periods a timeframe lists, exactly: the sweep in
+      // calendar_check_slots_sweep_test.dart holds every shape to it.
       expectTable(every(TargetPeriod.day, 2), [
-        (marks, 5),
-        (marks, 17),
+        (marks, 4),
+        (marks, 16),
         (shares, null),
       ]);
       expectTable(every(TargetPeriod.day, 3), [
-        (marks, 4),
-        (marks, 12),
+        (marks, 3),
+        (marks, 11),
         (shares, null),
       ]);
       // A week or longer keeps a year of slots under its month shares, as
@@ -443,38 +445,38 @@ void main() {
       // strip of its periods.
       expectTable(every(TargetPeriod.day, 10), [
         (one, null),
-        (marks, 5),
+        (marks, 4),
         (shares, 38),
       ]);
       expectTable(every(TargetPeriod.week, 2), [
         (one, null),
-        (marks, 4),
-        (shares, 28),
+        (marks, 3),
+        (shares, 27),
       ]);
       expectTable(every(TargetPeriod.week, 3), [
         (one, null),
-        (marks, 3),
-        (shares, 19),
+        (marks, 2),
+        (shares, 18),
       ]);
       expectTable(every(TargetPeriod.week, 4), [
         (one, null),
         (one, null),
-        (marks, 15),
+        (marks, 14),
       ]);
       expectTable(every(TargetPeriod.month, 2), [
         (one, null),
         (one, null),
-        (marks, 8),
+        (marks, 7),
       ]);
       expectTable(every(TargetPeriod.month, 3), [
         (one, null),
         (one, null),
-        (marks, 6),
+        (marks, 5),
       ]);
       expectTable(every(TargetPeriod.month, 6), [
         (one, null),
         (one, null),
-        (marks, 4),
+        (marks, 3),
       ]);
       for (final shape in [
         every(TargetPeriod.month, 12),

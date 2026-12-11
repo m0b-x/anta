@@ -1,6 +1,8 @@
 # The Checks page (docs/calendar-checks-specs/pages.md §2): opened from the
-# view menu, the seed's three checks listed — the weekly qa-check-lift, the
-# monthly qa-check-month and qa-check-paused under Paused — then the band:
+# view menu, the seed's checks listed — the weekly qa-check-lift, the
+# monthly qa-check-month and qa-check-paused under Paused, and the custom
+# timeframes' three: qa-check-fortnight under Custom periods, qa-check-once
+# under One-time and qa-check-ended under Ended — then the band:
 # ◄ back a timeframe, ► forward again, ◄ once more and Today home, and the
 # title's scale menu through Month, Year and back to Week.
 # - Nothing here reads a verdict, a count or a title: every check keeps its
@@ -15,8 +17,14 @@ wait id:calendar-checks-open
 tap id:calendar-checks-open
 wait id:checks-row-qa-check-lift
 expect id:checks-row-qa-check-month id:checks-add id:checks-more id:checks-nav-previous id:checks-nav-next id:checks-nav-today id:checks-nav-title --absent id:checks-empty
+scroll-to id:checks-row-qa-check-fortnight --in id:checks-body
+expect id:checks-row-qa-check-fortnight
+scroll-to id:checks-row-qa-check-once --in id:checks-body
+expect id:checks-row-qa-check-once
 scroll-to id:checks-row-qa-check-paused --in id:checks-body
 expect id:checks-row-qa-check-paused
+scroll-to id:checks-row-qa-check-ended --in id:checks-body
+expect id:checks-row-qa-check-ended
 shot 39_checks_list
 tap id:checks-nav-previous
 wait id:checks-row-qa-check-lift

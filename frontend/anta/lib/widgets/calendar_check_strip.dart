@@ -82,7 +82,9 @@ final class CheckMark extends Equatable {
     if (summary.monthShares case final shares?) {
       return [
         for (final month in shares)
-          if (month.afterToday)
+          if (month.afterEnd)
+            ...const <CheckMark>[]
+          else if (month.afterToday)
             CheckMark(month.month - 1, CheckMarkKind.future)
           else if (!month.beforeStart)
             CheckMark.share(

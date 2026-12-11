@@ -1629,6 +1629,37 @@ void main() {
       expect(outcome.writes, [true]);
     });
 
+    testWidgets('a custom period whose stored day moved elsewhere: the shape '
+        'stays, the period is no longer one of the check\'s, the action is '
+        'held and a press sends nothing', (tester) async {
+      final start = DateTime.utc(2026, 11, 23);
+      final end = DateTime.utc(2026, 12, 6);
+      final outcome = await openOn(tester, twoWeeks, start, end);
+      final robot = CheckPeriodRobot(tester);
+      expect(robot.action.onTap, isNotNull);
+      final moved = twoWeeks.copyWith(startDay: DateTime.utc(2026, 1, 12));
+      expect(moved.shape, twoWeeks.shape);
+      states.set(
+        CheckDetailShown(
+          check: moved,
+          kind: twoWeeks.shape,
+          judged: twoWeeks,
+          today: today,
+          appearance: const CalendarAppearance(),
+          hapticFeedback: false,
+          categoriesRevision: 0,
+          evidence: (states.state as CheckDetailShown).evidence,
+          evidenceFor: start,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsOneWidget);
+      expect(robot.action.onTap, isNull);
+      await tester.tap(robot.exclude);
+      await tester.pump();
+      expect(outcome.writes, isEmpty);
+    });
+
     testWidgets('a one-time period: no action row; the body starts with the '
         'rule groups', (tester) async {
       final start = DateTime.utc(2026, 11, 1);

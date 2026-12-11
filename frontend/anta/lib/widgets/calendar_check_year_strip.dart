@@ -36,7 +36,9 @@ final class CheckYearMarks {
   final int slots;
 
   /// The axis's names, oldest first: a month's at its first slot, a year's
-  /// at its own. Empty for a custom shape's marks, whose row draws no axis.
+  /// at its own. A strip of weeks or of a custom shape's periods names a
+  /// month at the first period whose middle day it holds, so its row stands
+  /// as a weekly check's does.
   final List<({int slot, String short, String narrow})> axis;
 
   /// What the strip row says is still to come: the slots after today, a
@@ -97,31 +99,13 @@ final class CheckYearMarks {
           for (var i = 0; i < listed.length; i++)
             if (toCome(listed[i])) i,
         ];
-        final axis = <({int slot, String short, String narrow})>[];
-        for (var i = 0; i < listed.length; i++) {
-          final middle = periods.middleOf(listed[i]);
-          // The running week keeps its slot across New Year (AS), but a
-          // name from the year beside would set the axis's pitch for the
-          // whole year: "Dec" at slot 0 and "Jan" at 1 leave room for
-          // letters only.
-          if (middle.year != year.year) continue;
-          final month = middle.month;
-          if (axis.isNotEmpty && axis.last.short == months.short[month - 1]) {
-            continue;
-          }
-          axis.add((
-            slot: i,
-            short: months.short[month - 1],
-            narrow: months.narrow[month - 1],
-          ));
-        }
         return CheckYearMarks._(
           marks: [
             ...marks,
             for (final i in ahead) CheckMark(i, CheckMarkKind.future),
           ],
           slots: CheckMetrics.yearWeekSlots,
-          axis: axis,
+          axis: _axisOf(listed, periods, year: year.year, months: months),
           toCome: ahead.length,
           open: open,
         );
@@ -145,7 +129,8 @@ final class CheckYearMarks {
       case TargetPeriod.day:
         final since = state.since;
         final marks = <CheckMark>[];
-        for (final share in _sharesOf(year, today, since)) {
+        for (final share in _sharesOf(year, today, since, until)) {
+          if (share.afterEnd) continue;
           if (share.afterToday) {
             if (toCome(DateTime.utc(year.year, share.month))) {
               marks.add(CheckMark(share.month - 1, CheckMarkKind.future));
@@ -192,6 +177,36 @@ final class CheckYearMarks {
     }
   }
 
+  /// The month names under a strip of [listed] periods, one slot each: a
+  /// month's at the first slot whose period has its middle day in it — the
+  /// day that put the period in the year — so a shape of two months names
+  /// every second month, which is what its slots hold.
+  static List<({int slot, String short, String narrow})> _axisOf(
+    List<DateTime> listed,
+    CalendarCheckPeriods periods, {
+    required int year,
+    required _Months months,
+  }) {
+    final axis = <({int slot, String short, String narrow})>[];
+    for (var i = 0; i < listed.length; i++) {
+      final middle = periods.middleOf(listed[i]);
+      // The running period keeps its slot across New Year (AS), but a name
+      // from the year beside would set the axis's pitch for the whole year:
+      // "Dec" at slot 0 and "Jan" at 1 leave room for letters only.
+      if (middle.year != year) continue;
+      final month = middle.month;
+      if (axis.isNotEmpty && axis.last.short == months.short[month - 1]) {
+        continue;
+      }
+      axis.add((
+        slot: i,
+        short: months.short[month - 1],
+        narrow: months.narrow[month - 1],
+      ));
+    }
+    return axis;
+  }
+
   /// The days of [year] after [today], up to [until] when the check has a
   /// last day: what a daily check's strip says is still to come, in the
   /// unit its tally counts — never its month shares, though a month still
@@ -210,18 +225,25 @@ final class CheckYearMarks {
 
   /// The month a period of [state]'s check counts in on a year drawn as
   /// month shares: a day its own, the running period today's, any other
-  /// period its middle day's — the day that put it in the year.
-  static int monthOf(CheckDetailShown state, CheckPeriodResult period) {
+  /// period its middle day's — the day that put it in the year. [periods]
+  /// is `state.periods`, which builds the check's layout on every read: a
+  /// caller asking for a year's periods reads it once and passes it.
+  static int monthOf(
+    CheckDetailShown state,
+    CheckPeriodResult period, {
+    CalendarCheckPeriods? periods,
+  }) {
     if (state.kind == TargetPeriod.day) return period.start.month;
     if (period.running) return state.today.month;
-    return state.periods.middleOf(period.start).month;
+    return (periods ?? state.periods).middleOf(period.start).month;
   }
 
   /// A custom shape's year by its length (FA): shorter than a week, the
   /// daily form's twelve month shares; from a week up to a year, one mark
-  /// per period on [CheckTimeframe.slotsOf]'s slots, oldest first and with
-  /// no axis, since a period's slot names no month; a year or longer, the
-  /// yearly form, each period on the year it starts in.
+  /// per period on [CheckTimeframe.slotsOf]'s slots, oldest first, over the
+  /// weekly strip's month axis — each month named at the first period whose
+  /// middle day it holds; a year or longer, the yearly form, each period on
+  /// the year it starts in.
   static CheckYearMarks _ofShape(
     CheckDetailShown state,
     CheckHistoryYear year, {
@@ -243,9 +265,15 @@ final class CheckYearMarks {
     if (CalendarCheckPeriods.isShorter(kind, TargetPeriod.week)) {
       final since = state.since;
       final marks = <CheckMark>[];
+      final monthsOf = [
+        for (final period in year.periods)
+          monthOf(state, period, periods: periods),
+      ];
       for (var month = 1; month <= DateTime.monthsPerYear; month++) {
         final first = DateTime.utc(year.year, month);
         final last = DateTime.utc(year.year, month + 1, 0);
+        // After the check's last day no period exists (§11.3.3).
+        if (until != null && first.isAfter(until)) continue;
         if (first.isAfter(today)) {
           if (toCome(first)) {
             marks.add(CheckMark(month - 1, CheckMarkKind.future));
@@ -257,8 +285,9 @@ final class CheckYearMarks {
           continue;
         }
         var kept = 0, decided = 0;
-        for (final period in year.periods) {
-          if (monthOf(state, period) != month) continue;
+        for (var i = 0; i < year.periods.length; i++) {
+          if (monthsOf[i] != month) continue;
+          final period = year.periods[i];
           if (period.state == CheckPeriodState.kept) kept++;
           if (period.decided) decided++;
         }
@@ -267,7 +296,7 @@ final class CheckYearMarks {
             month - 1,
             share: decided == 0 ? 0 : kept / decided,
             decided: decided > 0,
-            running: !today.isBefore(first) && !today.isAfter(last),
+            running: _runs(first, last, today: today, until: until),
           ),
         );
       }
@@ -298,7 +327,7 @@ final class CheckYearMarks {
             if (i < slots) CheckMark(i, CheckMarkKind.future),
         ],
         slots: slots,
-        axis: const [],
+        axis: _axisOf(starts, periods, year: year.year, months: months),
         toCome: ahead.length,
         open: open,
       );
@@ -330,13 +359,28 @@ final class CheckYearMarks {
     );
   }
 
+  /// Whether the month from [first] to [last] is running: it holds [today]
+  /// and the check has not ended by then (EW) — a check that ended on the
+  /// 5th has no running month on the 20th.
+  static bool _runs(
+    DateTime first,
+    DateTime last, {
+    required DateTime today,
+    required DateTime? until,
+  }) =>
+      !today.isBefore(first) &&
+      !today.isAfter(last) &&
+      (until == null || !today.isAfter(until));
+
   /// A daily check's twelve months as the Checks page's year shares them:
   /// a day counts in its own month, the running one in today's; a month
-  /// before the first period's is before the start.
+  /// before the first period's is before the start, one starting after
+  /// [until] after the end.
   static List<CheckMonthShare> _sharesOf(
     CheckHistoryYear year,
     DateTime today,
     DateTime? since,
+    DateTime? until,
   ) => [
     for (var month = 1; month <= DateTime.monthsPerYear; month++)
       () {
@@ -352,11 +396,12 @@ final class CheckYearMarks {
           month: month,
           kept: kept,
           decided: decided,
-          running: !today.isBefore(first) && !today.isAfter(last),
+          running: _runs(first, last, today: today, until: until),
           afterToday: first.isAfter(today),
           beforeStart:
               since != null &&
               first.isBefore(DateTime.utc(since.year, since.month)),
+          afterEnd: until != null && first.isAfter(until),
         );
       }(),
   ];

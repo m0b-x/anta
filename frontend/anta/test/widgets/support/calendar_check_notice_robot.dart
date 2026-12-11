@@ -41,12 +41,13 @@ class CheckNoticeRobot {
     CheckNotice reminder = const CheckNotice(),
     bool? resultSet,
     bool? reminderSet,
-    TargetPeriod period = TargetPeriod.week,
+    PeriodShape period = TargetPeriod.week,
     CalendarWeekStart weekStart = CalendarWeekStart.monday,
     bool canRemind = true,
     bool held = false,
     bool waits = false,
     bool paused = false,
+    bool ended = false,
     Locale locale = const Locale('en'),
     double? textScale,
     Size? surface,
@@ -93,6 +94,7 @@ class CheckNoticeRobot {
                   held: held,
                   waits: waits,
                   paused: paused,
+                  ended: ended,
                 );
                 outcome.returned = true;
               },

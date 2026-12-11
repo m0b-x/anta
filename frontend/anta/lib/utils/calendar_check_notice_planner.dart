@@ -121,7 +121,7 @@ abstract final class CheckNotifyingRule {
               check.rules.any(
                 (rule) => rule.comparison == CheckComparison.atLeast,
               ))) &&
-      (today == null || !_freedOn(check, today, weekStart));
+      (today == null || !freedOn(check, today: today, weekStart: weekStart));
 
   /// The last day of [check]'s last period, weeks on [weekStart]; null
   /// without an end. Read without the events: it is the service's `until`
@@ -134,7 +134,17 @@ abstract final class CheckNotifyingRule {
     return last == null ? null : periods.endOf(last);
   }
 
-  static bool _freedOn(CalendarCheck check, DateTime today, int weekStart) {
+  /// Whether [check] has nothing left to send on [today] (EW): from the
+  /// second day after [lastDayOf], since a result set for "the day after"
+  /// still arrives on the first. False without an end. Read by [counts]
+  /// for the places, and by the editor for its notice sheet's "the check
+  /// has ended", so the sheet never says nothing is sent on a morning a
+  /// result still comes.
+  static bool freedOn(
+    CalendarCheck check, {
+    required DateTime today,
+    required int weekStart,
+  }) {
     if (check.endDay == null) return false;
     final last = lastDayOf(check, weekStart: weekStart)!;
     return today.isAfter(DateTime.utc(last.year, last.month, last.day + 1));

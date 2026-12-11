@@ -1390,6 +1390,27 @@ void main() {
         expect(CalendarChecks.byId('named')!.enabled, isTrue);
       });
 
+      // A check that has ended holds its switch in the menu, so no resume
+      // of it reaches the ask; one with a last day still to come asks.
+      for (final (endDay, asks) in [
+        (DateTime.utc(2026, 11, 29), 0),
+        (DateTime.utc(2026, 12, 31), 1),
+      ]) {
+        testWidgets('a paused check that ends ${endDay.month}/${endDay.day}: '
+            'Resume asks $asks times (EW)', (tester) async {
+          final paused = named.copyWith(
+            enabled: false,
+            result: evening,
+            endDay: endDay,
+          );
+          expect(
+            await toggle(tester, paused, checks: _PublishingStore()),
+            asks,
+          );
+          expect(CalendarChecks.byId('named')!.enabled, asks == 1);
+        });
+      }
+
       testWidgets('never asked for a resume whose check is gone at the '
           'answer: the store\'s check is judged, not the copy at the press', (
         tester,
@@ -2145,23 +2166,24 @@ void main() {
         .title;
 
     testWidgets('every 2 weeks with an end: This period, an Until row, a '
-        'strip of its periods without an axis, rows headed Periods and '
+        'strip of its periods over the months, rows headed Periods and '
         'labelled by their range', (tester) async {
       await openOn(tester, twoWeeks);
       expect(heading(en.calendarCheckThisPeriod), findsOneWidget);
       expect(byId(SemanticsIds.checkDetailStreak), findsOneWidget);
-      // The last period is the two weeks that hold 31 March 2027.
+      // The day chosen, as the editor shows it — not the last day of the
+      // two weeks that hold it.
       expect(
         valueOf(tester, SemanticsIds.checkDetailUntil),
-        labels.longDate(day(2027, 4, 11)),
+        labels.longDate(day(2027, 3, 31)),
       );
       await reveal(tester, byId(SemanticsIds.checkDetailStrip));
       final strip = tester.widget<CalendarCheckYearStripRow>(
         find.byType(CalendarCheckYearStripRow),
       );
-      // The most two-week periods a year can list, ceil(366 ÷ 14), and one
-      // for a running period listed out of place.
-      expect(strip.marks.slots, 28);
+      // The most two-week periods a year can list, a running one listed out
+      // of place among them.
+      expect(strip.marks.slots, 27);
       final kinds = {
         for (final mark in strip.marks.marks) mark.slot: mark.kind,
       };
@@ -2170,13 +2192,27 @@ void main() {
         CheckMarkKind.future,
         reason: 'periods to come, up to the year\'s end',
       );
-      expect(strip.marks.axis, isEmpty);
+      // The weekly strip's axis: every month, at its first period's slot.
+      expect(strip.marks.axis.map((a) => a.short), [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ]);
       expect(
         find.descendant(
           of: find.byType(CalendarCheckYearStripRow),
           matching: find.byType(CheckYearAxis),
         ),
-        findsNothing,
+        findsOneWidget,
       );
       expect(heading(en.calendarCheckPeriodsSection), findsOneWidget);
       final running = day(2026, 12, 7);
@@ -2246,7 +2282,8 @@ void main() {
       expect(byId(SemanticsIds.checkDetailStreak), findsOneWidget);
       expect(
         valueOf(tester, SemanticsIds.checkDetailUntil),
-        labels.longDate(day(2026, 6, 21)),
+        labels.longDate(day(2026, 6, 17)),
+        reason: 'the day chosen; Ended names its week\'s last day',
       );
       expect(byId(SemanticsIds.checkDetailNavTitle), findsOneWidget);
 
@@ -2269,6 +2306,42 @@ void main() {
             )
             .enabled,
         isFalse,
+      );
+    });
+
+    Future<void> openExtra(WidgetTester tester, CalendarCheck extra) async {
+      seed([...all, extra]);
+      await openChecks(tester);
+      await openCheck(tester, extra.id);
+    }
+
+    testWidgets('Until is the day chosen, not its period\'s last day', (
+      tester,
+    ) async {
+      await openExtra(
+        tester,
+        shaped(
+          'fortnight',
+          every: 2,
+          startDay: day(2026, 11, 30),
+          endDay: day(2027, 3, 14),
+        ),
+      );
+      expect(valueOf(tester, SemanticsIds.checkDetailUntil), 'March 14, 2027');
+    });
+
+    testWidgets("Ended is the last period's end, Until the day chosen", (
+      tester,
+    ) async {
+      // Wednesday 25 November: its week ends on Sunday the 29th.
+      await openExtra(tester, shaped('mid-week', endDay: day(2026, 11, 25)));
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailEnded),
+        'November 29, 2026',
+      );
+      expect(
+        valueOf(tester, SemanticsIds.checkDetailUntil),
+        'November 25, 2026',
       );
     });
 
@@ -2374,6 +2447,25 @@ void main() {
       );
       timeframeIs(tester, after);
       expect(whatCounted(tester).enabled, isTrue);
+    });
+
+    testWidgets('one-time, after, switched off: the verdict\'s word, never '
+        'Paused', (tester) async {
+      seed([
+        for (final check in all)
+          check.id == after.id ? after.copyWith(enabled: false) : check,
+      ]);
+      await openChecks(tester);
+      await openCheck(tester, after.id);
+      expect(heading(en.calendarCheckStateEnded), findsOneWidget);
+      expect(
+        find.text(FormSectionLabel.capitals(en.calendarCheckStateKept)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(FormSectionLabel.capitals(en.calendarCheckStatePaused)),
+        findsNothing,
+      );
     });
 
     testWidgets('a custom period\'s sheet: its range as the title, the '

@@ -12227,11 +12227,11 @@ abstract class AppLocalizations {
   /// **'The first period: {range}.'**
   String calendarCheckReadFirstPeriod(String range);
 
-  /// Check editor's read-back, after the sentence on the periods, for a repeating check with a last day: the day its last period ends
+  /// Check editor's read-back, after the sentence on the periods, for a repeating check with a last day: the day its last period ends. 'period' is the period's name (day, week, month, year, or other for a custom length), so the pronoun can agree with it
   ///
   /// In en, this message translates to:
-  /// **'The last one ends on {date}.'**
-  String calendarCheckReadLastEnds(String date);
+  /// **'{period, select, other{The last one ends on {date}.}}'**
+  String calendarCheckReadLastEnds(String period, String date);
 
   /// Check editor's read-back for a check that does not repeat: how many days its one timeframe holds
   ///
@@ -12340,6 +12340,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Length'**
   String get calendarCheckLength;
+
+  /// Value of the Length row on the page of a check that does not repeat: the days its timeframe holds, the number written as the editor's read-back writes it
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day} other{{count} days}}'**
+  String calendarCheckLengthDays(int count);
 
   /// Row on the page of a check that does not repeat that opens the list of the events its timeframe counted
   ///
