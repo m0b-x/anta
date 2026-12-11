@@ -27,13 +27,14 @@ scroll-to id:checks-row-qa-check-ended --in id:checks-body
 expect id:checks-row-qa-check-ended
 shot 42_checks_list
 scroll-to id:checks-row-qa-check-once --in id:checks-body --up
-tap id:checks-row-qa-check-once
+tap id:checks-row-qa-check-once --settle 700
 wait id:check-detail-edit
 expect id:check-detail-from id:check-detail-until id:check-detail-length id:check-detail-what-counted
 shot 42_once
 scroll-to id:check-detail-what-counted --in id:check-detail-body
 tap id:check-detail-what-counted
 wait id:check-period-close
+wait id:check-period-rule-0
 expect id:check-period-close --absent id:check-period-exclude
 shot 42_once_period
 tap id:check-period-close
@@ -42,7 +43,7 @@ tap id:nav-back
 wait id:check-detail-edit --gone
 wait id:checks-body
 scroll-to id:checks-row-qa-check-ended --in id:checks-body
-tap id:checks-row-qa-check-ended
+tap id:checks-row-qa-check-ended --settle 700
 wait id:check-detail-edit
 expect id:check-detail-ended id:check-detail-until
 shot 42_ended

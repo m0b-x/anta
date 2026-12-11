@@ -9845,6 +9845,16 @@
       }
     }
   },
+  "calendarCheckUntilTooLate": "No later than {date}",
+  "@calendarCheckUntilTooLate": {
+    "description": "Read-back of the check's length sheet while a duration would end after the latest last day a check may have: that day",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Dec 11, 2036"
+      }
+    }
+  },
   "calendarCheckDaysTooManyIn": "{count, plural, =1{This period has only 1 day} other{This period has only {count} days}}",
   "@calendarCheckDaysTooManyIn": {
     "description": "Rule sheet read-back when a days target is above the days a custom or one-time period can hold",
@@ -12385,7 +12395,7 @@
   "@calendarGuideChecksTimeframeTitle": {
     "description": "Calendar guide row title on the Checks page: periods of any length, a last day and a timeframe judged once"
   },
-  "calendarGuideChecksTimeframeBody": "In the form, “{repeats}” sets how long a period is: “{custom}” makes it every 2 weeks, every 10 days or any length of your own. “{until}” gives a check a last day; after it the check has ended and keeps its history. “{once}” judges one timeframe as a whole — at least 60 times in the next 3 months.",
+  "calendarGuideChecksTimeframeBody": "In the form, “{repeats}” sets how long a period is: “{custom}” makes it 2 weeks, 10 days or any length of your own. “{until}” gives a check a last day; after it the check has ended and keeps its history. “{once}” judges one timeframe as a whole — at least 60 times in the next 3 months.",
   "@calendarGuideChecksTimeframeBody": {
     "description": "Calendar guide paragraph about a check's period; repeats, custom, until and once are the check editor's Repeats row, its Custom item, its Until row and its Doesn't repeat item",
     "placeholders": {

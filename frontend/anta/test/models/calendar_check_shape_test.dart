@@ -500,8 +500,11 @@ void main() {
             stored.copyWith(start: CheckStart.created, clearStartDay: true),
             from: base,
           );
-      expect(kept.start, CheckStart.created);
-      expect(kept.startDay, isNull);
+      // The store's own units, and still never a custom length "when it
+      // was made" (FU): it lands as the form opens it, a date start on the
+      // day the check was made.
+      expect(kept.start, CheckStart.date);
+      expect(kept.startDay, DateTime.utc(2026, 12, 6));
       expect(kept.every, 2);
       expect(kept.endDay, end);
     });
@@ -703,6 +706,100 @@ void main() {
       // nothing here touched Repeats or Counts from.
       final strayDay = weekly.copyWith(start: CheckStart.firstEvent);
       expect(weekly.landOn(strayDay, from: weekly), strayDay);
+    });
+  });
+
+  group("landOn: the form's own conversion is no choice (FU)", () {
+    final today = DateTime.utc(2026, 12, 11);
+    final elsewhere = DateTime.utc(2026, 10, 5);
+    // `created` is a local time, so its local day is the 6th in any zone.
+    final madeOn = DateTime.utc(2026, 12, 6);
+    final weekly = base.copyWith(
+      period: TargetPeriod.week,
+      reminder: const CheckNotice(on: true, offset: 2, minute: 1080),
+    );
+    final opened = weekly.copyWith(
+      start: CheckStart.created,
+      clearStartDay: true,
+    );
+    final madeCustom = opened.copyWith(
+      every: 2,
+      start: CheckStart.date,
+      startDay: madeOn,
+    );
+
+    test('a length made custom here over a date start set elsewhere: the '
+        "store's date stays", () {
+      final stored = opened.copyWith(
+        start: CheckStart.date,
+        startDay: elsewhere,
+      );
+      final landed = madeCustom.landOn(stored, from: opened);
+      expect(landed.every, 2);
+      expect(landed.start, CheckStart.date);
+      expect(landed.startDay, elsewhere);
+    });
+
+    test('a length made custom here over the first event set elsewhere: '
+        "the first event, counted from the form's day", () {
+      final stored = opened.copyWith(start: CheckStart.firstEvent);
+      final landed = madeCustom.landOn(stored, from: opened);
+      expect(landed.every, 2);
+      expect(landed.start, CheckStart.firstEvent);
+      expect(landed.startDay, madeOn);
+    });
+
+    test("a length made custom here over a store untouched: the form's "
+        'draft', () {
+      final landed = madeCustom.landOn(opened, from: opened);
+      expect(landed.start, CheckStart.date);
+      expect(landed.startDay, madeOn);
+      expect(landed, madeCustom);
+    });
+
+    test('a date chosen here over a date set elsewhere: the chosen one', () {
+      final chosen = DateTime.utc(2026, 12, 1);
+      final stored = opened.copyWith(
+        start: CheckStart.date,
+        startDay: elsewhere,
+      );
+      final landed = madeCustom
+          .copyWith(startDay: chosen)
+          .landOn(stored, from: opened);
+      expect(landed.start, CheckStart.date);
+      expect(landed.startDay, chosen);
+    });
+
+    test('a length made custom here over "when it was made" set elsewhere: '
+        'a date start on the day it was made', () {
+      final fromFirst = weekly.copyWith(
+        start: CheckStart.firstEvent,
+        clearStartDay: true,
+      );
+      final stored = fromFirst.copyWith(start: CheckStart.created);
+      final landed = fromFirst
+          .copyWith(every: 2, startDay: today)
+          .landOn(stored, from: fromFirst);
+      expect(landed.every, 2);
+      expect(landed.start, CheckStart.date);
+      expect(landed.startDay, madeOn);
+      expect(roundTrip(landed).isReadable, isTrue);
+    });
+
+    test('a stored custom length "when it was made", opened as the form '
+        'opens it and renamed: a date start on the day it was made', () {
+      final stored = opened.copyWith(every: 2);
+      final formOpened = stored.copyWith(
+        start: CheckStart.date,
+        startDay: madeOn,
+      );
+      final landed = formOpened
+          .copyWith(name: 'Arms')
+          .landOn(stored, from: formOpened);
+      expect(landed.name, 'Arms');
+      expect(landed.every, 2);
+      expect(landed.start, CheckStart.date);
+      expect(landed.startDay, madeOn);
     });
   });
 }

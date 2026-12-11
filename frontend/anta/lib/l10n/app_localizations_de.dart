@@ -7957,6 +7957,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String calendarCheckUntilTooLate(String date) {
+    return 'Spätestens $date';
+  }
+
+  @override
   String calendarCheckDaysTooManyIn(int count) {
     final intl.NumberFormat countNumberFormat =
         intl.NumberFormat.decimalPattern(localeName);

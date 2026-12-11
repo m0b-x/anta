@@ -12257,6 +12257,12 @@ abstract class AppLocalizations {
   /// **'{years, plural, =1{At most 1 year} other{At most {years} years}}'**
   String calendarCheckOnceTooLong(int years);
 
+  /// Read-back of the check's length sheet while a duration would end after the latest last day a check may have: that day
+  ///
+  /// In en, this message translates to:
+  /// **'No later than {date}'**
+  String calendarCheckUntilTooLate(String date);
+
   /// Rule sheet read-back when a days target is above the days a custom or one-time period can hold
   ///
   /// In en, this message translates to:
@@ -14654,7 +14660,7 @@ abstract class AppLocalizations {
   /// Calendar guide paragraph about a check's period; repeats, custom, until and once are the check editor's Repeats row, its Custom item, its Until row and its Doesn't repeat item
   ///
   /// In en, this message translates to:
-  /// **'In the form, “{repeats}” sets how long a period is: “{custom}” makes it every 2 weeks, every 10 days or any length of your own. “{until}” gives a check a last day; after it the check has ended and keeps its history. “{once}” judges one timeframe as a whole — at least 60 times in the next 3 months.'**
+  /// **'In the form, “{repeats}” sets how long a period is: “{custom}” makes it 2 weeks, 10 days or any length of your own. “{until}” gives a check a last day; after it the check has ended and keeps its history. “{once}” judges one timeframe as a whole — at least 60 times in the next 3 months.'**
   String calendarGuideChecksTimeframeBody(
     String repeats,
     String custom,

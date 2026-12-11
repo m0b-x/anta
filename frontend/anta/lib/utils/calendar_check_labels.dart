@@ -2359,9 +2359,16 @@ class CheckLabels {
   String get lengthEmpty => _held(l10n.calendarCheckTargetEmpty);
 
   /// What holds Save, or the length sheet's Done, while a one-time
-  /// timeframe or a last day reaches past its bound: "At most 10 years.".
+  /// timeframe reaches past its bound: "At most 10 years.".
   String get tooLong =>
       _held(l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears));
+
+  /// What holds the length sheet's Done while a duration's last day falls
+  /// after [bound], the Until date picker's own (FW): "No later than Dec
+  /// 11, 2036.". The day, not a count of years: a duration of 10 years from
+  /// a day ahead is 10 years, and "At most 10 years." would call it more.
+  String untilTooLate(DateTime bound) =>
+      _held(l10n.calendarCheckUntilTooLate(_tightDate(bound)));
 
   /// What holds Save while the last day is before the start: "The end is
   /// before the start.".
@@ -2551,18 +2558,19 @@ class CheckLabels {
   /// one it opened in and keeps ([lasts]), so its slot is not held at the
   /// other form's longest sentence: in the Every form "This period" and
   /// "The first period" at every month's range across a year's edge, in
-  /// the Lasts form "Until …" at the locale's widest date by [widest] and
-  /// a duration too long; in both what else holds Done — an empty number,
-  /// each unit's ceiling ("At most 99 weeks.").
+  /// the Lasts form "Until …" and "No later than …" at the locale's widest
+  /// date by [widest] and a duration too long; in both what else holds
+  /// Done — an empty number, each unit's ceiling ("At most 99 weeks.").
   List<String> lengthReadBackTemplates(
     DateTime today, {
     required bool lasts,
     DateTime Function(List<DateTime> days, DateFormat format)? widest,
   }) => [
     if (lasts) ...[
-      untilDayReadBack(
-        (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
-      ),
+      for (final sentence in [untilDayReadBack, untilTooLate])
+        sentence(
+          (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
+        ),
       tooLong,
     ] else
       ..._widestSpanReadBacks(today),

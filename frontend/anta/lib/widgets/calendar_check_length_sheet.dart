@@ -50,6 +50,14 @@ class CalendarCheckLengthSheet extends StatefulWidget {
   /// here is the one the form then reads back.
   final DateTime Function(int count, TargetPeriod unit)? fromOf;
 
+  /// Whether the Every form's day is also the check's first day — a date
+  /// start, or one "when it was made", which a custom length turns into a
+  /// date — so a period ahead of [today] is read back as the first. A
+  /// first-event start's day is only what periods are counted from, both
+  /// ways (EU), and the period holding [today] is read back, as the form's
+  /// own read-back does after Done.
+  final bool fromIsFirstDay;
+
   /// Date-only UTC: what "This period" is told from "The first period" by,
   /// and the Until row's bound ([untilBound]).
   final DateTime today;
@@ -58,8 +66,8 @@ class CalendarCheckLengthSheet extends StatefulWidget {
   final int weekStart;
 
   /// Whether the Lasts form fills a one-time timeframe, which is held past
-  /// `CheckMetrics.onceMaxDays`; a repeat's last day is held past
-  /// [untilBound].
+  /// `CheckMetrics.onceMaxDays` too; any last day is held past [untilBound]
+  /// (FW), a one-time timeframe's from a start ahead included.
   final bool once;
 
   const CalendarCheckLengthSheet({
@@ -69,6 +77,7 @@ class CalendarCheckLengthSheet extends StatefulWidget {
     required this.unit,
     this.from,
     this.fromOf,
+    this.fromIsFirstDay = true,
     required this.today,
     required this.weekStart,
     this.once = false,
@@ -81,6 +90,7 @@ class CalendarCheckLengthSheet extends StatefulWidget {
     required TargetPeriod unit,
     DateTime? from,
     DateTime Function(int count, TargetPeriod unit)? fromOf,
+    bool fromIsFirstDay = true,
     required DateTime today,
     required int weekStart,
     bool once = false,
@@ -109,6 +119,7 @@ class CalendarCheckLengthSheet extends StatefulWidget {
           unit: unit,
           from: from,
           fromOf: fromOf,
+          fromIsFirstDay: fromIsFirstDay,
           today: today,
           weekStart: weekStart,
           once: once,
@@ -264,10 +275,14 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
     final today = widget.today;
     if (_lasts) {
       final last = CalendarCheckLengthSheet.lastDayOf(_from, value, _unit);
-      final tooLong = widget.once
-          ? last.difference(_from).inDays + 1 > CheckMetrics.onceMaxDays
-          : last.isAfter(CalendarCheckLengthSheet.untilBound(today));
-      if (tooLong) return (text: labels.tooLong, held: true);
+      if (widget.once &&
+          last.difference(_from).inDays + 1 > CheckMetrics.onceMaxDays) {
+        return (text: labels.tooLong, held: true);
+      }
+      final bound = CalendarCheckLengthSheet.untilBound(today);
+      if (last.isAfter(bound)) {
+        return (text: labels.untilTooLate(bound), held: true);
+      }
       return (text: labels.untilDayReadBack(last), held: false);
     }
     final from = _everyFrom(value);
@@ -281,7 +296,9 @@ class _CalendarCheckLengthSheetState extends State<CalendarCheckLengthSheet> {
       ),
       weekStart: widget.weekStart,
     );
-    final start = periods.startOf(from.isAfter(today) ? from : today);
+    final start = periods.startOf(
+      widget.fromIsFirstDay && from.isAfter(today) ? from : today,
+    );
     return (
       text: labels.periodSpanReadBack(
         start,

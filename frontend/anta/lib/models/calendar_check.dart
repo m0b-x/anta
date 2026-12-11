@@ -428,10 +428,16 @@ class CalendarCheck extends Equatable {
   /// fell on, as the periods read it, and a missing or earlier last day as
   /// one day, never a throw.
   static int _onceDays(DateTime? startDay, DateTime? endDay, DateTime made) {
-    final local = made.toLocal();
-    final first = startDay ?? DateTime.utc(local.year, local.month, local.day);
+    final first = startDay ?? _madeDay(made);
     final last = endDay ?? first;
     return math.max(1, last.difference(first).inDays + 1);
+  }
+
+  /// The day a check was made, as the periods and the form read it: the
+  /// local day [createdAt] fell on.
+  static DateTime _madeDay(DateTime createdAt) {
+    final local = createdAt.toLocal();
+    return DateTime.utc(local.year, local.month, local.day);
   }
 
   /// What decides this check's verdicts and nothing else: the report
@@ -463,6 +469,16 @@ class CalendarCheck extends Equatable {
   /// then counts from `createdAt`'s local day and moves with the reader's
   /// time zone. Where both units are the store's, so is the day as stored.
   ///
+  /// The form's own conversion is not a choice (FU): a start "when it was
+  /// made" that a custom length turned into a date on the day the check was
+  /// made counts as Counts from untouched, so a length changed here never
+  /// overwrites a start chosen on another phone. And a custom length never
+  /// lands on a start "when it was made", whichever side each came from:
+  /// it lands as the form would have saved it, a date start on that day,
+  /// since the form opens such a check on that date and the engine would
+  /// otherwise count from another day than the one the form shows. A
+  /// one-time landing is left to the fallback below.
+  ///
   /// The draft's reminder is compared with the opened one as this draft's
   /// shape would clamp it: a changed period alone moves the draft's clamped
   /// offset with the reminder untouched. The draft's is never clamped under
@@ -472,14 +488,15 @@ class CalendarCheck extends Equatable {
   /// results.
   ///
   /// What lands is never a check no form would save (EL, widened by FG): a
-  /// one-time check without both days or with a start other than a date, a
-  /// last day before a date start, or a days rule above what its shape
-  /// holds. When the units as landed make one and this draft is none of
-  /// them, Repeats, Counts from, Until and the rules all come from this
-  /// draft: a monthly "at least 10 days" made weekly elsewhere and raised
-  /// to 20 here lands as the form's month and 20, never as a week asking
-  /// for 20 days; a check made one-time here, over a store that lost its
-  /// last day elsewhere, lands as the form's whole timeframe.
+  /// one-time check without both days, with a start other than a date or
+  /// longer than [CheckMetrics.onceMaxDays] days (FJ), a last day before a
+  /// date start, or a days rule above what its shape holds. When the units
+  /// as landed make one and this draft is none of them, Repeats, Counts
+  /// from, Until and the rules all come from this draft: a monthly "at
+  /// least 10 days" made weekly elsewhere and raised to 20 here lands as
+  /// the form's month and 20, never as a week asking for 20 days; a check
+  /// made one-time here, over a store that lost its last day elsewhere,
+  /// lands as the form's whole timeframe.
   ///
   /// Every field is named here, edited or kept, through the constructor and
   /// never a `copyWith`: a field the model gains must be put on one side,
@@ -487,9 +504,16 @@ class CalendarCheck extends Equatable {
   CalendarCheck landOn(CalendarCheck stored, {required CalendarCheck from}) {
     final keepsRepeats =
         period == from.period && every == from.every && once == from.once;
+    final madeOn = _madeDay(stored.createdAt);
     final keepsStart =
-        start == from.start &&
-        (start != CheckStart.date || startDay == from.startDay);
+        (start == from.start &&
+            (start != CheckStart.date || startDay == from.startDay)) ||
+        (!keepsRepeats &&
+            every > 1 &&
+            !once &&
+            from.start == CheckStart.created &&
+            start == CheckStart.date &&
+            startDay == madeOn);
     final keepsUntil = endDay == from.endDay;
     var landedPeriod = keepsRepeats ? stored.period : period;
     var landedEvery = keepsRepeats ? stored.every : every;
@@ -501,6 +525,10 @@ class CalendarCheck extends Equatable {
       _ when landedEvery == 1 && !landedOnce => null,
       _ => keepsRepeats ? stored.startDay : startDay,
     };
+    if (landedStart == CheckStart.created && landedEvery > 1 && !landedOnce) {
+      landedStart = CheckStart.date;
+      landedStartDay = madeOn;
+    }
     var landedEndDay = keepsUntil ? stored.endDay : endDay;
     var landedRules = listEquals(rules, from.rules) ? stored.rules : rules;
     if (!_formWouldSave(

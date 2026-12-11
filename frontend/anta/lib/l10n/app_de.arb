@@ -3410,6 +3410,7 @@
   "calendarCheckReadUntilDay": "Bis {date}.",
   "calendarCheckEndBeforeStart": "Das Ende liegt vor dem Beginn",
   "calendarCheckOnceTooLong": "{years, plural, =1{Höchstens 1 Jahr} other{Höchstens {years} Jahre}}",
+  "calendarCheckUntilTooLate": "Spätestens {date}",
   "calendarCheckDaysTooManyIn": "{count, plural, =1{Dieser Zeitraum hat nur 1 Tag} other{Dieser Zeitraum hat nur {count} Tage}}",
   "calendarCheckCustomSection": "Eigene Zeiträume",
   "calendarCheckOnceSection": "Einmalig",

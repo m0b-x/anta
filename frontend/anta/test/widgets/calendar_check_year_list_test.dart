@@ -2042,6 +2042,151 @@ void main() {
     }
   });
 
+  group('a custom shape: the axis line and the start (FX)', () {
+    CheckPeriodResult closed(DateTime start, DateTime end) => CheckPeriodResult(
+      start: start,
+      end: end,
+      state: CheckPeriodState.kept,
+      running: false,
+      rules: [
+        CheckRuleResult(
+          rule: rule,
+          value: 5,
+          target: rule.target,
+          state: CheckRuleState.satisfied,
+        ),
+      ],
+      fraction: 1,
+    );
+
+    CheckDetailShown stateOf(
+      CalendarCheck of,
+      CheckHistoryYear year, {
+      required DateTime today,
+      required DateTime since,
+      CheckPeriodResult? now,
+      List<int> allYears = const [2026],
+    }) => CheckDetailShown(
+      check: of,
+      kind: of.shape,
+      judged: of,
+      today: today,
+      appearance: const CalendarAppearance(),
+      hapticFeedback: false,
+      categoriesRevision: 0,
+      now: now,
+      since: since,
+      complete: true,
+      allYears: allYears,
+      yearShown: year.year,
+      year: year,
+    );
+
+    testWidgets('every 40 weeks: a year that names no month keeps the axis '
+        "line, as tall as the year beside's", (tester) async {
+      // The running period, May 4, 2026 to Feb 7, 2027, is listed under
+      // 2027, where today is; the one before has its middle day in 2025 and
+      // the one after in 2027, so 2026 lists no period and names no month.
+      final start = DateTime.utc(2026, 5, 4);
+      final forty = CalendarCheck(
+        id: 'c',
+        every: 40,
+        start: CheckStart.date,
+        startDay: start,
+        rules: const [rule],
+        createdAt: DateTime.utc(2026, 5, 4),
+      );
+      final today = DateTime.utc(2027, 1, 10);
+      final runs = CheckPeriodResult(
+        start: start,
+        end: DateTime.utc(2027, 2, 7),
+        state: CheckPeriodState.open,
+        running: true,
+        rules: [
+          CheckRuleResult(
+            rule: rule,
+            value: 3,
+            target: rule.target,
+            state: CheckRuleState.open,
+          ),
+        ],
+        fraction: 0.6,
+      );
+      CheckDetailShown yearState(int year, List<CheckPeriodResult> periods) =>
+          stateOf(
+            forty,
+            CheckHistoryYear(
+              year: year,
+              periods: periods,
+              kept: 0,
+              missed: 0,
+              excused: 0,
+            ),
+            today: today,
+            since: start,
+            now: runs,
+            allYears: const [2027, 2026],
+          );
+
+      final in2026 = yearState(2026, const []);
+      expect(
+        CheckYearMarks.of(in2026, in2026.year!, locale: 'en').axis,
+        isEmpty,
+      );
+      final heights = <double>[];
+      for (final state in [
+        yearState(2027, [runs]),
+        in2026,
+      ]) {
+        await pump(tester, state);
+        await scrollTo(tester, byId(SemanticsIds.checkDetailStrip));
+        expect(
+          find.descendant(
+            of: find.byType(CalendarCheckYearStripRow),
+            matching: find.byType(CheckYearAxis),
+          ),
+          findsOneWidget,
+        );
+        heights.add(
+          tester.getSize(find.byType(CalendarCheckYearStripRow)).height,
+        );
+      }
+      expect(heights[1], heights[0]);
+    });
+
+    test('every 6 days from Jan 30: January is before the start, as the '
+        "service's month shares say — the first period counts in February", () {
+      final since = DateTime.utc(2026, 1, 30);
+      final sixDays = CalendarCheck(
+        id: 'c',
+        period: TargetPeriod.day,
+        every: 6,
+        start: CheckStart.date,
+        startDay: since,
+        rules: const [rule],
+        createdAt: since,
+      );
+      final state = stateOf(
+        sixDays,
+        CheckHistoryYear(
+          year: 2026,
+          periods: [closed(since, DateTime.utc(2026, 2, 4))],
+          kept: 1,
+          missed: 0,
+          excused: 0,
+        ),
+        today: today,
+        since: since,
+      );
+      final marks = CheckYearMarks.of(state, state.year!, locale: 'en');
+      final slots = [for (final m in marks.marks) m.slot];
+      expect(slots, isNot(contains(DateTime.january - 1)));
+      expect(slots.first, DateTime.february - 1);
+      final february = marks.marks.first;
+      expect(february.kind, CheckMarkKind.share);
+    });
+  });
+
   group('a check ended in August, on its year (§11.3.3)', () {
     final since = DateTime.utc(2026, 3, 1);
     final until = DateTime.utc(2026, 8, 14);

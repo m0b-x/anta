@@ -213,7 +213,7 @@ void main() {
     expect(
       timeframe.body,
       'In the form, “Repeats” sets how long a period is: “Custom…” makes it '
-      'every 2 weeks, every 10 days or any length of your own. “Until” gives '
+      '2 weeks, 10 days or any length of your own. “Until” gives '
       'a check a last day; after it the check has ended and keeps its '
       "history. “Doesn't repeat” judges one timeframe as a whole — at least "
       '60 times in the next 3 months.',

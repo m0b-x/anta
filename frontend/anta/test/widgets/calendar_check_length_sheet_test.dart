@@ -173,7 +173,7 @@ void main() {
       await robot.type('3');
       expect(robot.doneHint, isEmpty);
 
-      // A last day past today and 10 years: the duration is too long.
+      // A last day past today and 10 years: the bound's day (FW).
       await robot.show(
         form: CheckLengthForm.lasts,
         count: 10,
@@ -182,7 +182,7 @@ void main() {
         today: today,
       );
       expect(robot.canDone, isFalse);
-      expect(robot.doneHint, 'At most 10 years.');
+      expect(plain(robot.doneHint), 'No later than Dec 11, 2036.');
       await robot.type('9');
       expect(robot.doneHint, isEmpty);
     });
@@ -254,7 +254,7 @@ void main() {
         today: today,
       );
       expect(robot.canDone, isFalse);
-      expect(robot.readBack, 'At most 10 years.');
+      expect(robot.readBack, 'No later than Dec 11, 2036.');
       expect(robot.readBackIsError, isTrue);
       await robot.type('9');
       expect(robot.canDone, isTrue);
@@ -265,6 +265,42 @@ void main() {
         unit: TargetPeriod.year,
         today: today,
         once: true,
+      );
+      expect(robot.canDone, isTrue);
+      expect(robot.readBack, plain(labels.untilDayReadBack(day(2036, 12, 10))));
+    });
+
+    testWidgets('a last day past the Until bound holds Done with the bound\'s '
+        'day, one-time or repeating; 10 years from today is taken', (
+      tester,
+    ) async {
+      final robot = CheckLengthRobot(tester);
+      final bound = plain(labels.untilTooLate(day(2036, 12, 11)));
+      expect(bound, 'No later than Dec 11, 2036.');
+      for (final (from, once) in [
+        (day(2031, 12, 11), true),
+        (day(2026, 12, 13), false),
+      ]) {
+        await robot.show(
+          form: CheckLengthForm.lasts,
+          count: 10,
+          unit: TargetPeriod.year,
+          from: from,
+          today: today,
+          once: once,
+        );
+        final reason = '$from, once: $once';
+        expect(robot.canDone, isFalse, reason: reason);
+        expect(robot.readBack, bound, reason: reason);
+        expect(robot.readBackIsError, isTrue, reason: reason);
+        expect(plain(robot.doneHint), bound, reason: reason);
+      }
+
+      await robot.show(
+        form: CheckLengthForm.lasts,
+        count: 10,
+        unit: TargetPeriod.year,
+        today: today,
       );
       expect(robot.canDone, isTrue);
       expect(robot.readBack, plain(labels.untilDayReadBack(day(2036, 12, 10))));
@@ -304,7 +340,9 @@ void main() {
     // Measured on 360 × 780 at 1.0 / 1.3 / 2.0. The Every form's third line
     // at 2.0 is a cross-year range dated at both ends, "The first period:
     // Jan 28, 2026 – Jan 28, 2027.", its dates unbreakable; the Lasts form's
-    // every sentence is one line.
+    // every sentence is one line, the Until bound's (FW) included: German
+    // and Romanian say it without a preposition, "Spätestens …" and "Cel
+    // târziu …", since with one it took a second line at 2.0.
     const slots = {
       CheckLengthForm.every: [26.0, 54.0, 116.0],
       CheckLengthForm.lasts: [26.0, 31.0, 44.0],

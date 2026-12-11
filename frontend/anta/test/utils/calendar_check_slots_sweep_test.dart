@@ -7,9 +7,9 @@ import 'package:anta/utils/calendar_check_periods.dart';
 /// A custom strip's slots are the most periods any timeframe of its scale
 /// lists, exactly (`docs/calendar-checks-roadmap.md` §11.3.4, FA): swept
 /// over anchors across one period's length, timeframes across the years and
-/// both week starts, and today on a timeframe's first, middle and last day
-/// and outside it — the running period is listed where today is (AS), which
-/// is what can add one.
+/// the three week starts the app ships, and today on a timeframe's first,
+/// middle and last day and outside it — the running period is listed where
+/// today is (AS), which is what can add one.
 void main() {
   DateTime d(int y, int m, int day) => DateTime.utc(y, m, day);
 
@@ -86,7 +86,11 @@ void main() {
     int sampleOver = 1 << 30,
   }) {
     var most = 0;
-    for (final weekStart in [DateTime.monday, DateTime.sunday]) {
+    for (final weekStart in [
+      DateTime.monday,
+      DateTime.saturday,
+      DateTime.sunday,
+    ]) {
       final timeframes = frames(scale, weekStart, firstYear, lastYear);
       final sampled = anchorsFor(unit, every, sampleOver).toList();
       for (final frame in timeframes) {

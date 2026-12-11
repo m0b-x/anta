@@ -627,6 +627,7 @@ class _CalendarCheckEditorSheetState extends State<CalendarCheckEditorSheet> {
         count: _every > 1 ? _every : CheckMetrics.everySeed,
         unit: _period,
         fromOf: _countsFrom,
+        fromIsFirstDay: _start != CheckStart.firstEvent,
         today: widget.input.today,
         weekStart: widget.input.weekStart.weekday,
       );

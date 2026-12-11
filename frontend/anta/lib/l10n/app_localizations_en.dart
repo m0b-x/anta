@@ -7891,6 +7891,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String calendarCheckUntilTooLate(String date) {
+    return 'No later than $date';
+  }
+
+  @override
   String calendarCheckDaysTooManyIn(int count) {
     final intl.NumberFormat countNumberFormat =
         intl.NumberFormat.decimalPattern(localeName);
@@ -9718,7 +9723,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String until,
     String once,
   ) {
-    return 'In the form, “$repeats” sets how long a period is: “$custom” makes it every 2 weeks, every 10 days or any length of your own. “$until” gives a check a last day; after it the check has ended and keeps its history. “$once” judges one timeframe as a whole — at least 60 times in the next 3 months.';
+    return 'In the form, “$repeats” sets how long a period is: “$custom” makes it 2 weeks, 10 days or any length of your own. “$until” gives a check a last day; after it the check has ended and keeps its history. “$once” judges one timeframe as a whole — at least 60 times in the next 3 months.';
   }
 
   @override

@@ -3135,6 +3135,29 @@ void main() {
         expect(robot.readBack, fromJan5);
       });
 
+      testWidgets('a date ahead made the first event: the length sheet reads '
+          'the period holding today, as the form does after Done', (
+        tester,
+      ) async {
+        final robot = CheckEditorRobot(tester);
+        final length = CheckLengthRobot(tester);
+        String span(DateTime start, DateTime end) =>
+            plain(labels.periodSpanReadBack(start, end, today: today));
+        // Fortnights from Monday Jan 4, 2027 hold today in Nov 23 – Dec 6;
+        // as a first day it would read "The first period: Jan 4 – 17".
+        final ahead = fortnightly.copyWith(
+          start: CheckStart.date,
+          startDay: day(2027, 1, 4),
+        );
+        await robot.show(initial: ahead, input: input);
+        await robot.pickStart(CheckStart.firstEvent);
+        await robot.pickRepeats('custom');
+        final said = length.readBack;
+        expect(said, span(day(2026, 11, 23), day(2026, 12, 6)));
+        await length.done();
+        expect(robot.readBack, said);
+      });
+
       testWidgets('a start "when it was made" comes back with a calendar '
           'repeat; a choice in Counts from meanwhile keeps the date', (
         tester,

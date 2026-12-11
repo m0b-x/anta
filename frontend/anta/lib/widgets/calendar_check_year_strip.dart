@@ -263,7 +263,15 @@ final class CheckYearMarks {
       weekStart: state.appearance.weekStart.weekday,
     ).periodsIn(periods, today: today);
     if (CalendarCheckPeriods.isShorter(kind, TargetPeriod.week)) {
+      // Before the start is the service's (AS): months before the one the
+      // first period counts in, its middle day's — today's while it runs —
+      // so a 6-day period from Jan 30 leaves January out on both.
       final since = state.since;
+      final firstDay = since == null
+          ? null
+          : periods.holds(since, today)
+          ? today
+          : periods.middleOf(since);
       final marks = <CheckMark>[];
       final monthsOf = [
         for (final period in year.periods)
@@ -280,8 +288,8 @@ final class CheckYearMarks {
           }
           continue;
         }
-        if (since != null &&
-            first.isBefore(DateTime.utc(since.year, since.month))) {
+        if (firstDay != null &&
+            first.isBefore(DateTime.utc(firstDay.year, firstDay.month))) {
           continue;
         }
         var kept = 0, decided = 0;
@@ -486,10 +494,11 @@ class CalendarCheckYearStripRow extends FormDividedRow {
             slots: marks.slots,
             dimmed: !state.check.enabled,
           ),
-          if (marks.axis.isNotEmpty) ...[
-            const SizedBox(height: ReportMetrics.yearAxisPadding),
-            CheckYearAxis(entries: marks.axis, slots: marks.slots),
-          ],
+          // Every form has an axis, and its line stays when this year names
+          // no month (FX): a period over half a year long can be listed
+          // under the year beside, and the row must not shrink under ◄.
+          const SizedBox(height: ReportMetrics.yearAxisPadding),
+          CheckYearAxis(entries: marks.axis, slots: marks.slots),
         ],
       ),
       onTap: null,

@@ -2285,6 +2285,7 @@
   "calendarCheckReadUntilDay": "Până la {date}.",
   "calendarCheckEndBeforeStart": "Sfârșitul este înaintea începutului",
   "calendarCheckOnceTooLong": "{years, plural, one{Cel mult 1 an} few{Cel mult {years} ani} other{Cel mult {years} de ani}}",
+  "calendarCheckUntilTooLate": "Cel târziu {date}",
   "calendarCheckDaysTooManyIn": "{count, plural, one{Perioada are doar 1 zi} few{Perioada are doar {count} zile} other{Perioada are doar {count} de zile}}",
   "calendarCheckCustomSection": "Perioade personalizate",
   "calendarCheckOnceSection": "O singură dată",

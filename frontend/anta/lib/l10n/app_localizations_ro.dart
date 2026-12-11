@@ -8161,6 +8161,11 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String calendarCheckUntilTooLate(String date) {
+    return 'Cel târziu $date';
+  }
+
+  @override
   String calendarCheckDaysTooManyIn(int count) {
     final intl.NumberFormat countNumberFormat =
         intl.NumberFormat.decimalPattern(localeName);

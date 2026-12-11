@@ -347,6 +347,21 @@ void main() {
       expect(ro.calendarCheckOnceTooLong(20), 'Cel mult 20 de ani');
     });
 
+    test("a duration past the Until bound names the bound's day (FW)", () {
+      final bound = DateTime.utc(2036, 12, 11);
+      expect(
+        [
+          for (final locale in ['en', 'de', 'ro'])
+            plain(labelsIn(locale).untilTooLate(bound)),
+        ],
+        [
+          'No later than Dec 11, 2036.',
+          'Spätestens 11. Dez. 2036.',
+          'Cel târziu 11 dec. 2036.',
+        ],
+      );
+    });
+
     test('a days rule above a custom or one-time period', () {
       final en = labelsIn('en'), ro = labelsIn('ro');
       const problem = CheckRuleProblem.daysTooMany;
@@ -1341,6 +1356,12 @@ void main() {
           ),
         );
         expect(lasts, containsAll([labels.tooLong, labels.lengthEmpty]));
+        expect(
+          widest(lasts),
+          greaterThanOrEqualTo(
+            labels.untilTooLate(DateTime.utc(2036, 9, 28)).length,
+          ),
+        );
         expect(lasts, isNot(contains(lengths.first)));
         expect(
           widest(lasts),
