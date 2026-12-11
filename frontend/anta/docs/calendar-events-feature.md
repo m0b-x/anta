@@ -8168,3 +8168,38 @@ view, beside Goals and the Report, which they leave unchanged.
   decisions A–ER, §4 the spec, §5 the must-not-change list, §7.1 as built
   per slice and fix run); the look is in `docs/calendar-checks-specs/`
   (`pages.md`, `sheets.md`).
+
+## Addendum (2026-12-11): checks — custom timeframes
+
+A check's period was one of four calendar units, for good. Asked for "a
+custom timeframe, for the next year for example, or for the next 3
+months", and for "every X day from X to Y, with X and Y to be optional",
+a check now takes three things, alone or together:
+
+- **A custom length.** Every N days, weeks, months or years (999 days,
+  99 weeks, 99 months, 10 years at most): whole calendar units counted
+  from the unit that holds a stored day, days from the day itself.
+- **A last day.** A repeating check can end. Its last period is the one
+  that holds the day and is judged whole; afterwards the check has
+  ended: it keeps its history, is listed under Ended, plans no notice
+  after its last result and frees its place among the ten from the
+  second day after.
+- **A one-time timeframe.** "Doesn't repeat" is one period from a first
+  through a last day, ten years at most, with a page of its own shape
+  and no streak.
+
+The editor's Period group is now Repeats · Counts from · Until over a
+sentence that reads the choice back; a length or a duration is typed in
+one sub-sheet. The Checks page lists Custom periods, One-time and Ended
+beside the four older groups, and a check's page draws a custom period
+by its length in days.
+
+- **Storage.** No schema step. The payload is version 2 only for a check
+  that uses a custom length, a last day or a one-time timeframe; a check
+  that uses none writes version 1's bytes, so an older build still reads
+  it. An older build lists a version-2 check as made by a newer version
+  and leaves it alone. Sync, backup and the Firestore rules do not move.
+- **Records.** `docs/calendar-checks-roadmap.md` §11 (the decisions
+  ES–FX, §11.3 the spec, §11.4 the must-not-change list, §11.6 as built
+  with every review finding and its answer); the look is
+  `docs/calendar-checks-specs/timeframes.md`.
