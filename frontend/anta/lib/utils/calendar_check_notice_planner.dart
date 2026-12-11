@@ -104,25 +104,64 @@ abstract final class CheckNotifyingRule {
   /// Not [CalendarCheck.notifies], the stored switch: a reminder under
   /// "at most" rules alone has nothing ever to remind of, and counted it
   /// would hold a place, send nothing and keep an eleventh check silent.
-  static bool counts(CalendarCheck check) =>
+  ///
+  /// With [today], a check with an end counts only through the day after
+  /// [lastDayOf] (EW): its last result may still fire then, and from the
+  /// second day after it has nothing left to send. Without it the answer
+  /// reads no day, as the facade's `anyNotifying` asks it.
+  static bool counts(
+    CalendarCheck check, {
+    DateTime? today,
+    int weekStart = DateTime.monday,
+  }) =>
       check.isReadable &&
       check.enabled &&
       (check.result.on ||
           (check.reminder.on &&
               check.rules.any(
                 (rule) => rule.comparison == CheckComparison.atLeast,
-              )));
+              ))) &&
+      (today == null || !_freedOn(check, today, weekStart));
+
+  /// The last day of [check]'s last period, weeks on [weekStart]; null
+  /// without an end. Read without the events: it is the service's `until`
+  /// for every check but one whose last day is before its first period
+  /// (FH), which has no period to notify of and holds its place at most
+  /// one period longer.
+  static DateTime? lastDayOf(CalendarCheck check, {required int weekStart}) {
+    final periods = CalendarCheckPeriods.of(check, weekStart: weekStart);
+    final last = periods.lastPeriodOf(check);
+    return last == null ? null : periods.endOf(last);
+  }
+
+  static bool _freedOn(CalendarCheck check, DateTime today, int weekStart) {
+    if (check.endDay == null) return false;
+    final last = lastDayOf(check, weekStart: weekStart)!;
+    return today.isAfter(DateTime.utc(last.year, last.month, last.day + 1));
+  }
 
   /// The checks of [checks] that hold a place: the first
   /// [CheckMetrics.maxNotifying] that count, in list order (the display
-  /// order the facade hands out), never by sort order.
-  static Iterable<CalendarCheck> taken(List<CalendarCheck> checks) =>
-      checks.where(counts).take(CheckMetrics.maxNotifying);
+  /// order the facade hands out), never by sort order; [today] and
+  /// [weekStart] as [counts] reads them.
+  static Iterable<CalendarCheck> taken(
+    List<CalendarCheck> checks, {
+    DateTime? today,
+    int weekStart = DateTime.monday,
+  }) => checks
+      .where((check) => counts(check, today: today, weekStart: weekStart))
+      .take(CheckMetrics.maxNotifying);
 
   /// Where the check with [id] stands among [checks]. A check not in the
   /// list — a new one, a copy — stands after every one, so for it
-  /// [CheckNotifyingPlace.full] and [CheckNotifyingPlace.waits] agree.
-  static CheckNotifyingPlace placeOf(String id, List<CalendarCheck> checks) {
+  /// [CheckNotifyingPlace.full] and [CheckNotifyingPlace.waits] agree;
+  /// [today] and [weekStart] as [counts] reads them.
+  static CheckNotifyingPlace placeOf(
+    String id,
+    List<CalendarCheck> checks, {
+    DateTime? today,
+    int weekStart = DateTime.monday,
+  }) {
     var others = 0;
     var before = 0;
     var passed = false;
@@ -131,7 +170,7 @@ abstract final class CheckNotifyingRule {
         passed = true;
         continue;
       }
-      if (!counts(check)) continue;
+      if (!counts(check, today: today, weekStart: weekStart)) continue;
       others++;
       if (!passed) before++;
     }
@@ -163,9 +202,14 @@ abstract final class CalendarCheckNoticePlanner {
     CalendarWeekStart weekStart = CalendarWeekStart.monday,
   }) {
     final planned = <PlannedCheckNotice>[];
-    for (final check in CheckNotifyingRule.taken(checks)) {
-      final periods = CalendarCheckPeriods(
-        check.period,
+    final today = DateTime.utc(now.year, now.month, now.day);
+    for (final check in CheckNotifyingRule.taken(
+      checks,
+      today: today,
+      weekStart: weekStart.weekday,
+    )) {
+      final periods = CalendarCheckPeriods.of(
+        check,
         weekStart: weekStart.weekday,
       );
       for (final notice in CheckNoticeKind.values) {
@@ -196,16 +240,16 @@ abstract final class CalendarCheckNoticePlanner {
   }
 
   /// Whether [reminder] falls at [result]'s instant in every period of
-  /// [period], so that [plan] never plans it (DW): both on, the result on
-  /// the last day, the reminder zero days before the end under the period's
-  /// ceiling, one time of day. The notice sheet's read-back reads it rather
-  /// than promise a reminder (DY). A result on the day after never shadows:
-  /// a daily check's next-day result and its same-day reminder speak of two
-  /// periods.
+  /// [period]'s kind, so that [plan] never plans it (DW): both on, the
+  /// result on the last day, the reminder zero days before the end under
+  /// the shape's ceiling (FF), one time of day. The notice sheet's
+  /// read-back reads it rather than promise a reminder (DY). A result on
+  /// the day after never shadows: a daily check's next-day result and its
+  /// same-day reminder speak of two periods.
   static bool reminderShadowed({
     required CheckNotice result,
     required CheckNotice reminder,
-    required TargetPeriod period,
+    required PeriodShape period,
   }) =>
       result.on &&
       reminder.on &&
@@ -223,6 +267,9 @@ abstract final class CalendarCheckNoticePlanner {
   /// A reminder at its result's instant for the same period is left out
   /// here, before the plan takes `n`, so the fires ahead are still the next
   /// ones it really has.
+  ///
+  /// It ends after the check's last period (EW). A one-time check's walk is
+  /// its one period: the day before it is no period's start.
   static Iterable<PlannedCheckNotice> _fires(
     CalendarCheck check,
     CheckNoticeKind notice,
@@ -232,9 +279,12 @@ abstract final class CalendarCheckNoticePlanner {
   ) sync* {
     final today = DateTime.utc(now.year, now.month, now.day);
     final shadowed = notice == CheckNoticeKind.reminder && check.result.on;
+    final last = periods.lastPeriodOf(check);
     for (
-      var start = periods.previous(periods.startOf(today));
-      ;
+      var start = check.once
+          ? periods.startOf(today)
+          : periods.previous(periods.startOf(today));
+      last == null || !start.isAfter(last);
       start = periods.next(start)
     ) {
       final end = periods.endOf(start);
@@ -280,7 +330,7 @@ abstract final class CalendarCheckNoticePlanner {
       ),
       CheckNoticeKind.reminder => _reminderDay(
         end,
-        settings.offset.clamp(0, CheckNotice.maxReminderOffset(check.period)),
+        settings.offset.clamp(0, CheckNotice.maxReminderOffset(check.shape)),
       ),
     };
     return DateTime(day.year, day.month, day.day, 0, _minuteOf(settings));

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../constants/analytics_metrics.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
+import '../constants/category_kinds.dart';
 import '../constants/category_profiles.dart';
 import '../constants/event_presence.dart';
 import '../constants/public_holidays.dart';
@@ -301,20 +302,16 @@ class CalendarCheckReportService {
     List<CalendarCheck> listed,
     int? cap,
   ) {
-    if (_blockOf(check, input) != null) {
+    // A one-time check has no streak (FE).
+    if (_blockOf(check, input) != null || check.once) {
       return const CheckStreakRead(streak: 0, complete: true);
     }
     final scope = _scopeOf(input);
-    final periods = _periodsOf(check, input);
-    final since = periods.firstPeriodOf(
-      check,
-      events: input.events,
-      today: scope.today,
-    );
+    final frame = _Frame.of(check, input, scope.today);
     final allowlist = _allowlistOf(listed);
-    final excusedStarts = periods.excusedStartsOf(check.excused);
+    final excusedStarts = frame.periods.excusedStartsOf(check.excused);
     final newestFirst = <CheckPeriodResult>[];
-    final all = _yearsOf(periods, since, scope.today);
+    final all = _yearsOf(frame, scope.today);
     for (final (i, year) in all.indexed) {
       if (i == cap) {
         return CheckStreakRead(
@@ -325,8 +322,7 @@ class CalendarCheckReportService {
       final judged = _year(
         check,
         year,
-        periods,
-        since,
+        frame,
         input,
         scope,
         allowlist,
@@ -352,16 +348,13 @@ class CalendarCheckReportService {
   }) {
     final block = _blockOf(check, input);
     if (block != null) return CheckSummary(check: check, block: block);
-    final periods = _periodsOf(check, input);
-    final since = periods.firstPeriodOf(
-      check,
-      events: input.events,
-      today: today,
-    );
+    final frame = _Frame.of(check, input, today);
+    final periods = frame.periods;
+    final since = frame.since;
     final listed = timeframe.periodsIn(periods, today: today);
     final starts = [
       for (final start in listed)
-        if (!start.isBefore(since)) start,
+        if (frame.has(start)) start,
     ];
     final excusedStarts = periods.excusedStartsOf(check.excused);
     final List<CheckPeriodResult> results;
@@ -405,7 +398,8 @@ class CalendarCheckReportService {
           break;
       }
     }
-    final CheckTally? tally = !check.enabled
+    // An ended check counts in no band's line (FB).
+    final CheckTally? tally = !check.enabled || frame.ended
         ? null
         : missed > 0
         ? CheckTally.missed
@@ -419,18 +413,30 @@ class CalendarCheckReportService {
       check: check,
       since: since,
       periods: results,
-      focus: running ?? (results.isEmpty ? null : results.last),
+      focus:
+          running ??
+          (results.isEmpty
+              ? _onceResultAfter(
+                  check,
+                  frame,
+                  timeframe,
+                  input,
+                  scope,
+                  allowlist,
+                  today,
+                  excusedStarts,
+                )
+              : results.last),
       kept: kept,
       missed: missed,
       excused: excused,
       open: open,
       tally: tally,
-      streak: streaks && holdsToday
+      streak: streaks && holdsToday && !check.once
           ? CalendarCheckEvaluator.streakOf(
               _newestFirst(
                 check,
-                periods,
-                since,
+                frame,
                 input,
                 scope,
                 allowlist,
@@ -439,10 +445,39 @@ class CalendarCheckReportService {
             )
           : 0,
       monthShares:
-          CheckTimeframe.formOf(check.period, timeframe.scale) ==
+          CheckTimeframe.formOf(check.shape, timeframe.scale) ==
               CheckRowForm.monthShares
           ? _monthSharesOf(timeframe, periods, results, since, today)
           : null,
+      until: frame.until,
+      ended: frame.ended,
+    );
+  }
+
+  /// A one-time check that has ended keeps saying its result on every
+  /// later timeframe (FE): its judged period, as [CheckSummary.focus] with
+  /// nothing listed. Null for any other check or timeframe.
+  CheckPeriodResult? _onceResultAfter(
+    CalendarCheck check,
+    _Frame frame,
+    CheckTimeframe timeframe,
+    CheckReportInput input,
+    _Scope scope,
+    List<String> allowlist,
+    DateTime today,
+    Set<DateTime> excusedStarts,
+  ) {
+    final until = frame.until;
+    if (!check.once || !frame.ended || !timeframe.start.isAfter(until!)) {
+      return null;
+    }
+    final span = frame.periods.spanOf(frame.since);
+    return CalendarCheckEvaluator.judge(
+      check,
+      span,
+      _sample(span, allowlist, input, scope),
+      today: today,
+      excusedStarts: excusedStarts,
     );
   }
 
@@ -488,7 +523,9 @@ class CalendarCheckReportService {
   }
 
   /// The period of [check] holding [day], judged as of the input's today;
-  /// null when the check is not judged or [day] is before its first period.
+  /// null when the check is not judged, or no period of the check holds
+  /// [day] — before its first, after its last, outside a one-time check's
+  /// timeframe.
   CheckPeriodResult? period(
     CalendarCheck check,
     DateTime day,
@@ -529,14 +566,11 @@ class CalendarCheckReportService {
     CheckReportInput input,
   ) {
     if (_blockOf(check, input) != null) return null;
-    final periods = _periodsOf(check, input);
+    final frame = _Frame.of(check, input, EventAgenda.dateOnly(input.today));
+    final periods = frame.periods;
+    if (!periods.covers(day)) return null;
     final start = periods.startOf(day);
-    final since = periods.firstPeriodOf(
-      check,
-      events: input.events,
-      today: EventAgenda.dateOnly(input.today),
-    );
-    return start.isBefore(since) ? null : periods.spanOf(start);
+    return frame.has(start) ? periods.spanOf(start) : null;
   }
 
   /// [check]'s history, its newest [years] calendar years read (every one
@@ -553,63 +587,72 @@ class CalendarCheckReportService {
     if (block != null) return CheckHistory(check: check, block: block);
     final scope = _scopeOf(input);
     final allowlist = _allowlistOf([check]);
-    final periods = _periodsOf(check, input);
-    final since = periods.firstPeriodOf(
-      check,
-      events: input.events,
-      today: scope.today,
-    );
-    final all = _yearsOf(periods, since, scope.today);
-    final excusedStarts = periods.excusedStartsOf(check.excused);
+    final frame = _Frame.of(check, input, scope.today);
+    final all = _yearsOf(frame, scope.today);
+    final excusedStarts = frame.periods.excusedStartsOf(check.excused);
     final read = [
       for (final year in all.take(years ?? all.length))
-        _year(
-          check,
-          year,
-          periods,
-          since,
-          input,
-          scope,
-          allowlist,
-          excusedStarts,
-        ),
+        _year(check, year, frame, input, scope, allowlist, excusedStarts),
     ];
     final complete = read.length == all.length;
     final oldestFirst = [for (final year in read.reversed) ...year.periods];
+    // A one-time check has no streak and no share kept (FE).
     return CheckHistory(
       check: check,
-      since: since,
+      since: frame.since,
       allYears: all,
       years: List.unmodifiable(read),
-      streak: CalendarCheckEvaluator.streakOf(
-        _newestFirst(
-          check,
-          periods,
-          since,
-          input,
-          scope,
-          allowlist,
-          excusedStarts,
-        ),
-      ),
-      bestStreak: complete
-          ? CalendarCheckEvaluator.bestStreakOf(oldestFirst)
-          : null,
-      shareKept: complete
+      streak: check.once
+          ? 0
+          : CalendarCheckEvaluator.streakOf(
+              _newestFirst(
+                check,
+                frame,
+                input,
+                scope,
+                allowlist,
+                excusedStarts,
+              ),
+            ),
+      bestStreak: !complete
+          ? null
+          : check.once
+          ? 0
+          : CalendarCheckEvaluator.bestStreakOf(oldestFirst),
+      shareKept: complete && !check.once
           ? CalendarCheckEvaluator.shareKept(oldestFirst)
           : null,
+      until: frame.until,
+      ended: frame.ended,
     );
   });
 
   /// The calendar years a history holds, newest first: from the year
-  /// holding today back to the year the first period belongs to.
-  static List<int> _yearsOf(
-    CalendarCheckPeriods periods,
-    DateTime since,
-    DateTime today,
-  ) {
-    final first = _yearOf(periods, since, today);
-    return List.unmodifiable([for (var y = today.year; y >= first; y--) y]);
+  /// holding today — or, once the check has ended, the year its last period
+  /// belongs to — back to the year the first period belongs to. A period at
+  /// least a year long lists only the years its periods belong to, one per
+  /// period, as a yearly check's are; a check without periods (FH) none.
+  static List<int> _yearsOf(_Frame frame, DateTime today) {
+    if (frame.none) return const [];
+    final periods = frame.periods;
+    final shape = periods.shape;
+    if (!shape.isCalendar &&
+        !CalendarCheckPeriods.isShorter(shape, TargetPeriod.year)) {
+      final years = <int>[];
+      for (
+        var start = frame.ended ? frame.last! : periods.startOf(today);
+        !start.isBefore(frame.since);
+        start = periods.previous(start)
+      ) {
+        if (start.isAfter(today)) continue;
+        final year = _yearOf(periods, start, today);
+        if (years.isEmpty || years.last != year) years.add(year);
+      }
+      return List.unmodifiable(years);
+    }
+    final first = _yearOf(periods, frame.since, today);
+    final top = frame.ended ? _yearOf(periods, frame.last!, today) : today.year;
+    return List.unmodifiable([for (var y = top; y >= first; y--) y]);
   }
 
   /// The calendar year the period starting [start] belongs to (AS): the
@@ -622,23 +665,21 @@ class CalendarCheckReportService {
     DateTime today,
   ) => periods.holds(start, today) ? today.year : periods.middleOf(start).year;
 
-  /// Every judged period back from today's, newest first, a year read only
-  /// when the walk reaches it.
+  /// Every judged period back from today's — from the last, once the check
+  /// has ended — newest first, a year read only when the walk reaches it.
   Iterable<CheckPeriodResult> _newestFirst(
     CalendarCheck check,
-    CalendarCheckPeriods periods,
-    DateTime since,
+    _Frame frame,
     CheckReportInput input,
     _Scope scope,
     List<String> allowlist,
     Set<DateTime> excusedStarts,
   ) sync* {
-    for (final year in _yearsOf(periods, since, scope.today)) {
+    for (final year in _yearsOf(frame, scope.today)) {
       final judged = _year(
         check,
         year,
-        periods,
-        since,
+        frame,
         input,
         scope,
         allowlist,
@@ -649,13 +690,13 @@ class CalendarCheckReportService {
   }
 
   /// One calendar year of [check]'s periods — those [_yearOf] puts in
-  /// [year], from [since] up to today's — judged once per scope, and kept
-  /// only when a slice left none of its texts unread (AZ).
+  /// [year], from the frame's first up to today's and never past its last —
+  /// judged once per scope, and kept only when a slice left none of its
+  /// texts unread (AZ).
   CheckHistoryYear _year(
     CalendarCheck check,
     int year,
-    CalendarCheckPeriods periods,
-    DateTime since,
+    _Frame frame,
     CheckReportInput input,
     _Scope scope,
     List<String> allowlist,
@@ -666,6 +707,7 @@ class CalendarCheckReportService {
     if (cached != null) return cached;
     final aside = CheckNumberReader.putAside;
     final today = scope.today;
+    final periods = frame.periods;
     final listed = [
       for (final start in periods.periodsBetween(
         DateTime.utc(year),
@@ -676,7 +718,7 @@ class CalendarCheckReportService {
     ];
     final starts = [
       for (final start in listed)
-        if (!start.isBefore(since)) start,
+        if (frame.has(start)) start,
     ];
     final results = starts.isEmpty
         ? const <CheckPeriodResult>[]
@@ -821,11 +863,6 @@ class CalendarCheckReportService {
     return set;
   }
 
-  static CalendarCheckPeriods _periodsOf(
-    CalendarCheck check,
-    CheckReportInput input,
-  ) => CalendarCheckPeriods(check.period, weekStart: input.weekStart.weekday);
-
   static CheckBlock? _blockOf(CalendarCheck check, CheckReportInput input) =>
       CalendarCheckEvaluator.blockOf(
         check,
@@ -937,6 +974,61 @@ final class _SamplingKey extends Equatable {
 
   @override
   List<Object?> get props => [scope, span, allowlist];
+}
+
+/// Where a judged check's periods run (§11.3.3): from [since] through
+/// [last], read once per ask. Periods after the last do not exist for the
+/// check, as periods before the first do not, and a check whose last
+/// period is before its first has none at all (FH).
+final class _Frame {
+  final CalendarCheckPeriods periods;
+
+  /// The first period's start (M).
+  final DateTime since;
+
+  /// The last period's start; null without an end.
+  final DateTime? last;
+
+  /// [CalendarCheckPeriods.untilOf]: null without an end.
+  final DateTime? until;
+
+  /// Today is after [until] (EW).
+  final bool ended;
+
+  const _Frame._(this.periods, this.since, this.last, this.until, this.ended);
+
+  factory _Frame.of(
+    CalendarCheck check,
+    CheckReportInput input,
+    DateTime today,
+  ) {
+    final periods = CalendarCheckPeriods.of(
+      check,
+      weekStart: input.weekStart.weekday,
+    );
+    final since = periods.firstPeriodOf(
+      check,
+      events: input.events,
+      today: today,
+    );
+    final until = periods.untilOf(check, first: since);
+    return _Frame._(
+      periods,
+      since,
+      periods.lastPeriodOf(check),
+      until,
+      until != null && today.isAfter(until),
+    );
+  }
+
+  /// No period at all (FH).
+  bool get none => last?.isBefore(since) ?? false;
+
+  /// Whether the period starting [start] is one the check has.
+  bool has(DateTime start) =>
+      !none &&
+      !start.isBefore(since) &&
+      (last == null || !start.isAfter(last!));
 }
 
 /// One judged year, keyed on what decides its verdicts and nothing else

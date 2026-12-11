@@ -1969,6 +1969,16 @@ abstract final class SemanticsIds {
   static const String checkDetailNavTitle = 'check-detail-nav-title';
   static const String checkDetailStrip = 'check-detail-strip';
 
+  /// A check's page for a check with an end, one that has ended, and a
+  /// one-time check's Timeframe group (`timeframes.md` §7). The So far
+  /// group's Until row and the Timeframe group's share one id: no page
+  /// draws both.
+  static const String checkDetailUntil = 'check-detail-until';
+  static const String checkDetailEnded = 'check-detail-ended';
+  static const String checkDetailFrom = 'check-detail-from';
+  static const String checkDetailLength = 'check-detail-length';
+  static const String checkDetailWhatCounted = 'check-detail-what-counted';
+
   /// A check's page's rule row, by the rule's index.
   static String checkDetailRule(int n) => 'check-detail-rule-$n';
 
@@ -2007,6 +2017,24 @@ abstract final class SemanticsIds {
   static const String checkEditorResult = 'check-editor-result';
   static const String checkEditorReminder = 'check-editor-reminder';
   static const String checkEditorDelete = 'check-editor-delete';
+
+  /// The editor's Until row, its menu's items (`none`, `date`, `duration`)
+  /// and the Period group's read-back (`timeframes.md` §7). The Repeats
+  /// menu's two newer items are [checkEditorPeriodItem] `custom` and `once`.
+  static const String checkEditorUntil = 'check-editor-until';
+  static String checkEditorUntilItem(String name) => 'check-editor-until-$name';
+  static const String checkEditorReadBack = 'check-editor-read-back';
+
+  /// The length sheet (`timeframes.md` §3); a unit by its stored name.
+  static const String checkLengthClose = 'check-length-close';
+  static const String checkLengthDone = 'check-length-done';
+  static const String checkLengthBody = 'check-length-body';
+  static const String checkLengthField = 'check-length-field';
+  static const String checkLengthLess = 'check-length-less';
+  static const String checkLengthMore = 'check-length-more';
+  static const String checkLengthUnit = 'check-length-unit';
+  static String checkLengthUnitItem(String name) => 'check-length-unit-$name';
+  static const String checkLengthReadBack = 'check-length-read-back';
 
   /// The rule sheet (`sheets.md` §8); a measure by its stored name.
   static const String checkRuleClose = 'check-rule-close';

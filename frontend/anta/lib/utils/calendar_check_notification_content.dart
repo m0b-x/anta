@@ -48,7 +48,7 @@ DigestNotificationContent calendarCheckNotificationContent(
       if (several) ...[
         text,
         for (final result in period.rules.take(kDigestMaxLines - 1))
-          labels.noticeRuleLine(result, period, check.period, today: today),
+          labels.noticeRuleLine(result, period, check.shape, today: today),
       ],
     ],
   );

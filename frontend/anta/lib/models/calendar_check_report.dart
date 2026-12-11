@@ -217,6 +217,14 @@ class CheckSummary extends Equatable {
   /// null elsewhere.
   final List<CheckMonthShare>? monthShares;
 
+  /// The last day of the check's last period, or its last day itself when
+  /// no period comes before it (FH); null for a check without an end.
+  final DateTime? until;
+
+  /// Whether today is after [until] (EW): the check keeps its history but
+  /// is listed under Ended and counts in no band's line.
+  final bool ended;
+
   const CheckSummary({
     required this.check,
     this.block,
@@ -230,6 +238,8 @@ class CheckSummary extends Equatable {
     this.tally,
     this.streak = 0,
     this.monthShares,
+    this.until,
+    this.ended = false,
   });
 
   /// This summary carrying [streak]: the page lists before it reads the
@@ -247,6 +257,8 @@ class CheckSummary extends Equatable {
     tally: tally,
     streak: streak,
     monthShares: monthShares,
+    until: until,
+    ended: ended,
   );
 
   @override
@@ -263,6 +275,8 @@ class CheckSummary extends Equatable {
     tally,
     streak,
     monthShares,
+    until,
+    ended,
   ];
 }
 
@@ -314,6 +328,14 @@ class CheckHistory extends Equatable {
   /// one; null until every year is read, or with nothing decided.
   final double? shareKept;
 
+  /// The last day of the check's last period, or its last day itself when
+  /// no period comes before it (FH); null for a check without an end.
+  final DateTime? until;
+
+  /// Whether today is after [until] (EW): the years run back from the last
+  /// judged period, not from today's.
+  final bool ended;
+
   const CheckHistory({
     required this.check,
     this.block,
@@ -323,6 +345,8 @@ class CheckHistory extends Equatable {
     this.streak = 0,
     this.bestStreak,
     this.shareKept,
+    this.until,
+    this.ended = false,
   });
 
   bool get complete => years.length == allYears.length;
@@ -337,6 +361,8 @@ class CheckHistory extends Equatable {
     streak,
     bestStreak,
     shareKept,
+    until,
+    ended,
   ];
 }
 

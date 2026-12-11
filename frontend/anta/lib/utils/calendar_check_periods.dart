@@ -8,18 +8,51 @@ import '../models/date_range.dart';
 import 'category_allowlist.dart';
 
 /// The calendar periods a check is judged over (`docs/calendar-checks-roadmap.md`
-/// §4.3): a [TargetPeriod] laid on the calendar's week start.
+/// §4.3, §11.3.2): a [TargetPeriod] laid on the calendar's week start — the
+/// calendar layout this constructor builds — or, through [of], blocks of
+/// several whole units counted from a day, or one timeframe judged once.
 ///
 /// Pure, over date-only UTC days built with calendar constructors — a
 /// midnight `add` is an hour off on a DST day. A period is named by its first
 /// day; every method takes and returns such days.
 final class CalendarCheckPeriods {
+  /// The unit; with the calendar layout, the whole period.
   final TargetPeriod period;
 
   /// `DateTime.monday..sunday`, `CalendarWeekStart.weekday`.
   final int weekStart;
 
   const CalendarCheckPeriods(this.period, {required this.weekStart});
+
+  /// The layout [check] is judged over: the calendar one for a calendar
+  /// shape, answering exactly what the constructor does; blocks of
+  /// `every` units counted from `startDay`, else from the local day of
+  /// `createdAt` (EU, FH); or a one-time check's one period.
+  factory CalendarCheckPeriods.of(
+    CalendarCheck check, {
+    required int weekStart,
+  }) {
+    if (check.once) return _OncePeriods(check, weekStart: weekStart);
+    if (check.every > 1) {
+      return _BlockPeriods(
+        check.period,
+        weekStart: weekStart,
+        every: check.every,
+        anchor: check.startDay ?? _localDay(check.createdAt),
+      );
+    }
+    return CalendarCheckPeriods(check.period, weekStart: weekStart);
+  }
+
+  /// The kind these periods are of: [period] itself for the calendar
+  /// layout, so it compares and switches as a unit, else the check's
+  /// `CheckShape`.
+  PeriodShape get shape => period;
+
+  /// Whether some period holds [day]: every day for a repeating layout, the
+  /// timeframe's days for a one-time one. [startOf] of a day no period
+  /// holds names no period, so a caller asks this first.
+  bool covers(DateTime day) => true;
 
   /// The first day of the period holding [day].
   DateTime startOf(DateTime day) => switch (period) {
@@ -136,6 +169,23 @@ final class CalendarCheckPeriods {
     return first.isBefore(floor) ? floor : first;
   }
 
+  /// The last period [check] judges (EW): the one holding its `endDay`,
+  /// judged whole; null for a check without an end.
+  DateTime? lastPeriodOf(CalendarCheck check) {
+    final end = check.endDay;
+    return end == null ? null : startOf(end);
+  }
+
+  /// The last day [check] is judged through, null without an end: the last
+  /// day of [lastPeriodOf], or `endDay` itself when that period is before
+  /// [first] — what [firstPeriodOf] answered — and the check has no period
+  /// at all (FH). A check has ended on any day after it.
+  DateTime? untilOf(CalendarCheck check, {required DateTime first}) {
+    final last = lastPeriodOf(check);
+    if (last == null) return null;
+    return last.isBefore(first) ? check.endDay : endOf(last);
+  }
+
   static DateTime? _earliestAdmitted(
     CalendarCheck check,
     List<CalendarEvent> events,
@@ -178,19 +228,145 @@ final class CalendarCheckPeriods {
       ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
       1;
 
-  /// Whether a period of [period] is shorter than one of [other].
-  static bool isShorter(TargetPeriod period, TargetPeriod other) =>
-      _rank(period) < _rank(other);
+  /// Whether every period of [shape] is shorter than any of [other]: by
+  /// length in days, never by the enum's index — `TargetPeriod` is stored
+  /// and only appended to, so a later value need not be a longer one. For
+  /// the four units it orders day, week, month, year.
+  static bool isShorter(PeriodShape shape, PeriodShape other) =>
+      shape.mostDays < other.leastDays;
+}
 
-  /// By length, not by the enum's index: `TargetPeriod` is stored and only
-  /// appended to, so a later value need not be a longer one — and a new
-  /// value fails this switch until it is placed.
-  static int _rank(TargetPeriod period) => switch (period) {
-    TargetPeriod.day => 0,
-    TargetPeriod.week => 1,
-    TargetPeriod.month => 2,
-    TargetPeriod.year => 3,
+/// Blocks of [every] whole calendar units (ET): block 0 starts on the first
+/// day of the unit holding the anchor day, and blocks run both ways from
+/// it, so every day is in exactly one.
+final class _BlockPeriods extends CalendarCheckPeriods {
+  final int every;
+
+  /// The first day of the unit holding the anchor day.
+  final DateTime _origin;
+
+  _BlockPeriods(
+    super.period, {
+    required super.weekStart,
+    required this.every,
+    required DateTime anchor,
+  }) : _origin = CalendarCheckPeriods(
+         period,
+         weekStart: weekStart,
+       ).startOf(anchor);
+
+  @override
+  PeriodShape get shape => CheckShape(unit: period, every: every);
+
+  @override
+  DateTime startOf(DateTime day) {
+    final units = _unitsFromOrigin(super.startOf(day));
+    // `%` is never negative for a positive divisor: a floor for days before
+    // the anchor.
+    return super._step(_origin, units - units % every);
+  }
+
+  @override
+  DateTime endOf(DateTime start) {
+    final after = super._step(start, every);
+    return DateTime.utc(after.year, after.month, after.day - 1);
+  }
+
+  @override
+  DateTime _step(DateTime start, int by) => super._step(start, by * every);
+
+  /// Whole units from [_origin] to [unitStart], a unit's first day.
+  int _unitsFromOrigin(DateTime unitStart) => switch (period) {
+    TargetPeriod.day => CalendarCheckPeriods.dayCount(_origin, unitStart) - 1,
+    TargetPeriod.week =>
+      (CalendarCheckPeriods.dayCount(_origin, unitStart) - 1) ~/
+          DateTime.daysPerWeek,
+    TargetPeriod.month =>
+      (unitStart.year - _origin.year) * DateTime.monthsPerYear +
+          unitStart.month -
+          _origin.month,
+    TargetPeriod.year => unitStart.year - _origin.year,
   };
+}
+
+/// A one-time check's one period, from its first day through its last
+/// (EV). A day outside it is in no period: [startOf] still names the one
+/// period, [covers] says whether it holds the day.
+final class _OncePeriods extends CalendarCheckPeriods {
+  @override
+  final PeriodShape shape;
+
+  final DateTime _first;
+  final DateTime _last;
+
+  _OncePeriods._(
+    super.period, {
+    required super.weekStart,
+    required this.shape,
+    required DateTime first,
+    required DateTime last,
+  }) : _first = first,
+       _last = last;
+
+  /// Only an in-memory draft lacks a day or ends before it begins — the
+  /// codec refuses such a payload — and it reads as the one day it has, as
+  /// `CalendarCheck.shape` reads it.
+  factory _OncePeriods(CalendarCheck check, {required int weekStart}) {
+    final first =
+        check.startDay ?? CalendarCheckPeriods._localDay(check.createdAt);
+    final end = check.endDay;
+    return _OncePeriods._(
+      check.period,
+      weekStart: weekStart,
+      shape: check.shape,
+      first: first,
+      last: end == null || end.isBefore(first) ? first : end,
+    );
+  }
+
+  @override
+  bool covers(DateTime day) => !day.isBefore(_first) && !day.isAfter(_last);
+
+  /// The one period's first day, whatever [day] is.
+  @override
+  DateTime startOf(DateTime day) => _first;
+
+  @override
+  DateTime endOf(DateTime start) => _last;
+
+  /// Past the timeframe there is no period to step to: the day after its
+  /// last day (before its first), then a day at a time, which no period
+  /// starts on — so a walk that steps until it passes a day always ends.
+  @override
+  DateTime _step(DateTime start, int by) {
+    final from = by > 0
+        ? (start.isBefore(_last) ? _last : start)
+        : (start.isAfter(_first) ? _first : start);
+    return DateTime.utc(from.year, from.month, from.day + by.sign);
+  }
+
+  @override
+  List<DateTime> periodsBetween(DateTime first, DateTime last) =>
+      !last.isBefore(first) && !last.isBefore(_first) && !first.isAfter(_last)
+      ? [_first]
+      : const [];
+
+  /// A left-out day outside the timeframe names no period.
+  @override
+  Set<DateTime> excusedStartsOf(Set<DateTime> excused) => {
+    if (excused.any(covers)) _first,
+  };
+
+  /// The period itself, never cut by the history floor (EV).
+  @override
+  DateTime firstPeriodOf(
+    CalendarCheck check, {
+    required List<CalendarEvent> events,
+    required DateTime today,
+  }) => _first;
+
+  @override
+  DateTime? lastPeriodOf(CalendarCheck check) => _first;
 }
 
 /// What the Checks page shows at once (P): the calendar's own week, month or
@@ -265,13 +441,23 @@ final class CheckTimeframe extends Equatable {
   /// this timeframe holds [today], wherever its middle day lies. So on 30
   /// December the week to 3 January is the year's last, not the next one's
   /// first, and it moves to its middle day's timeframe once it closes.
+  ///
+  /// A custom length follows the same rules by its length in days (FA),
+  /// listing none where no period holds the day it would be named by; a
+  /// one-time check lists its period on every timeframe that shares a day
+  /// with it, and on no other.
   List<DateTime> periodsIn(
     CalendarCheckPeriods periods, {
     required DateTime today,
   }) {
-    if (periods.period == scale.period) return [periods.startOf(start)];
-    if (!CalendarCheckPeriods.isShorter(periods.period, scale.period)) {
-      return [periods.startOf(holds(today) ? today : end)];
+    final shape = periods.shape;
+    if (shape.isOnce) return periods.periodsBetween(start, end);
+    if (shape.isCalendar && periods.period == scale.period) {
+      return [periods.startOf(start)];
+    }
+    if (!CalendarCheckPeriods.isShorter(shape, scale.period)) {
+      final day = holds(today) ? today : end;
+      return periods.covers(day) ? [periods.startOf(day)] : const [];
     }
     final running = periods.startOf(today);
     final holdsToday = holds(today);
@@ -291,7 +477,8 @@ final class CheckTimeframe extends Equatable {
   /// [periodsIn] lists as of [today], left-aligned (AS): a running week
   /// whose middle day is in the month before takes slot 0 and pushes the
   /// month's own weeks one along. −1 for a week this timeframe does not
-  /// list.
+  /// list. A custom length takes the weeks' rule; a one-time check's one
+  /// period is slot 0.
   int slotOf(
     CalendarCheckPeriods periods,
     DateTime periodStart, {
@@ -305,8 +492,15 @@ final class CheckTimeframe extends Equatable {
     Iterable<DateTime> periodStarts, {
     required DateTime today,
   }) {
-    if (!CalendarCheckPeriods.isShorter(periods.period, scale.period)) {
+    final shape = periods.shape;
+    if (shape.isOnce || !CalendarCheckPeriods.isShorter(shape, scale.period)) {
       return [for (final _ in periodStarts) 0];
+    }
+    if (!shape.isCalendar) {
+      final listed = periodsIn(periods, today: today);
+      return [
+        for (final periodStart in periodStarts) listed.indexOf(periodStart),
+      ];
     }
     List<DateTime>? listed;
     return [
@@ -332,26 +526,46 @@ final class CheckTimeframe extends Equatable {
   /// the Checks page draws that row as month shares ([formOf]). Null where
   /// no strip of periods is drawn: one period (form 1), or a year of days,
   /// drawn as month shares on both surfaces.
-  static int? slotsOf(TargetPeriod period, CheckScale scale) =>
-      switch ((period, scale)) {
-        (TargetPeriod.day, CheckScale.week) => CheckMetrics.weekDaySlots,
-        (TargetPeriod.day, CheckScale.month) => CheckMetrics.monthDaySlots,
-        (TargetPeriod.week, CheckScale.month) => CheckMetrics.monthWeekSlots,
-        (TargetPeriod.week, CheckScale.year) => CheckMetrics.yearWeekSlots,
-        (TargetPeriod.month, CheckScale.year) => DateTime.monthsPerYear,
-        _ => null,
-      };
+  ///
+  /// A custom length drawn as marks has the most periods the scale's
+  /// longest timeframe can hold, plus one for a running period listed out
+  /// of place (FA). On the year, as for a weekly check, any repeating
+  /// length from a week up to a year has them whatever its row's form: a
+  /// check's own page draws that year as a strip of its periods. Null for
+  /// any other custom or one-time shape.
+  static int? slotsOf(PeriodShape shape, CheckScale scale) {
+    if (!shape.isCalendar) {
+      final strip = scale == CheckScale.year
+          ? !shape.isOnce &&
+                shape.leastDays >= DateTime.daysPerWeek &&
+                CalendarCheckPeriods.isShorter(shape, scale.period)
+          : formOf(shape, scale) == CheckRowForm.marks;
+      if (!strip) return null;
+      final most = scale.period.mostDays;
+      final least = shape.leastDays;
+      return (most + least - 1) ~/ least + 1;
+    }
+    return switch ((shape.unit, scale)) {
+      (TargetPeriod.day, CheckScale.week) => CheckMetrics.weekDaySlots,
+      (TargetPeriod.day, CheckScale.month) => CheckMetrics.monthDaySlots,
+      (TargetPeriod.week, CheckScale.month) => CheckMetrics.monthWeekSlots,
+      (TargetPeriod.week, CheckScale.year) => CheckMetrics.yearWeekSlots,
+      (TargetPeriod.month, CheckScale.year) => DateTime.monthsPerYear,
+      _ => null,
+    };
+  }
 
-  /// The form a check of [period] takes in a list row on [scale] (§2.4's
-  /// table "Which form, per group and scale"): one period when the scale is
-  /// no longer than the check's period; month shares for a daily or a
-  /// weekly check on the year; marks otherwise.
-  static CheckRowForm formOf(TargetPeriod period, CheckScale scale) {
-    if (!CalendarCheckPeriods.isShorter(period, scale.period)) {
+  /// The form a check of [shape] takes in a list row on [scale] (§2.4's
+  /// table "Which form, per group and scale", FA): one period when the
+  /// scale is no longer than the check's period, and always for a one-time
+  /// check; month shares on the year for a period shorter than a month;
+  /// marks otherwise.
+  static CheckRowForm formOf(PeriodShape shape, CheckScale scale) {
+    if (shape.isOnce || !CalendarCheckPeriods.isShorter(shape, scale.period)) {
       return CheckRowForm.onePeriod;
     }
     if (scale == CheckScale.year &&
-        CalendarCheckPeriods.isShorter(period, TargetPeriod.month)) {
+        CalendarCheckPeriods.isShorter(shape, TargetPeriod.month)) {
       return CheckRowForm.monthShares;
     }
     return CheckRowForm.marks;

@@ -11552,7 +11552,7 @@ abstract class AppLocalizations {
   /// End of a check row's caption: the running period is not decided yet, e.g. (Kept 3 of 4 days ·) today open; period is day, week, month or year
   ///
   /// In en, this message translates to:
-  /// **'{period, select, day{today open} week{this week open} month{this month open} year{this year open} other{open}}'**
+  /// **'{period, select, day{today open} week{this week open} month{this month open} year{this year open} other{this period open}}'**
   String calendarCheckOpenTail(String period);
 
   /// Screen reader wording of a check's progress with its unit said, e.g. 3 of 5 times; measure is times, days, tasks or missed
@@ -12142,6 +12142,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The reminder falls at the same time — only the result is sent.'**
   String get calendarCheckReadReminderShadowed;
+
+  /// Label of the check editor's row choosing how long a period is and whether it repeats; its value is a whole phrase, e.g. Every 2 weeks
+  ///
+  /// In en, this message translates to:
+  /// **'Repeats'**
+  String get calendarCheckRepeats;
+
+  /// Value of the check editor's Repeats row for a period of several calendar units, e.g. Every 2 weeks; unit is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Every {unit, select, day{day} week{week} month{month} year{year} other{period}}} other{Every {count} {unit, select, day{days} week{weeks} month{months} year{years} other{periods}}}}'**
+  String calendarCheckRepeatEvery(int count, String unit);
+
+  /// Item of the check editor's Repeats menu that opens the sheet choosing a period of any number of days, weeks, months or years
+  ///
+  /// In en, this message translates to:
+  /// **'Custom…'**
+  String get calendarCheckRepeatCustom;
+
+  /// Item and value of the check editor's Repeats row for a check judged once, over one timeframe as a whole
+  ///
+  /// In en, this message translates to:
+  /// **'Doesn\'t repeat'**
+  String get calendarCheckRepeatOnce;
+
+  /// Label of the check editor's row choosing the check's last day, and of the row on a check's page that shows it
+  ///
+  /// In en, this message translates to:
+  /// **'Until'**
+  String get calendarCheckUntil;
+
+  /// Item and value of the check editor's Until row for a check without a last day
+  ///
+  /// In en, this message translates to:
+  /// **'No end'**
+  String get calendarCheckUntilNone;
+
+  /// Item of the check editor's Until menu that fills the last day from a number of days, weeks, months or years
+  ///
+  /// In en, this message translates to:
+  /// **'A duration…'**
+  String get calendarCheckUntilDuration;
+
+  /// Label of the number on the check's length sheet when it chooses how many units one period holds
+  ///
+  /// In en, this message translates to:
+  /// **'Every'**
+  String get calendarCheckLengthEvery;
+
+  /// Label of the number on the check's length sheet when it chooses how long the check lasts
+  ///
+  /// In en, this message translates to:
+  /// **'Lasts'**
+  String get calendarCheckLengthLasts;
+
+  /// Label of the check's length sheet's row choosing days, weeks, months or years
+  ///
+  /// In en, this message translates to:
+  /// **'Unit'**
+  String get calendarCheckLengthUnit;
+
+  /// Title of the check's length sheet when it fills the last day from a duration
+  ///
+  /// In en, this message translates to:
+  /// **'Duration'**
+  String get calendarCheckDurationTitle;
+
+  /// Check editor's read-back under the period rows for a repeating check; period is day, week, month, year or other for a custom length
+  ///
+  /// In en, this message translates to:
+  /// **'{period, select, day{Each day is kept or missed on its own.} week{Each week is kept or missed on its own.} month{Each month is kept or missed on its own.} year{Each year is kept or missed on its own.} other{Each period is kept or missed on its own.}}'**
+  String calendarCheckReadEach(String period);
+
+  /// Read-back of the check editor and the length sheet: the running period of a custom length, as a span of days
+  ///
+  /// In en, this message translates to:
+  /// **'This period: {range}.'**
+  String calendarCheckReadThisPeriod(String range);
+
+  /// Read-back of the check editor and the length sheet: the first period of a custom length that has not begun yet
+  ///
+  /// In en, this message translates to:
+  /// **'The first period: {range}.'**
+  String calendarCheckReadFirstPeriod(String range);
+
+  /// Check editor's read-back, after the sentence on the periods, for a repeating check with a last day: the day its last period ends
+  ///
+  /// In en, this message translates to:
+  /// **'The last one ends on {date}.'**
+  String calendarCheckReadLastEnds(String date);
+
+  /// Check editor's read-back for a check that does not repeat: how many days its one timeframe holds
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day, judged as a whole.} other{{count} days, judged as a whole.}}'**
+  String calendarCheckReadOnce(int count);
+
+  /// Read-back of the check's length sheet when it fills the last day from a duration: the day it fills
+  ///
+  /// In en, this message translates to:
+  /// **'Until {date}.'**
+  String calendarCheckReadUntilDay(String date);
+
+  /// Check editor's read-back while Save is held because the last day is before the first
+  ///
+  /// In en, this message translates to:
+  /// **'The end is before the start'**
+  String get calendarCheckEndBeforeStart;
+
+  /// Read-back of the check editor and the length sheet while a timeframe is longer than a check may last
+  ///
+  /// In en, this message translates to:
+  /// **'{years, plural, =1{At most 1 year} other{At most {years} years}}'**
+  String calendarCheckOnceTooLong(int years);
+
+  /// Rule sheet read-back when a days target is above the days a custom or one-time period can hold
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{This period has only 1 day} other{This period has only {count} days}}'**
+  String calendarCheckDaysTooManyIn(int count);
+
+  /// Section label on the Checks page over the checks judged over a period of the user's own length
+  ///
+  /// In en, this message translates to:
+  /// **'Custom periods'**
+  String get calendarCheckCustomSection;
+
+  /// Section label on the Checks page over the checks judged once, over one timeframe
+  ///
+  /// In en, this message translates to:
+  /// **'One-time'**
+  String get calendarCheckOnceSection;
+
+  /// Section label on the Checks page over the checks whose last day has passed
+  ///
+  /// In en, this message translates to:
+  /// **'Ended'**
+  String get calendarCheckEndedSection;
+
+  /// A check's state once its last day has passed: the label of the Ended row on a check's page and the heading of a one-time check that has ended
+  ///
+  /// In en, this message translates to:
+  /// **'Ended'**
+  String get calendarCheckStateEnded;
+
+  /// A check row's caption on the Checks page in a timeframe after the check's last period
+  ///
+  /// In en, this message translates to:
+  /// **'Ended {date}'**
+  String calendarCheckEndedOn(String date);
+
+  /// On the page of a check with a custom length: the name of the running period, where a weekly check says This week
+  ///
+  /// In en, this message translates to:
+  /// **'This period'**
+  String get calendarCheckThisPeriod;
+
+  /// Section label on the page of a check with a custom length over its list of periods
+  ///
+  /// In en, this message translates to:
+  /// **'Periods'**
+  String get calendarCheckPeriodsSection;
+
+  /// Read-back of the check's length sheet while its number is above the most the unit allows; unit is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{At most 1 {unit, select, day{day} week{week} month{month} year{year} other{period}}} other{At most {count} {unit, select, day{days} week{weeks} month{months} year{years} other{periods}}}}'**
+  String calendarCheckLengthMax(int count, String unit);
+
+  /// The period of a check with a custom length, after the measure in a rule's sentence, e.g. (at least 5 times) every 2 weeks; unit is day, week, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{every {unit, select, day{day} week{week} month{month} year{year} other{period}}} other{every {count} {unit, select, day{days} week{weeks} month{months} year{years} other{periods}}}}'**
+  String calendarCheckPerEvery(int count, String unit);
+
+  /// The timeframe of a check that does not repeat, after the measure in a rule's sentence, e.g. (at least 60 times) by Mar 10, 2027
+  ///
+  /// In en, this message translates to:
+  /// **'by {date}'**
+  String calendarCheckPerBy(String date);
+
+  /// Section label on the page of a check that does not repeat, over its first day, last day, length and what counted
+  ///
+  /// In en, this message translates to:
+  /// **'Timeframe'**
+  String get calendarCheckTimeframe;
+
+  /// Row on the page of a check that does not repeat: the first day of its timeframe
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get calendarCheckFrom;
+
+  /// Row on the page of a check that does not repeat: how many days its timeframe holds
+  ///
+  /// In en, this message translates to:
+  /// **'Length'**
+  String get calendarCheckLength;
+
+  /// Row on the page of a check that does not repeat that opens the list of the events its timeframe counted
+  ///
+  /// In en, this message translates to:
+  /// **'What counted'**
+  String get calendarCheckWhatCounted;
+
+  /// Notice sheet read-back of a check whose last day has passed, in place of every other sentence
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is sent — the check has ended.'**
+  String get calendarCheckReadEnded;
 
   /// Hint of the settings hub's search field, which filters its rows by title, subtitle and the sections of the page each row opens
   ///
@@ -14428,6 +14638,23 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A category\'s “{goal}” belongs to that one category and shows in “{report}”. A check stands by itself: it can take in several categories and several rules, and it keeps its own history.'**
   String calendarGuideChecksGoalsBody(String goal, String report);
+
+  /// Calendar guide row title on the Checks page: periods of any length, a last day and a timeframe judged once
+  ///
+  /// In en, this message translates to:
+  /// **'A period of your own'**
+  String get calendarGuideChecksTimeframeTitle;
+
+  /// Calendar guide paragraph about a check's period; repeats, custom, until and once are the check editor's Repeats row, its Custom item, its Until row and its Doesn't repeat item
+  ///
+  /// In en, this message translates to:
+  /// **'In the form, “{repeats}” sets how long a period is: “{custom}” makes it every 2 weeks, every 10 days or any length of your own. “{until}” gives a check a last day; after it the check has ended and keeps its history. “{once}” judges one timeframe as a whole — at least 60 times in the next 3 months.'**
+  String calendarGuideChecksTimeframeBody(
+    String repeats,
+    String custom,
+    String until,
+    String once,
+  );
 
   /// The kept chip of a marked occurrence in the event detail sheet, for a category whose kind marks a task or a chore done
   ///

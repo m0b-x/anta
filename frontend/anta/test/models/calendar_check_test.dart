@@ -243,8 +243,11 @@ void main() {
       }
     });
 
-    test('a version above 1, or none', () {
-      expectUnreadable(jsonEncode(valid()..['v'] = 2), 'v 2');
+    test('a version above the one this build writes, or none', () {
+      expectUnreadable(
+        jsonEncode(valid()..['v'] = CalendarCheck.payloadVersion + 1),
+        'v ${CalendarCheck.payloadVersion + 1}',
+      );
       expectUnreadable(jsonEncode(valid()..remove('v')), 'no v');
       expectUnreadable(jsonEncode(valid()..['v'] = '1'), 'v as text');
     });
@@ -673,8 +676,12 @@ void main() {
       id: 'c1',
       name: 'Mine',
       period: TargetPeriod.week,
+      every: 2,
+      once: true,
       rules: const [CheckRule(measure: CheckMeasure.hours, target: 6)],
-      start: CheckStart.created,
+      start: CheckStart.date,
+      startDay: DateTime.utc(2026, 12, 1),
+      endDay: DateTime.utc(2027, 2, 28),
       excused: {DateTime.utc(2026, 1, 5)},
       result: const CheckNotice(on: true, minute: 900),
       reminder: const CheckNotice(on: true, offset: 5, minute: 900),
@@ -689,10 +696,13 @@ void main() {
       'id',
       'name',
       'period',
+      'every',
+      'once',
       'match',
       'rules',
       'start',
       'startDay',
+      'endDay',
       'excused',
       'result',
       'reminder',
@@ -703,10 +713,13 @@ void main() {
     const edited = {
       'name',
       'period',
+      'every',
+      'once',
       'match',
       'rules',
       'start',
       'startDay',
+      'endDay',
       'result',
       'reminder',
     };

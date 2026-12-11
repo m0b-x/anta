@@ -9164,7 +9164,7 @@
       }
     }
   },
-  "calendarCheckOpenTail": "{period, select, day{today open} week{this week open} month{this month open} year{this year open} other{open}}",
+  "calendarCheckOpenTail": "{period, select, day{today open} week{this week open} month{this month open} year{this year open} other{this period open}}",
   "@calendarCheckOpenTail": {
     "description": "End of a check row's caption: the running period is not decided yet, e.g. (Kept 3 of 4 days ·) today open; period is day, week, month or year",
     "placeholders": {
@@ -9717,6 +9717,228 @@
   "calendarCheckReadReminderShadowed": "The reminder falls at the same time — only the result is sent.",
   "@calendarCheckReadReminderShadowed": {
     "description": "Notice sheet read-back's second sentence when the reminder would fire at the result's own time, so only the result is sent"
+  },
+  "calendarCheckRepeats": "Repeats",
+  "@calendarCheckRepeats": {
+    "description": "Label of the check editor's row choosing how long a period is and whether it repeats; its value is a whole phrase, e.g. Every 2 weeks"
+  },
+  "calendarCheckRepeatEvery": "{count, plural, =1{Every {unit, select, day{day} week{week} month{month} year{year} other{period}}} other{Every {count} {unit, select, day{days} week{weeks} month{months} year{years} other{periods}}}}",
+  "@calendarCheckRepeatEvery": {
+    "description": "Value of the check editor's Repeats row for a period of several calendar units, e.g. Every 2 weeks; unit is day, week, month or year",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckRepeatCustom": "Custom…",
+  "@calendarCheckRepeatCustom": {
+    "description": "Item of the check editor's Repeats menu that opens the sheet choosing a period of any number of days, weeks, months or years"
+  },
+  "calendarCheckRepeatOnce": "Doesn't repeat",
+  "@calendarCheckRepeatOnce": {
+    "description": "Item and value of the check editor's Repeats row for a check judged once, over one timeframe as a whole"
+  },
+  "calendarCheckUntil": "Until",
+  "@calendarCheckUntil": {
+    "description": "Label of the check editor's row choosing the check's last day, and of the row on a check's page that shows it"
+  },
+  "calendarCheckUntilNone": "No end",
+  "@calendarCheckUntilNone": {
+    "description": "Item and value of the check editor's Until row for a check without a last day"
+  },
+  "calendarCheckUntilDuration": "A duration…",
+  "@calendarCheckUntilDuration": {
+    "description": "Item of the check editor's Until menu that fills the last day from a number of days, weeks, months or years"
+  },
+  "calendarCheckLengthEvery": "Every",
+  "@calendarCheckLengthEvery": {
+    "description": "Label of the number on the check's length sheet when it chooses how many units one period holds"
+  },
+  "calendarCheckLengthLasts": "Lasts",
+  "@calendarCheckLengthLasts": {
+    "description": "Label of the number on the check's length sheet when it chooses how long the check lasts"
+  },
+  "calendarCheckLengthUnit": "Unit",
+  "@calendarCheckLengthUnit": {
+    "description": "Label of the check's length sheet's row choosing days, weeks, months or years"
+  },
+  "calendarCheckDurationTitle": "Duration",
+  "@calendarCheckDurationTitle": {
+    "description": "Title of the check's length sheet when it fills the last day from a duration"
+  },
+  "calendarCheckReadEach": "{period, select, day{Each day is kept or missed on its own.} week{Each week is kept or missed on its own.} month{Each month is kept or missed on its own.} year{Each year is kept or missed on its own.} other{Each period is kept or missed on its own.}}",
+  "@calendarCheckReadEach": {
+    "description": "Check editor's read-back under the period rows for a repeating check; period is day, week, month, year or other for a custom length",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckReadThisPeriod": "This period: {range}.",
+  "@calendarCheckReadThisPeriod": {
+    "description": "Read-back of the check editor and the length sheet: the running period of a custom length, as a span of days",
+    "placeholders": {
+      "range": {
+        "type": "String",
+        "example": "Dec 7 – 20, 2026"
+      }
+    }
+  },
+  "calendarCheckReadFirstPeriod": "The first period: {range}.",
+  "@calendarCheckReadFirstPeriod": {
+    "description": "Read-back of the check editor and the length sheet: the first period of a custom length that has not begun yet",
+    "placeholders": {
+      "range": {
+        "type": "String",
+        "example": "Jan 4 – 17, 2027"
+      }
+    }
+  },
+  "calendarCheckReadLastEnds": "The last one ends on {date}.",
+  "@calendarCheckReadLastEnds": {
+    "description": "Check editor's read-back, after the sentence on the periods, for a repeating check with a last day: the day its last period ends",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Mar 14, 2027"
+      }
+    }
+  },
+  "calendarCheckReadOnce": "{count, plural, =1{1 day, judged as a whole.} other{{count} days, judged as a whole.}}",
+  "@calendarCheckReadOnce": {
+    "description": "Check editor's read-back for a check that does not repeat: how many days its one timeframe holds",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "calendarCheckReadUntilDay": "Until {date}.",
+  "@calendarCheckReadUntilDay": {
+    "description": "Read-back of the check's length sheet when it fills the last day from a duration: the day it fills",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Mar 14, 2027"
+      }
+    }
+  },
+  "calendarCheckEndBeforeStart": "The end is before the start",
+  "@calendarCheckEndBeforeStart": {
+    "description": "Check editor's read-back while Save is held because the last day is before the first"
+  },
+  "calendarCheckOnceTooLong": "{years, plural, =1{At most 1 year} other{At most {years} years}}",
+  "@calendarCheckOnceTooLong": {
+    "description": "Read-back of the check editor and the length sheet while a timeframe is longer than a check may last",
+    "placeholders": {
+      "years": {
+        "type": "int"
+      }
+    }
+  },
+  "calendarCheckDaysTooManyIn": "{count, plural, =1{This period has only 1 day} other{This period has only {count} days}}",
+  "@calendarCheckDaysTooManyIn": {
+    "description": "Rule sheet read-back when a days target is above the days a custom or one-time period can hold",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "calendarCheckCustomSection": "Custom periods",
+  "@calendarCheckCustomSection": {
+    "description": "Section label on the Checks page over the checks judged over a period of the user's own length"
+  },
+  "calendarCheckOnceSection": "One-time",
+  "@calendarCheckOnceSection": {
+    "description": "Section label on the Checks page over the checks judged once, over one timeframe"
+  },
+  "calendarCheckEndedSection": "Ended",
+  "@calendarCheckEndedSection": {
+    "description": "Section label on the Checks page over the checks whose last day has passed"
+  },
+  "calendarCheckStateEnded": "Ended",
+  "@calendarCheckStateEnded": {
+    "description": "A check's state once its last day has passed: the label of the Ended row on a check's page and the heading of a one-time check that has ended"
+  },
+  "calendarCheckEndedOn": "Ended {date}",
+  "@calendarCheckEndedOn": {
+    "description": "A check row's caption on the Checks page in a timeframe after the check's last period",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Mar 14, 2027"
+      }
+    }
+  },
+  "calendarCheckThisPeriod": "This period",
+  "@calendarCheckThisPeriod": {
+    "description": "On the page of a check with a custom length: the name of the running period, where a weekly check says This week"
+  },
+  "calendarCheckPeriodsSection": "Periods",
+  "@calendarCheckPeriodsSection": {
+    "description": "Section label on the page of a check with a custom length over its list of periods"
+  },
+  "calendarCheckLengthMax": "{count, plural, =1{At most 1 {unit, select, day{day} week{week} month{month} year{year} other{period}}} other{At most {count} {unit, select, day{days} week{weeks} month{months} year{years} other{periods}}}}",
+  "@calendarCheckLengthMax": {
+    "description": "Read-back of the check's length sheet while its number is above the most the unit allows; unit is day, week, month or year",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckPerEvery": "{count, plural, =1{every {unit, select, day{day} week{week} month{month} year{year} other{period}}} other{every {count} {unit, select, day{days} week{weeks} month{months} year{years} other{periods}}}}",
+  "@calendarCheckPerEvery": {
+    "description": "The period of a check with a custom length, after the measure in a rule's sentence, e.g. (at least 5 times) every 2 weeks; unit is day, week, month or year",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarCheckPerBy": "by {date}",
+  "@calendarCheckPerBy": {
+    "description": "The timeframe of a check that does not repeat, after the measure in a rule's sentence, e.g. (at least 60 times) by Mar 10, 2027",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Mar 10, 2027"
+      }
+    }
+  },
+  "calendarCheckTimeframe": "Timeframe",
+  "@calendarCheckTimeframe": {
+    "description": "Section label on the page of a check that does not repeat, over its first day, last day, length and what counted"
+  },
+  "calendarCheckFrom": "From",
+  "@calendarCheckFrom": {
+    "description": "Row on the page of a check that does not repeat: the first day of its timeframe"
+  },
+  "calendarCheckLength": "Length",
+  "@calendarCheckLength": {
+    "description": "Row on the page of a check that does not repeat: how many days its timeframe holds"
+  },
+  "calendarCheckWhatCounted": "What counted",
+  "@calendarCheckWhatCounted": {
+    "description": "Row on the page of a check that does not repeat that opens the list of the events its timeframe counted"
+  },
+  "calendarCheckReadEnded": "Nothing is sent — the check has ended.",
+  "@calendarCheckReadEnded": {
+    "description": "Notice sheet read-back of a check whose last day has passed, in place of every other sentence"
   },
   "settingsHubSearchHint": "Search settings",
   "@settingsHubSearchHint": {
@@ -12142,6 +12364,28 @@
         "type": "String"
       },
       "report": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarGuideChecksTimeframeTitle": "A period of your own",
+  "@calendarGuideChecksTimeframeTitle": {
+    "description": "Calendar guide row title on the Checks page: periods of any length, a last day and a timeframe judged once"
+  },
+  "calendarGuideChecksTimeframeBody": "In the form, “{repeats}” sets how long a period is: “{custom}” makes it every 2 weeks, every 10 days or any length of your own. “{until}” gives a check a last day; after it the check has ended and keeps its history. “{once}” judges one timeframe as a whole — at least 60 times in the next 3 months.",
+  "@calendarGuideChecksTimeframeBody": {
+    "description": "Calendar guide paragraph about a check's period; repeats, custom, until and once are the check editor's Repeats row, its Custom item, its Until row and its Doesn't repeat item",
+    "placeholders": {
+      "repeats": {
+        "type": "String"
+      },
+      "custom": {
+        "type": "String"
+      },
+      "until": {
+        "type": "String"
+      },
+      "once": {
         "type": "String"
       }
     }

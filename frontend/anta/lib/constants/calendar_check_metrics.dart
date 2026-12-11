@@ -1,3 +1,4 @@
+import 'category_kinds.dart';
 import 'form_metrics.dart';
 import 'saved_list_name.dart';
 
@@ -310,6 +311,55 @@ abstract final class CheckMetrics {
   /// one (AH), so every month's reminder falls inside that month — with 30,
   /// a February reminder landed beside January's result.
   static const int reminderMonthMaxOffset = 27;
+
+  /// The most days a custom period counts (record §11.3.11); [everyMaxOf]
+  /// reads the four ceilings by unit.
+  static const int everyMaxDays = 999;
+
+  /// The most weeks a custom period counts.
+  static const int everyMaxWeeks = 99;
+
+  /// The most months a custom period counts.
+  static const int everyMaxMonths = 99;
+
+  /// The most years a custom period counts.
+  static const int everyMaxYears = 10;
+
+  /// The longest a one-time timeframe runs (EV), some ten years; the editor
+  /// holds Save past it, a decoded one is still read.
+  static const int onceMaxDays = 3660;
+
+  /// How far past today the editor offers a check's last day.
+  static const int untilMaxYears = 10;
+
+  /// The months "A duration…" is seeded with (EX): "for the next 3 months".
+  static const int durationSeedMonths = 3;
+
+  /// The count Custom… is seeded with when the check has none of its own:
+  /// the smallest that is not a calendar unit.
+  static const int everySeed = 2;
+
+  /// The ceiling of a custom period's count of [unit]s; a decoded count
+  /// above it is clamped to it.
+  static int everyMaxOf(TargetPeriod unit) => switch (unit) {
+    TargetPeriod.day => everyMaxDays,
+    TargetPeriod.week => everyMaxWeeks,
+    TargetPeriod.month => everyMaxMonths,
+    TargetPeriod.year => everyMaxYears,
+  };
+
+  /// The widest count the length sheet's field holds, in digits
+  /// ([everyMaxDays]): what its stepper is sized by (`timeframes.md` §3).
+  static const String lengthTemplate = '999';
+
+  /// The digits the length sheet's field takes. A count above its unit's
+  /// ceiling can so be typed; the sheet then holds Done, never rewrites it.
+  static const int lengthMaxDigits = 3;
+
+  /// The most lines the editor's Period read-back draws (`timeframes.md`
+  /// §2). A guard only: the slot is sized by its candidates, and none needs
+  /// more in any language at text scale 2.0.
+  static const int periodReadBackMaxLines = 4;
 
   /// A count of days before that the notice sheet's read-back templates
   /// measure besides 0, 1 and each ceiling: Romanian words a count apart

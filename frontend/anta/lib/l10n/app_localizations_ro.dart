@@ -7537,7 +7537,7 @@ class AppLocalizationsRo extends AppLocalizations {
       'week': 'săptămâna aceasta în curs',
       'month': 'luna aceasta în curs',
       'year': 'anul acesta în curs',
-      'other': 'în curs',
+      'other': 'perioada aceasta în curs',
     });
     return '$_temp0';
   }
@@ -8028,6 +8028,259 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String get calendarCheckReadReminderShadowed =>
       'Mementoul cade la aceeași oră — se trimite doar rezultatul.';
+
+  @override
+  String get calendarCheckRepeats => 'Frecvență';
+
+  @override
+  String calendarCheckRepeatEvery(int count, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp1 = intl.Intl.selectLogic(unit, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp2 = intl.Intl.selectLogic(unit, {
+      'day': 'În fiecare zi',
+      'week': 'În fiecare săptămână',
+      'month': 'În fiecare lună',
+      'year': 'În fiecare an',
+      'other': 'În fiecare perioadă',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'La fiecare $count de $_temp0',
+      few: 'La fiecare $count $_temp1',
+      one: '$_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String get calendarCheckRepeatCustom => 'Personalizat…';
+
+  @override
+  String get calendarCheckRepeatOnce => 'O singură dată';
+
+  @override
+  String get calendarCheckUntil => 'Până la';
+
+  @override
+  String get calendarCheckUntilNone => 'Fără sfârșit';
+
+  @override
+  String get calendarCheckUntilDuration => 'O durată…';
+
+  @override
+  String get calendarCheckLengthEvery => 'La fiecare';
+
+  @override
+  String get calendarCheckLengthLasts => 'Durează';
+
+  @override
+  String get calendarCheckLengthUnit => 'Unitate';
+
+  @override
+  String get calendarCheckDurationTitle => 'Durată';
+
+  @override
+  String calendarCheckReadEach(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Fiecare zi se judecă separat.',
+      'week': 'Fiecare săptămână se judecă separat.',
+      'month': 'Fiecare lună se judecă separat.',
+      'year': 'Fiecare an se judecă separat.',
+      'other': 'Fiecare perioadă se judecă separat.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckReadThisPeriod(String range) {
+    return 'Perioada aceasta: $range.';
+  }
+
+  @override
+  String calendarCheckReadFirstPeriod(String range) {
+    return 'Prima perioadă: $range.';
+  }
+
+  @override
+  String calendarCheckReadLastEnds(String date) {
+    return 'Ultima se încheie pe $date.';
+  }
+
+  @override
+  String calendarCheckReadOnce(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de zile, judecate ca întreg.',
+      few: '$countString zile, judecate ca întreg.',
+      one: '1 zi, judecată ca întreg.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckReadUntilDay(String date) {
+    return 'Până la $date.';
+  }
+
+  @override
+  String get calendarCheckEndBeforeStart =>
+      'Sfârșitul este înaintea începutului';
+
+  @override
+  String calendarCheckOnceTooLong(int years) {
+    String _temp0 = intl.Intl.pluralLogic(
+      years,
+      locale: localeName,
+      other: 'Cel mult $years de ani',
+      few: 'Cel mult $years ani',
+      one: 'Cel mult 1 an',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckDaysTooManyIn(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Perioada are doar $countString de zile',
+      few: 'Perioada are doar $countString zile',
+      one: 'Perioada are doar 1 zi',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckCustomSection => 'Perioade personalizate';
+
+  @override
+  String get calendarCheckOnceSection => 'O singură dată';
+
+  @override
+  String get calendarCheckEndedSection => 'Încheiate';
+
+  @override
+  String get calendarCheckStateEnded => 'Încheiată';
+
+  @override
+  String calendarCheckEndedOn(String date) {
+    return 'Încheiată pe $date';
+  }
+
+  @override
+  String get calendarCheckThisPeriod => 'Perioada aceasta';
+
+  @override
+  String get calendarCheckPeriodsSection => 'Perioade';
+
+  @override
+  String calendarCheckLengthMax(int count, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp1 = intl.Intl.selectLogic(unit, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp2 = intl.Intl.selectLogic(unit, {
+      'day': 'zi',
+      'week': 'săptămână',
+      'month': 'lună',
+      'year': 'an',
+      'other': 'perioadă',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Cel mult $count de $_temp0',
+      few: 'Cel mult $count $_temp1',
+      one: 'Cel mult 1 $_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckPerEvery(int count, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp1 = intl.Intl.selectLogic(unit, {
+      'day': 'zile',
+      'week': 'săptămâni',
+      'month': 'luni',
+      'year': 'ani',
+      'other': 'perioade',
+    });
+    String _temp2 = intl.Intl.selectLogic(unit, {
+      'day': 'în fiecare zi',
+      'week': 'în fiecare săptămână',
+      'month': 'în fiecare lună',
+      'year': 'în fiecare an',
+      'other': 'în fiecare perioadă',
+    });
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'la fiecare $count de $_temp0',
+      few: 'la fiecare $count $_temp1',
+      one: '$_temp2',
+    );
+    return '$_temp3';
+  }
+
+  @override
+  String calendarCheckPerBy(String date) {
+    return 'până la $date';
+  }
+
+  @override
+  String get calendarCheckTimeframe => 'Perioadă';
+
+  @override
+  String get calendarCheckFrom => 'De la';
+
+  @override
+  String get calendarCheckLength => 'Durată';
+
+  @override
+  String get calendarCheckWhatCounted => 'Ce s-a numărat';
+
+  @override
+  String get calendarCheckReadEnded =>
+      'Nu se trimite nimic — verificarea s-a încheiat.';
 
   @override
   String get settingsHubSearchHint => 'Caută în setări';
@@ -9754,6 +10007,19 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String calendarGuideChecksGoalsBody(String goal, String report) {
     return 'Rândul „$goal” al unei categorii ține doar de acea categorie și apare în „$report”. O verificare e de sine stătătoare: poate cuprinde mai multe categorii și mai multe reguli și își păstrează propriul istoric.';
+  }
+
+  @override
+  String get calendarGuideChecksTimeframeTitle => 'O perioadă a ta';
+
+  @override
+  String calendarGuideChecksTimeframeBody(
+    String repeats,
+    String custom,
+    String until,
+    String once,
+  ) {
+    return 'În formular, „$repeats” stabilește cât ține o perioadă: cu „$custom” ea vine la fiecare 2 săptămâni, la fiecare 10 zile sau cât de lungă vrei. „$until” îi dă unei verificări o ultimă zi; după ea verificarea s-a încheiat și își păstrează istoricul. „$once” judecă o singură perioadă ca întreg — cel puțin de 60 de ori în următoarele 3 luni.';
   }
 
   @override

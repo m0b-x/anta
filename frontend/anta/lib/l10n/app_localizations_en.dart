@@ -7327,7 +7327,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'week': 'this week open',
       'month': 'this month open',
       'year': 'this year open',
-      'other': 'open',
+      'other': 'this period open',
     });
     return '$_temp0';
   }
@@ -7770,6 +7770,230 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get calendarCheckReadReminderShadowed =>
       'The reminder falls at the same time — only the result is sent.';
+
+  @override
+  String get calendarCheckRepeats => 'Repeats';
+
+  @override
+  String calendarCheckRepeatEvery(int count, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'day': 'days',
+      'week': 'weeks',
+      'month': 'months',
+      'year': 'years',
+      'other': 'periods',
+    });
+    String _temp1 = intl.Intl.selectLogic(unit, {
+      'day': 'day',
+      'week': 'week',
+      'month': 'month',
+      'year': 'year',
+      'other': 'period',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Every $count $_temp0',
+      one: 'Every $_temp1',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String get calendarCheckRepeatCustom => 'Custom…';
+
+  @override
+  String get calendarCheckRepeatOnce => 'Doesn\'t repeat';
+
+  @override
+  String get calendarCheckUntil => 'Until';
+
+  @override
+  String get calendarCheckUntilNone => 'No end';
+
+  @override
+  String get calendarCheckUntilDuration => 'A duration…';
+
+  @override
+  String get calendarCheckLengthEvery => 'Every';
+
+  @override
+  String get calendarCheckLengthLasts => 'Lasts';
+
+  @override
+  String get calendarCheckLengthUnit => 'Unit';
+
+  @override
+  String get calendarCheckDurationTitle => 'Duration';
+
+  @override
+  String calendarCheckReadEach(String period) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Each day is kept or missed on its own.',
+      'week': 'Each week is kept or missed on its own.',
+      'month': 'Each month is kept or missed on its own.',
+      'year': 'Each year is kept or missed on its own.',
+      'other': 'Each period is kept or missed on its own.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckReadThisPeriod(String range) {
+    return 'This period: $range.';
+  }
+
+  @override
+  String calendarCheckReadFirstPeriod(String range) {
+    return 'The first period: $range.';
+  }
+
+  @override
+  String calendarCheckReadLastEnds(String date) {
+    return 'The last one ends on $date.';
+  }
+
+  @override
+  String calendarCheckReadOnce(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString days, judged as a whole.',
+      one: '1 day, judged as a whole.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckReadUntilDay(String date) {
+    return 'Until $date.';
+  }
+
+  @override
+  String get calendarCheckEndBeforeStart => 'The end is before the start';
+
+  @override
+  String calendarCheckOnceTooLong(int years) {
+    String _temp0 = intl.Intl.pluralLogic(
+      years,
+      locale: localeName,
+      other: 'At most $years years',
+      one: 'At most 1 year',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String calendarCheckDaysTooManyIn(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'This period has only $countString days',
+      one: 'This period has only 1 day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarCheckCustomSection => 'Custom periods';
+
+  @override
+  String get calendarCheckOnceSection => 'One-time';
+
+  @override
+  String get calendarCheckEndedSection => 'Ended';
+
+  @override
+  String get calendarCheckStateEnded => 'Ended';
+
+  @override
+  String calendarCheckEndedOn(String date) {
+    return 'Ended $date';
+  }
+
+  @override
+  String get calendarCheckThisPeriod => 'This period';
+
+  @override
+  String get calendarCheckPeriodsSection => 'Periods';
+
+  @override
+  String calendarCheckLengthMax(int count, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'day': 'days',
+      'week': 'weeks',
+      'month': 'months',
+      'year': 'years',
+      'other': 'periods',
+    });
+    String _temp1 = intl.Intl.selectLogic(unit, {
+      'day': 'day',
+      'week': 'week',
+      'month': 'month',
+      'year': 'year',
+      'other': 'period',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'At most $count $_temp0',
+      one: 'At most 1 $_temp1',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckPerEvery(int count, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'day': 'days',
+      'week': 'weeks',
+      'month': 'months',
+      'year': 'years',
+      'other': 'periods',
+    });
+    String _temp1 = intl.Intl.selectLogic(unit, {
+      'day': 'day',
+      'week': 'week',
+      'month': 'month',
+      'year': 'year',
+      'other': 'period',
+    });
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'every $count $_temp0',
+      one: 'every $_temp1',
+    );
+    return '$_temp2';
+  }
+
+  @override
+  String calendarCheckPerBy(String date) {
+    return 'by $date';
+  }
+
+  @override
+  String get calendarCheckTimeframe => 'Timeframe';
+
+  @override
+  String get calendarCheckFrom => 'From';
+
+  @override
+  String get calendarCheckLength => 'Length';
+
+  @override
+  String get calendarCheckWhatCounted => 'What counted';
+
+  @override
+  String get calendarCheckReadEnded => 'Nothing is sent — the check has ended.';
 
   @override
   String get settingsHubSearchHint => 'Search settings';
@@ -9464,6 +9688,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String calendarGuideChecksGoalsBody(String goal, String report) {
     return 'A category\'s “$goal” belongs to that one category and shows in “$report”. A check stands by itself: it can take in several categories and several rules, and it keeps its own history.';
+  }
+
+  @override
+  String get calendarGuideChecksTimeframeTitle => 'A period of your own';
+
+  @override
+  String calendarGuideChecksTimeframeBody(
+    String repeats,
+    String custom,
+    String until,
+    String once,
+  ) {
+    return 'In the form, “$repeats” sets how long a period is: “$custom” makes it every 2 weeks, every 10 days or any length of your own. “$until” gives a check a last day; after it the check has ended and keeps its history. “$once” judges one timeframe as a whole — at least 60 times in the next 3 months.';
   }
 
   @override

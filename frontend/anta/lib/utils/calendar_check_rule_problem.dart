@@ -33,14 +33,14 @@ enum CheckRuleProblem {
   daysTooMany,
 }
 
-/// The first problem of [rule] judged per [period], or null for a rule that
-/// can be kept. [needsCategory] is the catalogue's answer for "every
-/// category gone" (`CheckLabels.needsCategory`); [targetEmpty] is the rule
-/// sheet's own, while its field holds no number — a stored rule always has
-/// a target.
+/// The first problem of [rule] judged per a period of [shape], or null for
+/// a rule that can be kept. [needsCategory] is the catalogue's answer for
+/// "every category gone" (`CheckLabels.needsCategory`); [targetEmpty] is
+/// the rule sheet's own, while its field holds no number — a stored rule
+/// always has a target.
 CheckRuleProblem? checkRuleProblemOf(
   CheckRule rule,
-  TargetPeriod period, {
+  PeriodShape shape, {
   required bool Function(CheckRule rule) needsCategory,
   bool targetEmpty = false,
 }) {
@@ -56,7 +56,7 @@ CheckRuleProblem? checkRuleProblemOf(
     return CheckRuleProblem.atLeastZero;
   }
   if (rule.measure == CheckMeasure.days &&
-      rule.target > checkPeriodMostDays(period)) {
+      rule.target > checkPeriodMostDays(shape)) {
     return CheckRuleProblem.daysTooMany;
   }
   return null;

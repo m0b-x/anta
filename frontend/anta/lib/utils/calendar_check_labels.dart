@@ -10,6 +10,7 @@ import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
+import '../models/date_range.dart';
 import 'calendar_check_evaluator.dart';
 import 'calendar_check_notice_planner.dart';
 import 'calendar_check_periods.dart';
@@ -146,8 +147,19 @@ class CheckLabels {
   /// 150" or "minutes at least 30 · at least 5 times".
   String measure(CheckRule rule) => _join(_measureParts(rule));
 
-  /// The period a check is judged over, after its measure: "a week".
-  String per(TargetPeriod period) => l10n.calendarCheckPer(period.name);
+  /// The period a check is judged over, after its measure: "a week",
+  /// "every 2 weeks", a one-time check "by Mar 10, 2027". [until] is a
+  /// one-time check's last day, which no shape carries; without it the
+  /// timeframe reads "a period".
+  String per(PeriodShape period, {DateTime? until}) {
+    if (period.isCalendar) return l10n.calendarCheckPer(period.unit.name);
+    if (period.isOnce) {
+      return until == null
+          ? l10n.calendarCheckPer(period.selectName)
+          : l10n.calendarCheckPerBy(_dayMonthYear.format(until));
+    }
+    return l10n.calendarCheckPerEvery(period.every, period.unit.name);
+  }
 
   /// A rule's text filter, clipped at [CheckMetrics.containsSentenceChars]
   /// (V): `containing “legs”`; null without one.
@@ -173,19 +185,27 @@ class CheckLabels {
   /// A rule's sentence with the period, the filter last (sheets W): the
   /// read-back and a derived name — "Cardio, Running +2 · at least 5 times
   /// a week · containing “legs”", "Running · minutes, total · at least 150
-  /// a week".
-  String sentenceWithPeriod(CheckRule rule, TargetPeriod period) => _join([
+  /// a week". [until] as [per] takes it.
+  String sentenceWithPeriod(
+    CheckRule rule,
+    PeriodShape period, {
+    DateTime? until,
+  }) => _join([
     categories(rule),
-    ..._measureParts(rule, period: period),
+    ..._measureParts(rule, period: period, until: until),
     ?filter(rule),
   ]);
 
   /// [sentenceWithPeriod] as a screen reader hears it (sheets §8): the same
   /// parts after a pause rather than the drawn dot — "Cardio, at least 5
   /// times a week, containing “legs”".
-  String sentenceWithPeriodSpoken(CheckRule rule, TargetPeriod period) => [
+  String sentenceWithPeriodSpoken(
+    CheckRule rule,
+    PeriodShape period, {
+    DateTime? until,
+  }) => [
     categories(rule),
-    ..._measureParts(rule, period: period),
+    ..._measureParts(rule, period: period, until: until),
     ?filter(rule),
   ].join(ReportLabels.spokenSeparator);
 
@@ -195,7 +215,11 @@ class CheckLabels {
   String ruleCaption(CheckRule rule) =>
       _join([..._measureParts(rule), ?filter(rule)]);
 
-  List<String> _measureParts(CheckRule rule, {TargetPeriod? period}) {
+  List<String> _measureParts(
+    CheckRule rule, {
+    PeriodShape? period,
+    DateTime? until,
+  }) {
     final comparison = rule.comparison.name;
     final target = rule.target;
     final parts = switch (rule.measure) {
@@ -213,7 +237,7 @@ class CheckLabels {
     if (period == null) return parts;
     return [
       ...parts.take(parts.length - 1),
-      l10n.calendarCheckWithPeriod(parts.last, per(period)),
+      l10n.calendarCheckWithPeriod(parts.last, per(period, until: until)),
     ];
   }
 
@@ -271,14 +295,15 @@ class CheckLabels {
   String derivedName(CalendarCheck check) {
     if (check.rules.isEmpty) return l10n.calendarCheckUnnamed;
     final rule = check.rules.first;
+    final shape = check.shape;
     final first = rule.categoryIds.isEmpty || needsCategory(rule)
         ? _upperFirst(
             _join([
-              ..._measureParts(rule, period: check.period),
+              ..._measureParts(rule, period: shape, until: check.endDay),
               ?filter(rule),
             ]),
           )
-        : sentenceWithPeriod(rule, check.period);
+        : sentenceWithPeriod(rule, shape, until: check.endDay);
     final more = check.rules.length - 1;
     if (more == 0) return first;
     return '$first${ReportLabels.separator}'
@@ -320,8 +345,9 @@ class CheckLabels {
   /// What is wrong with a rule judged per [period], in the words the rule
   /// sheet's read-back and the editor's rule row both show (record BB):
   /// "Needs a category", "Choose the number to read", "A week has only 7
+  /// days"; over a custom or one-time period, "This period has only 14
   /// days".
-  String ruleProblem(CheckRuleProblem problem, TargetPeriod period) =>
+  String ruleProblem(CheckRuleProblem problem, PeriodShape period) =>
       switch (problem) {
         CheckRuleProblem.needsCategory => l10n.calendarCheckNeedsCategory,
         CheckRuleProblem.numberMissing => l10n.calendarCheckNumberMissing,
@@ -335,9 +361,10 @@ class CheckLabels {
         CheckRuleProblem.patternRanOut => l10n.calendarCheckPatternRanOut,
         CheckRuleProblem.targetEmpty => l10n.calendarCheckTargetEmpty,
         CheckRuleProblem.atLeastZero => l10n.calendarCheckAtLeastZero,
-        CheckRuleProblem.daysTooMany => l10n.calendarCheckDaysTooMany(
-          period.name,
-        ),
+        CheckRuleProblem.daysTooMany =>
+          period.isCalendar
+              ? l10n.calendarCheckDaysTooMany(period.unit.name)
+              : l10n.calendarCheckDaysTooManyIn(period.mostDays),
       };
 
   /// The Checks page's group of the checks judged per [period]: "Every
@@ -349,8 +376,23 @@ class CheckLabels {
     TargetPeriod.year => l10n.calendarCheckEveryYear,
   };
 
-  /// The Checks page's last group, the paused checks: "Paused".
+  /// The Checks page's group after the paused checks, the ones whose last
+  /// day has passed (FB): "Ended".
+  String get endedGroup => l10n.calendarCheckEndedSection;
+
+  /// The Checks page's paused checks: "Paused".
   String get pausedGroup => l10n.calendarCheckPausedSection;
+
+  /// The Checks page's group of the checks judged over a length of their
+  /// own, after Every year: "Custom periods".
+  String get customGroup => l10n.calendarCheckCustomSection;
+
+  /// The Checks page's group of the checks judged once: "One-time".
+  String get onceGroup => l10n.calendarCheckOnceSection;
+
+  /// The heading of a custom shape's period list on a check's page (the
+  /// look's L), where a weekly check's page heads its years: "Periods".
+  String get periodsHeading => l10n.calendarCheckPeriodsSection;
 
   // ---------------------------------------------------------------------
   // H. Figures.
@@ -428,10 +470,12 @@ class CheckLabels {
   /// "2 more by Sunday", "2.5 h more by Dec 31", "one more today". A count
   /// from [CheckMetrics.groupedFrom] on is written as an amount, grouped
   /// ("1,197 more by Sunday"): the count's key is the Report's and writes
-  /// it bare, and the two say a count past one in the same words.
+  /// it bare, and the two say a count past one in the same words. Only a
+  /// calendar week's end is a weekday (FC): a custom or one-time period can
+  /// run past the next same-named day, so it names its date.
   String _more(
     CheckRule rule,
-    TargetPeriod period,
+    PeriodShape period,
     num amount,
     DateTime end, {
     required bool lastDay,
@@ -461,15 +505,22 @@ class CheckLabels {
   /// "Kept · done for the week", "Kept 3 of 4 days · today open", "Counts
   /// from Mar 3", "Paused · Missed · 3 of 5", "Needs a category". [today]
   /// is date-only UTC.
+  ///
+  /// A check that has ended, over a timeframe that lists none of its
+  /// periods, says when it ended — "Ended Mar 14, 2027" — and a one-time
+  /// one its verdict, "Kept · 60 of 60" (FE); neither is prefixed "Paused",
+  /// since Ended outranks it (FB).
   String caption(
     CheckSummary summary,
     CheckTimeframe timeframe, {
     required DateTime today,
   }) {
-    final form = CheckTimeframe.formOf(summary.check.period, timeframe.scale);
+    final form = CheckTimeframe.formOf(summary.check.shape, timeframe.scale);
     final state = checkRowStateOf(summary, form);
     final block = _blockWord(state);
     if (block != null) return block;
+    final ended = _endedFacts(summary, spoken: false);
+    if (ended != null) return _join(ended);
     final paused = !summary.check.enabled;
     return _join([
       if (paused) stateWord(CheckRowState.paused),
@@ -482,7 +533,9 @@ class CheckLabels {
   /// "{name}. {state}: {caption}", the units said and the marks summed —
   /// "Cardio · at least 5 times a week. Open: 3 of 5 times, 2 more by
   /// Sunday, 4 weeks in a row." / "Stretch. This week: 2 days kept, 1
-  /// missed, today open, 3 to come."
+  /// missed, today open, 3 to come." A check that has ended, where
+  /// [caption] says so: "Cardio. Ended March 14, 2027." / "Cardio. Ended.
+  /// Kept: 60 of 60 times."
   String spoken(
     CheckSummary summary,
     CheckTimeframe timeframe, {
@@ -490,10 +543,13 @@ class CheckLabels {
   }) {
     final check = summary.check;
     final name = displayName(check);
-    final form = CheckTimeframe.formOf(check.period, timeframe.scale);
+    final shape = check.shape;
+    final form = CheckTimeframe.formOf(shape, timeframe.scale);
     final state = checkRowStateOf(summary, form);
     final block = _blockWord(state);
     if (block != null) return '$name. $block.';
+    final ended = _endedFacts(summary, spoken: true);
+    if (ended != null) return '$name. ${ended.join('. ')}.';
     final paused = !check.enabled;
     // A strip is said by its timeframe ("This week: 2 days kept, … today
     // open"), where its glyph's word would repeat the open tail.
@@ -509,7 +565,7 @@ class CheckLabels {
     final facts = [
       ..._body(summary, form, timeframe, today, spoken: true, word: paused),
       if (!paused && summary.streak >= _streakFrom)
-        l10n.reportGoalStreakSpoken(summary.streak, check.period.name),
+        l10n.reportGoalStreakSpoken(summary.streak, shape.selectName),
     ].join(ReportLabels.spokenSeparator);
     final text = lead == null
         ? facts
@@ -526,6 +582,45 @@ class CheckLabels {
     CheckRowState.newerVersion => stateWord(state!),
     _ => null,
   };
+
+  /// What a row says of a check that has ended over a timeframe holding none
+  /// of its periods, null otherwise: a one-time check its judged period's
+  /// verdict (FE) — "Kept · 60 of 60", spoken "Ended", "Kept: 60 of 60
+  /// times" — any other the day it ended, "Ended Mar 14, 2027", spoken in
+  /// the long date.
+  List<String>? _endedFacts(CheckSummary summary, {required bool spoken}) {
+    if (!summary.ended || summary.periods.isNotEmpty) return null;
+    final check = summary.check;
+    final focus = summary.focus;
+    if (check.once && focus != null) {
+      final result = focus.rules.isEmpty ? null : focus.rules.first;
+      final state = checkPeriodRowState(focus);
+      final facts = _periodFacts(
+        state,
+        check,
+        running: false,
+        value: result?.value,
+        target: result?.target ?? 0,
+        satisfied: focus.rules.where(_met).length,
+        end: focus.end,
+        lastDay: false,
+        spoken: spoken,
+        word: !spoken,
+      );
+      if (!spoken) return facts;
+      return [
+        l10n.calendarCheckStateEnded,
+        '${stateWord(state)}: ${facts.join(ReportLabels.spokenSeparator)}',
+      ];
+    }
+    final until = summary.until;
+    if (until == null) return [l10n.calendarCheckStateEnded];
+    return [
+      l10n.calendarCheckEndedOn(
+        spoken ? longDate(until) : _dayMonthYear.format(until),
+      ),
+    ];
+  }
 
   /// The caption's facts without a paused prefix and without the streak.
   /// [word] keeps a one-period row's state word, which a spoken label says
@@ -565,7 +660,7 @@ class CheckLabels {
       final ahead = summary.periods
           .where((p) => p.state == CheckPeriodState.future)
           .length;
-      final period = check.period.name;
+      final period = check.shape.selectName;
       return [
         l10n.calendarCheckSpokenKept(summary.kept, period),
         if (summary.missed > 0)
@@ -577,7 +672,7 @@ class CheckLabels {
       ];
     }
     return _marksFacts(
-      check.period,
+      check.shape,
       kept: summary.kept,
       decided: summary.kept + summary.missed,
       open: running && summary.open > 0,
@@ -627,7 +722,7 @@ class CheckLabels {
     return _ruleFacts(
       state,
       check.rules.first,
-      check.period,
+      check.shape,
       running: running,
       value: value,
       target: target,
@@ -659,7 +754,7 @@ class CheckLabels {
   List<String> _ruleFacts(
     CheckRowState state,
     CheckRule rule,
-    TargetPeriod period, {
+    PeriodShape period, {
     required bool running,
     required num? value,
     required num target,
@@ -678,7 +773,7 @@ class CheckLabels {
           ..._progress(rule, value, target, spoken: spoken)
         else
           ...said,
-        l10n.reportGoalDone(period.name),
+        l10n.reportGoalDone(period.selectName),
       ];
     }
     final progress = _progress(rule, value, target, spoken: spoken);
@@ -707,17 +802,17 @@ class CheckLabels {
   /// the running period alone ("Today open") or, with none running, "Not
   /// counted".
   List<String> _marksFacts(
-    TargetPeriod period, {
+    PeriodShape period, {
     required int kept,
     required int decided,
     required bool open,
   }) {
-    final tail = l10n.calendarCheckOpenTail(period.name);
+    final tail = l10n.calendarCheckOpenTail(period.selectName);
     if (decided == 0) {
       return [open ? _upperFirst(tail) : stateWord(CheckRowState.notCounted)];
     }
     return [
-      l10n.calendarCheckKeptOf(kept, decided, period.name),
+      l10n.calendarCheckKeptOf(kept, decided, period.selectName),
       if (open) tail,
     ];
   }
@@ -783,7 +878,8 @@ class CheckLabels {
         _streak(ReportMetrics.goalTemplateStreak),
     ]);
 
-    final form = CheckTimeframe.formOf(check.period, timeframe.scale);
+    final shape = check.shape;
+    final form = CheckTimeframe.formOf(shape, timeframe.scale);
     final templates = [
       if (check.rules.any(
         (r) =>
@@ -792,15 +888,14 @@ class CheckLabels {
       ))
         stateWord(CheckRowState.slowPattern),
       line([_longestCountsFrom(today, pick)]),
+      // A check with a last day can end; its row then says when (a one-time
+      // check its verdict, among the closed states below).
+      if (check.endDay != null) _longestEndedOn(today, pick),
     ];
     if (form != CheckRowForm.onePeriod) {
-      final most = _eights('${_mostPeriods(check.period, timeframe)}'.length);
-      List<String> marks(int decided, {required bool open}) => _marksFacts(
-        check.period,
-        kept: decided,
-        decided: decided,
-        open: open,
-      );
+      final most = _eights('${_mostPeriods(shape, timeframe)}'.length);
+      List<String> marks(int decided, {required bool open}) =>
+          _marksFacts(shape, kept: decided, decided: decided, open: open);
       return [
         ...templates,
         line(marks(0, open: false)),
@@ -812,7 +907,7 @@ class CheckLabels {
       ];
     }
 
-    final running = holdsToday || _runsPast(check.period, timeframe, today);
+    final running = holdsToday || _runsPast(shape, timeframe, today);
     final digits = check.rules
         .map((r) => '${r.target.abs().floor()}'.length)
         .reduce(math.max);
@@ -951,16 +1046,22 @@ class CheckLabels {
 
   /// Whether a past timeframe's one period can still be running: a monthly
   /// or a yearly check's period holding the end of a shorter timeframe that
-  /// has passed while that month or year runs on.
+  /// has passed while that month or year runs on. A custom or one-time
+  /// period has no calendar edge to test, so it may run on while today is
+  /// within its most days of the timeframe's end.
   static bool _runsPast(
-    TargetPeriod period,
+    PeriodShape period,
     CheckTimeframe timeframe,
     DateTime today,
   ) {
+    final end = timeframe.end;
+    if (!period.isCalendar) {
+      return end.isBefore(today) &&
+          CalendarCheckPeriods.dayCount(end, today) <= period.mostDays;
+    }
     if (!CalendarCheckPeriods.isShorter(timeframe.scale.period, period)) {
       return false;
     }
-    final end = timeframe.end;
     return switch (period) {
       TargetPeriod.month => end.year == today.year && end.month == today.month,
       TargetPeriod.year => end.year == today.year,
@@ -970,18 +1071,31 @@ class CheckLabels {
 
   /// The most periods of [period] [timeframe] lists: what a strip's "Kept 3
   /// of 4 …" can count up to — a day check its days, a weekly one the
-  /// strip's slots, a monthly one twelve.
-  static int _mostPeriods(TargetPeriod period, CheckTimeframe timeframe) =>
-      switch (period) {
-        TargetPeriod.day => CalendarCheckPeriods.dayCount(
-          timeframe.start,
-          timeframe.end,
-        ),
-        TargetPeriod.week =>
-          CheckTimeframe.slotsOf(period, timeframe.scale) ??
-              CheckMetrics.monthWeekSlots,
-        _ => DateTime.monthsPerYear,
-      };
+  /// strip's slots, a monthly one twelve, a custom length the slots its
+  /// strip has, or as many as its shortest length fits in the scale plus
+  /// one where it draws month shares.
+  static int _mostPeriods(PeriodShape period, CheckTimeframe timeframe) {
+    if (!period.isCalendar) {
+      return CheckTimeframe.slotsOf(period, timeframe.scale) ??
+          _fits(timeframe.scale.period.mostDays, period);
+    }
+    return switch (period) {
+      TargetPeriod.day => CalendarCheckPeriods.dayCount(
+        timeframe.start,
+        timeframe.end,
+      ),
+      TargetPeriod.week =>
+        CheckTimeframe.slotsOf(period, timeframe.scale) ??
+            CheckMetrics.monthWeekSlots,
+      _ => DateTime.monthsPerYear,
+    };
+  }
+
+  /// The most periods of a repeating [shape] that share a span of [days]:
+  /// as many of its shortest length as cover it, plus one for a period cut
+  /// by its edges — `CheckTimeframe.slotsOf`'s count.
+  static int _fits(int days, PeriodShape shape) =>
+      (days + shape.leastDays - 1) ~/ shape.leastDays + 1;
 
   /// The day the locale names widest by [pick], as a week's end: seven days
   /// from the first of [today]'s year give every weekday.
@@ -1018,6 +1132,23 @@ class CheckLabels {
     ),
   );
 
+  /// "Ended Mar 14, 2027" at the locale's widest short date in [today]'s
+  /// year by [pick].
+  String _longestEndedOn(
+    DateTime today,
+    DateTime Function(List<DateTime>, DateFormat) pick,
+  ) => _join([
+    l10n.calendarCheckEndedOn(
+      _dayMonthYear.format(pick(_twoDigitDays(today.year), _dayMonthYear)),
+    ),
+  ]);
+
+  /// A two-digit day of every month of [year].
+  static List<DateTime> _twoDigitDays(int year) => [
+    for (var m = 1; m <= DateTime.monthsPerYear; m++)
+      DateTime.utc(year, m, _twoDigitDay),
+  ];
+
   static DateTime _longest(List<DateTime> days, DateFormat format) =>
       days.reduce(
         (a, b) => format.format(b).length > format.format(a).length ? b : a,
@@ -1040,13 +1171,24 @@ class CheckLabels {
   }
 
   /// The Now group's label, the running period's name: "Today", "This
-  /// week", "This month", "This year".
-  String runningPeriodName(TargetPeriod period) => switch (period) {
-    TargetPeriod.day => l10n.calendarCheckToday,
-    TargetPeriod.week => l10n.overviewPeriodThisWeek,
-    TargetPeriod.month => l10n.overviewPeriodThisMonth,
-    TargetPeriod.year => l10n.upcomingPeriodWholeYear,
-  };
+  /// week", "This month", "This year"; a custom length "This period"; a
+  /// one-time check "Now" while it runs and, once [ended], "Ended" — the
+  /// look's K as the lead amended it, since "Now" would call a closed
+  /// timeframe current.
+  String runningPeriodName(PeriodShape period, {bool ended = false}) {
+    if (period.isOnce) {
+      return ended
+          ? l10n.calendarCheckStateEnded
+          : l10n.calendarCheckStartThisPeriod(period.selectName);
+    }
+    if (!period.isCalendar) return l10n.calendarCheckThisPeriod;
+    return switch (period.unit) {
+      TargetPeriod.day => l10n.calendarCheckToday,
+      TargetPeriod.week => l10n.overviewPeriodThisWeek,
+      TargetPeriod.month => l10n.overviewPeriodThisMonth,
+      TargetPeriod.year => l10n.upcomingPeriodWholeYear,
+    };
+  }
 
   /// A rule row's caption: [result] over [period], one of a check judged
   /// per [kind] — the facts a one-rule check's row says ("3 of 5 · 2 more
@@ -1056,7 +1198,7 @@ class CheckLabels {
   String ruleResultCaption(
     CheckRuleResult result,
     CheckPeriodResult period,
-    TargetPeriod kind, {
+    PeriodShape kind, {
     required DateTime today,
   }) => _join(
     _ruleResultFacts(result, period, kind, today: today, spoken: false),
@@ -1067,7 +1209,7 @@ class CheckLabels {
   String ruleResultSpoken(
     CheckRuleResult result,
     CheckPeriodResult period,
-    TargetPeriod kind, {
+    PeriodShape kind, {
     required DateTime today,
   }) => l10n.reportDetailPeriodSpoken(
     sentence(result.rule),
@@ -1080,7 +1222,7 @@ class CheckLabels {
   List<String> _ruleResultFacts(
     CheckRuleResult result,
     CheckPeriodResult period,
-    TargetPeriod kind, {
+    PeriodShape kind, {
     required DateTime today,
     required bool spoken,
   }) => _ruleFacts(
@@ -1103,7 +1245,7 @@ class CheckLabels {
   /// there.
   List<String> ruleResultTemplates(
     CheckRule rule,
-    TargetPeriod kind, {
+    PeriodShape kind, {
     required DateTime today,
     required bool running,
     DateTime Function(List<DateTime> days, DateFormat format)? widest,
@@ -1138,15 +1280,15 @@ class CheckLabels {
 
   /// The Streak row's value: "4 weeks", "0 weeks" at none, and once the
   /// longest run is known and at least one, "4 weeks · best 11".
-  String streakValue(int streak, int? best, TargetPeriod period) {
-    final run = l10n.calendarCheckPeriodCount(streak, period.name);
+  String streakValue(int streak, int? best, PeriodShape period) {
+    final run = l10n.calendarCheckPeriodCount(streak, period.selectName);
     if (best == null || best < 1) return _bind(run);
     return _join([run, l10n.calendarCheckStreakBest(best)]);
   }
 
   /// [streakValue]'s widest form, at the most periods a history holds, so
   /// the best part arriving moves nothing.
-  List<String> streakTemplates(TargetPeriod period) {
+  List<String> streakTemplates(PeriodShape period) {
     final most = _eights('${_mostInHistory(period)}'.length);
     return [streakValue(most, most, period)];
   }
@@ -1162,13 +1304,13 @@ class CheckLabels {
     required int? kept,
     required int? decided,
     required double? share,
-    required TargetPeriod period,
+    required PeriodShape period,
     required bool open,
   }) {
     if (kept == null || decided == null) return '';
     if (decided == 0 || share == null) {
       return open
-          ? _upperFirst(l10n.calendarCheckOpenTail(period.name))
+          ? _upperFirst(l10n.calendarCheckOpenTail(period.selectName))
           : stateWord(CheckRowState.notCounted);
     }
     final percent = kept == decided
@@ -1180,13 +1322,13 @@ class CheckLabels {
             CheckMetrics.percent - 1,
           );
     return _join([
-      l10n.calendarCheckKeptOfPeriods(kept, decided, period.name),
+      l10n.calendarCheckKeptOfPeriods(kept, decided, period.selectName),
       l10n.reportPercent('$percent'),
     ]);
   }
 
   /// [keptValue]'s forms at the most periods a history holds.
-  List<String> keptTemplates(TargetPeriod period) {
+  List<String> keptTemplates(PeriodShape period) {
     final most = _eights('${_mostInHistory(period)}'.length);
     return [
       keptValue(
@@ -1227,23 +1369,202 @@ class CheckLabels {
   late final DateFormat _monthName = DateFormat.MMMM(l10n.localeName);
   late final DateFormat _yearName = DateFormat.y(l10n.localeName);
 
+  late final DateFormat _shortMonth = DateFormat.MMM(l10n.localeName);
+  late final DateFormat _shortMonthYear = DateFormat.yMMM(l10n.localeName);
+
+  /// A period's span by what it is (FC), the one formatter of every custom
+  /// and one-time period: a single day, a calendar month and a calendar
+  /// year as the shipped day, month and year read; whole months "Dec 2026 –
+  /// Feb 2027", inside one year "Jan – Mar 2026"; whole years "2026 –
+  /// 2027"; anything else its days, "Dec 7 – 20", the years by the week
+  /// title's rule ([periodTitle]): bare when both ends are in [today]'s
+  /// year, one other year named once ("Dec 7 – 20, 2025"), across New Year
+  /// both ends dated.
+  ///
+  /// [row] is the form a period row takes under its year's section, as
+  /// short as the shipped rows: a day "Mon, Dec 7", a month "December",
+  /// whole months inside a year "Jan – Mar", days "Dec 7 – 20" and across
+  /// New Year "Dec 28 – Jan 10" — bare, as the week row is. Whole months
+  /// and years across a year's edge keep their years, and so does a span of
+  /// days a year or longer, since such a period's rows stand under no year;
+  /// [today] is not read.
+  ///
+  /// Every space inside a date is a no-break space, and so is the one
+  /// before the dash (the look's H): a range breaks only after its dash.
+  String range(
+    DateTime start,
+    DateTime end, {
+    required DateTime today,
+    bool row = false,
+  }) {
+    final first = DateTime.utc(start.year, start.month, start.day);
+    final last = DateTime.utc(end.year, end.month, end.day);
+    return _bindRange(_range(first, last, today: today, row: row));
+  }
+
+  String _range(
+    DateTime first,
+    DateTime last, {
+    required DateTime today,
+    required bool row,
+  }) {
+    if (first == last) {
+      if (row) return _dayRow.format(first);
+      return (first.year == today.year ? _dayTitle : _dayYearTitle).format(
+        first,
+      );
+    }
+    final sameYear = first.year == last.year;
+    if (_wholeMonths(first, last)) {
+      if (first.month == 1 && last.month == DateTime.monthsPerYear) {
+        return sameYear
+            ? _yearName.format(first)
+            : l10n.reportYearSpan(
+                _yearName.format(first),
+                _yearName.format(last),
+              );
+      }
+      if (sameYear && first.month == last.month) {
+        return (row ? _monthName : _monthTitle).format(first);
+      }
+      if (!sameYear) {
+        return l10n.reportYearSpan(
+          _shortMonthYear.format(first),
+          _shortMonthYear.format(last),
+        );
+      }
+      return l10n.reportYearSpan(
+        _shortMonth.format(first),
+        (row ? _shortMonth : _shortMonthYear).format(last),
+      );
+    }
+    final days = _report.weekSpan(first, last);
+    final bare = row
+        ? CalendarCheckPeriods.dayCount(first, last) <
+              CheckMetrics.daysInLeapYear - 1
+        : sameYear && first.year == today.year;
+    if (bare) return days;
+    if (sameYear) {
+      return l10n.calendarCheckSpanOfYear(days, _yearName.format(first));
+    }
+    return l10n.reportYearSpan(
+      _dayMonthYear.format(first),
+      _dayMonthYear.format(last),
+    );
+  }
+
+  /// Whether [first] through [last] are whole calendar months.
+  static bool _wholeMonths(DateTime first, DateTime last) =>
+      first.day == 1 &&
+      DateTime.utc(last.year, last.month + 1, 0).day == last.day;
+
+  /// [text] with every space bound but the one after its dash.
+  static String _bindRange(String text) => text
+      .replaceAll(' ', _noBreak)
+      .replaceAll('$_noBreak–$_noBreak', '$_noBreak– ');
+
+  /// What a screen reader hears for a custom or one-time period: a day and
+  /// a whole month or year as [range] names them, else "from 7 December to
+  /// 20 December", the years said where they differ — never the drawn dash.
+  String _rangeSpoken(DateTime first, DateTime last) {
+    if (first == last) return _dayTitle.format(first);
+    if (_wholeMonths(first, last)) {
+      final years = first.month == 1 && last.month == DateTime.monthsPerYear;
+      if (first.year == last.year && (years || first.month == last.month)) {
+        return (years ? _yearName : _monthTitle).format(first);
+      }
+      final name = years ? _yearName : _monthTitle;
+      return l10n.reportYearSpanSpoken(name.format(first), name.format(last));
+    }
+    if (first.year == last.year) return _report.yearSpanSpoken(first, last);
+    return l10n.reportYearSpanSpoken(longDate(first), longDate(last));
+  }
+
   /// A period row's label (the pages spec §3.4): a day "Mon, Dec 7", a week
-  /// "Dec 7 – 13", a month "December", a year "2026".
-  String periodLabel(CheckPeriodResult period, TargetPeriod kind) =>
-      switch (kind) {
-        TargetPeriod.day => _dayRow.format(period.start),
-        TargetPeriod.week => _report.weekSpan(period.start, period.end),
-        TargetPeriod.month => _monthName.format(period.start),
-        TargetPeriod.year => _yearName.format(period.start),
-      };
+  /// "Dec 7 – 13", a month "December", a year "2026"; a custom or one-time
+  /// period its [range] in the row form.
+  String periodLabel(CheckPeriodResult period, PeriodShape kind) {
+    if (!kind.isCalendar) {
+      return range(period.start, period.end, today: period.start, row: true);
+    }
+    return switch (kind.unit) {
+      TargetPeriod.day => _dayRow.format(period.start),
+      TargetPeriod.week => _report.weekSpan(period.start, period.end),
+      TargetPeriod.month => _monthName.format(period.start),
+      TargetPeriod.year => _yearName.format(period.start),
+    };
+  }
+
+  /// The spans a period of a custom or one-time [shape] can take around
+  /// [year], to be written in their widest forms: a length of days or
+  /// weeks from the 1st, a two-digit day and the 28th of every month — the
+  /// last ones across a month's and December's across the year's edge —
+  /// whole months from every month, whole years; a one-time timeframe of a
+  /// month or longer also as whole months across a year's edge.
+  static List<DateRange> _shapeSpans(PeriodShape shape, int year) {
+    DateRange fromDay(int month, int day, int days) => (
+      start: DateTime.utc(year, month, day),
+      end: DateTime.utc(year, month, day + days - 1),
+    );
+    const starts = [1, 10, _twoDigitDay];
+    final days = shape.onceDays;
+    if (days != null) {
+      return [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++) ...[
+          for (final day in starts) fromDay(m, day, days),
+          if (days >= _shortestMonth)
+            (
+              start: DateTime.utc(year, m),
+              end: DateTime.utc(year + 1, m + 1, 0),
+            ),
+        ],
+      ];
+    }
+    return switch (shape.unit) {
+      TargetPeriod.day || TargetPeriod.week => [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          for (final day in starts)
+            fromDay(
+              m,
+              day,
+              shape.every *
+                  (shape.unit == TargetPeriod.week ? DateTime.daysPerWeek : 1),
+            ),
+      ],
+      TargetPeriod.month => [
+        for (var m = 1; m <= DateTime.monthsPerYear; m++)
+          (
+            start: DateTime.utc(year, m),
+            end: DateTime.utc(year, m + shape.every, 0),
+          ),
+      ],
+      TargetPeriod.year => [
+        (
+          start: DateTime.utc(year),
+          end: DateTime.utc(year + shape.every - 1, DateTime.monthsPerYear, 31),
+        ),
+      ],
+    };
+  }
+
+  /// February's days in a common year: a one-time timeframe this long can
+  /// be a whole month.
+  static const int _shortestMonth = 28;
 
   /// Every label a period row of [kind] can take around [today]'s year, for
   /// the caller to pick the widest by drawn width: each weekday in every
   /// month on a two-digit day, a week inside every month and one across its
-  /// end — December's across the year — every month, a year.
-  List<String> periodLabelTemplates(TargetPeriod kind, DateTime today) {
+  /// end — December's across the year — every month, a year; a custom or
+  /// one-time period each span [_shapeSpans] gives, in the row form.
+  List<String> periodLabelTemplates(PeriodShape kind, DateTime today) {
     final year = today.year;
-    return switch (kind) {
+    if (!kind.isCalendar) {
+      return [
+        for (final span in _shapeSpans(kind, year))
+          range(span.start, span.end, today: today, row: true),
+      ];
+    }
+    return switch (kind.unit) {
       TargetPeriod.day => [
         for (var m = 1; m <= DateTime.monthsPerYear; m++)
           for (var d = 0; d < DateTime.daysPerWeek; d++)
@@ -1284,12 +1605,16 @@ class CheckLabels {
   String periodSpoken(
     CheckPeriodResult period,
     CalendarCheck check, {
-    TargetPeriod? kind,
+    PeriodShape? kind,
   }) => l10n.reportDetailPeriodSpoken(
-    switch (kind ?? check.period) {
+    switch (kind ?? check.shape) {
+      final PeriodShape shape when !shape.isCalendar => _rangeSpoken(
+        period.start,
+        period.end,
+      ),
       TargetPeriod.day => _dayTitle.format(period.start),
       TargetPeriod.week => _report.yearSpanSpoken(period.start, period.end),
-      _ => periodLabel(period, kind ?? check.period),
+      final shape => periodLabel(period, shape),
     },
     _periodRowFacts(
       period,
@@ -1359,26 +1684,27 @@ class CheckLabels {
   /// The year strip row's label (§3.4): "Kept 31 of 40 weeks", over the
   /// year's kept, missed and left-out periods; with none of them yet, the
   /// running period's words ("This week open").
-  String yearStripLabel(CheckHistoryYear year, TargetPeriod kind) {
+  String yearStripLabel(CheckHistoryYear year, PeriodShape kind) {
     final total = year.kept + year.missed + year.excused;
-    if (total == 0) return _upperFirst(l10n.calendarCheckOpenTail(kind.name));
-    return _bind(l10n.calendarCheckKeptOf(year.kept, total, kind.name));
+    final period = kind.selectName;
+    if (total == 0) return _upperFirst(l10n.calendarCheckOpenTail(period));
+    return _bind(l10n.calendarCheckKeptOf(year.kept, total, period));
   }
 
   /// The year strip row's caption: "8 missed", then "1 not counted" when a
   /// period was left out — in the words its spoken twin says, which agree
   /// with the period in Romanian ("1 ratat" of a year, "1 ratată" of a
   /// week).
-  String yearStripCaption(CheckHistoryYear year, TargetPeriod kind) => _join([
-    l10n.calendarCheckSpokenMissed(year.missed, kind.name),
+  String yearStripCaption(CheckHistoryYear year, PeriodShape kind) => _join([
+    l10n.calendarCheckSpokenMissed(year.missed, kind.selectName),
     if (year.excused > 0)
-      l10n.calendarCheckSpokenNotCounted(year.excused, kind.name),
+      l10n.calendarCheckSpokenNotCounted(year.excused, kind.selectName),
   ]);
 
   /// [yearStripLabel]'s and [yearStripCaption]'s widest forms, at the most
   /// periods of [kind] a year holds.
   ({List<String> labels, List<String> captions}) yearStripTemplates(
-    TargetPeriod kind,
+    PeriodShape kind,
   ) {
     final most = _eights('${_mostInHistory(kind) ~/ _historySpan}'.length);
     final full = CheckHistoryYear(
@@ -1390,8 +1716,8 @@ class CheckLabels {
     );
     return (
       labels: [
-        _bind(l10n.calendarCheckKeptOf(most, most, kind.name)),
-        _upperFirst(l10n.calendarCheckOpenTail(kind.name)),
+        _bind(l10n.calendarCheckKeptOf(most, most, kind.selectName)),
+        _upperFirst(l10n.calendarCheckOpenTail(kind.selectName)),
       ],
       captions: [yearStripCaption(full, kind)],
     );
@@ -1402,18 +1728,18 @@ class CheckLabels {
   String yearStripSpoken(
     String title,
     CheckHistoryYear year,
-    TargetPeriod kind, {
+    PeriodShape kind, {
     required bool open,
     required int toCome,
   }) => l10n.reportDetailPeriodSpoken(
     title,
     [
-      l10n.calendarCheckSpokenKept(year.kept, kind.name),
+      l10n.calendarCheckSpokenKept(year.kept, kind.selectName),
       if (year.missed > 0)
-        l10n.calendarCheckSpokenMissed(year.missed, kind.name),
+        l10n.calendarCheckSpokenMissed(year.missed, kind.selectName),
       if (year.excused > 0)
-        l10n.calendarCheckSpokenNotCounted(year.excused, kind.name),
-      if (open) l10n.calendarCheckOpenTail(kind.name),
+        l10n.calendarCheckSpokenNotCounted(year.excused, kind.selectName),
+      if (open) l10n.calendarCheckOpenTail(kind.selectName),
       if (toCome > 0) l10n.calendarCheckSpokenToCome(toCome),
     ].join(ReportLabels.spokenSeparator),
   );
@@ -1422,15 +1748,22 @@ class CheckLabels {
   static const int _historySpan = CheckMetrics.historyYears + 1;
 
   /// The most periods of [period] a check's history reads: what a streak
-  /// or a share can count up to.
-  static int _mostInHistory(TargetPeriod period) =>
-      (CheckMetrics.historyYears + 1) *
-      switch (period) {
-        TargetPeriod.day => CheckMetrics.daysInLeapYear,
-        TargetPeriod.week => CheckMetrics.yearWeekSlots,
-        TargetPeriod.month => DateTime.monthsPerYear,
-        TargetPeriod.year => 1,
-      };
+  /// or a share can count up to. A one-time check has its one period; a
+  /// custom length as many per year as a year's strip of it has slots —
+  /// `CheckTimeframe.slotsOf(shape, CheckScale.year)`, counted here too
+  /// where the year draws month shares in its place.
+  static int _mostInHistory(PeriodShape period) {
+    if (period.isOnce) return 1;
+    return _historySpan *
+        (period.isCalendar
+            ? switch (period.unit) {
+                TargetPeriod.day => CheckMetrics.daysInLeapYear,
+                TargetPeriod.week => CheckMetrics.yearWeekSlots,
+                TargetPeriod.month => DateTime.monthsPerYear,
+                TargetPeriod.year => 1,
+              }
+            : _fits(CheckMetrics.daysInLeapYear, period));
+  }
 
   // ---------------------------------------------------------------------
   // O. A check's period sheet (the pages spec §4).
@@ -1448,14 +1781,15 @@ class CheckLabels {
   /// its ends, "Dec 29, 2025 – Jan 4, 2026", the running week included —
   /// whatever year it is listed under, since a bare "Dec 29 – Jan 4" reads
   /// as this year's only through its digits, and one year after it misdates
-  /// one of its ends.
+  /// one of its ends. A custom or one-time period is its [range].
   String periodTitle(
     CheckPeriodResult period,
-    TargetPeriod kind, {
+    PeriodShape kind, {
     required DateTime today,
   }) {
     final start = period.start;
-    return switch (kind) {
+    if (!kind.isCalendar) return range(start, period.end, today: today);
+    return switch (kind.unit) {
       TargetPeriod.day =>
         start.year == today.year
             ? _dayTitle.format(start)
@@ -1690,7 +2024,7 @@ class CheckLabels {
           left > CheckRuleResult.tolerance)
         _more(
           result.rule,
-          check.period,
+          check.shape,
           left,
           period.end,
           lastDay: period.end == today,
@@ -1706,7 +2040,7 @@ class CheckLabels {
   String noticeRuleLine(
     CheckRuleResult result,
     CheckPeriodResult period,
-    TargetPeriod kind, {
+    PeriodShape kind, {
     required DateTime today,
   }) => _join([
     sentence(result.rule),
@@ -1746,12 +2080,13 @@ class CheckLabels {
   static int _resultOffset(CheckNotice result) =>
       result.offset.clamp(0, CheckNotice.maxResultOffset);
 
-  static int _reminderOffset(CheckNotice reminder, TargetPeriod period) =>
+  static int _reminderOffset(CheckNotice reminder, PeriodShape period) =>
       reminder.offset.clamp(0, CheckNotice.maxReminderOffset(period));
 
   /// The notice sheet's When item for a result [offset]: a daily check's
-  /// last day is "The same day".
-  String resultWhen(int offset, TargetPeriod period) => offset == 0
+  /// last day is "The same day". A custom or one-time period reads as a
+  /// month does (§11.3.6): its last day, never a weekday.
+  String resultWhen(int offset, PeriodShape period) => offset == 0
       ? (period == TargetPeriod.day
             ? l10n.calendarCheckNoticeSameDay
             : l10n.calendarCheckNoticeLastDay)
@@ -1762,7 +2097,7 @@ class CheckLabels {
   /// day is named as a value stands alone, its first letter raised.
   String resultValue(
     CheckNotice result,
-    TargetPeriod period, {
+    PeriodShape period, {
     required int weekStart,
     required String time,
   }) {
@@ -1778,7 +2113,7 @@ class CheckLabels {
   /// day · 18:00", "2 days before · 18:00".
   String reminderValue(
     CheckNotice reminder,
-    TargetPeriod period, {
+    PeriodShape period, {
     required int weekStart,
     required String time,
     required bool canRemind,
@@ -1791,7 +2126,7 @@ class CheckLabels {
       TargetPeriod.week => _upperFirst(
         _weekdayName(_reminderWeekday(reminder, weekStart)),
       ),
-      TargetPeriod.month || TargetPeriod.year =>
+      _ =>
         offset == 0
             ? l10n.calendarCheckNoticeLastDay
             : l10n.calendarCheckNoticeDaysBefore(offset),
@@ -1801,7 +2136,7 @@ class CheckLabels {
 
   String _resultSentence(
     CheckNotice result,
-    TargetPeriod period,
+    PeriodShape period,
     int weekStart,
     String time,
   ) {
@@ -1815,7 +2150,7 @@ class CheckLabels {
         _weekdayName(_resultWeekday(result, weekStart)),
         time,
       ),
-      TargetPeriod.month || TargetPeriod.year =>
+      _ =>
         dayAfter
             ? l10n.calendarCheckReadResultDayAfter(time)
             : l10n.calendarCheckReadResultLastDay(time),
@@ -1824,7 +2159,7 @@ class CheckLabels {
 
   String _reminderSentence(
     CheckNotice reminder,
-    TargetPeriod period,
+    PeriodShape period,
     int weekStart,
     String time,
   ) {
@@ -1835,7 +2170,7 @@ class CheckLabels {
         _weekdayName(_reminderWeekday(reminder, weekStart)),
         time,
       ),
-      TargetPeriod.month || TargetPeriod.year =>
+      _ =>
         offset == 0
             ? l10n.calendarCheckReadReminderLastDay(time)
             : l10n.calendarCheckReadReminderBefore(offset, time),
@@ -1851,11 +2186,14 @@ class CheckLabels {
   /// on, or a reminder on with an "at least" rule. A reminder that cannot
   /// be sent has no sentence: with no "at least" rule it arms nothing
   /// (§5.3), and at its result's instant the plan leaves it out (DW), which
-  /// is said in its place (DY).
+  /// is said in its place (DY). [ended] — the check's last day has passed —
+  /// says only that nothing is sent because it has ended, before even
+  /// [paused] (§11.3.6, ED's twin): an ended check sends nothing whatever
+  /// else it is.
   String noticeReadBack({
     required CheckNotice result,
     required CheckNotice reminder,
-    required TargetPeriod period,
+    required PeriodShape period,
     required int weekStart,
     required bool canRemind,
     required bool paused,
@@ -1863,7 +2201,9 @@ class CheckLabels {
     required bool waits,
     required String resultTime,
     required String reminderTime,
+    bool ended = false,
   }) {
+    if (ended) return l10n.calendarCheckReadEnded;
     if (paused) return l10n.calendarCheckReadPaused;
     if (held) return l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying);
     if (waits && (result.on || (reminder.on && canRemind))) {
@@ -1872,11 +2212,7 @@ class CheckLabels {
     final sentences = [
       if (result.on) _resultSentence(result, period, weekStart, resultTime),
       if (reminder.on && canRemind)
-        CalendarCheckNoticePlanner.reminderShadowed(
-              result: result,
-              reminder: reminder,
-              period: period,
-            )
+        _shadowed(result, reminder, period)
             ? l10n.calendarCheckReadReminderShadowed
             : _reminderSentence(reminder, period, weekStart, reminderTime),
     ];
@@ -1885,11 +2221,24 @@ class CheckLabels {
         : sentences.map(_bind).join(' ');
   }
 
+  /// The planner's own answer, so the read-back never promises a reminder
+  /// the plan leaves out (DY).
+  static bool _shadowed(
+    CheckNotice result,
+    CheckNotice reminder,
+    PeriodShape period,
+  ) => CalendarCheckNoticePlanner.reminderShadowed(
+    result: result,
+    reminder: reminder,
+    period: period,
+  );
+
   /// Every read-back the notice sheet can show, for its slot: each
   /// period's sentences at the locale's longest weekday and [time] — the
   /// widest clock, 23:59 as the device writes it — every count form of the
   /// days before, and the lines that stand alone. Every period's, so a
-  /// sheet is one height whatever its check counts by.
+  /// sheet is one height whatever its check counts by: the four units', a
+  /// custom length's at the reminder's ceiling and a one-time timeframe's.
   List<String> noticeReadBackTemplates({required String time}) {
     var widestDay = DateTime.monday;
     for (var day = DateTime.monday; day <= DateTime.sunday; day++) {
@@ -1905,8 +2254,16 @@ class CheckLabels {
       l10n.calendarCheckReadPaused,
       l10n.calendarCheckReadTen(CheckMetrics.maxNotifying),
       l10n.calendarCheckReadTenFull(CheckMetrics.maxNotifying),
+      l10n.calendarCheckReadEnded,
     };
-    for (final period in TargetPeriod.values) {
+    for (final period in <PeriodShape>[
+      ...TargetPeriod.values,
+      const CheckShape(unit: TargetPeriod.month, every: 2),
+      const CheckShape(
+        unit: TargetPeriod.day,
+        onceDays: CheckMetrics.onceMaxDays,
+      ),
+    ]) {
       final most = CheckNotice.maxReminderOffset(period);
       final reminders = [
         for (final offset in {0, 1, CheckMetrics.reminderManyDays, most})
@@ -1935,4 +2292,225 @@ class CheckLabels {
     }
     return templates.toList();
   }
+
+  // ---------------------------------------------------------------------
+  // Q. A check's period: the editor's Period group and the length sheet
+  // (§11.3.7, the look's §2 and §3).
+
+  /// The editor's Repeats value, a whole phrase (FD): "Every week", "Every
+  /// 2 weeks", "Doesn't repeat".
+  String repeatsValue(PeriodShape shape) => shape.isOnce
+      ? l10n.calendarCheckRepeatOnce
+      : repeatEvery(shape.every, shape.unit);
+
+  /// "Every 2 weeks" for [count] [unit]s; a count of one is the unit's own
+  /// phrase, "Every week", as the Checks page's group names it.
+  String repeatEvery(int count, TargetPeriod unit) => count == 1
+      ? periodGroup(unit)
+      : _bind(l10n.calendarCheckRepeatEvery(count, unit.name));
+
+  /// Every value the Repeats row can show: the four units' phrases, each
+  /// unit at its ceiling ("Every 999 days", `CheckMetrics.everyMaxOf`) and
+  /// "Doesn't repeat".
+  List<String> repeatsTemplates() => [
+    for (final unit in TargetPeriod.values) periodGroup(unit),
+    for (final unit in TargetPeriod.values)
+      repeatEvery(CheckMetrics.everyMaxOf(unit), unit),
+    l10n.calendarCheckRepeatOnce,
+  ];
+
+  /// The length sheet's Unit value, the unit's plural word: "Days",
+  /// "Weeks", "Months", "Years" — the words a check's page heads its lists
+  /// with.
+  String unitWord(TargetPeriod unit) => switch (unit) {
+    TargetPeriod.day => l10n.reportDetailDays,
+    TargetPeriod.week => l10n.reportDetailWeeks,
+    TargetPeriod.month => l10n.reportDetailMonths,
+    TargetPeriod.year => l10n.calendarCheckYears,
+  };
+
+  /// What holds the length sheet's Done above [unit]'s ceiling (the look's
+  /// D): "At most 99 weeks".
+  String lengthMax(int count, TargetPeriod unit) =>
+      _bind(l10n.calendarCheckLengthMax(count, unit.name));
+
+  /// The editor's Until value: "No end", or the last day, "Mar 14, 2027".
+  String untilValue(DateTime? endDay) => endDay == null
+      ? l10n.calendarCheckUntilNone
+      : _dayMonthYear.format(endDay);
+
+  /// Every value the Until row can show: "No end" and the locale's widest
+  /// short date in [today]'s year by [widest], on a two-digit day.
+  List<String> untilTemplates(
+    DateTime today, {
+    DateTime Function(List<DateTime> days, DateFormat format)? widest,
+  }) => [
+    l10n.calendarCheckUntilNone,
+    _dayMonthYear.format(
+      (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
+    ),
+  ];
+
+  /// The Counts from menu's middle item for [shape] (the look's §2): the
+  /// shipped word for a calendar unit ("This week"), "Now" for a custom
+  /// length, "Today" for a one-time check, whose timeframe starts on a day.
+  String startCreatedWord(PeriodShape shape) =>
+      l10n.calendarCheckStartThisPeriod(
+        shape.isOnce ? TargetPeriod.day.name : shape.selectName,
+      );
+
+  /// A one-time check's Length value (the look's M): "90 days".
+  String lengthValue(int days) => l10n.upcomingPeriodDays(days);
+
+  /// [day] as a short date that never wraps inside itself.
+  String _tightDate(DateTime day) =>
+      _dayMonthYear.format(day).replaceAll(' ', _noBreak);
+
+  /// The editor's Period read-back for [draft] (§11.3.7 item 4) and whether
+  /// it holds Save: a calendar repeat "Each week is kept or missed on its
+  /// own."; a custom length "This period: Dec 7 – 20." or, before a date
+  /// start, "The first period: Jan 4 – 17, 2027."; either with an end adds
+  /// "The last one ends on Mar 14, 2027." — the last day of the period
+  /// holding it; a one-time check "90 days, judged as a whole.". Held (the
+  /// look's G), and in this order: a last day before a date start, "The
+  /// end is before the start"; a timeframe past `CheckMetrics.onceMaxDays`,
+  /// "At most 10 years". A days rule above the shape is its rule row's to
+  /// say. [today] is date-only UTC; [weekStart] places a week.
+  ({String text, bool held}) periodReadBack(
+    CalendarCheck draft, {
+    required DateTime today,
+    required int weekStart,
+  }) {
+    final first = draft.once || draft.start == CheckStart.date
+        ? draft.startDay
+        : null;
+    final endDay = draft.endDay;
+    if (endDay != null && first != null && endDay.isBefore(first)) {
+      return (text: l10n.calendarCheckEndBeforeStart, held: true);
+    }
+    final shape = draft.shape;
+    final once = shape.onceDays;
+    if (once != null) {
+      if (once > CheckMetrics.onceMaxDays) {
+        return (
+          text: l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
+          held: true,
+        );
+      }
+      return (text: l10n.calendarCheckReadOnce(once), held: false);
+    }
+    final periods = CalendarCheckPeriods.of(draft, weekStart: weekStart);
+    final String lead;
+    if (shape.isCalendar) {
+      lead = l10n.calendarCheckReadEach(shape.unit.name);
+    } else {
+      final start = periods.startOf(
+        first != null && first.isAfter(today) ? first : today,
+      );
+      lead = periodSpanReadBack(start, periods.endOf(start), today: today);
+    }
+    final last = periods.lastPeriodOf(draft);
+    if (last == null) return (text: lead, held: false);
+    return (
+      text:
+          '$lead ${l10n.calendarCheckReadLastEnds(_tightDate(periods.endOf(last)))}',
+      held: false,
+    );
+  }
+
+  /// Every text [periodReadBack] can show in one open of the editor,
+  /// whatever Repeats is set to (the look's F): each unit's and a
+  /// period's "Each … on its own.", alone and with the last-ends sentence;
+  /// "This period" and "The first period" at the widest range across a
+  /// year's edge, alone and with it; "3,660 days, judged as a whole."; the
+  /// two held texts. The dates are the locale's widest by [widest]; the
+  /// ranges are every month's, for the caller to measure.
+  List<String> periodReadBackTemplates(
+    DateTime today, {
+    DateTime Function(List<DateTime> days, DateFormat format)? widest,
+  }) {
+    final lastEnds = l10n.calendarCheckReadLastEnds(
+      _tightDate(
+        (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
+      ),
+    );
+    final leads = [
+      for (final period in [...TargetPeriod.values.map((p) => p.name), 'other'])
+        l10n.calendarCheckReadEach(period),
+      ..._widestSpanReadBacks(today),
+    ];
+    return [
+      for (final lead in leads) ...[lead, '$lead $lastEnds'],
+      l10n.calendarCheckReadOnce(CheckMetrics.onceMaxDays),
+      l10n.calendarCheckEndBeforeStart,
+      l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
+    ];
+  }
+
+  /// The read-back of a custom length's period from [start] through [end]:
+  /// "This period: Dec 7 – 20." while it holds [today] or is past, "The
+  /// first period: Jan 4 – 17, 2027." while it is ahead — the editor's and
+  /// the length sheet's Every form alike.
+  String periodSpanReadBack(
+    DateTime start,
+    DateTime end, {
+    required DateTime today,
+  }) {
+    final span = range(start, end, today: today);
+    return _oneStop(
+      start.isAfter(today)
+          ? l10n.calendarCheckReadFirstPeriod(span)
+          : l10n.calendarCheckReadThisPeriod(span),
+    );
+  }
+
+  /// [sentence] with one full stop where a range's abbreviated month
+  /// already ends it ("… 13. Dez."), as German and Romanian write it.
+  static String _oneStop(String sentence) => sentence.endsWith('..')
+      ? sentence.substring(0, sentence.length - 1)
+      : sentence;
+
+  /// The length sheet's read-back in its Lasts form: the day the duration
+  /// fills (EX), "Until Mar 14, 2027.".
+  String untilDayReadBack(DateTime day) =>
+      l10n.calendarCheckReadUntilDay(_tightDate(day));
+
+  /// Every read-back the length sheet can show, in both its forms: "This
+  /// period" and "The first period" at every month's range across a
+  /// year's edge, "Until …" at the locale's widest date by [widest], and
+  /// what holds Done — an empty number, each unit's ceiling ("At most 99
+  /// weeks"), a duration too long.
+  List<String> lengthReadBackTemplates(
+    DateTime today, {
+    DateTime Function(List<DateTime> days, DateFormat format)? widest,
+  }) => [
+    ..._widestSpanReadBacks(today),
+    untilDayReadBack(
+      (widest ?? _longest)(_twoDigitDays(today.year), _dayMonthYear),
+    ),
+    l10n.calendarCheckTargetEmpty,
+    for (final unit in TargetPeriod.values)
+      lengthMax(CheckMetrics.everyMaxOf(unit), unit),
+    l10n.calendarCheckOnceTooLong(CheckMetrics.untilMaxYears),
+  ];
+
+  /// [periodSpanReadBack]'s two sentences over a range across a year's edge
+  /// from each month's two-digit day, both its ends dated — the widest
+  /// form [range] writes — for the caller to measure.
+  List<String> _widestSpanReadBacks(DateTime today) => [
+    for (final day in _twoDigitDays(today.year))
+      for (final sentence in [
+        l10n.calendarCheckReadThisPeriod,
+        l10n.calendarCheckReadFirstPeriod,
+      ])
+        _oneStop(
+          sentence(
+            range(
+              day,
+              DateTime.utc(day.year + 1, day.month, day.day),
+              today: today,
+            ),
+          ),
+        ),
+  ];
 }

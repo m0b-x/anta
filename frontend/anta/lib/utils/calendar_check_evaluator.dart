@@ -357,8 +357,8 @@ abstract final class CalendarCheckEvaluator {
     }
     final excused =
         (excusedStarts ??
-                CalendarCheckPeriods(
-                  check.period,
+                CalendarCheckPeriods.of(
+                  check,
                   weekStart: span.start.weekday,
                 ).excusedStartsOf(check.excused))
             .contains(span.start);

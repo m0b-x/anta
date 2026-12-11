@@ -163,7 +163,7 @@ final class ChecksLeaveOutRequested extends ChecksEvent {
   final DateTime start;
   final DateTime end;
   final bool leaveOut;
-  final TargetPeriod kind;
+  final PeriodShape kind;
   final Completer<CheckLeaveOutOutcome>? done;
 
   const ChecksLeaveOutRequested(

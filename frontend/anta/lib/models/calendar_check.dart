@@ -35,15 +35,79 @@ enum CheckNumberUse {
 /// The days of a leap year, the longest a yearly check's period runs.
 const int _leapYearDays = 366;
 
-/// The most days [period] can hold — a 31-day month, a leap year — the
-/// ceiling of a `days` target. Here, not beside the rule's other problems,
-/// so the model judges a period without importing the judge of whole rules.
-int checkPeriodMostDays(TargetPeriod period) => switch (period) {
-  TargetPeriod.day => 1,
-  TargetPeriod.week => DateTime.daysPerWeek,
-  TargetPeriod.month => CheckMetrics.monthDaySlots,
-  TargetPeriod.year => _leapYearDays,
-};
+/// The days of a common year, the shortest a yearly check's period runs.
+const int _commonYearDays = 365;
+
+/// February's days in a common year, the shortest month.
+const int _shortestMonthDays = 28;
+
+/// The most days [shape] can hold — a 31-day month, a leap year, N of them
+/// — the ceiling of a `days` target. Here, not beside the rule's other
+/// problems, so the model judges a period without importing the judge of
+/// whole rules.
+int checkPeriodMostDays(PeriodShape shape) => shape.mostDays;
+
+/// A custom period's kind (§11.3.1): [every] [unit]s above one, or a
+/// one-time timeframe of [onceDays] days, which carries its check's unit
+/// and count as stored but is bounded by its days alone. Never a calendar
+/// shape: a check that is one hands out its [TargetPeriod] itself (EZ), so
+/// a shape compared with a unit is never equal to it by accident.
+final class CheckShape extends Equatable implements PeriodShape {
+  @override
+  final TargetPeriod unit;
+
+  @override
+  final int every;
+
+  @override
+  final int? onceDays;
+
+  const CheckShape({required this.unit, this.every = 1, this.onceDays})
+    : assert(every >= 1),
+      assert(onceDays == null || onceDays >= 1),
+      assert(every != 1 || onceDays != null, 'a calendar shape');
+
+  @override
+  List<Object?> get props => [unit, every, onceDays];
+}
+
+/// The bounds and the words' key of any period's kind, read alike from a
+/// [TargetPeriod] and a [CheckShape].
+extension PeriodShapeBounds on PeriodShape {
+  /// One calendar unit, repeating: exactly a shipped period.
+  bool get isCalendar => every == 1 && onceDays == null;
+
+  /// One timeframe judged once.
+  bool get isOnce => onceDays != null;
+
+  /// The fewest days a period of this kind holds: exact for days, weeks and
+  /// a one-time timeframe, a safe lower bound for months and years.
+  int get leastDays =>
+      onceDays ??
+      every *
+          switch (unit) {
+            TargetPeriod.day => 1,
+            TargetPeriod.week => DateTime.daysPerWeek,
+            TargetPeriod.month => _shortestMonthDays,
+            TargetPeriod.year => _commonYearDays,
+          };
+
+  /// The most days a period of this kind holds: exact for days, weeks and a
+  /// one-time timeframe, a safe upper bound for months and years.
+  int get mostDays =>
+      onceDays ??
+      every *
+          switch (unit) {
+            TargetPeriod.day => 1,
+            TargetPeriod.week => DateTime.daysPerWeek,
+            TargetPeriod.month => CheckMetrics.monthDaySlots,
+            TargetPeriod.year => _leapYearDays,
+          };
+
+  /// What an ARB select over a period takes: the unit's name for a calendar
+  /// shape, `other` for every other, which those selects already carry.
+  String get selectName => isCalendar ? unit.name : 'other';
+}
 
 /// Where a check's history begins (M).
 enum CheckStart { firstEvent, created, date }
@@ -71,16 +135,12 @@ class CheckNotice extends Equatable {
   }) : assert(offset >= 0),
        assert(minute >= 0 && minute <= lastMinute);
 
-  /// The widest reminder offset over [period]: its shortest length less
+  /// The widest reminder offset over [shape]: its shortest length less
   /// one, so the reminder's day is inside every period of the kind — a
-  /// month's 27 (AH) — and 30 for a year. A decoded offset above it reads
-  /// as it.
-  static int maxReminderOffset(TargetPeriod period) => switch (period) {
-    TargetPeriod.day => 0,
-    TargetPeriod.week => DateTime.daysPerWeek - 1,
-    TargetPeriod.month => CheckMetrics.reminderMonthMaxOffset,
-    TargetPeriod.year => CheckMetrics.reminderMaxOffset,
-  };
+  /// month's 27 (AH) — and never above 30, a year's (FF). A decoded offset
+  /// above it reads as it.
+  static int maxReminderOffset(PeriodShape shape) =>
+      math.min(shape.leastDays - 1, CheckMetrics.reminderMaxOffset);
 
   /// What a result never set — still `const CheckNotice()` — becomes the
   /// first time it is switched on (`sheets.md` §5.1): the last day at 20:00.
@@ -92,21 +152,18 @@ class CheckNotice extends Equatable {
   );
 
   /// The reminder's like [resultSeed]: two days before at 18:00, the days
-  /// clamped under [period]'s ceiling.
-  static CheckNotice reminderSeed(TargetPeriod period) => CheckNotice(
+  /// clamped under [shape]'s ceiling.
+  static CheckNotice reminderSeed(PeriodShape shape) => CheckNotice(
     on: true,
-    offset: math.min(
-      CheckMetrics.reminderSeedOffset,
-      maxReminderOffset(period),
-    ),
+    offset: math.min(CheckMetrics.reminderSeedOffset, maxReminderOffset(shape)),
     minute: CheckMetrics.reminderSeedMinute,
   );
 
-  /// This reminder with its days before under [period]'s ceiling, on or
+  /// This reminder with its days before under [shape]'s ceiling, on or
   /// off (CH): what an editor's draft carries and what its Save lands, since
   /// a higher offset is not storable.
-  CheckNotice reminderWithin(TargetPeriod period) {
-    final most = maxReminderOffset(period);
+  CheckNotice reminderWithin(PeriodShape shape) {
+    final most = maxReminderOffset(shape);
     return offset <= most ? this : copyWith(offset: most);
   }
 
@@ -225,10 +282,13 @@ final class CheckJudging extends Equatable {
   @override
   List<Object?> get props => [
     _check.period,
+    _check.every,
+    _check.once,
     _check.match,
     _check.rules,
     _check.start,
     _check.startDay,
+    _check.endDay,
     _check.excused,
     _check.createdAt,
   ];
@@ -248,7 +308,18 @@ class CalendarCheck extends Equatable {
   /// What the user called it, or `''` for a name read from the rules.
   final String name;
 
+  /// The unit a period is counted in; with [every] 1 and not [once], the
+  /// whole period. [shape] is the kind every judgement reads.
   final TargetPeriod period;
+
+  /// How many [period]s one period holds (ET): 1 is the calendar unit, up
+  /// to [CheckMetrics.everyMaxOf] it.
+  final int every;
+
+  /// One timeframe from [startDay] through [endDay], judged once as a whole
+  /// (EV); both days and a date start are then required.
+  final bool once;
+
   final CheckMatch match;
 
   /// One to [CheckMetrics.maxRules]; empty only on an unreadable row.
@@ -257,8 +328,15 @@ class CalendarCheck extends Equatable {
   final CheckStart start;
 
   /// The first day judged, date-only UTC; read when [start] is
-  /// [CheckStart.date].
+  /// [CheckStart.date]. With a custom length it is also the day the periods
+  /// are counted from, whatever [start] is (EU): a first-event check stores
+  /// the day its length was chosen.
   final DateTime? startDay;
+
+  /// The last day, date-only UTC, or null for none (EW): a repeating
+  /// check's last period is the one that holds it, a one-time check's
+  /// timeframe ends on it.
+  final DateTime? endDay;
 
   /// The left-out periods (N), each by a date-only UTC day.
   final Set<DateTime> excused;
@@ -281,17 +359,26 @@ class CalendarCheck extends Equatable {
   /// payload with the placeholders; only a delete may touch it.
   final bool isReadable;
 
-  /// The payload version this build writes and the highest it reads.
-  static const int payloadVersion = 1;
+  /// The payload version this build writes for a check that uses [every],
+  /// [once] or [endDay], and the highest it reads; every other check is
+  /// still written as version 1 (EY).
+  static const int payloadVersion = 2;
+
+  /// The version a check that uses nothing of version 2 is written as, so
+  /// an older build keeps reading and editing it.
+  static const int _plainVersion = 1;
 
   const CalendarCheck({
     required this.id,
     this.name = '',
     this.period = TargetPeriod.week,
+    this.every = 1,
+    this.once = false,
     this.match = CheckMatch.all,
     this.rules = const [],
     this.start = CheckStart.firstEvent,
     this.startDay,
+    this.endDay,
     this.excused = const {},
     this.result = const CheckNotice(),
     this.reminder = const CheckNotice(),
@@ -299,22 +386,66 @@ class CalendarCheck extends Equatable {
     this.sortOrder = 0,
     required this.createdAt,
     this.isReadable = true,
-  });
+  }) : assert(every >= 1);
 
   /// Whether either notice is on — the row's `notifies` column, whatever
   /// [enabled] says.
   bool get notifies => result.on || reminder.on;
 
+  /// The kind this check is judged over: [period] itself for a calendar
+  /// check, so it compares, switches and is worded exactly as before (EZ),
+  /// else a [CheckShape].
+  PeriodShape get shape => _shapeOf(
+    period: period,
+    every: every,
+    once: once,
+    startDay: startDay,
+    endDay: endDay,
+    createdAt: createdAt,
+  );
+
+  static PeriodShape _shapeOf({
+    required TargetPeriod period,
+    required int every,
+    required bool once,
+    required DateTime? startDay,
+    required DateTime? endDay,
+    required DateTime createdAt,
+  }) {
+    if (!once) {
+      return every == 1 ? period : CheckShape(unit: period, every: every);
+    }
+    return CheckShape(
+      unit: period,
+      every: every,
+      onceDays: _onceDays(startDay, endDay, createdAt),
+    );
+  }
+
+  /// A one-time timeframe's days, both ends included. Only an in-memory
+  /// draft lacks a day or ends before its first — the codec refuses such a
+  /// payload — so a missing first day reads as the local day [createdAt]
+  /// fell on, as the periods read it, and a missing or earlier last day as
+  /// one day, never a throw.
+  static int _onceDays(DateTime? startDay, DateTime? endDay, DateTime made) {
+    final local = made.toLocal();
+    final first = startDay ?? DateTime.utc(local.year, local.month, local.day);
+    final last = endDay ?? first;
+    return math.max(1, last.difference(first).inDays + 1);
+  }
+
   /// What decides this check's verdicts and nothing else: the report
   /// service keeps a judged year under it and the Checks page's bloc a row's
   /// streak, so a rename, a pause, a re-sort or a notice change keeps both,
-  /// while a changed rule, start or left-out day starts again.
+  /// while a changed rule, period, start, last day or left-out day starts
+  /// again.
   CheckJudging get judging => CheckJudging._(this);
 
   /// What an editor's Save writes when this is its draft, [from] the draft
   /// it opened with and [stored] the check as the store holds it at the
-  /// Save (EH). Each unit the form edits — the name, the period, the match,
-  /// the rules, the start with its day, the result, the reminder — is this
+  /// Save (EH). Each unit the form edits — the name, Repeats ([period],
+  /// [every] and [once]), the match, the rules, Counts from ([start] with
+  /// [startDay]), Until ([endDay]), the result, the reminder — is this
   /// draft's only where it differs from [from]; every other unit, and every
   /// field the form never shows, is [stored]'s. An editor that stood open
   /// over a pull, or under a second editor, so never writes back its copy
@@ -322,43 +453,89 @@ class CalendarCheck extends Equatable {
   /// editor's wins: the user saw it and chose it.
   ///
   /// The draft's reminder is compared with the opened one as this draft's
-  /// period would clamp it: a changed period alone moves the draft's clamped
+  /// shape would clamp it: a changed period alone moves the draft's clamped
   /// offset with the reminder untouched. The draft's is never clamped under
-  /// the opened period too: a reminder raised past that ceiling, in the edit
+  /// the opened shape too: a reminder raised past that ceiling, in the edit
   /// that widened the period, would read as untouched and the store's days
-  /// be written in its place. The one taken lands under the period that
+  /// be written in its place. The one taken lands under the shape that
   /// results.
   ///
-  /// Every and the rules land as one pair when the pair the fields make
-  /// holds a rule its period cannot take — the days-too-many judgement the
-  /// form's Save holds on — and this draft's own pair can (EL): a
-  /// monthly "at least 10 days" made weekly elsewhere and raised to 20 here
-  /// lands as the form's month and 20, never as a week asking for 20 days.
+  /// What lands is never a check no form would save (EL, widened by FG): a
+  /// one-time check without both days or with a start other than a date, a
+  /// last day before a date start, or a days rule above what its shape
+  /// holds. When the units as landed make one and this draft is none of
+  /// them, Repeats, Counts from, Until and the rules all come from this
+  /// draft: a monthly "at least 10 days" made weekly elsewhere and raised
+  /// to 20 here lands as the form's month and 20, never as a week asking
+  /// for 20 days; a check made one-time here, over a store that lost its
+  /// last day elsewhere, lands as the form's whole timeframe.
   ///
   /// Every field is named here, edited or kept, through the constructor and
   /// never a `copyWith`: a field the model gains must be put on one side,
   /// or the count in `calendar_check_test.dart` fails.
   CalendarCheck landOn(CalendarCheck stored, {required CalendarCheck from}) {
+    final keepsRepeats =
+        period == from.period && every == from.every && once == from.once;
     final keepsStart = start == from.start && startDay == from.startDay;
-    var landedPeriod = period == from.period ? stored.period : period;
+    final keepsUntil = endDay == from.endDay;
+    var landedPeriod = keepsRepeats ? stored.period : period;
+    var landedEvery = keepsRepeats ? stored.every : every;
+    var landedOnce = keepsRepeats ? stored.once : once;
+    var landedStart = keepsStart ? stored.start : start;
+    var landedStartDay = keepsStart ? stored.startDay : startDay;
+    var landedEndDay = keepsUntil ? stored.endDay : endDay;
     var landedRules = listEquals(rules, from.rules) ? stored.rules : rules;
-    if (!_periodTakes(landedRules, landedPeriod) &&
-        _periodTakes(rules, period)) {
+    if (!_formWouldSave(
+          period: landedPeriod,
+          every: landedEvery,
+          once: landedOnce,
+          start: landedStart,
+          startDay: landedStartDay,
+          endDay: landedEndDay,
+          rules: landedRules,
+          createdAt: stored.createdAt,
+        ) &&
+        _formWouldSave(
+          period: period,
+          every: every,
+          once: once,
+          start: start,
+          startDay: startDay,
+          endDay: endDay,
+          rules: rules,
+          createdAt: createdAt,
+        )) {
       landedPeriod = period;
+      landedEvery = every;
+      landedOnce = once;
+      landedStart = start;
+      landedStartDay = startDay;
+      landedEndDay = endDay;
       landedRules = rules;
     }
-    final keepsReminder = reminder == from.reminder.reminderWithin(period);
+    final keepsReminder = reminder == from.reminder.reminderWithin(shape);
+    final landedShape = _shapeOf(
+      period: landedPeriod,
+      every: landedEvery,
+      once: landedOnce,
+      startDay: landedStartDay,
+      endDay: landedEndDay,
+      createdAt: stored.createdAt,
+    );
     return CalendarCheck(
       // Edited: this draft's where its user changed it.
       name: name == from.name ? stored.name : name,
       period: landedPeriod,
+      every: landedEvery,
+      once: landedOnce,
       match: match == from.match ? stored.match : match,
       rules: landedRules,
-      start: keepsStart ? stored.start : start,
-      startDay: keepsStart ? stored.startDay : startDay,
+      start: landedStart,
+      startDay: landedStartDay,
+      endDay: landedEndDay,
       result: result == from.result ? stored.result : result,
       reminder: (keepsReminder ? stored.reminder : reminder).reminderWithin(
-        landedPeriod,
+        landedShape,
       ),
       // Kept: what the form never shows.
       id: stored.id,
@@ -370,16 +547,47 @@ class CalendarCheck extends Equatable {
     );
   }
 
-  /// Whether [period] can hold every target of [rules]. Only the period's
-  /// own problem counts: a category gone or a pattern spent is no fault of
-  /// the pair, and the form says those once it opens. A days rule alone is
-  /// judged, so no number reader is built inside the store's transaction.
-  static bool _periodTakes(List<CheckRule> rules, TargetPeriod period) =>
-      rules.every(
-        (rule) =>
-            rule.measure != CheckMeasure.days ||
-            rule.target <= checkPeriodMostDays(period),
-      );
+  /// Whether these fields make a check some form would save (FG): a
+  /// one-time check has both days and a date start, a last day is never
+  /// before a date start, and the shape holds every target of [rules].
+  /// Only the fields' own problems count: a category gone or a pattern
+  /// spent is no fault of theirs, and the form says those once it opens. A
+  /// days rule alone is judged, so no number reader is built inside the
+  /// store's transaction.
+  static bool _formWouldSave({
+    required TargetPeriod period,
+    required int every,
+    required bool once,
+    required CheckStart start,
+    required DateTime? startDay,
+    required DateTime? endDay,
+    required List<CheckRule> rules,
+    required DateTime createdAt,
+  }) {
+    if (once &&
+        (startDay == null || endDay == null || start != CheckStart.date)) {
+      return false;
+    }
+    if (start == CheckStart.date &&
+        startDay != null &&
+        endDay != null &&
+        endDay.isBefore(startDay)) {
+      return false;
+    }
+    final most = checkPeriodMostDays(
+      _shapeOf(
+        period: period,
+        every: every,
+        once: once,
+        startDay: startDay,
+        endDay: endDay,
+        createdAt: createdAt,
+      ),
+    );
+    return rules.every(
+      (rule) => rule.measure != CheckMeasure.days || rule.target <= most,
+    );
+  }
 
   /// The left-out days once the period from [start] to [end] is left out
   /// ([leaveOut]) or counted again (N, EI): left out, its start joins the
@@ -400,11 +608,15 @@ class CalendarCheck extends Equatable {
     String? id,
     String? name,
     TargetPeriod? period,
+    int? every,
+    bool? once,
     CheckMatch? match,
     List<CheckRule>? rules,
     CheckStart? start,
     DateTime? startDay,
     bool clearStartDay = false,
+    DateTime? endDay,
+    bool clearEndDay = false,
     Set<DateTime>? excused,
     CheckNotice? result,
     CheckNotice? reminder,
@@ -416,10 +628,13 @@ class CalendarCheck extends Equatable {
       id: id ?? this.id,
       name: name ?? this.name,
       period: period ?? this.period,
+      every: every ?? this.every,
+      once: once ?? this.once,
       match: match ?? this.match,
       rules: rules ?? this.rules,
       start: start ?? this.start,
       startDay: clearStartDay ? null : (startDay ?? this.startDay),
+      endDay: clearEndDay ? null : (endDay ?? this.endDay),
       excused: excused ?? this.excused,
       result: result ?? this.result,
       reminder: reminder ?? this.reminder,
@@ -452,21 +667,35 @@ class CalendarCheck extends Equatable {
   static const String _on = 'on';
   static const String _offset = 'offset';
   static const String _minute = 'minute';
+  static const String _every = 'every';
+  static const String _once = 'once';
+  static const String _endDay = 'endDay';
 
   /// The stored blob (§4.2): everything but the row's own columns. Sets are
   /// written sorted so one check always writes one blob, and a whole-number
   /// target as an int so `5` never reads back as `5.0` on another platform.
-  String encodePayload() => jsonEncode({
-    _v: payloadVersion,
-    _period: period.name,
-    _match: match.name,
-    _start: start.name,
-    _startDay: startDay == null ? null : dayKey(startDay!),
-    _rules: [for (final rule in rules) _encodeRule(rule)],
-    _excused: [for (final day in excused) dayKey(day)]..sort(),
-    _result: _encodeNotice(result),
-    _reminder: _encodeNotice(reminder),
-  });
+  ///
+  /// [every], [once] and [endDay] follow the reminder, each only when it
+  /// says something, and only then is the blob version 2 (EY): a check
+  /// that uses none of them writes version 1's bytes, so an older build
+  /// still edits it and an unchanged check re-encodes to what is stored.
+  String encodePayload() {
+    final usesCustom = every > 1 || once || endDay != null;
+    return jsonEncode({
+      _v: usesCustom ? payloadVersion : _plainVersion,
+      _period: period.name,
+      _match: match.name,
+      _start: start.name,
+      _startDay: startDay == null ? null : dayKey(startDay!),
+      _rules: [for (final rule in rules) _encodeRule(rule)],
+      _excused: [for (final day in excused) dayKey(day)]..sort(),
+      _result: _encodeNotice(result),
+      _reminder: _encodeNotice(reminder),
+      if (every > 1) _every: every,
+      if (once) _once: true,
+      if (endDay case final day?) _endDay: dayKey(day),
+    });
+  }
 
   static Map<String, Object?> _encodeRule(CheckRule rule) => {
     _cats: rule.categoryIds.toList()..sort(),
@@ -504,22 +733,30 @@ class CalendarCheck extends Equatable {
   /// - **absent** (or JSON `null`) → its default: `startDay` none,
   ///   `contains` no filter, `num` none, `threshold` 0, `excused` none, a
   ///   notice off, its `on` false, `offset` 0, `minute`
-  ///   [kDefaultAlertDayMinute]. The fields without a default — `v`,
-  ///   `period`, `match`, `start`, `rules`, and per rule `cats`, `measure`,
-  ///   `cmp`, `target`, and per `num` `mode`, `key`, `use` — are required,
-  ///   and a missing one is the next case.
+  ///   [kDefaultAlertDayMinute], `every` 1, `once` false, `endDay` none.
+  ///   The fields without a default — `v`, `period`, `match`, `start`,
+  ///   `rules`, and per rule `cats`, `measure`, `cmp`, `target`, and per
+  ///   `num` `mode`, `key`, `use` — are required, and a missing one is the
+  ///   next case.
   /// - **present with the wrong type, an entry of the wrong type, or an
   ///   unknown enum name** → the check is unreadable: a placeholder with
   ///   [isReadable] and [enabled] false, never judged, never written back,
   ///   deletable. So are a `v` outside `1..payloadVersion`, no rule or more
   ///   than [CheckMetrics.maxRules], a `cats` entry that is not a non-empty
-  ///   string, an `excused` entry that is not a `yyyy-MM-dd` day, a
-  ///   `number` rule without its `num`, and a date start without its day.
+  ///   string, an `excused` or `endDay` that is not a `yyyy-MM-dd` day, a
+  ///   `number` rule without its `num`, a date start without its day, and a
+  ///   one-time check without `startDay` or `endDay`, with a start other
+  ///   than a date, or with its last day before its first.
   /// - **a number outside its range** → clamped, since limits may differ
   ///   between builds: targets and thresholds to `0..targetMax`, the minute
-  ///   to the day, the offsets to their kind's range; left-out days past
-  ///   [CheckMetrics.maxExcused] keep the newest.
-  /// - **present and well-formed** → read. An unknown key is ignored.
+  ///   to the day, the offsets to their kind's range under the decoded
+  ///   shape, `every` to `1..` [CheckMetrics.everyMaxOf] its unit; left-out
+  ///   days past [CheckMetrics.maxExcused] keep the newest.
+  /// - **present and well-formed** → read. An unknown key is ignored, and a
+  ///   version-1 payload reads `every`, `once` and `endDay` as unknown keys.
+  ///   A repeating check whose last day is before its start, and a custom
+  ///   length without `startDay`, are read (FH): the engine judges no
+  ///   period of the first and counts the second from the day it was made.
   factory CalendarCheck.fromRow({
     required String id,
     required String name,
@@ -542,6 +779,26 @@ class CalendarCheck extends Equatable {
       if (start == CheckStart.date && startDay == null) {
         throw const _Unreadable('a date start without its day');
       }
+      var every = 1;
+      var once = false;
+      DateTime? endDay;
+      if (v > _plainVersion) {
+        every = _optional<int>(
+          json[_every],
+          1,
+          'every',
+        ).clamp(1, CheckMetrics.everyMaxOf(period));
+        once = _optional<bool>(json[_once], false, 'once');
+        final rawEndDay = json[_endDay];
+        endDay = rawEndDay == null ? null : _day(rawEndDay);
+        if (once &&
+            (start != CheckStart.date ||
+                startDay == null ||
+                endDay == null ||
+                endDay.isBefore(startDay))) {
+          throw const _Unreadable('a one-time timeframe without both days');
+        }
+      }
       final rawRules = json[_rules];
       if (rawRules is! List ||
           rawRules.isEmpty ||
@@ -552,15 +809,27 @@ class CalendarCheck extends Equatable {
         id: id,
         name: name,
         period: period,
+        every: every,
+        once: once,
         match: _enum(CheckMatch.values, json[_match]),
         rules: List.unmodifiable(rawRules.map(_decodeRule)),
         start: start,
         startDay: startDay,
+        endDay: endDay,
         excused: _decodeExcused(json[_excused]),
         result: _decodeNotice(json[_result], CheckNotice.maxResultOffset),
         reminder: _decodeNotice(
           json[_reminder],
-          CheckNotice.maxReminderOffset(period),
+          CheckNotice.maxReminderOffset(
+            _shapeOf(
+              period: period,
+              every: every,
+              once: once,
+              startDay: startDay,
+              endDay: endDay,
+              createdAt: createdAt,
+            ),
+          ),
         ),
         enabled: enabled,
         sortOrder: sortOrder,
@@ -696,10 +965,13 @@ class CalendarCheck extends Equatable {
     id,
     name,
     period,
+    every,
+    once,
     match,
     rules,
     start,
     startDay,
+    endDay,
     excused,
     result,
     reminder,

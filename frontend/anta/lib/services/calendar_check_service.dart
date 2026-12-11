@@ -12,6 +12,7 @@ import '../database/daos/calendar_check_dao.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/calendar_check.dart';
+import '../utils/calendar_check_periods.dart';
 import 'alert_scheduler.dart';
 
 /// What a write to a stored check came to ([CalendarCheckService.save],
@@ -292,15 +293,33 @@ class CalendarCheckService {
   /// week's words (DZ) — or when the set would not change; refused past
   /// [CheckMetrics.maxExcused], where the store would keep the newest days
   /// and drop this one or the oldest unsaid (CV).
+  ///
+  /// A custom length is judged per the same kind only while [start] to
+  /// [end] is still one of its periods: a length or a first day edited
+  /// elsewhere moves the blocks under an open sheet. A one-time check is
+  /// never left out (FE): its one period is the whole check.
+  ///
+  /// [kind] is `covariant` so a fake store written when it was a
+  /// `TargetPeriod` still overrides this.
   Future<CheckWriteOutcome> leaveOut(
     String id, {
     required DateTime start,
     required DateTime end,
     required bool leaveOut,
-    required TargetPeriod kind,
+    required covariant PeriodShape kind,
   }) {
     return _rewrite(id, (stored) {
-      if (stored.period != kind) return _unchanged;
+      final shape = stored.shape;
+      if (shape != kind || shape.isOnce) return _unchanged;
+      if (!shape.isCalendar) {
+        final periods = CalendarCheckPeriods.of(
+          stored,
+          weekStart: start.weekday,
+        );
+        if (periods.startOf(start) != start || periods.endOf(start) != end) {
+          return _unchanged;
+        }
+      }
       final excused = stored.excusedWith(
         start: start,
         end: end,

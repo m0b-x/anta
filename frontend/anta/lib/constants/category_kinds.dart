@@ -123,12 +123,36 @@ enum TargetKind {
   }
 }
 
+/// A period's kind as a calendar check counts it: [every] [unit]s, or one
+/// timeframe of [onceDays] days judged once
+/// (`docs/calendar-checks-roadmap.md` EZ). [TargetPeriod] implements it, so
+/// the one calendar unit every older caller hands where a kind is asked is
+/// still the whole answer, and a calendar check's shape is that very value.
+abstract interface class PeriodShape {
+  TargetPeriod get unit;
+
+  /// How many [unit]s one period holds; 1 for a calendar unit.
+  int get every;
+
+  /// The days of a one-time timeframe, or null for a repeating period.
+  int? get onceDays;
+}
+
 /// The calendar period a target is counted over. Persisted by [name].
-enum TargetPeriod {
+enum TargetPeriod implements PeriodShape {
   day,
   week,
   month,
   year;
+
+  @override
+  TargetPeriod get unit => this;
+
+  @override
+  int get every => 1;
+
+  @override
+  int? get onceDays => null;
 
   /// The period stored as [key], or null for a key this build does not know.
   static TargetPeriod? parse(String? key) {
