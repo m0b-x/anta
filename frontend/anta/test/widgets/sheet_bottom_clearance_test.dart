@@ -1503,6 +1503,11 @@ void main() {
   });
 
   testWidgets('the filter sheet clears the navigation bar', (tester) async {
+    // The sheet resolves the saved filters before its route opens; bound to
+    // this test's in-memory database so that read lands.
+    FilterPresetService.reset();
+    addTearDown(FilterPresetService.reset);
+    await FilterPresetService.forTesting(db);
     sizeSurfaceWithNavBar(tester);
     await openFrom(
       tester,

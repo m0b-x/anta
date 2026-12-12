@@ -27,6 +27,7 @@ import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/filter_preset_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
@@ -74,6 +75,10 @@ void main() {
     SettingsService.reset();
     testDb = await openTestDatabase();
     SettingsService.forTesting(testDb);
+    // The Filters sheet resolves the saved filters before its route opens,
+    // and a first read under the fake clock never lands.
+    FilterPresetService.reset();
+    await FilterPresetService.forTesting(testDb);
 
     final service = await CalendarEventService.getInstance();
     await service.tombstoneAll();
@@ -108,6 +113,7 @@ void main() {
     await bloc.close();
     await importExportBloc.close();
     SettingsService.reset();
+    FilterPresetService.reset();
     await testDb.close();
   });
 

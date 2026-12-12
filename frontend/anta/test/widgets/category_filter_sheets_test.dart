@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
@@ -773,7 +774,14 @@ void main() {
 
       await tap(tester, id(SemanticsIds.filterSavedFilter));
       expect(find.byType(FilterPresetSheet), findsOneWidget);
-      await tap(tester, find.text('Training'));
+      // In the list, not the chip of the same name under it.
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(FilterPresetSheet),
+          matching: find.text('Training'),
+        ),
+      );
 
       expect(find.byType(FilterPresetSheet), findsNothing);
       expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
@@ -1129,6 +1137,259 @@ void main() {
         await tap(tester, id(SemanticsIds.filterCategories));
         expect(find.text('FROM MARIA'), findsNothing);
         expect(pickerRow('Pilates'), findsNothing);
+      });
+    });
+
+    // The owner tapped Categories meaning Saved filters (2026-12-12): the
+    // saved filters get a section label and, above the unchanged row, chips
+    // that fill the draft in one tap while Apply still confirms.
+    group('saved-filter chips', () {
+      Finder chipId(int i) => id(SemanticsIds.filterSavedChip(i));
+
+      FormChip chip(WidgetTester tester, int i) => tester.widget<FormChip>(
+        find.ancestor(of: chipId(i), matching: find.byType(FormChip)),
+      );
+
+      /// [count] presets P1, P2… in saved order, each by one priority (the
+      /// sixth by Highest and Missed, so it differs from the first).
+      Future<List<CalendarGridFilters>> seedPresets(int count) async {
+        final filters = [
+          for (var i = 1; i <= count; i++)
+            CalendarGridFilters(
+              priorities: {(i - 1) % 5 + 1},
+              missedOnly: i > 5,
+            ),
+        ];
+        for (var i = 0; i < count; i++) {
+          await service.create(name: 'P${i + 1}', filters: filters[i]);
+        }
+        return filters;
+      }
+
+      testWidgets('no presets: the label and the row, no chip row', (
+        tester,
+      ) async {
+        seed(3);
+        await open(tester, CalendarGridFilters.none);
+
+        expect(find.text('SAVED FILTERS'), findsOneWidget);
+        expect(id(SemanticsIds.filterSavedFilter), findsOneWidget);
+        expect(chipId(0), findsNothing);
+        expect(find.byType(FormChipRow), findsNothing);
+        // The label heads the body, above the Events section.
+        expect(
+          tester.getRect(find.text('SAVED FILTERS')).bottom,
+          lessThan(tester.getRect(id(SemanticsIds.filterSavedFilter)).top),
+        );
+      });
+
+      testWidgets('six presets: the first four as chips, in saved order, '
+          'above the row', (tester) async {
+        seed(3);
+        await seedPresets(6);
+        await open(tester, CalendarGridFilters.none);
+
+        for (var i = 0; i < 4; i++) {
+          expect(chip(tester, i).label, 'P${i + 1}');
+          expect(chip(tester, i).selected, isFalse);
+          expect(chip(tester, i).singleLine, isTrue);
+        }
+        expect(chipId(4), findsNothing);
+        expect(
+          tester.getRect(chipId(3)).bottom,
+          lessThanOrEqualTo(
+            tester.getRect(id(SemanticsIds.filterSavedFilter)).top,
+          ),
+        );
+        // The row is today's: None, its bookmark inert on an empty draft.
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(bookmark(tester).onPressed, isNull);
+      });
+
+      testWidgets('a draft matching the second preset selects its chip', (
+        tester,
+      ) async {
+        seed(3);
+        final filters = await seedPresets(6);
+        await open(tester, filters[1]);
+
+        expect([for (var i = 0; i < 4; i++) chip(tester, i).selected], [
+          false,
+          true,
+          false,
+          false,
+        ]);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'P2');
+      });
+
+      testWidgets('a draft matching the sixth preset takes the last slot, '
+          'selected', (tester) async {
+        seed(3);
+        final filters = await seedPresets(6);
+        await open(tester, filters[5]);
+
+        expect([for (var i = 0; i < 4; i++) chip(tester, i).label], [
+          'P1',
+          'P2',
+          'P3',
+          'P6',
+        ]);
+        expect(chip(tester, 3).selected, isTrue);
+        expect(chipId(4), findsNothing);
+      });
+
+      testWidgets('a chip fills the draft over the panel preference and '
+          'Apply pops it', (tester) async {
+        seed(3);
+        final filters = await seedPresets(6);
+        final applied = await open(
+          tester,
+          const CalendarGridFilters(missedOnly: true, panelShowsAll: true),
+        );
+
+        await tap(tester, chipId(1));
+
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        expect(applied.returned, isFalse);
+        expect(chip(tester, 1).selected, isTrue);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'P2');
+        expect(row(tester, SemanticsIds.filterPriority).value, 'High');
+        expect(switchRow(tester, SemanticsIds.filterPanelAll).value, isTrue);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, filters[1].copyWith(panelShowsAll: true));
+      });
+
+      testWidgets('tapping the selected chip changes nothing', (tester) async {
+        seed(3);
+        final filters = await seedPresets(3);
+        final applied = await open(tester, filters[2]);
+
+        await tap(tester, chipId(2));
+
+        expect(chip(tester, 2).selected, isTrue);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'P3');
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, filters[2]);
+      });
+
+      testWidgets('a preset saved from the bookmark appears as a chip at '
+          'once, selected', (tester) async {
+        seed(3);
+        await seedPresets(4);
+        await open(tester, const CalendarGridFilters(moneyOnly: true));
+
+        await tap(tester, id(SemanticsIds.filterSave));
+        await tester.enterText(find.byType(TextField), 'Money');
+        await tap(tester, find.text('Save'));
+
+        expect(chip(tester, 3).label, 'Money');
+        expect(chip(tester, 3).selected, isTrue);
+      });
+
+      testWidgets('a long name stays on one line, its chip at most half the '
+          'row', (tester) async {
+        seed(3);
+        const long = 'Every training session that I missed in the last season';
+        await service.create(name: long, filters: missedOnly);
+        await service.create(name: 'Short', filters: tracked);
+        await open(tester, CalendarGridFilters.none);
+
+        final run = tester.getSize(
+          find.descendant(
+            of: find.byType(FormChipRow),
+            matching: find.byType(Wrap),
+          ),
+        );
+        final half =
+            (run.width - FormMetrics.chipSpacing) /
+            FormMetrics.savedFilterChipsPerRunMin;
+        expect(
+          tester.getSize(find.byType(FormChip).first).width,
+          lessThanOrEqualTo(half + 0.01),
+        );
+        final text = find.text(long);
+        expect(tester.widget<Text>(text).maxLines, 1);
+        expect(
+          tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+          isTrue,
+        );
+        // Both chips share the one run.
+        expect(tester.getRect(chipId(0)).top, tester.getRect(chipId(1)).top);
+      });
+
+      testWidgets('a sandbox has no label, no chips and no row', (
+        tester,
+      ) async {
+        seed(3);
+        await seedPresets(3);
+        await open(tester, CalendarGridFilters.none, sandbox: true);
+
+        expect(find.text('SAVED FILTERS'), findsNothing);
+        expect(chipId(0), findsNothing);
+        expect(find.byType(FormChipRow), findsNothing);
+        expect(id(SemanticsIds.filterSavedFilter), findsNothing);
+      });
+
+      testWidgets('at text scale 2.0 in German on a 360 × 780 phone the four '
+          'chips take two runs and nothing overflows', (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(360, 780);
+        seed(3);
+        for (final name in const [
+          'Krafttraining',
+          'Arzttermine und Behandlungen',
+          'Wichtig',
+          'Geburtstage der Familie',
+          'Fünfter',
+        ]) {
+          await service.create(
+            name: name,
+            filters: CalendarGridFilters(
+              priorities: {name.length % 5 + 1},
+              hiddenCategoryIds: {name},
+            ),
+          );
+        }
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('de'),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2.0)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => CalendarFilterSheet.show(
+                    context,
+                    filters: CalendarGridFilters.none,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(FormChip), findsNWidgets(4));
+        final tops = {
+          for (var i = 0; i < 4; i++) tester.getRect(chipId(i)).top,
+        };
+        expect(tops, hasLength(2));
+        expect(id(SemanticsIds.filterCategories), findsOneWidget);
       });
     });
 

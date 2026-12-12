@@ -414,6 +414,17 @@ abstract final class FormMetrics {
   );
   static const double chipSpacing = 8;
 
+  /// How many saved filters the Filters sheet offers as chips above its
+  /// Saved filter row. Four at half a row each is never more than two runs,
+  /// German at text scale 2.0 included, so Categories below stays in the
+  /// thumb's reach; the rest are one tap away in the saved filters' list.
+  static const int savedFilterChipCount = 4;
+
+  /// The fewest saved-filter chips a run must hold: each chip is clamped to
+  /// this share of the row, so a long name ellipsizes rather than taking a
+  /// run to itself and pushing the rows below down.
+  static const int savedFilterChipsPerRunMin = 2;
+
   static const double menuRowHeight = 44;
   static const double menuIconSize = 20;
   static const double menuRadius = 12;

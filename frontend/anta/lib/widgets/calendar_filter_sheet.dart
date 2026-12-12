@@ -13,6 +13,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart';
+import '../models/calendar_filter_preset.dart';
 import '../models/calendar_grid_filters.dart';
 import '../models/partner_look.dart';
 import '../models/upcoming_agenda_filters.dart';
@@ -51,20 +52,28 @@ class CalendarFilterSheet extends StatefulWidget {
   final CalendarGridFilters initialFilters;
 
   /// The calendar guide's demos filter throwaway events: the saved filters
-  /// are the owner's list, so the Saved filter row and its bookmark are left
-  /// out, and the category picker opens without its Create row. Apply still
-  /// returns the draft.
+  /// are the owner's list, so the Saved filters section (its chips, the Saved
+  /// filter row and its bookmark) is left out, and the category picker opens
+  /// without its Create row. Apply still returns the draft.
   final bool sandbox;
 
   /// The page's look for a partner's events, handed to the category
   /// picker's "From {name}" group so its avatars match the grid's.
   final PartnerLook partnerLook;
 
+  /// The saved filters, resolved by [show] before the route opens so the
+  /// first frame already holds the chips and nothing moves while the sheet
+  /// slides in. Null when the table would not open (or in a sandbox): the
+  /// sheet's whole job is editing filters, so that only costs the chips, the
+  /// Saved filter row its name and its bookmark.
+  final FilterPresetService? presets;
+
   const CalendarFilterSheet({
     super.key,
     required this.initialFilters,
     this.sandbox = false,
     this.partnerLook = const PartnerLook(),
+    this.presets,
   });
 
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
@@ -74,7 +83,17 @@ class CalendarFilterSheet extends StatefulWidget {
     required CalendarGridFilters filters,
     bool sandbox = false,
     PartnerLook partnerLook = const PartnerLook(),
-  }) {
+  }) async {
+    // Nothing in a sandbox reads the presets, so the service is never opened.
+    FilterPresetService? presets;
+    if (!sandbox) {
+      try {
+        presets = await FilterPresetService.getInstance();
+      } catch (e) {
+        debugPrint('[CalendarFilterSheet] Preset load failed: $e');
+      }
+      if (!context.mounted) return null;
+    }
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<CalendarGridFilters>(
       context: context,
@@ -87,8 +106,8 @@ class CalendarFilterSheet extends StatefulWidget {
           top: Radius.circular(FormMetrics.sheetRadius),
         ),
       ),
-      // A sub-sheet opened while this one is still sliding in, or while its
-      // presets are still loading, covers it before it has settled.
+      // A sub-sheet opened while this one is still sliding in covers it
+      // before it has settled.
       builder: (context) => FormSheetSemanticsRefresh(
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -100,6 +119,7 @@ class CalendarFilterSheet extends StatefulWidget {
             initialFilters: filters,
             sandbox: sandbox,
             partnerLook: partnerLook,
+            presets: presets,
           ),
         ),
       ),
@@ -133,7 +153,7 @@ class _Trait {
 class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   late CalendarGridFilters _draft;
 
-  FilterPresetService? _presets;
+  FilterPresetService? get _presets => widget.presets;
 
   /// The name of the saved preset holding **exactly** the current draft, or
   /// `null`. Drives the Saved filter row's value, its bookmark's icon, tooltip
@@ -156,9 +176,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   void initState() {
     super.initState();
     _draft = widget.initialFilters;
+    _savedName = _presets?.matching(_draft)?.name;
     _bodyScroll.addListener(_onBodyScroll);
-    // Nothing in a sandbox reads the presets, so the service is never opened.
-    if (!widget.sandbox) _loadPresets();
   }
 
   @override
@@ -172,22 +191,6 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   void _onBodyScroll() {
     final scrolled = _bodyScroll.hasClients && _bodyScroll.offset > 0;
     if (_headerScrolled.value != scrolled) _headerScrolled.value = scrolled;
-  }
-
-  /// Resolved lazily and tolerated when it fails: the sheet's whole job is
-  /// editing filters, and a preset table that would not open must not take
-  /// that away — it only costs the Saved filter row its name and its bookmark.
-  Future<void> _loadPresets() async {
-    try {
-      final service = await FilterPresetService.getInstance();
-      if (!mounted) return;
-      setState(() {
-        _presets = service;
-        _savedName = service.matching(_draft)?.name;
-      });
-    } catch (e) {
-      debugPrint('[CalendarFilterSheet] Preset load failed: $e');
-    }
   }
 
   Set<String> get _hidden => _draft.hiddenCategoryIds;
@@ -288,6 +291,56 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     }
     setState(() => _savedName = _presets?.matching(_draft)?.name);
   });
+
+  /// A chip fills the draft as a pick in the list does, and Apply still
+  /// confirms. The chip already selected changes nothing: the draft is that
+  /// preset already.
+  void _pickChip(CalendarFilterPreset preset) {
+    if (_presets?.matching(_draft)?.id == preset.id) return;
+    _update(FilterPresetSheet.applied(preset, _draft));
+  }
+
+  /// The first [FormMetrics.savedFilterChipCount] presets in their saved
+  /// order. A draft matching one further down takes the last slot, so a
+  /// matching draft always shows its chip selected and a preset saved from
+  /// here appears at once.
+  List<CalendarFilterPreset> _chipPresets(CalendarFilterPreset? match) {
+    final all = _presets?.presets ?? const <CalendarFilterPreset>[];
+    final shown = all.take(FormMetrics.savedFilterChipCount).toList();
+    if (match != null && !shown.any((preset) => preset.id == match.id)) {
+      shown.last = match;
+    }
+    return shown;
+  }
+
+  Widget _savedChips(List<CalendarFilterPreset> chips, String? selectedId) {
+    const perRun = FormMetrics.savedFilterChipsPerRunMin;
+    return FormChipRow(
+      indented: false,
+      chips: [
+        for (final (index, preset) in chips.indexed)
+          // A `Wrap` hands each chip the run's whole width, so the clamp is
+          // read off the chip's own constraints.
+          LayoutBuilder(
+            builder: (context, constraints) => ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth:
+                    (constraints.maxWidth -
+                        FormMetrics.chipSpacing * (perRun - 1)) /
+                    perRun,
+              ),
+              child: FormChip(
+                label: preset.name,
+                selected: preset.id == selectedId,
+                singleLine: true,
+                identifier: SemanticsIds.filterSavedChip(index),
+                onTap: () => _pickChip(preset),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 
   /// Opens the multi-select picker over the categories currently shown.
   ///
@@ -525,6 +578,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     final partner = _partner;
     final categories = partner.isEmpty ? mine : [...mine, ...partner];
     final savedName = _savedName;
+    final match = _presets?.matching(_draft);
+    final chips = _chipPresets(match);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -560,9 +615,12 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (!widget.sandbox)
+                  if (!widget.sandbox) ...[
+                    FormSectionLabel(text: l10n.filterPresetsTitle),
                     FormRowGroup(
                       children: [
+                        if (chips.isNotEmpty)
+                          _savedChips(chips, match?.id),
                         // The row names the lens the draft matches and opens
                         // the list; its bookmark saves the draft. Nothing to
                         // save while nothing is filtered, and nothing to save
@@ -588,6 +646,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         ),
                       ],
                     ),
+                  ],
                   FormSectionLabel(text: l10n.calendarFilterSectionEvents),
                   FormRowGroup(
                     children: [
