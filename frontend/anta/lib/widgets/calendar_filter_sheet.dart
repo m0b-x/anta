@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -63,10 +64,15 @@ class CalendarFilterSheet extends StatefulWidget {
 
   /// The saved filters, resolved by [show] before the route opens so the
   /// first frame already holds the chips and nothing moves while the sheet
-  /// slides in. Null when the table would not open (or in a sandbox): the
-  /// sheet's whole job is editing filters, so that only costs the chips, the
-  /// Saved filter row its name and its bookmark.
+  /// slides in. Null when they were not ready in time, and the sheet loads
+  /// them itself; never read in a sandbox.
   final FilterPresetService? presets;
+
+  /// Where the sheet resolves the saved filters; a suite swaps in a load
+  /// that fails or never lands.
+  @visibleForTesting
+  static Future<FilterPresetService> Function() presetService =
+      FilterPresetService.getInstance;
 
   const CalendarFilterSheet({
     super.key,
@@ -85,10 +91,16 @@ class CalendarFilterSheet extends StatefulWidget {
     PartnerLook partnerLook = const PartnerLook(),
   }) async {
     // Nothing in a sandbox reads the presets, so the service is never opened.
+    // A bounded wait: the page's sheet guard is held across it, and a load
+    // that stalls must cost the chips their first frame, not the sheet.
     FilterPresetService? presets;
     if (!sandbox) {
       try {
-        presets = await FilterPresetService.getInstance();
+        presets = await presetService().timeout(
+          AppConstants.filterPresetOpenWait,
+        );
+      } on TimeoutException {
+        debugPrint('[CalendarFilterSheet] Presets not ready; loading late');
       } catch (e) {
         debugPrint('[CalendarFilterSheet] Preset load failed: $e');
       }
@@ -106,8 +118,8 @@ class CalendarFilterSheet extends StatefulWidget {
           top: Radius.circular(FormMetrics.sheetRadius),
         ),
       ),
-      // A sub-sheet opened while this one is still sliding in covers it
-      // before it has settled.
+      // A sub-sheet opened while this one is still sliding in, or while its
+      // presets are still loading, covers it before it has settled.
       builder: (context) => FormSheetSemanticsRefresh(
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -153,13 +165,11 @@ class _Trait {
 class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   late CalendarGridFilters _draft;
 
-  FilterPresetService? get _presets => widget.presets;
-
-  /// The name of the saved preset holding **exactly** the current draft, or
-  /// `null`. Drives the Saved filter row's value, its bookmark's icon, tooltip
-  /// and disabled state, so the answer to "have I already saved this?" is on
-  /// screen rather than something the user has to remember.
-  String? _savedName;
+  /// Read afresh in every build, never copied out: the row's name, its
+  /// bookmark and the chips all ask it about the draft in that build, so
+  /// a list that changed underneath (a sync, the saved filters' sub-sheet)
+  /// can never show a selected chip beside a row that reads None.
+  FilterPresetService? _presets;
 
   /// Guards the sheet's own sub-routes — the four sub-sheets and the save
   /// dialog — against a double tap pushing two identical copies, which reads
@@ -176,8 +186,9 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   void initState() {
     super.initState();
     _draft = widget.initialFilters;
-    _savedName = _presets?.matching(_draft)?.name;
+    _presets = widget.presets;
     _bodyScroll.addListener(_onBodyScroll);
+    if (_presets == null && !widget.sandbox) _loadPresets();
   }
 
   @override
@@ -193,16 +204,23 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     if (_headerScrolled.value != scrolled) _headerScrolled.value = scrolled;
   }
 
+  /// The late path, when [CalendarFilterSheet.show] did not have the saved
+  /// filters in time: tolerated when it fails, since the sheet's whole job
+  /// is editing filters, and a preset table that would not open only costs
+  /// the chips, the Saved filter row its name and its bookmark.
+  Future<void> _loadPresets() async {
+    try {
+      final service = await CalendarFilterSheet.presetService();
+      if (!mounted) return;
+      setState(() => _presets = service);
+    } catch (e) {
+      debugPrint('[CalendarFilterSheet] Preset load failed: $e');
+    }
+  }
+
   Set<String> get _hidden => _draft.hiddenCategoryIds;
 
-  void _update(CalendarGridFilters next) {
-    setState(() {
-      _draft = next;
-      // Re-resolved on every edit, not just on save: a draft that drifts back
-      // onto a saved combination should show as saved again.
-      _savedName = _presets?.matching(next)?.name;
-    });
-  }
+  void _update(CalendarGridFilters next) => setState(() => _draft = next);
 
   /// Runs [open] unless a sub-route is already up.
   Future<void> _guarded(Future<void> Function() open) async {
@@ -257,7 +275,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
         _report(l10n.filterPresetLimitReached(FilterPresetService.maxPresets));
         return;
       }
-      setState(() => _savedName = saved.name);
+      // The list grew: the build reads the row's name and the chips off it.
+      setState(() {});
       _report(l10n.filterPresetSaved(saved.name));
     });
   }
@@ -279,9 +298,9 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   void _reset() => _update(_draft.cleared());
 
   /// Opens the saved filters over the draft. A pick — a preset, or "No
-  /// filter" — replaces the draft; a dismissal changes nothing but the name
-  /// the row reads, which is re-resolved because the list may have been
-  /// renamed or pruned while the sheet was up.
+  /// filter" — replaces the draft; a dismissal changes nothing but what the
+  /// row and the chips read, rebuilt because the list may have been renamed
+  /// or pruned while the sheet was up.
   Future<void> _openPresets() => _guarded(() async {
     final picked = await FilterPresetSheet.show(context, current: _draft);
     if (!mounted) return;
@@ -289,14 +308,20 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       _update(picked);
       return;
     }
-    setState(() => _savedName = _presets?.matching(_draft)?.name);
+    setState(() {});
   });
 
+  /// Whether the draft is [preset]'s filter — each chip asks for itself, so
+  /// two presets saved over the same filter both read as selected. Lens
+  /// against lens, as [FilterPresetService.matching] compares.
+  bool _isDraft(CalendarFilterPreset preset) =>
+      preset.filters.lens == _draft.lens;
+
   /// A chip fills the draft as a pick in the list does, and Apply still
-  /// confirms. The chip already selected changes nothing: the draft is that
-  /// preset already.
+  /// confirms. A selected chip changes nothing: the draft is that preset
+  /// already.
   void _pickChip(CalendarFilterPreset preset) {
-    if (_presets?.matching(_draft)?.id == preset.id) return;
+    if (_isDraft(preset)) return;
     _update(FilterPresetSheet.applied(preset, _draft));
   }
 
@@ -313,33 +338,124 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     return shown;
   }
 
-  Widget _savedChips(List<CalendarFilterPreset> chips, String? selectedId) {
+  /// The chips as one `Wrap` under one width read: the row's own `Wrap`
+  /// hands its one child the run's whole width. Each chip is clamped to an
+  /// equal share of [FormMetrics.savedFilterChipsPerRunMin], and the row
+  /// keeps the height of the most runs it can take whichever preset holds
+  /// the last slot — a later preset matching the draft takes it, and a row
+  /// that went from one run to two would move every row below it by a run
+  /// under the finger.
+  Widget _savedChips(List<CalendarFilterPreset> chips) {
     const perRun = FormMetrics.savedFilterChipsPerRunMin;
     return FormChipRow(
       indented: false,
       chips: [
-        for (final (index, preset) in chips.indexed)
-          // A `Wrap` hands each chip the run's whole width, so the clamp is
-          // read off the chip's own constraints.
-          LayoutBuilder(
-            builder: (context, constraints) => ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth:
-                    (constraints.maxWidth -
-                        FormMetrics.chipSpacing * (perRun - 1)) /
-                    perRun,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            // Floored, so two clamped chips and their gap never round past
+            // the run onto a second one.
+            final clamp =
+                ((constraints.maxWidth -
+                            FormMetrics.chipSpacing * (perRun - 1)) /
+                        perRun)
+                    .floorToDouble();
+            final (:runs, :runHeight) = _chipRuns(
+              context,
+              constraints.maxWidth,
+              clamp,
+            );
+            return ConstrainedBox(
+              constraints: BoxConstraints(minHeight: runs * runHeight),
+              child: Wrap(
+                spacing: FormMetrics.chipSpacing,
+                runSpacing: 0,
+                children: [
+                  for (final (index, preset) in chips.indexed)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: clamp),
+                      child: FormChip(
+                        label: preset.name,
+                        selected: _isDraft(preset),
+                        singleLine: true,
+                        identifier: SemanticsIds.filterSavedChip(index),
+                        onTap: () => _pickChip(preset),
+                      ),
+                    ),
+                ],
               ),
-              child: FormChip(
-                label: preset.name,
-                selected: preset.id == selectedId,
-                singleLine: true,
-                identifier: SemanticsIds.filterSavedChip(index),
-                onTap: () => _pickChip(preset),
-              ),
-            ),
-          ),
+            );
+          },
+        ),
       ],
     );
+  }
+
+  /// What [_chipRuns] last measured, and the inputs it measured with: the
+  /// sheet rebuilds on every draft edit, the presets list rarely changes.
+  Object? _chipRunsKey;
+  ({int runs, double runHeight})? _chipRunsMemo;
+
+  /// The runs the chip row needs at most, and the height of one: the first
+  /// chips as they stand and the last slot at the widest preset that can
+  /// take it, each laid out as [FormChip] draws its label (the ground
+  /// `Material`'s `bodyMedium` under the chip's own size and weight) and
+  /// clamped to [clamp].
+  ({int runs, double runHeight}) _chipRuns(
+    BuildContext context,
+    double maxWidth,
+    double clamp,
+  ) {
+    final all = _presets?.presets ?? const <CalendarFilterPreset>[];
+    final style = Theme.of(context).textTheme.bodyMedium!.merge(
+      const TextStyle(
+        fontSize: FormMetrics.chipFontSize,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final key = (all, maxWidth, style, scaler);
+    final memo = _chipRunsMemo;
+    if (memo != null && _chipRunsKey == key) return memo;
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      maxLines: 1,
+    );
+    double widthOf(CalendarFilterPreset preset) {
+      painter
+        ..text = TextSpan(text: preset.name, style: style)
+        ..layout();
+      return math.min(
+        clamp,
+        painter.width.ceilToDouble() + FormMetrics.chipPadding.horizontal,
+      );
+    }
+
+    const slots = FormMetrics.savedFilterChipCount;
+    final widths = [
+      for (final preset in all.take(slots - 1)) widthOf(preset),
+      if (all.length >= slots)
+        all.skip(slots - 1).map(widthOf).reduce(math.max),
+    ];
+    var runs = 1;
+    var used = 0.0;
+    for (final width in widths) {
+      if (used > 0 && used + FormMetrics.chipSpacing + width > maxWidth) {
+        runs++;
+        used = width;
+      } else {
+        used += (used > 0 ? FormMetrics.chipSpacing : 0) + width;
+      }
+    }
+    // A chip is its 32 dp body in a 48 dp target until its label's line is
+    // taller than both (`FormChip`), so a run is the tallest of the three.
+    final runHeight = math.max(
+      FormMetrics.chipTapTarget,
+      math.max(FormMetrics.chipHeight, painter.height),
+    );
+    painter.dispose();
+    _chipRunsKey = key;
+    return _chipRunsMemo = (runs: runs, runHeight: runHeight);
   }
 
   /// Opens the multi-select picker over the categories currently shown.
@@ -577,8 +693,10 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     final mine = CalendarCategories.visiblePlus(_hidden);
     final partner = _partner;
     final categories = partner.isEmpty ? mine : [...mine, ...partner];
-    final savedName = _savedName;
+    // One read for the row's name, its bookmark and the chips (see
+    // [_presets]).
     final match = _presets?.matching(_draft);
+    final savedName = match?.name;
     final chips = _chipPresets(match);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -619,8 +737,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                     FormSectionLabel(text: l10n.filterPresetsTitle),
                     FormRowGroup(
                       children: [
-                        if (chips.isNotEmpty)
-                          _savedChips(chips, match?.id),
+                        if (chips.isNotEmpty) _savedChips(chips),
                         // The row names the lens the draft matches and opens
                         // the list; its bookmark saves the draft. Nothing to
                         // save while nothing is filtered, and nothing to save

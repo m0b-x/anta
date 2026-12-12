@@ -326,6 +326,32 @@ void main() {
       expect(pushes.length, 1);
     });
 
+    /// The sheet waits for the saved filters before its route opens, so
+    /// for that wait there is no route to absorb a second tap: the page's
+    /// guard is what holds it.
+    testWidgets('a second tap while the saved filters load opens one sheet', (
+      tester,
+    ) async {
+      final service = await FilterPresetService.getInstance();
+      final pending = Completer<FilterPresetService>();
+      CalendarFilterSheet.presetService = () => pending.future;
+      addTearDown(
+        () => CalendarFilterSheet.presetService =
+            FilterPresetService.getInstance,
+      );
+      await pumpCalendar(tester);
+
+      await tester.tap(filterButton, warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(filterButton, warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 100));
+      pending.complete(service);
+      await settleSheet(tester);
+
+      expect(find.byType(CalendarFilterSheet), findsOneWidget);
+      expect(pushes.length, 1);
+    });
+
     testWidgets('a double tap on the saved-filters button opens one sheet', (
       tester,
     ) async {

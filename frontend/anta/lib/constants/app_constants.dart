@@ -131,6 +131,13 @@ class AppConstants {
   /// With this it waits its turn, for as long as the launch itself waits.
   static const Duration sqliteBusyTimeout = Duration(seconds: 5);
 
+  /// How long the calendar's Filters sheet waits for the saved filters
+  /// before its route opens. Long enough for a cold first read, so the
+  /// chips are on the first frame and nothing moves as the sheet slides in;
+  /// short enough that a stalled open (a database being renamed) never reads
+  /// as a dead button. Past it the sheet opens and loads them itself.
+  static const Duration filterPresetOpenWait = Duration(milliseconds: 300);
+
   /// How many ids one `IN (?, …)` statement binds when a DAO takes an
   /// unbounded id list. SQLite refuses a statement over
   /// `SQLITE_MAX_VARIABLE_NUMBER` (32,766 in the bundled build), and the

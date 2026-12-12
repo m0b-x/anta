@@ -37,7 +37,10 @@ expect id:filter-preset-qa-cal-preset-top "Highest, High" id:filter-preset-handl
 shot 09_saved_filters
 tap id:filter-preset-qa-cal-preset-top
 wait id:filter-apply
-expect "Top priority"
+# Read off the Saved filter row's bookmark, not the chip of the same name:
+# a node's id and its words cannot be asked together, and the bookmark is
+# the row's node that names the preset.
+expect id:filter-save 'Saved as "Top priority"'
 shot 09_filters_active
 # The seed's two presets are the chips above the Saved filter row: a chip
 # fills the draft in one tap, the way a pick in the list does.

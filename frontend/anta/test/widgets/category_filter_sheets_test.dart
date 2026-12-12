@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/app_constants.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/fasting_calendar.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -1220,6 +1223,14 @@ void main() {
           false,
         ]);
         expect(row(tester, SemanticsIds.filterSavedFilter).value, 'P2');
+        // What the calendar flow reads to tell the row from the chip: the
+        // bookmark's words, which no chip carries.
+        expect(
+          find.semantics.byPredicate(
+            (node) => node.tooltip == 'Saved as "P2"',
+          ),
+          findsOne,
+        );
       });
 
       testWidgets('a draft matching the sixth preset takes the last slot, '
@@ -1299,11 +1310,14 @@ void main() {
         await service.create(name: 'Short', filters: tracked);
         await open(tester, CalendarGridFilters.none);
 
+        // The row's own `Wrap`, which spans the run; the chips' sits in it.
         final run = tester.getSize(
-          find.descendant(
-            of: find.byType(FormChipRow),
-            matching: find.byType(Wrap),
-          ),
+          find
+              .descendant(
+                of: find.byType(FormChipRow),
+                matching: find.byType(Wrap),
+              )
+              .first,
         );
         final half =
             (run.width - FormMetrics.chipSpacing) /
@@ -1320,6 +1334,205 @@ void main() {
         );
         // Both chips share the one run.
         expect(tester.getRect(chipId(0)).top, tester.getRect(chipId(1)).top);
+      });
+
+      testWidgets('a rename in the saved filters, then a dismissal, renames '
+          'the chip', (tester) async {
+        seed(3);
+        await seedPresets(2);
+        await open(tester, CalendarGridFilters.none);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(
+          tester,
+          id(SemanticsIds.filterPresetOptions(service.presets.first.id)),
+        );
+        await tap(tester, id(SemanticsIds.filterPresetRename));
+        await tester.enterText(find.byType(TextField).last, 'Gym days');
+        await tap(tester, find.text('Save'));
+        await tap(tester, id(SemanticsIds.filterPresetClose));
+
+        expect(find.byType(FilterPresetSheet), findsNothing);
+        expect(chip(tester, 0).label, 'Gym days');
+        expect(chip(tester, 1).label, 'P2');
+      });
+
+      testWidgets('two presets over the same filter are both selected, and '
+          'tapping either changes nothing', (tester) async {
+        seed(3);
+        await service.create(name: 'Gym', filters: tracked);
+        await service.create(name: 'Training', filters: tracked);
+        final applied = await open(tester, tracked);
+
+        expect(chip(tester, 0).selected, isTrue);
+        expect(chip(tester, 1).selected, isTrue);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Gym');
+
+        await tap(tester, chipId(1));
+
+        expect(chip(tester, 0).selected, isTrue);
+        expect(chip(tester, 1).selected, isTrue);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Gym');
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, tracked);
+      });
+
+      testWidgets('the row and the chips read one source: a preset that '
+          'lands under the open sheet shows in both', (tester) async {
+        seed(3);
+        await open(tester, tracked);
+
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(chipId(0), findsNothing);
+
+        // As a sync would: into the service, not through the sheet's edit.
+        await service.create(name: 'Training', filters: tracked);
+        // A rebuild that is no edit of the draft.
+        tester.view.physicalSize = const Size(800, 1399);
+        await tester.pumpAndSettle();
+
+        expect(chip(tester, 0).selected, isTrue);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
+        expect(bookmark(tester).onPressed, isNull);
+      });
+
+      testWidgets('a later match taking the last slot never adds a run: the '
+          'rows below hold still at text scale 1.3', (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(360, 780);
+        seed(3);
+        const long = 'Missed workouts and appointments';
+        const names = ['Ab', 'Bc', 'Cd', 'De', long];
+        for (var i = 0; i < names.length; i++) {
+          await service.create(
+            name: names[i],
+            filters: CalendarGridFilters(priorities: {i + 1}),
+          );
+        }
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => CalendarFilterSheet.show(
+                    context,
+                    filters: const CalendarGridFilters(priorities: {4}),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tap(tester, find.text('open'));
+
+        Set<double> tops() => {
+          for (var i = 0; i < 4; i++) tester.getRect(chipId(i)).top,
+        };
+        expect(chip(tester, 3).label, 'De');
+        expect(tops(), hasLength(1));
+        // The row under the chips, not Categories: the row's own value is
+        // the preset's name, and a long one wraps there by the row's rule.
+        final saved = tester.getRect(id(SemanticsIds.filterSavedFilter)).top;
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(FilterPresetSheet),
+            matching: find.text(long),
+          ),
+        );
+
+        expect(chip(tester, 3).label, long);
+        expect(chip(tester, 3).selected, isTrue);
+        // The case is real: this set of chips takes two runs.
+        expect(tops(), hasLength(2));
+        expect(tester.getRect(id(SemanticsIds.filterSavedFilter)).top, saved);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a preset load that fails opens the sheet without chips', (
+        tester,
+      ) async {
+        addTearDown(
+          () => CalendarFilterSheet.presetService =
+              FilterPresetService.getInstance,
+        );
+        CalendarFilterSheet.presetService = () async =>
+            throw StateError('the table would not open');
+        seed(3);
+        await seedPresets(2);
+        final applied = await open(tester, tracked);
+
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        expect(find.text('SAVED FILTERS'), findsOneWidget);
+        expect(chipId(0), findsNothing);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, tracked);
+      });
+
+      testWidgets('a preset load past the wait opens the sheet at once, and '
+          'the chips come when it lands', (tester) async {
+        addTearDown(
+          () => CalendarFilterSheet.presetService =
+              FilterPresetService.getInstance,
+        );
+        final pending = Completer<FilterPresetService>();
+        CalendarFilterSheet.presetService = () => pending.future;
+        seed(3);
+        final filters = await seedPresets(3);
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(800, 1400);
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () =>
+                      CalendarFilterSheet.show(context, filters: filters[1]),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pump();
+
+        // Held for the wait, never longer.
+        expect(find.byType(CalendarFilterSheet), findsNothing);
+        await tester.pump(AppConstants.filterPresetOpenWait);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        expect(chipId(0), findsNothing);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+
+        pending.complete(service);
+        await tester.pumpAndSettle();
+
+        expect(chip(tester, 1).selected, isTrue);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'P2');
       });
 
       testWidgets('a sandbox has no label, no chips and no row', (
