@@ -2,8 +2,8 @@ Summary instructions for this repository (ANTA). The session that continues work
 
 1. The owner's own words: every instruction, answer and decision of the session, quoted - and for a design record in progress, each lettered decision (A, B, C... or D1, D2...) with the option that was taken.
 2. Where the work stands: the record's path, the section and the slice in progress, its status line as it reads now, what is built, what comes next, and anything written to or meant for its Deferred section.
-3. The must-not-change list of the task in progress, in full, and every other limit the owner set: files not to touch, things to ask before doing, whether to commit or push.
-4. The tree: each commit made in this session (hash and subject), the files changed and not yet committed, files created outside the repository (scratchpad paths, worktrees), and anything left running (emulator guests, background commands).
+3. The must-not-change list of the task in progress, in full, and every other limit the owner set: files not to touch, things to ask before doing, whether to commit, push or merge.
+4. The tree: the branch it is on and, for a feature, its issue and pull request numbers; each commit made in this session (hash and subject), the files changed and not yet committed, files created outside the repository (scratchpad paths, worktrees), and anything left running (emulator guests, background commands).
 5. The gate: the last analyze result and the test count lines as printed, the tree state they were run on, and any test known red or flaky.
 6. Agents: each one started - id or name, job, whether it has reported - and the findings of its report that are not yet acted on.
 7. Which skills were loaded and which record or reference sections were read, by name, so they can be loaded again instead of remembered.

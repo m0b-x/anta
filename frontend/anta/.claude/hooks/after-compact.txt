@@ -1,7 +1,7 @@
 This conversation has just been compacted. In this repository, before the next edit or command:
 
-- Skills come back cut to their first 5,000 tokens each (25,000 together, the oldest dropped), and a cut one ends with a truncation note: invoke again each skill the task still needs. A skill file over about 18 KB is always cut: `calendar-events` and `qa-emulator` today, `markdown-engine` at the edge.
+- Skills come back cut to their first 5,000 tokens each (25,000 together, the oldest dropped), and a cut one ends with a truncation note: invoke again each skill the task still needs. A skill file over about 18 KB is always cut: `calendar-events` and `qa-emulator` today, `delegation` in its last section (the agent-file facts), `markdown-engine` at the edge.
 - Path-scoped rules, and everything read from a record or a reference, are now only what the summary says of them: read the record's section and its must-not-change list again from the file before acting on them.
-- The tree is the truth: `git status --short` and `git log --oneline -5` before saying what is committed and what is not.
+- The tree is the truth: `git status -sb` and `git log --oneline -5` before saying which branch this is, what is committed and what is not.
 - An agent started before the compaction kept its own context: continue it by its id with SendMessage instead of briefing a new one.
 - If you are a subagent, your brief is now only what the summary quotes of it: work from that, and say in your report what you could no longer check.
