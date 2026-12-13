@@ -10,9 +10,20 @@ Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1
 
 ## 1. How to run this
 
-S1 to S3 have nothing left to decide: an Opus 5.5 session at `high` builds each straight from this record, one slice per session, with one `reviewer` on the slice's commit. S4 to S6 are visual: a Fable 5.2 session leads, the `designer` writes the exact look of §4.7 and §4.8 (one mock, since the structure is new) into `docs/note-charts-specs/`, the owner says yes to its lettered defaults, then one `implementer` and one `reviewer` per slice and the `design-reviewer` on the built surfaces. S7 is the `qa-runner`'s.
+Two sessions, each with a place to stop halfway. Nothing is left to decide in the first; the second holds the owner's yes on the look.
 
-Skills: `anta-context` and `flutter-principles` for every slice; `markdown-engine` for S1 (it reads through the engine's grammars, never a scanner of its own); `drift-migrations` and `l10n` for S2; `ui-language`, `l10n` and `verify` from S4 on; `qa-emulator` for S7. Read §3 and §5 before any slice, then the slice's row in §7 and the parts of §4 it names. Every slice is committed on the branch with its gate green.
+| Session | Its own model | Slices (§7) | Agents it spawns |
+| --- | --- | --- | --- |
+| **A — the data half** | Opus 5.5 at `high` | S1 → S2 → S3 → S4 | per slice one `implementer` (Opus 5.5, `high`), then one `reviewer` (Opus 5.5, `high`) on its commit |
+| **B — the visible half** | Fable 5.2 at `high` | the look → S5 → S6 → S7 → S8 | the `designer` (Opus 5.5, `high`) once; per slice one `implementer` and one `reviewer` as in A, plus the `design-reviewer` (Opus 5.5, `medium`) on the built surface; the `qa-runner` (Sonnet 5.5) for S8's pass; the `docs-writer` (Sonnet 5.5) to place S8's text |
+
+- **A session leads and does not build.** Each slice runs in its implementer's own context, so the session carries only briefs, reports and commits — which is what lets four slices share one session. A brief is the slice's row in §7, the parts of §4 it names, §3 and §5, and §6's lines for it; an `explorer` (Haiku 5.5) takes any lookup that spans files.
+- **Why the models differ.** A has no decision left, so Opus leads it at half Fable's price; when a rule of §4 turns out not to be buildable as written, it stops at the slice boundary with the question in the status line instead of deciding. B has the designer's lettered defaults, the owner's yes and the design-reviewer's findings to judge, which is the Fable lead's work.
+- **Where a session may stop.** After any slice: the commit and the status line carry the state. The natural halves are A1 (S1 and S2, pure Dart) and A2 (S3 and S4); B1 (the look and S5) and B2 (S6 to S8). S5 needs only S1, so B1 may run before A2.
+- **To start one**: "Session A (or B) of `docs/note-charts-roadmap.md`, issue #2", on the branch `feature/2-note-charts`.
+- `fable-max` runs nothing here unless the owner names it for the closing review. When an allowance runs low, `delegation` ("When an allowance runs out") says what takes a model's place.
+
+Skills: `anta-context` and `flutter-principles` for every slice; `markdown-engine` for S2 (it reads through the engine's grammars, never a scanner of its own); `drift-migrations` and `l10n` for S3; `ui-language`, `l10n` and `verify` from S5 on; `qa-emulator` for S8. Read §3 and §5 before any slice, then the slice's row in §7 and the parts of §4 it names. Every slice is committed and pushed on the branch with its gate green — the implementer runs it, and the lead does not run it again on the same tree; a review's fixes are a commit of their own.
 
 ## 2. Why
 
@@ -195,16 +206,19 @@ English, German and Romanian together (`l10n`): Charts / Diagramme / Grafice; Ch
 
 ## 7. Slices
 
-| | Slice | Builds | Proved by |
-| --- | --- | --- | --- |
-| S1 | The reader | §4.1 model and payload codec, §4.3, §4.4, §4.5 — pure Dart | unit suites: the codec's refusals and tolerances; the twelve formats in three languages and what is not a date; the heading slots and the block date; the state moving on skipped lines; the blanks; both modes and §4.4's pinned readings; the folds and their order; the average over a gap; a range's facts |
-| S2 | Storage | §4.2 whole — table v61, DAO, service, backup with the id map, sync binding, held-back kind and rules | DAO and service suites against in-memory Drift, the migration test, a restore onto an empty database, the sync and rules suites the checks extended |
-| S3 | The data path | §4.6 — the data service and the two blocs | suites against fakes with an inline runner: read on demand only, stale while covered, the runner chosen by size and by mode, the cache moving with content and with `monthFirst`, a missing, a partner's and a not-yet-loaded note |
-| — | The look | the `designer`'s spec and one mock for §4.7 and §4.8; the owner's yes | — |
-| S4 | The plot | §4.7 — geometry, painter, cursor | geometry unit tests (the vertex bound on both paths, decimation keeps extremes, slice by search), a paint-count test for the cursor and for a theme switch, goldens light and dark |
-| S5 | The pages | Charts, a chart, the two nav kinds, the drawer row, §4.9 | widget suites, `de` at 2.0 and 360 × 780, restore of a deleted chart |
-| S6 | Setup and the doors | the setup, a value's sheet with its preview, the Chart action in both menus | sheet suites per `ui-language`, the clearance test, the three door cases |
-| S7 | Device pass and docs | a seed with two notes and a flow under `tool/qa/flows/charts/`; the `anta-context` entry and a reference file | `qa pass`, dark, `de`, 2.0, `qa errors` clean |
+The slices are layers, not screens: nothing is visible before S6, and each is one implementer run sized to its turn cap. "Needs" is what must be committed first.
+
+| | Slice | Needs | Builds | Proved by |
+| --- | --- | --- | --- | --- |
+| S1 | The series | — | §4.1 model and payload codec; §4.5 — `ChartSeriesData`, the folds, the average, a range's facts. Pure Dart, new files only | unit suites: the codec's refusals and tolerances; the folds and their order; nothing after today; the average over a gap; a range's facts with none, one and many values |
+| S2 | The reading | S1 | §4.3 and §4.4 — the dates, the reader, and the checks' label builder and uncached compile made public | unit suites: the twelve formats in three languages and what is not a date; the heading slots and the block date; the state moving on skipped lines; the blanks; both modes and §4.4's pinned readings; the checks' own suites unchanged |
+| S3 | Storage | S1 | §4.2 whole, built in this order and committed once: the table (v61), DAO and service; the backup with its id map; the sync binding, the held-back kind and the rules. A stamped table without its binding fails the sync suites, so there is no green commit in between; if the run nears its cap it reports after the backup and the same implementer is continued for sync | DAO and service suites against in-memory Drift, the migration test, a restore onto an empty database, the sync and rules suites the checks extended |
+| S4 | The data path | S2, S3 | §4.6 — the data service and the two blocs | suites against fakes with an inline runner: read on demand only, stale while covered, the runner chosen by size and by mode, the cache moving with content and with `monthFirst`, a missing, a partner's and a not-yet-loaded note |
+| — | The look | — | the `designer`'s spec and one mock for §4.7 and §4.8 in `docs/note-charts-specs/`; the owner's yes to its lettered defaults | — |
+| S5 | The plot | S1, the look | §4.7 — geometry, painter, cursor | geometry unit tests (the vertex bound on both paths, decimation keeps extremes, slice by search), a paint-count test for the cursor and for a theme switch, goldens light and dark |
+| S6 | The pages | S4, S5 | Charts, a chart, the two nav kinds, the drawer row, their words (§4.9) | widget suites, `de` at 2.0 and 360 × 780, restore of a deleted chart |
+| S7 | Setup and the doors | S6 | the setup, a value's sheet with its preview, the Chart action in both menus, their words | sheet suites per `ui-language`, the clearance test, the three door cases |
+| S8 | Device pass, docs, pull request | S7 | a seed with two notes and a flow under `tool/qa/flows/charts/`; the `anta-context` entry and a reference file; §8 checked; the pull request | `qa pass`, dark, `de`, 2.0, `qa errors` clean |
 
 ## 8. Definition of done
 
@@ -223,5 +237,5 @@ Every line of §5 re-read against `main..HEAD`; the gate green on the branch's h
 
 ## 10. For the owner
 
-- S2 adds `charts` to the Firestore rules: deploy them (`firebase deploy --only firestore:rules`) before a build that contains S2 is installed on a phone that syncs.
+- S3 adds `charts` to the Firestore rules: deploy them (`firebase deploy --only firestore:rules`) before a build that contains S3 is installed on a phone that syncs.
 - Defaults worth a look before S1: I (every series reads every note), K (last value of a day wins unless set otherwise), L (day first), N (the list shows no values), U (`92.500` is 92,500, as in the checks), V (a date reaches down to the next blank line, a heading's over its section), W (nothing after today is drawn).
