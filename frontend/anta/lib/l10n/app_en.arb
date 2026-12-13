@@ -5291,6 +5291,18 @@
       }
     }
   },
+  "chartPatternRanOut": "This pattern takes too long on these notes",
+  "@chartPatternRanOut": {
+    "description": "Value sheet: the preview's words when a pattern ran out of time reading the chart's notes"
+  },
+  "chartSaveNeedsName": "Name the chart first",
+  "@chartSaveNeedsName": {
+    "description": "Chart setup: screen reader hint on the disabled Save button while the name is blank"
+  },
+  "chartSaveNeedsValue": "Add a value first",
+  "@chartSaveNeedsValue": {
+    "description": "Chart setup: screen reader hint on the disabled Save button while the chart has no value"
+  },
   "pinCounter": "Pin",
   "@pinCounter": {
     "description": "Menu action to pin a counter"

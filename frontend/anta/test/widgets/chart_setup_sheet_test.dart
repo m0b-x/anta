@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsData;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,7 +17,9 @@ import 'package:anta/widgets/chart_setup_sheet.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 
+import '../goldens/support/golden_fonts.dart';
 import 'support/layout_errors.dart';
+import 'support/text_cuts.dart';
 
 /// What `ChartSetupSheet.show` resolved to.
 class _Outcome {
@@ -22,16 +27,21 @@ class _Outcome {
   bool returned = false;
 }
 
-/// The notes seam: names what it knows, records every question.
+/// The notes seam: names what it knows, records every question; never
+/// answers while [silent], and throws [error].
 class _FakeNotes {
   _FakeNotes(this.known);
 
   final Map<String, ChartNoteEntry> known;
   final List<List<String>> asked = [];
+  bool silent = false;
+  Object? error;
 
-  Future<List<ChartNoteEntry>> call(List<String> ids) async {
+  Future<List<ChartNoteEntry>> call(List<String> ids) {
     asked.add(ids);
-    return [for (final id in ids) ?known[id]];
+    if (silent) return Completer<List<ChartNoteEntry>>().future;
+    if (error case final error?) return Future.error(error);
+    return Future.value([for (final id in ids) ?known[id]]);
   }
 }
 
@@ -299,6 +309,42 @@ void main() {
       expect(outcome.returned, isTrue);
       expect(outcome.result, isNull);
     });
+
+    testWidgets('a note\'s long title is cut to the name\'s limit by whole '
+        'characters, and leaving still asks nothing', (tester) async {
+      final title = '${'a' * (ChartMetrics.nameMaxLength - 1)}👍🏽 log';
+      final outcome = await open(tester, fromNote: (id: 'a', title: title));
+      final name = nameField(tester).controller.text;
+      expect(name.characters.length, ChartMetrics.nameMaxLength);
+      expect(name, '${'a' * (ChartMetrics.nameMaxLength - 1)}👍🏽');
+
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(outcome.returned, isTrue);
+    });
+
+    testWidgets('a held Save tells a screen reader why', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      SemanticsData save() => tester
+          .getSemantics(byId(SemanticsIds.chartSetupSave))
+          .getSemanticsData();
+      expect(save().hint, 'Name the chart first');
+
+      await tester.enterText(
+        find.descendant(
+          of: byId(SemanticsIds.chartSetupName),
+          matching: find.byType(EditableText),
+        ),
+        'Weight',
+      );
+      await tester.pump();
+      expect(save().hint, 'Add a value first');
+
+      await addValue(tester, 'Weight', 'kg');
+      expect(save().hint, isEmpty);
+      handle.dispose();
+    });
   });
 
   group('leaving', () {
@@ -306,6 +352,14 @@ void main() {
       ('✕', (tester) => tester.tap(byId(SemanticsIds.chartSetupClose))),
       ('the barrier', (tester) => tester.tapAt(const Offset(10, 10))),
       ('back', (tester) => tester.binding.handlePopRoute()),
+      (
+        'a dismissing drag',
+        (tester) => tester.fling(
+          find.byType(FormSheetHandle),
+          const Offset(0, 400),
+          2000,
+        ),
+      ),
     ]) {
       testWidgets('$how returns null at once while clean, and asks first '
           'once dirty', (tester) async {
@@ -334,6 +388,42 @@ void main() {
         expect(dirty.result, isNull);
       });
     }
+
+    Future<void> leavesAtOnce(WidgetTester tester, _Outcome outcome) async {
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    }
+
+    testWidgets('a new chart left as it opened asks nothing', (tester) async {
+      await leavesAtOnce(tester, await open(tester));
+    });
+
+    testWidgets('a name stored with spaces around it is not a change', (
+      tester,
+    ) async {
+      await leavesAtOnce(
+        tester,
+        await open(tester, initial: _stored.copyWith(name: ' Weight ')),
+      );
+    });
+
+    testWidgets('a value\'s sheet closed with Done on an untouched value is '
+        'not a change', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: _stored.copyWith(
+          series: const [
+            ChartSeries(name: ' Weight ', key: 'kg', goal: 92.555),
+          ],
+        ),
+      );
+      await tap(tester, byId(SemanticsIds.chartSetupValue(0)));
+      await tester.tap(byId(SemanticsIds.chartValueDone));
+      await tester.pumpAndSettle();
+      await leavesAtOnce(tester, outcome);
+    });
   });
 
   group('notes', () {
@@ -358,6 +448,57 @@ void main() {
       for (var i = 0; i < 3; i++) {
         expect(row(i).onTap, isNull, reason: 'a read row');
       }
+    });
+
+    for (final (how, set) in <(String, void Function(_FakeNotes))>[
+      ('has not answered', (notes) => notes.silent = true),
+      ('failed', (notes) => notes.error = StateError('gone')),
+    ]) {
+      testWidgets('a note the resolver $how for reads as not available, '
+          'never as a blank row', (tester) async {
+        set(notes);
+        await open(tester, initial: _stored);
+        expect(tester.takeException(), isNull);
+        for (var i = 0; i < 3; i++) {
+          final label = tester
+              .widget<FormPickerRow>(
+                find.ancestor(
+                  of: byId(SemanticsIds.chartSetupNote(i)),
+                  matching: find.byType(FormPickerRow),
+                ),
+              )
+              .label;
+          expect(label, 'Not available yet', reason: 'note $i');
+        }
+      });
+    }
+
+    testWidgets('a long one-word title stops at two lines with an ellipsis', (
+      tester,
+    ) async {
+      const long = 'Körpergewichtsentwicklungsprotokoll';
+      notes.known['a'] = const ChartNoteEntry(id: 'a', title: '$long $long');
+      await open(tester, initial: _stored);
+      final title = tester.renderObject<RenderParagraph>(
+        find.text('$long $long'),
+      );
+      expect(title.maxLines, ChartMetrics.noteTitleMaxLines);
+      expect(title.overflow, TextOverflow.ellipsis);
+    });
+
+    testWidgets('two taps on a ✕ in one frame remove one row', (tester) async {
+      final outcome = await open(tester, initial: _stored);
+      await tester.tap(byId(SemanticsIds.chartSetupNoteRemove(0)));
+      await tester.tap(byId(SemanticsIds.chartSetupNoteRemove(0)));
+      await tester.tap(byId(SemanticsIds.chartSetupValueRemove(0)));
+      await tester.tap(byId(SemanticsIds.chartSetupValueRemove(0)));
+      await tester.pumpAndSettle();
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(
+        outcome.result!.source,
+        const NotesChartSource(noteIds: ['b', 'c']),
+      );
+      expect(outcome.result!.series, [_stored.series[1]]);
     });
 
     testWidgets('a row\'s ✕ removes it at once; the row itself takes no '
@@ -517,56 +658,18 @@ void main() {
     await tap(tester, byId(SemanticsIds.chartSetupValue(0)));
     expect(find.byType(ChartValueSheet), findsOneWidget);
     expect(nameField(tester).focusNode.hasFocus, isFalse);
+    // A route hands the focus back to the field that had it when it was
+    // pushed: dropped first, the name stays unfocused when the sheet closes.
+    await tester.tap(byId(SemanticsIds.chartValueClose));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChartValueSheet), findsNothing);
+    expect(nameField(tester).focusNode.hasFocus, isFalse);
   });
 
-  testWidgets('de at 2.0 on 360 × 780: nothing overflows, no label is cut, '
-      'the title stacks under ✕ · Speichern, every target is 48 dp', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final errors = await layoutErrorsDuring(() async {
-      await open(
-        tester,
-        initial: _stored,
-        locale: const Locale('de'),
-        scale: 2.0,
-        surface: const Size(360, 780),
-      );
-    });
-    expect(errors, isEmpty);
-    expect(
-      tester.getRect(find.text('Diagramm bearbeiten')).top,
-      greaterThanOrEqualTo(
-        tester.getRect(byId(SemanticsIds.chartSetupClose)).bottom,
-      ),
-    );
-    // The title is left out: the test's box font draws "bearbeiten" wider
-    // than the line, which Roboto does not (checked in a real-font render).
-    for (final text in [
-      'Weight log 2026',
-      'Notiz nicht gefunden',
-      'Noch nicht verfügbar',
-      'Notiz hinzufügen',
-      'Wert hinzufügen',
-      '7-Tage-Schnitt',
-      'Daten wie 03/04',
-      'Tag zuerst',
-      'Öffnet mit',
-      '1J',
-    ]) {
-      final target = find.text(text).first;
-      await tester.ensureVisible(target);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: text);
-      expect(
-        tester.renderObject<RenderParagraph>(target).didExceedMaxLines,
-        isFalse,
-        reason: text,
-      );
-    }
-    // The name field's node is its one text line: the title row around it
-    // focuses the field from anywhere in its 56 dp, so the row is the
-    // target and the guideline may name that node alone.
+  /// The tap-target guideline, which may name the name field's node alone:
+  /// that node is its one text line, and the title row around it focuses
+  /// the field from anywhere in its 56 dp, so the row is the target.
+  Future<void> targetsAre48(WidgetTester tester) async {
     final name = tester.getSemantics(byId(SemanticsIds.chartSetupName));
     final targets = await androidTapTargetGuideline.evaluate(tester);
     final named = RegExp(
@@ -574,6 +677,53 @@ void main() {
     ).allMatches(targets.reason ?? '').map((match) => match.group(1));
     expect(targets.passed || named.isNotEmpty, isTrue);
     expect(named.toSet(), everyElement('${name.id}'));
+  }
+
+  testWidgets('targets are 48 dp, labelled, and their text reads', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await open(tester, initial: _stored, surface: const Size(360, 780));
+    await targetsAre48(tester);
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
     handle.dispose();
+  });
+
+  // Last in the file: the real fonts stay loaded for every test after them.
+  group('real fonts', () {
+    setUpAll(loadGoldenFonts);
+
+    testWidgets('de at 2.0 on 360 × 780: nothing overflows, no text is cut, '
+        'the title stacks under ✕ · Speichern, every target is 48 dp', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final errors = await layoutErrorsDuring(() async {
+        await open(
+          tester,
+          initial: _stored,
+          locale: const Locale('de'),
+          scale: 2.0,
+          surface: const Size(360, 780),
+        );
+      });
+      expect(errors, isEmpty);
+      expect(
+        tester.getRect(find.text('Diagramm bearbeiten')).top,
+        greaterThanOrEqualTo(
+          tester.getRect(byId(SemanticsIds.chartSetupClose)).bottom,
+        ),
+      );
+      final sheet = find.byType(ChartSetupSheet);
+      expect(textCuts(tester, sheet), isEmpty);
+      await targetsAre48(tester);
+      // The body scrolls at 2.0: what stands under the first screen is
+      // judged where it is drawn.
+      await tester.ensureVisible(find.text('Öffnet mit'));
+      await tester.pumpAndSettle();
+      expect(textCuts(tester, sheet), isEmpty);
+      handle.dispose();
+    });
   });
 }

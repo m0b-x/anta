@@ -15,7 +15,9 @@ import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 
+import '../goldens/support/golden_fonts.dart';
 import 'support/layout_errors.dart';
+import 'support/text_cuts.dart';
 
 /// What `ChartValueSheet.show` resolved to.
 class _Outcome {
@@ -23,17 +25,19 @@ class _Outcome {
   bool returned = false;
 }
 
-/// The preview seam: records every read and answers with [answer], or
-/// holds the read open while [hold] is set.
+/// The preview seam: records every read and answers with [answer], throws
+/// [error], or holds the read open while [hold] is set.
 class _FakePreview {
   final List<ChartSeries> asked = [];
   final List<NotesChartSource> sources = [];
   ChartPreview answer = const ChartPreviewFound();
+  Object? error;
   Completer<ChartPreview>? hold;
 
   Future<ChartPreview> call(ChartSeries series, NotesChartSource source) {
     asked.add(series);
     sources.add(source);
+    if (error case final error?) return Future.error(error);
     return hold?.future ?? Future.value(answer);
   }
 }
@@ -47,7 +51,7 @@ ChartPreviewFound _found(int rows, {int undated = 2, int afterToday = 1}) =>
             value: 92.5 + i / 10,
           ),
       ],
-      values: 342,
+      values: rows == 0 ? 0 : 342,
       undated: undated,
       afterToday: afterToday,
     );
@@ -127,6 +131,9 @@ void main() {
   Finder field(String id) =>
       find.descendant(of: byId(id), matching: find.byType(EditableText));
 
+  TextEditingController controllerOf(WidgetTester tester, String id) =>
+      tester.widget<EditableText>(field(id)).controller;
+
   Future<void> type(WidgetTester tester, String id, String text) async {
     await tester.enterText(field(id), text);
     await tester.pump();
@@ -139,8 +146,52 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> done(WidgetTester tester) async {
+    await tester.tap(byId(SemanticsIds.chartValueDone));
+    await tester.pumpAndSettle();
+  }
+
   Rect previewRect(WidgetTester tester) =>
       tester.getRect(byId(SemanticsIds.chartValuePreview));
+
+  /// Switches the mode with a key that reads, then with a blank key — whose
+  /// two hints differ in length — and finds the key's text where it was,
+  /// and the box and the row under it where they were. The field itself is
+  /// as tall as its own hint inside the row, which the taller hint sizes.
+  Future<void> modeChangeMovesNothing(
+    WidgetTester tester,
+    Locale locale,
+    double scale,
+  ) async {
+    final (label, pattern) = locale.languageCode == 'en'
+        ? ('Label', 'Pattern')
+        : ('Bezeichnung', 'Muster');
+    final preview = _FakePreview()..answer = _found(5);
+    await open(tester, preview: preview, locale: locale, scale: scale);
+    Map<String, Object> rects() => {
+      SemanticsIds.chartValueKey: tester.getTopLeft(
+        field(SemanticsIds.chartValueKey),
+      ),
+      for (final id in [
+        SemanticsIds.chartValuePreview,
+        SemanticsIds.chartValueFold,
+      ])
+        id: tester.getRect(byId(id)),
+    };
+    final before = rects();
+    final asked = preview.asked.length;
+    await pick(tester, SemanticsIds.chartValueMode, pattern);
+    expect(preview.asked, hasLength(asked + 1));
+    expect(rects(), before);
+
+    await type(tester, SemanticsIds.chartValueKey, '');
+    await tester.pumpAndSettle();
+    final blank = rects();
+    await pick(tester, SemanticsIds.chartValueMode, label);
+    await type(tester, SemanticsIds.chartValueKey, '');
+    await tester.pumpAndSettle();
+    expect(rects(), blank);
+  }
 
   group('leaving', () {
     testWidgets('Done returns the draft as edited', (tester) async {
@@ -153,8 +204,7 @@ void main() {
       await pick(tester, SemanticsIds.chartValueFold, 'Average');
       await tester.tap(byId(SemanticsIds.chartValueColour(2)));
       await tester.pumpAndSettle();
-      await tester.tap(byId(SemanticsIds.chartValueDone));
-      await tester.pumpAndSettle();
+      await done(tester);
 
       expect(outcome.returned, isTrue);
       expect(
@@ -169,38 +219,17 @@ void main() {
       );
     });
 
-    testWidgets('a whole goal is an int, a cleared goal is none', (
-      tester,
-    ) async {
-      final outcome = await open(tester, preview: _FakePreview());
-      await type(tester, SemanticsIds.chartValueGoal, '-3');
-      await tester.tap(byId(SemanticsIds.chartValueDone));
-      await tester.pumpAndSettle();
-      expect(outcome.result!.goal, -3);
-      expect(outcome.result!.goal, isA<int>());
-
-      final again = await open(tester, preview: _FakePreview());
-      await type(tester, SemanticsIds.chartValueGoal, '');
-      await tester.tap(byId(SemanticsIds.chartValueDone));
-      await tester.pumpAndSettle();
-      expect(again.result!.goal, isNull);
-    });
-
-    testWidgets('the goal keeps digits, one separator and a leading minus', (
-      tester,
-    ) async {
-      await open(tester, preview: _FakePreview());
-      await type(tester, SemanticsIds.chartValueGoal, '12.5');
-      await type(tester, SemanticsIds.chartValueGoal, '12.5.1');
-      await type(tester, SemanticsIds.chartValueGoal, '1-2');
-      await type(tester, SemanticsIds.chartValueGoal, '12a');
-      expect(
-        tester
-            .widget<EditableText>(field(SemanticsIds.chartValueGoal))
-            .controller
-            .text,
-        '12.5',
+    testWidgets('Done on a value left as it opened hands back the value '
+        'itself, its spaces and its stored goal kept', (tester) async {
+      const stored = ChartSeries(name: ' Weight ', key: 'kg', goal: 92.555);
+      final outcome = await open(
+        tester,
+        initial: stored,
+        preview: _FakePreview(),
       );
+      expect(controllerOf(tester, SemanticsIds.chartValueGoal).text, '92.56');
+      await done(tester);
+      expect(identical(outcome.result, stored), isTrue);
     });
 
     for (final (how, leave) in <(String, Future<void> Function(WidgetTester))>[
@@ -217,6 +246,62 @@ void main() {
         expect(outcome.result, isNull);
       });
     }
+  });
+
+  group('the goal', () {
+    testWidgets('reads as a value in a note reads (U)', (tester) async {
+      for (final (typed, goal) in <(String, num?)>[
+        ('10,000', 10000),
+        ('92,5', 92.5),
+        ('92.5', 92.5),
+        ('92.500', 92500),
+        ('85', 85),
+        ('', null),
+      ]) {
+        final outcome = await open(tester, preview: _FakePreview());
+        await type(tester, SemanticsIds.chartValueGoal, typed);
+        await done(tester);
+        expect(outcome.result!.goal, goal, reason: typed);
+        if (goal != null && goal == goal.truncate()) {
+          expect(outcome.result!.goal, isA<int>(), reason: typed);
+        }
+      }
+    });
+
+    testWidgets('refuses a minus and a letter, stops at its length, and '
+        'holds Done while it reads as no number', (tester) async {
+      final outcome = await open(tester, preview: _FakePreview());
+      final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
+      await type(tester, SemanticsIds.chartValueGoal, '12.5');
+      await type(tester, SemanticsIds.chartValueGoal, '-12.5');
+      await type(tester, SemanticsIds.chartValueGoal, '12a');
+      expect(goal.text, '12.5');
+
+      for (final unread in ['92,', '1,2,3', '.']) {
+        await type(tester, SemanticsIds.chartValueGoal, unread);
+        expect(goal.text, unread);
+        expect(doneEnabled(tester), isFalse, reason: unread);
+      }
+
+      await type(tester, SemanticsIds.chartValueGoal, '9' * 25);
+      expect(goal.text, '9' * ChartMetrics.goalMaxLength);
+      expect(doneEnabled(tester), isTrue);
+      await done(tester);
+      expect(outcome.result!.goal, 999999999999999);
+      expect(outcome.result!.goal, isA<int>());
+    });
+
+    testWidgets('a stored goal opens in the locale\'s number format', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        initial: const ChartSeries(name: 'Weight', key: 'kg', goal: 92.5),
+        locale: const Locale('de'),
+        preview: _FakePreview(),
+      );
+      expect(controllerOf(tester, SemanticsIds.chartValueGoal).text, '92,5');
+    });
   });
 
   group('Done', () {
@@ -243,27 +328,26 @@ void main() {
       expect(find.text('Nothing found yet'), findsOneWidget);
     });
 
-    testWidgets('is held while the pattern cannot be read, and says why', (
-      tester,
-    ) async {
+    testWidgets('is held while the pattern cannot be read, says why and '
+        'reads nothing', (tester) async {
       final preview = _FakePreview()..answer = _found(5);
       await open(tester, preview: preview);
       await pick(tester, SemanticsIds.chartValueMode, 'Pattern');
+      final asked = preview.asked.length;
       await type(tester, SemanticsIds.chartValueKey, r'(\d+');
       // Held at once, before the preview's pause has passed.
       expect(doneEnabled(tester), isFalse);
       await tester.pump(ChartMetrics.previewDebounce);
       await tester.pump();
       expect(find.text('This pattern cannot be read'), findsOneWidget);
-      expect(preview.asked.last.key, 'kg');
+      expect(preview.asked, hasLength(asked));
 
       await type(tester, SemanticsIds.chartValueKey, r'(\d+)kg');
       expect(doneEnabled(tester), isTrue);
     });
 
-    testWidgets('is held while the read says the pattern ran out', (
-      tester,
-    ) async {
+    testWidgets('a pattern that runs out says so in the chart\'s words and '
+        'does not hold Done', (tester) async {
       final preview = _FakePreview()
         ..answer = const ChartPreviewProblem(CheckPatternProblem.ranOut);
       await open(
@@ -276,15 +360,68 @@ void main() {
         preview: preview,
       );
       expect(
-        find.text('This pattern is too big — use smaller counts'),
+        find.text('This pattern takes too long on these notes'),
         findsOneWidget,
       );
-      expect(doneEnabled(tester), isFalse);
-
-      // Another key is judged by its own read.
-      preview.answer = _found(2);
-      await type(tester, SemanticsIds.chartValueKey, r'(\d+) kg');
       expect(doneEnabled(tester), isTrue);
+    });
+
+    testWidgets('the sheet leaves the checks\' program cache alone', (
+      tester,
+    ) async {
+      // Fill the checks' cache, the oldest entry first: one more pattern
+      // put in it would push that one out.
+      const size = 50 * 4;
+      final oldest = CheckPattern.programOf(r'oldest(\d+)');
+      for (var i = 1; i < size; i++) {
+        CheckPattern.programOf('filler$i(\\d+)');
+      }
+      final preview = _FakePreview()..answer = _found(5);
+      await open(
+        tester,
+        initial: const ChartSeries(
+          name: 'Weight',
+          mode: ChartSeriesMode.pattern,
+          key: r'(\d+)kg',
+        ),
+        preview: preview,
+      );
+      for (final key in [r'(\d+)k', r'(\d+', r'(\d+)kgs', r'\d{999}']) {
+        await type(tester, SemanticsIds.chartValueKey, key);
+        await tester.pump(ChartMetrics.previewDebounce);
+      }
+      await pick(tester, SemanticsIds.chartValueMode, 'Label');
+      await pick(tester, SemanticsIds.chartValueMode, 'Pattern');
+      await tester.pumpAndSettle();
+      expect(identical(CheckPattern.programOf(r'oldest(\d+)'), oldest), isTrue);
+    });
+  });
+
+  group('Found by', () {
+    testWidgets('a switch to Pattern starts from the label, so the same '
+        'lines are read; the label comes back, and a typed pattern stays', (
+      tester,
+    ) async {
+      final preview = _FakePreview()..answer = _found(5);
+      await open(tester, preview: preview);
+      final key = controllerOf(tester, SemanticsIds.chartValueKey);
+
+      await pick(tester, SemanticsIds.chartValueMode, 'Pattern');
+      expect(key.text, CheckPattern.seedFrom('kg'));
+      expect(preview.asked.last.mode, ChartSeriesMode.pattern);
+      expect(preview.asked.last.key, CheckPattern.seedFrom('kg'));
+      final seeded = RegExp(CheckPattern.seedFrom('kg')).firstMatch('92.5kg');
+      expect(seeded?.group(2), '92.5');
+
+      await type(tester, SemanticsIds.chartValueKey, r'(\d+)\s*kg');
+      await pick(tester, SemanticsIds.chartValueMode, 'Label');
+      expect(key.text, 'kg');
+      await pick(tester, SemanticsIds.chartValueMode, 'Pattern');
+      expect(key.text, r'(\d+)\s*kg');
+    });
+
+    testWidgets('a mode change moves nothing, en at 1.0', (tester) async {
+      await modeChangeMovesNothing(tester, const Locale('en'), 1.0);
     });
   });
 
@@ -325,6 +462,21 @@ void main() {
       expect(preview.asked.last.mode, ChartSeriesMode.pattern);
     });
 
+    testWidgets('a caret move or a composing change reads nothing', (
+      tester,
+    ) async {
+      final preview = _FakePreview()..answer = _found(5);
+      await open(tester, preview: preview);
+      final key = controllerOf(tester, SemanticsIds.chartValueKey);
+      key.selection = const TextSelection.collapsed(offset: 0);
+      await tester.pump(ChartMetrics.previewDebounce * 2);
+      key.value = key.value.copyWith(
+        composing: const TextRange(start: 0, end: 2),
+      );
+      await tester.pump(ChartMetrics.previewDebounce * 2);
+      expect(preview.asked, hasLength(1));
+    });
+
     testWidgets('a recompute keeps the last rows drawn until its answer '
         'lands', (tester) async {
       final preview = _FakePreview()..answer = _found(5);
@@ -358,7 +510,54 @@ void main() {
       expect(find.text('Nothing found yet'), findsNothing);
     });
 
-    testWidgets('the count line leaves out its zero parts', (tester) async {
+    testWidgets('an answer that lands after a newer keystroke is dropped', (
+      tester,
+    ) async {
+      final preview = _FakePreview()..answer = _found(5);
+      await open(tester, preview: preview);
+      final first = preview.hold = Completer();
+      await pick(tester, SemanticsIds.chartValueFold, 'Highest');
+      await type(tester, SemanticsIds.chartValueKey, 'kgs');
+      first.complete(const ChartPreviewFound());
+      await tester.pump();
+      expect(find.text('Dec 13, 2026'), findsOneWidget);
+      expect(find.text('Nothing found yet'), findsNothing);
+
+      preview.hold = null;
+      preview.answer = _found(2);
+      await tester.pump(ChartMetrics.previewDebounce);
+      await tester.pumpAndSettle();
+      expect(preview.asked.last.key, 'kgs');
+      expect(find.text('Dec 11, 2026'), findsNothing);
+    });
+
+    testWidgets('an answer that lands after the sheet closed is dropped', (
+      tester,
+    ) async {
+      final preview = _FakePreview()..answer = _found(5);
+      final outcome = await open(tester, preview: preview);
+      final held = preview.hold = Completer();
+      await pick(tester, SemanticsIds.chartValueFold, 'Highest');
+      await tester.tap(byId(SemanticsIds.chartValueClose));
+      await tester.pumpAndSettle();
+      expect(outcome.returned, isTrue);
+      held.complete(_found(1));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a reader that throws leaves a quiet empty box', (
+      tester,
+    ) async {
+      final preview = _FakePreview()..error = StateError('notes gone');
+      await open(tester, preview: preview);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Nothing found yet'), findsOneWidget);
+      expect(doneEnabled(tester), isTrue);
+    });
+
+    testWidgets('the count line leaves out its zero parts, and stands under '
+        'nothing found as the reason for it', (tester) async {
       final preview = _FakePreview()..answer = _found(5);
       await open(tester, preview: preview);
       expect(
@@ -373,11 +572,22 @@ void main() {
       preview.answer = _found(3, undated: 1, afterToday: 0);
       await pick(tester, SemanticsIds.chartValueFold, 'Last');
       expect(find.text('342 values · 1 line without a date'), findsOneWidget);
+
+      preview.answer = _found(0, undated: 4, afterToday: 1);
+      await pick(tester, SemanticsIds.chartValueFold, 'Average');
+      expect(find.text('Nothing found yet'), findsOneWidget);
+      final count = find.text('4 lines without a date · 1 after today');
+      expect(count, findsOneWidget);
+      expect(
+        tester.getRect(count).top,
+        greaterThan(tester.getRect(find.text('Nothing found yet')).bottom),
+      );
     });
 
     for (final (locale, scale, height) in [
       (const Locale('en'), 1.0, 208.0),
-      (const Locale('de'), 2.0, 344.0),
+      (const Locale('de'), 1.5, 276.0),
+      (const Locale('de'), 2.0, 380.0),
     ]) {
       testWidgets('its rect is the same in every state, ${locale.languageCode} '
           'at $scale', (tester) async {
@@ -403,6 +613,7 @@ void main() {
         for (final (state, answer) in <(String, ChartPreview)>[
           ('two rows', _found(2)),
           ('nothing found', const ChartPreviewFound()),
+          ('nothing found with a count', _found(0, undated: 3)),
           ('a problem', const ChartPreviewProblem(CheckPatternProblem.ranOut)),
           ('five rows again', _found(5)),
         ]) {
@@ -412,25 +623,9 @@ void main() {
           expect(tester.takeException(), isNull, reason: state);
           expect(previewRect(tester), first, reason: state);
         }
-        expect(preview.asked, hasLength(9));
+        expect(preview.asked, hasLength(11));
       });
     }
-
-    testWidgets('a mode change swaps the hint and moves nothing', (
-      tester,
-    ) async {
-      final preview = _FakePreview()..answer = _found(5);
-      await open(tester, initial: null, preview: preview);
-      final key = tester.getRect(byId(SemanticsIds.chartValueKey));
-      final box = previewRect(tester);
-      expect(find.text('Label, like kg'), findsOneWidget);
-
-      await pick(tester, SemanticsIds.chartValueMode, 'Pattern');
-      expect(find.text('Label, like kg'), findsNothing);
-      expect(find.text('Pattern'), findsWidgets);
-      expect(tester.getRect(byId(SemanticsIds.chartValueKey)), key);
-      expect(previewRect(tester), box);
-    });
   });
 
   group('colours', () {
@@ -470,38 +665,113 @@ void main() {
       await type(tester, SemanticsIds.chartValueKey, 'reps');
       await tester.tap(byId(SemanticsIds.chartValueColour(3)));
       await tester.pumpAndSettle();
-      await tester.tap(byId(SemanticsIds.chartValueDone));
-      await tester.pumpAndSettle();
+      await done(tester);
       expect(outcome.result!.colour, 3);
     });
 
-    testWidgets('each target is 44 dp', (tester) async {
+    testWidgets('each target is 48 × 48 dp, side by side with no gap', (
+      tester,
+    ) async {
       await open(tester, preview: _FakePreview());
+      Rect? last;
       for (var slot = 0; slot < ChartSeries.colourSlots; slot++) {
-        expect(
-          tester.getSize(byId(SemanticsIds.chartValueColour(slot))),
-          const Size.square(FormMetrics.swatchDiameter),
-        );
+        final rect = tester.getRect(byId(SemanticsIds.chartValueColour(slot)));
+        expect(rect.size, const Size.square(48), reason: 'slot $slot');
+        if (last != null) expect(rect.left, last.right, reason: 'slot $slot');
+        last = rect;
       }
     });
   });
 
-  testWidgets('the key\'s focus keeps it and the preview above a 300 dp '
-      'keyboard on 360 × 780', (tester) async {
-    final preview = _FakePreview()..answer = _found(5);
-    await open(tester, preview: preview);
-    await tester.tap(field(SemanticsIds.chartValueKey));
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pumpAndSettle();
+  group('the keyboard', () {
+    testWidgets('the key\'s focus keeps it and the preview above a 300 dp '
+        'keyboard on 360 × 780', (tester) async {
+      final preview = _FakePreview()..answer = _found(5);
+      await open(tester, preview: preview);
+      await tester.tap(field(SemanticsIds.chartValueKey));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
 
-    expect(tester.takeException(), isNull);
-    const top = 780.0 - 300;
-    final key = tester.getRect(byId(SemanticsIds.chartValueKey));
-    final box = previewRect(tester);
-    final header = tester.getRect(byId(SemanticsIds.chartValueClose));
-    expect(box.bottom, lessThanOrEqualTo(top + 0.5));
-    expect(key.top, greaterThanOrEqualTo(header.bottom));
-    expect(key.bottom, lessThanOrEqualTo(box.top));
+      expect(tester.takeException(), isNull);
+      const top = 780.0 - 300;
+      final key = tester.getRect(byId(SemanticsIds.chartValueKey));
+      final box = previewRect(tester);
+      final header = tester.getRect(byId(SemanticsIds.chartValueClose));
+      expect(box.bottom, lessThanOrEqualTo(top + 0.5));
+      expect(key.top, greaterThanOrEqualTo(header.bottom));
+      expect(key.bottom, lessThanOrEqualTo(box.top));
+    });
+
+    testWidgets('the key does not move on the first keystroke, de at 1.3', (
+      tester,
+    ) async {
+      final preview = _FakePreview()..answer = _found(5);
+      await open(
+        tester,
+        preview: preview,
+        locale: const Locale('de'),
+        scale: 1.3,
+      );
+      await tester.tap(field(SemanticsIds.chartValueKey));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      final before = tester.getRect(byId(SemanticsIds.chartValueKey));
+
+      await tester.enterText(field(SemanticsIds.chartValueKey), 'kgs');
+      await tester.pump(ChartMetrics.previewDebounce);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(byId(SemanticsIds.chartValueKey)), before);
+    });
+  });
+
+  testWidgets('targets are 48 dp, labelled, and their text reads', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await open(tester, preview: _FakePreview()..answer = _found(5));
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+    handle.dispose();
+  });
+
+  // Last in the file: the real fonts stay loaded for every test after them.
+  group('real fonts', () {
+    setUpAll(loadGoldenFonts);
+
+    testWidgets('de at 2.0 on 360 × 780: no text is cut — the count on its '
+        'three lines, the key\'s hint on two', (tester) async {
+      final preview = _FakePreview()..answer = _found(5);
+      final errors = await layoutErrorsDuring(() async {
+        await open(
+          tester,
+          preview: preview,
+          locale: const Locale('de'),
+          scale: 2.0,
+        );
+      });
+      expect(errors, isEmpty);
+      final sheet = find.byType(ChartValueSheet);
+      // The header's one row holds a 17 px title in 48 dp, so its line box
+      // is a few dp taller than the row at 2.0 on every sheet with this
+      // header; the glyphs stand whole in it.
+      const header = {'Wert'};
+      expect(
+        find.text('342 Werte · 2 Zeilen ohne Datum · 1 nach heute'),
+        findsOneWidget,
+      );
+      expect(textCuts(tester, sheet, except: header), isEmpty);
+
+      await type(tester, SemanticsIds.chartValueKey, '');
+      await tester.pumpAndSettle();
+      expect(find.text('Bezeichnung, etwa kg'), findsWidgets);
+      expect(textCuts(tester, sheet, except: header), isEmpty);
+    });
+
+    testWidgets('a mode change moves nothing, de at 2.0', (tester) async {
+      await modeChangeMovesNothing(tester, const Locale('de'), 2.0);
+    });
   });
 }

@@ -202,6 +202,10 @@ abstract final class ChartMetrics {
   /// A chart's name shows its counter from here, near the limit only.
   static const int nameCounterFrom = 50;
 
+  /// A note's title in the setup: two lines, then an ellipsis, so one long
+  /// word is not broken over a column of fragments.
+  static const int noteTitleMaxLines = 2;
+
   /// How long a value's sheet waits after the last keystroke in its key
   /// before it reads the notes again: a pause, not every keystroke.
   static const Duration previewDebounce = Duration(milliseconds: 250);
@@ -221,6 +225,30 @@ abstract final class ChartMetrics {
   /// count slot always holds, so a short count never moves the box.
   static const double previewCountGap = 6;
   static const int previewCountLines = 2;
+
+  /// The count slot's lines from [previewCountLargeFrom] up: German's three
+  /// parts at 2.0 on a 360 dp phone need a third line.
+  static const int previewCountLinesLarge = 3;
+  static const double previewCountLargeFrom = 1.6;
+
+  /// The key's hint wraps rather than being cut (German at 2.0).
+  static const int keyHintMaxLines = 2;
+
+  /// A value as the sheets write it — the preview's readings, a stored goal:
+  /// the app's number format keeps at most two decimals (§4.9).
+  static const int valueDecimals = 2;
+
+  /// What a goal can be typed to: fifteen digits stay under 2^53, so a
+  /// whole goal is always an exact int.
+  static const int goalMaxLength = 15;
+
+  /// 2^53: from here a double no longer holds every whole number, so a goal
+  /// this large stays a double rather than becoming an int it is not.
+  static const double goalWholeLimit = 9007199254740992;
+
+  /// A colour swatch's target: the app's 48 dp, the four side by side with
+  /// no gap.
+  static const double swatchTargetSize = 48;
 
   /// A colour swatch's mark — a circle for slots 1 and 3, a square with
   /// [swatchMarkCorner] for slots 2 and 4 — and the selected one's two

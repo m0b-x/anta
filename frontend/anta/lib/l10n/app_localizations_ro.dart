@@ -4333,6 +4333,16 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get chartPatternRanOut =>
+      'Acest tipar durează prea mult la aceste notițe';
+
+  @override
+  String get chartSaveNeedsName => 'Dă mai întâi un nume graficului';
+
+  @override
+  String get chartSaveNeedsValue => 'Adaugă mai întâi o valoare';
+
+  @override
   String get pinCounter => 'Fixează';
 
   @override

@@ -567,6 +567,37 @@ void main() {
         expect(wrapped, greaterThan(short), reason: 'the default still wraps');
       });
 
+      testWidgets('labelMaxLines clamps a wrapping label with an ellipsis; '
+          'without it the label wraps whole', (tester) async {
+        const word = 'Körpergewichtsentwicklungsprotokollierungsheft';
+        const label = '$word $word $word';
+        final clamped = await heightOf(
+          tester,
+          const FormPickerRow(
+            label: label,
+            onTap: null,
+            showChevron: false,
+            labelMaxLines: 2,
+          ),
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(label),
+        );
+        expect(paragraph.maxLines, 2);
+        expect(paragraph.overflow, TextOverflow.ellipsis);
+        expect(paragraph.didExceedMaxLines, isTrue);
+
+        final whole = await heightOf(
+          tester,
+          const FormPickerRow(label: label, onTap: null, showChevron: false),
+        );
+        expect(whole, greaterThan(clamped));
+        expect(
+          tester.renderObject<RenderParagraph>(find.text(label)).maxLines,
+          isNull,
+        );
+      });
+
       testWidgets('a single-line row with a leading widget keeps its title '
           'and a one-line caption to one line each', (tester) async {
         Widget row(String title, String caption) => FormPickerRow(
@@ -3249,6 +3280,59 @@ void main() {
       );
       expect(field.autocorrect, isFalse);
       expect(field.enableSuggestions, isFalse);
+    });
+
+    testWidgets('its scroll padding and hint lines reach the field; they '
+        'default to a text field\'s', (tester) async {
+      await tester.pumpWidget(host(entry()));
+      var field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.scrollPadding, const TextField().scrollPadding);
+      expect(field.decoration!.hintMaxLines, isNull);
+
+      await tester.pumpWidget(
+        host(
+          FormEntryRow(
+            glyph: Icons.add_rounded,
+            controller: controller,
+            hint: 'Label, like kg',
+            hintMaxLines: 2,
+            scrollPadding: EdgeInsets.zero,
+          ),
+        ),
+      );
+      field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.scrollPadding, EdgeInsets.zero);
+      expect(field.decoration!.hintMaxLines, 2);
+    });
+
+    testWidgets('hint templates size the row by the tallest, unseen and '
+        'unread; the field keeps its top', (tester) async {
+      final handle = tester.ensureSemantics();
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 780);
+      const long = 'A hint long enough to take a second line on a phone';
+      FormEntryRow row(String hint) => FormEntryRow(
+        glyph: Icons.add_rounded,
+        controller: controller,
+        hint: hint,
+        hintMaxLines: 2,
+        hintTemplates: const [long, 'Short'],
+      );
+      await tester.pumpWidget(host(row('Short')));
+      expect(find.byType(TextField), findsNWidgets(3));
+      expect(find.bySemanticsLabel(long), findsNothing);
+      final short = tester.getRect(find.byType(FormEntryRow));
+      final shortField = tester.getTopLeft(find.byType(TextField).last);
+
+      await tester.pumpWidget(host(row(long)));
+      expect(tester.getRect(find.byType(FormEntryRow)), short);
+      expect(tester.getTopLeft(find.byType(TextField).last), shortField);
+      expect(
+        tester.getSize(find.byType(TextField).last).height,
+        greaterThan(FormMetrics.rowMinHeight),
+      );
+      handle.dispose();
     });
 
     testWidgets('the trailing slot keeps its width with and without a button', (

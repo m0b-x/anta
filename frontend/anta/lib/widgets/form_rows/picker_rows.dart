@@ -78,6 +78,10 @@ class FormPickerRow extends FormDividedRow {
   /// shares its form with, so they stand stacked or beside together.
   final List<String>? labelTemplates;
 
+  /// [FormLabelValue.labelMaxLines]: a label the user wrote, clamped with an
+  /// ellipsis rather than a long word broken over as many lines as it takes.
+  final int? labelMaxLines;
+
   /// False draws the row at the disabled opacity — all but its [caption],
   /// which says why and stays readable — with no ink and no tap, and marks
   /// its one node disabled: a control the form has switched off, the
@@ -126,6 +130,7 @@ class FormPickerRow extends FormDividedRow {
     this.singleLine = false,
     this.valueTemplates,
     this.labelTemplates,
+    this.labelMaxLines,
     this.enabled = true,
     this.handle,
     double? dividerIndent,
@@ -170,6 +175,7 @@ class FormPickerRow extends FormDividedRow {
       wrap: !singleLine,
       valueTemplates: valueTemplates,
       labelTemplates: labelTemplates,
+      labelMaxLines: labelMaxLines,
     );
     // Under a leading widget the caption joins the label in one column — the
     // check row's two-line shape — so the avatar centres against both lines

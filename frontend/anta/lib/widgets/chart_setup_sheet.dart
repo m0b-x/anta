@@ -118,12 +118,20 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   void initState() {
     super.initState();
     final note = widget.fromNote;
-    // A new chart is drawn as E describes it: with its 7-day average.
+    // A new chart is drawn as E describes it: with its 7-day average. A
+    // note's title is cut to the name's limit by whole characters.
     final base =
         widget.initial ??
         SavedChart(
           id: '',
-          name: note?.title ?? '',
+          name: note == null
+              ? ''
+              : note.title
+                    .trim()
+                    .characters
+                    .take(ChartMetrics.nameMaxLength)
+                    .toString()
+                    .trimRight(),
           source: NotesChartSource(noteIds: [?note?.id]),
           average: true,
           createdAt: DateTime.now(),
@@ -131,7 +139,9 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final source = switch (base.source) {
       final NotesChartSource notes => notes,
     };
-    _initialDraft = base;
+    // The draft trims the name, so the form opens on a trimmed one: a name
+    // stored with a space around it must not make an untouched form dirty.
+    _initialDraft = base.copyWith(name: base.name.trim());
     _name = TextEditingController(text: base.name);
     if (note != null) {
       _name.selection = TextSelection(
@@ -245,8 +255,10 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _resolve();
   }
 
-  void _removeNote(int index) {
-    setState(() => _noteIds.removeAt(index));
+  /// By the note's id, not its place: two taps in one frame land on the
+  /// same row, and the second must not take the row that moved up.
+  void _removeNote(String id) {
+    setState(() => _noteIds.remove(id));
   }
 
   /// A value's sheet on the value at [index], or on a new one when null:
@@ -280,7 +292,10 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     });
   }
 
-  void _removeValue(int index) {
+  /// By the value itself, as [_removeNote] removes by id.
+  void _removeValue(ChartSeries series) {
+    final index = _series.indexWhere((each) => identical(each, series));
+    if (index < 0) return;
     setState(() => _series.removeAt(index));
   }
 
@@ -308,16 +323,20 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   Widget _buildNote(AppLocalizations l10n, ColorScheme colorScheme, int i) {
     final id = _noteIds[i];
     final entry = _entries[id];
+    // Not named yet — the resolver has not answered, or failed — reads as
+    // not available, never as a blank row.
+    final unnamed = entry == null;
     final missing = entry?.state == ChartNoteState.missing;
     final title = entry == null
-        ? ''
+        ? l10n.chartNotAvailableYet
         : entry.title.isEmpty
         ? l10n.untitledNote
         : entry.title;
     return FormPickerRow(
       glyph: Icons.description_outlined,
       label: missing ? l10n.chartNoteNotFound : title,
-      labelColor: missing ? colorScheme.onSurfaceVariant : null,
+      labelColor: missing || unnamed ? colorScheme.onSurfaceVariant : null,
+      labelMaxLines: ChartMetrics.noteTitleMaxLines,
       caption: entry?.state == ChartNoteState.notAvailable
           ? l10n.chartNotAvailableYet
           : null,
@@ -328,7 +347,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         icon: Icons.close_rounded,
         tooltip: l10n.remove,
         identifier: SemanticsIds.chartSetupNoteRemove(i),
-        onPressed: () => _removeNote(i),
+        onPressed: () => _removeNote(id),
       ),
     );
   }
@@ -348,7 +367,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         icon: Icons.close_rounded,
         tooltip: l10n.remove,
         identifier: SemanticsIds.chartSetupValueRemove(i),
-        onPressed: () => _removeValue(i),
+        onPressed: () => _removeValue(series),
       ),
     );
   }
@@ -384,12 +403,20 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
               listenable: _name,
               builder: (context, _) => AutomationId(
                 identifier: SemanticsIds.chartSetupSave,
-                child: FilledButton(
-                  onPressed: _canSave ? _onSave : null,
-                  child: Text(
-                    l10n.save,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                // A held Save says why to a screen reader.
+                child: Semantics(
+                  hint: _name.text.trim().isEmpty
+                      ? l10n.chartSaveNeedsName
+                      : _series.isEmpty
+                      ? l10n.chartSaveNeedsValue
+                      : null,
+                  child: FilledButton(
+                    onPressed: _canSave ? _onSave : null,
+                    child: Text(
+                      l10n.save,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),

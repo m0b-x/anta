@@ -4259,6 +4259,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get chartPatternRanOut => 'This pattern takes too long on these notes';
+
+  @override
+  String get chartSaveNeedsName => 'Name the chart first';
+
+  @override
+  String get chartSaveNeedsValue => 'Add a value first';
+
+  @override
   String get pinCounter => 'Pin';
 
   @override

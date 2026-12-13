@@ -4294,6 +4294,16 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get chartPatternRanOut =>
+      'Dieses Muster braucht bei diesen Notizen zu lange';
+
+  @override
+  String get chartSaveNeedsName => 'Gib dem Diagramm zuerst einen Namen';
+
+  @override
+  String get chartSaveNeedsValue => 'Füge zuerst einen Wert hinzu';
+
+  @override
   String get pinCounter => 'Anheften';
 
   @override

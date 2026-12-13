@@ -14,6 +14,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_preview.dart';
 import '../models/saved_chart.dart';
+import '../utils/calendar_check_numbers.dart' show CheckNumbers;
 import '../utils/calendar_check_pattern.dart';
 import 'automation_id.dart';
 import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
@@ -102,16 +103,34 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   late ChartFold _fold;
   late int _colour;
 
+  /// The key the other mode holds while this one is on show, so a switch
+  /// and back finds what was typed in each; a pattern left blank starts
+  /// from the label (AU).
+  String _otherKey = '';
+
+  /// The key's text as last seen: a caret move or a composing change fires
+  /// the controller without changing it, and must not read the notes.
+  String _keySeen = '';
+
+  /// What stops the key from running as a pattern, judged once per change
+  /// of the mode or the key by an uncached compile: the checks' program
+  /// cache keeps their own patterns, never a chart's prefixes (§4.4).
+  CheckPatternProblem? _problem;
+
+  /// The goal as the field first showed it: while it reads the same, Done
+  /// hands back the stored goal exactly, never a rounded copy of it.
+  late final String _goalShownAtOpen;
+
+  /// The draft as the sheet opened, its text trimmed: Done on an untouched
+  /// value hands back the value itself, so the setup is not made dirty.
+  late final ChartSeries _openedAs;
+
   /// The last answer drawn, null until the first lands; a later read keeps
   /// it on show until its own answer replaces it (L25).
   ChartPreview? _shown;
 
-  /// The mode and key [_shown] answered, so a problem holds Done only while
-  /// the key it was found in is still the one typed.
-  (ChartSeriesMode, String)? _shownFor;
-
-  /// Bumped by every read, so an answer that lands after a newer read was
-  /// asked is dropped.
+  /// Bumped by every read and every keystroke in the key, so an answer that
+  /// lands after either is dropped.
   int _request = 0;
   Timer? _debounce;
 
@@ -121,26 +140,39 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     final initial = widget.initial;
     _name = TextEditingController(text: initial?.name ?? '');
     _key = TextEditingController(text: initial?.key ?? '');
-    _goal = TextEditingController(text: _goalText(initial?.goal));
+    _goal = TextEditingController();
     _mode = initial?.mode ?? ChartSeriesMode.label;
     _fold = initial?.fold ?? ChartFold.last;
     _colour = initial?.colour ?? _firstFreeSlot(widget.takenSlots);
+    _keySeen = _key.text;
+    _judgeShape();
     _name.addListener(_changed);
-    _goal.addListener(_changed);
     _key.addListener(_onKeyChanged);
     _keyFocus.addListener(_onKeyFocus);
-    final draft = _draft;
-    if (_answerHere(draft) case final answer?) {
-      _shown = answer;
-      _shownFor = (draft.mode, draft.key);
-    } else {
-      _read();
-    }
   }
+
+  bool _opened = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_opened) {
+      // The goal is written in the locale the sheet opens in, so its first
+      // look waits for the context.
+      _opened = true;
+      _goal.text = _goalText(
+        widget.initial?.goal,
+        AppLocalizations.of(context)!.localeName,
+      );
+      _goalShownAtOpen = _goal.text;
+      _goal.addListener(_changed);
+      _openedAs = _draft;
+      if (_answerHere() case final answer?) {
+        _shown = answer;
+      } else {
+        _read();
+      }
+    }
     _reveal.insetChanged(
       context,
       _keyFocus.hasFocus ? _previewBox : null,
@@ -167,19 +199,43 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     return 0;
   }
 
-  /// A stored goal as the field shows it: a whole number without its `.0`.
-  static String _goalText(num? goal) {
-    if (goal == null) return '';
-    return goal == goal.truncate() ? '${goal.truncate()}' : '$goal';
+  /// A stored goal as the field shows it: the app's number format in the
+  /// sheet's locale — its decimal mark, at most two decimals, never an
+  /// exponent — which the field reads back as the same number (U).
+  static String _goalText(num? goal, String locale) {
+    if (goal == null || !goal.isFinite) return '';
+    return (NumberFormat.decimalPattern(
+      locale,
+    )..maximumFractionDigits = ChartMetrics.valueDecimals).format(goal);
   }
 
-  /// The goal field read as a number; empty, or a lone sign or separator,
-  /// is no goal.
+  static final RegExp _goalNumber = RegExp('^${CheckNumbers.numberSource}\$');
+
+  /// The goal field read as a value in a note is (U): `10,000` is ten
+  /// thousand, `92,5` and `92.5` are 92.5. Null for an empty field, and
+  /// for text that reads as no finite number — which holds Done rather
+  /// than being dropped while its digits show.
   num? get _goalValue {
-    final value = double.tryParse(_goal.text.trim().replaceAll(',', '.'));
-    if (value == null || !value.isFinite) return null;
-    return value == value.truncateToDouble() ? value.toInt() : value;
+    final text = _goal.text.trim();
+    if (text == _goalShownAtOpen) return widget.initial?.goal;
+    if (!_goalNumber.hasMatch(text)) return null;
+    final value = CheckNumbers.parse(text);
+    if (!value.isFinite) return null;
+    if (value is int) {
+      return value.abs() < ChartMetrics.goalWholeLimit
+          ? value
+          : value.toDouble();
+    }
+    return value == value.truncateToDouble() &&
+            value.abs() < ChartMetrics.goalWholeLimit
+        ? value.toInt()
+        : value;
   }
+
+  bool get _goalReadable =>
+      _goal.text.trim().isEmpty ||
+      _goal.text.trim() == _goalShownAtOpen ||
+      _goalValue != null;
 
   /// A label is matched as a word, so the white space around it is no part
   /// of it; a pattern is the owner's expression to the character.
@@ -195,23 +251,29 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     colour: _colour,
   );
 
-  /// What stops the pattern from running, judged on its shape as typed —
-  /// the same verdict the reader's guard gives it.
-  CheckPatternProblem? get _shapeProblem =>
-      _mode == ChartSeriesMode.pattern && _keyText.trim().isNotEmpty
-      ? CheckPattern.problemOf(_keyText)
-      : null;
-
-  bool get _canFinish {
-    if (_name.text.trim().isEmpty || _keyText.trim().isEmpty) return false;
-    if (_shapeProblem != null) return false;
-    return !(_shown is ChartPreviewProblem && _shownFor == (_mode, _keyText));
+  /// The verdict the reader's guard gives the key's shape, the same words.
+  void _judgeShape() {
+    final key = _keyText;
+    _problem = _mode == ChartSeriesMode.pattern && key.trim().isNotEmpty
+        ? CheckPattern.compile(key).problem
+        : null;
   }
+
+  /// A pattern that runs out on these notes does not hold Done: that is a
+  /// verdict on the notes, not on what was typed, and it may land late.
+  bool get _canFinish =>
+      _name.text.trim().isNotEmpty &&
+      _keyText.trim().isNotEmpty &&
+      _problem == null &&
+      _goalReadable;
 
   void _changed() => setState(() {});
 
   void _onKeyChanged() {
-    setState(() {});
+    if (_key.text == _keySeen) return;
+    _keySeen = _key.text;
+    _request++;
+    setState(_judgeShape);
     _debounce?.cancel();
     _debounce = Timer(ChartMetrics.previewDebounce, _read);
   }
@@ -222,11 +284,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     }
   }
 
-  /// The answer for [draft] that needs no read: nothing for a blank key,
-  /// the problem of a pattern that cannot run.
-  ChartPreview? _answerHere(ChartSeries draft) {
-    if (draft.key.trim().isEmpty) return const ChartPreviewFound();
-    if (_shapeProblem case final problem?) return ChartPreviewProblem(problem);
+  /// The answer that needs no read: nothing for a blank key, the problem of
+  /// a pattern that cannot run.
+  ChartPreview? _answerHere() {
+    if (_keyText.trim().isEmpty) return const ChartPreviewFound();
+    if (_problem case final problem?) return ChartPreviewProblem(problem);
     return null;
   }
 
@@ -235,27 +297,39 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     _debounce?.cancel();
     _debounce = null;
     final request = ++_request;
-    final draft = _draft;
-    final asked = (draft.mode, draft.key);
-    var answer = _answerHere(draft);
+    var answer = _answerHere();
     if (answer == null) {
       try {
-        answer = await widget.readPreview(draft, widget.source);
+        answer = await widget.readPreview(_draft, widget.source);
       } catch (e, st) {
         debugPrint('[ChartValueSheet] Preview failed: $e\n$st');
         answer = const ChartPreviewFound();
       }
     }
     if (!mounted || request != _request) return;
-    setState(() {
-      _shown = answer;
-      _shownFor = asked;
-    });
+    setState(() => _shown = answer);
   }
 
+  /// Turns the key to [mode]'s. A pattern never typed starts from the label
+  /// as `CheckPattern.seedFrom` writes it — the checks' seed, which reads
+  /// what the label read (`kg` still finds `92.5kg`) and compiles nothing.
   void _setMode(ChartSeriesMode mode) {
     if (mode == _mode) return;
-    setState(() => _mode = mode);
+    final leaving = _key.text;
+    var next = _otherKey;
+    if (mode == ChartSeriesMode.pattern && next.isEmpty) {
+      next = CheckPattern.seedFrom(leaving);
+    }
+    _otherKey = leaving;
+    _keySeen = next;
+    _key.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    setState(() {
+      _mode = mode;
+      _judgeShape();
+    });
     _read();
   }
 
@@ -272,7 +346,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
 
   void _done() {
     if (!_canFinish) return;
-    Navigator.of(context).pop(_draft);
+    final draft = _draft;
+    final initial = widget.initial;
+    Navigator.of(
+      context,
+    ).pop(initial != null && draft == _openedAs ? initial : draft);
   }
 
   static String _modeName(AppLocalizations l10n, ChartSeriesMode mode) =>
@@ -290,9 +368,8 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
         ChartFold.total => l10n.chartFoldTotal,
       };
 
-  /// The checks' words for a pattern's problem. Running out of budget is
-  /// the checks' "too slow" here (§4.4): their own running-out words name
-  /// events, which a chart does not read.
+  /// The checks' words for a pattern's shape; running out has words of the
+  /// chart's own, since the checks' name events and a chart reads notes.
   static String _problemText(
     AppLocalizations l10n,
     CheckPatternProblem problem,
@@ -302,8 +379,8 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
       CheckMetrics.patternMaxLength,
     ),
     CheckPatternProblem.invalid => l10n.calendarCheckPatternInvalid,
-    CheckPatternProblem.tooSlow ||
-    CheckPatternProblem.ranOut => l10n.calendarCheckPatternTooSlow,
+    CheckPatternProblem.tooSlow => l10n.calendarCheckPatternTooSlow,
+    CheckPatternProblem.ranOut => l10n.chartPatternRanOut,
   };
 
   @override
@@ -381,6 +458,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         ],
                         onSelected: _setMode,
                       ),
+                      // Its hint may take two lines (German at 2.0), and the
+                      // row is as tall as the taller of the two. It asks no
+                      // room above the caret: the keyboard reveal already
+                      // stopped the scroll at the row's top, and the field's
+                      // default room moved the sheet on the first keystroke.
                       FormEntryRow(
                         key: _keyRow,
                         glyph: Icons.short_text_rounded,
@@ -389,6 +471,12 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         hint: _mode == ChartSeriesMode.label
                             ? l10n.chartLabelHint
                             : l10n.chartPatternHint,
+                        hintMaxLines: ChartMetrics.keyHintMaxLines,
+                        hintTemplates: [
+                          l10n.chartLabelHint,
+                          l10n.chartPatternHint,
+                        ],
+                        scrollPadding: EdgeInsets.zero,
                         maxLength: CheckMetrics.patternMaxLength,
                         autocorrect: false,
                         textInputAction: TextInputAction.done,
@@ -440,10 +528,10 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         controller: _goal,
                         hint: l10n.chartGoal,
                         keyboardType: const TextInputType.numberWithOptions(
-                          signed: true,
                           decimal: true,
                         ),
                         autocorrect: false,
+                        maxLength: ChartMetrics.goalMaxLength,
                         inputFormatters: [_goalFormatter],
                         textInputAction: TextInputAction.done,
                         identifier: SemanticsIds.chartValueGoal,
@@ -467,17 +555,19 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   }
 }
 
-/// Keeps a goal to digits, one separator and a leading minus: a change that
+/// Keeps a goal to digits and the two marks a number is written with: a
+/// value carries no sign (§4.4), so a minus is refused, and a change that
 /// would leave anything else is refused whole.
 final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction(
   (oldValue, newValue) =>
       _goalShape.hasMatch(newValue.text) ? newValue : oldValue,
 );
 
-final RegExp _goalShape = RegExp(r'^-?\d*([.,]\d*)?$');
+final RegExp _goalShape = RegExp(r'^[\d.,]*$');
 
-/// Found in your notes (L25): five reading rows and a two-line count slot in
-/// a box of one height. The rows and the slot are always laid out; nothing
+/// Found in your notes (L25): five reading rows and a count slot of two
+/// lines — three from `ChartMetrics.previewCountLargeFrom` — in a box of one
+/// height per scale. The rows and the slot are always laid out; nothing
 /// found, a problem and the first read are drawn over them, so the box is
 /// the same height in every state and nothing under it moves when the
 /// answer changes.
@@ -507,6 +597,11 @@ class _PreviewBox extends StatelessWidget {
       ChartMetrics.previewRowHeight,
       labelLine + ChartMetrics.previewRowAir,
     );
+    final countLines =
+        scaler.scale(FormMetrics.captionSize) / FormMetrics.captionSize >=
+            ChartMetrics.previewCountLargeFrom
+        ? ChartMetrics.previewCountLinesLarge
+        : ChartMetrics.previewCountLines;
     final found = shown is ChartPreviewFound
         ? shown! as ChartPreviewFound
         : const ChartPreviewFound();
@@ -514,7 +609,7 @@ class _PreviewBox extends StatelessWidget {
     final showsRows = readings.isNotEmpty;
     final day = DateFormat.yMMMd(l10n.localeName);
     final number = NumberFormat.decimalPattern(l10n.localeName)
-      ..maximumFractionDigits = 2;
+      ..maximumFractionDigits = ChartMetrics.valueDecimals;
     final dayStyle = FormLabelValue.labelStyle(colorScheme.onSurface);
     final valueStyle = dayStyle.copyWith(
       color: colorScheme.onSurfaceVariant,
@@ -525,8 +620,11 @@ class _PreviewBox extends StatelessWidget {
       height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
       color: colorScheme.onSurfaceVariant,
     );
+    // Only the parts that are not zero: with no reading found, what lines
+    // without a date and values after today there were is the one account
+    // of why.
     final count = [
-      l10n.chartPreviewValues(found.values),
+      if (found.values > 0) l10n.chartPreviewValues(found.values),
       if (found.undated > 0) l10n.chartPreviewNoDate(found.undated),
       if (found.afterToday > 0) l10n.chartPreviewAfterToday(found.afterToday),
     ].join(' · ');
@@ -559,22 +657,23 @@ class _PreviewBox extends StatelessWidget {
                   )
                 : null,
           ),
-        const SizedBox(height: ChartMetrics.previewCountGap),
-        SizedBox(
-          height: captionLine * ChartMetrics.previewCountLines,
-          child: Text(
-            count,
-            style: captionStyle,
-            maxLines: ChartMetrics.previewCountLines,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
       ],
     );
+    Widget kept(bool visible, Widget child) => Visibility(
+      visible: visible,
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      child: child,
+    );
+    // The first read and a problem cover the whole box; nothing found
+    // covers only the rows, so the count still says what was passed over.
     final Widget? over = switch (shown) {
       null => const SizedBox.square(
         dimension: FormMetrics.rowBusyIndicatorSize,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator(
+          strokeWidth: FormMetrics.rowBusyIndicatorStroke,
+        ),
       ),
       ChartPreviewProblem() => Semantics(
         liveRegion: true,
@@ -584,13 +683,44 @@ class _PreviewBox extends StatelessWidget {
           style: captionStyle.copyWith(color: colorScheme.error),
         ),
       ),
-      ChartPreviewFound() when !showsRows => Text(
-        l10n.chartNothingFound,
-        textAlign: TextAlign.center,
-        style: FormLabelValue.labelStyle(colorScheme.onSurfaceVariant),
-      ),
       ChartPreviewFound() => null,
     };
+    final nothing = over == null && !showsRows;
+    final box = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Stack(
+          children: [
+            kept(over == null && !nothing, rows),
+            if (nothing)
+              Positioned.fill(
+                child: Center(
+                  child: Text(
+                    l10n.chartNothingFound,
+                    textAlign: TextAlign.center,
+                    style: FormLabelValue.labelStyle(
+                      colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: ChartMetrics.previewCountGap),
+        kept(
+          over == null,
+          SizedBox(
+            height: captionLine * countLines,
+            child: Text(
+              count,
+              style: captionStyle,
+              maxLines: countLines,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ],
+    );
     const padding = EdgeInsets.fromLTRB(
       ChartMetrics.previewPaddingHorizontal,
       ChartMetrics.previewPaddingTop,
@@ -602,16 +732,7 @@ class _PreviewBox extends StatelessWidget {
       identifier: SemanticsIds.chartValuePreview,
       child: Stack(
         children: [
-          Padding(
-            padding: padding,
-            child: Visibility(
-              visible: over == null,
-              maintainSize: true,
-              maintainAnimation: true,
-              maintainState: true,
-              child: rows,
-            ),
-          ),
+          Padding(padding: padding, child: box),
           if (over != null)
             Positioned.fill(
               child: Padding(
@@ -646,8 +767,7 @@ class _SlotSwatches extends StatelessWidget {
     final inks = SeriesPlotInks.of(colorScheme);
     return Row(
       children: [
-        for (var slot = 0; slot < ChartSeries.colourSlots; slot++) ...[
-          if (slot > 0) const SizedBox(width: FormMetrics.swatchSpacing),
+        for (var slot = 0; slot < ChartSeries.colourSlots; slot++)
           _SlotSwatch(
             ink: inks.of(slot),
             ring: colorScheme.onSurface,
@@ -658,7 +778,6 @@ class _SlotSwatches extends StatelessWidget {
             identifier: SemanticsIds.chartValueColour(slot),
             onTap: () => onSelected(slot),
           ),
-        ],
       ],
     );
   }
@@ -718,7 +837,7 @@ class _SlotSwatch extends StatelessWidget {
           )
         : mark;
     final target = SizedBox.square(
-      dimension: FormMetrics.swatchDiameter,
+      dimension: ChartMetrics.swatchTargetSize,
       child: Center(child: drawn),
     );
     return AutomationId(

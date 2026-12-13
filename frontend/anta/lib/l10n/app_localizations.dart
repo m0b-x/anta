@@ -7261,6 +7261,24 @@ abstract class AppLocalizations {
   /// **'Colour {number}'**
   String chartColour(int number);
 
+  /// Value sheet: the preview's words when a pattern ran out of time reading the chart's notes
+  ///
+  /// In en, this message translates to:
+  /// **'This pattern takes too long on these notes'**
+  String get chartPatternRanOut;
+
+  /// Chart setup: screen reader hint on the disabled Save button while the name is blank
+  ///
+  /// In en, this message translates to:
+  /// **'Name the chart first'**
+  String get chartSaveNeedsName;
+
+  /// Chart setup: screen reader hint on the disabled Save button while the chart has no value
+  ///
+  /// In en, this message translates to:
+  /// **'Add a value first'**
+  String get chartSaveNeedsValue;
+
   /// Menu action to pin a counter
   ///
   /// In en, this message translates to:

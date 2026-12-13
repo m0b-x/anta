@@ -34,6 +34,21 @@ class FormEntryRow extends FormDividedRow {
   /// character.
   final bool autocorrect;
 
+  /// Lets a long hint wrap to this many lines rather than be cut; null keeps
+  /// it to the field's one. The field keeps the hint's height while text is
+  /// typed, so the row never shrinks under the caret.
+  final int? hintMaxLines;
+
+  /// Every hint the row may show while it stays open — a key whose hint
+  /// follows a mode. The row is as tall as the tallest of them, so a swap
+  /// never moves what stands under it.
+  final List<String>? hintTemplates;
+
+  /// The room the field asks around its caret when typing scrolls it into
+  /// view. A sheet that reveals the field itself hands its own here, so the
+  /// first keystroke does not scroll again to a different place.
+  final EdgeInsets scrollPadding;
+
   /// Enter submits and leaves the keyboard up, so a list can be typed term
   /// after term without reaching for the field again.
   final bool keepFocusOnSubmit;
@@ -67,6 +82,9 @@ class FormEntryRow extends FormDividedRow {
     this.onSubmitted,
     this.keyboardType,
     this.autocorrect = true,
+    this.hintMaxLines,
+    this.hintTemplates,
+    this.scrollPadding = FormMetrics.fieldScrollPadding,
     this.keepFocusOnSubmit = false,
     this.trailingButton,
     this.reserveTrailingSlot = false,
@@ -80,6 +98,14 @@ class FormEntryRow extends FormDividedRow {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textStyle = FormLabelValue.labelStyle(colorScheme.onSurface);
+    InputDecoration decorationFor(String hint) => InputDecoration(
+      isCollapsed: true,
+      border: InputBorder.none,
+      contentPadding: FormMetrics.searchFieldPadding,
+      hintText: hint,
+      hintMaxLines: hintMaxLines,
+      hintStyle: textStyle.copyWith(color: colorScheme.onSurfaceVariant),
+    );
     Widget field = TextField(
       controller: controller,
       focusNode: focusNode,
@@ -89,18 +115,13 @@ class FormEntryRow extends FormDividedRow {
       keyboardType: keyboardType,
       autocorrect: autocorrect,
       enableSuggestions: autocorrect,
+      scrollPadding: scrollPadding,
       maxLength: maxLength,
       buildCounter:
           (_, {required currentLength, required isFocused, maxLength}) => null,
       inputFormatters: inputFormatters,
       style: textStyle,
-      decoration: InputDecoration(
-        isCollapsed: true,
-        border: InputBorder.none,
-        contentPadding: FormMetrics.searchFieldPadding,
-        hintText: hint,
-        hintStyle: textStyle.copyWith(color: colorScheme.onSurfaceVariant),
-      ),
+      decoration: decorationFor(hint),
       onChanged: onChanged,
       onSubmitted: onSubmitted,
       // The default completion drops focus after a submit; an empty one keeps
@@ -121,6 +142,30 @@ class FormEntryRow extends FormDividedRow {
     );
     if (identifier case final id?) {
       field = AutomationId(identifier: id, child: field);
+    }
+    if (hintTemplates case final templates?) {
+      // Empty twins of the field laid out under it, never seen, focused or
+      // read: the slot is as tall as the tallest hint, and the field keeps
+      // its top, so neither the text nor the glyph moves on a swap.
+      field = Stack(
+        children: [
+          for (final template in templates)
+            ExcludeSemantics(
+              child: ExcludeFocus(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: 0,
+                    child: TextField(
+                      style: textStyle,
+                      decoration: decorationFor(template),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          field,
+        ],
+      );
     }
     final button = trailingButton;
     final Widget end = button != null
