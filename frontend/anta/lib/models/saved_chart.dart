@@ -138,7 +138,11 @@ class SavedChart extends Equatable {
   /// writes nothing.
   final ChartRange range;
 
-  /// Whether the 7-day average is drawn beside the values.
+  /// Whether the 7-day average is drawn beside the values. False is the
+  /// decode default — an absent field is read as off, like every other
+  /// optional one — and not what a new chart is made with: a chart drawn as
+  /// E describes it carries the measured points, this average and an
+  /// optional goal line, so the create path seeds it true.
   final bool average;
 
   /// One to [ChartMetrics.maxSeries]; empty only on an unreadable row.
@@ -223,9 +227,31 @@ class SavedChart extends Equatable {
 
   /// The stored blob (§4.1): everything but the row's own columns. A
   /// whole-number goal is written as an int so `85` never reads back as
-  /// `85.0` on another platform, and a goal that is not set is left out
-  /// rather than written as null.
+  /// `85.0` on another platform; a goal that is not set, or one that is not
+  /// finite — a field can be typed `Infinity` — is left out rather than
+  /// written, and a colour is written as the slot it reads back as.
+  ///
+  /// **Throws a [StateError] on a chart this build could not read**: a
+  /// placeholder's empty series would be written over a newer build's
+  /// definition, which §4.1 forbids. The caller checks [isReadable] first —
+  /// such a row can only be deleted.
+  ///
+  /// The limits are `assert`ed, not refused: a blob past them decodes
+  /// unreadable, which lists the row as made by a newer version, and in a
+  /// release that is a better answer than a crash on a save. The user's
+  /// limits are held by the sheet that edits a chart.
   String encodePayload() {
+    if (!isReadable) {
+      throw StateError('chart $id was made by a newer version');
+    }
+    assert(
+      series.isNotEmpty && series.length <= ChartMetrics.maxSeries,
+      '${series.length} series',
+    );
+    assert(switch (source) {
+      NotesChartSource(:final noteIds) =>
+        noteIds.toSet().length <= ChartMetrics.maxNotes,
+    }, 'too many notes');
     return jsonEncode({
       _v: payloadVersion,
       _kind: kind.name,
@@ -250,8 +276,9 @@ class SavedChart extends Equatable {
     _mode: series.mode.name,
     _key: series.key,
     _fold: series.fold.name,
-    if (series.goal case final goal?) _goal: _wholeAsInt(goal),
-    _colour: series.colour,
+    if (series.goal case final goal? when goal.isFinite)
+      _goal: _wholeAsInt(goal),
+    _colour: series.colour % ChartSeries.colourSlots,
   };
 
   static num _wholeAsInt(num value) =>
@@ -274,14 +301,19 @@ class SavedChart extends Equatable {
   ///   unknown enum name** → the chart is unreadable: a placeholder with
   ///   [isReadable] false, never read or written back, deletable. So are a
   ///   `v` outside `1..payloadVersion`, an unknown `kind` or source `type`,
-  ///   an `ids` entry that is not a non-empty string, more than
+  ///   an `ids` entry that is not a string, more than
   ///   [ChartMetrics.maxNotes] of them, no series or more than
   ///   [ChartMetrics.maxSeries], and a `goal` that is not a finite number.
+  ///   §4.1's list is closed: a field it does not name cannot cost the
+  ///   chart, whatever is stored in it.
   /// - **tolerated** → an unknown `range` opens on [defaultRange], since a
-  ///   range is only a view; a `colour` outside the palette is taken modulo
-  ///   [ChartSeries.colourSlots]; duplicate ids are read once, keeping the
-  ///   first's place, and count once against the notes limit. An unknown key
-  ///   is ignored.
+  ///   range is only a view; `average`, `monthFirst`, a series' `name` and
+  ///   its `colour` are views too, so a damaged one of those falls back to
+  ///   its default rather than hiding the definition behind it; a `colour`
+  ///   outside the palette is taken modulo [ChartSeries.colourSlots]; a
+  ///   blank id is dropped and duplicate ids are read once, keeping the
+  ///   first's place, both counting once against the notes limit. An unknown
+  ///   key is ignored.
   factory SavedChart.fromRow({
     required String id,
     required String name,
@@ -308,13 +340,13 @@ class SavedChart extends Equatable {
         kind: _enum(ChartKind.values, json[_kind]),
         source: _decodeSource(json[_source]),
         range: _decodeRange(json[_range]),
-        average: _optional<bool>(json[_average], false, 'average'),
+        average: _viewOnly<bool>(json[_average], false),
         series: List.unmodifiable(rawSeries.map(_decodeSeries)),
         sortOrder: sortOrder,
         createdAt: createdAt,
       );
-    } catch (e) {
-      debugPrint('[SavedChart] Unreadable payload of $id: $e');
+    } catch (e, st) {
+      debugPrint('[SavedChart] Unreadable payload of $id: $e\n$st');
       return SavedChart(
         id: id,
         name: name,
@@ -331,16 +363,17 @@ class SavedChart extends Equatable {
     if (type != _notesType) throw _Unreadable('source type $type');
     final rawIds = raw[_ids] ?? const [];
     if (rawIds is! List) throw const _Unreadable('ids');
-    final ids = <String>{
-      for (final id in rawIds)
-        id is String && id.isNotEmpty ? id : throw _Unreadable('note $id'),
-    };
+    final ids = <String>{};
+    for (final id in rawIds) {
+      if (id is! String) throw _Unreadable('note $id');
+      if (id.isNotEmpty) ids.add(id);
+    }
     if (ids.length > ChartMetrics.maxNotes) {
       throw _Unreadable('${ids.length} notes');
     }
     return NotesChartSource(
       noteIds: List.unmodifiable(ids),
-      monthFirst: _optional<bool>(raw[_monthFirst], false, 'monthFirst'),
+      monthFirst: _viewOnly<bool>(raw[_monthFirst], false),
     );
   }
 
@@ -353,13 +386,12 @@ class SavedChart extends Equatable {
       throw _Unreadable('goal $goal');
     }
     return ChartSeries(
-      name: _optional<String>(raw[_name], '', 'a series name'),
+      name: _viewOnly<String>(raw[_name], ''),
       mode: _enum(ChartSeriesMode.values, raw[_mode]),
       key: key,
       fold: _enum(ChartFold.values, raw[_fold]),
       goal: goal as num?,
-      colour:
-          _optional<int>(raw[_colour], 0, 'colour') % ChartSeries.colourSlots,
+      colour: _viewOnly<int>(raw[_colour], 0) % ChartSeries.colourSlots,
     );
   }
 
@@ -380,14 +412,10 @@ class SavedChart extends Equatable {
     throw _Unreadable('enum $raw');
   }
 
-  /// [raw] when it has type [T], [fallback] when it is absent.
-  static T _optional<T>(Object? raw, T fallback, String what) {
-    return switch (raw) {
-      null => fallback,
-      final T value => value,
-      _ => throw _Unreadable(what),
-    };
-  }
+  /// [raw] when it has type [T], else [fallback]: for a field that is only a
+  /// look, which §4.1's closed list never refuses a chart over — a damaged
+  /// one costs its own default and nothing else.
+  static T _viewOnly<T>(Object? raw, T fallback) => raw is T ? raw : fallback;
 
   @override
   List<Object?> get props => [

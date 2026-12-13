@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/saved_list_name.dart';
 import 'package:anta/models/saved_chart.dart';
 
 /// The payload codec of `docs/note-charts-roadmap.md` §4.1: the example of
@@ -230,15 +231,6 @@ void main() {
       }),
     );
     refuses(
-      'an empty id',
-      payloadWith({
-        'source': {
-          'type': 'notes',
-          'ids': ['n1', ''],
-        },
-      }),
-    );
-    refuses(
       'more notes than the limit',
       payloadWith({
         'source': {
@@ -270,16 +262,41 @@ void main() {
     refuses('an unknown fold', seriesWith({'fold': 'first'}));
     refuses('an absent key', seriesWith({'key': null}));
     refuses('a key that is not a string', seriesWith({'key': 3}));
-    refuses('a name that is not a string', seriesWith({'name': 3}));
     refuses('a goal that is not a number', seriesWith({'goal': '85'}));
-    refuses('a colour that is not an int', seriesWith({'colour': '0'}));
-    refuses('an average that is not a bool', payloadWith({'average': 'yes'}));
+    // JSON has no infinity of its own, but `1e999` decodes as one.
     refuses(
-      'a monthFirst that is not a bool',
-      payloadWith({
-        'source': {'type': 'notes', 'ids': <String>[], 'monthFirst': 1},
-      }),
+      'a goal that is not finite',
+      payloadWith().replaceFirst('"goal":85', '"goal":1e999'),
     );
+
+    test('exactly the series limit is read', () {
+      final chart = decode(
+        payloadWith({
+          'series': [
+            for (var i = 0; i < ChartMetrics.maxSeries; i++)
+              {'mode': 'label', 'key': 'kg', 'fold': 'last'},
+          ],
+        }),
+      );
+      expect(chart.isReadable, isTrue);
+      expect(chart.series, hasLength(ChartMetrics.maxSeries));
+    });
+
+    test('exactly the notes limit is read', () {
+      final chart = decode(
+        payloadWith({
+          'source': {
+            'type': 'notes',
+            'ids': [for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i'],
+          },
+        }),
+      );
+      expect(chart.isReadable, isTrue);
+      expect(
+        (chart.source as NotesChartSource).noteIds,
+        hasLength(ChartMetrics.maxNotes),
+      );
+    });
   });
 
   group('what is tolerated', () {
@@ -297,6 +314,51 @@ void main() {
       expect(decode(seriesWith({'colour': 5})).series.single.colour, 1);
       expect(decode(seriesWith({'colour': -1})).series.single.colour, 3);
       expect(decode(seriesWith({'colour': null})).series.single.colour, 0);
+    });
+
+    test('a view-only field of the wrong type falls back to its default', () {
+      // §4.1's refusal list is closed and holds none of these four: a look
+      // stored damaged costs its default, never the definition behind it.
+      expect(decode(payloadWith({'average': 'yes'})).isReadable, isTrue);
+      expect(decode(payloadWith({'average': 'yes'})).average, isFalse);
+      expect(decode(seriesWith({'name': 3})).series.single.name, '');
+      expect(decode(seriesWith({'name': 3})).isReadable, isTrue);
+      expect(decode(seriesWith({'colour': '0'})).series.single.colour, 0);
+      expect(decode(seriesWith({'colour': '0'})).isReadable, isTrue);
+
+      final chart = decode(
+        payloadWith({
+          'source': {'type': 'notes', 'ids': <String>[], 'monthFirst': 1},
+        }),
+      );
+      expect(chart.isReadable, isTrue);
+      expect((chart.source as NotesChartSource).monthFirst, isFalse);
+    });
+
+    test('a blank id is dropped', () {
+      final chart = decode(
+        payloadWith({
+          'source': {
+            'type': 'notes',
+            'ids': ['n1', '', 'n2'],
+          },
+        }),
+      );
+      expect(chart.isReadable, isTrue);
+      expect((chart.source as NotesChartSource).noteIds, ['n1', 'n2']);
+    });
+
+    test('ids that are all blank are a chart asking for a note', () {
+      final chart = decode(
+        payloadWith({
+          'source': {
+            'type': 'notes',
+            'ids': [''],
+          },
+        }),
+      );
+      expect(chart.isReadable, isTrue);
+      expect((chart.source as NotesChartSource).noteIds, isEmpty);
     });
 
     test('duplicate ids are read once, keeping the first\'s place', () {
@@ -371,9 +433,103 @@ void main() {
     });
   });
 
+  group('what a chart made by a newer version does', () {
+    final unreadable = decode('not json');
+
+    test('keeps isReadable false through a copyWith', () {
+      final renamed = unreadable.copyWith(name: 'Renamed', sortOrder: 9);
+      expect(renamed.isReadable, isFalse);
+      expect(renamed.name, 'Renamed');
+      expect(renamed.sortOrder, 9);
+    });
+
+    test('is never encoded back over the stored blob', () {
+      expect(unreadable.encodePayload, throwsStateError);
+      expect(
+        unreadable.copyWith(name: 'Renamed').encodePayload,
+        throwsStateError,
+      );
+      expect(full.encodePayload, returnsNormally);
+    });
+  });
+
+  group('what the encode side asserts', () {
+    test('a chart without a series', () {
+      expect(
+        full.copyWith(series: const []).encodePayload,
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('more series than the limit', () {
+      expect(
+        full
+            .copyWith(
+              series: [
+                for (var i = 0; i <= ChartMetrics.maxSeries; i++)
+                  const ChartSeries(key: 'kg'),
+              ],
+            )
+            .encodePayload,
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('more notes than the limit, duplicates counted once', () {
+      expect(
+        full
+            .copyWith(
+              source: NotesChartSource(
+                noteIds: [
+                  for (var i = 0; i <= ChartMetrics.maxNotes; i++) 'n$i',
+                ],
+              ),
+            )
+            .encodePayload,
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        full
+            .copyWith(
+              source: NotesChartSource(
+                noteIds: [
+                  for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i',
+                  'n0',
+                ],
+              ),
+            )
+            .encodePayload,
+        returnsNormally,
+      );
+    });
+  });
+
+  group('what the encode side cleans up', () {
+    ChartSeries only(SavedChart chart) => chart.series.single;
+
+    SavedChart withSeries(ChartSeries series) =>
+        full.copyWith(series: [series]);
+
+    test('a goal that is not finite is left out', () {
+      final chart = withSeries(
+        full.series.first.copyWith(goal: double.infinity),
+      );
+      final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+      expect(json['series'][0].containsKey('goal'), isFalse);
+      expect(only(roundTrip(chart)).goal, isNull);
+    });
+
+    test('a colour outside the palette is written as the slot it reads', () {
+      final chart = withSeries(full.series.first.copyWith(colour: 5));
+      final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+      expect(json['series'][0]['colour'], 1);
+      expect(only(roundTrip(chart)).colour, 1);
+    });
+  });
+
   group('the limits', () {
     test('a name is as long as a saved list\'s', () {
-      expect(ChartMetrics.nameMaxLength, 60);
+      expect(ChartMetrics.nameMaxLength, kSavedListNameMaxLength);
     });
 
     test('the palette holds one slot per series', () {
