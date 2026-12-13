@@ -1,0 +1,414 @@
+import 'dart:convert';
+
+import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart';
+
+import '../constants/chart_metrics.dart';
+
+/// What a chart draws. Every enum of this file is stored by name: the names
+/// are frozen and values are only ever appended
+/// (`docs/note-charts-roadmap.md` §4.1).
+///
+/// One kind today (S): a second one is a new name here and a new geometry
+/// builder, and an unknown name decodes unreadable, so a build that has no
+/// builder for it draws nothing rather than a line through the wrong shape.
+enum ChartKind { line }
+
+/// How a series finds its value on a line, as a check's number reader does:
+/// by the label beside it, or by a custom pattern.
+enum ChartSeriesMode { label, pattern }
+
+/// What a series makes of a day that holds several values (K). Every match
+/// on a line is a value; [last] is the last in the chart's own order (§4.5).
+enum ChartFold { last, average, highest, lowest, total }
+
+/// The timeframe a chart opens on: the same day one, three, six or twelve
+/// months back, or every value there is (§4.5). A chip tapped on the page
+/// changes the session's view and writes nothing, so this is only where a
+/// chart opens.
+enum ChartRange { m1, m3, m6, y1, all }
+
+/// Where a chart's values come from (R). Sealed with one member: a later
+/// source — counters, the money ledger, the calendar — is a new member and a
+/// new stored `type`, never a new table and never a column on this one.
+sealed class ChartSource extends Equatable {
+  const ChartSource();
+}
+
+/// Notes read line by line, in [noteIds] order — which is also the order a
+/// day's values are folded in (§4.5).
+final class NotesChartSource extends ChartSource {
+  /// At most [ChartMetrics.maxNotes], each read once. Empty is a readable
+  /// chart whose page asks for a note.
+  final List<String> noteIds;
+
+  /// Whether a day written as bare numbers on a line reads month first
+  /// (`03/04`).
+  final bool monthFirst;
+
+  const NotesChartSource({this.noteIds = const [], this.monthFirst = false});
+
+  NotesChartSource copyWith({List<String>? noteIds, bool? monthFirst}) {
+    return NotesChartSource(
+      noteIds: noteIds ?? this.noteIds,
+      monthFirst: monthFirst ?? this.monthFirst,
+    );
+  }
+
+  @override
+  List<Object?> get props => [noteIds, monthFirst];
+}
+
+/// One line of a chart: what is looked for on a note's line, what a day's
+/// several values become, and how it is drawn (§4.1).
+final class ChartSeries extends Equatable {
+  /// What the user called it, or `''` for a series named after its [key].
+  final String name;
+
+  final ChartSeriesMode mode;
+
+  /// The label, or the pattern, per [mode].
+  final String key;
+
+  final ChartFold fold;
+
+  /// The line drawn across the plot, or null for none.
+  final num? goal;
+
+  /// The palette slot this series draws in, `0..colourSlots - 1` (§4.7).
+  final int colour;
+
+  /// The palette's slots: one per series a chart may hold, so no two series
+  /// of one chart need share a colour. A decoded slot outside the palette is
+  /// taken modulo it rather than refused — a newer build's fifth colour is
+  /// only a look.
+  static const int colourSlots = ChartMetrics.maxSeries;
+
+  const ChartSeries({
+    this.name = '',
+    this.mode = ChartSeriesMode.label,
+    this.key = '',
+    this.fold = ChartFold.last,
+    this.goal,
+    this.colour = 0,
+  });
+
+  ChartSeries copyWith({
+    String? name,
+    ChartSeriesMode? mode,
+    String? key,
+    ChartFold? fold,
+    num? goal,
+    bool clearGoal = false,
+    int? colour,
+  }) {
+    return ChartSeries(
+      name: name ?? this.name,
+      mode: mode ?? this.mode,
+      key: key ?? this.key,
+      fold: fold ?? this.fold,
+      goal: clearGoal ? null : (goal ?? this.goal),
+      colour: colour ?? this.colour,
+    );
+  }
+
+  @override
+  List<Object?> get props => [name, mode, key, fold, goal, colour];
+}
+
+/// A saved chart over the lines of notes (`docs/note-charts-roadmap.md`
+/// §4.1): which notes to read, how a value is found on a line, how it is
+/// drawn. No value of a chart is stored anywhere — the note stays the only
+/// place the data lives.
+///
+/// Stored as a calendar check is: [id], [name], [sortOrder] and [createdAt]
+/// are the row's own columns beside its CRDT block, the rest is the one JSON
+/// blob [encodePayload] writes and [SavedChart.fromRow] reads.
+class SavedChart extends Equatable {
+  final String id;
+
+  /// What the user called it, or `''` for a name read from the series.
+  final String name;
+
+  final ChartKind kind;
+
+  final ChartSource source;
+
+  /// The range the chart opens on; a chip on the page changes the view and
+  /// writes nothing.
+  final ChartRange range;
+
+  /// Whether the 7-day average is drawn beside the values.
+  final bool average;
+
+  /// One to [ChartMetrics.maxSeries]; empty only on an unreadable row.
+  final List<ChartSeries> series;
+
+  /// Display position: appended on create.
+  final int sortOrder;
+
+  final DateTime createdAt;
+
+  /// False when [SavedChart.fromRow] could not read the stored payload and
+  /// fell back to placeholders. Never stored and not part of equality: it is
+  /// how this build read the row. Such a chart is listed as made by a newer
+  /// version, is never read or written back — a re-save would replace that
+  /// build's payload with the placeholders — and can only be deleted (the
+  /// checks' rule, `calendar-checks-roadmap.md` §4.2).
+  final bool isReadable;
+
+  /// The payload version this build writes, and the highest it reads. A
+  /// field a later build adds bumps it whenever this build would drop the
+  /// field on a save — a series that names its own notes is such a field —
+  /// so a chart this build cannot keep whole it never writes back.
+  static const int payloadVersion = 1;
+
+  /// The range a chart opens on when its stored one is absent or unknown.
+  static const ChartRange defaultRange = ChartRange.m3;
+
+  const SavedChart({
+    required this.id,
+    this.name = '',
+    this.kind = ChartKind.line,
+    this.source = const NotesChartSource(),
+    this.range = defaultRange,
+    this.average = false,
+    this.series = const [],
+    this.sortOrder = 0,
+    required this.createdAt,
+    this.isReadable = true,
+  });
+
+  SavedChart copyWith({
+    String? id,
+    String? name,
+    ChartKind? kind,
+    ChartSource? source,
+    ChartRange? range,
+    bool? average,
+    List<ChartSeries>? series,
+    int? sortOrder,
+    DateTime? createdAt,
+  }) {
+    return SavedChart(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      kind: kind ?? this.kind,
+      source: source ?? this.source,
+      range: range ?? this.range,
+      average: average ?? this.average,
+      series: series ?? this.series,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+      isReadable: isReadable,
+    );
+  }
+
+  static const String _v = 'v';
+  static const String _kind = 'kind';
+  static const String _source = 'source';
+  static const String _type = 'type';
+  static const String _notesType = 'notes';
+  static const String _ids = 'ids';
+  static const String _monthFirst = 'monthFirst';
+  static const String _range = 'range';
+  static const String _average = 'average';
+  static const String _series = 'series';
+  static const String _name = 'name';
+  static const String _mode = 'mode';
+  static const String _key = 'key';
+  static const String _fold = 'fold';
+  static const String _goal = 'goal';
+  static const String _colour = 'colour';
+
+  /// The stored blob (§4.1): everything but the row's own columns. A
+  /// whole-number goal is written as an int so `85` never reads back as
+  /// `85.0` on another platform, and a goal that is not set is left out
+  /// rather than written as null.
+  String encodePayload() {
+    return jsonEncode({
+      _v: payloadVersion,
+      _kind: kind.name,
+      _source: _encodeSource(source),
+      _range: range.name,
+      _average: average,
+      _series: [for (final one in series) _encodeSeries(one)],
+    });
+  }
+
+  static Map<String, Object?> _encodeSource(ChartSource source) =>
+      switch (source) {
+        NotesChartSource(:final noteIds, :final monthFirst) => {
+          _type: _notesType,
+          _ids: noteIds,
+          _monthFirst: monthFirst,
+        },
+      };
+
+  static Map<String, Object?> _encodeSeries(ChartSeries series) => {
+    _name: series.name,
+    _mode: series.mode.name,
+    _key: series.key,
+    _fold: series.fold.name,
+    if (series.goal case final goal?) _goal: _wholeAsInt(goal),
+    _colour: series.colour,
+  };
+
+  static num _wholeAsInt(num value) =>
+      value is double && value.isFinite && value == value.truncateToDouble()
+      ? value.toInt()
+      : value;
+
+  /// Reads [encodePayload]'s output and **never throws**, so one bad blob
+  /// cannot hide the other charts.
+  ///
+  /// One rule for every field this build writes:
+  ///
+  /// - **absent** (or JSON `null`) → its default: a series' `name` `''`, its
+  ///   `goal` none, its `colour` the first slot, `ids` nothing read
+  ///   (a chart whose page asks for a note), `monthFirst` and `average`
+  ///   false, `range` [defaultRange]. The fields without a default — `v`,
+  ///   `kind`, `source` and its `type`, `series`, and per series `mode`,
+  ///   `key` and `fold` — are required, and a missing one is the next case.
+  /// - **present with the wrong type, an entry of the wrong type, or an
+  ///   unknown enum name** → the chart is unreadable: a placeholder with
+  ///   [isReadable] false, never read or written back, deletable. So are a
+  ///   `v` outside `1..payloadVersion`, an unknown `kind` or source `type`,
+  ///   an `ids` entry that is not a non-empty string, more than
+  ///   [ChartMetrics.maxNotes] of them, no series or more than
+  ///   [ChartMetrics.maxSeries], and a `goal` that is not a finite number.
+  /// - **tolerated** → an unknown `range` opens on [defaultRange], since a
+  ///   range is only a view; a `colour` outside the palette is taken modulo
+  ///   [ChartSeries.colourSlots]; duplicate ids are read once, keeping the
+  ///   first's place, and count once against the notes limit. An unknown key
+  ///   is ignored.
+  factory SavedChart.fromRow({
+    required String id,
+    required String name,
+    required String payload,
+    int sortOrder = 0,
+    required DateTime createdAt,
+  }) {
+    try {
+      final json = jsonDecode(payload);
+      if (json is! Map) throw const _Unreadable('not an object');
+      final v = json[_v];
+      if (v is! int || v < 1 || v > payloadVersion) {
+        throw _Unreadable('version $v');
+      }
+      final rawSeries = json[_series];
+      if (rawSeries is! List ||
+          rawSeries.isEmpty ||
+          rawSeries.length > ChartMetrics.maxSeries) {
+        throw const _Unreadable('series');
+      }
+      return SavedChart(
+        id: id,
+        name: name,
+        kind: _enum(ChartKind.values, json[_kind]),
+        source: _decodeSource(json[_source]),
+        range: _decodeRange(json[_range]),
+        average: _optional<bool>(json[_average], false, 'average'),
+        series: List.unmodifiable(rawSeries.map(_decodeSeries)),
+        sortOrder: sortOrder,
+        createdAt: createdAt,
+      );
+    } catch (e) {
+      debugPrint('[SavedChart] Unreadable payload of $id: $e');
+      return SavedChart(
+        id: id,
+        name: name,
+        sortOrder: sortOrder,
+        createdAt: createdAt,
+        isReadable: false,
+      );
+    }
+  }
+
+  static ChartSource _decodeSource(Object? raw) {
+    if (raw is! Map) throw const _Unreadable('source');
+    final type = raw[_type];
+    if (type != _notesType) throw _Unreadable('source type $type');
+    final rawIds = raw[_ids] ?? const [];
+    if (rawIds is! List) throw const _Unreadable('ids');
+    final ids = <String>{
+      for (final id in rawIds)
+        id is String && id.isNotEmpty ? id : throw _Unreadable('note $id'),
+    };
+    if (ids.length > ChartMetrics.maxNotes) {
+      throw _Unreadable('${ids.length} notes');
+    }
+    return NotesChartSource(
+      noteIds: List.unmodifiable(ids),
+      monthFirst: _optional<bool>(raw[_monthFirst], false, 'monthFirst'),
+    );
+  }
+
+  static ChartSeries _decodeSeries(Object? raw) {
+    if (raw is! Map) throw const _Unreadable('a series');
+    final key = raw[_key];
+    if (key is! String) throw const _Unreadable('a series key');
+    final goal = raw[_goal];
+    if (goal != null && (goal is! num || !goal.isFinite)) {
+      throw _Unreadable('goal $goal');
+    }
+    return ChartSeries(
+      name: _optional<String>(raw[_name], '', 'a series name'),
+      mode: _enum(ChartSeriesMode.values, raw[_mode]),
+      key: key,
+      fold: _enum(ChartFold.values, raw[_fold]),
+      goal: goal as num?,
+      colour:
+          _optional<int>(raw[_colour], 0, 'colour') % ChartSeries.colourSlots,
+    );
+  }
+
+  /// An unknown or absent range is no fault of the row's: it is where the
+  /// chart opens, and the page writes another one the moment a chip is
+  /// tapped.
+  static ChartRange _decodeRange(Object? raw) {
+    for (final value in ChartRange.values) {
+      if (value.name == raw) return value;
+    }
+    return defaultRange;
+  }
+
+  static T _enum<T extends Enum>(List<T> values, Object? raw) {
+    for (final value in values) {
+      if (value.name == raw) return value;
+    }
+    throw _Unreadable('enum $raw');
+  }
+
+  /// [raw] when it has type [T], [fallback] when it is absent.
+  static T _optional<T>(Object? raw, T fallback, String what) {
+    return switch (raw) {
+      null => fallback,
+      final T value => value,
+      _ => throw _Unreadable(what),
+    };
+  }
+
+  @override
+  List<Object?> get props => [
+    id,
+    name,
+    kind,
+    source,
+    range,
+    average,
+    series,
+    sortOrder,
+    createdAt,
+  ];
+}
+
+/// Why [SavedChart.fromRow] gave up; caught there, never thrown out.
+class _Unreadable implements Exception {
+  final String what;
+
+  const _Unreadable(this.what);
+
+  @override
+  String toString() => 'unreadable: $what';
+}
