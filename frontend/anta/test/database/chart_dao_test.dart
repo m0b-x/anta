@@ -5,7 +5,7 @@ import 'package:anta/database/database.dart';
 
 import 'support/db_test_support.dart';
 
-/// `ChartDao`, `CalendarCheckDao` member for member less the notifying ones
+/// `ChartDao`, `CalendarCheckDao` member for member less `hasNotifying`
 /// (`docs/note-charts-roadmap.md` §4.2): the table is born synced, so every
 /// write that changes a row queues it from the first commit, and a missing
 /// or unchanged one queues nothing.
@@ -116,6 +116,66 @@ void main() {
     },
   );
 
+  /// The store's edit: the companion [write] put on the row as the table
+  /// holds it, asked whatever that row is, so what refuses a row gone or
+  /// deleted, or a write that changes nothing, is the DAO.
+  Future<void> rewriteName(String id, String name) => db.chartDao.rewriteLive(
+    id,
+    (_) => (write: ChartsCompanion(name: Value(name)), answer: null),
+  );
+
+  test('rewriteLive writes what its decision names alone, and never a row '
+      'gone or deleted', () async {
+    await db.chartDao.upsertChart(
+      chart('g1', payload: '{"v":7,"future":true}', sortOrder: 3),
+    );
+    final before = await row('g1');
+
+    await rewriteName('g1', 'Renamed');
+
+    final after = await row('g1');
+    expect(after.name, 'Renamed');
+    expect(after.version, 2);
+    expect(after.payload, before.payload);
+    expect(after.sortOrder, before.sortOrder);
+    expect(after.createdAt, before.createdAt);
+
+    await rewriteName('g1', 'Renamed');
+    expect((await row('g1')).version, 2, reason: 'the same value is a no-op');
+
+    await db.chartDao.softDeleteById('g1');
+    await rewriteName('g1', 'Back');
+    final tombstone = await row('g1');
+    expect(tombstone.name, 'Renamed', reason: 'a tombstone stays');
+    expect(tombstone.isDeleted, isTrue);
+
+    await rewriteName('missing', 'Nothing');
+    expect(await allRows(), hasLength(1));
+  });
+
+  test(
+    'rewriteLive hands the decision the row as the table holds it',
+    () async {
+      await db.chartDao.upsertChart(chart('g1', name: 'Stored', sortOrder: 2));
+      await db.chartDao.upsertChart(chart('gone'));
+      await db.chartDao.softDeleteById('gone');
+
+      final seen = <String, ChartRow?>{};
+      for (final id in ['g1', 'gone', 'missing']) {
+        await db.chartDao.rewriteLive(id, (live) {
+          seen[id] = live;
+          return (write: null, answer: null);
+        });
+      }
+
+      expect(seen['g1']?.name, 'Stored');
+      expect(seen['g1']?.sortOrder, 2);
+      expect(seen['gone'], isNull, reason: 'a tombstone reads as gone');
+      expect(seen['missing'], isNull);
+      expect(await allRows(), hasLength(2), reason: 'no decision wrote');
+    },
+  );
+
   test('a delete of a row that was never stored writes nothing', () async {
     await db.chartDao.softDeleteById('missing');
 
@@ -221,6 +281,14 @@ void main() {
       expect(await queued('charts'), 1, reason: 'one entry per row');
     });
 
+    test('a rewriteLive edit queues an upsert', () async {
+      await db.chartDao.upsertChart(chart('g1'));
+
+      await rewriteName('g1', 'Renamed');
+
+      expect(await entry('g1'), ((await row('g1')).hlcTimestamp, 'upsert'));
+    });
+
     test('a delete queues a tombstone, and a resurrection an upsert', () async {
       await db.chartDao.upsertChart(chart('g1'));
 
@@ -254,6 +322,9 @@ void main() {
     await db.customStatement('DELETE FROM sync_outbox');
 
     await dao.upsertChart(chart('g1'));
+    await rewriteName('g1', 'Weight');
+    await rewriteName('missing', 'Nothing');
+    await rewriteName('gone', 'Back');
     await dao.softDeleteById('missing');
     await dao.softDeleteById('gone');
     // The restore that calls it clears the outbox and writes the floor

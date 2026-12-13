@@ -177,7 +177,7 @@ class BackupService {
   /// queue, waits on the write: neither ends. Only the counters' pending
   /// flush is drained first. Offered anywhere the app is in use (settings),
   /// the write chains of `CategoryService`, `CategoryProfileService`,
-  /// `FilterPresetService`, `OverviewViewService`, `EventDigestService` and
+  /// `FilterPresetService`, `OverviewViewService`, `EventDigestService`,
   /// `CalendarCheckService` and `ChartService` would have to be drained
   /// before the transaction opens too.
   ///

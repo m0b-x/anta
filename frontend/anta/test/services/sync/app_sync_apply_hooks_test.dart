@@ -475,12 +475,24 @@ void main() {
     });
 
     test('charts reload after the notes they read', () async {
-      await hooks.afterRun({
-        SyncInvalidation.charts,
-        SyncInvalidation.vocabularies,
-      });
+      // The note branch drops a cache rather than calling a seam, so the
+      // repository accessor — reached only there in `afterRun` — stands for
+      // it.
+      final ordered = AppSyncApplyHooks(
+        notes: () {
+          calls.add('notes');
+          return notes;
+        },
+        folders: () => folders,
+        noteStorage: () => storage,
+        counters: () async => counters,
+        reloadCharts: () async => calls.add('charts'),
+        now: () => now,
+      );
 
-      expect(calls, ['vocabularies', 'charts']);
+      await ordered.afterRun({SyncInvalidation.notes, SyncInvalidation.charts});
+
+      expect(calls, ['notes', 'charts']);
     });
 
     test('the calendar alone still reconciles the alerts', () async {

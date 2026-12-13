@@ -24,6 +24,9 @@ enum ChartWriteOutcome {
   refused,
 }
 
+/// What a write decided on a stored row: the columns to write, or none.
+typedef _Decision = ({ChartsCompanion? write, ChartWriteOutcome answer});
+
 /// Owns `charts` (**v61**) — [CalendarCheckService]'s twin
 /// (`docs/note-charts-roadmap.md` §4.2): a cache of live rows, one
 /// serialized write chain, a cap enforced at [create]. All CRDT stamping
@@ -159,8 +162,8 @@ class ChartService {
     final List<ChartRow> rows;
     try {
       rows = await _dao.getAll();
-    } catch (e) {
-      debugPrint('[ChartService] Load error: $e');
+    } catch (e, st) {
+      debugPrint('[ChartService] Load error: $e\n$st');
       return;
     }
     if (_bornIn != _generation ||
@@ -207,31 +210,7 @@ class ChartService {
   /// [ChartWriteOutcome.unchanged] and writes nothing: a stamped no-op could
   /// win a merge over a real edit made on another device.
   Future<ChartWriteOutcome> save(SavedChart chart) {
-    return _serialize(() async {
-      final rows = await _dao.getByIdsIncludingDeleted([chart.id]);
-      final row = rows.isEmpty ? null : rows.first;
-      if (row == null || row.isDeleted) return ChartWriteOutcome.refused;
-      final stored = _rowToChart(row);
-      if (!stored.isReadable) return ChartWriteOutcome.refused;
-      final normalised = _normalised(
-        chart.copyWith(
-          name: chart.name.trim(),
-          sortOrder: stored.sortOrder,
-          createdAt: stored.createdAt,
-        ),
-      );
-      if (normalised == null) return ChartWriteOutcome.refused;
-      if (normalised == stored) {
-        // The list is read again when it was behind the row this read found
-        // — a pulled edit the apply hook has not reloaded yet — so a save
-        // that changed nothing still leaves the page showing the row.
-        if (_listed(chart.id) != stored) await _load();
-        return ChartWriteOutcome.unchanged;
-      }
-      await _dao.upsertChart(_toCompanion(normalised));
-      await _load();
-      return ChartWriteOutcome.written;
-    });
+    return _rewrite(chart.id, (stored) => _payloadWrite(stored, chart));
   }
 
   /// The one write allowed on an unreadable row.
@@ -242,12 +221,70 @@ class ChartService {
     });
   }
 
+  static const _Decision _refused = (
+    write: null,
+    answer: ChartWriteOutcome.refused,
+  );
+  static const _Decision _unchanged = (
+    write: null,
+    answer: ChartWriteOutcome.unchanged,
+  );
+
+  /// A write to a stored chart, decided by [decide] on the row as the table
+  /// holds it, in the transaction that writes it
+  /// ([CalendarCheckService.save]'s `_rewrite`): this service's list is
+  /// behind the table from the moment a pull's pages commit until the apply
+  /// hook reloads it, and a decision taken on the list would put a pulled
+  /// edit back, bring a deleted chart back and flatten a newer payload. A
+  /// row gone, deleted or unreadable here never reaches [decide].
+  ///
+  /// The list is read again after a write, and after any answer that found
+  /// the list's copy behind the row it read: an unchanged save over a list a
+  /// failed re-read left stale would otherwise leave the page wrong until
+  /// some other write. Never after every answer: an unchanged save over a
+  /// list in step reads nothing.
+  Future<ChartWriteOutcome> _rewrite(
+    String id,
+    _Decision Function(SavedChart stored) decide,
+  ) {
+    return _serialize(() async {
+      var behind = false;
+      final outcome = await _dao.rewriteLive(id, (row) {
+        final stored = row == null ? null : _rowToChart(row);
+        behind = _listed(id) != stored;
+        if (stored == null) return _refused;
+        return stored.isReadable ? decide(stored) : _refused;
+      });
+      if (outcome == ChartWriteOutcome.written || behind) await _load();
+      return outcome;
+    });
+  }
+
   /// The list's copy of the chart under [id], or `null` when it holds none.
   SavedChart? _listed(String id) {
     for (final chart in _cache) {
       if (chart.id == id) return chart;
     }
     return null;
+  }
+
+  /// [chart] stored over [stored]'s payload and name, the position left as
+  /// the row holds it; compared after normalising, so a chart that would
+  /// read back as [stored] writes nothing.
+  static _Decision _payloadWrite(SavedChart stored, SavedChart chart) {
+    final normalised = _normalised(
+      chart.copyWith(
+        name: chart.name.trim(),
+        sortOrder: stored.sortOrder,
+        createdAt: stored.createdAt,
+      ),
+    );
+    if (normalised == null) return _refused;
+    if (normalised == stored) return _unchanged;
+    return (
+      write: _toCompanion(normalised).copyWith(sortOrder: const Value.absent()),
+      answer: ChartWriteOutcome.written,
+    );
   }
 
   /// [chart] as this build reads it back from its own payload, or `null`
@@ -262,8 +299,8 @@ class ChartService {
     final String payload;
     try {
       payload = chart.encodePayload();
-    } catch (e) {
-      debugPrint('[ChartService] Not storable: $e');
+    } catch (e, st) {
+      debugPrint('[ChartService] Not storable: $e\n$st');
       return null;
     }
     final decoded = SavedChart.fromRow(
@@ -367,9 +404,9 @@ class ChartService {
             ownerId: Value(JsonKeys.ownerIdOf(map)),
           ),
         );
-      } catch (e) {
+      } catch (e, st) {
         skipped++;
-        debugPrint('[ChartService] Import row error: $e');
+        debugPrint('[ChartService] Import row error: $e\n$st');
       }
     }
     await _dao.importAll(companions);
@@ -402,8 +439,8 @@ class ChartService {
     };
     try {
       return chart.copyWith(source: mapped).encodePayload();
-    } catch (e) {
-      debugPrint('[ChartService] Import payload kept as it came: $e');
+    } catch (e, st) {
+      debugPrint('[ChartService] Import payload kept as it came: $e\n$st');
       return payload;
     }
   }

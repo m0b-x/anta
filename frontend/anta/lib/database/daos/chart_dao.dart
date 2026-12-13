@@ -9,7 +9,7 @@ import '../tables/charts_table.dart';
 part 'chart_dao.g.dart';
 
 /// All CRDT stamping for `charts` lives here, never in the service —
-/// [CalendarCheckDao] member for member, less the notifying ones (**v61**,
+/// [CalendarCheckDao] member for member, less `hasNotifying` (**v61**,
 /// `docs/note-charts-roadmap.md` §4.2): the table is born synced, so every
 /// write queues its row from the first commit and no row ever needs a queue
 /// step (Q). Conflicts are the row's last write.
@@ -55,19 +55,50 @@ class ChartDao extends DatabaseAccessor<AppDatabase> with _$ChartDaoMixin {
       }
 
       if (!existing.isDeleted && db.changesNothing(existing, entry)) return;
-      final stamp = await db.stampLocal(charts, existing.id);
-      await (update(charts)..where((t) => t.id.equals(existing.id))).write(
-        entry.copyWith(
-          createdAt: const Value.absent(),
-          updatedAt: Value(now),
-          hlcTimestamp: Value(stamp.hlc),
-          deviceId: Value(stamp.deviceId),
-          version: Value(existing.version + 1),
-          isDeleted: const Value(false),
-          deletedAt: const Value(null),
-        ),
-      );
+      await _writeOver(existing, entry);
     });
+  }
+
+  /// Reads the row under [id] and writes what [decide] makes of it, in one
+  /// transaction: the decision is taken on the row as the table holds it,
+  /// never on a copy a pull may have moved since
+  /// ([CalendarCheckDao.rewriteLive]). [decide] is handed `null` for a row
+  /// that is gone or tombstoned, and nothing is written then whatever it
+  /// answers — this path never brings a chart back. A write is
+  /// [upsertChart]'s in place: what [decide]'s companion leaves absent stays
+  /// the row's, and one that changes nothing is not written. Answers
+  /// [decide]'s answer.
+  Future<T> rewriteLive<T>(
+    String id,
+    ({ChartsCompanion? write, T answer}) Function(ChartRow? live) decide,
+  ) {
+    return transaction(() async {
+      final existing = await _byId(id);
+      final live = existing == null || existing.isDeleted ? null : existing;
+      final decision = decide(live);
+      final write = decision.write;
+      if (live != null && write != null && !db.changesNothing(live, write)) {
+        await _writeOver(live, write);
+      }
+      return decision.answer;
+    });
+  }
+
+  /// [entry] written over [existing] with a fresh stamp and a version bump,
+  /// `created_at` left alone, the row live afterwards.
+  Future<void> _writeOver(ChartRow existing, ChartsCompanion entry) async {
+    final stamp = await db.stampLocal(charts, existing.id);
+    await (update(charts)..where((t) => t.id.equals(existing.id))).write(
+      entry.copyWith(
+        createdAt: const Value.absent(),
+        updatedAt: Value(DateTime.now()),
+        hlcTimestamp: Value(stamp.hlc),
+        deviceId: Value(stamp.deviceId),
+        version: Value(existing.version + 1),
+        isDeleted: const Value(false),
+        deletedAt: const Value(null),
+      ),
+    );
   }
 
   /// Soft-deletes a chart so the delete carries an order once devices merge.

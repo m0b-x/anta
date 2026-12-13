@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/chart_metrics.dart';
@@ -37,6 +37,18 @@ void main() {
 
   SavedChart listed(String id) =>
       service.charts.firstWhere((chart) => chart.id == id);
+
+  /// The op the outbox holds for [id], or null when nothing is queued.
+  Future<String?> queuedOp(String id) async {
+    final queued = await db
+        .customSelect(
+          "SELECT op FROM sync_outbox WHERE table_name = 'charts' "
+          'AND row_key = ?',
+          variables: [Variable<String>(id)],
+        )
+        .getSingleOrNull();
+    return queued?.read<String>('op');
+  }
 
   /// A row a newer build wrote, put in place the way a pull or a restore
   /// would, then read by this build.
@@ -162,6 +174,48 @@ void main() {
     );
   });
 
+  test('a tombstone the list has not heard of still refuses the save: the '
+      'decision is taken on the row, not on the list', () async {
+    final id = await save();
+    final chart = listed(id);
+    // The delete a pull merged behind the service — the row is gone while
+    // the list still holds it, which is the window `save` writes in.
+    await db.chartDao.softDeleteById(id);
+    final tombstone = await row(id);
+
+    expect(
+      await service.save(chart.copyWith(name: 'Back')),
+      ChartWriteOutcome.refused,
+    );
+
+    final after = await row(id);
+    expect(after.isDeleted, isTrue, reason: 'never resurrected');
+    expect(after.version, tombstone.version);
+    expect(after.hlcTimestamp, tombstone.hlcTimestamp);
+    expect(await queuedOp(id), 'tombstone', reason: 'no upsert was queued');
+    expect(service.charts, isEmpty, reason: 'the stale list is read again');
+  });
+
+  test('the position written is the row\'s, not the caller\'s', () async {
+    final first = await save();
+    final second = await save(weight.copyWith(name: 'Second'));
+    final stale = listed(second);
+    // A reorder landed behind the list: the save must leave it alone.
+    await db.chartDao.rewriteLive(
+      second,
+      (_) => (write: const ChartsCompanion(sortOrder: Value(7)), answer: null),
+    );
+
+    expect(
+      await service.save(stale.copyWith(name: 'Renamed')),
+      ChartWriteOutcome.written,
+    );
+
+    expect((await row(second)).sortOrder, 7);
+    expect((await row(first)).sortOrder, 0);
+    expect(listed(second).name, 'Renamed');
+  });
+
   test('a save that could not be read back is refused', () async {
     final id = await save();
 
@@ -231,12 +285,31 @@ void main() {
       await service.reload();
       expect(service.charts, isEmpty);
 
-      expect(await service.importData(exported), 0);
+      expect(
+        await service.importData(exported, noteIdMap: {'n1': 'restored-n1'}),
+        0,
+      );
 
       expect(service.charts, hasLength(1));
       expect(listed(kept).name, 'Weight');
       expect(listed(kept).createdAt, isNotNull);
+      expect(listed(kept).average, isTrue);
+      expect((listed(kept).source as NotesChartSource).noteIds, [
+        'restored-n1',
+      ], reason: 'the map rewrites the notes the chart reads');
       expect((await row(kept)).version, 1);
+    });
+
+    test('with no map every note id is dropped: a restore that names no '
+        'note created none', () async {
+      final kept = await save();
+      final exported = await service.exportData();
+      await db.chartDao.deleteAll();
+
+      expect(await service.importData(exported), 0);
+
+      expect((listed(kept).source as NotesChartSource).noteIds, isEmpty);
+      expect(listed(kept).series, hasLength(1), reason: 'the rest is kept');
     });
 
     test('a row that is not an object or has no id is skipped', () async {

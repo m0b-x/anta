@@ -2522,6 +2522,14 @@ void main() {
             reason: '$table is a person\'s own, or carries no grant',
           );
         }
+        // An unlisted table is refused the same way, so the 403 above says
+        // nothing on its own about `syncedTable()` naming the newest table:
+        // the same row without the grant has to be accepted.
+        expect(
+          await _push([_row(uidA, 's1', 'charts', 'k1')], table: 'charts'),
+          200,
+          reason: 'charts is synced, only never shared',
+        );
       });
 
       test('a share without the wire that wrote it, or a wire without a '
