@@ -2094,4 +2094,32 @@ abstract final class SemanticsIds {
   /// which brings it back to the latest value.
   static const String chartPlot = 'chart-plot';
   static const String chartReadoutLatest = 'chart-readout-latest';
+
+  /// A chart's setup sheet (`docs/note-charts-specs/sheets.md` §2); a note
+  /// and a value by their place in the chart.
+  static const String chartSetupClose = 'chart-setup-close';
+  static const String chartSetupSave = 'chart-setup-save';
+  static const String chartSetupName = 'chart-setup-name';
+  static String chartSetupNote(int index) => 'chart-setup-note-$index';
+  static String chartSetupNoteRemove(int index) =>
+      'chart-setup-note-remove-$index';
+  static const String chartSetupAddNote = 'chart-setup-add-note';
+  static String chartSetupValue(int index) => 'chart-setup-value-$index';
+  static String chartSetupValueRemove(int index) =>
+      'chart-setup-value-remove-$index';
+  static const String chartSetupAddValue = 'chart-setup-add-value';
+  static const String chartSetupAverage = 'chart-setup-average';
+  static const String chartSetupDateOrder = 'chart-setup-date-order';
+  static const String chartSetupRange = 'chart-setup-range';
+
+  /// A value's sheet (§3); a colour by its slot.
+  static const String chartValueClose = 'chart-value-close';
+  static const String chartValueName = 'chart-value-name';
+  static const String chartValueMode = 'chart-value-mode';
+  static const String chartValueKey = 'chart-value-key';
+  static const String chartValuePreview = 'chart-value-preview';
+  static const String chartValueFold = 'chart-value-fold';
+  static const String chartValueGoal = 'chart-value-goal';
+  static String chartValueColour(int slot) => 'chart-value-colour-$slot';
+  static const String chartValueDone = 'chart-value-done';
 }

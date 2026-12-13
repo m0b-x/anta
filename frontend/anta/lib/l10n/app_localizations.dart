@@ -7003,6 +7003,264 @@ abstract class AppLocalizations {
   /// **'Manage note values'**
   String get counterManageNoteValues;
 
+  /// Chart setup sheet title for a new chart
+  ///
+  /// In en, this message translates to:
+  /// **'New chart'**
+  String get chartNew;
+
+  /// Chart setup sheet title when editing a chart
+  ///
+  /// In en, this message translates to:
+  /// **'Edit chart'**
+  String get chartEdit;
+
+  /// Chart setup: placeholder of the chart's name field
+  ///
+  /// In en, this message translates to:
+  /// **'Chart name'**
+  String get chartNameHint;
+
+  /// Chart setup: section label over the chart's values (series)
+  ///
+  /// In en, this message translates to:
+  /// **'Values'**
+  String get chartValues;
+
+  /// Chart setup: row that adds a note the chart reads from
+  ///
+  /// In en, this message translates to:
+  /// **'Add note'**
+  String get chartAddNote;
+
+  /// Chart setup: row that adds a value (series) to the chart
+  ///
+  /// In en, this message translates to:
+  /// **'Add value'**
+  String get chartAddValue;
+
+  /// Chart setup: a note row whose note was deleted or is missing
+  ///
+  /// In en, this message translates to:
+  /// **'Note not found'**
+  String get chartNoteNotFound;
+
+  /// Chart setup: caption of a note row whose text has not arrived on this phone yet
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get chartNotAvailableYet;
+
+  /// Chart setup: switch that draws the 7-day average line
+  ///
+  /// In en, this message translates to:
+  /// **'7-day average'**
+  String get chartAverage;
+
+  /// Chart setup: menu row choosing how an all-number date is read; keep 03/04 as written
+  ///
+  /// In en, this message translates to:
+  /// **'Dates like 03/04'**
+  String get chartDatesLike;
+
+  /// Chart setup: 03/04 is the 3rd of April
+  ///
+  /// In en, this message translates to:
+  /// **'Day first'**
+  String get chartDayFirst;
+
+  /// Chart setup: 03/04 is March 4th
+  ///
+  /// In en, this message translates to:
+  /// **'Month first'**
+  String get chartMonthFirst;
+
+  /// Chart setup: menu row choosing the range a chart opens on
+  ///
+  /// In en, this message translates to:
+  /// **'Opens on'**
+  String get chartOpensOn;
+
+  /// Chart range chip, one month
+  ///
+  /// In en, this message translates to:
+  /// **'1M'**
+  String get chartRange1M;
+
+  /// Chart range chip, three months
+  ///
+  /// In en, this message translates to:
+  /// **'3M'**
+  String get chartRange3M;
+
+  /// Chart range chip, six months
+  ///
+  /// In en, this message translates to:
+  /// **'6M'**
+  String get chartRange6M;
+
+  /// Chart range chip, one year
+  ///
+  /// In en, this message translates to:
+  /// **'1Y'**
+  String get chartRange1Y;
+
+  /// Chart range chip, every value
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get chartRangeAll;
+
+  /// Chart range in words, one month
+  ///
+  /// In en, this message translates to:
+  /// **'1 month'**
+  String get chartRangeSpoken1M;
+
+  /// Chart range in words, three months
+  ///
+  /// In en, this message translates to:
+  /// **'3 months'**
+  String get chartRangeSpoken3M;
+
+  /// Chart range in words, six months
+  ///
+  /// In en, this message translates to:
+  /// **'6 months'**
+  String get chartRangeSpoken6M;
+
+  /// Chart range in words, one year
+  ///
+  /// In en, this message translates to:
+  /// **'1 year'**
+  String get chartRangeSpoken1Y;
+
+  /// Chart range in words, every value
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get chartRangeSpokenAll;
+
+  /// Title of the sheet that edits one value (series) of a chart
+  ///
+  /// In en, this message translates to:
+  /// **'Value'**
+  String get chartValue;
+
+  /// Value sheet: placeholder of the value's name field
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get chartValueNameHint;
+
+  /// Value sheet: menu row choosing whether the value is found by a label or a pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Found by'**
+  String get chartFoundBy;
+
+  /// Value sheet: the value is found beside a label, like kg
+  ///
+  /// In en, this message translates to:
+  /// **'Label'**
+  String get chartByLabel;
+
+  /// Value sheet: the value is found by a custom pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get chartByPattern;
+
+  /// Value sheet: placeholder of the key field when found by label
+  ///
+  /// In en, this message translates to:
+  /// **'Label, like kg'**
+  String get chartLabelHint;
+
+  /// Value sheet: placeholder of the key field when found by pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get chartPatternHint;
+
+  /// Value sheet: section label over the preview of what the value finds
+  ///
+  /// In en, this message translates to:
+  /// **'Found in your notes'**
+  String get chartFoundInNotes;
+
+  /// Value sheet: the preview found no value in the chart's notes
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing found yet'**
+  String get chartNothingFound;
+
+  /// Value sheet preview count line: how many values were found
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} value} other{{count} values}}'**
+  String chartPreviewValues(int count);
+
+  /// Value sheet preview count line: lines holding the value but no date
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} line without a date} other{{count} lines without a date}}'**
+  String chartPreviewNoDate(int count);
+
+  /// Value sheet preview count line: values dated after today, which are not drawn
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} after today} other{{count} after today}}'**
+  String chartPreviewAfterToday(int count);
+
+  /// Value sheet: menu row choosing what a day with several values shows
+  ///
+  /// In en, this message translates to:
+  /// **'Several on one day'**
+  String get chartSeveralADay;
+
+  /// Several on one day: the day's last value
+  ///
+  /// In en, this message translates to:
+  /// **'Last'**
+  String get chartFoldLast;
+
+  /// Several on one day: the mean of the day's values
+  ///
+  /// In en, this message translates to:
+  /// **'Average'**
+  String get chartFoldAverage;
+
+  /// Several on one day: the day's highest value
+  ///
+  /// In en, this message translates to:
+  /// **'Highest'**
+  String get chartFoldHighest;
+
+  /// Several on one day: the day's lowest value
+  ///
+  /// In en, this message translates to:
+  /// **'Lowest'**
+  String get chartFoldLowest;
+
+  /// Several on one day: the sum of the day's values
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get chartFoldTotal;
+
+  /// Value sheet: placeholder of the goal field, a line drawn across the chart
+  ///
+  /// In en, this message translates to:
+  /// **'Goal'**
+  String get chartGoal;
+
+  /// Value sheet: a colour swatch's accessible name
+  ///
+  /// In en, this message translates to:
+  /// **'Colour {number}'**
+  String chartColour(int number);
+
   /// Menu action to pin a counter
   ///
   /// In en, this message translates to:

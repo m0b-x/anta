@@ -5096,6 +5096,201 @@
   "@counterManageNoteValues": {
     "description": "Menu item to open per-note values page"
   },
+  "chartNew": "New chart",
+  "@chartNew": {
+    "description": "Chart setup sheet title for a new chart"
+  },
+  "chartEdit": "Edit chart",
+  "@chartEdit": {
+    "description": "Chart setup sheet title when editing a chart"
+  },
+  "chartNameHint": "Chart name",
+  "@chartNameHint": {
+    "description": "Chart setup: placeholder of the chart's name field"
+  },
+  "chartValues": "Values",
+  "@chartValues": {
+    "description": "Chart setup: section label over the chart's values (series)"
+  },
+  "chartAddNote": "Add note",
+  "@chartAddNote": {
+    "description": "Chart setup: row that adds a note the chart reads from"
+  },
+  "chartAddValue": "Add value",
+  "@chartAddValue": {
+    "description": "Chart setup: row that adds a value (series) to the chart"
+  },
+  "chartNoteNotFound": "Note not found",
+  "@chartNoteNotFound": {
+    "description": "Chart setup: a note row whose note was deleted or is missing"
+  },
+  "chartNotAvailableYet": "Not available yet",
+  "@chartNotAvailableYet": {
+    "description": "Chart setup: caption of a note row whose text has not arrived on this phone yet"
+  },
+  "chartAverage": "7-day average",
+  "@chartAverage": {
+    "description": "Chart setup: switch that draws the 7-day average line"
+  },
+  "chartDatesLike": "Dates like 03/04",
+  "@chartDatesLike": {
+    "description": "Chart setup: menu row choosing how an all-number date is read; keep 03/04 as written"
+  },
+  "chartDayFirst": "Day first",
+  "@chartDayFirst": {
+    "description": "Chart setup: 03/04 is the 3rd of April"
+  },
+  "chartMonthFirst": "Month first",
+  "@chartMonthFirst": {
+    "description": "Chart setup: 03/04 is March 4th"
+  },
+  "chartOpensOn": "Opens on",
+  "@chartOpensOn": {
+    "description": "Chart setup: menu row choosing the range a chart opens on"
+  },
+  "chartRange1M": "1M",
+  "@chartRange1M": {
+    "description": "Chart range chip, one month"
+  },
+  "chartRange3M": "3M",
+  "@chartRange3M": {
+    "description": "Chart range chip, three months"
+  },
+  "chartRange6M": "6M",
+  "@chartRange6M": {
+    "description": "Chart range chip, six months"
+  },
+  "chartRange1Y": "1Y",
+  "@chartRange1Y": {
+    "description": "Chart range chip, one year"
+  },
+  "chartRangeAll": "All",
+  "@chartRangeAll": {
+    "description": "Chart range chip, every value"
+  },
+  "chartRangeSpoken1M": "1 month",
+  "@chartRangeSpoken1M": {
+    "description": "Chart range in words, one month"
+  },
+  "chartRangeSpoken3M": "3 months",
+  "@chartRangeSpoken3M": {
+    "description": "Chart range in words, three months"
+  },
+  "chartRangeSpoken6M": "6 months",
+  "@chartRangeSpoken6M": {
+    "description": "Chart range in words, six months"
+  },
+  "chartRangeSpoken1Y": "1 year",
+  "@chartRangeSpoken1Y": {
+    "description": "Chart range in words, one year"
+  },
+  "chartRangeSpokenAll": "All time",
+  "@chartRangeSpokenAll": {
+    "description": "Chart range in words, every value"
+  },
+  "chartValue": "Value",
+  "@chartValue": {
+    "description": "Title of the sheet that edits one value (series) of a chart"
+  },
+  "chartValueNameHint": "Name",
+  "@chartValueNameHint": {
+    "description": "Value sheet: placeholder of the value's name field"
+  },
+  "chartFoundBy": "Found by",
+  "@chartFoundBy": {
+    "description": "Value sheet: menu row choosing whether the value is found by a label or a pattern"
+  },
+  "chartByLabel": "Label",
+  "@chartByLabel": {
+    "description": "Value sheet: the value is found beside a label, like kg"
+  },
+  "chartByPattern": "Pattern",
+  "@chartByPattern": {
+    "description": "Value sheet: the value is found by a custom pattern"
+  },
+  "chartLabelHint": "Label, like kg",
+  "@chartLabelHint": {
+    "description": "Value sheet: placeholder of the key field when found by label"
+  },
+  "chartPatternHint": "Pattern",
+  "@chartPatternHint": {
+    "description": "Value sheet: placeholder of the key field when found by pattern"
+  },
+  "chartFoundInNotes": "Found in your notes",
+  "@chartFoundInNotes": {
+    "description": "Value sheet: section label over the preview of what the value finds"
+  },
+  "chartNothingFound": "Nothing found yet",
+  "@chartNothingFound": {
+    "description": "Value sheet: the preview found no value in the chart's notes"
+  },
+  "chartPreviewValues": "{count, plural, =1{{count} value} other{{count} values}}",
+  "@chartPreviewValues": {
+    "description": "Value sheet preview count line: how many values were found",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartPreviewNoDate": "{count, plural, =1{{count} line without a date} other{{count} lines without a date}}",
+  "@chartPreviewNoDate": {
+    "description": "Value sheet preview count line: lines holding the value but no date",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartPreviewAfterToday": "{count, plural, =1{{count} after today} other{{count} after today}}",
+  "@chartPreviewAfterToday": {
+    "description": "Value sheet preview count line: values dated after today, which are not drawn",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartSeveralADay": "Several on one day",
+  "@chartSeveralADay": {
+    "description": "Value sheet: menu row choosing what a day with several values shows"
+  },
+  "chartFoldLast": "Last",
+  "@chartFoldLast": {
+    "description": "Several on one day: the day's last value"
+  },
+  "chartFoldAverage": "Average",
+  "@chartFoldAverage": {
+    "description": "Several on one day: the mean of the day's values"
+  },
+  "chartFoldHighest": "Highest",
+  "@chartFoldHighest": {
+    "description": "Several on one day: the day's highest value"
+  },
+  "chartFoldLowest": "Lowest",
+  "@chartFoldLowest": {
+    "description": "Several on one day: the day's lowest value"
+  },
+  "chartFoldTotal": "Total",
+  "@chartFoldTotal": {
+    "description": "Several on one day: the sum of the day's values"
+  },
+  "chartGoal": "Goal",
+  "@chartGoal": {
+    "description": "Value sheet: placeholder of the goal field, a line drawn across the chart"
+  },
+  "chartColour": "Colour {number}",
+  "@chartColour": {
+    "description": "Value sheet: a colour swatch's accessible name",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "pinCounter": "Pin",
   "@pinCounter": {
     "description": "Menu action to pin a counter"

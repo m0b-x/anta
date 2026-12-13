@@ -196,4 +196,37 @@ abstract final class ChartMetrics {
   static const double legendMarkSize = 10;
   static const double legendMarkGap = 6;
   static const double legendMarkRadius = 2.5;
+
+  // ── The sheets (`docs/note-charts-specs/sheets.md`) ───────────────────
+
+  /// A chart's name shows its counter from here, near the limit only.
+  static const int nameCounterFrom = 50;
+
+  /// How long a value's sheet waits after the last keystroke in its key
+  /// before it reads the notes again: a pause, not every keystroke.
+  static const Duration previewDebounce = Duration(milliseconds: 250);
+
+  /// The preview box's padding (L25): the rows start at the group's text
+  /// inset, and the count slot ends above the box's rounded edge.
+  static const double previewPaddingHorizontal = 16;
+  static const double previewPaddingTop = 6;
+  static const double previewPaddingBottom = 10;
+
+  /// A reading's row at 1.0, and the air around the scaled label line that
+  /// sets it from the scale at which that line outgrows it.
+  static const double previewRowHeight = 30;
+  static const double previewRowAir = 10;
+
+  /// Between the last reading and the count line, and the caption lines the
+  /// count slot always holds, so a short count never moves the box.
+  static const double previewCountGap = 6;
+  static const int previewCountLines = 2;
+
+  /// A colour swatch's mark — a circle for slots 1 and 3, a square with
+  /// [swatchMarkCorner] for slots 2 and 4 — and the selected one's two
+  /// rings: a gap in the group's ground, then the `onSurface` ring.
+  static const double swatchMarkSize = 28;
+  static const double swatchMarkCorner = 7;
+  static const double swatchRingGap = 2;
+  static const double swatchRingWidth = 2;
 }

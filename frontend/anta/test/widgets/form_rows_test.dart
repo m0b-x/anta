@@ -3220,6 +3220,37 @@ void main() {
       expect(controller.text, 'ab');
     });
 
+    testWidgets('its keyboard and autocorrect reach the field; both default '
+        'to a text field\'s', (tester) async {
+      await tester.pumpWidget(host(entry()));
+      var field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.keyboardType, TextInputType.text);
+      expect(field.autocorrect, isTrue);
+      expect(field.enableSuggestions, isTrue);
+
+      await tester.pumpWidget(
+        host(
+          FormEntryRow(
+            glyph: Icons.add_rounded,
+            controller: controller,
+            hint: 'Goal',
+            keyboardType: const TextInputType.numberWithOptions(
+              signed: true,
+              decimal: true,
+            ),
+            autocorrect: false,
+          ),
+        ),
+      );
+      field = tester.widget<TextField>(find.byType(TextField));
+      expect(
+        field.keyboardType,
+        const TextInputType.numberWithOptions(signed: true, decimal: true),
+      );
+      expect(field.autocorrect, isFalse);
+      expect(field.enableSuggestions, isFalse);
+    });
+
     testWidgets('the trailing slot keeps its width with and without a button', (
       tester,
     ) async {

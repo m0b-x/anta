@@ -4092,6 +4092,173 @@ class AppLocalizationsEn extends AppLocalizations {
   String get counterManageNoteValues => 'Manage note values';
 
   @override
+  String get chartNew => 'New chart';
+
+  @override
+  String get chartEdit => 'Edit chart';
+
+  @override
+  String get chartNameHint => 'Chart name';
+
+  @override
+  String get chartValues => 'Values';
+
+  @override
+  String get chartAddNote => 'Add note';
+
+  @override
+  String get chartAddValue => 'Add value';
+
+  @override
+  String get chartNoteNotFound => 'Note not found';
+
+  @override
+  String get chartNotAvailableYet => 'Not available yet';
+
+  @override
+  String get chartAverage => '7-day average';
+
+  @override
+  String get chartDatesLike => 'Dates like 03/04';
+
+  @override
+  String get chartDayFirst => 'Day first';
+
+  @override
+  String get chartMonthFirst => 'Month first';
+
+  @override
+  String get chartOpensOn => 'Opens on';
+
+  @override
+  String get chartRange1M => '1M';
+
+  @override
+  String get chartRange3M => '3M';
+
+  @override
+  String get chartRange6M => '6M';
+
+  @override
+  String get chartRange1Y => '1Y';
+
+  @override
+  String get chartRangeAll => 'All';
+
+  @override
+  String get chartRangeSpoken1M => '1 month';
+
+  @override
+  String get chartRangeSpoken3M => '3 months';
+
+  @override
+  String get chartRangeSpoken6M => '6 months';
+
+  @override
+  String get chartRangeSpoken1Y => '1 year';
+
+  @override
+  String get chartRangeSpokenAll => 'All time';
+
+  @override
+  String get chartValue => 'Value';
+
+  @override
+  String get chartValueNameHint => 'Name';
+
+  @override
+  String get chartFoundBy => 'Found by';
+
+  @override
+  String get chartByLabel => 'Label';
+
+  @override
+  String get chartByPattern => 'Pattern';
+
+  @override
+  String get chartLabelHint => 'Label, like kg';
+
+  @override
+  String get chartPatternHint => 'Pattern';
+
+  @override
+  String get chartFoundInNotes => 'Found in your notes';
+
+  @override
+  String get chartNothingFound => 'Nothing found yet';
+
+  @override
+  String chartPreviewValues(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString values',
+      one: '$countString value',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPreviewNoDate(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString lines without a date',
+      one: '$countString line without a date',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPreviewAfterToday(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString after today',
+      one: '$countString after today',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartSeveralADay => 'Several on one day';
+
+  @override
+  String get chartFoldLast => 'Last';
+
+  @override
+  String get chartFoldAverage => 'Average';
+
+  @override
+  String get chartFoldHighest => 'Highest';
+
+  @override
+  String get chartFoldLowest => 'Lowest';
+
+  @override
+  String get chartFoldTotal => 'Total';
+
+  @override
+  String get chartGoal => 'Goal';
+
+  @override
+  String chartColour(int number) {
+    return 'Colour $number';
+  }
+
+  @override
   String get pinCounter => 'Pin';
 
   @override

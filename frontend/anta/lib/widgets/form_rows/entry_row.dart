@@ -26,6 +26,14 @@ class FormEntryRow extends FormDividedRow {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
+  /// The keyboard the field raises; null is the platform's text keyboard.
+  final TextInputType? keyboardType;
+
+  /// False turns off autocorrect and the suggestion strip, for a field read
+  /// as typed — a label or a pattern a reader matches character for
+  /// character.
+  final bool autocorrect;
+
   /// Enter submits and leaves the keyboard up, so a list can be typed term
   /// after term without reaching for the field again.
   final bool keepFocusOnSubmit;
@@ -57,6 +65,8 @@ class FormEntryRow extends FormDividedRow {
     this.inputFormatters,
     this.onChanged,
     this.onSubmitted,
+    this.keyboardType,
+    this.autocorrect = true,
     this.keepFocusOnSubmit = false,
     this.trailingButton,
     this.reserveTrailingSlot = false,
@@ -76,6 +86,9 @@ class FormEntryRow extends FormDividedRow {
       enabled: enabled,
       textInputAction: textInputAction,
       textCapitalization: textCapitalization,
+      keyboardType: keyboardType,
+      autocorrect: autocorrect,
+      enableSuggestions: autocorrect,
       maxLength: maxLength,
       buildCounter:
           (_, {required currentLength, required isFocused, maxLength}) => null,

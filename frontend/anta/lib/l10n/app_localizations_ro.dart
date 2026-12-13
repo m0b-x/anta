@@ -4163,6 +4163,176 @@ class AppLocalizationsRo extends AppLocalizations {
   String get counterManageNoteValues => 'Gestionează valori per notiță';
 
   @override
+  String get chartNew => 'Grafic nou';
+
+  @override
+  String get chartEdit => 'Editează graficul';
+
+  @override
+  String get chartNameHint => 'Numele graficului';
+
+  @override
+  String get chartValues => 'Valori';
+
+  @override
+  String get chartAddNote => 'Adaugă notiță';
+
+  @override
+  String get chartAddValue => 'Adaugă valoare';
+
+  @override
+  String get chartNoteNotFound => 'Notiță negăsită';
+
+  @override
+  String get chartNotAvailableYet => 'Încă indisponibilă';
+
+  @override
+  String get chartAverage => 'Media pe 7 zile';
+
+  @override
+  String get chartDatesLike => 'Date ca 03/04';
+
+  @override
+  String get chartDayFirst => 'Ziua întâi';
+
+  @override
+  String get chartMonthFirst => 'Luna întâi';
+
+  @override
+  String get chartOpensOn => 'Se deschide cu';
+
+  @override
+  String get chartRange1M => '1L';
+
+  @override
+  String get chartRange3M => '3L';
+
+  @override
+  String get chartRange6M => '6L';
+
+  @override
+  String get chartRange1Y => '1A';
+
+  @override
+  String get chartRangeAll => 'Tot';
+
+  @override
+  String get chartRangeSpoken1M => '1 lună';
+
+  @override
+  String get chartRangeSpoken3M => '3 luni';
+
+  @override
+  String get chartRangeSpoken6M => '6 luni';
+
+  @override
+  String get chartRangeSpoken1Y => '1 an';
+
+  @override
+  String get chartRangeSpokenAll => 'Tot timpul';
+
+  @override
+  String get chartValue => 'Valoare';
+
+  @override
+  String get chartValueNameHint => 'Nume';
+
+  @override
+  String get chartFoundBy => 'Găsită după';
+
+  @override
+  String get chartByLabel => 'Etichetă';
+
+  @override
+  String get chartByPattern => 'Tipar';
+
+  @override
+  String get chartLabelHint => 'Etichetă, de pildă kg';
+
+  @override
+  String get chartPatternHint => 'Tipar';
+
+  @override
+  String get chartFoundInNotes => 'Găsite în notițele tale';
+
+  @override
+  String get chartNothingFound => 'Încă nimic găsit';
+
+  @override
+  String chartPreviewValues(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de valori',
+      few: '$countString valori',
+      one: '$countString valoare',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPreviewNoDate(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de rânduri fără dată',
+      few: '$countString rânduri fără dată',
+      one: '$countString rând fără dată',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPreviewAfterToday(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString după azi',
+      few: '$countString după azi',
+      one: '$countString după azi',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartSeveralADay => 'Mai multe într-o zi';
+
+  @override
+  String get chartFoldLast => 'Ultima';
+
+  @override
+  String get chartFoldAverage => 'Media';
+
+  @override
+  String get chartFoldHighest => 'Cea mai mare';
+
+  @override
+  String get chartFoldLowest => 'Cea mai mică';
+
+  @override
+  String get chartFoldTotal => 'Totalul';
+
+  @override
+  String get chartGoal => 'Țintă';
+
+  @override
+  String chartColour(int number) {
+    return 'Culoarea $number';
+  }
+
+  @override
   String get pinCounter => 'Fixează';
 
   @override
