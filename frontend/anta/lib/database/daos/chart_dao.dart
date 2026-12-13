@@ -1,0 +1,185 @@
+import 'package:drift/drift.dart';
+
+import '../crdt/crdt_merge.dart';
+import '../crdt/crdt_write.dart';
+import '../crdt/merge_outcome.dart';
+import '../database.dart';
+import '../tables/charts_table.dart';
+
+part 'chart_dao.g.dart';
+
+/// All CRDT stamping for `charts` lives here, never in the service —
+/// [CalendarCheckDao] member for member, less the notifying ones (**v61**,
+/// `docs/note-charts-roadmap.md` §4.2): the table is born synced, so every
+/// write queues its row from the first commit and no row ever needs a queue
+/// step (Q). Conflicts are the row's last write.
+@DriftAccessor(tables: [Charts])
+class ChartDao extends DatabaseAccessor<AppDatabase> with _$ChartDaoMixin {
+  ChartDao(super.db);
+
+  /// Live charts in display order, tie-broken on `id`.
+  Future<List<ChartRow>> getAll() {
+    return (select(charts)
+          ..where((t) => t.isDeleted.equals(false))
+          ..orderBy([
+            (t) => OrderingTerm(expression: t.sortOrder),
+            (t) => OrderingTerm(expression: t.id),
+          ]))
+        .get();
+  }
+
+  /// Inserts a new chart or updates an existing one in place — a version
+  /// bump from the stored row, `created_at` left alone, a tombstone
+  /// resurrected rather than duplicated, an unchanged save of a live chart
+  /// not written at all ([CalendarCheckDao.upsertCheck]).
+  Future<void> upsertChart(ChartsCompanion entry) {
+    return transaction(() async {
+      final id = entry.id.value;
+      final existing = await _byId(id);
+      final now = DateTime.now();
+
+      if (existing == null) {
+        final stamp = await db.stampLocal(charts, id);
+        await into(charts).insert(
+          entry.copyWith(
+            createdAt: entry.createdAt.present ? entry.createdAt : Value(now),
+            updatedAt: Value(now),
+            hlcTimestamp: Value(stamp.hlc),
+            deviceId: Value(stamp.deviceId),
+            version: const Value(1),
+            isDeleted: const Value(false),
+            deletedAt: const Value(null),
+          ),
+        );
+        return;
+      }
+
+      if (!existing.isDeleted && db.changesNothing(existing, entry)) return;
+      final stamp = await db.stampLocal(charts, existing.id);
+      await (update(charts)..where((t) => t.id.equals(existing.id))).write(
+        entry.copyWith(
+          createdAt: const Value.absent(),
+          updatedAt: Value(now),
+          hlcTimestamp: Value(stamp.hlc),
+          deviceId: Value(stamp.deviceId),
+          version: Value(existing.version + 1),
+          isDeleted: const Value(false),
+          deletedAt: const Value(null),
+        ),
+      );
+    });
+  }
+
+  /// Soft-deletes a chart so the delete carries an order once devices merge.
+  /// A missing or already-tombstoned row is a no-op.
+  Future<void> softDeleteById(String id) {
+    return transaction(() async {
+      final existing = await _byId(id);
+      if (existing == null || existing.isDeleted) return;
+
+      final now = DateTime.now();
+      final stamp = await db.stampLocal(charts, id, op: OutboxOp.tombstone);
+      await (update(charts)..where((t) => t.id.equals(id))).write(
+        ChartsCompanion(
+          isDeleted: const Value(true),
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          hlcTimestamp: Value(stamp.hlc),
+          deviceId: Value(stamp.deviceId),
+          version: Value(existing.version + 1),
+        ),
+      );
+    });
+  }
+
+  /// Next free display position. Tombstones count: reusing a dead chart's
+  /// slot would reorder the list if that chart is ever resurrected.
+  Future<int> nextSortOrder() async {
+    final row = await customSelect(
+      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM charts',
+      readsFrom: {charts},
+    ).getSingle();
+    return row.read<int>('max_order') + 1;
+  }
+
+  /// Inserts charts while preserving the caller's audit fields; identity is
+  /// stamped **fresh** — a backup is not a sync channel. One batch for the
+  /// whole archive, each row queued in it as any new local row is.
+  Future<void> importAll(List<ChartsCompanion> entries) {
+    if (entries.isEmpty) return Future.value();
+    return transaction(() async {
+      final stamps = [for (final _ in entries) db.newStamp()];
+      await batch((b) {
+        for (var i = 0; i < entries.length; i++) {
+          final entry = entries[i];
+          final stamp = stamps[i];
+          b.insert(
+            charts,
+            entry.copyWith(
+              hlcTimestamp: Value(stamp.hlc),
+              deviceId: Value(stamp.deviceId),
+              version: const Value(1),
+              isDeleted: const Value(false),
+              deletedAt: const Value(null),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+          db.enqueueIn(b, charts, entry.id.value, stamp.hlc);
+        }
+      });
+    });
+  }
+
+  /// The rows under [ids], tombstones included: the sync push sends the
+  /// tombstone a delete queued, so it reads past the live-row filter.
+  Future<List<ChartRow>> getByIdsIncludingDeleted(List<String> ids) {
+    if (ids.isEmpty) return Future.value(const []);
+    return (select(charts)..where((t) => t.id.isIn(ids))).get();
+  }
+
+  /// Merges one remote chart on the contract of [CrdtMerge.mergeRemoteRow],
+  /// its payload verbatim — [CalendarCheckDao.mergeRemoteCheck]'s twin. A
+  /// tombstone writes the stamps, the deletion and the owner and keeps the
+  /// rest.
+  Future<MergeOutcome> mergeRemoteChart(ChartRow remote, {String? floor}) {
+    return transaction(() async {
+      final local = await _byId(remote.id);
+      return CrdtMerge.mergeRemoteRow(
+        db,
+        table: charts,
+        rowKey: remote.id,
+        remoteHlc: remote.hlcTimestamp,
+        localHlc: local?.hlcTimestamp,
+        floor: floor,
+        insert: () => into(charts).insert(remote),
+        overwrite: (applied) async {
+          if (remote.isDeleted) {
+            await (update(charts)..where((t) => t.id.equals(remote.id))).write(
+              ChartsCompanion(
+                hlcTimestamp: Value(remote.hlcTimestamp),
+                deviceId: Value(remote.deviceId),
+                version: Value(remote.version),
+                isDeleted: const Value(true),
+                deletedAt: Value(remote.deletedAt),
+                updatedAt: CrdtMerge.tombstoneUpdatedAt(remote.deletedAt),
+                ownerId: Value(remote.ownerId),
+              ),
+            );
+          } else {
+            await update(charts).replace(remote);
+          }
+          return applied;
+        },
+      );
+    });
+  }
+
+  /// The **hard** wipe, tombstones included, for the import path.
+  Future<void> deleteAll() {
+    return delete(charts).go();
+  }
+
+  Future<ChartRow?> _byId(String id) {
+    return (select(charts)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+}

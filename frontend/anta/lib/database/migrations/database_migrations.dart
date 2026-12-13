@@ -308,6 +308,11 @@ class DatabaseMigrations {
       toVersion: DatabaseSchema.v60CalendarChecksSync,
       migrate: _migrateV59ToV60,
     ),
+    Migration(
+      fromVersion: DatabaseSchema.v60CalendarChecksSync,
+      toVersion: DatabaseSchema.v61Charts,
+      migrate: _migrateV60ToV61,
+    ),
   ];
 
   Future<void> runMigrations(Migrator m, int from, int to) async {
@@ -2553,5 +2558,40 @@ class DatabaseMigrations {
       'WHERE excluded.hlc > sync_outbox.hlc',
       [now],
     );
+  }
+
+  /// v60→v61: `charts` (`docs/note-charts-roadmap.md` §4.2), the
+  /// `calendar_checks` row without `enabled` and `notifies`, born with
+  /// `owner_id`, the CRDT block and its binding — so this step has no sync
+  /// step to follow it (Q). A new table and nothing else: no index (fifty
+  /// rows), no data, nothing stamped or queued — the table is empty here,
+  /// and every row written into it is queued by the write itself. A chart
+  /// holds no value of its own, so nothing is derived or backfilled.
+  /// `syncSchemaVersion` stays at 48: a build below the binding pulls no
+  /// chart.
+  ///
+  /// The DDL is frozen at this version and must never be re-derived from the
+  /// live Drift declaration; it is what `createAll` makes, written as Drift
+  /// writes it — the boolean column's `CHECK` and the trailing primary key
+  /// included — so a migrated table is a fresh one's to the constraint.
+  /// Idempotent by `CREATE TABLE IF NOT EXISTS`.
+  Future<void> _migrateV60ToV61(Migrator m, GeneratedDatabase db) async {
+    await _db.customStatement('''
+      CREATE TABLE IF NOT EXISTS "charts" (
+        "id" TEXT NOT NULL,
+        "name" TEXT NOT NULL DEFAULT '',
+        "payload" TEXT NOT NULL,
+        "sort_order" INTEGER NOT NULL DEFAULT 0,
+        "created_at" INTEGER NOT NULL,
+        "updated_at" INTEGER NOT NULL,
+        "hlc_timestamp" TEXT NOT NULL,
+        "device_id" TEXT NOT NULL,
+        "version" INTEGER NOT NULL DEFAULT 1,
+        "is_deleted" INTEGER NOT NULL DEFAULT 0 CHECK ("is_deleted" IN (0, 1)),
+        "deleted_at" INTEGER NULL,
+        "owner_id" TEXT NULL,
+        PRIMARY KEY ("id")
+      )
+    ''');
   }
 }

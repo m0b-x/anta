@@ -22,6 +22,11 @@ enum SyncInvalidation {
   /// `VocabularyService`, whose cache holds vocabularies and terms together.
   vocabularies,
 
+  /// `ChartService`, whose list holds the saved chart definitions. The
+  /// points a chart draws are read from the notes' text, never merged (H),
+  /// so a pulled chart costs one re-read of this table and nothing else.
+  charts,
+
   /// The calendar services: events, categories, day rows, templates, filter
   /// presets and overview views.
   calendar,

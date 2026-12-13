@@ -5191,6 +5191,7 @@ class AppLocalizationsRo extends AppLocalizations {
       'digest': 'Un rezumat',
       'vocabulary': 'O listă de termeni',
       'check': 'O verificare',
+      'chart': 'Un grafic',
       'other': 'Un element',
     });
     return '$_temp0';

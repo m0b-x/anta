@@ -106,8 +106,11 @@ void main() {
     );
   }
 
-  test('the schema is at v60 and the sync wire stays at 48', () {
-    expect(DatabaseSchema.currentVersion, DatabaseSchema.v60CalendarChecksSync);
+  test('the schema is at v60 or past it and the sync wire stays at 48', () {
+    expect(
+      DatabaseSchema.currentVersion,
+      greaterThanOrEqualTo(DatabaseSchema.v60CalendarChecksSync),
+    );
     expect(DatabaseSchema.syncSchemaVersion, 48);
   });
 
@@ -171,8 +174,8 @@ void main() {
     });
     tearDown(() async => tempDir.delete(recursive: true));
 
-    test('a database stored at v59 opens at v60 with its checks '
-        'queued', () async {
+    test('a database stored at v59 opens at the current version with its '
+        'checks queued', () async {
       final stored = AppDatabase.forTesting(NativeDatabase(file));
       await seedV59(stored);
       final rows = await checkRows(stored);
@@ -186,10 +189,7 @@ void main() {
           .getSingle();
       final after = nowSeconds();
 
-      expect(
-        version.read<int>('user_version'),
-        DatabaseSchema.v60CalendarChecksSync,
-      );
+      expect(version.read<int>('user_version'), DatabaseSchema.currentVersion);
       final queued = await queuedChecks(opened);
       expect(
         {
@@ -211,7 +211,7 @@ void main() {
       expect(await checkRows(opened), rows, reason: 'no row is written');
     });
 
-    test('a database stored at v58 jumps to v60: the table is made and '
+    test('a database stored at v58 jumps past v60: the table is made and '
         'nothing is queued for it', () async {
       final stored = AppDatabase.forTesting(NativeDatabase(file));
       await stored.eventDigestDao.upsertDigest(
@@ -230,10 +230,7 @@ void main() {
           .customSelect('PRAGMA user_version')
           .getSingle();
 
-      expect(
-        version.read<int>('user_version'),
-        DatabaseSchema.v60CalendarChecksSync,
-      );
+      expect(version.read<int>('user_version'), DatabaseSchema.currentVersion);
       expect(await checkRows(opened), isEmpty);
       expect(await queuedChecks(opened), isEmpty);
       final digest = await opened

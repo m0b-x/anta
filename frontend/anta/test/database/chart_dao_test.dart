@@ -1,0 +1,266 @@
+import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/database/database.dart';
+
+import 'support/db_test_support.dart';
+
+/// `ChartDao`, `CalendarCheckDao` member for member less the notifying ones
+/// (`docs/note-charts-roadmap.md` §4.2): the table is born synced, so every
+/// write that changes a row queues it from the first commit, and a missing
+/// or unchanged one queues nothing.
+void main() {
+  late AppDatabase db;
+
+  setUp(() async => db = await openTestDatabase());
+  tearDown(() async => db.close());
+
+  ChartsCompanion chart(
+    String id, {
+    String name = 'Weight',
+    String payload = '{"v":1}',
+    int sortOrder = 0,
+  }) => ChartsCompanion(
+    id: Value(id),
+    name: Value(name),
+    payload: Value(payload),
+    sortOrder: Value(sortOrder),
+  );
+
+  Future<ChartRow> row(String id) =>
+      (db.select(db.charts)..where((t) => t.id.equals(id))).getSingle();
+
+  Future<List<ChartRow>> allRows() => db.select(db.charts).get();
+
+  Future<int> queued(String table) async {
+    final row = await db
+        .customSelect(
+          'SELECT COUNT(*) AS n FROM sync_outbox WHERE table_name = ?',
+          variables: [Variable<String>(table)],
+        )
+        .getSingle();
+    return row.read<int>('n');
+  }
+
+  test('an insert stamps the row at version 1', () async {
+    await db.chartDao.upsertChart(chart('g1'));
+
+    final stored = await row('g1');
+    expect(stored.version, 1);
+    expect(stored.isDeleted, isFalse);
+    expect(stored.hlcTimestamp, isNotEmpty);
+    expect(stored.deviceId, db.deviceId);
+    expect(stored.ownerId, isNull);
+  });
+
+  test('an unchanged save writes nothing and bumps no version', () async {
+    await db.chartDao.upsertChart(chart('g1'));
+    final before = await row('g1');
+
+    await db.chartDao.upsertChart(chart('g1'));
+
+    final after = await row('g1');
+    expect(after.version, 1);
+    expect(after.hlcTimestamp, before.hlcTimestamp);
+    expect(after.updatedAt, before.updatedAt);
+  });
+
+  test(
+    'an edit bumps the version, moves the stamp and keeps created_at',
+    () async {
+      await db.chartDao.upsertChart(
+        chart('g1').copyWith(createdAt: Value(DateTime(2026, 1, 2))),
+      );
+      final before = await row('g1');
+
+      await db.chartDao.upsertChart(
+        chart(
+          'g1',
+          name: 'Body weight',
+        ).copyWith(createdAt: Value(DateTime(2030))),
+      );
+
+      final after = await row('g1');
+      expect(after.version, 2);
+      expect(after.name, 'Body weight');
+      expect(after.hlcTimestamp.compareTo(before.hlcTimestamp), greaterThan(0));
+      expect(after.createdAt, before.createdAt);
+    },
+  );
+
+  test(
+    'a delete tombstones, and a save resurrects rather than duplicates',
+    () async {
+      await db.chartDao.upsertChart(chart('g1'));
+
+      await db.chartDao.softDeleteById('g1');
+      final tombstone = await row('g1');
+      expect(tombstone.isDeleted, isTrue);
+      expect(tombstone.deletedAt, isNotNull);
+      expect(tombstone.version, 2);
+      expect(await db.chartDao.getAll(), isEmpty);
+
+      await db.chartDao.softDeleteById('g1');
+      expect(
+        (await row('g1')).version,
+        2,
+        reason: 'a second delete is a no-op',
+      );
+
+      await db.chartDao.upsertChart(chart('g1'));
+      final back = await row('g1');
+      expect(back.isDeleted, isFalse);
+      expect(back.deletedAt, isNull);
+      expect(back.version, 3);
+      expect(await allRows(), hasLength(1));
+    },
+  );
+
+  test('a delete of a row that was never stored writes nothing', () async {
+    await db.chartDao.softDeleteById('missing');
+
+    expect(await allRows(), isEmpty);
+  });
+
+  test('nextSortOrder counts tombstones', () async {
+    expect(await db.chartDao.nextSortOrder(), 0);
+    await db.chartDao.upsertChart(chart('g1', sortOrder: 4));
+    await db.chartDao.softDeleteById('g1');
+
+    expect(await db.chartDao.nextSortOrder(), 5);
+  });
+
+  test('getAll lists live rows by order, then id', () async {
+    await db.chartDao.upsertChart(chart('b', sortOrder: 1));
+    await db.chartDao.upsertChart(chart('a', sortOrder: 1));
+    await db.chartDao.upsertChart(chart('z', sortOrder: 0));
+
+    expect([for (final r in await db.chartDao.getAll()) r.id], ['z', 'a', 'b']);
+  });
+
+  test('getByIdsIncludingDeleted reads past the live filter', () async {
+    await db.chartDao.upsertChart(chart('g1'));
+    await db.chartDao.upsertChart(chart('gone'));
+    await db.chartDao.softDeleteById('gone');
+
+    final rows = await db.chartDao.getByIdsIncludingDeleted([
+      'g1',
+      'gone',
+      'missing',
+    ]);
+
+    expect([for (final r in rows) r.id]..sort(), ['g1', 'gone']);
+    expect(await db.chartDao.getByIdsIncludingDeleted(const []), isEmpty);
+  });
+
+  test('importAll keeps the archive\'s ids, audit fields and order and '
+      'stamps identity fresh; deleteAll wipes tombstones too', () async {
+    await db.chartDao.upsertChart(chart('old'));
+    await db.chartDao.softDeleteById('old');
+    await db.chartDao.deleteAll();
+    expect(await allRows(), isEmpty);
+
+    final created = DateTime(2025, 3, 4, 5, 6, 7);
+    final updated = DateTime(2025, 3, 5, 6, 7, 8);
+    await db.chartDao.importAll([
+      chart('i1', sortOrder: 3).copyWith(
+        createdAt: Value(created),
+        updatedAt: Value(updated),
+        ownerId: const Value('owner'),
+      ),
+      chart(
+        'i2',
+        sortOrder: 1,
+      ).copyWith(createdAt: Value(created), updatedAt: Value(updated)),
+    ]);
+
+    final imported = await row('i1');
+    expect(imported.createdAt, created);
+    expect(imported.updatedAt, updated);
+    expect(imported.sortOrder, 3);
+    expect(imported.ownerId, 'owner');
+    expect(imported.version, 1);
+    expect(imported.isDeleted, isFalse);
+    expect(imported.hlcTimestamp, isNotEmpty);
+    expect(imported.deviceId, db.deviceId);
+    expect(
+      [for (final r in await db.chartDao.getAll()) r.id],
+      ['i2', 'i1'],
+      reason: 'the archive\'s order is the stored one',
+    );
+  });
+
+  test('importAll of nothing writes nothing', () async {
+    await db.chartDao.importAll(const []);
+
+    expect(await allRows(), isEmpty);
+    expect(await queued('charts'), 0);
+  });
+
+  /// The `charts` entry under [id]: its stamp and op, or null.
+  Future<(String, String)?> entry(String id) async {
+    final row = await db
+        .customSelect(
+          'SELECT hlc, op FROM sync_outbox '
+          "WHERE table_name = 'charts' AND row_key = ?",
+          variables: [Variable<String>(id)],
+        )
+        .getSingleOrNull();
+    return row == null
+        ? null
+        : (row.read<String>('hlc'), row.read<String>('op'));
+  }
+
+  group('each write queues its row at the stamp it stored', () {
+    test('an insert and an edit queue an upsert', () async {
+      await db.chartDao.upsertChart(chart('g1'));
+      expect(await entry('g1'), ((await row('g1')).hlcTimestamp, 'upsert'));
+
+      await db.chartDao.upsertChart(chart('g1', name: 'Edited'));
+      expect(await entry('g1'), ((await row('g1')).hlcTimestamp, 'upsert'));
+      expect(await queued('charts'), 1, reason: 'one entry per row');
+    });
+
+    test('a delete queues a tombstone, and a resurrection an upsert', () async {
+      await db.chartDao.upsertChart(chart('g1'));
+
+      await db.chartDao.softDeleteById('g1');
+      expect(await entry('g1'), ((await row('g1')).hlcTimestamp, 'tombstone'));
+
+      await db.chartDao.upsertChart(chart('g1'));
+      expect(await entry('g1'), ((await row('g1')).hlcTimestamp, 'upsert'));
+    });
+
+    test('an import queues every row it stored', () async {
+      await db.chartDao.importAll([
+        for (final id in ['i1', 'i2'])
+          chart(id).copyWith(
+            createdAt: Value(DateTime(2026)),
+            updatedAt: Value(DateTime(2026)),
+          ),
+      ]);
+
+      expect(await entry('i1'), ((await row('i1')).hlcTimestamp, 'upsert'));
+      expect(await entry('i2'), ((await row('i2')).hlcTimestamp, 'upsert'));
+    });
+  });
+
+  test('a refused or unchanged write queues nothing, nor does a restore\'s '
+      'wipe', () async {
+    final dao = db.chartDao;
+    await dao.upsertChart(chart('g1'));
+    await dao.upsertChart(chart('gone'));
+    await dao.softDeleteById('gone');
+    await db.customStatement('DELETE FROM sync_outbox');
+
+    await dao.upsertChart(chart('g1'));
+    await dao.softDeleteById('missing');
+    await dao.softDeleteById('gone');
+    // The restore that calls it clears the outbox and writes the floor
+    // itself; the wipe is the checks' twin and queues no tombstone.
+    await dao.deleteAll();
+
+    expect(await allRows(), isEmpty);
+    expect(await queued('charts'), 0);
+  });
+}

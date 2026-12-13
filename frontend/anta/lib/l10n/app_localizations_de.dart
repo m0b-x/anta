@@ -5138,6 +5138,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'digest': 'Eine Zusammenfassung',
       'vocabulary': 'Eine Begriffsliste',
       'check': 'Ein Check',
+      'chart': 'Ein Diagramm',
       'other': 'Ein Eintrag',
     });
     return '$_temp0';

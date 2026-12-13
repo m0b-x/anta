@@ -15,6 +15,7 @@ import 'alert_scheduler.dart';
 import 'calendar_check_service.dart';
 import 'calendar_event_service.dart';
 import 'category_profile_service.dart';
+import 'chart_service.dart';
 import 'event_occurrence_service.dart';
 import 'event_presence_service.dart';
 import 'event_alert_service.dart';
@@ -177,8 +178,8 @@ class BackupService {
   /// flush is drained first. Offered anywhere the app is in use (settings),
   /// the write chains of `CategoryService`, `CategoryProfileService`,
   /// `FilterPresetService`, `OverviewViewService`, `EventDigestService` and
-  /// `CalendarCheckService` would have to be drained before the transaction
-  /// opens too.
+  /// `CalendarCheckService` and `ChartService` would have to be drained
+  /// before the transaction opens too.
   ///
   /// Once the unbind has run, the queue is cleared, the floor written and the
   /// calendar told whether the restore succeeded or not. After a rollback
@@ -277,6 +278,7 @@ class BackupService {
       final overviewViews = rows('overviewViews');
       final eventDigests = rows('eventDigests');
       final calendarChecks = rows('calendarChecks');
+      final noteCharts = rows('charts');
       final vocabularies = rows('vocabularies');
       final calendarEvents = rows('calendarEvents');
       final eventOccurrences = rows('eventOccurrences');
@@ -346,6 +348,9 @@ class BackupService {
           : null;
       final checks = calendarChecks != null
           ? await CalendarCheckService.getInstance()
+          : null;
+      final chartStore = noteCharts != null
+          ? await ChartService.getInstance()
           : null;
       final vocabularyLists = vocabularies != null
           ? await VocabularyService.getInstance()
@@ -504,6 +509,17 @@ class BackupService {
           if (counters != null) {
             skipped += await counters.importData(
               counterData!,
+              noteIdMap: noteIdMap,
+            );
+          }
+
+          // Note charts (v61+ backups), the counters' rule: a chart names
+          // the notes it reads, and the restore re-ids every one of them, so
+          // its payload's ids go through the same map and an id the map
+          // does not hold is dropped (`docs/note-charts-roadmap.md` §4.2).
+          if (noteCharts != null) {
+            skipped += await chartStore!.importData(
+              noteCharts,
               noteIdMap: noteIdMap,
             );
           }
@@ -719,6 +735,7 @@ class BackupService {
           'overview views': ?views?.reload,
           'digests': ?digests?.reload,
           'checks': ?checks?.reload,
+          'charts': ?chartStore?.reload,
           'vocabularies': ?vocabularyLists?.reload,
           if (events != null) 'events': CalendarEventService.refreshAfterSync,
           'occurrences': ?occurrences?.reload,

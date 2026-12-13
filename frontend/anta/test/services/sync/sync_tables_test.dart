@@ -42,6 +42,7 @@ void main() {
       'counter_values',
       'vocabularies',
       'vocabulary_items',
+      'charts',
     ]);
   });
 

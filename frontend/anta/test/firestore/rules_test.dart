@@ -1386,29 +1386,30 @@ void main() {
   });
 
   group('the pair\'s push addresses', () {
-    test('a member writes their own device, at a past or the server time', () async {
-      await _seedPair('p1');
-      expect(
-        await _commit([
-          _writePush('p1', uidA, {'d1': _device()}),
-        ], uid: uidA),
-        200,
-      );
-      expect(
-        await _commit([
-          {
-            ..._writePush('p1', uidA, {
-              'd1': _device(),
-              'd2': _device(id: 'fid-2'),
-            }),
-            'updateTransforms': [
-              _serverTime('push.`$uidA`.d2.at'),
-            ],
-          },
-        ], uid: uidA),
-        200,
-      );
-    });
+    test(
+      'a member writes their own device, at a past or the server time',
+      () async {
+        await _seedPair('p1');
+        expect(
+          await _commit([
+            _writePush('p1', uidA, {'d1': _device()}),
+          ], uid: uidA),
+          200,
+        );
+        expect(
+          await _commit([
+            {
+              ..._writePush('p1', uidA, {
+                'd1': _device(),
+                'd2': _device(id: 'fid-2'),
+              }),
+              'updateTransforms': [_serverTime('push.`$uidA`.d2.at')],
+            },
+          ], uid: uidA),
+          200,
+        );
+      },
+    );
 
     test('nobody writes under the other member\'s uid', () async {
       await _seedPair('p1');
@@ -1417,7 +1418,8 @@ void main() {
           _writePush('p1', uidB, {'d1': _device()}),
         ], uid: uidA),
         403,
-        reason: 'one member must never name the devices the relay wakes for '
+        reason:
+            'one member must never name the devices the relay wakes for '
             'the other',
       );
     });
@@ -1599,7 +1601,9 @@ void main() {
         403,
       );
       expect(
-        await _commit([_writePush('p1', uidA, {'d1': _device()})]),
+        await _commit([
+          _writePush('p1', uidA, {'d1': _device()}),
+        ]),
         403,
       );
     });
@@ -1623,17 +1627,19 @@ void main() {
 
     /// A masked write of [field] — the whole of it — as [value]; null
     /// deletes it.
-    Map<String, Object?> writeField(String field, Map<String, Object?>? value) =>
-        {
-          'update': {
-            'name': '$_docRoot/pairs/p1',
-            'fields': {field: ?value},
-          },
-          'updateMask': {
-            'fieldPaths': [field],
-          },
-          'currentDocument': {'exists': true},
-        };
+    Map<String, Object?> writeField(
+      String field,
+      Map<String, Object?>? value,
+    ) => {
+      'update': {
+        'name': '$_docRoot/pairs/p1',
+        'fields': {field: ?value},
+      },
+      'updateMask': {
+        'fieldPaths': [field],
+      },
+      'currentDocument': {'exists': true},
+    };
 
     test('the partner\'s devices cannot be deleted, alone or with the whole '
         'map', () async {
@@ -1646,10 +1652,7 @@ void main() {
           }),
         },
       );
-      expect(
-        await _commit([_writePush('p1', uidB, null)], uid: uidA),
-        403,
-      );
+      expect(await _commit([_writePush('p1', uidB, null)], uid: uidA), 403);
       expect(await _commit([writeField('push', null)], uid: uidA), 403);
     });
 
@@ -2508,6 +2511,7 @@ void main() {
           'content_chunks',
           'event_digests',
           'calendar_checks',
+          'charts',
           'vocabularies',
         ]) {
           expect(

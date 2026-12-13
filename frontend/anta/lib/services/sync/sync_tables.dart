@@ -10,6 +10,7 @@ import 'tables/calendar_event_skips_binding.dart';
 import 'tables/calendar_event_templates_binding.dart';
 import 'tables/calendar_events_binding.dart';
 import 'tables/calendar_filter_presets_binding.dart';
+import 'tables/charts_binding.dart';
 import 'tables/content_chunks_binding.dart';
 import 'tables/counter_values_binding.dart';
 import 'tables/counters_binding.dart';
@@ -55,4 +56,8 @@ const List<SyncTableBinding<Object>> syncTableBindings = [
   CounterValuesBinding(),
   VocabulariesBinding(),
   VocabularyItemsBinding(),
+  // After `notes`, whose ids a chart's source names: a chart that arrives
+  // first would read notes this run has not merged yet, and its points are
+  // read from their text, never stored (H).
+  ChartsBinding(),
 ];

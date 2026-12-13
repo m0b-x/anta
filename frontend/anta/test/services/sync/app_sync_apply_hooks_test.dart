@@ -69,6 +69,7 @@ void main() {
       reloadAlerts: record('alerts'),
       reconcileAlerts: record('reconcile'),
       reloadVocabularies: record('vocabularies'),
+      reloadCharts: record('charts'),
       strings: () async {
         stringsResolved++;
         if (stringsFailure != null) throw stringsFailure!;
@@ -471,6 +472,15 @@ void main() {
       });
 
       expect(calls, ['vocabularies']);
+    });
+
+    test('charts reload after the notes they read', () async {
+      await hooks.afterRun({
+        SyncInvalidation.charts,
+        SyncInvalidation.vocabularies,
+      });
+
+      expect(calls, ['vocabularies', 'charts']);
     });
 
     test('the calendar alone still reconciles the alerts', () async {

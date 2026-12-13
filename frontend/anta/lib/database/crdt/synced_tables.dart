@@ -106,4 +106,5 @@ const List<SyncedTable> syncedTables = [
   SyncedTable('calendar_checks'),
   SyncedTable('vocabularies'),
   SyncedTable('vocabulary_items'),
+  SyncedTable('charts'),
 ];

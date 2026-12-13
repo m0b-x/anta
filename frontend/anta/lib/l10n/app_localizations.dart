@@ -8494,7 +8494,7 @@ abstract class AppLocalizations {
   /// Title of a held-back row the Sync page cannot name, by its kind: anything but a note or a folder, or a note or folder this device has no copy of
   ///
   /// In en, this message translates to:
-  /// **'{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} other{An item}}'**
+  /// **'{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} chart{A chart} other{An item}}'**
   String syncHeldBackKind(String kind);
 
   /// Last row of the Sync page's held-back list, counting the rows not listed that are still held back now

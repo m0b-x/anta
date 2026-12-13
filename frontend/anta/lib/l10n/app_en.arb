@@ -6311,7 +6311,7 @@
       }
     }
   },
-  "syncHeldBackKind": "{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} other{An item}}",
+  "syncHeldBackKind": "{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} chart{A chart} other{An item}}",
   "@syncHeldBackKind": {
     "description": "Title of a held-back row the Sync page cannot name, by its kind: anything but a note or a folder, or a note or folder this device has no copy of",
     "placeholders": {

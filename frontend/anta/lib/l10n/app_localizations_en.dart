@@ -5089,6 +5089,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'digest': 'A digest',
       'vocabulary': 'A vocabulary list',
       'check': 'A check',
+      'chart': 'A chart',
       'other': 'An item',
     });
     return '$_temp0';
