@@ -75,7 +75,7 @@ void main() {
 
   group('the axis fit (§3)', () {
     test('a year from 96.7 to 92.5 with goal 90: lines at 92, 94, 96 and '
-        'the goal in reach on the line at 90', () {
+        'the goal in reach, with no line of its own at 90', () {
       final fit = SeriesAxisFit.of(
         [year(goal: 90)],
         startDay: chartToday - 365,
@@ -83,8 +83,7 @@ void main() {
         average: false,
       );
       expect(fit.goals, [SeriesGoalPlace.inReach]);
-      expect(fit.ticks, containsAll(<double>[92, 94, 96]));
-      expect(fit.ticks.length, inInclusiveRange(3, 4));
+      expect(fit.ticks, <double>[92, 94, 96]);
       expect(fit.lo, lessThan(90));
     });
 
@@ -344,6 +343,49 @@ void main() {
         expect(measured, contains(closeTo(geometry.yOf(80), 1e-3)));
       }
     });
+
+    test('a burst of 14 daily values inside a sparse run is bounded too', () {
+      // Ten years, a value every 20 days: one run, about a value a column.
+      final sparse = [for (var d = 0; d < 3650; d += 20) d];
+      final probe = geometryOf(
+        [
+          plain(sparse, [for (final _ in sparse) 90.0]),
+        ],
+        startDay: 0,
+        endDay: 3649,
+      );
+      var burstStart = 1801;
+      while (probe.xOf(burstStart).floor() !=
+          probe.xOf(burstStart + 13).floor()) {
+        burstStart++;
+      }
+      final burst = [for (var d = burstStart; d < burstStart + 14; d++) d];
+      final days = {...sparse, ...burst}.toList()..sort();
+      final values = [
+        for (final d in days)
+          d == burstStart + 6
+              ? 99.0
+              : burst.contains(d)
+              ? 90.0 + (d % 2) * 0.5
+              : 90.0,
+      ];
+      for (final average in [true, false]) {
+        final geometry = geometryOf(
+          [plain(days, values)],
+          startDay: 0,
+          endDay: 3649,
+          average: average,
+        );
+        final line = geometry.lines.single;
+        expect(bridgesOf(line), 0);
+        expectBound(line.heroVertices);
+        expectBound(line.measuredVertices);
+        expect(
+          ysOf(line.measuredVertices),
+          contains(closeTo(geometry.yOf(99), 1e-3)),
+        );
+      }
+    });
   });
 
   group('the window is two binary searches (§4.7 rule 3)', () {
@@ -393,6 +435,230 @@ void main() {
     expect(geometry.dayNearest(geometry.xOf(24)), 9);
     expect(geometry.dayNearest(geometry.xOf(25)), 40);
     expect(geometry.dayNearest(geometry.xOf(30)), 40);
+  });
+
+  group('edges', () {
+    final ten = [for (var d = 0; d < 10; d++) d];
+
+    void expectFinite(SeriesPlotGeometry geometry) {
+      expect(geometry.fit.lo.isFinite && geometry.fit.hi.isFinite, isTrue);
+      expect(geometry.fit.ticks.every((t) => t.isFinite), isTrue);
+      for (final line in geometry.lines) {
+        for (final list in [
+          line.heroVertices,
+          line.measuredVertices,
+          line.dots,
+          line.bridgeEnds,
+        ]) {
+          expect(list.every((v) => v.isFinite), isTrue);
+        }
+      }
+    }
+
+    test('NaN is no value: no vertex, no dot, no day for the cursor', () {
+      final values = [
+        for (final d in ten) d == 3 || d == 6 ? double.nan : 90.0 + d,
+      ];
+      final geometry = geometryOf(
+        [plain(ten, values)],
+        startDay: 0,
+        endDay: 9,
+        width: 300,
+      );
+      expectFinite(geometry);
+      final line = geometry.lines.single;
+      expect(line.days, [0, 1, 2, 4, 5, 7, 8, 9]);
+      expect(geometry.dayNearest(geometry.xOf(3)), anyOf(2, 4));
+      expect(line.latest, Offset(geometry.xOf(9), geometry.yOf(99)));
+    });
+
+    test('±Infinity is no value: the fit is the finite values\' own', () {
+      final values = [
+        for (final d in ten)
+          d == 2
+              ? double.infinity
+              : d == 9
+              ? double.negativeInfinity
+              : 90.0 + d,
+      ];
+      final finite = [
+        for (var i = 0; i < ten.length; i++)
+          if (values[i].isFinite) i,
+      ];
+      SeriesAxisFit fitOf(List<int> days, List<double> values) =>
+          SeriesAxisFit.of(
+            [plain(days, values)],
+            startDay: 0,
+            endDay: 9,
+            average: false,
+          );
+      final fit = fitOf(ten, values);
+      final alone = fitOf(finite, [for (final i in finite) values[i]]);
+      expect(fit.ticks, alone.ticks);
+      expect(fit.lo, alone.lo);
+      expect(fit.hi, alone.hi);
+      final geometry = geometryOf(
+        [plain(ten, values)],
+        startDay: 0,
+        endDay: 9,
+        width: 300,
+      );
+      expectFinite(geometry);
+      expect(geometry.lines.single.days, finite);
+      expect(geometry.lines.single.latest!.dx, geometry.xOf(8));
+    });
+
+    test('a range of only non-finite values is empty', () {
+      final geometry = geometryOf(
+        [
+          plain([0, 1], [double.nan, double.infinity]),
+        ],
+        startDay: 0,
+        endDay: 9,
+      );
+      expect(geometry.fit.isEmpty, isTrue);
+      expect(geometry.lines, isEmpty);
+      expect(geometry.dayNearest(100), isNull);
+    });
+
+    test('a non-finite goal is no goal', () {
+      for (final goal in [double.nan, double.infinity]) {
+        final s = plain(ten, [for (final d in ten) 90.0 + d], goal: goal);
+        expect(s.goal, isNull);
+        final fit = SeriesAxisFit.of(
+          [s],
+          startDay: 0,
+          endDay: 9,
+          average: false,
+        );
+        expect(fit.goals, [SeriesGoalPlace.none]);
+      }
+    });
+
+    test('values a double\'s span apart fall back to the zero-span rule', () {
+      final geometry = geometryOf(
+        [
+          plain([0, 1], [-1e308, 1e308]),
+        ],
+        startDay: 0,
+        endDay: 9,
+      );
+      expect(geometry.fit.isEmpty, isFalse);
+      expect(geometry.fit.lo, lessThan(1e308));
+      expect(geometry.fit.hi, greaterThan(1e308));
+      expectFinite(geometry);
+    });
+
+    test('negative values fit like positive ones', () {
+      final fit = SeriesAxisFit.of(
+        [
+          plain([0, 1, 2], [-5, -3, -1], goal: -6),
+        ],
+        startDay: 0,
+        endDay: 9,
+        average: false,
+      );
+      expect(fit.goals, [SeriesGoalPlace.inReach]);
+      expect(fit.lo, lessThan(-6));
+      expect(fit.hi, greaterThan(-1));
+      expect(fit.ticks.length, greaterThanOrEqualTo(2));
+      expect(fit.ticks.every((t) => t > fit.lo && t < fit.hi), isTrue);
+    });
+
+    test('float noise is not a span', () {
+      SeriesAxisFit fitOf(List<double> values) => SeriesAxisFit.of(
+        [
+          plain([for (var d = 0; d < values.length; d++) d], values),
+        ],
+        startDay: 0,
+        endDay: 9,
+        average: false,
+      );
+      final noisy = fitOf([0.1 + 0.2, 0.3]);
+      final flat = fitOf([0.3]);
+      expect(noisy.ticks, flat.ticks);
+      expect(noisy.ticks.length, 3);
+      expect(noisy.hi - noisy.lo, closeTo(flat.hi - flat.lo, 1e-12));
+    });
+
+    test('a range of one day puts its value at the trailing end', () {
+      final geometry = geometryOf(
+        [
+          plain([5], [92.5]),
+        ],
+        startDay: 5,
+        endDay: 5,
+      );
+      expectFinite(geometry);
+      final line = geometry.lines.single;
+      expect(line.days, [5]);
+      expect(line.dots.length, 2);
+      expect(line.dots[0], closeTo(geometry.xOf(5), 1e-3));
+      expect(geometry.dayNearest(0), 5);
+      expect(geometry.dayNearest(256.7), 5);
+    });
+
+    test('several series, one empty in the range, draw the other', () {
+      final geometry = geometryOf(
+        [
+          plain(ten, [for (final d in ten) 90.0 + d]),
+          plain([50], [70]),
+        ],
+        startDay: 0,
+        endDay: 9,
+        width: 300,
+      );
+      expect(geometry.fit.ticks, isNotEmpty);
+      expect(geometry.lines[0].days, ten);
+      expect(geometry.lines[1].days, isEmpty);
+      expect(geometry.lines[1].latest, isNull);
+      expect(geometry.dayNearest(geometry.xOf(4)), 4);
+    });
+
+    test('a goal equal to a value is in reach and draws no gridline', () {
+      final geometry = geometryOf(
+        [
+          plain([0, 1, 2], [90, 91, 92], goal: 90),
+        ],
+        startDay: 0,
+        endDay: 9,
+      );
+      expect(geometry.fit.goals, [SeriesGoalPlace.inReach]);
+      expect(geometry.fit.ticks, isNot(contains(90)));
+      expect(geometry.fit.ticks.length, greaterThanOrEqualTo(2));
+      expect(geometry.lines.single.goalY, closeTo(geometry.yOf(90), 1));
+    });
+
+    test('a goal exactly at the reach edge is in reach; past it is not', () {
+      SeriesGoalPlace placeOf(double goal) => SeriesAxisFit.of(
+        [
+          plain([0, 1], [90, 92], goal: goal),
+        ],
+        startDay: 0,
+        endDay: 9,
+        average: false,
+      ).goals.single;
+      // The values span 2: a goal reaches one span past either end.
+      expect(placeOf(88), SeriesGoalPlace.inReach);
+      expect(placeOf(87.99), SeriesGoalPlace.below);
+      expect(placeOf(94), SeriesGoalPlace.inReach);
+      expect(placeOf(94.01), SeriesGoalPlace.above);
+    });
+
+    test('the nearest day at both ends of the range', () {
+      final geometry = geometryOf(
+        [
+          plain([5, 6, 7, 8, 9], [90, 91, 92, 93, 94]),
+        ],
+        startDay: 0,
+        endDay: 20,
+        width: 300,
+      );
+      expect(geometry.dayNearest(0), 5);
+      expect(geometry.dayNearest(geometry.xOf(0)), 5);
+      expect(geometry.dayNearest(geometry.xOf(20)), 9);
+      expect(geometry.dayNearest(300), 9);
+    });
   });
 
   group('the date ladder (§3, L7)', () {

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
@@ -173,24 +174,28 @@ Widget chartHarness({
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              // The readout lays out the card's padding itself, so its close
+              // button's box stays inside it.
               Material(
                 color: scheme.rowGroup,
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SeriesReadout(
-                        key: SeriesPlotRobot.readoutKey,
-                        series: series,
-                        cursor: cursor,
-                        endDay: end,
-                        words: kitWords,
-                        average: average,
-                      ),
-                      const SizedBox(height: 8),
-                      SeriesPlot(
+                borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SeriesReadout(
+                      key: SeriesPlotRobot.readoutKey,
+                      series: series,
+                      cursor: cursor,
+                      endDay: end,
+                      words: kitWords,
+                      average: average,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: SeriesPlot(
                         key: SeriesPlotRobot.plotKey,
                         series: series,
                         startDay: startDay,
@@ -202,8 +207,8 @@ Widget chartHarness({
                         loading: loading,
                         message: message,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               // The Values list under the card: the page always scrolls, so

@@ -93,7 +93,21 @@ class _SeriesPlotState extends State<SeriesPlot> {
   @override
   void didUpdateWidget(SeriesPlot oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_sameFit(oldWidget, widget)) _fit = null;
+    if (!_sameFit(oldWidget, widget)) {
+      _fit = null;
+      // New data, a range chip or an option: the read day belongs to the
+      // old chart, even where no geometry is built for the new one (an
+      // empty range, a load).
+      _clearCursor();
+    }
+  }
+
+  /// Clears the cursor after this frame: the readout listens to it too, and
+  /// marking it dirty from inside this build is not allowed.
+  void _clearCursor() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.cursor.value = null;
+    });
   }
 
   /// Whether the axis of [a] and [b] is the same: the data by identity,
@@ -142,14 +156,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
       average: widget.average,
       devicePixelRatio: devicePixelRatio,
     );
-    if (last != null) {
-      // A day read on the old geometry may not stand on the new one; the
-      // readout listens to the cursor too, so it is cleared after the frame
-      // rather than during this build.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.cursor.value = null;
-      });
-    }
+    // A day read on the old geometry — a rotation, a refold — may not
+    // stand on the new one.
+    if (last != null) _clearCursor();
     return _geometry = built;
   }
 
@@ -176,6 +185,11 @@ class _SeriesPlotState extends State<SeriesPlot> {
     final measuredGoal = measured.merge(goalStyle);
     final direction = Directionality.of(context);
     final lineHeight = scaler.scale(FormMetrics.captionLineHeight);
+    // The goal's glyph grows with the text it stands beside, up to the
+    // readout's clamp: at 2.0 a 14 dp flag would read as a speck.
+    final glyphSize = scaler
+        .clamp(maxScaleFactor: ChartMetrics.readoutMaxTextScale)
+        .scale(ChartMetrics.goalGlyphSize);
     final inks = SeriesPlotInks.of(scheme);
 
     // One layout per distinct text: the gutter, the fit pass and the
@@ -225,7 +239,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
         }
         gutter = math.max(
           gutter,
-          ChartMetrics.goalGlyphSize +
+          glyphSize +
               ChartMetrics.goalGlyphGap +
               measure(widget.words.value(goal), goal: true),
         );
@@ -239,6 +253,10 @@ class _SeriesPlotState extends State<SeriesPlot> {
       label: widget.semanticsLabel,
       child: LayoutBuilder(
         builder: (context, constraints) {
+          assert(
+            constraints.hasBoundedWidth,
+            'SeriesPlot takes its width from its parent',
+          );
           final width = constraints.maxWidth;
           final plotWidth = math.max(0.0, width - gutter);
           final geometry = quiet
@@ -264,6 +282,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   height: lineHeight,
                   child: _GoalLabel(
                     icon: Icons.flag_rounded,
+                    size: glyphSize,
                     ink: inks.of(line.series.slot),
                     text: widget.words.value(goal),
                     style: goalStyle,
@@ -329,6 +348,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
                     icon: outside == SeriesGoalPlace.below
                         ? Icons.south_rounded
                         : Icons.north_rounded,
+                    size: glyphSize,
                     ink: inks.of(widget.series.first.slot),
                     text: widget.words.value(goal),
                     style: goalStyle,
@@ -476,12 +496,14 @@ class _PlotLayers extends StatelessWidget {
 class _GoalLabel extends StatelessWidget {
   const _GoalLabel({
     required this.icon,
+    required this.size,
     required this.ink,
     required this.text,
     required this.style,
   });
 
   final IconData icon;
+  final double size;
   final Color ink;
   final String text;
   final TextStyle style;
@@ -491,7 +513,7 @@ class _GoalLabel extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: ChartMetrics.goalGlyphSize, color: ink),
+        Icon(icon, size: size, color: ink),
         const SizedBox(width: ChartMetrics.goalGlyphGap),
         Text(text, style: style, maxLines: 1, softWrap: false),
       ],
@@ -499,8 +521,11 @@ class _GoalLabel extends StatelessWidget {
   }
 }
 
-/// The plot's message when it has nothing to draw (`plot.md` §4): a title,
-/// a line of at most three, and an action. The page brings the words — it
+/// The plot's message when it has nothing to draw (`plot.md` §4): a title
+/// of at most two lines, a line of at most three — fewer when the title and
+/// the action leave less of the plot's box — and an action, so the box
+/// never overflows at any text scale. It lives in that box: its height must
+/// be bounded. The page brings the words — it
 /// knows about notes; the plot only keeps the box.
 class SeriesPlotMessage extends StatelessWidget {
   const SeriesPlotMessage({
@@ -516,6 +541,8 @@ class SeriesPlotMessage extends StatelessWidget {
   /// A stock `TextButton`.
   final Widget? action;
 
+  static const int _maxLines = 3;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -527,6 +554,8 @@ class SeriesPlotMessage extends StatelessWidget {
         Text(
           title,
           textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: FormMetrics.labelSize,
             height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
@@ -534,16 +563,32 @@ class SeriesPlotMessage extends StatelessWidget {
             color: scheme.onSurface,
           ),
         ),
-        if (line != null) ...[
-          const SizedBox(height: RowMetrics.lineGap),
-          Text(
-            line,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: seriesCaptionStyle(scheme),
+        if (line != null)
+          Flexible(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final lineHeight = MediaQuery.textScalerOf(
+                  context,
+                ).scale(FormMetrics.captionLineHeight);
+                final lines = math.min(
+                  _maxLines,
+                  ((constraints.maxHeight - RowMetrics.lineGap) / lineHeight)
+                      .floor(),
+                );
+                if (lines < 1) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: RowMetrics.lineGap),
+                  child: Text(
+                    line,
+                    textAlign: TextAlign.center,
+                    maxLines: lines,
+                    overflow: TextOverflow.ellipsis,
+                    style: seriesCaptionStyle(scheme),
+                  ),
+                );
+              },
+            ),
           ),
-        ],
         ?action,
       ],
     );

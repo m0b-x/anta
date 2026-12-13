@@ -89,6 +89,7 @@ String seriesPlotSentence({
   required SeriesPlotWords words,
   required SeriesPlotSpeech speech,
 }) {
+  assert(facts.length == series.length, 'one ChartRangeFacts per series');
   final parts = <String>[];
   for (var index = 0; index < series.length; index++) {
     final s = series[index];

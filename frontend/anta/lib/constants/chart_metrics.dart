@@ -117,6 +117,11 @@ abstract final class ChartMetrics {
   static const double zeroSpanShare = 0.02;
   static const double zeroSpanMin = 1;
 
+  /// A span under this share of the values' size is a double's noise, not a
+  /// span: 0.1 + 0.2 beside 0.3 would otherwise draw three lines all
+  /// labelled "0.3".
+  static const double spanNoiseShare = 1e-9;
+
   /// The round steps a gridline may take, times a power of ten: the
   /// smallest that leaves at most [gridLinesMax] lines is used.
   static const List<double> gridSteps = [1, 2, 2.5, 5, 10, 20];

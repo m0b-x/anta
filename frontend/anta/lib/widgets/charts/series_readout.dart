@@ -17,6 +17,14 @@ import 'series_plot_words.dart';
 ///
 /// The one widget a drag rebuilds, and in a box of one height in both
 /// states: nothing on the page moves while a day is read.
+///
+/// It lays out the card's content [padding] inside its own box, so its
+/// close button's 48 dp box — which overhangs the content edge to keep the
+/// glyph flush with it (several series) — stays inside the readout and takes
+/// every tap on it. The card gives the readout no padding of its own. With
+/// several series the box needs `(48 − caption line) / 2` above the content
+/// (15 at a text scale of 1.0) and 14 beside it; less pulls the button in
+/// rather than let it hang out.
 class SeriesReadout extends StatelessWidget {
   const SeriesReadout({
     super.key,
@@ -25,6 +33,7 @@ class SeriesReadout extends StatelessWidget {
     required this.endDay,
     required this.words,
     this.average = true,
+    this.padding = EdgeInsets.zero,
   });
 
   final List<SeriesPlotSeries> series;
@@ -41,6 +50,9 @@ class SeriesReadout extends StatelessWidget {
   /// Whether the reading caption names the day's 7-day average.
   final bool average;
 
+  /// The card's content padding, laid out inside the readout's box.
+  final EdgeInsets padding;
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<int?>(
@@ -52,12 +64,14 @@ class SeriesReadout extends StatelessWidget {
               endDay: endDay,
               words: words,
               average: average,
+              padding: padding,
               onClear: _clear,
             )
           : _SeveralSeries(
               series: series,
               day: day,
               words: words,
+              padding: padding,
               onClear: _clear,
             ),
     );
@@ -68,7 +82,8 @@ class SeriesReadout extends StatelessWidget {
 
 /// A series' mark (L14): a circle for slots 1 and 3, a rounded square for
 /// slots 2 and 4, in the series ink — what tells the series apart without
-/// colour, beside its name in the readout and its facts.
+/// colour, beside its name in the readout and its facts. It grows with the
+/// text scale, as the name beside it does.
 class SeriesLegendMark extends StatelessWidget {
   const SeriesLegendMark({super.key, required this.slot});
 
@@ -78,14 +93,17 @@ class SeriesLegendMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = SeriesPlotInks.of(Theme.of(context).colorScheme).of(slot);
     final square = slot.isOdd;
+    final scaler = MediaQuery.textScalerOf(context);
     return SizedBox.square(
-      dimension: ChartMetrics.legendMarkSize,
+      dimension: scaler.scale(ChartMetrics.legendMarkSize),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: ink,
           shape: square ? BoxShape.rectangle : BoxShape.circle,
           borderRadius: square
-              ? BorderRadius.circular(ChartMetrics.legendMarkRadius)
+              ? BorderRadius.circular(
+                  scaler.scale(ChartMetrics.legendMarkRadius),
+                )
               : null,
         ),
       ),
@@ -116,10 +134,34 @@ TextStyle _numberStyle(
   fontFeatures: const [FontFeature.tabularFigures()],
 );
 
-/// The index of [day] in [data], or null when the day has no value.
+/// The index of [day] in [data], or null when the day has no value — a
+/// value that is not a finite number is none.
 int? _indexOf(ChartSeriesData data, int day) {
   final i = chartDayLowerBound(data.days, day);
-  return i < data.days.length && data.days[i] == day ? i : null;
+  return i < data.days.length && data.days[i] == day && data.values[i].isFinite
+      ? i
+      : null;
+}
+
+/// The index of [data]'s latest finite value, or null when it has none: the
+/// chart's latest, whatever the range (L9).
+int? _latestIndex(ChartSeriesData data) {
+  for (var i = data.values.length - 1; i >= 0; i--) {
+    if (data.values[i].isFinite) return i;
+  }
+  return null;
+}
+
+/// The 7-day average at [index], rounded by the values of the seven days it
+/// means over (L12); null when it is not a finite number.
+double? _dayAverage(ChartSeriesData data, int index) {
+  final mean = data.average[index];
+  if (!mean.isFinite) return null;
+  final from = chartDayLowerBound(
+    data.days,
+    data.days[index] - (ChartSeriesData.averageDays - 1),
+  );
+  return chartRoundedAverage(mean, data.values, from, index + 1);
 }
 
 class _OneSeries extends StatelessWidget {
@@ -129,6 +171,7 @@ class _OneSeries extends StatelessWidget {
     required this.endDay,
     required this.words,
     required this.average,
+    required this.padding,
     required this.onClear,
   });
 
@@ -137,24 +180,17 @@ class _OneSeries extends StatelessWidget {
   final int endDay;
   final SeriesPlotWords words;
   final bool average;
+  final EdgeInsets padding;
   final VoidCallback onClear;
 
-  /// The reading caption of [day] at [index].
+  /// The reading caption of [day], its value at [index]; the template for
+  /// the caption block's height is the same caption for the range's last day.
   String _readingCaption(int day, int? index) {
     final date = words.date(day);
-    if (!average || index == null) return date;
-    final data = series.data;
-    final from = chartDayLowerBound(
-      data.days,
-      day - (ChartSeriesData.averageDays - 1),
-    );
-    final mean = chartRoundedAverage(
-      data.average[index],
-      data.values,
-      from,
-      index + 1,
-    );
-    return words.readingAverage(date, words.value(mean));
+    final mean = !average || index == null
+        ? null
+        : _dayAverage(series.data, index);
+    return mean == null ? date : words.readingAverage(date, words.value(mean));
   }
 
   @override
@@ -162,11 +198,12 @@ class _OneSeries extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final caption = seriesCaptionStyle(scheme);
     final data = series.data;
-    final hasValue = data.days.isNotEmpty;
+    final latestIndex = _latestIndex(data);
+    final hasValue = latestIndex != null;
     final day = hasValue ? this.day : null;
     final reading = day != null;
     final index = day == null ? null : _indexOf(data, day);
-    final latest = hasValue ? data.values.last : null;
+    final latest = hasValue ? data.values[latestIndex] : null;
     final goal = series.goal;
 
     final String value;
@@ -180,47 +217,62 @@ class _OneSeries extends StatelessWidget {
         : null;
 
     // L15: the large number and the figure beside it stop at 1.3, and the
-    // line's height with them.
+    // line's height with them; never under the close button's 48 dp.
     final clamped = MediaQuery.textScalerOf(
       context,
     ).clamp(maxScaleFactor: ChartMetrics.readoutMaxTextScale);
+    final lineHeight = math.max(
+      ChartMetrics.readoutValueHeight,
+      clamped.scale(ChartMetrics.readoutValueHeight),
+    );
     final valueLine = MediaQuery.withClampedTextScaling(
       maxScaleFactor: ChartMetrics.readoutMaxTextScale,
       child: SizedBox(
-        height: clamped.scale(ChartMetrics.readoutValueHeight),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
+        height: lineHeight,
+        child: Stack(
           children: [
-            Expanded(
-              child: ExcludeSemantics(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: _numberStyle(
-                    scheme,
-                    FormMetrics.heroValueSize,
-                    FormMetrics.heroValueLineHeight,
-                    FontWeight.w400,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: _numberStyle(
+                        scheme,
+                        FormMetrics.heroValueSize,
+                        FormMetrics.heroValueLineHeight,
+                        FontWeight.w400,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                if (toGoal != null)
+                  ExcludeSemantics(
+                    child: Text(
+                      toGoal,
+                      maxLines: 1,
+                      style: _numberStyle(
+                        scheme,
+                        ChartMetrics.factValueSize,
+                        ChartMetrics.factValueLineHeight,
+                        FontWeight.w500,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            if (toGoal != null)
-              ExcludeSemantics(
-                child: Text(
-                  toGoal,
-                  maxLines: 1,
-                  style: _numberStyle(
-                    scheme,
-                    ChartMetrics.factValueSize,
-                    ChartMetrics.factValueLineHeight,
-                    FontWeight.w500,
-                  ),
-                ),
+            // Out of the baseline row, centred on the line, so the whole
+            // 48 dp box lies inside it.
+            if (reading)
+              Positioned(
+                right: 0,
+                top: (lineHeight - FormMetrics.trailingButtonSize) / 2,
+                child: _closeButton(words, onClear),
               ),
-            if (reading) _closeButton(words, onClear),
           ],
         ),
       ),
@@ -228,7 +280,7 @@ class _OneSeries extends StatelessWidget {
 
     // The block is as tall as the resting caption or a reading caption for
     // the range's last day, whichever is taller, in both states.
-    final lastDay = hasValue ? data.days.last : endDay;
+    final lastDay = hasValue ? data.days[latestIndex] : endDay;
     final resting = Wrap(
       alignment: WrapAlignment.spaceBetween,
       spacing: FormMetrics.gap,
@@ -238,19 +290,12 @@ class _OneSeries extends StatelessWidget {
           Text(words.toGoalOf(words.value(goal)), style: caption),
       ],
     );
-    final template = average && hasValue
-        ? words.readingAverage(
-            words.date(endDay),
-            words.value(
-              chartRoundedAverage(
-                data.average.last,
-                data.values,
-                math.max(0, data.days.length - ChartSeriesData.averageDays),
-                data.days.length,
-              ),
-            ),
-          )
-        : words.date(endDay);
+    final templateMean = average && hasValue
+        ? _dayAverage(data, latestIndex)
+        : null;
+    final template = templateMean == null
+        ? words.date(endDay)
+        : words.readingAverage(words.date(endDay), words.value(templateMean));
     final captionBlock = LayoutBuilder(
       builder: (context, constraints) {
         final lines = _lineCount(context, template, caption, constraints);
@@ -286,13 +331,16 @@ class _OneSeries extends StatelessWidget {
       },
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        valueLine,
-        ExcludeSemantics(child: captionBlock),
-      ],
+    return Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          valueLine,
+          ExcludeSemantics(child: captionBlock),
+        ],
+      ),
     );
   }
 
@@ -328,11 +376,13 @@ double _widestValue(ChartSeriesData data) => _widestValues[data] ??= () {
   var widest = 0.0;
   var widestLength = -1;
   for (final value in data.values) {
+    if (!value.isFinite) continue;
     final magnitude = value.abs();
     final digits = magnitude < 1
         ? 1
         : (math.log(magnitude) / math.ln10).floor() + 1;
-    final hundredths = (magnitude * 100).round();
+    // In doubles: a finite value can still lie past an int's range.
+    final hundredths = (magnitude * 100).roundToDouble();
     final decimals = hundredths % 100 == 0
         ? 0
         : hundredths % 10 == 0
@@ -353,18 +403,18 @@ class _SeveralSeries extends StatelessWidget {
     required this.series,
     required this.day,
     required this.words,
+    required this.padding,
     required this.onClear,
   });
 
   final List<SeriesPlotSeries> series;
   final int? day;
   final SeriesPlotWords words;
+  final EdgeInsets padding;
   final VoidCallback onClear;
 
   String _valueOf(ChartSeriesData data, int? day) {
-    if (data.days.isEmpty) return '—';
-    if (day == null) return words.value(data.values.last);
-    final index = _indexOf(data, day);
+    final index = day == null ? _latestIndex(data) : _indexOf(data, day);
     return index == null ? '—' : words.value(data.values[index]);
   }
 
@@ -384,31 +434,13 @@ class _SeveralSeries extends StatelessWidget {
 
     final captionLine = SizedBox(
       height: lineHeight,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: ExcludeSemantics(
-              child: Text(
-                day == null ? words.latest : words.date(day),
-                style: caption,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-          if (day != null)
-            // The glyph flush with the content's edge, its 48 dp box over
-            // the card's padding, so the cells keep the full width.
-            Positioned(
-              right:
-                  -(FormMetrics.trailingButtonSize -
-                      FormMetrics.trailingIconSize) /
-                  2,
-              top: (lineHeight - FormMetrics.trailingButtonSize) / 2,
-              child: _closeButton(words, onClear),
-            ),
-        ],
+      child: ExcludeSemantics(
+        child: Text(
+          day == null ? words.latest : words.date(day),
+          style: caption,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
 
@@ -417,26 +449,33 @@ class _SeveralSeries extends StatelessWidget {
         final n = series.length;
         final width = constraints.maxWidth;
         final across = (width - (n - 1) * ChartMetrics.factGap) / n;
-        final measured = DefaultTextStyle.of(context).style.merge(valueStyle);
+        final base = DefaultTextStyle.of(context).style;
         final direction = Directionality.of(context);
-        var fits = true;
-        for (final s in series) {
-          final text = s.data.days.isEmpty
-              ? '—'
-              : words.value(_widestValue(s.data));
+        double measure(String text, TextStyle style) {
           final painter = TextPainter(
-            text: TextSpan(text: text, style: measured),
+            text: TextSpan(text: text, style: base.merge(style)),
             textScaler: scaler,
             textDirection: direction,
             maxLines: 1,
           )..layout();
           final textWidth = painter.width;
           painter.dispose();
-          if (textWidth > across) {
-            fits = false;
-            break;
-          }
+          return textWidth;
         }
+
+        // Folded by the names and the widest values any day could show,
+        // never by the day read: rest and reading fold alike.
+        final markRoom =
+            scaler.scale(ChartMetrics.legendMarkSize) +
+            ChartMetrics.legendMarkGap;
+        final fits = series.every((s) {
+          final latest = _latestIndex(s.data);
+          final value = latest == null
+              ? '—'
+              : words.value(_widestValue(s.data));
+          return measure(value, valueStyle) <= across &&
+              markRoom + measure(s.name, caption) <= across;
+        });
         final cellWidth = fits ? across : (width - ChartMetrics.factGap) / 2;
         return Wrap(
           spacing: ChartMetrics.factGap,
@@ -477,13 +516,34 @@ class _SeveralSeries extends StatelessWidget {
       },
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
+    // The glyph flush with the content's edge and the 48 dp box over the
+    // padding, so the cells keep the full width; the box is clamped inside
+    // the readout, where every tap on it lands.
+    const overhang =
+        (FormMetrics.trailingButtonSize - FormMetrics.trailingIconSize) / 2;
+    return Stack(
       children: [
-        captionLine,
-        const SizedBox(height: ChartMetrics.multiCaptionGap),
-        ExcludeSemantics(child: cells),
+        Padding(
+          padding: padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              captionLine,
+              const SizedBox(height: ChartMetrics.multiCaptionGap),
+              ExcludeSemantics(child: cells),
+            ],
+          ),
+        ),
+        if (day != null)
+          Positioned(
+            right: math.max(0.0, padding.right - overhang),
+            top: math.max(
+              0.0,
+              padding.top + (lineHeight - FormMetrics.trailingButtonSize) / 2,
+            ),
+            child: _closeButton(words, onClear),
+          ),
       ],
     );
   }

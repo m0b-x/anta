@@ -1,9 +1,12 @@
+import 'dart:ui' as ui show GestureSettings;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
@@ -14,14 +17,16 @@ import '../../goldens/support/golden_fonts.dart';
 import '../support/layout_errors.dart';
 import '../support/series_plot_robot.dart';
 
-/// A canvas that only remembers what was asked of it: the painters must
-/// draw shapes alone (§4.7 rules 4 and 6).
+/// A canvas that only remembers what was asked of it, and with which paints:
+/// the painters must draw plain shapes alone (§4.7 rules 4 and 6).
 class _RecordingCanvas implements Canvas {
   final calls = <Symbol>[];
+  final paints = <Paint>[];
 
   @override
   dynamic noSuchMethod(Invocation invocation) {
     calls.add(invocation.memberName);
+    paints.addAll(invocation.positionalArguments.whereType<Paint>());
     return null;
   }
 }
@@ -50,6 +55,14 @@ void main() {
   });
 
   tearDown(() => cursor.dispose());
+
+  /// A second series with a German name long enough to test the fold.
+  SeriesPlotSeries chest() => SeriesPlotSeries(
+    data: weightYear(seed: 3, from: 108, to: 104),
+    name: 'Brustumfang',
+    slot: 1,
+    goal: 110,
+  );
 
   void phone(WidgetTester tester) {
     tester.view.devicePixelRatio = 1.0;
@@ -166,9 +179,44 @@ void main() {
       // The readout still names the chart's latest value.
       expect(find.text('92.5'), findsOneWidget);
     });
+
+    for (final scale in [1.0, 2.0, 3.0]) {
+      testWidgets('a long message keeps to the box in German at $scale', (
+        tester,
+      ) async {
+        phone(tester);
+        late SeriesPlotRobot robot;
+        final errors = await layoutErrorsDuring(() async {
+          robot = await pumpChart(
+            tester,
+            locale: const Locale('de'),
+            textScale: scale,
+            message: SeriesPlotMessage(
+              title:
+                  'Noch keine Werte in dieser Notiz, die sich als Verlauf '
+                  'zeichnen lassen',
+              line:
+                  'Zeilen mit einem Datum und einem Wert erscheinen hier, '
+                  'sobald die Notiz welche enthält; bis dahin bleibt der '
+                  'Verlauf leer und die Werte stehen in der Liste darunter.',
+              action: TextButton(
+                onPressed: () {},
+                child: const Text('Bearbeiten'),
+              ),
+            ),
+          );
+        });
+        expect(errors, isEmpty);
+        final box = tester.getRect(robot.plot);
+        expect(
+          box.contains(tester.getRect(find.text('Bearbeiten')).center),
+          isTrue,
+        );
+      });
+    }
   });
 
-  testWidgets('no text, layer, clip or gradient reaches the canvas', (
+  testWidgets('no text, layer, clip, shader or blur reaches the canvas', (
     tester,
   ) async {
     phone(tester);
@@ -210,6 +258,12 @@ void main() {
     ]) {
       expect(canvas.calls, isNot(contains(banned)));
     }
+    expect(canvas.paints, isNotEmpty);
+    for (final paint in canvas.paints) {
+      expect(paint.shader, isNull);
+      expect(paint.maskFilter, isNull);
+      expect(paint.imageFilter, isNull);
+    }
   });
 
   group('the cursor', () {
@@ -227,6 +281,8 @@ void main() {
 
       cursor.value = null;
       await tester.pump();
+      final list = tester.state<ScrollableState>(find.byType(Scrollable).first);
+      expect(list.position.pixels, 0);
       final vertical = await tester.startGesture(robot.plotRect.center);
       for (var i = 1; i <= 6; i++) {
         await vertical.moveBy(const Offset(0, -20));
@@ -235,6 +291,8 @@ void main() {
       await vertical.up();
       await tester.pump();
       expect(cursor.value, isNull);
+      // The page took the drag: the list scrolled under the finger.
+      expect(list.position.pixels, greaterThan(60));
 
       await robot.dragAcross(0.2, 0.8);
       expect(cursor.value, geometry.dayNearest(robot.plotRect.width * 0.8));
@@ -327,6 +385,71 @@ void main() {
       expect(identical(plotPainter(robot).geometry, before), isFalse);
       expect(cursor.value, isNull);
     });
+
+    testWidgets('a drag starts at the platform\'s touch slop, not the '
+        'default one', (tester) async {
+      phone(tester);
+      // 8 dp, under the default 18: only the view's settings start a drag
+      // 12 dp long before the finger lifts.
+      tester.view.gestureSettings = const ui.GestureSettings(
+        physicalTouchSlop: 8,
+      );
+      final robot = await pumpChart(tester);
+      final rect = robot.plotRect;
+      final gesture = await tester.startGesture(
+        Offset(rect.left + rect.width * 0.5, rect.center.dy),
+      );
+      await gesture.moveBy(const Offset(12, 0));
+      await tester.pump();
+      expect(cursor.value, isNotNull);
+      await gesture.up();
+      await tester.pump();
+    });
+
+    group('clears', () {
+      testWidgets('on a range change', (tester) async {
+        phone(tester);
+        await pumpChart(tester);
+        await SeriesPlotRobot(tester).tapAt(0.8);
+        expect(cursor.value, isNotNull);
+        await pumpChart(
+          tester,
+          startDay: chartRangeFirstDay(ChartRange.m3, chartToday),
+        );
+        await tester.pump();
+        expect(cursor.value, isNull);
+      });
+
+      testWidgets('on a range without values', (tester) async {
+        phone(tester);
+        final old = SeriesPlotSeries(
+          data: chartSeriesOf([chartToday - 100, chartToday - 90], [93, 92.5]),
+          name: 'Weight',
+        );
+        final robot = await pumpChart(tester, series: [old]);
+        await robot.tapAt(0.5);
+        expect(cursor.value, isNotNull);
+        await pumpChart(
+          tester,
+          series: [old],
+          startDay: chartRangeFirstDay(ChartRange.m1, chartToday),
+        );
+        await tester.pump();
+        expect(robot.plotLayer, findsNothing);
+        expect(cursor.value, isNull);
+      });
+
+      testWidgets('on a size change', (tester) async {
+        phone(tester);
+        final robot = await pumpChart(tester);
+        await robot.tapAt(0.5);
+        expect(cursor.value, isNotNull);
+        tester.view.physicalSize = const Size(412, 915);
+        await tester.pump();
+        await tester.pump();
+        expect(cursor.value, isNull);
+      });
+    });
   });
 
   group('the readout', () {
@@ -411,6 +534,107 @@ void main() {
       expect(robot.closeButton, findsOneWidget);
       expect(tester.getRect(robot.readout), rest);
     });
+
+    testWidgets('several series keep the readout\'s rect while reading, in '
+        'German at 2.0', (tester) async {
+      phone(tester);
+      final robot = await pumpChart(
+        tester,
+        series: [weight, chest()],
+        locale: const Locale('de'),
+        textScale: 2.0,
+      );
+      final readout = tester.getRect(robot.readout);
+      final plot = tester.getRect(robot.plot);
+      for (final fraction in [0.05, 0.5, 0.97]) {
+        await robot.tapAt(fraction);
+        expect(cursor.value, isNotNull);
+        expect(tester.getRect(robot.readout), readout);
+        expect(tester.getRect(robot.plot), plot);
+      }
+      await tester.tap(robot.closeButton);
+      await tester.pump();
+      expect(cursor.value, isNull);
+      expect(tester.getRect(robot.readout), readout);
+    });
+
+    for (final (locale, scale) in [('en', 1.0), ('de', 2.0)]) {
+      testWidgets('the reading caption is whole in $locale at $scale', (
+        tester,
+      ) async {
+        phone(tester);
+        final words = chartWords(locale);
+        final robot = await pumpChart(
+          tester,
+          locale: Locale(locale),
+          textScale: scale,
+        );
+        for (final fraction in [0.05, 0.3, 0.5, 0.75, 0.97]) {
+          await robot.tapAt(fraction);
+          final captions = find.descendant(
+            of: robot.readout,
+            matching: find.textContaining(words.date(cursor.value!)),
+          );
+          expect(captions, findsWidgets);
+          for (final element in captions.evaluate()) {
+            final paragraph = element.renderObject! as RenderParagraph;
+            expect(paragraph.didExceedMaxLines, isFalse);
+          }
+        }
+      });
+    }
+
+    for (final several in [false, true]) {
+      testWidgets('the close button takes a tap anywhere in its 48 dp box, '
+          '${several ? 'several series' : 'one series'}', (tester) async {
+        phone(tester);
+        final robot = await pumpChart(
+          tester,
+          series: several ? [weight, chest()] : [weight],
+        );
+        await robot.tapAt(0.5);
+        final box = tester.getRect(robot.closeButton);
+        expect(box.size, const Size.square(FormMetrics.trailingButtonSize));
+        final readout = tester.getRect(robot.readout);
+        expect(readout.intersect(box), box);
+        // 4 dp in: the box's outermost corner lies under the card's rounded
+        // one, which takes no tap.
+        for (final corner in [
+          box.topLeft + const Offset(4, 4),
+          box.topRight + const Offset(-4, 4),
+          box.bottomLeft + const Offset(4, -4),
+          box.bottomRight + const Offset(-4, -4),
+        ]) {
+          await robot.tapAt(0.5);
+          expect(cursor.value, isNotNull);
+          await tester.tapAt(corner);
+          await tester.pump();
+          expect(cursor.value, isNull, reason: '$corner');
+        }
+      });
+    }
+
+    for (final dark in [false, true]) {
+      testWidgets('a day being read meets the tap-target and contrast '
+          'guidelines, ${dark ? 'dark' : 'light'}', (tester) async {
+        phone(tester);
+        final handle = tester.ensureSemantics();
+        for (final series in [
+          [weight],
+          [weight, chest()],
+        ]) {
+          final robot = await pumpChart(tester, series: series, dark: dark);
+          await robot.tapAt(0.5);
+          expect(robot.closeButton, findsOneWidget);
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+          cursor.value = null;
+          await tester.pump();
+        }
+        handle.dispose();
+      });
+    }
   });
 
   group('semantics (§8)', () {

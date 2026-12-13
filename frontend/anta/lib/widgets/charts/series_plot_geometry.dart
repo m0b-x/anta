@@ -16,15 +16,23 @@ final class SeriesPlotSeries {
     required this.data,
     this.name = '',
     this.slot = 0,
-    this.goal,
-  });
+    double? goal,
+  }) : _goal = goal;
 
   final ChartSeriesData data;
   final String name;
 
   /// `0..ChartMetrics.maxSeries - 1`; slots 1 and 3 draw square marks.
   final int slot;
-  final double? goal;
+  final double? _goal;
+
+  /// The goal, or null for none. A goal that is not a finite number is no
+  /// goal: NaN would never equal itself, so it would rebuild the axis on
+  /// every frame, and an infinite one has no place on it.
+  double? get goal => switch (_goal) {
+    final goal? when goal.isFinite => goal,
+    _ => null,
+  };
 
   /// Whether [slot] draws square marks — what tells the weak colour pairs
   /// apart without colour (`plot.md` §6).
@@ -126,60 +134,89 @@ final class SeriesAxisFit {
       final to = chartDayLowerBound(data.days, endDay + 1);
       windows.add((from, to));
       for (var i = from; i < to; i++) {
-        vMin = math.min(vMin, data.values[i]);
-        vMax = math.max(vMax, data.values[i]);
-        if (average) {
-          vMin = math.min(vMin, data.average[i]);
-          vMax = math.max(vMax, data.average[i]);
+        // A value that is not a finite number is no value.
+        final value = data.values[i];
+        if (!value.isFinite) continue;
+        if (value < vMin) vMin = value;
+        if (value > vMax) vMax = value;
+        final mean = data.average[i];
+        if (average && mean.isFinite) {
+          if (mean < vMin) vMin = mean;
+          if (mean > vMax) vMax = mean;
         }
       }
     }
-    if (vMin > vMax) {
-      return SeriesAxisFit._(
-        lo: 0,
-        hi: 1,
-        ticks: const [],
-        goals: [for (final _ in series) SeriesGoalPlace.none],
-        windows: windows,
-      );
-    }
-    var span = vMax - vMin;
-    if (span <= 0) {
-      span = math.max(
-        vMax.abs() * ChartMetrics.zeroSpanShare,
-        ChartMetrics.zeroSpanMin,
-      );
-    }
+    final empty = SeriesAxisFit._(
+      lo: 0,
+      hi: 1,
+      ticks: const [],
+      goals: [for (final _ in series) SeriesGoalPlace.none],
+      windows: windows,
+    );
+    if (vMin > vMax) return empty;
+    final goals = [for (final s in series) s.goal];
+    // Values too far apart for a double's span are drawn as if equal: the
+    // axis then centres on the highest.
+    final spread = (vMax - vMin).isFinite;
+    return _fit(
+          spread ? vMin : vMax,
+          vMax,
+          goals,
+          windows,
+          reachable: spread,
+        ) ??
+        empty;
+  }
+
+  /// The fit of values from [vMin] to [vMax] with [goals] (`plot.md` §3),
+  /// or null when its numbers leave a double's range.
+  static SeriesAxisFit? _fit(
+    double vMin,
+    double vMax,
+    List<double?> goals,
+    List<(int, int)> windows, {
+    required bool reachable,
+  }) {
+    final flat = _isFlat(vMin, vMax);
+    final span = flat
+        ? math.max(
+            vMax.abs() * ChartMetrics.zeroSpanShare,
+            ChartMetrics.zeroSpanMin,
+          )
+        : vMax - vMin;
     var lo = vMin;
     var hi = vMax;
     final reach = span * ChartMetrics.goalReachSpans;
-    final goals = <SeriesGoalPlace>[];
-    for (final s in series) {
-      final goal = s.goal;
-      if (goal == null || !goal.isFinite) {
-        goals.add(SeriesGoalPlace.none);
-      } else if (goal < vMin - reach) {
-        goals.add(SeriesGoalPlace.below);
+    final places = <SeriesGoalPlace>[];
+    for (final goal in goals) {
+      if (goal == null) {
+        places.add(SeriesGoalPlace.none);
+      } else if (!reachable || goal < vMin - reach) {
+        places.add(goal < vMax ? SeriesGoalPlace.below : SeriesGoalPlace.above);
       } else if (goal > vMax + reach) {
-        goals.add(SeriesGoalPlace.above);
+        places.add(SeriesGoalPlace.above);
       } else {
-        goals.add(SeriesGoalPlace.inReach);
+        places.add(SeriesGoalPlace.inReach);
         lo = math.min(lo, goal);
         hi = math.max(hi, goal);
       }
     }
-    if (hi - lo <= 0) {
-      lo -= span / 2;
-      hi += span / 2;
+    if (_isFlat(lo, hi)) {
+      final centre = lo / 2 + hi / 2;
+      lo = centre - span / 2;
+      hi = centre + span / 2;
     }
     final pad = (hi - lo) * ChartMetrics.axisPadShare;
     lo -= pad;
     hi += pad;
+    if (!lo.isFinite || !hi.isFinite || !(hi - lo).isFinite) return null;
 
     // The smallest round step that leaves at most four lines inside.
     final exponent =
         (math.log((hi - lo) / ChartMetrics.gridLinesMax) / math.ln10).floor();
-    final power = math.pow(10, exponent.abs()).toDouble();
+    // A double base: an int power of ten wraps past 10^18.
+    final power = math.pow(10.0, exponent.abs()).toDouble();
+    if (!power.isFinite) return null;
     // Dividing by a power of ten keeps 925 × 0.1 from reading 92.50000000001.
     double valueOf(int multiple, double step) =>
         exponent >= 0 ? multiple * step * power : multiple * step / power;
@@ -189,8 +226,11 @@ final class SeriesAxisFit {
     for (final candidate in ChartMetrics.gridSteps) {
       step = candidate;
       final size = valueOf(1, step);
-      first = (lo / size - 1e-9).ceil();
-      last = (hi / size + 1e-9).floor();
+      final from = lo / size - 1e-9;
+      final to = hi / size + 1e-9;
+      if (size <= 0 || !from.isFinite || !to.isFinite) return null;
+      first = from.ceil();
+      last = to.floor();
       if (last - first + 1 <= ChartMetrics.gridLinesMax) break;
     }
     // Too few lines inside: the nearer side widens until a third and the
@@ -207,14 +247,32 @@ final class SeriesAxisFit {
         first--;
       }
     }
+    if (!lo.isFinite || !hi.isFinite) return null;
+    // An in-reach goal's own value is no gridline: its dashed line and its
+    // flagged label stand there.
+    final onGoal = size * 1e-6;
+    final ticks = <double>[
+      for (var k = first; k <= last; k++)
+        if (!goals.indexed.any(
+          (entry) =>
+              places[entry.$1] == SeriesGoalPlace.inReach &&
+              (valueOf(k, step) - entry.$2!).abs() <= onGoal,
+        ))
+          valueOf(k, step),
+    ];
     return SeriesAxisFit._(
       lo: lo,
       hi: hi,
-      ticks: [for (var k = first; k <= last; k++) valueOf(k, step)],
-      goals: goals,
+      ticks: ticks,
+      goals: places,
       windows: windows,
     );
   }
+
+  /// Whether [lo] and [hi] are as good as equal: no span, or one under a
+  /// double's noise at their size — 0.1 + 0.2 beside 0.3 is not a span.
+  static bool _isFlat(double lo, double hi) =>
+      hi - lo <= math.max(lo.abs(), hi.abs()) * ChartMetrics.spanNoiseShare;
 }
 
 /// What one series draws, laid out once per geometry (§4.7 rule 1): the
@@ -232,6 +290,7 @@ final class SeriesPlotLine {
     required this.bridgeEnds,
     required this.firstIndex,
     required this.endIndex,
+    required this.days,
     this.latest,
     this.latestSquare,
     this.latestSquareRing,
@@ -265,6 +324,10 @@ final class SeriesPlotLine {
   /// The window of the series' data the range holds.
   final int firstIndex;
   final int endIndex;
+
+  /// The window's days that hold a finite value, ascending: what the plot
+  /// draws and the cursor may rest on.
+  final Int32List days;
 
   /// The latest measured value of the range (L3), null when it holds none;
   /// for a square slot, the mark's dot and ring.
@@ -349,9 +412,14 @@ final class SeriesPlotGeometry {
       : ChartMetrics.plotInsetStart +
             (day - startDay) / (endDay - startDay) * _innerWidth;
 
+  /// Bounded far outside the box: a value an axis could not hold — one of
+  /// two a double's span apart — still gives a finite vertex.
   double yOf(double value) =>
-      ChartMetrics.plotInsetTop +
-      (fit.hi - value) / (fit.hi - fit.lo) * _innerHeight;
+      (ChartMetrics.plotInsetTop +
+              (fit.hi - value) / (fit.hi - fit.lo) * _innerHeight)
+          .clamp(-_yBound, _yBound);
+
+  static const double _yBound = 1e6;
 
   /// [logical] rounded to the nearest physical pixel.
   double snap(double logical) =>
@@ -374,13 +442,11 @@ final class SeriesPlotGeometry {
     int? best;
     var bestDistance = double.infinity;
     for (final line in lines) {
-      final days = line.series.data.days;
-      final from = line.firstIndex;
-      final to = line.endIndex;
-      if (from >= to) continue;
-      final at = chartDayLowerBound(days, target.ceil()).clamp(from, to);
+      final days = line.days;
+      if (days.isEmpty) continue;
+      final at = chartDayLowerBound(days, target.ceil());
       for (var i = at - 1; i <= at; i++) {
-        if (i < from || i >= to) continue;
+        if (i < 0 || i >= days.length) continue;
         final distance = (xOf(days[i]) - x).abs();
         if (distance < bestDistance) {
           bestDistance = distance;
@@ -473,6 +539,7 @@ final class SeriesPlotGeometry {
     }
     final (from, to) = window;
     SeriesPlotLine lineOf({
+      List<int> days = const [],
       List<double> hero = const [],
       List<double> measured = const [],
       List<double> dots = const [],
@@ -490,6 +557,7 @@ final class SeriesPlotGeometry {
       bridgeEnds: Float32List.fromList(bridgeEnds),
       firstIndex: from,
       endIndex: to,
+      days: Int32List.fromList(days),
       latest: latest,
       latestSquare: latest != null && series.square
           ? squareMark(
@@ -510,9 +578,21 @@ final class SeriesPlotGeometry {
     if (from >= to) return lineOf();
 
     final data = series.data;
+    // The days the plot draws: a value that is not a finite number is no
+    // value — no vertex, no dot, no day for the cursor.
+    final plotted = <int>[
+      for (var i = from; i < to; i++)
+        if (data.values[i].isFinite) i,
+    ];
+    if (plotted.isEmpty) return lineOf();
+
     final days = data.days;
     final average = geometry.average;
-    final heroValues = average ? data.average : data.values;
+    double heroValue(int i) {
+      final mean = data.average[i];
+      return average && mean.isFinite ? mean : data.values[i];
+    }
+
     final spacing = seriesGapSpacing(data);
     final hero = <double>[];
     final measured = <double>[];
@@ -521,28 +601,26 @@ final class SeriesPlotGeometry {
     double? previousX;
     double? previousY;
 
-    var runStart = from;
-    for (var i = from + 1; i <= to; i++) {
+    var runStart = 0;
+    for (var p = 1; p <= plotted.length; p++) {
       final splits =
-          i < to &&
-          days[i] - days[i - 1] > spacing &&
-          geometry.xOf(days[i]) - geometry.xOf(days[i - 1]) >=
+          p < plotted.length &&
+          days[plotted[p]] - days[plotted[p - 1]] > spacing &&
+          geometry.xOf(days[plotted[p]]) - geometry.xOf(days[plotted[p - 1]]) >=
               ChartMetrics.gapMinWidth;
-      if (i < to && !splits) continue;
-      final count = i - runStart;
+      if (p < plotted.length && !splits) continue;
+      final count = p - runStart;
       final xs = Float64List(count);
       final measuredYs = Float64List(count);
       final heroYs = Float64List(count);
       for (var k = 0; k < count; k++) {
-        xs[k] = geometry.xOf(days[runStart + k]);
-        measuredYs[k] = geometry.yOf(data.values[runStart + k]);
-        heroYs[k] = geometry.yOf(heroValues[runStart + k]);
+        final i = plotted[runStart + k];
+        xs[k] = geometry.xOf(days[i]);
+        measuredYs[k] = geometry.yOf(data.values[i]);
+        heroYs[k] = geometry.yOf(heroValue(i));
       }
-      // More days than columns: per column the first, lowest, highest and
-      // last, so a spike survives (§4.7 rule 2).
-      final dense = count > (xs[count - 1] - xs[0]).floor() + 1;
-      final runMeasured = _vertices(xs, measuredYs, dense);
-      final runHero = average ? _vertices(xs, heroYs, dense) : runMeasured;
+      final runMeasured = _vertices(xs, measuredYs);
+      final runHero = average ? _vertices(xs, heroYs) : runMeasured;
 
       if (previousX != null && previousY != null) {
         _dash(
@@ -597,32 +675,26 @@ final class SeriesPlotGeometry {
           dots.addAll([runMeasured[2 * k], runMeasured[2 * k + 1]]);
         }
       }
-      runStart = i;
+      runStart = p;
     }
 
+    final last = plotted.last;
     return lineOf(
+      days: [for (final i in plotted) days[i]],
       hero: hero,
       measured: average ? measured : hero,
       dots: dots,
       bridgeEnds: bridgeEnds,
-      latest: Offset(
-        geometry.xOf(days[to - 1]),
-        geometry.yOf(data.values[to - 1]),
-      ),
+      latest: Offset(geometry.xOf(days[last]), geometry.yOf(data.values[last])),
     );
   }
 
-  /// The vertices of a run, x and y in turn: every one, or with [decimate]
-  /// per logical-pixel column its first, lowest, highest and last in day
-  /// order — at most four a column.
-  static List<double> _vertices(Float64List xs, Float64List ys, bool decimate) {
+  /// The vertices of a run, x and y in turn: every one of a logical-pixel
+  /// column that holds four or fewer, and of a fuller one its first, lowest,
+  /// highest and last in day order (§4.7 rule 2) — so a spike survives and
+  /// no column, even a burst inside a sparse run, holds more than four.
+  static List<double> _vertices(Float64List xs, Float64List ys) {
     final out = <double>[];
-    if (!decimate) {
-      for (var k = 0; k < xs.length; k++) {
-        out.addAll([xs[k], ys[k]]);
-      }
-      return out;
-    }
     var start = 0;
     while (start < xs.length) {
       final column = xs[start].floor();
@@ -635,8 +707,9 @@ final class SeriesPlotGeometry {
         if (ys[end] < ys[highest]) highest = end;
         end++;
       }
-      final last = end - 1;
-      final kept = <int>{start, lowest, highest, last}.toList()..sort();
+      final kept = end - start <= 4
+          ? [for (var k = start; k < end; k++) k]
+          : (<int>{start, lowest, highest, end - 1}.toList()..sort());
       for (final k in kept) {
         out.addAll([xs[k], ys[k]]);
       }

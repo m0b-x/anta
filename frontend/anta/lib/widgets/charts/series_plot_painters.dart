@@ -204,11 +204,16 @@ class SeriesCursorPainter extends CustomPainter {
     }
     final x = geometry.snap(geometry.xOf(day));
     canvas.drawLine(Offset(x, 0), Offset(x, size.height), _hairline);
-    for (var index = 0; index < geometry.lines.length; index++) {
+    // From the last series to the first, as the plot stacks them.
+    for (var index = geometry.lines.length - 1; index >= 0; index--) {
       final line = geometry.lines[index];
       final data = line.series.data;
       final i = chartDayLowerBound(data.days, day);
-      if (i >= data.days.length || data.days[i] != day) continue;
+      if (i >= data.days.length ||
+          data.days[i] != day ||
+          !data.values[i].isFinite) {
+        continue;
+      }
       final at = Offset(geometry.xOf(day), geometry.yOf(data.values[i]));
       const outer = ChartMetrics.cursorDotRadius + ChartMetrics.cursorRingWidth;
       if (line.series.square) {
