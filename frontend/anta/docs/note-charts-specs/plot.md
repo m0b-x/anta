@@ -78,8 +78,8 @@ Decisions on the pages and sheets continue in `pages.md` (L19–L23) and `sheets
 | Dot | series ink, full | `dotDiameter` 4; one `drawRawPoints` per series, round cap (slots 1, 3) or square cap at `dotDiameter − 0.5` (slots 2, 4) |
 | Bridge | series ink at `bridgeAlpha` 0.55 | `bridgeWidth` 1.5, dash `bridgeDash` 3 / `bridgeDashGap` 4, butt caps, straight from end to end |
 | Goal line | series ink | `goalLineWidth` 1, dash `goalDash` 4 / `goalDashGap` 4, butt caps, full plot width |
-| Goal label (in reach) | `Icons.flag_rounded` `goalGlyphSize` 14 in the series ink · value in the caption size, weight 500, `onSurface` | in the gutter on the goal's line; `goalGlyphGap` 2; a gridline label closer than one caption line to it is not shown |
-| Goal label (out of reach, one series) | `Icons.south_rounded` / `north_rounded` 14 in the series ink · value as above | at the trailing end of the date row |
+| Goal label (in reach) | `Icons.flag_rounded` `goalGlyphSize` 14 × the text scale clamped to `readoutMaxTextScale` 1.3, in the series ink · value in the caption size, weight 500, `onSurface` | in the gutter on the goal's line, which has no gridline of its own; `goalGlyphGap` 2; the gutter measures the scaled glyph; a gridline label closer than one caption line to it is not shown |
+| Goal label (out of reach, one series) | `Icons.south_rounded` / `north_rounded` at the flag's size, in the series ink · value as above | at the trailing end of the date row |
 | Latest mark | series ink; ring `rowGroup`; halo ink at `latestHaloAlpha` 0.18 | dot radius `latestDotRadius` 4, ring `latestRingWidth` 2, halo radius `latestHaloRadius` 10; slots 2, 4: rounded squares of the same extent (corner 1.5, ring corner 2.5), the halo stays round |
 | Cursor hairline | `colorScheme.outline` | `cursorLineWidth` 1, the plot's full height, at the read day's x |
 | Cursor mark | as the latest mark, no halo | radius `cursorDotRadius` 4.5, ring `cursorRingWidth` 2, on each series' measured value of that day |
@@ -92,12 +92,12 @@ Paint order, bottom to top: gridlines; then each series from the last to the fir
 
 **Values.** `y(v) = plotInsetTop + (hi − v) / (hi − lo) × (plotHeight − plotInsetTop − plotInsetBottom)`, with `lo` and `hi` from the fit:
 
-1. `vMin`, `vMax` over the visible values of every series, and over their averages when the average is on. `span = vMax − vMin`; a span of zero becomes `max(|vMax| × 0.02, 1)`.
+1. `vMin`, `vMax` over the visible values of every series, and over their averages when the average is on. `span = vMax − vMin`; a span of zero — or of float noise, at most `|vMax| × spanNoiseShare` 1e-9 — becomes `max(|vMax| × 0.02, 1)`, and a span that is not a finite number becomes the same, centred on `vMax`. A value or a goal that is not a finite number is none: out of the fit, the paths, the dots, the cursor and the readout.
 2. A goal is **in reach** when it lies in `[vMin − span × goalReachSpans, vMax + span × goalReachSpans]`; `lo`/`hi` then stretch to it. Any other goal is below or above (L5) and changes nothing.
 3. `lo` and `hi` each move out by `axisPadShare` 0.10 of `hi − lo`.
-4. The step is the smallest of 1, 2, 2.5, 5, 10, 20 × 10^⌊log10((hi − lo) / 4)⌋ that leaves at most four multiples inside `[lo, hi]`. With only two inside, the nearer side widens until a third multiple and the pad fit. Result: three or four lines (`gridLinesMin` 3, `gridLinesMax` 4), never forced to zero.
+4. The step is the smallest of 1, 2, 2.5, 5, 10, 20 × 10^⌊log10((hi − lo) / 4)⌋ that leaves at most four multiples inside `[lo, hi]`. With only two inside, the nearer side widens until a third multiple and the pad fit. Result: three or four lines (`gridLinesMin` 3, `gridLinesMax` 4), never forced to zero; a multiple at an in-reach goal's value is not drawn, the goal line stands there.
 
-Example, measured: a year from 96.7 to 92.5 with goal 90 gives lines at 92, 94, 96 and the goal line at 90; the same year with goal 75 gives the same three lines, "↓ 75" on the date row and "−17.5 · to goal 75" in the readout; its last month (93.5–92.5) gives 92.5, 93, 93.5 and "↓ 90".
+Example, measured: a year from 96.7 to 92.5 with goal 90 gives lines at 92, 94, 96 and the goal line at 90, with no gridline there; the same year with goal 75 gives the same three lines, "↓ 75" on the date row and "−17.5 · to goal 75" in the readout; its last month (93.5–92.5) gives 92.5, 93, 93.5 and "↓ 90".
 
 **Runs and gaps.** Each series has one gap spacing, `max(gapDays, gapCadenceFactor × m)`, where `m` is the median of the differences between its consecutive days — all of them, whatever the range; the mean of the two middle ones when their count is even; `gapDays` alone for a series of fewer than two days. `gapDays` is 7 and `gapCadenceFactor` 3, so a daily log keeps 7 days, a weekly one gets 21 and two weigh-ins a week 10.5. Two consecutive values are split by a gap when `days[i+1] − days[i]` is greater than that spacing **and** `x(days[i+1]) − x(days[i]) ≥ gapMinWidth` (4). The geometry builder computes the spacing once per `ChartSeriesData` and keeps it by the instance (an `Expando<double>` beside the builder), so a chip never sorts again and `ChartSeriesData` is not changed. A run is the stretch between two gaps. Per run: the hero path (the average's values when on, the measured values when off) and, with the average on, the measured path under it. Between two runs one dashed bridge joins the hero's last and first vertex; the measured path under the average is not bridged. A run of one day has no line: its dot is the mark.
 
@@ -122,7 +122,7 @@ The first step whose labels all keep `axisLabelMinGap` 8 between them is drawn. 
 | State | The plot draws | Notes |
 | --- | --- | --- |
 | Loading | nothing but a centred `CircularProgressIndicator` (`FormMetrics.rowBusyIndicatorSize` 24, stroke 2) | the box keeps `plotHeight` and its date row; no gridlines, no labels |
-| No value yet · only values after today · no notes | a centred message: title `FormMetrics.labelSize` 15 / 20, weight 500, `onSurface`; one line in the caption style, centred, three lines at most; a stock `TextButton` | the message is the page's (it knows about notes): `SeriesPlot` takes it as a child for its empty box. Words in `pages.md` |
+| No value yet · only values after today · no notes | a centred message: title `FormMetrics.labelSize` 15 / 20, weight 500, `onSurface`, two lines at most; one line in the caption style, centred, three lines at most and only the lines the box has left at the text scale (none when no line fits); a stock `TextButton` | the message is the page's (it knows about notes): `SeriesPlot` takes it as a child for its empty box. Words in `pages.md` |
 | No value in this range | the title alone ("No values in this range") | readout per L9 |
 | One value | three gridlines around it, its dot as the latest mark at its day | facts read "—" |
 | Two to six values | dots, the hero line where days stand within the series' gap spacing, bridges elsewhere | the average of a lone day is the day's value; a dot can sit off the average line (L29) |
@@ -157,22 +157,22 @@ Latest · Dec 13, 2026            to goal 90      caption block
 | --- | --- | --- |
 | Value | `FormMetrics.heroValueSize` 40 / `heroValueLineHeight` 46, weight 400, `onSurface`, tabular figures | text scale clamped to `readoutMaxTextScale` 1.3; the line is `readoutValueHeight` 48 × the clamped scale |
 | To goal, at rest with a goal | `factValueSize` 17 / `factValueLineHeight` 22, weight 500, `onSurface` | trailing on the value line, baseline-aligned with the value; clamped with it |
-| Close, while reading | `FormTrailingButton` with `Icons.close_rounded`, tooltip `chartBackToLatest` | takes the To goal figure's place; 48 × 48 |
+| Close, while reading | `FormTrailingButton` with `Icons.close_rounded`, tooltip `chartBackToLatest` | takes the To goal figure's place, out of the baseline row and centred on the value line, whose 48 dp floor holds its whole 48 × 48 box |
 | Caption at rest | caption style | `chartLatestOn(date)`, date as `yMMMd` |
 | Caption while reading | caption style | `chartReadingAverage(date, value)` with the average on, the date alone with it off |
 | Goal caption, at rest with a goal | caption style | `chartToGoalOf(goal)`, trailing on the caption's line; wraps under it when both do not fit (de at 2.0) |
 
-The caption block has one height in both states: lay out the resting block and a reading block for the range's last day together (the hidden one with `Visibility(maintainSize: true, …)`), and give the reading caption that many lines with an ellipsis as the guard. With no value at all the slot is empty and keeps its height.
+The caption block has one height in both states: lay out the resting block and a reading block for the range's last day together (the hidden one with `Visibility(maintainSize: true, …)`), and give the reading caption that many lines with an ellipsis as the guard. With no value at all the slot is empty and keeps its height. The reading caption and its template round the average over the same seven-day window. `SeriesReadout` takes the card's content padding (`padding`) and lays it out inside its own box, so the close button's whole box takes taps; the card gives the readout no padding of its own.
 
 Several series:
 
 ```
 Latest                                    [✕]    caption line (the read day's date while reading)
-● Chest      ■ Waist      ● Hips     ■ Thigh     mark legendMarkSize 10 + legendMarkGap 6 + name (caption, one line, ellipsis)
+● Chest      ■ Waist      ● Hips     ■ Thigh     mark legendMarkSize 10 × text scale + legendMarkGap 6 + name (caption, one line, ellipsis)
 108          92           100        96.5        multiValueSize 22 / multiValueLineHeight 28, weight 400, onSurface, tabular
 ```
 
-`multiCaptionGap` 6 under the caption line. The cells stand in the chart's order — with the mark's shape, what tells the series apart without colour — and share the width equally with `factGap` 8 between them; when a value does not fit its cell they fold to two per row. A series without a value on the read day shows "—". The close button sits on the caption line's trailing end, its glyph flush with the card's content edge and its 48 dp box overlapping the padding, so the cells keep the full width. The mark is a circle (slots 1, 3) or a square with a `legendMarkRadius` 2.5 corner (slots 2, 4) in the series ink.
+`multiCaptionGap` 6 under the caption line. The cells stand in the chart's order — with the mark's shape, what tells the series apart without colour — and share the width equally with `factGap` 8 between them; when a value or a name does not fit its cell they fold to two per row, decided per chart from the names and the widest values (a name longer than a half cell still ends in an ellipsis). A series without a value on the read day shows "—". The close button sits on the caption line's trailing end, its glyph flush with the card's content edge and its 48 dp box overlapping the padding, so the cells keep the full width; the box needs `(48 − caption line) / 2` of padding above (15 at 1.0) and 14 beside, and is pulled in, never out of the readout, when there is less. The mark is a circle (slots 1, 3) or a square with a `legendMarkRadius` 2.5 corner (slots 2, 4) in the series ink.
 
 ## 6. The four inks
 
