@@ -1,0 +1,260 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
+
+import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/utils/note_chart_dates.dart';
+
+/// A date in a note is the owner's own hand: every spelling the app can write
+/// must read back as the same day, and nothing that merely looks like one —
+/// an address, a version, a rep scheme — may become a point on a chart.
+void main() {
+  setUpAll(initializeDateFormatting);
+
+  int dayOf(int year, int month, int day) =>
+      chartDayOfDate(DateTime.utc(year, month, day));
+
+  List<NoteChartDate> datesIn(String line, {bool monthFirst = false}) =>
+      NoteChartDates.findIn(NoteChartDates.fold(line), monthFirst: monthFirst);
+
+  /// The one date [line] holds; fails when it holds none or several.
+  int? onlyDate(String line, {bool monthFirst = false}) {
+    final found = datesIn(line, monthFirst: monthFirst);
+    expect(found, hasLength(1), reason: line);
+    return found.single.day;
+  }
+
+  /// The day every line of [note] carries, the state driven line by line as
+  /// the reader drives it.
+  List<int?> lineDays(String note, {bool monthFirst = false}) {
+    final state = NoteChartDateState();
+    final days = <int?>[];
+    for (final line in note.split('\n')) {
+      final folded = NoteChartDates.fold(line);
+      days.add(
+        state.lineDay(
+          folded,
+          NoteChartDates.findIn(folded, monthFirst: monthFirst),
+        ),
+      );
+    }
+    return days;
+  }
+
+  group('a date in the text', () {
+    test("the app's twelve formats read back in all three languages", () {
+      // The 13th, so every format is unambiguous: `dd/MM/yyyy` and
+      // `MM/dd/yyyy` are one text with two readings on a day under the 13th,
+      // which is what L's one-order-per-chart rule is for.
+      const formats = [
+        'MMMM d, yyyy',
+        'MMM d, yyyy',
+        'd MMMM yyyy',
+        'd MMM yyyy',
+        'yyyy-MM-dd',
+        'dd/MM/yyyy',
+        'MM/dd/yyyy',
+        'dd.MM.yyyy',
+        'EEEE d MMMM yyyy',
+        'EEEE, MMMM d, yyyy',
+        'EEE, MMM d, yyyy',
+        'd/M/yy',
+      ];
+      final subject = DateTime.utc(2026, 12, 13);
+      for (final locale in ['en', 'de', 'ro']) {
+        for (final format in formats) {
+          final written = DateFormat(format, locale).format(subject);
+          expect(
+            onlyDate('log $written weight 92.5kg'),
+            dayOf(2026, 12, 13),
+            reason: '$locale $format wrote "$written"',
+          );
+        }
+      }
+    });
+
+    test('a named month typed by hand', () {
+      for (final line in [
+        '13. Dezember 2026',
+        '13 Dezember 2026',
+        '13 Dez. 2026',
+        '13 März 2026 and 13 Dezember 2026',
+        'Dec 13, 2026',
+        'decembrie 13 2026',
+        '13 decembrie 2026',
+      ]) {
+        expect(datesIn(line).last.day, dayOf(2026, 12, 13), reason: line);
+      }
+      expect(onlyDate('13 März 2026'), dayOf(2026, 3, 13));
+    });
+
+    test('what is not a date', () {
+      for (final line in [
+        '192.168.1.10',
+        'v1.2.2026',
+        'squat 10-10-10',
+        '31.02.2026',
+        '29.02.2026',
+        '13.12.1969',
+        '13.12.2101',
+        'x13.12.2026',
+        '13.12.2026x',
+        '13.12.20261',
+        '5.13.12.2026',
+        '13.12.2026.5',
+        '13-12-26',
+        '13.12.26',
+        '13 Dezember 26',
+        '13.12',
+        'bench 3x10',
+      ]) {
+        expect(datesIn(line), isEmpty, reason: line);
+      }
+    });
+
+    test('a year-first date may be followed by a time', () {
+      expect(onlyDate('2026-12-13T08:30 weighed 92.5kg'), dayOf(2026, 12, 13));
+      expect(onlyDate('2026/12/13'), dayOf(2026, 12, 13));
+      expect(onlyDate('2026.12.13'), dayOf(2026, 12, 13));
+    });
+
+    test("the order is the chart's, and a dotted date is always day first", () {
+      expect(onlyDate('03/04/2026'), dayOf(2026, 4, 3));
+      expect(onlyDate('03/04/2026', monthFirst: true), dayOf(2026, 3, 4));
+      expect(onlyDate('03-04-2026'), dayOf(2026, 4, 3));
+      expect(onlyDate('03-04-2026', monthFirst: true), dayOf(2026, 3, 4));
+      expect(onlyDate('03.04.2026'), dayOf(2026, 4, 3));
+      expect(
+        onlyDate('03.04.2026', monthFirst: true),
+        dayOf(2026, 4, 3),
+        reason: 'a dotted date keeps its order',
+      );
+      expect(onlyDate('03/04/26'), dayOf(2026, 4, 3));
+      expect(onlyDate('03/04/26', monthFirst: true), dayOf(2026, 3, 4));
+    });
+
+    test('a reading that is no real day gives way to the other', () {
+      expect(onlyDate('12/13/2026'), dayOf(2026, 12, 13));
+      expect(onlyDate('13/12/2026', monthFirst: true), dayOf(2026, 12, 13));
+    });
+
+    test('every date on a line is found, left to right', () {
+      final found = datesIn('13.12.2026 92.5kg (06.12.2026: 93.1kg)');
+      expect(found.map((date) => date.day), [
+        dayOf(2026, 12, 13),
+        dayOf(2026, 12, 6),
+      ]);
+      expect(found.first.start, 0);
+      expect(found.first.end, 10);
+    });
+  });
+
+  group('which date a line has', () {
+    test('a heading sets the slot of its level and clears the deeper ones', () {
+      expect(
+        lineDays('''
+## 13.12.2026
+### Squat
+- [x] 92.5kg
+## Notes
+- 93kg'''),
+        [
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 13),
+          null,
+          null,
+        ],
+      );
+    });
+
+    test('a deeper heading with a date wins while it is in force', () {
+      expect(
+        lineDays('''
+# 13.12.2026
+## 14.12.2026
+92.5kg
+## Notes
+93kg'''),
+        [
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 14),
+          dayOf(2026, 12, 14),
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 13),
+        ],
+      );
+    });
+
+    test('a block date ends at the next blank line (V)', () {
+      expect(
+        lineDays('''
+- [x] 13.12.2026 :92.5kg
+  - 93.0kg
+
+Scale: accuracy 0.1kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13), null, null],
+      );
+    });
+
+    test('a block date ends at the next dated line and the next heading', () {
+      expect(
+        lineDays('''
+- 13.12.2026
+  92.5kg
+- 14.12.2026
+  93.0kg
+## Notes
+93.5kg'''),
+        [
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 14),
+          dayOf(2026, 12, 14),
+          null,
+          null,
+        ],
+      );
+    });
+
+    test('a date elsewhere on a line changes nothing below it', () {
+      expect(
+        lineDays('''
+weighed 92.5kg on 13.12.2026
+93.1kg'''),
+        [dayOf(2026, 12, 13), null],
+      );
+    });
+
+    test('a block date opens behind quote and task markers', () {
+      expect(
+        lineDays('''
+> - [x] 13.12.2026
+> 92.5kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+      );
+    });
+
+    test('a weekday is stepped over only when a whole date follows', () {
+      expect(
+        lineDays('''
+- Sunday 13 December 2026
+92.5kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+      );
+      expect(
+        lineDays('''
+- Sunday, squats
+92.5kg'''),
+        [null, null],
+      );
+      expect(
+        lineDays('''
+- mar. 13, 2026
+92.5kg'''),
+        [dayOf(2026, 3, 13), dayOf(2026, 3, 13)],
+        reason: 'the date is tried before the weekday',
+      );
+    });
+  });
+}

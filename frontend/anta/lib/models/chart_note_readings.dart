@@ -43,24 +43,39 @@ final class ChartSeriesReading {
   /// One entry per day of `data.days`, in its order.
   final List<ChartValueSource> sources;
 
-  const ChartSeriesReading._({required this.data, required this.sources});
+  /// Readings the fold left out because they are dated after today (W).
+  /// Counted here because this is the only place that sees them: the
+  /// preview's count line says how many a key found beyond today, and a
+  /// plot that simply ends early would not explain itself.
+  final int afterToday;
+
+  const ChartSeriesReading._({
+    required this.data,
+    required this.sources,
+    required this.afterToday,
+  });
 
   /// Folds the readings of [notes] into one series: a day's values are
   /// ordered by the chart's note order, then by line, then by the order the
   /// reader found them on that line, and folded by [fold] (K), with every
-  /// match on a line a value. A value dated after [today] is left out (W),
-  /// and the 7-day average is computed here, once, with the data.
+  /// match on a line a value. A value dated after [today] is left out (W)
+  /// and counted in [afterToday], and the 7-day average is computed here,
+  /// once, with the data.
   factory ChartSeriesReading.fold({
     required List<ChartNoteReadings> notes,
     required ChartFold fold,
     required int today,
   }) {
     final entries = <_FoldEntry>[];
+    var afterToday = 0;
     for (var order = 0; order < notes.length; order++) {
       final note = notes[order];
       for (var seq = 0; seq < note.readings.length; seq++) {
         final reading = note.readings[seq];
-        if (reading.day > today) continue;
+        if (reading.day > today) {
+          afterToday++;
+          continue;
+        }
         entries.add(
           _FoldEntry(
             day: reading.day,
@@ -77,6 +92,7 @@ final class ChartSeriesReading {
       return ChartSeriesReading._(
         data: ChartSeriesData.empty,
         sources: const [],
+        afterToday: afterToday,
       );
     }
     entries.sort(_FoldEntry.compare);
@@ -108,6 +124,7 @@ final class ChartSeriesReading {
         average: _averageOf(dayList, valueList),
       ),
       sources: List.unmodifiable(sources),
+      afterToday: afterToday,
     );
   }
 
