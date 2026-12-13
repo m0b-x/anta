@@ -17,7 +17,7 @@ void main() {
     String text,
     List<ChartSeries> series, {
     bool monthFirst = false,
-  }) => NoteChartReader.read(
+  }) => NoteChartReader.readOnce(
     noteId: 'note-1',
     text: text,
     series: series,
@@ -133,13 +133,36 @@ nothing here''', labelled('kg'));
     });
 
     test("L's two orders, one chart at a time", () {
-      expect(daysOf(readOne('03/04/2026 :92.5kg', labelled('kg'))), [
-        dayOf(2026, 4, 3),
+      for (final line in ['03/04/2026 :92.5kg', '03-04-2026 :92.5kg']) {
+        expect(daysOf(readOne(line, labelled('kg'))), [
+          dayOf(2026, 4, 3),
+        ], reason: line);
+        expect(daysOf(readOne(line, labelled('kg'), monthFirst: true)), [
+          dayOf(2026, 3, 4),
+        ], reason: line);
+      }
+    });
+
+    test('a label is matched case- and accent-insensitively', () {
+      expect(valuesOf(readOne('13.12.2026 :92.5KG', labelled('kg'))), [92.5]);
+      expect(valuesOf(readOne('13.12.2026 :92.5kg', labelled('KG'))), [92.5]);
+      expect(valuesOf(readOne('13.12.2026 Durată: 45', labelled('durata'))), [
+        45,
       ]);
-      expect(
-        daysOf(readOne('03/04/2026 :92.5kg', labelled('kg'), monthFirst: true)),
-        [dayOf(2026, 3, 4)],
-      );
+      expect(valuesOf(readOne('13.12.2026 Maßband: 92.5kg', labelled('kg'))), [
+        92.5,
+      ], reason: 'the label is found on the folded line, which `ß` lengthens');
+    });
+
+    test('a key that is a regular expression reads as plain text', () {
+      expect(valuesOf(readOne('13.12.2026 :92.5+', labelled('+'))), [92.5]);
+      expect(valuesOf(readOne('13.12.2026 (: 92.5', labelled('('))), [92.5]);
+      expect(valuesOf(readOne('13.12.2026 x2: 92.5', labelled('x2'))), [92.5]);
+      // `RegExp.escape` escapes every metacharacter and Dart accepts even a
+      // lone surrogate, so no key makes `CheckNumbers.labelExpression`
+      // answer null: its `invalid` branch is the guard the checks already
+      // carried, not a reachable reading.
+      expect(CheckNumbers.labelExpression('\uD800'), isNotNull);
     });
   });
 
@@ -180,6 +203,37 @@ nothing here''', labelled('kg'));
       );
     });
 
+    test('a pattern reads what a check pattern reads', () {
+      // The chart hands the matcher a check's own input: accents folded,
+      // case kept. The matcher folds case itself, so an uppercase literal
+      // reads either way — what this pins is that the two inputs agree.
+      expect(
+        valuesOf(
+          readOne('13.12.2026 Weight: 92.5', patterned(r'Weight: (\d+[.,]\d)')),
+        ),
+        [92.5],
+      );
+      expect(
+        valuesOf(
+          readOne('13.12.2026 weight: 92.5', patterned(r'Weight: (\d+[.,]\d)')),
+        ),
+        [92.5],
+      );
+      expect(
+        valuesOf(readOne('13.12.2026 Durată: 45', patterned(r'Durată: (\d+)'))),
+        [45],
+        reason: 'a literal with an accent folds as the text does',
+      );
+    });
+
+    test('a dateless line with a value is counted in pattern mode too', () {
+      final read = readOne('''
+92.5kg
+nothing here''', patterned(r'(\d+[.,]\d)kg'));
+      expect(read.readings.readings, isEmpty);
+      expect(read.linesWithoutDate, 1);
+    });
+
     test('a pattern that runs out on too many lines stops the read', () {
       // A greedy `.*` behind each number costs the rest of the line once per
       // number, so this line is past the budget on its own.
@@ -197,23 +251,49 @@ nothing here''', labelled('kg'));
       expect(over.problem, CheckPatternProblem.tooSlow);
       expect(over.readings.readings, isEmpty);
     });
+
+    test('a spent pattern keeps the readings it had', () {
+      final slow = '5 a ' * 150;
+      final read = readOne(
+        '## 13.12.2026\n'
+        '92.5kg\n'
+        '${List.filled(CheckMetrics.patternRanOutLimit, slow).join('\n')}\n'
+        '93.0kg',
+        patterned(r'(\d+[.,]\d)kg|a(?:.*z)?'),
+      );
+      expect(read.problem, CheckPatternProblem.tooSlow);
+      expect(valuesOf(read), [
+        92.5,
+      ], reason: 'what was read before the budget ran out is not thrown away');
+    });
   });
 
   group('what a line gives nothing', () {
-    test('a fence gives nothing but still moves the date state', () {
+    test('a block date opened inside a fence does not escape it', () {
+      // A note that shows an example log line inside a fence must not date
+      // the first real value after it: that point was never written.
       final read = readOne('''
 ```
 - 13.12.2026
 99.9kg
 ```
 92.5kg''', labelled('kg'));
-      expect(valuesOf(read), [92.5]);
-      expect(daysOf(read), [
-        dayOf(2026, 12, 13),
-      ], reason: 'the block date the fenced line opened is still in force');
+      expect(read.readings.readings, isEmpty);
+      expect(read.linesWithoutDate, 1);
     });
 
-    test('a %% block gives nothing but still moves the date state', () {
+    test('a heading inside a fence still moves the heading slots', () {
+      final read = readOne('''
+```
+## 13.12.2026
+99.9kg
+```
+92.5kg''', labelled('kg'));
+      expect(valuesOf(read), [92.5]);
+      expect(daysOf(read), [dayOf(2026, 12, 13)]);
+    });
+
+    test('a %% block gives nothing but still moves the heading slots', () {
       final read = readOne('''
 %%
 ## 13.12.2026
@@ -224,7 +304,7 @@ nothing here''', labelled('kg'));
       expect(daysOf(read), [dayOf(2026, 12, 13)]);
     });
 
-    test('front matter gives nothing', () {
+    test('front matter gives nothing and dates nothing', () {
       final read = readOne('''
 ---
 title: log
@@ -233,6 +313,14 @@ title: log
 14.12.2026 :93.0kg''', labelled('kg'));
       expect(valuesOf(read), [93.0]);
       expect(daysOf(read), [dayOf(2026, 12, 14)]);
+      final leak = readOne('''
+---
+title: log
+date: 13.12.2026
+---
+92.5kg''', labelled('kg'));
+      expect(leak.readings.readings, isEmpty);
+      expect(leak.linesWithoutDate, 1);
     });
 
     test('a `---` above prose is a rule, not front matter', () {
@@ -240,6 +328,18 @@ title: log
 ---
 13.12.2026 :92.5kg''', labelled('kg'));
       expect(valuesOf(read), [92.5]);
+    });
+
+    test('a date the note does not show as text dates nothing', () {
+      for (final line in [
+        '~~13.12.2026~~ 92.5kg',
+        '`13.12.2026` 92.5kg',
+        '%%13.12.2026%% 92.5kg',
+      ]) {
+        final read = readOne(line, labelled('kg'));
+        expect(read.readings.readings, isEmpty, reason: line);
+        expect(read.linesWithoutDate, 1, reason: line);
+      }
     });
   });
 
@@ -276,23 +376,49 @@ title: log
       expect(CheckNumberReader.spentRevision, 0);
     });
 
-    test('the uncached compile hands back a fresh program each time', () {
-      const pattern = r'(\d+)\s*kg';
-      expect(
-        identical(
-          CheckPattern.compile(pattern).program,
-          CheckPattern.compile(pattern).program,
-        ),
-        isFalse,
-      );
+    test("a chart's pattern never enters the programs cache", () {
+      const pattern = r'(\d+)\s*probe';
+      readAll('13.12.2026 :92.5probe', [patterned(pattern)]);
+      // What the chart compiled is not what the checks are handed back: a
+      // chart's keys never take a place in the cache the Checks page lives
+      // on, so a check's next pass pays for none of them.
+      final mine = CheckPattern.compile(pattern).program;
+      expect(identical(CheckPattern.programOf(pattern), mine), isFalse);
       expect(
         identical(
           CheckPattern.programOf(pattern),
           CheckPattern.programOf(pattern),
         ),
         isTrue,
-        reason: "the checks' own path still remembers",
+        reason: "the checks' own path remembers what it compiles",
       );
+    });
+  });
+
+  group('one chart, many notes', () {
+    test('the series are compiled once and read every note', () {
+      final scan = NoteChartReader.prepare([
+        labelled('kg'),
+        patterned(r'(\d+)min'),
+      ], monthFirst: true);
+      expect(scan.length, 2);
+      final first = NoteChartReader.read(
+        scan,
+        noteId: 'a',
+        text: '03/04/2026 :92.5kg, 45min',
+      );
+      final second = NoteChartReader.read(
+        scan,
+        noteId: 'b',
+        text: '04/05/2026 :93.0kg, 50min',
+      );
+      expect(valuesOf(first[0]), [92.5]);
+      expect(daysOf(first[0]), [dayOf(2026, 3, 4)]);
+      expect(valuesOf(first[1]), [45]);
+      expect(valuesOf(second[0]), [93.0]);
+      expect(daysOf(second[0]), [dayOf(2026, 4, 5)]);
+      expect(second[0].readings.noteId, 'b');
+      expect(valuesOf(second[1]), [50]);
     });
   });
 

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 
+import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/utils/note_chart_dates.dart';
 
@@ -25,7 +26,7 @@ void main() {
   }
 
   /// The day every line of [note] carries, the state driven line by line as
-  /// the reader drives it.
+  /// the reader drives it; every line is one the reader reads.
   List<int?> lineDays(String note, {bool monthFirst = false}) {
     final state = NoteChartDateState();
     final days = <int?>[];
@@ -35,33 +36,43 @@ void main() {
         state.lineDay(
           folded,
           NoteChartDates.findIn(folded, monthFirst: monthFirst),
+          reads: true,
         ),
       );
     }
     return days;
   }
 
+  /// The app's own twelve formats (`shortcut_editor_page.dart`), and the
+  /// three of them that write a weekday in front of the date.
+  const formats = [
+    'MMMM d, yyyy',
+    'MMM d, yyyy',
+    'd MMMM yyyy',
+    'd MMM yyyy',
+    'yyyy-MM-dd',
+    'dd/MM/yyyy',
+    'MM/dd/yyyy',
+    'dd.MM.yyyy',
+    'EEEE d MMMM yyyy',
+    'EEEE, MMMM d, yyyy',
+    'EEE, MMM d, yyyy',
+    'd/M/yy',
+  ];
+  const weekdayFormats = [
+    'EEEE d MMMM yyyy',
+    'EEEE, MMMM d, yyyy',
+    'EEE, MMM d, yyyy',
+  ];
+  const locales = ['en', 'de', 'ro'];
+
   group('a date in the text', () {
     test("the app's twelve formats read back in all three languages", () {
       // The 13th, so every format is unambiguous: `dd/MM/yyyy` and
       // `MM/dd/yyyy` are one text with two readings on a day under the 13th,
       // which is what L's one-order-per-chart rule is for.
-      const formats = [
-        'MMMM d, yyyy',
-        'MMM d, yyyy',
-        'd MMMM yyyy',
-        'd MMM yyyy',
-        'yyyy-MM-dd',
-        'dd/MM/yyyy',
-        'MM/dd/yyyy',
-        'dd.MM.yyyy',
-        'EEEE d MMMM yyyy',
-        'EEEE, MMMM d, yyyy',
-        'EEE, MMM d, yyyy',
-        'd/M/yy',
-      ];
       final subject = DateTime.utc(2026, 12, 13);
-      for (final locale in ['en', 'de', 'ro']) {
+      for (final locale in locales) {
         for (final format in formats) {
           final written = DateFormat(format, locale).format(subject);
           expect(
@@ -69,8 +80,65 @@ void main() {
             dayOf(2026, 12, 13),
             reason: '$locale $format wrote "$written"',
           );
+          // And on a line of its own it opens the block, so the values
+          // written under it are dated: the case `EEE, MMM d, yyyy` lost in
+          // German and Romanian, whose weekday carries a `.` and a `,`.
+          expect(lineDays('$written\n92.5kg'), [
+            dayOf(2026, 12, 13),
+            dayOf(2026, 12, 13),
+          ], reason: '$locale $format wrote "$written"');
         }
       }
+    });
+
+    test('a weekday in front of the date, all seven and all three', () {
+      // 7 to 13 December 2026 is Monday to Sunday: the short names are
+      // `Mon`…`Sun`, `Mo.`…`So.` and `lun.`…`dum.`, and only a loop over
+      // every one of them reaches the German and Romanian spellings.
+      for (var day = 7; day <= 13; day++) {
+        final subject = DateTime.utc(2026, 12, day);
+        for (final locale in locales) {
+          for (final format in weekdayFormats) {
+            final written = DateFormat(format, locale).format(subject);
+            expect(lineDays('$written\n92.5kg'), [
+              dayOf(2026, 12, day),
+              dayOf(2026, 12, day),
+            ], reason: '$locale $format wrote "$written"');
+          }
+        }
+      }
+    });
+
+    test('the fold can change a line length, and the spans are its own', () {
+      // `ß` folds to two characters, so the date starts one later on the
+      // folded line than on the raw one.
+      const line = 'Straße 13.12.2026 92.5kg';
+      final folded = NoteChartDates.fold(line);
+      expect(folded, 'strasse 13.12.2026 92.5kg');
+      final found = datesIn(line).single;
+      expect(found.day, dayOf(2026, 12, 13));
+      expect(found.start, folded.indexOf('13.12.2026'));
+      expect(line.indexOf('13.12.2026'), isNot(found.start));
+    });
+
+    test('the scan cut never leaves half a number behind', () {
+      const limit = ChartMetrics.lineScanMaxChars;
+      expect(
+        datesIn('${'a' * limit} 13.12.2026'),
+        isEmpty,
+        reason: 'a date past the cut is not read',
+      );
+      expect(
+        NoteChartDates.fold('${'a' * (limit - 2)}92.5kg'),
+        'a' * (limit - 2),
+        reason: 'a cut inside `92.5` would read as a value of 92',
+      );
+      expect(
+        NoteChartDates.fold('${'a' * (limit - 4)}92.5bbbb'),
+        '${'a' * (limit - 4)}92.5',
+        reason: 'a number that ends before the cut is kept whole',
+      );
+      expect(NoteChartDates.fold('92.5kg'), '92.5kg');
     });
 
     test('a named month typed by hand', () {
@@ -110,6 +178,13 @@ void main() {
       ]) {
         expect(datesIn(line), isEmpty, reason: line);
       }
+    });
+
+    test('the years at the edge of the range read', () {
+      expect(onlyDate('13.12.1970'), dayOf(1970, 12, 13));
+      expect(onlyDate('13.12.2100'), dayOf(2100, 12, 13));
+      expect(onlyDate('29.02.2024'), dayOf(2024, 2, 29), reason: 'a leap day');
+      expect(onlyDate('13/12/70'), dayOf(2070, 12, 13), reason: 'yy is 20yy');
     });
 
     test('a year-first date may be followed by a time', () {
@@ -223,6 +298,28 @@ Scale: accuracy 0.1kg'''),
 weighed 92.5kg on 13.12.2026
 93.1kg'''),
         [dayOf(2026, 12, 13), null],
+      );
+    });
+
+    test('a bare dated line, with no marker at all, opens a block', () {
+      expect(
+        lineDays('''
+13.12.2026
+92.5kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+      );
+      expect(
+        lineDays('''
+13. Dezember 2026
+92.5kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+        reason: '`13. ` is also an ordered-list marker',
+      );
+      expect(
+        lineDays('''
+- 13. Dezember 2026
+92.5kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
       );
     });
 

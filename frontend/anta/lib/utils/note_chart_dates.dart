@@ -25,15 +25,35 @@ abstract final class NoteChartDates {
 
   /// [line] as every scan of it reads it: folded once through
   /// `normalizeForSearch`, so `Dezember` and `März` read beside `december`
-  /// and `marz`, and cut to [ChartMetrics.lineScanMaxChars] — past that a
-  /// line is prose that happens to hold digits, and a date in it is no more
-  /// a day's heading than a number in it is a weight.
-  static String fold(String line) {
-    final folded = normalizeForSearch(line);
-    return folded.length > ChartMetrics.lineScanMaxChars
-        ? folded.substring(0, ChartMetrics.lineScanMaxChars)
-        : folded;
+  /// and `marz`, and cut by [_cut].
+  static String fold(String line) => _cut(normalizeForSearch(line));
+
+  /// [line] folded as a check's custom pattern is handed its text — accents
+  /// folded, case kept — and cut the same way, so a pattern that matched on
+  /// the Checks page matches in a chart. The matcher folds case itself; what
+  /// this keeps is everything else a class or a literal could depend on.
+  static String foldKeepingCase(String line) => _cut(removeDiacritics(line));
+
+  /// [text] cut to [ChartMetrics.lineScanMaxChars] — past that a line is
+  /// prose that happens to hold digits, and a date in it is no more a day's
+  /// heading than a number in it is a weight.
+  ///
+  /// The cut backs off a number it would split: `92.5` cut to `92` would be
+  /// read as a value of 92, and an invented value is worse than a dropped
+  /// one.
+  static String _cut(String text) {
+    if (text.length <= ChartMetrics.lineScanMaxChars) return text;
+    var end = ChartMetrics.lineScanMaxChars;
+    if (_isNumberUnit(text.codeUnitAt(end))) {
+      while (end > 0 && _isNumberUnit(text.codeUnitAt(end - 1))) {
+        end--;
+      }
+    }
+    return text.substring(0, end);
   }
+
+  static bool _isNumberUnit(int unit) =>
+      _isDigit(unit) || unit == _kDot || unit == _kComma;
 
   /// Every date on [folded], left to right and non-overlapping (§4.3, D).
   ///
@@ -94,27 +114,31 @@ abstract final class NoteChartDates {
   /// alone and sets no block (§4.3, V).
   ///
   /// A weekday is skipped only when a whole date follows it, and may carry a
-  /// `.` or a `,`. The date is tried before the weekday, since `mar.` is
-  /// both Tuesday and March in Romanian.
+  /// `.` and a `,` — the app's `EEE, MMM d, yyyy` writes `So., Dez. 13,
+  /// 2026` in German, two units of punctuation after the name. The date is
+  /// tried before the weekday, since `mar.` is both Tuesday and March in
+  /// Romanian.
   static NoteChartDate? openingDate(String folded, List<NoteChartDate> dates) {
     if (dates.isEmpty) return null;
     final quote = MarkdownCalloutSyntax.quoteMarkers(folded);
-    var start = quote?.contentStart ?? 0;
+    final quoted = _blanksEnd(folded, quote?.contentStart ?? 0);
+    final first = dates.first;
+    // A date that starts the line's content opens it whatever the list
+    // grammar makes of the line: `13. Dezember 2026` is German's natural
+    // form, and `13. ` is also an ordered-list marker, whose content would
+    // begin after the date's own day.
+    if (first.start == quoted) return first;
+    var start = quoted;
     final rest = start == 0 ? folded : folded.substring(start);
     final item = MarkdownListSyntax.parse(rest);
-    if (item != null) start += item.contentStart;
-    start = _blanksEnd(folded, start);
-    final first = dates.first;
+    if (item != null) start = _blanksEnd(folded, start + item.contentStart);
     if (first.start == start) return first;
     final nameEnd = _lettersEnd(folded, start);
     if (nameEnd == start) return null;
     if (!_weekdays.contains(folded.substring(start, nameEnd))) return null;
     var after = nameEnd;
-    if (after < folded.length &&
-        (folded.codeUnitAt(after) == _kDot ||
-            folded.codeUnitAt(after) == _kComma)) {
-      after++;
-    }
+    if (after < folded.length && folded.codeUnitAt(after) == _kDot) after++;
+    if (after < folded.length && folded.codeUnitAt(after) == _kComma) after++;
     after = _blanksEnd(folded, after);
     return first.start == after ? first : null;
   }
@@ -459,8 +483,11 @@ abstract final class NoteChartDates {
 ///
 /// One of these is driven by one pass over a note: [lineDay] must be called
 /// for **every** line in order, the ones a reader then skips included — a
-/// heading or a dated line inside a fence still moves the state, which is the
-/// only way one pass and a re-read of the same note agree.
+/// heading inside a fence still moves the heading slots, which is the only way
+/// one pass and a re-read of the same note agree. A block date is the
+/// exception: only a line the reader reads opens or ends one, so a sample log
+/// line shown inside a fence, a `%%` block or front matter never dates the
+/// first real value after it.
 final class NoteChartDateState {
   /// The day each heading level has in force, `null` for a level whose
   /// heading carries none. The heading date in force is the deepest slot
@@ -477,10 +504,20 @@ final class NoteChartDateState {
   /// [NoteChartDates.findIn] found them — and answers the day that line
   /// carries: its own date, else the block date, else the heading date in
   /// force, else null.
-  int? lineDay(String folded, List<NoteChartDate> dates) {
+  ///
+  /// [reads] is false for a line the caller skips — one inside a fence, a
+  /// `%%` block or front matter. Such a line still moves the heading slots
+  /// and still reads its own date, but it neither opens nor ends a block, so
+  /// the block in force on either side of a fence is the one the read lines
+  /// set.
+  int? lineDay(
+    String folded,
+    List<NoteChartDate> dates, {
+    required bool reads,
+  }) {
     final heading = MarkdownLineShape.headingAt(folded);
     if (heading != null) {
-      _block = null;
+      if (reads) _block = null;
       final own = NoteChartDates.firstWithin(
         dates,
         heading.contentStart,
@@ -496,11 +533,13 @@ final class NoteChartDateState {
       return own?.day ?? _headingDay;
     }
     if (MarkdownChunker.isBlankLine(folded)) {
-      _block = null;
+      if (reads) _block = null;
       return null;
     }
-    final opener = NoteChartDates.openingDate(folded, dates);
-    if (opener != null) _block = opener.day;
+    if (reads) {
+      final opener = NoteChartDates.openingDate(folded, dates);
+      if (opener != null) _block = opener.day;
+    }
     if (dates.isNotEmpty) return dates.first.day;
     return _block ?? _headingDay;
   }
