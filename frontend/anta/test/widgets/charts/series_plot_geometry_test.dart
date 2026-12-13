@@ -1,0 +1,537 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart' show DateFormat;
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/models/saved_chart.dart';
+import 'package:anta/widgets/charts/series_plot_geometry.dart';
+import 'package:anta/widgets/charts/series_plot_words.dart';
+
+import '../../goldens/support/golden_fonts.dart';
+import '../support/series_plot_robot.dart';
+
+/// The plot's geometry, built without a pump (`plot.md` §3, §10): the axis
+/// fit, the gaps, the dots, the decimation that bounds the vertices, the
+/// window found by search, and the date row's ladder.
+void main() {
+  /// A plot width where one day is one logical pixel between the insets.
+  const insets = ChartMetrics.plotInsetStart + ChartMetrics.plotInsetEnd;
+
+  SeriesPlotGeometry geometryOf(
+    List<SeriesPlotSeries> series, {
+    required int startDay,
+    int? endDay,
+    double width = 256.7,
+    bool average = true,
+  }) {
+    final end = endDay ?? chartToday;
+    final fit = SeriesAxisFit.of(
+      series,
+      startDay: startDay,
+      endDay: end,
+      average: average,
+    );
+    return SeriesPlotGeometry.build(
+      ChartKind.line,
+      series: series,
+      fit: fit,
+      startDay: startDay,
+      endDay: end,
+      size: Size(width, ChartMetrics.plotHeight),
+      average: average,
+    );
+  }
+
+  SeriesPlotSeries plain(List<int> days, List<double> values, {double? goal}) =>
+      SeriesPlotSeries(data: chartSeriesOf(days, values), goal: goal);
+
+  int bridgesOf(SeriesPlotLine line) => line.bridgeEnds.length ~/ 4;
+
+  List<double> xsOf(Float32List pairs) => [
+    for (var i = 0; i < pairs.length; i += 2) pairs[i],
+  ];
+
+  List<double> ysOf(Float32List pairs) => [
+    for (var i = 1; i < pairs.length; i += 2) pairs[i],
+  ];
+
+  /// A year of values whose low is 92.5 and whose high is 96.7.
+  SeriesPlotSeries year({double? goal}) {
+    final days = [for (var d = 365; d >= 0; d--) chartToday - d];
+    final values = [
+      for (var i = 0; i < days.length; i++)
+        i == 10
+            ? 96.7
+            : i == days.length - 1
+            ? 92.5
+            : 95.0 - 2 * i / days.length,
+    ];
+    return plain(days, values, goal: goal);
+  }
+
+  group('the axis fit (§3)', () {
+    test('a year from 96.7 to 92.5 with goal 90: lines at 92, 94, 96 and '
+        'the goal in reach on the line at 90', () {
+      final fit = SeriesAxisFit.of(
+        [year(goal: 90)],
+        startDay: chartToday - 365,
+        endDay: chartToday,
+        average: false,
+      );
+      expect(fit.goals, [SeriesGoalPlace.inReach]);
+      expect(fit.ticks, containsAll(<double>[92, 94, 96]));
+      expect(fit.ticks.length, inInclusiveRange(3, 4));
+      expect(fit.lo, lessThan(90));
+    });
+
+    test('the same year with goal 75 keeps the same three lines, which '
+        'takes the widening to a third', () {
+      final fit = SeriesAxisFit.of(
+        [year(goal: 75)],
+        startDay: chartToday - 365,
+        endDay: chartToday,
+        average: false,
+      );
+      expect(fit.goals, [SeriesGoalPlace.below]);
+      expect(fit.ticks, <double>[92, 94, 96]);
+      expect(fit.lo, greaterThan(91));
+    });
+
+    test('its last month gives 92.5, 93, 93.5 and leaves goal 90 below', () {
+      final days = [for (var d = 30; d >= 0; d--) chartToday - d];
+      final values = [
+        for (var i = 0; i < days.length; i++) 93.5 - i / (days.length - 1),
+      ];
+      final fit = SeriesAxisFit.of(
+        [plain(days, values, goal: 90)],
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        average: false,
+      );
+      expect(fit.ticks, <double>[92.5, 93, 93.5]);
+      expect(fit.goals, [SeriesGoalPlace.below]);
+    });
+
+    test('a goal above the reach is above and changes nothing', () {
+      final without = SeriesAxisFit.of(
+        [year()],
+        startDay: chartToday - 365,
+        endDay: chartToday,
+        average: false,
+      );
+      final fit = SeriesAxisFit.of(
+        [year(goal: 120)],
+        startDay: chartToday - 365,
+        endDay: chartToday,
+        average: false,
+      );
+      expect(fit.goals, [SeriesGoalPlace.above]);
+      expect(fit.ticks, without.ticks);
+      expect(fit.hi, without.hi);
+    });
+
+    test('one value has three lines around it', () {
+      final fit = SeriesAxisFit.of(
+        [
+          plain([chartToday - 3], [92.5]),
+        ],
+        startDay: chartToday - 90,
+        endDay: chartToday,
+        average: true,
+      );
+      expect(fit.ticks.length, 3);
+      expect(fit.lo, lessThan(92.5));
+      expect(fit.hi, greaterThan(92.5));
+    });
+
+    test('a range without values is empty', () {
+      final fit = SeriesAxisFit.of(
+        [
+          plain([chartToday - 100], [92.5]),
+        ],
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        average: true,
+      );
+      expect(fit.isEmpty, isTrue);
+    });
+  });
+
+  group('the gap rule (L4)', () {
+    SeriesPlotLine daily({required int hole, int? start}) {
+      final days = [
+        for (var d = 0; d < 15; d++) d,
+        for (var d = 14 + hole; d < 14 + hole + 15; d++) d,
+      ];
+      final s = plain(days, [for (final _ in days) 90.0]);
+      return geometryOf(
+        [s],
+        startDay: start ?? 0,
+        endDay: days.last,
+        width: 300,
+      ).lines.single;
+    }
+
+    test('a daily series splits at 8 days and not at 7', () {
+      expect(bridgesOf(daily(hole: 8)), 1);
+      expect(bridgesOf(daily(hole: 7)), 0);
+    });
+
+    test('a weekly one (median 7) splits at 22 and not at 21', () {
+      SeriesPlotLine weekly(int hole) {
+        final days = [
+          for (var d = 0; d <= 140; d += 7) d,
+          for (var d = 140 + hole; d <= 140 + hole + 140; d += 7) d,
+        ];
+        final s = plain(days, [for (final _ in days) 90.0]);
+        expect(seriesGapSpacing(s.data), 21);
+        return geometryOf(
+          [s],
+          startDay: 0,
+          endDay: days.last,
+          width: 300,
+        ).lines.single;
+      }
+
+      expect(bridgesOf(weekly(22)), 1);
+      expect(bridgesOf(weekly(21)), 0);
+    });
+
+    test('a spacing narrower than gapMinWidth stays joined', () {
+      // Ten years of daily values on a 257 dp plot: a ten-day hole is under
+      // a pixel wide.
+      final days = <int>[
+        for (var d = 0; d < 3650; d++)
+          if (d < 1000 || d >= 1010) d,
+      ];
+      final s = plain(days, [for (final _ in days) 90.0]);
+      final line = geometryOf([s], startDay: 0, endDay: days.last).lines.single;
+      expect(bridgesOf(line), 0);
+    });
+
+    test('the same stretch splits the same way in 1M and in All', () {
+      final days = <int>[
+        for (var d = 365; d >= 0; d--)
+          if (d < 12 || d > 19) chartToday - d,
+      ];
+      final s = plain(days, [for (final _ in days) 90.0]);
+      final month = geometryOf([s], startDay: chartToday - 30).lines.single;
+      final all = geometryOf([s], startDay: days.first).lines.single;
+      expect(bridgesOf(month), 1);
+      expect(bridgesOf(all), 1);
+    });
+
+    test('the median of an even count is the mean of the middle two', () {
+      // Differences 1, 3, 5, 4: the median is 3.5, the spacing 10.5.
+      final data = chartSeriesOf([0, 1, 4, 9, 13], [1, 2, 3, 4, 5]);
+      expect(seriesGapSpacing(data), 10.5);
+      expect(seriesGapSpacing(chartSeriesOf([5], [1])), ChartMetrics.gapDays);
+    });
+
+    test('a year of daily values with three trips keeps three bridges', () {
+      final line = geometryOf([
+        SeriesPlotSeries(data: weightYear(), goal: 90),
+      ], startDay: chartToday - 365).lines.single;
+      expect(bridgesOf(line), 3);
+      expect(line.latest, isNotNull);
+    });
+
+    test('a lone day between two gaps is a dot, not a vertex', () {
+      final days = [
+        for (var d = 0; d < 10; d++) d,
+        30,
+        for (var d = 50; d < 60; d++) d,
+      ];
+      final geometry = geometryOf(
+        [
+          plain(days, [for (final _ in days) 90.0]),
+        ],
+        startDay: 0,
+        endDay: 59,
+        width: 300,
+      );
+      final line = geometry.lines.single;
+      expect(bridgesOf(line), 2);
+      expect(xsOf(line.dots), contains(closeTo(geometry.xOf(30), 1e-3)));
+      expect(
+        xsOf(line.heroVertices),
+        isNot(contains(closeTo(geometry.xOf(30), 1e-3))),
+      );
+    });
+  });
+
+  group('the dots (L2)', () {
+    // One day is one logical pixel.
+    SeriesPlotLine pair(int apart, {bool average = true}) => geometryOf(
+      [
+        plain([0, apart], [90, 91]),
+      ],
+      startDay: 0,
+      endDay: 100,
+      width: 100 + insets,
+      average: average,
+    ).lines.single;
+
+    test('days 5 dp apart are joined; 6 and 7 dp apart are dots', () {
+      expect(pair(5).dots, isEmpty);
+      expect(pair(5).measuredVertices.length, 4);
+      expect(pair(6).dots.length, 4);
+      expect(pair(6).measuredVertices, isEmpty);
+      expect(pair(7).dots.length, 4);
+    });
+
+    test('with the average off the line joins them and the dots sit on its '
+        'vertices', () {
+      final line = pair(7, average: false);
+      expect(line.heroVertices.length, 4);
+      expect(line.dots, line.heroVertices);
+    });
+  });
+
+  group('decimation (§4.7 rule 2)', () {
+    final tenYears = [for (var d = 0; d < 3650; d++) d];
+    const spikeAt = 1800;
+    const dipAt = 2400;
+    final values = [
+      for (final d in tenYears)
+        d == spikeAt
+            ? 100.0
+            : d == dipAt
+            ? 80.0
+            : 90.0 + (d % 3) * 0.1,
+    ];
+    final s = plain(tenYears, values);
+
+    void expectBound(Float32List vertices) {
+      final perColumn = <int, int>{};
+      for (final x in xsOf(vertices)) {
+        perColumn.update(x.floor(), (n) => n + 1, ifAbsent: () => 1);
+      }
+      expect(perColumn.values.every((n) => n <= 4), isTrue);
+      expect(vertices.length ~/ 2, lessThanOrEqualTo(4 * 257));
+    }
+
+    for (final average in [true, false]) {
+      test('ten years stay under four vertices a column on both paths, '
+          'average ${average ? 'on' : 'off'}', () {
+        final line = geometryOf(
+          [s],
+          startDay: 0,
+          endDay: tenYears.last,
+          average: average,
+        ).lines.single;
+        expectBound(line.heroVertices);
+        expectBound(line.measuredVertices);
+        expect(line.heroVertices.length ~/ 2, lessThan(3650));
+        expect(line.dots, isEmpty);
+      });
+    }
+
+    test('a spike and a dip survive (first, low, high, last a column)', () {
+      for (final average in [true, false]) {
+        final geometry = geometryOf(
+          [s],
+          startDay: 0,
+          endDay: tenYears.last,
+          average: average,
+        );
+        final measured = ysOf(geometry.lines.single.measuredVertices);
+        expect(measured, contains(closeTo(geometry.yOf(100), 1e-3)));
+        expect(measured, contains(closeTo(geometry.yOf(80), 1e-3)));
+      }
+    });
+  });
+
+  group('the window is two binary searches (§4.7 rule 3)', () {
+    test('a range of a long series holds exactly its days', () {
+      final days = [for (var d = 3650; d >= 0; d--) chartToday - d];
+      final s = plain(days, [for (final _ in days) 90.0]);
+      final from = chartToday - 30;
+      final fit = SeriesAxisFit.of(
+        [s],
+        startDay: from,
+        endDay: chartToday,
+        average: false,
+      );
+      final (first, end) = fit.windows.single;
+      expect(s.data.days[first], from);
+      expect(s.data.days[end - 1], chartToday);
+      expect(end - first, 31);
+      final line = geometryOf([s], startDay: from, average: false).lines.single;
+      expect(line.heroVertices.length ~/ 2, 31);
+    });
+
+    test('the lower bound answers the first day at or after', () {
+      final days = Int32List.fromList([2, 4, 4 + 2, 10]);
+      expect(chartDayLowerBound(days, 0), 0);
+      expect(chartDayLowerBound(days, 4), 1);
+      expect(chartDayLowerBound(days, 5), 2);
+      expect(chartDayLowerBound(days, 10), 3);
+      expect(chartDayLowerBound(days, 11), 4);
+    });
+  });
+
+  test('the nearest day jumps a gap at its midpoint', () {
+    final days = [
+      for (var d = 0; d < 10; d++) d,
+      for (var d = 40; d < 50; d++) d,
+    ];
+    final geometry = geometryOf(
+      [
+        plain(days, [for (final _ in days) 90.0]),
+      ],
+      startDay: 0,
+      endDay: 49,
+      width: 49 + insets,
+    );
+    // Day 9 and day 40: the midpoint is day 24.5.
+    expect(geometry.dayNearest(geometry.xOf(20)), 9);
+    expect(geometry.dayNearest(geometry.xOf(24)), 9);
+    expect(geometry.dayNearest(geometry.xOf(25)), 40);
+    expect(geometry.dayNearest(geometry.xOf(30)), 40);
+  });
+
+  group('the date ladder (§3, L7)', () {
+    setUpAll(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await loadGoldenFonts();
+      await initializeDateFormatting('de');
+      await initializeDateFormatting('en');
+    });
+
+    const style = TextStyle(
+      fontFamily: 'Roboto',
+      fontSize: 13,
+      height: 18 / 13,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+
+    List<ChartDateLabel> labels({
+      required int startDay,
+      required double width,
+      required double scale,
+      required String locale,
+    }) {
+      final geometry = geometryOf(
+        [year()],
+        startDay: startDay,
+        width: width,
+        average: false,
+      );
+      return chartDateLabels(
+        startDay: startDay,
+        endDay: chartToday,
+        width: width,
+        xOf: geometry.xOf,
+        measure: (text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textScaler: TextScaler.linear(scale),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+          )..layout();
+          final measured = painter.width;
+          painter.dispose();
+          return measured;
+        },
+        month: (day) => DateFormat.MMM(locale).format(chartDateOfDay(day)),
+      );
+    }
+
+    // The plot's width at 360 wide for each scale (`plot.md` §7).
+    final widths = {1.0: 256.7, 1.3: 252.3, 2.0: 241.9};
+    final yearStart = chartRangeFirstDay(ChartRange.y1, chartToday)!;
+
+    test('1Y at 360: six labels at 1.0, four at 1.3 in German, two at 2.0', () {
+      expect(
+        labels(
+          startDay: yearStart,
+          width: widths[1.0]!,
+          scale: 1.0,
+          locale: 'en',
+        ).map((l) => l.text),
+        ['2026', 'Mar', 'May', 'Jul', 'Sep', 'Nov'],
+      );
+      final german = labels(
+        startDay: yearStart,
+        width: widths[1.3]!,
+        scale: 1.3,
+        locale: 'de',
+      );
+      expect(german.map((l) => chartDateOfDay(l.day).month), [1, 4, 7, 10]);
+      expect(german.first.text, '2026');
+      expect(
+        labels(
+          startDay: yearStart,
+          width: widths[2.0]!,
+          scale: 2.0,
+          locale: 'en',
+        ).map((l) => l.text),
+        ['2026', 'Jul'],
+      );
+    });
+
+    test('1M names the 15th, the 22nd, the month and the 8th', () {
+      expect(
+        labels(
+          startDay: chartRangeFirstDay(ChartRange.m1, chartToday)!,
+          width: widths[1.0]!,
+          scale: 1.0,
+          locale: 'en',
+        ).map((l) => l.text),
+        ['15', '22', 'Dec', '8'],
+      );
+    });
+
+    test('ten years name every second year', () {
+      expect(
+        labels(
+          startDay: chartToday - 3650,
+          width: widths[1.0]!,
+          scale: 1.0,
+          locale: 'en',
+        ).map((l) => l.text),
+        ['2018', '2020', '2022', '2024', '2026'],
+      );
+    });
+
+    for (final locale in ['en', 'de']) {
+      for (final scale in widths.keys) {
+        test('$locale at $scale: every range keeps its labels apart and '
+            'inside the plot', () {
+          for (final range in ChartRange.values) {
+            final start =
+                chartRangeFirstDay(range, chartToday) ?? chartToday - 3650;
+            final placed = labels(
+              startDay: start,
+              width: widths[scale]!,
+              scale: scale,
+              locale: locale,
+            );
+            expect(placed, isNotEmpty, reason: '$range');
+            for (var i = 0; i < placed.length; i++) {
+              final label = placed[i];
+              expect(label.left, greaterThanOrEqualTo(0));
+              expect(
+                label.left + label.width,
+                lessThanOrEqualTo(widths[scale]! + 1e-6),
+              );
+              if (i > 0) {
+                final before = placed[i - 1];
+                expect(
+                  label.left - (before.left + before.width),
+                  greaterThanOrEqualTo(ChartMetrics.axisLabelMinGap - 1e-6),
+                  reason: '$range: ${before.text} | ${label.text}',
+                );
+              }
+            }
+          }
+        });
+      }
+    }
+  });
+}

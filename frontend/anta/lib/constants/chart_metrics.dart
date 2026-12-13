@@ -42,4 +42,153 @@ abstract final class ChartMetrics {
   /// Rows a series sheet's preview lists, so what a key finds is shown
   /// before it is saved.
   static const int previewRows = 5;
+
+  // ── The plot (`docs/note-charts-specs/plot.md`) ───────────────────────
+
+  /// The painted plot's height, the same at every text scale: the labels
+  /// grow around it, so a chart never trades its own room for theirs.
+  static const double plotHeight = 200;
+
+  /// Room inside the plot above the highest line and below the lowest, so a
+  /// stroke's round cap is never cut by the box.
+  static const double plotInsetTop = 12;
+  static const double plotInsetBottom = 8;
+
+  /// Room inside the plot before the first day and after today; the end
+  /// holds the latest mark's halo.
+  static const double plotInsetStart = 4;
+  static const double plotInsetEnd = 12;
+
+  /// A gridline, snapped to the device's pixels so it stays one crisp line.
+  static const double gridLineWidth = 1;
+
+  /// Between the plot's end and the widest value label of the gutter.
+  static const double gutterGap = 8;
+
+  /// Between the plot and the date row.
+  static const double axisGap = 4;
+
+  /// The 7-day average, the hero line when the average is on (L1).
+  static const double averageLineWidth = 2.5;
+
+  /// The line through the measured days when the average is off.
+  static const double measuredLineWidth = 1.5;
+
+  /// The measured days under the average: thin and quiet, since the average
+  /// and the dots carry the same days at full contrast (L2).
+  static const double measuredUnderWidth = 1;
+  static const double measuredUnderAlpha = 0.4;
+
+  /// A measured day that stands apart: full ink, so it holds 3:1 in every
+  /// slot (L1).
+  static const double dotDiameter = 4;
+
+  /// Closer than this to a neighbour, a measured day is joined by a line
+  /// rather than drawn as a dot (L2); decimated columns always are.
+  static const double minDotSpacing = 6;
+
+  /// The dashed bridge across a gap: present but quieter than a line, since
+  /// no day stands under it (L4).
+  static const double bridgeWidth = 1.5;
+  static const double bridgeAlpha = 0.55;
+  static const double bridgeDash = 3;
+  static const double bridgeDashGap = 4;
+
+  /// The goal's dashed line across the whole plot.
+  static const double goalLineWidth = 1;
+  static const double goalDash = 4;
+  static const double goalDashGap = 4;
+
+  /// The flag beside an in-reach goal's value and the arrow beside one out
+  /// of reach, and the room between glyph and value.
+  static const double goalGlyphSize = 14;
+  static const double goalGlyphGap = 2;
+
+  /// How far past the values, in spans of them, a goal still joins the axis
+  /// (L5): beyond it the values would be pressed into a band of the plot.
+  static const double goalReachSpans = 1.0;
+
+  /// The share of the axis's span added above and below, so no line runs
+  /// along the plot's edge.
+  static const double axisPadShare = 0.10;
+
+  /// The share of a value an axis spans when every value is equal, and the
+  /// span it takes at least then (`plot.md` §3, step 1).
+  static const double zeroSpanShare = 0.02;
+  static const double zeroSpanMin = 1;
+
+  /// The round steps a gridline may take, times a power of ten: the
+  /// smallest that leaves at most [gridLinesMax] lines is used.
+  static const List<double> gridSteps = [1, 2, 2.5, 5, 10, 20];
+
+  /// Three or four round gridlines (L6): fewer cannot be read against,
+  /// more crowd the labels' column at a large text scale.
+  static const int gridLinesMin = 3;
+  static const int gridLinesMax = 4;
+
+  /// The latest measured value's mark (L3): a dot on a ring of the card's
+  /// ground inside a translucent halo.
+  static const double latestDotRadius = 4;
+  static const double latestRingWidth = 2;
+  static const double latestHaloRadius = 10;
+  static const double latestHaloAlpha = 0.18;
+
+  /// What a square mark (slots 2 and 4, L13) gives up on each side against
+  /// a round one of the same radius, so the two read as the same size; and
+  /// the corners of its dot and its ring.
+  static const double squareMarkInset = 0.5;
+  static const double squareMarkCorner = 1.5;
+  static const double squareRingCorner = 2.5;
+
+  /// The cursor's hairline and the mark on each series' value of the day
+  /// being read.
+  static const double cursorLineWidth = 1;
+  static const double cursorDotRadius = 4.5;
+  static const double cursorRingWidth = 2;
+
+  /// A gap is a spacing wider than the larger of this and
+  /// [gapCadenceFactor] times the series' median spacing (L4), so a weekly
+  /// logger's line stays whole while a daily logger's trip still shows.
+  static const int gapDays = 7;
+  static const double gapCadenceFactor = 3;
+
+  /// A gap narrower than this on screen stays joined: a bridge of a few
+  /// pixels would read as a broken line, not as a stretch away.
+  static const double gapMinWidth = 4;
+
+  /// The least room between two date labels; a step that leaves less is
+  /// thinned to the next (L7).
+  static const double axisLabelMinGap = 8;
+
+  /// The spans in days up to which the date row names days of a month, then
+  /// months; past the second it names years.
+  static const int dateLabelDaysSpan = 45;
+  static const int dateLabelMonthsSpan = 800;
+
+  /// The text scale the readout's large number stops following (L15): at
+  /// 2.0 it would take the card.
+  static const double readoutMaxTextScale = 1.3;
+
+  /// The readout's value line at scale 1.0, a 48 dp close button's height.
+  static const double readoutValueHeight = 48;
+
+  /// A fact's number and the To goal figure beside the latest value.
+  static const double factValueSize = 17;
+  static const double factValueLineHeight = 22;
+
+  /// Several series: a series' value in its readout cell.
+  static const double multiValueSize = 22;
+  static const double multiValueLineHeight = 28;
+
+  /// Several series: between the caption line and the cells.
+  static const double multiCaptionGap = 6;
+
+  /// Between two cells of the readout, across and down.
+  static const double factGap = 8;
+
+  /// A series' mark beside its name: a circle, or a rounded square for
+  /// slots 2 and 4, so the series are told apart without colour.
+  static const double legendMarkSize = 10;
+  static const double legendMarkGap = 6;
+  static const double legendMarkRadius = 2.5;
 }

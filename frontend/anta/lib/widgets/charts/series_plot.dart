@@ -1,0 +1,551 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../constants/chart_metrics.dart';
+import '../../constants/form_metrics.dart';
+import '../../constants/row_metrics.dart';
+import '../../constants/semantics_ids.dart';
+import '../../models/saved_chart.dart' show ChartKind;
+import 'series_plot_geometry.dart';
+import 'series_plot_painters.dart';
+import 'series_plot_words.dart';
+
+export 'series_plot_geometry.dart' show SeriesPlotSeries;
+export 'series_plot_words.dart'
+    show SeriesPlotSpeech, SeriesPlotWords, seriesPlotSentence;
+
+/// The caption style the plot's labels and the readout's captions share:
+/// `FormMetrics`' caption at the theme's `onSurfaceVariant`, with figures of
+/// one width so a column of numbers lines up.
+TextStyle seriesCaptionStyle(ColorScheme scheme) => TextStyle(
+  fontSize: FormMetrics.captionSize,
+  height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
+  color: scheme.onSurfaceVariant,
+  fontFeatures: const [FontFeature.tabularFigures()],
+);
+
+/// The plot of a chart's series (`docs/note-charts-specs/plot.md`): the
+/// painted plot, the value labels' column and the date row, in a box of
+/// [ChartMetrics.plotHeight] plus one caption line at every text scale.
+///
+/// A kit that knows nothing of notes (T): it takes [ChartSeriesData]
+/// through [series], the range as two days and the words it shows. The
+/// geometry is built only when the data, the range, the size or an option
+/// changes; the plot repaints only on new geometry or new inks, and the
+/// cursor — a day read by a tap or a horizontal drag — is a second layer
+/// driven by [cursor] alone (§4.7).
+class SeriesPlot extends StatefulWidget {
+  const SeriesPlot({
+    super.key,
+    required this.series,
+    required this.startDay,
+    required this.endDay,
+    required this.words,
+    required this.cursor,
+    required this.semanticsLabel,
+    this.kind = ChartKind.line,
+    this.average = true,
+    this.loading = false,
+    this.message,
+  });
+
+  /// In the chart's order: the first is drawn on top.
+  final List<SeriesPlotSeries> series;
+
+  /// The range's first day and its last — today (§4.5); for All the page
+  /// passes the first value's day.
+  final int startDay;
+  final int endDay;
+
+  final SeriesPlotWords words;
+
+  /// The read day (L30): set here on a tap or a drag, cleared by the
+  /// readout's close button, a range chip, or new geometry; the readout
+  /// listens to it too.
+  final ValueNotifier<int?> cursor;
+
+  /// The range's facts in a sentence (§8), from [seriesPlotSentence].
+  final String semanticsLabel;
+
+  final ChartKind kind;
+
+  /// The 7-day average as the hero line (L1).
+  final bool average;
+
+  /// Data on its way: a spinner in the plot's box and nothing else.
+  final bool loading;
+
+  /// The page's message for a chart with nothing to draw (`plot.md` §4),
+  /// usually a [SeriesPlotMessage]. A range that only holds no value needs
+  /// none: the plot says so with [SeriesPlotWords.noneInRange].
+  final Widget? message;
+
+  @override
+  State<SeriesPlot> createState() => _SeriesPlotState();
+}
+
+class _SeriesPlotState extends State<SeriesPlot> {
+  SeriesAxisFit? _fit;
+  SeriesPlotGeometry? _geometry;
+
+  @override
+  void didUpdateWidget(SeriesPlot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_sameFit(oldWidget, widget)) _fit = null;
+  }
+
+  /// Whether the axis of [a] and [b] is the same: the data by identity,
+  /// the goals, slots, range and options by value.
+  static bool _sameFit(SeriesPlot a, SeriesPlot b) {
+    if (a.startDay != b.startDay ||
+        a.endDay != b.endDay ||
+        a.average != b.average ||
+        a.kind != b.kind ||
+        a.series.length != b.series.length) {
+      return false;
+    }
+    for (var i = 0; i < a.series.length; i++) {
+      final x = a.series[i];
+      final y = b.series[i];
+      if (!identical(x.data, y.data) || x.goal != y.goal || x.slot != y.slot) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  SeriesAxisFit get _currentFit => _fit ??= SeriesAxisFit.of(
+    widget.series,
+    startDay: widget.startDay,
+    endDay: widget.endDay,
+    average: widget.average,
+  );
+
+  SeriesPlotGeometry _geometryFor(Size size, double devicePixelRatio) {
+    final fit = _currentFit;
+    final last = _geometry;
+    if (last != null &&
+        identical(last.fit, fit) &&
+        last.size == size &&
+        last.devicePixelRatio == devicePixelRatio) {
+      return last;
+    }
+    final built = SeriesPlotGeometry.build(
+      widget.kind,
+      series: widget.series,
+      fit: fit,
+      startDay: widget.startDay,
+      endDay: widget.endDay,
+      size: size,
+      average: widget.average,
+      devicePixelRatio: devicePixelRatio,
+    );
+    if (last != null) {
+      // A day read on the old geometry may not stand on the new one; the
+      // readout listens to the cursor too, so it is cleared after the frame
+      // rather than during this build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.cursor.value = null;
+      });
+    }
+    return _geometry = built;
+  }
+
+  void _read(double x) {
+    final day = _geometry?.dayNearest(x);
+    if (day != null) widget.cursor.value = day;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final caption = seriesCaptionStyle(scheme);
+    var measured = DefaultTextStyle.of(context).style.merge(caption);
+    if (MediaQuery.boldTextOf(context)) {
+      measured = measured.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    final goalStyle = caption.copyWith(
+      color: scheme.onSurface,
+      fontWeight: FontWeight.w500,
+    );
+    final measuredGoal = measured.merge(goalStyle);
+    final direction = Directionality.of(context);
+    final lineHeight = scaler.scale(FormMetrics.captionLineHeight);
+    final inks = SeriesPlotInks.of(scheme);
+
+    // One layout per distinct text: the gutter, the fit pass and the
+    // placement pass read the same widths.
+    final widths = <(String, bool), double>{};
+    double measure(String text, {bool goal = false}) =>
+        widths.putIfAbsent((text, goal), () {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: goal ? measuredGoal : measured),
+            textScaler: scaler,
+            textDirection: direction,
+            maxLines: 1,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        });
+
+    final fit = _currentFit;
+    final message =
+        widget.message ??
+        (fit.isEmpty && !widget.loading
+            ? SeriesPlotMessage(title: widget.words.noneInRange)
+            : null);
+    final quiet = widget.loading || message != null;
+    final single = widget.series.length == 1;
+
+    // The out-of-reach goal of a lone series stands on the date row (L5);
+    // with several the readout and the facts carry it.
+    final outside =
+        single &&
+            (fit.goals.first == SeriesGoalPlace.below ||
+                fit.goals.first == SeriesGoalPlace.above)
+        ? fit.goals.first
+        : null;
+    var gutter = 0.0;
+    if (!quiet) {
+      for (final tick in fit.ticks) {
+        gutter = math.max(gutter, measure(widget.words.value(tick)));
+      }
+      for (var i = 0; i < widget.series.length; i++) {
+        final goal = widget.series[i].goal;
+        final place = fit.goals[i];
+        if (goal == null ||
+            !(place == SeriesGoalPlace.inReach || outside != null)) {
+          continue;
+        }
+        gutter = math.max(
+          gutter,
+          ChartMetrics.goalGlyphSize +
+              ChartMetrics.goalGlyphGap +
+              measure(widget.words.value(goal), goal: true),
+        );
+      }
+      gutter += ChartMetrics.gutterGap;
+    }
+
+    return Semantics(
+      container: true,
+      identifier: SemanticsIds.chartPlot,
+      label: widget.semanticsLabel,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final plotWidth = math.max(0.0, width - gutter);
+          final geometry = quiet
+              ? null
+              : _geometryFor(
+                  Size(plotWidth, ChartMetrics.plotHeight),
+                  devicePixelRatio,
+                );
+          final labels = <Widget>[];
+          final dates = <Widget>[];
+          if (geometry != null) {
+            final goalYs = <double>[];
+            for (var i = 0; i < geometry.lines.length; i++) {
+              final line = geometry.lines[i];
+              final y = line.goalY;
+              final goal = line.series.goal;
+              if (y == null || goal == null) continue;
+              goalYs.add(y);
+              labels.add(
+                Positioned(
+                  right: 0,
+                  top: y - lineHeight / 2,
+                  height: lineHeight,
+                  child: _GoalLabel(
+                    icon: Icons.flag_rounded,
+                    ink: inks.of(line.series.slot),
+                    text: widget.words.value(goal),
+                    style: goalStyle,
+                  ),
+                ),
+              );
+            }
+            for (var i = 0; i < fit.ticks.length; i++) {
+              final y = geometry.gridYs[i];
+              if (goalYs.any((goalY) => (goalY - y).abs() < lineHeight)) {
+                continue;
+              }
+              labels.add(
+                Positioned(
+                  right: 0,
+                  top: y - lineHeight / 2,
+                  height: lineHeight,
+                  child: Text(
+                    widget.words.value(fit.ticks[i]),
+                    style: caption,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+              );
+            }
+            for (final label in chartDateLabels(
+              startDay: widget.startDay,
+              endDay: widget.endDay,
+              width: plotWidth,
+              xOf: geometry.xOf,
+              measure: measure,
+              month: widget.words.month,
+            )) {
+              dates.add(
+                Positioned(
+                  left: label.left,
+                  top: 0,
+                  width: label.width,
+                  height: lineHeight,
+                  // The box is the measured width: a scale the line cannot
+                  // hold shrinks the label rather than spill past it.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label.text,
+                      style: caption,
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ),
+                ),
+              );
+            }
+            final goal = widget.series.first.goal;
+            if (outside != null && goal != null) {
+              dates.add(
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  height: lineHeight,
+                  child: _GoalLabel(
+                    icon: outside == SeriesGoalPlace.below
+                        ? Icons.south_rounded
+                        : Icons.north_rounded,
+                    ink: inks.of(widget.series.first.slot),
+                    text: widget.words.value(goal),
+                    style: goalStyle,
+                  ),
+                ),
+              );
+            }
+          }
+
+          final plot = geometry == null
+              ? null
+              : Positioned(
+                  left: 0,
+                  top: 0,
+                  width: plotWidth,
+                  height: ChartMetrics.plotHeight,
+                  child: _PlotLayers(
+                    geometry: geometry,
+                    inks: inks,
+                    cursor: widget.cursor,
+                    onRead: _read,
+                  ),
+                );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                height: ChartMetrics.plotHeight,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    ?plot,
+                    if (labels.isNotEmpty)
+                      Positioned.fill(
+                        child: ExcludeSemantics(
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: labels,
+                          ),
+                        ),
+                      ),
+                    if (widget.loading)
+                      const Center(
+                        child: SizedBox.square(
+                          dimension: FormMetrics.rowBusyIndicatorSize,
+                          child: CircularProgressIndicator(
+                            strokeWidth: FormMetrics.rowBusyIndicatorStroke,
+                          ),
+                        ),
+                      )
+                    else if (message != null)
+                      Center(child: message),
+                  ],
+                ),
+              ),
+              const SizedBox(height: ChartMetrics.axisGap),
+              SizedBox(
+                height: lineHeight,
+                child: ExcludeSemantics(
+                  child: Stack(clipBehavior: Clip.none, children: dates),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The two painted layers and the touch that reads a day: the plot in its
+/// own `RepaintBoundary`, repainted only on new geometry or inks; the cursor
+/// in another, repainted by the notifier alone.
+class _PlotLayers extends StatelessWidget {
+  const _PlotLayers({
+    required this.geometry,
+    required this.inks,
+    required this.cursor,
+    required this.onRead,
+  });
+
+  final SeriesPlotGeometry geometry;
+  final SeriesPlotInks inks;
+  final ValueNotifier<int?> cursor;
+  final ValueChanged<double> onRead;
+
+  @override
+  Widget build(BuildContext context) {
+    // The device's touch slop (8 dp on Android), as the page's own scroll
+    // takes it: with the framework default the vertical scroll would win a
+    // slanted drag before the plot saw it move.
+    final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      gestures: {
+        TapGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+              () => TapGestureRecognizer(debugOwner: this),
+              (recognizer) => recognizer
+                ..gestureSettings = gestureSettings
+                ..onTapUp = (details) => onRead(details.localPosition.dx),
+            ),
+        HorizontalDragGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<
+              HorizontalDragGestureRecognizer
+            >(
+              () => HorizontalDragGestureRecognizer(debugOwner: this),
+              (recognizer) => recognizer
+                ..gestureSettings = gestureSettings
+                ..onStart = ((details) => onRead(details.localPosition.dx))
+                ..onUpdate = ((details) => onRead(details.localPosition.dx)),
+            ),
+      },
+      child: ExcludeSemantics(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: SeriesPlotPainter(geometry: geometry, inks: inks),
+              ),
+            ),
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: SeriesCursorPainter(
+                  geometry: geometry,
+                  inks: inks,
+                  cursor: cursor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A goal's glyph in the series ink beside its value: the flag on the goal's
+/// line in the labels' column, or the arrow on the date row when the goal
+/// lies out of reach (L5).
+class _GoalLabel extends StatelessWidget {
+  const _GoalLabel({
+    required this.icon,
+    required this.ink,
+    required this.text,
+    required this.style,
+  });
+
+  final IconData icon;
+  final Color ink;
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: ChartMetrics.goalGlyphSize, color: ink),
+        const SizedBox(width: ChartMetrics.goalGlyphGap),
+        Text(text, style: style, maxLines: 1, softWrap: false),
+      ],
+    );
+  }
+}
+
+/// The plot's message when it has nothing to draw (`plot.md` §4): a title,
+/// a line of at most three, and an action. The page brings the words — it
+/// knows about notes; the plot only keeps the box.
+class SeriesPlotMessage extends StatelessWidget {
+  const SeriesPlotMessage({
+    super.key,
+    required this.title,
+    this.line,
+    this.action,
+  });
+
+  final String title;
+  final String? line;
+
+  /// A stock `TextButton`.
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final line = this.line;
+    final action = this.action;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: FormMetrics.labelSize,
+            height: FormMetrics.labelLineHeight / FormMetrics.labelSize,
+            fontWeight: FontWeight.w500,
+            color: scheme.onSurface,
+          ),
+        ),
+        if (line != null) ...[
+          const SizedBox(height: RowMetrics.lineGap),
+          Text(
+            line,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: seriesCaptionStyle(scheme),
+          ),
+        ],
+        ?action,
+      ],
+    );
+  }
+}

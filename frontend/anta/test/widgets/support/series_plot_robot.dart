@@ -1,0 +1,270 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/widgets/charts/series_plot.dart';
+import 'package:anta/widgets/charts/series_plot_painters.dart';
+import 'package:anta/widgets/charts/series_readout.dart';
+
+/// The day the note charts' specs were measured on: Sunday, Dec 13, 2026.
+final int chartToday = chartDayOfDate(DateTime.utc(2026, 12, 13));
+
+/// [days] and [values] as the plot takes them, with the 7-day average the
+/// data path computes (§4.5).
+ChartSeriesData chartSeriesOf(List<int> days, List<double> values) {
+  final average = Float64List(days.length);
+  var from = 0;
+  var sum = 0.0;
+  for (var i = 0; i < days.length; i++) {
+    sum += values[i];
+    while (days[from] < days[i] - (ChartSeriesData.averageDays - 1)) {
+      sum -= values[from++];
+    }
+    average[i] = sum / (i - from + 1);
+  }
+  return ChartSeriesData(
+    days: Int32List.fromList(days),
+    values: Float64List.fromList(values),
+    average: average,
+  );
+}
+
+/// A seeded walk of one value a day, so a fixture draws the same every run.
+final class _Walk {
+  _Walk(this._seed);
+  int _seed;
+
+  double next() {
+    _seed = (_seed * 1103515245 + 12345) & 0x7fffffff;
+    return _seed / 0x7fffffff;
+  }
+}
+
+/// A year of daily weigh-ins from 96.2 down to 92.5, with three trips away
+/// (the specs' main golden), the last value 92.5 on [chartToday].
+ChartSeriesData weightYear({
+  int daysBack = 365,
+  List<(int, int)> trips = const [(58, 69), (150, 158), (246, 266)],
+  double from = 96.2,
+  double to = 92.6,
+  int seed = 7,
+  double skip = 0.06,
+  double last = 92.5,
+}) {
+  final walk = _Walk(seed);
+  final days = <int>[];
+  final values = <double>[];
+  var drift = 0.0;
+  for (var i = 0; i <= daysBack; i++) {
+    final t = i / daysBack;
+    drift = (drift + (walk.next() - 0.5) * 0.12) * 0.97;
+    final noise = (walk.next() + walk.next() - 1) * 0.45;
+    final base = from + (to - from) * t + 0.5 * math.sin(t * math.pi * 3);
+    final away =
+        trips.any((trip) => i >= trip.$1 && i <= trip.$2) || walk.next() < skip;
+    if (away && i != daysBack) continue;
+    days.add(chartToday - daysBack + i);
+    values.add(((base + drift + noise) * 10).round() / 10);
+  }
+  values[values.length - 1] = last;
+  return chartSeriesOf(days, values);
+}
+
+/// The words the page would hand the kit in [locale] — the proposed keys of
+/// `plot.md` §1, in the app's number format (§4.9) and `intl`'s dates — so
+/// a German or Romanian render measures its own lengths.
+SeriesPlotWords chartWords([String locale = 'en']) {
+  final number = NumberFormat('0.##', locale);
+  String value(double v) => number.format(v);
+  final (latest, average, toGoal, back, none) = switch (locale) {
+    'de' => (
+      'Zuletzt',
+      '7-Tage-Schnitt',
+      'bis Ziel',
+      'Zurück zum letzten Wert',
+      'Keine Werte in diesem Zeitraum',
+    ),
+    'ro' => (
+      'Ultima',
+      'media pe 7 zile',
+      'până la ținta',
+      'Înapoi la ultima valoare',
+      'Nicio valoare în acest interval',
+    ),
+    _ => (
+      'Latest',
+      '7-day average',
+      'to goal',
+      'Back to latest',
+      'No values in this range',
+    ),
+  };
+  return SeriesPlotWords(
+    value: value,
+    signed: (v) {
+      final rounded = (v * 100).round() / 100;
+      if (rounded == 0) return '0';
+      return '${rounded < 0 ? '−' : '+'}${value(rounded.abs())}';
+    },
+    date: (day) => DateFormat.yMMMd(locale).format(chartDateOfDay(day)),
+    month: (day) => DateFormat.MMM(locale).format(chartDateOfDay(day)),
+    noneInRange: none,
+    latest: latest,
+    latestOn: (date) => '$latest · $date',
+    readingAverage: (date, value) => '$date · $average $value',
+    toGoalOf: (goal) => '$toGoal $goal',
+    backToLatest: back,
+  );
+}
+
+/// The sentence's English words for a range named [range].
+SeriesPlotSpeech chartSpeech(String range) => SeriesPlotSpeech(
+  latest: (name, value, date) => '$name, $range. Latest $value on $date.',
+  facts: (change, low, high, average) =>
+      'Change $change. Low $low. High $high. Average $average.',
+  goal: (goal, distance) => 'Goal $goal, $distance to go.',
+  empty: (name) => '$name, $range. No values.',
+);
+
+/// The card the chart page draws the kit in: the readout over the plot on
+/// `rowGroup`, at the page's 16 dp insets, in a phone's theme, language and
+/// text scale.
+Widget chartHarness({
+  required List<SeriesPlotSeries> series,
+  required ValueNotifier<int?> cursor,
+  required int startDay,
+  int? endDay,
+  bool average = true,
+  bool loading = false,
+  Widget? message,
+  bool dark = false,
+  Locale locale = const Locale('en'),
+  double textScale = 1.0,
+  SeriesPlotWords? words,
+  String semanticsLabel = 'chart',
+}) {
+  final end = endDay ?? chartToday;
+  final theme = dark ? AppTheme.dark() : AppTheme.light();
+  final kitWords = words ?? chartWords(locale.languageCode);
+  return MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: theme,
+    locale: locale,
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    supportedLocales: const [Locale('en'), Locale('de'), Locale('ro')],
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(textScale)),
+      child: child!,
+    ),
+    home: Builder(
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return Scaffold(
+          backgroundColor: scheme.pageGround,
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Material(
+                color: scheme.rowGroup,
+                borderRadius: BorderRadius.circular(16),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SeriesReadout(
+                        key: SeriesPlotRobot.readoutKey,
+                        series: series,
+                        cursor: cursor,
+                        endDay: end,
+                        words: kitWords,
+                        average: average,
+                      ),
+                      const SizedBox(height: 8),
+                      SeriesPlot(
+                        key: SeriesPlotRobot.plotKey,
+                        series: series,
+                        startDay: startDay,
+                        endDay: end,
+                        words: kitWords,
+                        cursor: cursor,
+                        semanticsLabel: semanticsLabel,
+                        average: average,
+                        loading: loading,
+                        message: message,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // The Values list under the card: the page always scrolls, so
+              // its vertical drag is in the arena beside the plot's.
+              const SizedBox(height: 800),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// Finders and gestures over the chart harness.
+class SeriesPlotRobot {
+  SeriesPlotRobot(this.tester);
+
+  final WidgetTester tester;
+
+  static const plotKey = ValueKey('series-plot');
+  static const readoutKey = ValueKey('series-readout');
+
+  Finder get plot => find.byKey(plotKey);
+  Finder get readout => find.byKey(readoutKey);
+
+  /// The painted plot's box: the plot layer's `CustomPaint`.
+  Finder get plotLayer => find.descendant(
+    of: plot,
+    matching: find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is SeriesPlotPainter,
+    ),
+  );
+
+  Finder get closeButton => find.descendant(
+    of: readout,
+    matching: find.bySemanticsIdentifier(SemanticsIds.chartReadoutLatest),
+  );
+
+  Rect get plotRect => tester.getRect(plotLayer);
+
+  /// A tap at [fraction] of the painted plot's width, mid-height.
+  Future<void> tapAt(double fraction) async {
+    final rect = plotRect;
+    await tester.tapAt(
+      Offset(rect.left + rect.width * fraction, rect.center.dy),
+    );
+    await tester.pump();
+  }
+
+  /// A horizontal drag from [from] to [to], fractions of the plot's width.
+  Future<void> dragAcross(double from, double to) async {
+    final rect = plotRect;
+    final start = Offset(rect.left + rect.width * from, rect.center.dy);
+    final gesture = await tester.startGesture(start);
+    final end = Offset(rect.left + rect.width * to, rect.center.dy);
+    const steps = 8;
+    for (var i = 1; i <= steps; i++) {
+      await gesture.moveTo(Offset.lerp(start, end, i / steps)!);
+      await tester.pump();
+    }
+    await gesture.up();
+    await tester.pump();
+  }
+}

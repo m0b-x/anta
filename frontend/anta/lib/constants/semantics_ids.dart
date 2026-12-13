@@ -2088,4 +2088,10 @@ abstract final class SemanticsIds {
 
   static const String permissionsPromptContinue = 'permissions-prompt-continue';
   static const String permissionsPromptNotNow = 'permissions-prompt-not-now';
+
+  /// A chart's plot, one node with the range's facts in a sentence
+  /// (`docs/note-charts-specs/plot.md` §8), and the readout's close button,
+  /// which brings it back to the latest value.
+  static const String chartPlot = 'chart-plot';
+  static const String chartReadoutLatest = 'chart-readout-latest';
 }
