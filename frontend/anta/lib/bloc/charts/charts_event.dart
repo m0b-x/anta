@@ -65,17 +65,25 @@ final class ChartsSaveRequested extends ChartsEvent {
 /// screen reader. Both indices count in the list as shown, and [newIndex]
 /// counts with the moved row already taken out, as
 /// `SliverReorderableList.onReorderItem` reports it (`onReorder`'s after its
-/// `if (newIndex > oldIndex) newIndex--`). [done] answers whether the store
-/// took the order.
+/// `if (newIndex > oldIndex) newIndex--`). [id] is the chart the page moved:
+/// the list can be relisted between the press and its turn, and an index
+/// alone would then move whichever row had taken that slot. [done] answers
+/// whether the store took the order.
 final class ChartsReorderRequested extends ChartsEvent {
+  final String id;
   final int oldIndex;
   final int newIndex;
   final Completer<bool>? done;
 
-  const ChartsReorderRequested(this.oldIndex, this.newIndex, {this.done});
+  const ChartsReorderRequested(
+    this.oldIndex,
+    this.newIndex, {
+    required this.id,
+    this.done,
+  });
 
   @override
-  List<Object?> get props => [oldIndex, newIndex];
+  List<Object?> get props => [id, oldIndex, newIndex];
 }
 
 /// The store published its list again ([ChartService.changes]): another

@@ -176,7 +176,7 @@ void main() {
     await robot.pick(SemanticsIds.chartMenuDown);
     await robot.flush();
 
-    expect(charts.events.last, const ChartsReorderRequested(0, 1));
+    expect(charts.events.last, const ChartsReorderRequested(0, 1, id: 'c1'));
     expect(service.reordered.last, ['c2', 'c1', 'c3']);
     expect(robot.topOf('c2'), lessThan(robot.topOf('c1')));
 
@@ -184,7 +184,7 @@ void main() {
     await robot.pick(SemanticsIds.chartMenuUp);
     await robot.flush();
 
-    expect(charts.events.last, const ChartsReorderRequested(1, 0));
+    expect(charts.events.last, const ChartsReorderRequested(1, 0, id: 'c1'));
     expect(service.reordered.last, ['c1', 'c2', 'c3']);
   });
 
@@ -336,7 +336,7 @@ void main() {
 
     perform('c2', toEnd);
     await robot.flush();
-    expect(charts.events.last, const ChartsReorderRequested(1, 2));
+    expect(charts.events.last, const ChartsReorderRequested(1, 2, id: 'c2'));
     expect(service.reordered.last, ['c1', 'c3', 'c2']);
     semantics.dispose();
   });
@@ -390,9 +390,27 @@ void main() {
     await robot.dragBy('c1', 1.6);
     await robot.flush();
 
-    expect(charts.events.last, const ChartsReorderRequested(0, 1));
+    expect(charts.events.last, const ChartsReorderRequested(0, 1, id: 'c1'));
     expect(service.reordered.single, ['c2', 'c1', 'c3']);
     expect(robot.topOf('c2'), lessThan(robot.topOf('c1')));
+  });
+
+  testWidgets('a drag up, and one down across two rows, land where they '
+      'were dropped', (tester) async {
+    final robot = await open(tester);
+
+    await robot.dragBy('c2', -1.6);
+    await robot.flush();
+
+    expect(charts.events.last, const ChartsReorderRequested(1, 0, id: 'c2'));
+    expect(service.reordered.last, ['c2', 'c1', 'c3']);
+
+    await robot.dragBy('c2', 2.6);
+    await robot.flush();
+
+    expect(charts.events.last, const ChartsReorderRequested(0, 2, id: 'c2'));
+    expect(service.reordered.last, ['c1', 'c3', 'c2']);
+    expect(robot.topOf('c3'), lessThan(robot.topOf('c2')));
   });
 
   testWidgets('a write the store refuses is said once, and the list keeps '

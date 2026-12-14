@@ -178,11 +178,12 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
         });
         _answer(done, deleted ?? false);
       case ChartsReorderRequested(
+        :final id,
         :final oldIndex,
         :final newIndex,
         :final done,
       ):
-        final reordered = await _reorder(service, oldIndex, newIndex, emit);
+        final reordered = await _reorder(service, id, oldIndex, newIndex, emit);
         _answer(done, reordered);
       case ChartsSaveRequested(:final chart, :final done):
         final outcome = await _guard(() => service.save(chart));
@@ -239,6 +240,7 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
   /// since the write would only tick every moved row's clock.
   Future<bool> _reorder(
     ChartService service,
+    String id,
     int oldIndex,
     int newIndex,
     Emitter<ChartsState> emit,
@@ -252,6 +254,10 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
         newIndex >= ordered.length) {
       return false;
     }
+    // The list was relisted since the press: the row in that slot is not
+    // the one that was moved, and moving it would reorder a chart nobody
+    // touched. The press is refused and the list shows what the store holds.
+    if (ordered[oldIndex].id != id) return false;
     if (oldIndex == newIndex) return true;
     ordered.insert(newIndex, ordered.removeAt(oldIndex));
     emit(ChartsReady(charts: List.unmodifiable(ordered), full: shown.full));

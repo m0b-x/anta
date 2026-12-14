@@ -142,7 +142,14 @@ class _ChartsPageState extends State<ChartsPage> {
       return;
     }
     final done = Completer<bool>();
-    _charts.add(ChartsReorderRequested(oldIndex, newIndex, done: done));
+    _charts.add(
+      ChartsReorderRequested(
+        oldIndex,
+        newIndex,
+        id: shown[oldIndex].id,
+        done: done,
+      ),
+    );
     await _sayIfRefused(done.future);
   }
 
@@ -183,10 +190,14 @@ class _ChartsPageState extends State<ChartsPage> {
   /// The row's ⋮. Every item is always listed and disabled in place where it
   /// would do nothing, so the menu never changes shape under the finger; on a
   /// chart made by a newer version only Delete is live (§4.2).
-  Future<void> _openMenu(BuildContext anchor, int index) async {
+  Future<void> _openMenu(BuildContext anchor, String id) async {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
+    // By id, not by the index the row was built with: the menu opens on
+    // the list as it is now.
     final shown = _shown;
+    final index = shown.indexWhere((one) => one.id == id);
+    if (index < 0) return;
     final chart = shown[index];
     final readable = chart.isReadable;
     final action = await showFormMenu<_ChartAction>(
@@ -368,7 +379,7 @@ class _ChartsPageState extends State<ChartsPage> {
       onMoveDown: lifted || !readable || index == last
           ? null
           : () => unawaited(_moveBy(index, 1)),
-      onMenu: (anchor) => _openMenu(anchor, index),
+      onMenu: (anchor) => _openMenu(anchor, chart.id),
     );
   }
 
@@ -618,7 +629,12 @@ class _RowTexts extends StatelessWidget {
   final String name;
   final String caption;
 
-  static const String _heldDot = '\u00A0·\u00A0';
+  /// [AppConstants.captionSeparator] with both its spaces held, as
+  /// [_ChartsPageState._captionFor] writes it.
+  static final String _heldDot = AppConstants.captionSeparator.replaceAll(
+    ' ',
+    '\u00A0',
+  );
 
   /// [caption] as drawn in [width]: its held tail ("Thigh · 1 note") when
   /// that fits one line, else free to break after the dot — a run wider
@@ -634,11 +650,14 @@ class _RowTexts extends StatelessWidget {
       ),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
       maxLines: 1,
     )..layout();
     final fits = painter.width <= width;
     painter.dispose();
-    return fits ? caption : caption.replaceAll(_heldDot, '\u00A0· ');
+    return fits
+        ? caption
+        : caption.replaceAll(_heldDot, AppConstants.captionSeparator);
   }
 
   @override

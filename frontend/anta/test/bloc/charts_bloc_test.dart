@@ -459,7 +459,7 @@ void main() {
 
       // `newIndex` counts with the moved row taken out: the first row to
       // the end of three is (0, 2).
-      bloc.add(ChartsReorderRequested(0, 2, done: done));
+      bloc.add(ChartsReorderRequested(0, 2, id: 'a', done: done));
       await pumpEventQueue();
 
       expect(shownIds(), ['b', 'c', 'a']);
@@ -476,7 +476,7 @@ void main() {
     test('a move up is one slot towards the top', () async {
       await open();
 
-      bloc.add(const ChartsReorderRequested(2, 1));
+      bloc.add(const ChartsReorderRequested(2, 1, id: 'c'));
       await pumpEventQueue();
 
       expect(service.reordered.single, ['a', 'c', 'b']);
@@ -489,7 +489,7 @@ void main() {
         service.failure = StateError('the database went away');
         final done = Completer<bool>();
 
-        bloc.add(ChartsReorderRequested(0, 1, done: done));
+        bloc.add(ChartsReorderRequested(0, 1, id: 'a', done: done));
         await pumpEventQueue();
 
         expect(await done.future, isFalse);
@@ -501,7 +501,7 @@ void main() {
       await open();
       final done = Completer<bool>();
 
-      bloc.add(ChartsReorderRequested(1, 1, done: done));
+      bloc.add(ChartsReorderRequested(1, 1, id: 'b', done: done));
       await pumpEventQueue();
 
       expect(await done.future, isTrue);
@@ -512,7 +512,7 @@ void main() {
       await open();
       final done = Completer<bool>();
 
-      bloc.add(ChartsReorderRequested(0, 3, done: done));
+      bloc.add(ChartsReorderRequested(0, 3, id: 'a', done: done));
       await pumpEventQueue();
 
       expect(await done.future, isFalse);
@@ -520,10 +520,47 @@ void main() {
       expect(shownIds(), ['a', 'b', 'c']);
     });
 
+    test('a list relisted since the press: the row in that slot is not '
+        'moved', () async {
+      await open();
+      service.listed = [chartOf('n'), chartOf('a'), chartOf('b'), chartOf('c')];
+      final done = Completer<bool>();
+
+      bloc.add(const ChartsStoreChanged());
+      bloc.add(ChartsReorderRequested(0, 1, id: 'a', done: done));
+      await pumpEventQueue();
+
+      expect(await done.future, isFalse);
+      expect(service.reordered, isEmpty);
+      expect(shownIds(), ['n', 'a', 'b', 'c']);
+    });
+
+    test('a store that changes during the write is listed once the write '
+        'is through', () async {
+      await open();
+      service.reorderGate = Completer<void>();
+      final done = Completer<bool>();
+
+      bloc.add(ChartsReorderRequested(2, 0, id: 'c', done: done));
+      await pumpEventQueue();
+      expect(shownIds(), ['c', 'a', 'b']);
+
+      bloc.add(const ChartsStoreChanged());
+      await pumpEventQueue();
+      expect(shownIds(), ['c', 'a', 'b'], reason: 'the write is not through');
+
+      service.reorderGate!.complete();
+      await pumpEventQueue();
+
+      expect(await done.future, isTrue);
+      expect(service.reordered.single, ['c', 'a', 'b']);
+      expect(shownIds(), ['c', 'a', 'b']);
+    });
+
     test('before the list opened, it writes nothing', () async {
       final done = Completer<bool>();
 
-      bloc.add(ChartsReorderRequested(0, 1, done: done));
+      bloc.add(ChartsReorderRequested(0, 1, id: 'a', done: done));
       await pumpEventQueue();
 
       expect(await done.future, isFalse);
@@ -534,7 +571,7 @@ void main() {
       final done = Completer<bool>();
 
       bloc.add(const ChartsOpened());
-      bloc.add(ChartsReorderRequested(0, 1, done: done));
+      bloc.add(ChartsReorderRequested(0, 1, id: 'a', done: done));
       await bloc.close();
 
       expect(await done.future, isFalse);
