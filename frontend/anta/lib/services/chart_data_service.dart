@@ -352,6 +352,7 @@ class ChartDataService {
       values: days.length,
       undated: result.linesWithoutDate,
       afterToday: reading.afterToday,
+      skipped: result.linesLeftOut,
     );
   }
 
@@ -498,6 +499,7 @@ class ChartDataService {
     for (var at = 0; at < chart.series.length; at++) {
       final notes = <ChartNoteReadings>[];
       var linesWithoutDate = 0;
+      var linesLeftOut = 0;
       CheckPatternProblem? problem;
       // In the chart's note order, which is the order a day's values fold
       // in (I, §4.5).
@@ -506,6 +508,7 @@ class ChartDataService {
         if (read == null) continue;
         notes.add(read.readings);
         linesWithoutDate += read.linesWithoutDate;
+        linesLeftOut += read.linesLeftOut;
         problem ??= read.problem;
       }
       series.add(
@@ -517,6 +520,7 @@ class ChartDataService {
           ),
           linesWithoutDate: linesWithoutDate,
           problem: problem,
+          linesLeftOut: linesLeftOut,
         ),
       );
     }

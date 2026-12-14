@@ -33,14 +33,25 @@ final class NoteChartSeriesRead extends Equatable {
   /// the text it is pointed at.
   final CheckPatternProblem? problem;
 
+  /// Lines on which the key found a value that one of the series' phrases
+  /// left out (BW): the proof, under the value's preview, that a phrase
+  /// does what it was typed for (`dates.md` L41).
+  final int linesLeftOut;
+
   const NoteChartSeriesRead({
     required this.readings,
     required this.linesWithoutDate,
     required this.problem,
+    this.linesLeftOut = 0,
   });
 
   @override
-  List<Object?> get props => [readings, linesWithoutDate, problem];
+  List<Object?> get props => [
+    readings,
+    linesWithoutDate,
+    problem,
+    linesLeftOut,
+  ];
 }
 
 /// Reads a note's text into dated values, one pass for every series of a
@@ -124,7 +135,7 @@ abstract final class NoteChartReader {
           String? kept;
           for (final one in scans) {
             if (one.stopped) continue;
-            if (one.skips(folded)) continue;
+            final leftOut = one.skips(folded);
             switch (one.mode) {
               case ChartSeriesMode.label:
                 one.readLabel(
@@ -132,6 +143,7 @@ abstract final class NoteChartReader {
                   index,
                   day,
                   secondDate,
+                  leftOut: leftOut,
                 );
               case ChartSeriesMode.pattern:
                 one.readPattern(
@@ -140,6 +152,7 @@ abstract final class NoteChartReader {
                   index,
                   day,
                   secondDate,
+                  leftOut: leftOut,
                 );
             }
             if (one.stopped) running--;
@@ -418,6 +431,7 @@ final class _SeriesScan {
 
   final List<ChartReading> _readings = [];
   int _linesWithoutDate = 0;
+  int _linesLeftOut = 0;
   int _ranOutLines = 0;
 
   _SeriesScan(this._matcher)
@@ -443,8 +457,15 @@ final class _SeriesScan {
   /// infinity for it), or one past [ChartMetrics.valueMaxMagnitude], is no
   /// value in either mode, nor a line without a date: no axis can place it
   /// honestly, and the checks' parser stays as it is. A value whose digits
-  /// start at or after [secondDate] is dropped (BV).
-  void readLabel(String blanked, int line, int? day, int? secondDate) {
+  /// start at or after [secondDate] is dropped (BV). A line [leftOut] by a
+  /// phrase gives nothing and is only counted, when it held a value.
+  void readLabel(
+    String blanked,
+    int line,
+    int? day,
+    int? secondDate, {
+    bool leftOut = false,
+  }) {
     final expression = _matcher.expression!;
     if (!blanked.contains(_matcher.label!)) return;
     var any = false;
@@ -460,9 +481,20 @@ final class _SeriesScan {
       final value = CheckNumbers.parse(digits).toDouble();
       if (!_isReading(value)) continue;
       any = true;
-      if (day != null) _readings.add((day: day, value: value, line: line));
+      if (day != null && !leftOut) {
+        _readings.add((day: day, value: value, line: line));
+      }
     }
-    if (any && day == null) _linesWithoutDate++;
+    _account(any, day, leftOut);
+  }
+
+  void _account(bool any, int? day, bool leftOut) {
+    if (!any) return;
+    if (leftOut) {
+      _linesLeftOut++;
+    } else if (day == null) {
+      _linesWithoutDate++;
+    }
   }
 
   static bool _isReading(double value) =>
@@ -471,16 +503,20 @@ final class _SeriesScan {
   /// Pattern mode on [blanked] — the line with its hidden spans gone but its
   /// dates in place, so a pattern may anchor on the date — dropping a value
   /// whose digits lie inside one, or start at or after [secondDate] (BV).
+  /// A line [leftOut] by a phrase is read for its count alone, and never
+  /// spends the pattern's budget: before the count it was never scanned.
   void readPattern(
     String blanked,
     List<NoteChartDate> dates,
     int line,
     int? day,
-    int? secondDate,
-  ) {
+    int? secondDate, {
+    bool leftOut = false,
+  }) {
     final program = _matcher.program!;
     final scan = program.scan(blanked);
     if (scan.ranOut) {
+      if (leftOut) return;
       _ranOutLines++;
       if (_ranOutLines >= CheckMetrics.patternRanOutLimit) {
         problem = CheckPatternProblem.tooSlow;
@@ -495,11 +531,11 @@ final class _SeriesScan {
       if (_inDate(dates, number.start, number.end)) continue;
       if (secondDate != null && number.start >= secondDate) continue;
       any = true;
-      if (day != null) {
+      if (day != null && !leftOut) {
         _readings.add((day: day, value: number.value, line: line));
       }
     }
-    if (any && day == null) _linesWithoutDate++;
+    _account(any, day, leftOut);
   }
 
   NoteChartSeriesRead result(String noteId) => NoteChartSeriesRead(
@@ -509,6 +545,7 @@ final class _SeriesScan {
     ),
     linesWithoutDate: _linesWithoutDate,
     problem: problem,
+    linesLeftOut: _linesLeftOut,
   );
 
   /// A match's value and where its digits lie: the first capture group that

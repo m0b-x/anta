@@ -218,6 +218,51 @@ void main() {
       ]);
     });
 
+    test('write pads dd and MM, not d and M, and reads back what it wrote', () {
+      String write(String format, int year, int month, int day) =>
+          formatOf(format).write(
+            year,
+            month,
+            day,
+            monthName: (month, {required long}) =>
+                (long ? DateFormat.MMMM('en') : DateFormat.MMM('en')).format(
+                  DateTime(2026, month),
+                ),
+          );
+      expect(write('dd.MM.yyyy', 2026, 3, 5), '05.03.2026');
+      expect(write('d.M.yyyy', 2026, 3, 5), '5.3.2026');
+      expect(write('dd.MM.yy', 2007, 3, 5), '05.03.07');
+      expect(write('d  MMM   yyyy', 2026, 3, 5), '5 Mar 2026');
+      expect(write('[dd/MM/yyyy]', 2026, 12, 13), '[13/12/2026]');
+      for (final format in [
+        'dd.MM.yy',
+        'd.M.yyyy',
+        'd  MMM   yyyy',
+        '[dd/MM/yyyy]',
+        'yyyy-MM-dd',
+      ]) {
+        expect(daysIn('${write(format, 2007, 3, 5)} 92.5', format), [
+          dayOf(2007, 3, 5),
+        ], reason: format);
+      }
+    });
+
+    test('a short name\'s own dot gives way to a dot the format writes', () {
+      String write(String format) => formatOf(format).write(
+        2026,
+        12,
+        14,
+        monthName: (month, {required long}) => long ? 'Dezember' : 'Dez.',
+      );
+      expect(write('dd MMM yyyy'), '14 Dez. 2026');
+      expect(write('dd.MMM.yyyy'), '14.Dez.2026');
+      for (final format in ['dd MMM yyyy', 'dd.MMM.yyyy', 'MMM-dd-yyyy']) {
+        expect(daysIn('${write(format)} 92.5', format), [
+          dayOf(2026, 12, 14),
+        ], reason: write(format));
+      }
+    });
+
     test('matchAt answers the span on the folded line', () {
       final format = formatOf('dd.MM.yyyy');
       const line = 'log 13.12.2026 x';

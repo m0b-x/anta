@@ -5136,17 +5136,124 @@
   "@chartAverage": {
     "description": "Chart setup: switch that draws the 7-day average line"
   },
-  "chartDatesLike": "Dates like 03/04",
-  "@chartDatesLike": {
-    "description": "Chart setup: menu row choosing how an all-number date is read; keep 03/04 as written"
+  "chartDates": "Dates",
+  "@chartDates": {
+    "description": "Chart setup row and Dates sheet title: how the chart's dates are written. Names the format, not 'data'"
   },
-  "chartDayFirst": "Day first",
-  "@chartDayFirst": {
-    "description": "Chart setup: 03/04 is the 3rd of April"
+  "chartDatesWrittenAs": "Written as",
+  "@chartDatesWrittenAs": {
+    "description": "Dates sheet: section label over the date formats offered"
   },
-  "chartMonthFirst": "Month first",
-  "@chartMonthFirst": {
-    "description": "Chart setup: 03/04 is March 4th"
+  "chartDatesAny": "Any date",
+  "@chartDatesAny": {
+    "description": "Dates sheet and chart setup: no fixed format, every way of writing a date with a year is read"
+  },
+  "chartDatesAnyCaption": "Every way with a year",
+  "@chartDatesAnyCaption": {
+    "description": "Dates sheet: caption under Any date"
+  },
+  "chartDatesFound": "{count, plural, =0{None found} =1{1 date found} other{{count} dates found}}",
+  "@chartDatesFound": {
+    "description": "Dates sheet: how many dates in the chart's notes are written in this format",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartDatesCounting": "Counting…",
+  "@chartDatesCounting": {
+    "description": "Dates sheet: the count of a format is still being read from the notes"
+  },
+  "chartDatesNoNotes": "No notes yet",
+  "@chartDatesNoNotes": {
+    "description": "Dates sheet: the chart has no notes to count dates in"
+  },
+  "chartDatesNotCounted": "Not counted",
+  "@chartDatesNotCounted": {
+    "description": "Dates sheet: counting the dates failed"
+  },
+  "chartDatesCustom": "Custom",
+  "@chartDatesCustom": {
+    "description": "Dates sheet: the option of a format the person types"
+  },
+  "chartDatesCustomHint": "Format, like dd-MM-yyyy",
+  "@chartDatesCustomHint": {
+    "description": "Dates sheet: hint of the custom format field. Never translate the format dd-MM-yyyy"
+  },
+  "chartDatesCustomExample": "Like {example}",
+  "@chartDatesCustomExample": {
+    "description": "Dates sheet: what the typed format writes, shown as a date",
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "chartDatesLetters": "d day · M month · MMM the month's name · yy or yyyy the year · anything else as written",
+  "@chartDatesLetters": {
+    "description": "Dates sheet: help line on the letters of a format. Never translate the letters d, M, MMM, yy, yyyy"
+  },
+  "chartDateFormatEmpty": "No format yet",
+  "@chartDateFormatEmpty": {
+    "description": "Dates sheet: the custom format field is empty"
+  },
+  "chartDateFormatTooLong": "{max, plural, =1{At most {max} character} other{At most {max} characters}}",
+  "@chartDateFormatTooLong": {
+    "description": "Dates sheet: the custom format is longer than the limit",
+    "placeholders": {
+      "max": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartDateFormatLetter": "Use only the letters d, M and y",
+  "@chartDateFormatLetter": {
+    "description": "Dates sheet: the format holds a letter it does not know. Never translate the letters d, M, y"
+  },
+  "chartDateFormatNoDay": "No day: add d or dd",
+  "@chartDateFormatNoDay": {
+    "description": "Dates sheet: the format has no day. Never translate the letters d, dd"
+  },
+  "chartDateFormatNoMonth": "No month: add M, MM, MMM or MMMM",
+  "@chartDateFormatNoMonth": {
+    "description": "Dates sheet: the format has no month. Never translate the letters M, MM, MMM, MMMM"
+  },
+  "chartDateFormatNoYear": "No year: add yy or yyyy",
+  "@chartDateFormatNoYear": {
+    "description": "Dates sheet: the format has no year. Never translate the letters yy, yyyy"
+  },
+  "chartDateFormatRepeated": "A part is written twice",
+  "@chartDateFormatRepeated": {
+    "description": "Dates sheet: the format has a second day, month or year"
+  },
+  "chartDateFormatTouching": "Put a mark between two numbers, like dd.MM",
+  "@chartDateFormatTouching": {
+    "description": "Dates sheet: two number parts touch (ddMM). Never translate the format dd.MM"
+  },
+  "chartDatesUnreadable": "This date format can't be read",
+  "@chartDatesUnreadable": {
+    "description": "Chart setup hint line: the chart's stored date format is one this version cannot read"
+  },
+  "chartDatesHintLine": "Write lines like {line}",
+  "@chartDatesHintLine": {
+    "description": "Chart setup hint line: a sample note line (date, value, label) the chart reads. The sample is written by the app; never translate it",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "chartDatesHintDate": "Write dates like {date}",
+  "@chartDatesHintDate": {
+    "description": "Chart setup hint line: a sample date the chart reads. The sample is written by the app; never translate it",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
   },
   "chartOpensOn": "Opens on",
   "@chartOpensOn": {
@@ -5257,6 +5364,20 @@
         "format": "decimalPattern"
       }
     }
+  },
+  "chartPreviewSkipped": "{count, plural, =1{1 line left out} other{{count} lines left out}}",
+  "@chartPreviewSkipped": {
+    "description": "Value sheet preview count line: lines holding the value that the leave-out phrases left out",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartSkipHint": "Leave out lines with: plan, goal…",
+  "@chartSkipHint": {
+    "description": "Value sheet: hint of the field listing phrases, comma separated, whose lines the value leaves out"
   },
   "chartSeveralADay": "Several on one day",
   "@chartSeveralADay": {

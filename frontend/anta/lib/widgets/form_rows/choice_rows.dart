@@ -309,6 +309,14 @@ class FormCheckRow extends FormDividedRow {
   final IconData? glyph;
   final String label;
   final String? caption;
+
+  /// Everything [caption] may say, the twin of
+  /// [FormSwitchRow.subtitleTemplates]: the caption is drawn in a
+  /// [FormCaptionSlot] as tall as the tallest of them, so a caption that
+  /// changes after the row is drawn — a count that lands — never moves the
+  /// row or anything under it. Null, or no [caption], leaves the row as it
+  /// always was.
+  final List<String>? captionTemplates;
   final bool checked;
 
   /// Null draws the row at the disabled opacity — all but its [caption],
@@ -335,6 +343,7 @@ class FormCheckRow extends FormDividedRow {
     this.glyph,
     required this.label,
     this.caption,
+    this.captionTemplates,
     required this.checked,
     required this.onChanged,
     this.exclusive = false,
@@ -383,6 +392,7 @@ class FormCheckRow extends FormDividedRow {
         ? _CheckRowLines(
             label: labelText,
             caption: captionText,
+            captionTemplates: captionTemplates,
             enabled: enabled,
           )
         : Padding(
@@ -491,34 +501,52 @@ class _CheckRowLines extends StatelessWidget {
   /// Null wraps as far as the caption needs ([FormPickerRow.captionWraps]).
   final int? captionMaxLines;
 
+  /// [FormCheckRow.captionTemplates].
+  final List<String>? captionTemplates;
+
   const _CheckRowLines({
     required this.label,
     required this.caption,
     this.captionSpan,
     required this.enabled,
     this.captionMaxLines = 2,
+    this.captionTemplates,
   });
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(
-      vertical: RowMetrics.twoLinePadding.vertical / 2,
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        label,
-        const SizedBox(height: RowMetrics.lineGap),
-        // Clamped like a value: a preset's description at 200 % German ran
-        // four lines. A disabled row's caption is its reason, and a reason
-        // cut short says nothing, so it wraps.
-        FormCaption(
-          text: caption,
-          span: captionSpan,
-          maxLines: enabled ? captionMaxLines : null,
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final maxLines = enabled ? captionMaxLines : null;
+    // Clamped like a value: a preset's description at 200 % German ran
+    // four lines. A disabled row's caption is its reason, and a reason
+    // cut short says nothing, so it wraps.
+    final Widget shown = FormCaption(
+      text: caption,
+      span: captionSpan,
+      maxLines: maxLines,
+    );
+    final templates = captionTemplates;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: RowMetrics.twoLinePadding.vertical / 2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          label,
+          const SizedBox(height: RowMetrics.lineGap),
+          if (templates == null)
+            shown
+          else
+            FormCaptionSlot(
+              candidates: [
+                for (final template in templates)
+                  FormCaption(text: template, maxLines: maxLines),
+              ],
+              child: shown,
+            ),
+        ],
+      ),
+    );
+  }
 }

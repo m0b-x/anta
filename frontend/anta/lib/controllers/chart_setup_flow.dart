@@ -20,25 +20,28 @@ import '../widgets/note_picker_dialog.dart';
 /// apart on what the sheet is handed or what a refused write says —
 /// [CheckEditorFlow]'s shape.
 ///
-/// It binds the sheet's three seams to the one door to the notes,
+/// It binds the sheet's four seams to the one door to the notes,
 /// [ChartDataService], so no widget reaches a repository; and what the sheet
 /// hands back goes to the [ChartsBloc] the caller names, the one writer.
 /// Holds no [BuildContext]: each call takes the caller's.
 class ChartSetupFlow {
-  /// The seams default to production's: the data service names the notes and
-  /// reads the preview, and the picker offers the person's own notes only
+  /// The seams default to production's: the data service names the notes,
+  /// reads the preview and counts the dates, and the picker offers the person's own notes only
   /// (M). A test hands fakes.
   ChartSetupFlow({
     ChartNotesResolver? resolveNotes,
     ChartNotePicker? pickNote,
     ChartPreviewReader? readPreview,
+    ChartDateCounter? countDates,
   }) : _resolveNotes = resolveNotes ?? _noteEntries,
        _pickNote = pickNote ?? _pickOwnNote,
-       _readPreview = readPreview ?? _preview;
+       _readPreview = readPreview ?? _preview,
+       _countDates = countDates ?? _dateCounts;
 
   final ChartNotesResolver _resolveNotes;
   final ChartNotePicker _pickNote;
   final ChartPreviewReader _readPreview;
+  final ChartDateCounter _countDates;
 
   /// Whether a sheet this flow asked for is opening or open: a second press
   /// meanwhile — two taps in one frame — opens nothing.
@@ -54,6 +57,9 @@ class ChartSetupFlow {
     ChartSeries series,
     NotesChartSource source,
   ) async => (await ChartDataService.getInstance()).preview(series, source);
+
+  static Future<Map<String, int>> _dateCounts(List<String> noteIds) async =>
+      (await ChartDataService.getInstance()).dateCounts(noteIds);
 
   /// Opens the setup on a new chart — on [fromNote] filled in, from a note's
   /// door — and hands the draft to [charts]. Answers the chart as the store
@@ -129,6 +135,7 @@ class ChartSetupFlow {
         resolveNotes: _resolveNotes,
         pickNote: _pickNote,
         readPreview: _readPreview,
+        countDates: _countDates,
       );
     } finally {
       _open = false;

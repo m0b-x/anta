@@ -602,6 +602,21 @@ date: 13.12.2026
         ),
       );
       expect(valuesOf(read), [92.5]);
+      expect(read.linesLeftOut, 1);
+    });
+
+    test('counts the lines it left out that held a value, once each '
+        '(dates.md L41)', () {
+      final read = readOne('''
+13.12.2026 92.5kg
+14.12.2026 goal 90kg 89kg
+15.12.2026 goal reached
+goal 88kg
+16.12.2026 plan 87kg''', skipping(['goal', 'plan']));
+      expect(valuesOf(read), [92.5]);
+      expect(read.linesLeftOut, 3, reason: 'a phrase with no value is no line');
+      expect(read.linesWithoutDate, 0);
+      expect(readOne('13.12.2026 92.5kg', skipping(['goal'])).linesLeftOut, 0);
     });
   });
 

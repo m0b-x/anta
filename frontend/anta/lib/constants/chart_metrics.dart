@@ -280,6 +280,24 @@ abstract final class ChartMetrics {
   /// The key's hint wraps rather than being cut (German at 2.0).
   static const int keyHintMaxLines = 2;
 
+  /// The leave-out field's characters: every phrase at its longest, with a
+  /// comma and a blank between each two, so the field's own cap never
+  /// cuts what the phrases' formatter would let through.
+  static const int skipFieldMaxLength =
+      maxSkipPhrases * skipPhraseMaxLength + (maxSkipPhrases - 1) * 2;
+
+  /// The value the setup's hint line writes after the day
+  /// (`dates.md` L39): a weight, with a decimal so the app language's mark
+  /// shows how a decimal is written.
+  static const double hintSampleValue = 92.5;
+
+  /// The largest count a Dates option's caption slot is laid out for, so a
+  /// count that lands never makes its row taller (L32).
+  static const int datesCountTemplate = 9999;
+
+  /// Between the Dates sheet's example slot and its letters' help line.
+  static const double datesHelpGap = 4;
+
   /// A value as the sheets write it — the preview's readings, a stored goal:
   /// the app's number format keeps at most two decimals (§4.9).
   static const int valueDecimals = 2;

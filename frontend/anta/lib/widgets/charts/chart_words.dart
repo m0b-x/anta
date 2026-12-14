@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/chart_series_data.dart';
 import '../../models/saved_chart.dart';
 import '../../utils/calendar_check_pattern.dart';
+import '../../utils/note_chart_date_format.dart';
 import 'series_plot_words.dart';
 
 /// A chart's numbers as every chart surface writes them
@@ -125,6 +126,52 @@ String chartPatternProblemText(
   CheckPatternProblem.tooSlow => l10n.calendarCheckPatternTooSlow,
   CheckPatternProblem.ranOut => l10n.chartPatternRanOut,
 };
+
+/// Why a chart's date format is not read, in the Dates sheet's words.
+String chartDateProblemText(
+  AppLocalizations l10n,
+  NoteChartDateProblem problem,
+) => switch (problem) {
+  NoteChartDateProblem.empty => l10n.chartDateFormatEmpty,
+  NoteChartDateProblem.tooLong => l10n.chartDateFormatTooLong(
+    ChartMetrics.dateFormatMaxLength,
+  ),
+  NoteChartDateProblem.unknownLetter => l10n.chartDateFormatLetter,
+  NoteChartDateProblem.missingDay => l10n.chartDateFormatNoDay,
+  NoteChartDateProblem.missingMonth => l10n.chartDateFormatNoMonth,
+  NoteChartDateProblem.missingYear => l10n.chartDateFormatNoYear,
+  NoteChartDateProblem.repeated => l10n.chartDateFormatRepeated,
+  NoteChartDateProblem.touching => l10n.chartDateFormatTouching,
+};
+
+/// The day a format's example is written on (`docs/note-charts-roadmap.md`
+/// §11, BY): today, or the last day of the month before when today's day
+/// could be a month too — so `14.12.2026` and `12/14/2026` never read
+/// alike, and a person sees which number is the day.
+DateTime chartDatesExampleDay(DateTime today) => today.day <= 12
+    ? DateTime(today.year, today.month, 0)
+    : DateTime(today.year, today.month, today.day);
+
+/// [format]'s example — the Dates sheet's options, the setup's Dates row and
+/// its hint line — on [chartDatesExampleDay] of [today], with the month's
+/// name in [locale]'s language (L42). What it writes is always read back as
+/// that day under [format].
+String chartDatesExample(
+  NoteChartDateFormat format,
+  String locale,
+  DateTime today,
+) {
+  final day = chartDatesExampleDay(today);
+  final longName = DateFormat.MMMM(locale);
+  final short = DateFormat.MMM(locale);
+  return format.write(
+    day.year,
+    day.month,
+    day.day,
+    monthName: (month, {required long}) =>
+        (long ? longName : short).format(DateTime(day.year, month)),
+  );
+}
 
 /// A series as it is named everywhere: its own name, or the key it is
 /// found by when it has none (§4.1).

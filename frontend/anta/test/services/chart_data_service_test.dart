@@ -889,6 +889,22 @@ before breakfast: 93.4kg
       },
     );
 
+    test('the preview counts the lines a phrase left out (L41)', () async {
+      final noteId = await seedNote('''
+12.12.2026 92.6kg
+13.12.2026 goal 90kg
+13.12.2026 92.5kg
+''');
+      final preview = await build().preview(
+        const ChartSeries(key: 'kg', skip: ['goal']),
+        NotesChartSource(noteIds: [noteId]),
+      );
+      expect(preview, isA<ChartPreviewFound>());
+      final found = preview as ChartPreviewFound;
+      expect(found.values, 2);
+      expect(found.skipped, 1);
+    });
+
     test('a key the guard refuses is the preview\'s problem', () async {
       final noteId = await seedNote('13.12.2026 92.5kg');
       final service = build();

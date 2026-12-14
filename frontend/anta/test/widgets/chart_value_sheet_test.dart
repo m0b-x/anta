@@ -168,15 +168,18 @@ void main() {
         : ('Bezeichnung', 'Muster');
     final preview = _FakePreview()..answer = _found(5);
     await open(tester, preview: preview, locale: locale, scale: scale);
+    // Against the body's top, so a scroll that brings the mode row back
+    // into view is not taken for a move: the focused key reveals the
+    // preview, and at de 2.0 that scrolls Found by under the header.
+    Offset body() => tester.getTopLeft(byId(SemanticsIds.chartValueName));
     Map<String, Object> rects() => {
-      SemanticsIds.chartValueKey: tester.getTopLeft(
-        field(SemanticsIds.chartValueKey),
-      ),
+      SemanticsIds.chartValueKey:
+          tester.getTopLeft(field(SemanticsIds.chartValueKey)) - body(),
       for (final id in [
         SemanticsIds.chartValuePreview,
         SemanticsIds.chartValueFold,
       ])
-        id: tester.getRect(byId(id)),
+        id: tester.getRect(byId(id)).shift(-body()),
     };
     final before = rects();
     final asked = preview.asked.length;
@@ -187,6 +190,8 @@ void main() {
     await type(tester, SemanticsIds.chartValueKey, '');
     await tester.pumpAndSettle();
     final blank = rects();
+    await tester.ensureVisible(byId(SemanticsIds.chartValueMode));
+    await tester.pumpAndSettle();
     await pick(tester, SemanticsIds.chartValueMode, label);
     await type(tester, SemanticsIds.chartValueKey, '');
     await tester.pumpAndSettle();
@@ -198,11 +203,16 @@ void main() {
       final preview = _FakePreview()..answer = _found(5);
       final outcome = await open(tester, preview: preview);
 
+      // The menu and the swatch first: the fields' own reveals scroll the
+      // body, and the swatches stand under the fold (dates.md §4).
+      await pick(tester, SemanticsIds.chartValueFold, 'Average');
+      await tester.ensureVisible(byId(SemanticsIds.chartValueColour(2)));
+      await tester.pumpAndSettle();
+      await tester.tap(byId(SemanticsIds.chartValueColour(2)));
+      await tester.pumpAndSettle();
       await type(tester, SemanticsIds.chartValueName, ' Body weight ');
       await type(tester, SemanticsIds.chartValueKey, ' kgs ');
       await type(tester, SemanticsIds.chartValueGoal, '88,5');
-      await pick(tester, SemanticsIds.chartValueFold, 'Average');
-      await tester.tap(byId(SemanticsIds.chartValueColour(2)));
       await tester.pumpAndSettle();
       await done(tester);
 
@@ -657,14 +667,18 @@ void main() {
         );
       }
 
+      // The swatches stand under the fold since the leave-out row came
+      // (dates.md §4).
+      await tester.ensureVisible(byId(SemanticsIds.chartValueColour(0)));
+      await tester.pumpAndSettle();
       await tester.tap(byId(SemanticsIds.chartValueColour(0)));
       await tester.pumpAndSettle();
       expect(swatch(tester, 1).flagsCollection.isSelected, Tristate.isTrue);
 
-      await type(tester, SemanticsIds.chartValueName, 'Reps');
-      await type(tester, SemanticsIds.chartValueKey, 'reps');
       await tester.tap(byId(SemanticsIds.chartValueColour(3)));
       await tester.pumpAndSettle();
+      await type(tester, SemanticsIds.chartValueName, 'Reps');
+      await type(tester, SemanticsIds.chartValueKey, 'reps');
       await done(tester);
       expect(outcome.result!.colour, 3);
     });
@@ -683,26 +697,108 @@ void main() {
     });
   });
 
-  group('the keyboard', () {
-    testWidgets('the key\'s focus keeps it and the preview above a 300 dp '
-        'keyboard on 360 × 780', (tester) async {
+  group('leave out (dates.md §4)', () {
+    TextEditingController skip(WidgetTester tester) =>
+        controllerOf(tester, SemanticsIds.chartValueSkip);
+
+    testWidgets('opens with the phrases joined, and the draft trims, drops '
+        'empties and repeats', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: _weight.copyWith(skip: const ['goal', 'plan']),
+        preview: _FakePreview(),
+      );
+      expect(skip(tester).text, 'goal, plan');
+      await type(
+        tester,
+        SemanticsIds.chartValueSkip,
+        ' goal ,, Plan , estimate,plan,  , GOAL',
+      );
+      await tester.pumpAndSettle();
+      await done(tester);
+      expect(outcome.result!.skip, ['goal', 'Plan', 'estimate']);
+    });
+
+    testWidgets('a ninth phrase and a 33rd character are refused as typed', (
+      tester,
+    ) async {
+      await open(tester, preview: _FakePreview());
+      const eight = 'a, b, c, d, e, f, g, h';
+      await type(tester, SemanticsIds.chartValueSkip, eight);
+      expect(skip(tester).text, eight);
+      await type(tester, SemanticsIds.chartValueSkip, '$eight, i');
+      expect(skip(tester).text, eight);
+      await type(tester, SemanticsIds.chartValueSkip, '$eight,');
+      expect(
+        skip(tester).text,
+        '$eight,',
+        reason: 'an empty ninth is no phrase',
+      );
+
+      final long = 'x' * ChartMetrics.skipPhraseMaxLength;
+      await type(tester, SemanticsIds.chartValueSkip, long);
+      expect(skip(tester).text, long);
+      await type(tester, SemanticsIds.chartValueSkip, '${long}y');
+      expect(skip(tester).text, long);
+      expect(ChartMetrics.skipFieldMaxLength, 270);
+    });
+
+    testWidgets('a keystroke reads the preview again after 250 ms, and the '
+        'box does not move', (tester) async {
       final preview = _FakePreview()..answer = _found(5);
       await open(tester, preview: preview);
-      await tester.tap(field(SemanticsIds.chartValueKey));
+      final box = previewRect(tester);
+      expect(preview.asked, hasLength(1));
+      await type(tester, SemanticsIds.chartValueSkip, 'go');
+      await tester.pump(const Duration(milliseconds: 200));
+      await type(tester, SemanticsIds.chartValueSkip, 'goal');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(preview.asked, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(preview.asked, hasLength(2));
+      expect(preview.asked.last.skip, ['goal']);
+      await tester.pumpAndSettle();
+      expect(previewRect(tester), box);
+    });
+
+    testWidgets('the count line says how many lines were left out, only when '
+        'some were', (tester) async {
+      final preview = _FakePreview()
+        ..answer = const ChartPreviewFound(readings: [], values: 3, skipped: 2);
+      await open(tester, preview: preview);
+      expect(find.text('3 values · 2 lines left out'), findsOneWidget);
+      preview.answer = const ChartPreviewFound(values: 3);
+      await type(tester, SemanticsIds.chartValueSkip, 'x');
+      await tester.pump(ChartMetrics.previewDebounce);
+      await tester.pumpAndSettle();
+      expect(find.text('3 values'), findsOneWidget);
+    });
+
+    testWidgets('its focus keeps it and the whole preview above a 300 dp '
+        'keyboard', (tester) async {
+      final preview = _FakePreview()..answer = _found(5);
+      await open(tester, preview: preview);
+      await tester.tap(field(SemanticsIds.chartValueSkip));
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
       const top = 780.0 - 300;
-      final key = tester.getRect(byId(SemanticsIds.chartValueKey));
+      final row = tester.getRect(byId(SemanticsIds.chartValueSkip));
       final box = previewRect(tester);
       final header = tester.getRect(byId(SemanticsIds.chartValueClose));
       expect(box.bottom, lessThanOrEqualTo(top + 0.5));
-      expect(key.top, greaterThanOrEqualTo(header.bottom));
-      expect(key.bottom, lessThanOrEqualTo(box.top));
-    });
+      expect(row.top, greaterThanOrEqualTo(header.bottom));
+      expect(row.bottom, lessThanOrEqualTo(box.top));
 
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the keyboard', () {
     testWidgets('the key does not move on the first keystroke, de at 1.3', (
       tester,
     ) async {
@@ -740,6 +836,28 @@ void main() {
   // Last in the file: the real fonts stay loaded for every test after them.
   group('real fonts', () {
     setUpAll(loadGoldenFonts);
+
+    // With real fonts: the key's top to the preview's bottom is 343 dp of
+    // the 347.6 a 300 dp keyboard leaves at 1.0 (dates.md §4), which the
+    // test font's taller lines would not fit.
+    testWidgets('the key\'s focus keeps it and the preview above a 300 dp '
+        'keyboard on 360 × 780', (tester) async {
+      final preview = _FakePreview()..answer = _found(5);
+      await open(tester, preview: preview);
+      await tester.tap(field(SemanticsIds.chartValueKey));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      const top = 780.0 - 300;
+      final key = tester.getRect(byId(SemanticsIds.chartValueKey));
+      final box = previewRect(tester);
+      final header = tester.getRect(byId(SemanticsIds.chartValueClose));
+      expect(box.bottom, lessThanOrEqualTo(top + 0.5));
+      expect(key.top, greaterThanOrEqualTo(header.bottom));
+      expect(key.bottom, lessThanOrEqualTo(box.top));
+    });
 
     testWidgets('de at 2.0 on 360 × 780: no text is cut — the count on its '
         'three lines, the key\'s hint on two', (tester) async {

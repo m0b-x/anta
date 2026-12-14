@@ -13,8 +13,11 @@ import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/saved_chart.dart';
+import 'package:anta/utils/note_chart_date_format.dart';
+import 'package:anta/widgets/chart_dates_sheet.dart';
 import 'package:anta/widgets/chart_setup_sheet.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
+import 'package:anta/widgets/charts/chart_words.dart' show chartDatesExample;
 import 'package:anta/widgets/form_rows.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -80,6 +83,19 @@ NoteMetadata _note(String id, String title) => NoteMetadata(
 Future<ChartPreview> _preview(ChartSeries series, NotesChartSource source) =>
     Future.value(const ChartPreviewFound());
 
+/// The dates seam: records every question and answers with [counts].
+class _FakeDateCounts {
+  final List<List<String>> asked = [];
+  Map<String, int> counts = {
+    for (final format in NoteChartDateFormat.premade) format: 0,
+  };
+
+  Future<Map<String, int>> call(List<String> noteIds) {
+    asked.add(noteIds);
+    return Future.value(counts);
+  }
+}
+
 final _stored = SavedChart(
   id: 'c1',
   name: 'Weight',
@@ -113,9 +129,11 @@ void main() {
 
   late _FakeNotes notes;
   late _FakePicker picker;
+  late _FakeDateCounts dateCounts;
   setUp(() {
     notes = _FakeNotes(Map.of(_known));
     picker = _FakePicker();
+    dateCounts = _FakeDateCounts();
   });
 
   Future<_Outcome> open(
@@ -155,6 +173,7 @@ void main() {
                   resolveNotes: notes.call,
                   pickNote: picker.call,
                   readPreview: _preview,
+                  countDates: dateCounts.call,
                 );
                 outcome.returned = true;
               },
@@ -190,6 +209,53 @@ void main() {
   Future<void> pick(WidgetTester tester, String id, String item) async {
     await tap(tester, byId(id));
     await tester.tap(find.text(item).last);
+    await tester.pumpAndSettle();
+  }
+
+  /// [format]'s example as the Dates row and the hint line write it today.
+  String example(String format, {String locale = 'en'}) => chartDatesExample(
+    NoteChartDateFormat.compile(format).format!,
+    locale,
+    DateTime.now(),
+  );
+
+  String? datesValue(WidgetTester tester) => tester
+      .widget<FormPickerRow>(
+        find.ancestor(
+          of: byId(SemanticsIds.chartSetupDates),
+          matching: find.byType(FormPickerRow),
+        ),
+      )
+      .value;
+
+  FormCaption hintOf(WidgetTester tester) => tester.widget<FormCaption>(
+    find.descendant(
+      of: byId(SemanticsIds.chartSetupHint),
+      matching: find.byType(FormCaption),
+    ),
+  );
+
+  /// The count each premade option of an open Dates sheet shows.
+  List<String?> countsShown(WidgetTester tester) => [
+    for (var i = 0; i < NoteChartDateFormat.premade.length; i++)
+      tester
+          .widget<FormCheckRow>(
+            find.ancestor(
+              of: byId(SemanticsIds.chartDatesPremade(i)),
+              matching: find.byType(FormCheckRow),
+            ),
+          )
+          .caption,
+  ];
+
+  /// Opens the Dates sheet, chooses the option [id] and takes it with Done.
+  Future<void> chooseDates(WidgetTester tester, String id) async {
+    await tap(tester, byId(SemanticsIds.chartSetupDates));
+    await tester.ensureVisible(byId(id));
+    await tester.pumpAndSettle();
+    await tester.tap(byId(id));
+    await tester.pumpAndSettle();
+    await tester.tap(byId(SemanticsIds.chartDatesDone));
     await tester.pumpAndSettle();
   }
 
@@ -607,13 +673,14 @@ void main() {
     });
   });
 
-  testWidgets('the switch and both menus write the draft', (tester) async {
+  testWidgets('the switch, the Dates sheet and the range menu write the '
+      'draft', (tester) async {
     final outcome = await open(tester, initial: _stored);
     await tap(tester, byId(SemanticsIds.chartSetupAverage));
-    await pick(tester, SemanticsIds.chartSetupDateOrder, 'Month first');
+    await chooseDates(tester, SemanticsIds.chartDatesPremade(3));
     await pick(tester, SemanticsIds.chartSetupRange, '6 months');
     expect(find.text('6M'), findsOneWidget);
-    expect(find.text('Month first'), findsOneWidget);
+    expect(datesValue(tester), example('MM/dd/yyyy'));
 
     await tap(tester, byId(SemanticsIds.chartSetupSave));
     expect(
@@ -629,20 +696,195 @@ void main() {
     );
   });
 
-  testWidgets('a format the row does not offer shows as day first and is '
-      'saved untouched (§11, S9)', (tester) async {
-    final held = _stored.copyWith(
-      source: const NotesChartSource(
-        noteIds: ['a', 'b', 'c'],
-        dates: 'yyyy-MM-dd',
-      ),
-    );
-    final outcome = await open(tester, initial: held);
-    expect(find.text('Day first'), findsOneWidget);
+  group('Dates (dates.md §2)', () {
+    testWidgets('the row shows Any date and each example, at one height, '
+        'and the rows under it stay put', (tester) async {
+      await open(tester, initial: _stored);
+      expect(datesValue(tester), 'Any date');
+      final height = tester.getSize(byId(SemanticsIds.chartSetupDates)).height;
+      // Opens on stands right under the Dates row (dates.md §8).
+      double opensOnGap() =>
+          tester.getRect(byId(SemanticsIds.chartSetupRange)).top -
+          tester.getRect(byId(SemanticsIds.chartSetupDates)).bottom;
+      final gap = opensOnGap();
+      for (var i = 0; i < NoteChartDateFormat.premade.length; i++) {
+        await chooseDates(tester, SemanticsIds.chartDatesPremade(i));
+        expect(datesValue(tester), example(NoteChartDateFormat.premade[i]));
+        expect(
+          tester.getSize(byId(SemanticsIds.chartSetupDates)).height,
+          height,
+        );
+        expect(opensOnGap(), gap);
+      }
+      await tap(tester, byId(SemanticsIds.chartSetupDates));
+      await tester.tap(byId(SemanticsIds.chartDatesCustom));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: byId(SemanticsIds.chartDatesCustomField),
+          matching: find.byType(EditableText),
+        ),
+        'dd-MM-yyyy',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(byId(SemanticsIds.chartDatesDone));
+      await tester.pumpAndSettle();
+      expect(datesValue(tester), example('dd-MM-yyyy'));
+      expect(tester.getSize(byId(SemanticsIds.chartSetupDates)).height, height);
+    });
 
-    await pick(tester, SemanticsIds.chartSetupRange, '6 months');
-    await tap(tester, byId(SemanticsIds.chartSetupSave));
-    expect(outcome.result, held.copyWith(range: ChartRange.m6));
+    testWidgets('a stored custom format shows its example and is saved '
+        'untouched', (tester) async {
+      final held = _stored.copyWith(
+        source: const NotesChartSource(
+          noteIds: ['a', 'b', 'c'],
+          dates: 'd-M-yyyy',
+        ),
+      );
+      final outcome = await open(tester, initial: held);
+      expect(datesValue(tester), example('d-M-yyyy'));
+
+      await pick(tester, SemanticsIds.chartSetupRange, '6 months');
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result, held.copyWith(range: ChartRange.m6));
+    });
+
+    testWidgets('it drops focus, opens one sheet on a double tap, and a '
+        'cancel keeps the form clean', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: _stored,
+        surface: const Size(360, 780),
+      );
+      nameField(tester).focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(byId(SemanticsIds.chartSetupDates));
+      await tester.pumpAndSettle();
+      await tester.tap(byId(SemanticsIds.chartSetupDates));
+      await tester.tap(byId(SemanticsIds.chartSetupDates), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChartDatesSheet), findsOneWidget);
+      expect(nameField(tester).focusNode.hasFocus, isFalse);
+      expect(dateCounts.asked, hasLength(1));
+
+      await tester.tap(byId(SemanticsIds.chartDatesClose));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChartDatesSheet), findsNothing);
+      await tester.tap(byId(SemanticsIds.chartSetupClose));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('a format chosen marks the form dirty', (tester) async {
+      await open(tester, initial: _stored);
+      await chooseDates(tester, SemanticsIds.chartDatesPremade(0));
+      await tester.tap(byId(SemanticsIds.chartSetupClose));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('the counts are asked for with the chart\'s notes, and not '
+        'at all with none', (tester) async {
+      dateCounts.counts = {
+        for (final format in NoteChartDateFormat.premade) format: 0,
+        'dd.MM.yyyy': 38,
+      };
+      await open(tester, initial: _stored);
+      await tap(tester, byId(SemanticsIds.chartSetupDates));
+      expect(dateCounts.asked, [
+        ['a', 'b', 'c'],
+      ]);
+      expect(countsShown(tester), [
+        '38 dates found',
+        for (var i = 1; i < NoteChartDateFormat.premade.length; i++)
+          'None found',
+      ]);
+    });
+
+    testWidgets('a chart with no notes counts nothing', (tester) async {
+      await open(tester);
+      await tap(tester, byId(SemanticsIds.chartSetupDates));
+      expect(dateCounts.asked, isEmpty);
+      expect(countsShown(tester), everyElement('No notes yet'));
+    });
+
+    testWidgets('the hint line writes a line for a label, a date for a '
+        'pattern or no value, in the chart\'s format', (tester) async {
+      await open(tester, initial: _stored);
+      expect(
+        hintOf(tester).text,
+        'Write lines like ${example('dd.MM.yyyy')} 92.5 kg',
+      );
+      await chooseDates(tester, SemanticsIds.chartDatesPremade(4));
+      expect(
+        hintOf(tester).text,
+        'Write lines like ${example('yyyy-MM-dd')} 92.5 kg',
+      );
+    });
+
+    testWidgets('a value found by a pattern, or none, gives a date', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        initial: _stored.copyWith(
+          series: const [
+            ChartSeries(
+              name: 'Weight',
+              mode: ChartSeriesMode.pattern,
+              key: r'(\d+)kg',
+            ),
+          ],
+        ),
+      );
+      expect(hintOf(tester).text, 'Write dates like ${example('dd.MM.yyyy')}');
+      await tap(tester, byId(SemanticsIds.chartSetupValueRemove(0)));
+      expect(hintOf(tester).text, 'Write dates like ${example('dd.MM.yyyy')}');
+    });
+
+    testWidgets('German writes the sample with its decimal comma', (
+      tester,
+    ) async {
+      await open(tester, initial: _stored, locale: const Locale('de'));
+      expect(
+        hintOf(tester).text,
+        'Zeilen so schreiben: ${example('dd.MM.yyyy', locale: 'de')} 92,5 kg',
+      );
+    });
+
+    testWidgets('a stored format this build cannot read reads in error '
+        '(L44)', (tester) async {
+      await open(
+        tester,
+        initial: _stored.copyWith(
+          source: const NotesChartSource(
+            noteIds: ['a', 'b', 'c'],
+            dates: 'ddMMyyyy',
+          ),
+        ),
+      );
+      final error = Theme.of(
+        tester.element(find.byType(ChartSetupSheet)),
+      ).colorScheme.error;
+      final row = tester.widget<FormPickerRow>(
+        find.ancestor(
+          of: byId(SemanticsIds.chartSetupDates),
+          matching: find.byType(FormPickerRow),
+        ),
+      );
+      expect(row.value, 'ddMMyyyy');
+      expect(row.valueColor, error);
+      expect(hintOf(tester).text, "This date format can't be read");
+      expect(hintOf(tester).error, isTrue);
+    });
+
+    testWidgets('chart-setup-date-order is gone', (tester) async {
+      await open(tester, initial: _stored);
+      expect(byId('chart-setup-date-order'), findsNothing);
+      expect(byId(SemanticsIds.chartSetupDates), findsOneWidget);
+    });
   });
 
   testWidgets('focus is dropped before each menu, the picker and a value\'s '
@@ -655,16 +897,11 @@ void main() {
       expect(nameField(tester).focusNode.hasFocus, isTrue);
     }
 
-    for (final id in [
-      SemanticsIds.chartSetupDateOrder,
-      SemanticsIds.chartSetupRange,
-    ]) {
-      await focusName();
-      await tap(tester, byId(id));
-      expect(nameField(tester).focusNode.hasFocus, isFalse, reason: id);
-      await tester.tapAt(const Offset(10, 10));
-      await tester.pumpAndSettle();
-    }
+    await focusName();
+    await tap(tester, byId(SemanticsIds.chartSetupRange));
+    expect(nameField(tester).focusNode.hasFocus, isFalse);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
 
     await focusName();
     await tap(tester, byId(SemanticsIds.chartSetupAddNote));

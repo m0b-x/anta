@@ -1,0 +1,46 @@
+# Weight's Dates sheet (dates.md §3, S10): the setup's Dates row opens the
+# sheet on Any date; dd.MM.yyyy, the first premade format, counts the
+# fixture's dated lines; chosen and taken with Done, the row shows its
+# example. Opened again, Custom: ddMMyyyy is refused in words and holds
+# Done; dd-MM-yyyy reads, and Done takes it; Save.
+# - The fixture writes `dd.mm.yyyy` lines, so the first premade row's
+#   caption is a count of found dates, never "None found".
+# - An example is written on today, or on the month before's last day
+#   while today's day is 12 or less (BY), so a value is matched by its
+#   shape, never by a date.
+# - Done held is proved by the sheet still standing after the tap.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+tap id:chart-edit --settle 700
+wait id:chart-setup-dates
+text id:chart-setup-dates --match "Any date"
+tap id:chart-setup-dates --settle 700
+wait id:chart-dates-premade-0
+expect "dates found" --timeout 15
+tap id:chart-dates-premade-0
+tap id:chart-dates-done
+wait id:chart-dates-done --gone
+text id:chart-setup-dates --match '\d\d\.\d\d\.\d{4}'
+shot 08_dates_row
+tap id:chart-setup-dates --settle 700
+wait id:chart-dates-custom
+tap id:chart-dates-custom
+type "ddMMyyyy"
+text id:chart-dates-custom-example --match "Put a mark"
+tap id:chart-dates-done
+expect id:chart-dates-custom-field
+type "dd-MM-yyyy" --replace
+text id:chart-dates-custom-example --match '\d\d-\d\d-\d{4}'
+shot 08_custom
+tap id:chart-dates-done
+wait id:chart-dates-done --gone
+text id:chart-setup-dates --match '\d\d-\d\d-\d{4}'
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+errors

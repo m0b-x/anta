@@ -127,7 +127,7 @@ final class NoteChartDateFormat {
           year = true;
       }
       if (seen) return (format: null, problem: NoteChartDateProblem.repeated);
-      parts.add(_Part(kind));
+      parts.add(_Part(kind, width: width));
       at = end;
     }
     closeLiteral();
@@ -240,6 +240,50 @@ final class NoteChartDateFormat {
     return (start: start, end: at, day: day);
   }
 
+  /// The day [year]-[month]-[day] as this format writes it — what the Dates
+  /// sheet shows as an example, so it is always a date [matchAt] reads back.
+  ///
+  /// `d` and `M` are unpadded, `dd` and `MM` two digits; `MMM` takes
+  /// [monthName]'s short name, `MMMM` its long one, which the caller gives
+  /// in the app's language since this file stays free of `intl`. A short
+  /// name's own `.` is dropped where the format writes a `.` next, as
+  /// [matchAt] leaves it to the format there; a blank is one space.
+  String write(
+    int year,
+    int month,
+    int day, {
+    required String Function(int month, {required bool long}) monthName,
+  }) {
+    final out = StringBuffer();
+    for (var i = 0; i < _parts.length; i++) {
+      final part = _parts[i];
+      switch (part.kind) {
+        case _Kind.day:
+          out.write(_padded(day, part.width));
+        case _Kind.month:
+          out.write(_padded(month, part.width));
+        case _Kind.monthName:
+          var name = monthName(month, long: part.width == 4);
+          if (_nextIsDot(i) && name.endsWith('.')) {
+            name = name.substring(0, name.length - 1);
+          }
+          out.write(name);
+        case _Kind.shortYear:
+          out.write(_padded(year % 100, 2));
+        case _Kind.year:
+          out.write(_padded(year, 4));
+        case _Kind.blank:
+          out.write(' ');
+        case _Kind.literal:
+          out.write(part.text);
+      }
+    }
+    return out.toString();
+  }
+
+  static String _padded(int value, int width) =>
+      value.toString().padLeft(width, '0');
+
   bool _nextIsDot(int index) {
     if (index + 1 >= _parts.length) return false;
     final next = _parts[index + 1];
@@ -260,14 +304,16 @@ final class NoteChartDateFormat {
 
 enum _Kind { day, month, monthName, shortYear, year, blank, literal }
 
-/// One part of a compiled format; [text] is a literal's characters.
+/// One part of a compiled format; [text] is a literal's characters, [width]
+/// how many letters wrote a day, month or year part.
 final class _Part {
   final _Kind kind;
   final String? text;
+  final int width;
 
-  const _Part(this.kind) : text = null;
+  const _Part(this.kind, {this.width = 0}) : text = null;
 
-  const _Part.literal(String this.text) : kind = _Kind.literal;
+  const _Part.literal(String this.text) : kind = _Kind.literal, width = 0;
 
   bool get _numeric =>
       kind == _Kind.day ||

@@ -40,15 +40,19 @@ final class ChartPreviewFound extends ChartPreview {
   /// Values dated after today, which the chart leaves out (W).
   final int afterToday;
 
+  /// Lines whose value one of the series' phrases left out (BW, L41).
+  final int skipped;
+
   const ChartPreviewFound({
     this.readings = const [],
     this.values = 0,
     this.undated = 0,
     this.afterToday = 0,
+    this.skipped = 0,
   });
 
   @override
-  List<Object?> get props => [readings, values, undated, afterToday];
+  List<Object?> get props => [readings, values, undated, afterToday, skipped];
 }
 
 /// The pattern cannot be read, or ran out of its budget on the notes'

@@ -1,6 +1,6 @@
 # The note charts suite for `qa pass charts` (issue #2, S8a): the drawer's
-# Charts, a chart's page, the setup and a value's sheet, the two doors from
-# a note. Every flow starts from a fresh charts.json seed on the folder root
+# Charts, a chart's page, the setup, a value's sheet and the Dates sheet
+# (S10), the two doors from a note. Every flow starts from a fresh charts.json seed on the folder root
 # — the folder "Body log" with Weight (335 daily lines over a year,
 # `- [x] dd.mm.yyyy :NN.Nkg`, the newest today at 92.5, then 92.9, 93.1, a
 # missed day, 92.8, 92.7), Measurements (twenty `chest … waist …` lines

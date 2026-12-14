@@ -4193,13 +4193,110 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartAverage => 'Media pe 7 zile';
 
   @override
-  String get chartDatesLike => 'Date ca 03/04';
+  String get chartDates => 'Formatul datei';
 
   @override
-  String get chartDayFirst => 'Ziua întâi';
+  String get chartDatesWrittenAs => 'Scrise ca';
 
   @override
-  String get chartMonthFirst => 'Luna întâi';
+  String get chartDatesAny => 'Orice dată';
+
+  @override
+  String get chartDatesAnyCaption => 'Orice scriere cu an';
+
+  @override
+  String chartDatesFound(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString găsite',
+      few: '$countString găsite',
+      one: '$countString găsită',
+      zero: 'Niciuna găsită',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartDatesCounting => 'Se numără…';
+
+  @override
+  String get chartDatesNoNotes => 'Încă nicio notiță';
+
+  @override
+  String get chartDatesNotCounted => 'Nenumărate';
+
+  @override
+  String get chartDatesCustom => 'Personalizat';
+
+  @override
+  String get chartDatesCustomHint => 'Format, de pildă dd-MM-yyyy';
+
+  @override
+  String chartDatesCustomExample(String example) {
+    return 'De pildă $example';
+  }
+
+  @override
+  String get chartDatesLetters =>
+      'd ziua · M luna · MMM numele lunii · yy sau yyyy anul · restul așa cum e scris';
+
+  @override
+  String get chartDateFormatEmpty => 'Încă niciun format';
+
+  @override
+  String chartDateFormatTooLong(int max) {
+    final intl.NumberFormat maxNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String maxString = maxNumberFormat.format(max);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      max,
+      locale: localeName,
+      other: 'Cel mult $maxString de caractere',
+      few: 'Cel mult $maxString caractere',
+      one: 'Cel mult $maxString caracter',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartDateFormatLetter => 'Doar literele d, M și y';
+
+  @override
+  String get chartDateFormatNoDay => 'Lipsește ziua: adaugă d sau dd';
+
+  @override
+  String get chartDateFormatNoMonth =>
+      'Lipsește luna: adaugă M, MM, MMM sau MMMM';
+
+  @override
+  String get chartDateFormatNoYear => 'Lipsește anul: adaugă yy sau yyyy';
+
+  @override
+  String get chartDateFormatRepeated => 'O parte apare de două ori';
+
+  @override
+  String get chartDateFormatTouching =>
+      'Pune un semn între două numere, de pildă dd.MM';
+
+  @override
+  String get chartDatesUnreadable => 'Acest format de dată nu poate fi citit';
+
+  @override
+  String chartDatesHintLine(String line) {
+    return 'Scrie rândurile așa: $line';
+  }
+
+  @override
+  String chartDatesHintDate(String date) {
+    return 'Scrie datele așa: $date';
+  }
 
   @override
   String get chartOpensOn => 'Se deschide cu';
@@ -4308,6 +4405,25 @@ class AppLocalizationsRo extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String chartPreviewSkipped(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de rânduri omise',
+      few: '$countString rânduri omise',
+      one: '$countString rând omis',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartSkipHint => 'Omite rândurile cu: plan, țintă…';
 
   @override
   String get chartSeveralADay => 'Mai multe într-o zi';
