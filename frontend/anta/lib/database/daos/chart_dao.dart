@@ -123,36 +123,52 @@ class ChartDao extends DatabaseAccessor<AppDatabase> with _$ChartDaoMixin {
     });
   }
 
-  /// Rewrites the display order to match [orderedIds], in one transaction
-  /// ([VocabularyDao.reorderVocabularies]'s shape): a row whose position did
-  /// not change is left alone, and only the position column is written, so a
-  /// payload this build cannot read keeps its bytes (Z).
+  /// Puts the live rows named in [orderedIds] in that order, in one
+  /// transaction and under one stamp. They are dealt the positions they
+  /// already hold between them, lowest first, so a row is written only when
+  /// its own position changes: two neighbours swapped are two writes however
+  /// long the list is and whatever gaps old deletes left in it, and a row
+  /// the caller did not name — a chart a pull merged in after the list was
+  /// read — keeps its place. Counting positions from zero instead rewrote
+  /// every row after a gap, and each rewrite is a row another device's edit
+  /// can lose to. Two held positions that tie are spread upwards first, or
+  /// the order asked for would rest on the id tie-break.
   ///
-  /// Positions count only the live rows found: an id that is gone or
-  /// tombstoned is skipped without shifting the rows after it, and is never
-  /// brought back.
+  /// Only the position column is written, so a payload this build cannot
+  /// read keeps its bytes (Z). An id that is gone or tombstoned is skipped
+  /// and never brought back; one named twice counts where it is first named.
   Future<void> reorderCharts(List<String> orderedIds) {
     return transaction(() async {
+      final named = <String>{};
+      final live = <ChartRow>[];
+      for (final id in orderedIds) {
+        if (!named.add(id)) continue;
+        final existing = await _byId(id);
+        if (existing == null || existing.isDeleted) continue;
+        live.add(existing);
+      }
+      final slots = [for (final row in live) row.sortOrder]..sort();
+      for (var at = 1; at < slots.length; at++) {
+        if (slots[at] <= slots[at - 1]) slots[at] = slots[at - 1] + 1;
+      }
+
       final now = DateTime.now();
       final stamp = db.newStamp();
       final moved = <String>[];
-      var position = 0;
-      for (final id in orderedIds) {
-        final existing = await _byId(id);
-        if (existing == null || existing.isDeleted) continue;
-        final at = position++;
-        if (existing.sortOrder == at) continue;
+      for (var at = 0; at < live.length; at++) {
+        final row = live[at];
+        if (row.sortOrder == slots[at]) continue;
 
-        await (update(charts)..where((t) => t.id.equals(existing.id))).write(
+        await (update(charts)..where((t) => t.id.equals(row.id))).write(
           ChartsCompanion(
-            sortOrder: Value(at),
+            sortOrder: Value(slots[at]),
             updatedAt: Value(now),
             hlcTimestamp: Value(stamp.hlc),
             deviceId: Value(stamp.deviceId),
-            version: Value(existing.version + 1),
+            version: Value(row.version + 1),
           ),
         );
-        moved.add(existing.id);
+        moved.add(row.id);
       }
       await db.enqueueMany(charts, moved, stamp.hlc);
     });

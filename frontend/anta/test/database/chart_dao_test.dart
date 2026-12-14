@@ -158,6 +158,97 @@ void main() {
     ]);
   });
 
+  /// The outbox's stamp for a chart, the one a push sends.
+  Future<String> queuedHlc(String id) async {
+    final entry = await db
+        .customSelect(
+          'SELECT hlc FROM sync_outbox WHERE table_name = ? AND row_key = ?',
+          variables: [Variable<String>('charts'), Variable<String>(id)],
+        )
+        .getSingle();
+    return entry.read<String>('hlc');
+  }
+
+  Future<List<String>> listed() =>
+      db.chartDao.getAll().then((rows) => [for (final r in rows) r.id]);
+
+  test('two neighbours swapped in a list with gaps are two writes: the rest '
+      'keep their rows and their queued stamps', () async {
+    for (final (id, at) in [('a', 0), ('b', 4), ('c', 9), ('d', 10)]) {
+      await db.chartDao.upsertChart(chart(id, sortOrder: at));
+    }
+    final before = {
+      for (final id in ['a', 'b', 'c', 'd']) id: await row(id),
+    };
+    final queuedStamps = {
+      for (final id in ['a', 'b', 'c', 'd']) id: await queuedHlc(id),
+    };
+
+    await db.chartDao.reorderCharts(['a', 'c', 'b', 'd']);
+
+    expect(await listed(), ['a', 'c', 'b', 'd']);
+    expect([(await row('c')).sortOrder, (await row('b')).sortOrder], [4, 9]);
+    for (final id in ['a', 'd']) {
+      final kept = await row(id);
+      expect(kept.sortOrder, before[id]!.sortOrder, reason: id);
+      expect(kept.version, before[id]!.version, reason: id);
+      expect(kept.hlcTimestamp, before[id]!.hlcTimestamp, reason: id);
+      expect(await queuedHlc(id), queuedStamps[id], reason: id);
+    }
+    final moved = (await row('b')).hlcTimestamp;
+    expect((await row('c')).hlcTimestamp, moved);
+    expect(moved.compareTo(before['b']!.hlcTimestamp), greaterThan(0));
+    expect([await queuedHlc('b'), await queuedHlc('c')], [moved, moved]);
+  });
+
+  test('a row the caller did not name keeps its place among the moved '
+      'ones', () async {
+    for (final (id, at) in [('a', 0), ('b', 1), ('late', 2), ('c', 3)]) {
+      await db.chartDao.upsertChart(chart(id, sortOrder: at));
+    }
+    final late = await row('late');
+
+    await db.chartDao.reorderCharts(['c', 'b', 'a']);
+
+    expect(await listed(), ['c', 'b', 'late', 'a']);
+    final after = await row('late');
+    expect(after.version, late.version);
+    expect(after.hlcTimestamp, late.hlcTimestamp);
+    expect((await row('b')).version, 1, reason: 'b stayed where it was');
+  });
+
+  test('positions that tie are spread, so the order asked for does not '
+      'rest on the ids', () async {
+    for (final id in ['a', 'b', 'c']) {
+      await db.chartDao.upsertChart(chart(id, sortOrder: 5));
+    }
+
+    await db.chartDao.reorderCharts(['c', 'a', 'b']);
+
+    expect(await listed(), ['c', 'a', 'b']);
+    expect(
+      [
+        for (final id in ['c', 'a', 'b']) (await row(id)).sortOrder,
+      ],
+      [5, 6, 7],
+    );
+    expect((await row('c')).version, 1, reason: 'c already held 5');
+  });
+
+  test('the order already held, or an id named twice, writes nothing '
+      'more', () async {
+    for (final (id, at) in [('a', 0), ('b', 3)]) {
+      await db.chartDao.upsertChart(chart(id, sortOrder: at));
+    }
+
+    await db.chartDao.reorderCharts(['a', 'b']);
+    expect([(await row('a')).version, (await row('b')).version], [1, 1]);
+
+    await db.chartDao.reorderCharts(['b', 'a', 'b']);
+    expect(await listed(), ['b', 'a']);
+    expect([(await row('a')).version, (await row('b')).version], [2, 2]);
+  });
+
   /// The store's edit: the companion [write] put on the row as the table
   /// holds it, asked whatever that row is, so what refuses a row gone or
   /// deleted, or a write that changes nothing, is the DAO.
