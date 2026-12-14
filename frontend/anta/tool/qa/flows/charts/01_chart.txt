@@ -1,7 +1,7 @@
 # Weight's page: each range chip moves the range, a tap on the plot reads
 # a day and a chip clears it, Values lists the newest days under this
 # month's label with the missed day left out, and the newest row opens the
-# Weight note at its line; back returns to the chart. Last, the page left
+# Weight note at its top, not at the line; back returns to the chart. Last, the page left
 # on 1M and opened again opens on 1Y: a chip never writes the chart.
 # - A chip's selection is not readable by a step (`expect` checks presence
 #   only); the plot's sentence names the range, so each chip is checked
@@ -45,7 +45,7 @@ text id:chart-value-{{epochday-1}} --match '92\.9'
 shot 01_values
 tap id:chart-value-{{epochday}} --settle 700
 wait id:editor-body --timeout 10
-expect "{{dmy}} :92.5kg" --timeout 10
+expect "Morning weigh-ins, before breakfast." "{{dmy-364}} :96.1kg" --timeout 10
 shot 01_note_opened
 key back
 wait id:editor-body --gone
