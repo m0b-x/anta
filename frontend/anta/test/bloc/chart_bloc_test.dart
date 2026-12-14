@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/models/chart_data.dart';
+import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_note_readings.dart';
+import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_data_service.dart';
@@ -62,6 +64,15 @@ class _FakeChartData implements ChartDataService {
       today: today,
     );
   }
+
+  /// The setup's reads: a chart's page never asks for them.
+  @override
+  Future<List<ChartNoteEntry>> noteEntries(List<String> noteIds) =>
+      throw UnsupportedError('the setup asks this, never the page');
+
+  @override
+  Future<ChartPreview> preview(ChartSeries series, NotesChartSource source) =>
+      throw UnsupportedError('the setup asks this, never the page');
 
   @override
   void reset() {}
@@ -337,7 +348,7 @@ void main() {
       await pumpEventQueue();
 
       expect(data.reads, hasLength(1), reason: 'a goal is no part of the read');
-      expect((bloc.state as ChartReady).facts.single.goalDistance, 2.5);
+      expect((bloc.state as ChartReady).facts.single.goalDistance, -2.5);
     });
 
     test('another fold asks again — the reader re-folds, it re-reads '

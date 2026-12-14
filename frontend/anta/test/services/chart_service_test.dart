@@ -326,6 +326,93 @@ void main() {
     });
   });
 
+  group('changes', () {
+    late int heard;
+
+    setUp(() async {
+      heard = 0;
+      final subscription = service.changes.listen((_) => heard++);
+      addTearDown(subscription.cancel);
+      await pumpEventQueue();
+      heard = 0;
+    });
+
+    /// What [heard] counted for [step], once its events were delivered.
+    Future<int> firesFor(Future<void> Function() step) async {
+      heard = 0;
+      await step();
+      await pumpEventQueue();
+      return heard;
+    }
+
+    test('each write that changed the list fires once, after it', () async {
+      late String id;
+      var listedWhenHeard = 0;
+      final subscription = service.changes.listen(
+        (_) => listedWhenHeard = service.charts.length,
+      );
+      addTearDown(subscription.cancel);
+
+      expect(await firesFor(() async => id = await save()), 1);
+      expect(listedWhenHeard, 1, reason: 'the list already holds it');
+      expect(
+        await firesFor(() async {
+          expect(
+            await service.save(listed(id).copyWith(name: 'Sleep')),
+            ChartWriteOutcome.written,
+          );
+        }),
+        1,
+      );
+      expect(await firesFor(() => service.delete(id)), 1);
+      expect(listedWhenHeard, 0);
+      expect(await firesFor(() => service.importData(const [])), 1);
+    });
+
+    test('reload fires, as the sync hook and the restore call it', () async {
+      expect(await firesFor(service.reload), 1);
+    });
+
+    test('a refused or unchanged write fires nothing', () async {
+      final id = await save();
+      await pumpEventQueue();
+
+      expect(
+        await firesFor(() async {
+          expect(await service.save(listed(id)), ChartWriteOutcome.unchanged);
+        }),
+        0,
+      );
+      expect(
+        await firesFor(() async {
+          expect(
+            await service.save(listed(id).copyWith(id: 'gone')),
+            ChartWriteOutcome.refused,
+          );
+        }),
+        0,
+      );
+      expect(
+        await firesFor(() async {
+          expect(
+            await service.create(weight.copyWith(series: const [])),
+            isNull,
+          );
+        }),
+        0,
+      );
+    });
+
+    test('a listener from before a switch hears the new instance', () async {
+      ChartService.reset();
+      final again = await ChartService.forTesting(db);
+      await pumpEventQueue();
+      expect(identical(again, service), isFalse);
+
+      expect(await firesFor(() => again.create(weight)), 1);
+    });
+  });
+
   test('a database switch retires the instance, and a later getInstance '
       're-reads', () async {
     final id = await save();

@@ -368,7 +368,9 @@ final class _SeriesScan {
 
   /// Label mode on [blanked] — the line with its dates and its hidden spans
   /// gone — where every match is a value (K), not a sum as a check's rule
-  /// takes them.
+  /// takes them. A digit run too long to be finite (`num.parse` answers
+  /// infinity for it) is no value in either mode, nor a line without a date:
+  /// no axis can place it, and the checks' parser stays as it is.
   void readLabel(String blanked, int line, int? day) {
     final expression = _matcher.expression!;
     if (!blanked.contains(_matcher.label!)) return;
@@ -376,14 +378,10 @@ final class _SeriesScan {
     for (final match in expression.allMatches(blanked)) {
       final digits = match.group(1) ?? match.group(2);
       if (digits == null) continue;
+      final value = CheckNumbers.parse(digits).toDouble();
+      if (!value.isFinite) continue;
       any = true;
-      if (day != null) {
-        _readings.add((
-          day: day,
-          value: CheckNumbers.parse(digits).toDouble(),
-          line: line,
-        ));
-      }
+      if (day != null) _readings.add((day: day, value: value, line: line));
     }
     if (any && day == null) _linesWithoutDate++;
   }
@@ -410,7 +408,7 @@ final class _SeriesScan {
     var any = false;
     for (final match in scan.matches) {
       final number = _numberOf(program, blanked, match);
-      if (number == null) continue;
+      if (number == null || !number.value.isFinite) continue;
       if (_inDate(dates, number.start, number.end)) continue;
       any = true;
       if (day != null) {

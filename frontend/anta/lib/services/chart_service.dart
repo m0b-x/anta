@@ -121,11 +121,29 @@ class ChartService {
   /// The tail of the write chain — `null` while idle (see [_serialize]).
   Future<void>? _writes;
 
+  /// Shared by every instance, as [VocabularyService]'s is, so a
+  /// subscription outlives the singleton a database switch replaces.
+  static final StreamController<void> _changes =
+      StreamController<void>.broadcast();
+
   /// Live charts in display order; an unreadable row is listed too, which is
   /// how it can be deleted (Z).
   List<SavedChart> get charts => _cache;
 
   bool get isFull => _cache.length >= ChartMetrics.maxCharts;
+
+  /// Fires once each time [charts] was re-read and published: after a write
+  /// here that wrote ([create], a [save] that wrote, [delete],
+  /// [importData]), after [reload] — the sync apply hook's and the restore's
+  /// — and when a new instance over a switched-to database takes the
+  /// singleton's place. Never before the list holds what changed, and never
+  /// for a refused or unchanged save over a list in step, which re-reads
+  /// nothing.
+  ///
+  /// A list open beside another surface (a note's door, a pull) relists from
+  /// it; a listener re-resolves [getInstance] on every event rather than
+  /// keeping the instance it subscribed through.
+  Stream<void> get changes => _changes.stream;
 
   Future<void> reload() => _load();
 
@@ -171,6 +189,7 @@ class ChartService {
       return;
     }
     _cache = List.unmodifiable(rows.map(_rowToChart));
+    _changes.add(null);
   }
 
   /// Saves [draft] as a new chart under a fresh id, appended to the end of

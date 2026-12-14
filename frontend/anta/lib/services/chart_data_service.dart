@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
@@ -10,7 +11,9 @@ import '../constants/chart_metrics.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/chart_data.dart';
+import '../models/chart_note_entry.dart';
 import '../models/chart_note_readings.dart';
+import '../models/chart_preview.dart';
 import '../models/chart_series_data.dart';
 import '../models/saved_chart.dart';
 import '../repositories/note_repository.dart';
@@ -268,22 +271,111 @@ class ChartDataService {
     [for (final one in chart.series) one.fold.index],
   ]);
 
-  Future<ChartData> _readNotes(
-    SavedChart chart,
-    NotesChartSource source,
-    int today,
-  ) async {
-    final ids = <String>{...source.noteIds};
-    if (ids.isEmpty) return ChartData.unread(chart: chart, today: today);
+  /// [noteIds] as a chart's setup lists them, one entry per id in their
+  /// order: found by its title, missing, or not available yet by its title.
+  ///
+  /// A partner's note is listed as missing, never by its title (M). It
+  /// costs what deciding "available" costs a [read] — the rows, the share
+  /// census and the bodies the repository loads — and scans no text, so the
+  /// setup may ask on every open.
+  Future<List<ChartNoteEntry>> noteEntries(List<String> noteIds) async {
+    if (noteIds.isEmpty) return const [];
+    final census = await _censusOf({...noteIds});
+    final titles = {
+      for (final one in census.readable) one.row.id: one.row.title,
+    };
+    return [
+      for (final id in noteIds)
+        switch (census.problems[id]) {
+          (problem: ChartNoteProblem.notAvailable, :final title, noteId: _) =>
+            ChartNoteEntry(
+              id: id,
+              title: title,
+              state: ChartNoteState.notAvailable,
+            ),
+          (
+            problem: ChartNoteProblem.notFound || ChartNoteProblem.fromPartner,
+            title: _,
+            noteId: _,
+          ) =>
+            ChartNoteEntry(id: id, state: ChartNoteState.missing),
+          null => ChartNoteEntry(id: id, title: titles[id] ?? ''),
+        },
+    ];
+  }
 
-    // The rows first: which notes there are to read at all, and whose.
+  /// What a value's sheet shows under "Found in your notes": [series] read
+  /// over [source]'s notes as a chart of that one series.
+  ///
+  /// Through [read], so the pass is the page's own (AO): the readings it
+  /// remembers are keyed by the readers, not by the chart, and the page that
+  /// opens on the same series and notes scans nothing again.
+  Future<ChartPreview> preview(
+    ChartSeries series,
+    NotesChartSource source,
+  ) async {
+    final data = await read(
+      SavedChart(
+        id: _previewId,
+        source: source,
+        series: [series],
+        createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+      ),
+    );
+    final result = data.series.single;
+    // With no note read the reader never compiled the key; a key it would
+    // refuse is still the answer, not "Nothing found yet".
+    final problem =
+        result.problem ?? (data.notesRead == 0 ? _keyProblem(series) : null);
+    if (problem != null) return ChartPreviewProblem(problem);
+    final reading = result.reading;
+    final days = reading.data.days;
+    final values = reading.data.values;
+    final oldest = math.max(0, days.length - ChartMetrics.previewRows);
+    return ChartPreviewFound(
+      readings: List.unmodifiable([
+        for (var i = days.length - 1; i >= oldest; i--)
+          ChartPreviewReading(day: _localDay(days[i]), value: values[i]),
+      ]),
+      values: days.length,
+      undated: result.linesWithoutDate,
+      afterToday: reading.afterToday,
+    );
+  }
+
+  /// The id a preview's one-series chart reads under: never a stored
+  /// chart's, so its pass in flight is never handed to the page's.
+  static const String _previewId = '';
+
+  /// What compiling [series]' key alone says of it: a read of no text,
+  /// which scans nothing.
+  static CheckPatternProblem? _keyProblem(ChartSeries series) =>
+      NoteChartReader.readOnce(
+        noteId: _previewId,
+        text: '',
+        series: [series],
+      ).single.problem;
+
+  /// [day] as the civil day at local midnight, which the preview's rows are
+  /// written from.
+  static DateTime _localDay(int day) {
+    final date = chartDateOfDay(day);
+    return DateTime(date.year, date.month, date.day);
+  }
+
+  /// Which of [ids] there are to read at all, and whose (§4.6): the rows,
+  /// the share census, then the bodies of the own notes alone. Shared by
+  /// [read] and [noteEntries], so the setup and the page never disagree on
+  /// what a note is, and a partner's note is judged by one test (M).
+  ///
+  /// [ChartNoteLeftOut]s are collected by id; a caller emits them in its
+  /// own order.
+  Future<_NoteCensus> _censusOf(Set<String> ids) async {
     final rows = await _repository.getNotesByIds(ids.toList(growable: false));
     final byId = {for (final row in rows) row.id: row};
     final shares = await _repository.shareCensus.read();
-    // Collected by id and emitted in the chart's own note order, which is
-    // the order the page names them in.
     final problems = <String, ChartNoteLeftOut>{};
-    final readable = <Note>[];
+    final own = <Note>[];
     for (final id in ids) {
       final row = byId[id];
       if (row == null) {
@@ -300,29 +392,21 @@ class ChartDataService {
           problem: ChartNoteProblem.fromPartner,
         );
       } else {
-        readable.add(row);
+        own.add(row);
       }
     }
-    if (readable.isEmpty) {
-      return ChartData.unread(
-        chart: chart,
-        today: today,
-        notesLeftOut: [for (final id in ids) ?problems[id]],
+    if (own.isEmpty) {
+      return (
+        problems: problems,
+        readable: const <({Note row, String text})>[],
       );
     }
 
     final texts = await _repository.loadContentForNotes([
-      for (final row in readable) row.id,
+      for (final row in own) row.id,
     ]);
-    final readers = _readersKey(chart.series, source.monthFirst);
-    final reads = <String, List<NoteChartSeriesRead>>{};
-    final keys = <_ReadKey>[];
-    final toRead = <({String noteId, String text})>[];
-    // Every text the chart draws from, the remembered ones included: what
-    // the hand-off is decided on (§4.6), since a chart of eight long notes
-    // is a chart of eight long notes however many of them are still read.
-    var chars = 0;
-    for (final row in readable) {
+    final readable = <({Note row, String text})>[];
+    for (final row in own) {
       final text = texts[row.id];
       if (text == null) {
         // The row is there and the body is not — a chunk that cannot be
@@ -335,6 +419,41 @@ class ChartDataService {
         );
         continue;
       }
+      readable.add((row: row, text: text));
+    }
+    return (problems: problems, readable: readable);
+  }
+
+  Future<ChartData> _readNotes(
+    SavedChart chart,
+    NotesChartSource source,
+    int today,
+  ) async {
+    final ids = <String>{...source.noteIds};
+    if (ids.isEmpty) return ChartData.unread(chart: chart, today: today);
+
+    final census = await _censusOf(ids);
+    // Emitted in the chart's own note order, which is the order the page
+    // names them in.
+    final problems = census.problems;
+    final readable = census.readable;
+    if (readable.isEmpty) {
+      return ChartData.unread(
+        chart: chart,
+        today: today,
+        notesLeftOut: [for (final id in ids) ?problems[id]],
+      );
+    }
+
+    final readers = _readersKey(chart.series, source.monthFirst);
+    final reads = <String, List<NoteChartSeriesRead>>{};
+    final keys = <_ReadKey>[];
+    final toRead = <({String noteId, String text})>[];
+    // Every text the chart draws from, the remembered ones included: what
+    // the hand-off is decided on (§4.6), since a chart of eight long notes
+    // is a chart of eight long notes however many of them are still read.
+    var chars = 0;
+    for (final (:row, :text) in readable) {
       chars += text.length;
       final key = (
         noteId: row.id,
@@ -370,7 +489,7 @@ class ChartDataService {
       CheckPatternProblem? problem;
       // In the chart's note order, which is the order a day's values fold
       // in (I, §4.5).
-      for (final row in readable) {
+      for (final (:row, text: _) in readable) {
         final read = reads[row.id]?[at];
         if (read == null) continue;
         notes.add(read.readings);
@@ -498,3 +617,11 @@ class ChartDataService {
 /// A remembered pass's key: the note, the content it was read from, and the
 /// readers it was read with.
 typedef _ReadKey = ({String noteId, int length, int hash, String readers});
+
+/// What [ChartDataService._censusOf] found of a chart's notes: why each one
+/// left out is, by id, and the own notes whose text is here, in the order
+/// they were asked for.
+typedef _NoteCensus = ({
+  Map<String, ChartNoteLeftOut> problems,
+  List<({Note row, String text})> readable,
+});

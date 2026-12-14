@@ -108,11 +108,24 @@ final class ChartSeriesReading {
         to++;
       }
       final folded = _foldDay(entries, from, to, fold);
+      // A total or a mean of huge values can overflow to infinity, which no
+      // axis can place: the day is left out, its source with it.
+      if (!folded.value.isFinite) {
+        from = to;
+        continue;
+      }
       final source = entries[folded.at];
       days.add(day);
       values.add(folded.value);
       sources.add((noteId: source.noteId, line: source.line));
       from = to;
+    }
+    if (days.isEmpty) {
+      return ChartSeriesReading._(
+        data: ChartSeriesData.empty,
+        sources: const [],
+        afterToday: afterToday,
+      );
     }
 
     final dayList = Int32List.fromList(days);

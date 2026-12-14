@@ -145,7 +145,7 @@ void main() {
       expect(facts.low, 80.5);
       expect(facts.high, 80.5);
       expect(facts.average, 80.5);
-      expect(facts.goalDistance, -4.5);
+      expect(facts.goalDistance, 4.5);
     });
 
     test('with many values read the window the range covers', () {
@@ -167,7 +167,7 @@ void main() {
       expect(facts.low, 70);
       expect(facts.high, 90);
       expect(facts.average, 80);
-      expect(facts.goalDistance, -5);
+      expect(facts.goalDistance, 5);
     });
 
     test('all starts at the first value', () {
@@ -190,12 +190,12 @@ void main() {
       expect(facts.latest, isNull);
     });
 
-    test('the goal distance is positive above the goal', () {
+    test('the goal distance is negative above the goal', () {
       final facts = dataOf(
         [today],
         [87],
       ).factsFor(ChartRange.m1, today: today, goal: 85);
-      expect(facts.goalDistance, 2);
+      expect(facts.goalDistance, -2);
     });
   });
 }

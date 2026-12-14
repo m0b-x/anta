@@ -138,7 +138,7 @@ final class ChartSeriesData {
       low: low,
       high: high,
       average: sum / count,
-      goalDistance: goal == null ? null : latest - goal,
+      goalDistance: goal == null ? null : goal - latest,
     );
   }
 
@@ -183,8 +183,9 @@ final class ChartRangeFacts extends Equatable {
   /// is the 7-day mean at each day.
   final double? average;
 
-  /// The latest value less the goal: positive above it, negative below.
-  /// Null where the series has no goal.
+  /// The goal less the latest value: what is still to gain when positive,
+  /// to lose when negative (92.5 against 90 is −2.5), as the readout writes
+  /// it (the look's L10). Null where the series has no goal.
   final double? goalDistance;
 
   const ChartRangeFacts({

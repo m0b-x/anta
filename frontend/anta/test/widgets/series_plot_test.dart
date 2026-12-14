@@ -13,9 +13,9 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
 
-import '../../goldens/support/golden_fonts.dart';
-import '../support/layout_errors.dart';
-import '../support/series_plot_robot.dart';
+import '../goldens/support/golden_fonts.dart';
+import 'support/layout_errors.dart';
+import 'support/series_plot_robot.dart';
 
 /// A canvas that only remembers what was asked of it, and with which paints:
 /// the painters must draw plain shapes alone (§4.7 rules 4 and 6).

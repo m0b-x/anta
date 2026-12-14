@@ -61,6 +61,30 @@ void main() {
       expect(lowest.sources, [(noteId: 'n2', line: 2)]);
     });
 
+    test('a day whose fold overflows is left out, its source with it', () {
+      final before = dayOf(2026, 12, 9);
+      final after = dayOf(2026, 12, 11);
+      final reading = foldOf(
+        [
+          note('n1', [
+            (day: before, value: 80, line: 1),
+            (day: day, value: 1e308, line: 2),
+            (day: day, value: 1e308, line: 3),
+            (day: after, value: 82, line: 4),
+          ]),
+        ],
+        fold: ChartFold.total,
+        today: today,
+      );
+      expect(reading.data.days, [before, after]);
+      expect(reading.data.values, [80, 82]);
+      expect(reading.sources, [
+        (noteId: 'n1', line: 1),
+        (noteId: 'n1', line: 4),
+      ]);
+      expect(reading.data.average.every((value) => value.isFinite), isTrue);
+    });
+
     test('the earliest line holding the extreme wins the tie', () {
       final tied = [
         note('n1', [

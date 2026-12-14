@@ -22,6 +22,11 @@ class _FakeChartService implements ChartService {
   ChartWriteOutcome saveAnswer = ChartWriteOutcome.written;
   Object? failure;
 
+  final StreamController<void> announced = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get changes => announced.stream;
+
   @override
   List<SavedChart> get charts => listed;
 
@@ -74,6 +79,9 @@ void main() {
   late _FakeChartService service;
   late ChartsBloc bloc;
 
+  /// What the bloc's `resolve` answers: the store after a database switch.
+  late _FakeChartService resolved;
+
   SavedChart chartOf(
     String id, {
     String name = 'Weight',
@@ -98,7 +106,8 @@ void main() {
   setUp(() {
     ChartDataService.noteReads = 0;
     service = _FakeChartService()..listed = [chartOf('c1')];
-    bloc = ChartsBloc(service: service);
+    resolved = service;
+    bloc = ChartsBloc(service: service, resolve: () => resolved);
   });
 
   tearDown(() async {
@@ -268,6 +277,115 @@ void main() {
     expect(await created.future, isNull);
     expect(await renamed.future, isFalse);
     expect(await deleted.future, isFalse);
+  });
+
+  group('a change the store announces', () {
+    test('relists what another surface wrote', () async {
+      await open();
+      final states = <ChartsState>[];
+      final subscription = bloc.stream.listen(states.add);
+      addTearDown(subscription.cancel);
+
+      service.listed = [chartOf('c1'), chartOf('c2', name: 'Sleep')];
+      service.announced.add(null);
+      await pumpEventQueue();
+
+      expect(states, hasLength(1));
+      expect((bloc.state as ChartsReady).charts.map((one) => one.id), [
+        'c1',
+        'c2',
+      ]);
+    });
+
+    test('an equal list emits nothing', () async {
+      await open();
+      final states = <ChartsState>[];
+      final subscription = bloc.stream.listen(states.add);
+      addTearDown(subscription.cancel);
+
+      service.listed = [chartOf('c1')];
+      service.announced.add(null);
+      await pumpEventQueue();
+
+      expect(states, isEmpty);
+    });
+
+    test('before the list opened, it lists nothing', () async {
+      await pumpEventQueue();
+      service.announced.add(null);
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<ChartsLoading>());
+    });
+
+    test('lists from the store a switch brought, and writes there', () async {
+      await open();
+      resolved = _FakeChartService()..listed = [chartOf('other')];
+
+      service.announced.add(null);
+      await pumpEventQueue();
+      expect((bloc.state as ChartsReady).charts.single.id, 'other');
+
+      bloc.add(const ChartsDeleteRequested('other'));
+      await pumpEventQueue();
+      expect(resolved.deleted, ['other']);
+      expect(service.deleted, isEmpty);
+    });
+  });
+
+  group('a save', () {
+    for (final outcome in ChartWriteOutcome.values) {
+      test('answers ${outcome.name} as the store did', () async {
+        await open();
+        service.saveAnswer = outcome;
+        final done = Completer<ChartWriteOutcome?>();
+        final edited = chartOf('c1', name: 'Body weight');
+
+        bloc.add(ChartsSaveRequested(edited, done: done));
+        await pumpEventQueue();
+
+        expect(service.saved.single, edited);
+        expect(await done.future, outcome);
+        expect(
+          (bloc.state as ChartsReady).charts.single.name,
+          outcome == ChartWriteOutcome.written ? 'Body weight' : 'Weight',
+        );
+      });
+    }
+
+    test('that throws answers null', () async {
+      await open();
+      service.failure = StateError('the database went away');
+      final done = Completer<ChartWriteOutcome?>();
+
+      bloc.add(ChartsSaveRequested(chartOf('c1'), done: done));
+      await pumpEventQueue();
+
+      expect(await done.future, isNull);
+    });
+
+    test('after a close answers null and writes nothing', () async {
+      final done = Completer<ChartWriteOutcome?>();
+      await bloc.close();
+
+      bloc.add(ChartsSaveRequested(chartOf('c1'), done: done));
+
+      expect(await done.future, isNull);
+      expect(service.saved, isEmpty);
+    });
+
+    test('with no store answers null', () async {
+      await bloc.close();
+      bloc = ChartsBloc(
+        service: Future<ChartService>.error(StateError('no db')),
+      );
+      final done = Completer<ChartWriteOutcome?>();
+
+      bloc.add(ChartsSaveRequested(chartOf('c1'), done: done));
+      await pumpEventQueue();
+
+      expect(await done.future, isNull);
+    });
   });
 
   test('two presses land in the order they were asked', () async {

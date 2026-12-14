@@ -126,6 +126,26 @@ nothing here''', labelled('kg'));
       );
     });
 
+    test('a number too long to be finite is no value, in either mode', () {
+      final huge = '9' * 400;
+      final text =
+          '''
+13.12.2026 ${huge}kg
+14.12.2026 92.5kg
+${huge}kg''';
+      for (final series in [labelled('kg'), patterned(r'(\d+[.,]?\d*)kg')]) {
+        final read = readOne(text, series);
+        expect(read.readings.readings, [
+          (day: dayOf(2026, 12, 14), value: 92.5, line: 1),
+        ], reason: series.mode.name);
+        expect(
+          read.linesWithoutDate,
+          0,
+          reason: 'a line whose only number is no value has none to miss',
+        );
+      }
+    });
+
     test('an empty key reads nothing and says so', () {
       final read = readOne('13.12.2026 :92.5kg', labelled('  '));
       expect(read.readings.readings, isEmpty);

@@ -11,8 +11,8 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/charts/series_plot_geometry.dart';
 import 'package:anta/widgets/charts/series_plot_words.dart';
 
-import '../../goldens/support/golden_fonts.dart';
-import '../support/series_plot_robot.dart';
+import '../goldens/support/golden_fonts.dart';
+import 'support/series_plot_robot.dart';
 
 /// The plot's geometry, built without a pump (`plot.md` §3, §10): the axis
 /// fit, the gaps, the dots, the decimation that bounds the vertices, the

@@ -6,6 +6,8 @@ import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/chart_data.dart';
+import 'package:anta/models/chart_note_entry.dart';
+import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/item_label.dart';
 import 'package:anta/models/saved_chart.dart';
@@ -683,6 +685,125 @@ before breakfast: 93.4kg
       expect(ChartDataService.instanceOrNull, isNull);
 
       await build().read(chartOf([noteId]));
+      expect(ChartDataService.noteReads, 2);
+    });
+  });
+
+  group("the setup's reads", () {
+    /// A chunk no decoder can read: the note is there, its text is not.
+    Future<void> breakBody(String noteId) =>
+        (db.update(
+          db.contentChunks,
+        )..where((c) => c.noteId.equals(noteId))).write(
+          const ContentChunksCompanion(
+            content: Value('not base64 at all'),
+            isCompressed: Value(true),
+          ),
+        );
+
+    test(
+      'each note is listed in the order asked, and none is scanned',
+      () async {
+        final found = await seedNote('13.12.2026 92.5kg');
+        final theirs = await seedNote(
+          '13.12.2026 70.0kg',
+          ownerId: 'partner-account',
+        );
+        await db.syncDao.setValue(SyncDao.keySharedOwner, 'partner-account');
+        final waiting = await seedNote('12.12.2026 92.8kg');
+        await breakBody(waiting);
+
+        final entries = await build().noteEntries([
+          theirs,
+          found,
+          'nowhere',
+          waiting,
+        ]);
+
+        expect(entries, [
+          ChartNoteEntry(id: theirs, state: ChartNoteState.missing),
+          ChartNoteEntry(id: found, title: 'Log 1'),
+          const ChartNoteEntry(id: 'nowhere', state: ChartNoteState.missing),
+          ChartNoteEntry(
+            id: waiting,
+            title: 'Log 3',
+            state: ChartNoteState.notAvailable,
+          ),
+        ], reason: "a partner's note is never listed by its title (M)");
+        expect(ChartDataService.noteReads, 0);
+      },
+    );
+
+    test('no note asked is no entry', () async {
+      expect(await build().noteEntries(const []), isEmpty);
+    });
+
+    test(
+      'the preview lists the five newest days and the three counts',
+      () async {
+        final noteId = await seedNote('''
+before breakfast: 93.4kg
+08.12.2026 93.0kg
+09.12.2026 92.9kg
+10.12.2026 92.8kg
+11.12.2026 92.7kg
+12.12.2026 92.6kg
+13.12.2026 92.5kg
+20.12.2026 91.0kg
+''');
+        final preview = await build().preview(
+          const ChartSeries(key: 'kg'),
+          NotesChartSource(noteIds: [noteId]),
+        );
+
+        expect(
+          preview,
+          ChartPreviewFound(
+            readings: [
+              for (final (day, value) in [
+                (13, 92.5),
+                (12, 92.6),
+                (11, 92.7),
+                (10, 92.8),
+                (9, 92.9),
+              ])
+                ChartPreviewReading(day: DateTime(2026, 12, day), value: value),
+            ],
+            values: 6,
+            undated: 1,
+            afterToday: 1,
+          ),
+        );
+      },
+    );
+
+    test('a key the guard refuses is the preview\'s problem', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final service = build();
+      const refused = ChartSeries(mode: ChartSeriesMode.pattern, key: '(');
+
+      expect(
+        await service.preview(refused, NotesChartSource(noteIds: [noteId])),
+        const ChartPreviewProblem(CheckPatternProblem.invalid),
+      );
+      expect(
+        await service.preview(refused, const NotesChartSource()),
+        const ChartPreviewProblem(CheckPatternProblem.invalid),
+        reason: 'with no note to read, the key is still refused',
+      );
+    });
+
+    test('the page opened after a preview reads no note again (AO)', () async {
+      final first = await seedNote('13.12.2026 92.5kg');
+      final second = await seedNote('12.12.2026 92.8kg');
+      final service = build();
+      final source = NotesChartSource(noteIds: [first, second]);
+
+      await service.preview(const ChartSeries(key: 'kg'), source);
+      expect(ChartDataService.noteReads, 2);
+
+      final data = await service.read(chartOf([first, second]));
+      expect(valuesOf(data), [92.8, 92.5]);
       expect(ChartDataService.noteReads, 2);
     });
   });

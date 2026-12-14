@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 
 import '../../models/saved_chart.dart';
+import '../../services/chart_service.dart';
 
 /// What the Charts list is asked for (`docs/note-charts-roadmap.md` §4.6).
 /// No event of it reads a note: a row is the chart's name and what it reads
@@ -44,6 +45,27 @@ final class ChartsRenameRequested extends ChartsEvent {
 
   @override
   List<Object?> get props => [id, name];
+}
+
+/// The setup sheet handed an edited chart back. [done] answers once with
+/// what the store made of it, or null where the write threw or the bloc
+/// closed or found no store — so the caller tells "unchanged" from "refused"
+/// and both from a failure.
+final class ChartsSaveRequested extends ChartsEvent {
+  final SavedChart chart;
+  final Completer<ChartWriteOutcome?>? done;
+
+  const ChartsSaveRequested(this.chart, {this.done});
+
+  @override
+  List<Object?> get props => [chart];
+}
+
+/// The store published its list again ([ChartService.changes]): another
+/// surface wrote, a pull landed, or a database switch brought another
+/// store. Added by the bloc itself; the list relists only once it is open.
+final class ChartsStoreChanged extends ChartsEvent {
+  const ChartsStoreChanged();
 }
 
 /// A row's delete, already confirmed on the page. The one write a chart
