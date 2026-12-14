@@ -1,0 +1,68 @@
+{
+  "version": 7,
+  "exportedAt": "2026-01-01T09:00:00.000",
+  "folders": [
+    {
+      "id": "qa-folder-body",
+      "name": "Body log",
+      "parentId": null,
+      "position": 0,
+      "createdAt": "2026-01-01T09:00:00.000",
+      "updatedAt": "2026-01-01T09:00:00.000",
+      "noteSortOrder": null,
+      "subfolderSortOrder": null,
+      "label": "none"
+    }
+  ],
+  "notes": [
+    {
+      "id": "qa-note-weight",
+      "folderId": "qa-folder-body",
+      "title": "Weight",
+      "content": "Morning weigh-ins, before breakfast.\n\n- [x] {{dmy-364}} :96.1kg\n- [x] {{dmy-363}} :96.5kg\n- [x] {{dmy-362}} :96.0kg\n- [x] {{dmy-361}} :95.9kg\n- [x] {{dmy-360}} :96.4kg\n- [x] {{dmy-359}} :96.4kg\n- [x] {{dmy-358}} :95.8kg\n- [x] {{dmy-357}} :95.8kg\n- [x] {{dmy-356}} :96.2kg\n- [x] {{dmy-355}} :95.9kg\n- [x] {{dmy-354}} :95.4kg\n- [x] {{dmy-353}} :95.7kg\n- [x] {{dmy-352}} :96.0kg\n- [x] {{dmy-351}} :95.6kg\n- [x] {{dmy-350}} :95.4kg\n- [x] {{dmy-349}} :95.9kg\n- [x] {{dmy-348}} :96.1kg\n- [x] {{dmy-347}} :95.7kg\n- [x] {{dmy-346}} :95.7kg\n- [x] {{dmy-345}} :96.3kg\n- [x] {{dmy-344}} :96.2kg\n- [x] {{dmy-343}} :95.7kg\n- [x] {{dmy-342}} :95.9kg\n- [x] {{dmy-341}} :96.2kg\n- [x] {{dmy-340}} :95.8kg\n- [x] {{dmy-339}} :95.4kg\n- [x] {{dmy-338}} :95.7kg\n- [x] {{dmy-337}} :95.9kg\n- [x] {{dmy-336}} :95.3kg\n- [x] {{dmy-335}} :95.3kg\n- [x] {{dmy-334}} :95.8kg\n- [x] {{dmy-333}} :95.8kg\n- [x] {{dmy-332}} :95.3kg\n- [x] {{dmy-331}} :95.6kg\n- [x] {{dmy-330}} :96.1kg\n- [x] {{dmy-329}} :95.8kg\n- [x] {{dmy-328}} :95.5kg\n- [x] {{dmy-327}} :95.9kg\n- [x] {{dmy-326}} :96.2kg\n- [x] {{dmy-325}} :95.6kg\n- [x] {{dmy-324}} :95.4kg\n- [x] {{dmy-323}} :95.9kg\n- [x] {{dmy-322}} :95.8kg\n- [x] {{dmy-321}} :95.2kg\n- [x] {{dmy-320}} :95.2kg\n- [x] {{dmy-319}} :95.7kg\n- [x] {{dmy-318}} :95.4kg\n- [x] {{dmy-317}} :95.0kg\n- [x] {{dmy-316}} :95.4kg\n- [x] {{dmy-315}} :95.8kg\n- [x] {{dmy-314}} :95.4kg\n- [x] {{dmy-313}} :95.3kg\n- [x] {{dmy-312}} :95.8kg\n- [x] {{dmy-311}} :96.0kg\n- [x] {{dmy-310}} :95.4kg\n- [x] {{dmy-309}} :95.4kg\n- [x] {{dmy-308}} :95.9kg\n- [x] {{dmy-307}} :95.7kg\n- [x] {{dmy-306}} :95.1kg\n- [x] {{dmy-305}} :95.3kg\n- [x] {{dmy-304}} :95.7kg\n- [x] {{dmy-303}} :95.2kg\n- [x] {{dmy-302}} :94.9kg\n- [x] {{dmy-301}} :95.3kg\n- [x] {{dmy-300}} :95.5kg\n- [x] {{dmy-299}} :95.0kg\n- [x] {{dmy-297}} :95.6kg\n- [x] {{dmy-296}} :95.6kg\n- [x] {{dmy-295}} :95.2kg\n- [x] {{dmy-294}} :95.4kg\n- [x] {{dmy-293}} :95.9kg\n- [x] {{dmy-292}} :95.5kg\n- [x] {{dmy-291}} :95.1kg\n- [x] {{dmy-290}} :95.5kg\n- [x] {{dmy-289}} :95.6kg\n- [x] {{dmy-288}} :95.1kg\n- [x] {{dmy-287}} :94.9kg\n- [x] {{dmy-286}} :95.3kg\n- [x] {{dmy-285}} :95.3kg\n- [x] {{dmy-284}} :94.7kg\n- [x] {{dmy-283}} :94.9kg\n- [x] {{dmy-282}} :95.4kg\n- [x] {{dmy-281}} :95.2kg\n- [x] {{dmy-280}} :94.9kg\n- [x] {{dmy-279}} :95.3kg\n- [x] {{dmy-278}} :95.7kg\n- [x] {{dmy-277}} :95.2kg\n- [x] {{dmy-276}} :95.0kg\n- [x] {{dmy-275}} :95.5kg\n- [x] {{dmy-274}} :95.5kg\n- [x] {{dmy-273}} :95.0kg\n- [x] {{dmy-272}} :94.9kg\n- [x] {{dmy-271}} :95.4kg\n- [x] {{dmy-270}} :95.1kg\n- [x] {{dmy-269}} :94.6kg\n- [x] {{dmy-268}} :94.9kg\n- [x] {{dmy-267}} :95.2kg\n- [x] {{dmy-266}} :94.8kg\n- [x] {{dmy-265}} :94.6kg\n- [x] {{dmy-264}} :95.1kg\n- [x] {{dmy-263}} :95.3kg\n- [x] {{dmy-262}} :94.9kg\n- [x] {{dmy-261}} :94.9kg\n- [x] {{dmy-260}} :95.5kg\n- [x] {{dmy-259}} :95.4kg\n- [x] {{dmy-258}} :94.8kg\n- [x] {{dmy-257}} :95.0kg\n- [x] {{dmy-256}} :95.4kg\n- [x] {{dmy-255}} :95.0kg\n- [x] {{dmy-254}} :94.5kg\n- [x] {{dmy-253}} :94.9kg\n- [x] {{dmy-252}} :95.1kg\n- [x] {{dmy-251}} :94.5kg\n- [x] {{dmy-250}} :94.4kg\n- [x] {{dmy-249}} :95.0kg\n- [x] {{dmy-248}} :95.0kg\n- [x] {{dmy-247}} :94.5kg\n- [x] {{dmy-246}} :94.8kg\n- [x] {{dmy-245}} :95.3kg\n- [x] {{dmy-244}} :95.0kg\n- [x] {{dmy-243}} :94.7kg\n- [x] {{dmy-242}} :95.1kg\n- [x] {{dmy-241}} :95.3kg\n- [x] {{dmy-240}} :94.8kg\n- [x] {{dmy-239}} :94.6kg\n- [x] {{dmy-238}} :95.0kg\n- [x] {{dmy-237}} :95.0kg\n- [x] {{dmy-236}} :94.4kg\n- [x] {{dmy-235}} :94.4kg\n- [x] {{dmy-234}} :94.9kg\n- [x] {{dmy-232}} :94.2kg\n- [x] {{dmy-231}} :94.6kg\n- [x] {{dmy-230}} :95.0kg\n- [x] {{dmy-229}} :94.6kg\n- [x] {{dmy-228}} :94.5kg\n- [x] {{dmy-227}} :95.0kg\n- [x] {{dmy-226}} :95.1kg\n- [x] {{dmy-225}} :94.6kg\n- [x] {{dmy-224}} :94.6kg\n- [x] {{dmy-223}} :95.1kg\n- [x] {{dmy-222}} :94.9kg\n- [x] {{dmy-221}} :94.3kg\n- [x] {{dmy-220}} :94.5kg\n- [x] {{dmy-219}} :94.8kg\n- [x] {{dmy-218}} :94.4kg\n- [x] {{dmy-217}} :94.0kg\n- [x] {{dmy-216}} :94.5kg\n- [x] {{dmy-215}} :94.7kg\n- [x] {{dmy-214}} :94.2kg\n- [x] {{dmy-213}} :94.2kg\n- [x] {{dmy-212}} :94.8kg\n- [x] {{dmy-211}} :94.8kg\n- [x] {{dmy-210}} :94.3kg\n- [x] {{dmy-209}} :94.6kg\n- [x] {{dmy-208}} :95.0kg\n- [x] {{dmy-207}} :94.7kg\n- [x] {{dmy-206}} :94.3kg\n- [x] {{dmy-205}} :94.6kg\n- [x] {{dmy-204}} :94.8kg\n- [x] {{dmy-203}} :94.2kg\n- [x] {{dmy-202}} :94.0kg\n- [x] {{dmy-201}} :94.5kg\n- [x] {{dmy-200}} :94.5kg\n- [x] {{dmy-199}} :93.9kg\n- [x] {{dmy-198}} :94.1kg\n- [x] {{dmy-197}} :94.6kg\n- [x] {{dmy-196}} :94.4kg\n- [x] {{dmy-195}} :94.0kg\n- [x] {{dmy-194}} :94.5kg\n- [x] {{dmy-193}} :94.8kg\n- [x] {{dmy-192}} :94.4kg\n- [x] {{dmy-191}} :94.2kg\n- [x] {{dmy-190}} :94.7kg\n- [x] {{dmy-189}} :94.7kg\n- [x] {{dmy-188}} :94.1kg\n- [x] {{dmy-187}} :94.1kg\n- [x] {{dmy-186}} :94.5kg\n- [x] {{dmy-185}} :94.3kg\n- [x] {{dmy-184}} :93.8kg\n- [x] {{dmy-183}} :94.0kg\n- [x] {{dmy-182}} :94.4kg\n- [x] {{dmy-181}} :94.0kg\n- [x] {{dmy-180}} :93.8kg\n- [x] {{dmy-179}} :94.3kg\n- [x] {{dmy-178}} :94.5kg\n- [x] {{dmy-177}} :94.1kg\n- [x] {{dmy-176}} :94.1kg\n- [x] {{dmy-175}} :94.7kg\n- [x] {{dmy-174}} :94.5kg\n- [x] {{dmy-173}} :94.0kg\n- [x] {{dmy-172}} :94.2kg\n- [x] {{dmy-171}} :94.6kg\n- [x] {{dmy-170}} :94.1kg\n- [x] {{dmy-169}} :93.7kg\n- [x] {{dmy-168}} :94.1kg\n- [x] {{dmy-167}} :94.3kg\n- [x] {{dmy-166}} :93.7kg\n- [x] {{dmy-165}} :93.6kg\n- [x] {{dmy-164}} :94.2kg\n- [x] {{dmy-163}} :94.2kg\n- [x] {{dmy-162}} :93.7kg\n- [x] {{dmy-161}} :93.9kg\n- [x] {{dmy-160}} :94.5kg\n- [x] {{dmy-159}} :94.2kg\n- [x] {{dmy-158}} :93.9kg\n- [x] {{dmy-157}} :94.3kg\n- [x] {{dmy-156}} :94.5kg\n- [x] {{dmy-155}} :94.0kg\n- [x] {{dmy-154}} :93.8kg\n- [x] {{dmy-153}} :94.2kg\n- [x] {{dmy-152}} :94.1kg\n- [x] {{dmy-151}} :93.5kg\n- [x] {{dmy-150}} :93.6kg\n- [x] {{dmy-149}} :94.1kg\n- [x] {{dmy-148}} :93.8kg\n- [x] {{dmy-147}} :93.4kg\n- [x] {{dmy-146}} :93.8kg\n- [x] {{dmy-145}} :94.2kg\n- [x] {{dmy-144}} :93.8kg\n- [x] {{dmy-143}} :93.6kg\n- [x] {{dmy-142}} :94.2kg\n- [x] {{dmy-141}} :94.3kg\n- [x] {{dmy-119}} :94.0kg\n- [x] {{dmy-118}} :93.4kg\n- [x] {{dmy-117}} :93.2kg\n- [x] {{dmy-116}} :93.7kg\n- [x] {{dmy-115}} :93.6kg\n- [x] {{dmy-114}} :93.1kg\n- [x] {{dmy-113}} :93.3kg\n- [x] {{dmy-112}} :93.8kg\n- [x] {{dmy-111}} :93.6kg\n- [x] {{dmy-110}} :93.2kg\n- [x] {{dmy-109}} :93.7kg\n- [x] {{dmy-108}} :94.0kg\n- [x] {{dmy-107}} :93.6kg\n- [x] {{dmy-106}} :93.4kg\n- [x] {{dmy-105}} :93.9kg\n- [x] {{dmy-104}} :93.9kg\n- [x] {{dmy-103}} :93.3kg\n- [x] {{dmy-102}} :93.3kg\n- [x] {{dmy-101}} :93.7kg\n- [x] {{dmy-100}} :93.5kg\n- [x] {{dmy-99}} :92.9kg\n- [x] {{dmy-98}} :93.2kg\n- [x] {{dmy-97}} :93.6kg\n- [x] {{dmy-96}} :93.2kg\n- [x] {{dmy-95}} :93.0kg\n- [x] {{dmy-94}} :93.5kg\n- [x] {{dmy-93}} :93.7kg\n- [x] {{dmy-92}} :93.3kg\n- [x] {{dmy-91}} :93.3kg\n- [x] {{dmy-90}} :93.8kg\n- [x] {{dmy-89}} :93.7kg\n- [x] {{dmy-87}} :93.4kg\n- [x] {{dmy-86}} :93.8kg\n- [x] {{dmy-85}} :93.3kg\n- [x] {{dmy-84}} :92.9kg\n- [x] {{dmy-83}} :93.3kg\n- [x] {{dmy-82}} :93.4kg\n- [x] {{dmy-81}} :92.9kg\n- [x] {{dmy-80}} :92.8kg\n- [x] {{dmy-79}} :93.3kg\n- [x] {{dmy-78}} :93.4kg\n- [x] {{dmy-77}} :92.9kg\n- [x] {{dmy-76}} :93.1kg\n- [x] {{dmy-75}} :93.7kg\n- [x] {{dmy-74}} :93.4kg\n- [x] {{dmy-73}} :93.0kg\n- [x] {{dmy-72}} :93.4kg\n- [x] {{dmy-71}} :93.7kg\n- [x] {{dmy-70}} :93.2kg\n- [x] {{dmy-69}} :92.9kg\n- [x] {{dmy-68}} :93.4kg\n- [x] {{dmy-67}} :93.3kg\n- [x] {{dmy-66}} :92.7kg\n- [x] {{dmy-65}} :92.8kg\n- [x] {{dmy-64}} :93.2kg\n- [x] {{dmy-63}} :93.0kg\n- [x] {{dmy-62}} :92.6kg\n- [x] {{dmy-61}} :93.0kg\n- [x] {{dmy-60}} :93.4kg\n- [x] {{dmy-59}} :93.0kg\n- [x] {{dmy-58}} :92.8kg\n- [x] {{dmy-57}} :93.4kg\n- [x] {{dmy-56}} :93.5kg\n- [x] {{dmy-55}} :93.0kg\n- [x] {{dmy-54}} :93.0kg\n- [x] {{dmy-53}} :93.4kg\n- [x] {{dmy-52}} :93.2kg\n- [x] {{dmy-51}} :92.7kg\n- [x] {{dmy-50}} :92.9kg\n- [x] {{dmy-49}} :93.2kg\n- [x] {{dmy-48}} :92.8kg\n- [x] {{dmy-47}} :92.4kg\n- [x] {{dmy-46}} :92.9kg\n- [x] {{dmy-45}} :93.1kg\n- [x] {{dmy-44}} :92.6kg\n- [x] {{dmy-39}} :93.0kg\n- [x] {{dmy-38}} :93.4kg\n- [x] {{dmy-37}} :93.1kg\n- [x] {{dmy-36}} :92.6kg\n- [x] {{dmy-35}} :93.0kg\n- [x] {{dmy-34}} :93.2kg\n- [x] {{dmy-33}} :92.6kg\n- [x] {{dmy-32}} :92.4kg\n- [x] {{dmy-31}} :92.8kg\n- [x] {{dmy-30}} :92.8kg\n- [x] {{dmy-29}} :92.3kg\n- [x] {{dmy-28}} :92.4kg\n- [x] {{dmy-27}} :93.0kg\n- [x] {{dmy-26}} :92.8kg\n- [x] {{dmy-25}} :92.4kg\n- [x] {{dmy-24}} :92.8kg\n- [x] {{dmy-23}} :93.2kg\n- [x] {{dmy-22}} :92.8kg\n- [x] {{dmy-21}} :92.6kg\n- [x] {{dmy-20}} :93.1kg\n- [x] {{dmy-19}} :93.1kg\n- [x] {{dmy-18}} :92.5kg\n- [x] {{dmy-16}} :92.9kg\n- [x] {{dmy-15}} :92.6kg\n- [x] {{dmy-14}} :92.1kg\n- [x] {{dmy-13}} :92.4kg\n- [x] {{dmy-12}} :92.8kg\n- [x] {{dmy-11}} :92.4kg\n- [x] {{dmy-10}} :92.2kg\n- [x] {{dmy-9}} :92.7kg\n- [x] {{dmy-8}} :92.9kg\n- [x] {{dmy-7}} :92.5kg\n- [x] {{dmy-6}} :92.5kg\n- [x] {{dmy-5}} :92.7kg\n- [x] {{dmy-4}} :92.8kg\n- [x] {{dmy-2}} :93.1kg\n- [x] {{dmy-1}} :92.9kg\n- [x] {{dmy-0}} :92.5kg\n",
+      "preview": "Morning weigh-ins, before breakfast.",
+      "createdAt": "2026-01-01T09:07:00.000",
+      "updatedAt": "2026-01-01T09:07:00.000",
+      "label": "none"
+    },
+    {
+      "id": "qa-note-measurements",
+      "folderId": "qa-folder-body",
+      "title": "Measurements",
+      "content": "Tape measure, first thing.\n\n- {{dmy-173}} chest 104cm waist 92cm\n- {{dmy-164}} chest 104cm waist 92cm\n- {{dmy-155}} chest 103.5cm waist 91.5cm\n- {{dmy-146}} chest 103.5cm waist 91.5cm\n- {{dmy-137}} chest 103.5cm waist 91cm\n- {{dmy-128}} chest 103cm waist 91cm\n- {{dmy-119}} chest 103cm waist 91cm\n- {{dmy-110}} chest 103cm waist 90.5cm\n- {{dmy-101}} chest 103cm waist 90.5cm\n- {{dmy-92}} chest 102.5cm waist 90cm\n- {{dmy-83}} chest 102.5cm waist 90cm\n- {{dmy-74}} chest 102.5cm waist 89.5cm\n- {{dmy-65}} chest 102cm waist 89.5cm\n- {{dmy-56}} chest 102cm waist 89.5cm\n- {{dmy-47}} chest 102cm waist 89cm\n- {{dmy-38}} chest 101.5cm waist 89cm\n- {{dmy-29}} chest 101.5cm waist 88.5cm\n- {{dmy-20}} chest 101.5cm waist 88.5cm\n- {{dmy-11}} chest 101cm waist 88.5cm\n- {{dmy-2}} chest 101cm waist 88cm\n",
+      "preview": "Tape measure, first thing.",
+      "createdAt": "2026-01-01T09:06:00.000",
+      "updatedAt": "2026-01-01T09:06:00.000",
+      "label": "none"
+    },
+    {
+      "id": "qa-note-no-numbers",
+      "folderId": "qa-folder-body",
+      "title": "No numbers",
+      "content": "Pick up the dry cleaning on the way home.\nCall the plumber about the kitchen tap.\nAsk about the spare key for the cellar.\nWater the plants on the balcony.\n",
+      "preview": "Pick up the dry cleaning on the way home.",
+      "createdAt": "2026-01-01T09:05:00.000",
+      "updatedAt": "2026-01-01T09:05:00.000",
+      "label": "none"
+    }
+  ],
+  "settings": {},
+  "charts": [
+    {
+      "id": "qa-chart-weight",
+      "name": "Weight",
+      "payload": "{\"v\":1,\"kind\":\"line\",\"source\":{\"type\":\"notes\",\"ids\":[\"qa-note-weight\"],\"monthFirst\":false},\"range\":\"y1\",\"average\":true,\"series\":[{\"name\":\"Weight\",\"mode\":\"label\",\"key\":\"kg\",\"fold\":\"last\",\"goal\":90,\"colour\":0}]}",
+      "sortOrder": 0,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    },
+    {
+      "id": "qa-chart-measurements",
+      "name": "Measurements",
+      "payload": "{\"v\":1,\"kind\":\"line\",\"source\":{\"type\":\"notes\",\"ids\":[\"qa-note-measurements\"],\"monthFirst\":false},\"range\":\"m6\",\"average\":false,\"series\":[{\"name\":\"Chest\",\"mode\":\"label\",\"key\":\"chest\",\"fold\":\"last\",\"colour\":0},{\"name\":\"Waist\",\"mode\":\"label\",\"key\":\"waist\",\"fold\":\"last\",\"colour\":1}]}",
+      "sortOrder": 1,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
+    }
+  ]
+}

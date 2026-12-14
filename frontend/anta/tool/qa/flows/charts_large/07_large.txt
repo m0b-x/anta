@@ -1,0 +1,47 @@
+# A chart over a 300,000-character note: it opens, every chip swaps the
+# range, a drag each way across the plot reads days (the readout's close
+# button stands while it reads), the close returns to the latest, and the
+# newest Values row opens the note at today's line.
+# - The drags start on the plot's centre and end on a point of the fleet's
+#   1280 × 2856 screen (density 2.625): y 1000 px is inside the plot's band
+#   wherever the card lands, and the run is mostly sideways, so the plot's
+#   horizontal drag wins over the page's scroll. On another screen, move
+#   the two points onto the plot's row (`look` shows its rect).
+# - The sentence is read from the range on (charts/02_create says why).
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+perf start
+tap id:chart-row-qa-chart-long-log --settle 700
+wait id:chart-plot --timeout 30
+expect "1 year. Latest" --timeout 30
+shot 07_opened
+tap id:chart-range-1m
+expect "1 month. Latest" --timeout 10
+tap id:chart-range-3m
+expect "3 months. Latest" --timeout 10
+tap id:chart-range-6m
+expect "6 months. Latest" --timeout 10
+tap id:chart-range-all
+expect "All time. Latest" --timeout 10
+tap id:chart-range-1y
+expect "1 year. Latest" --timeout 10
+drag id:chart-plot 160,1000 --hold 0 --ms 900
+wait id:chart-readout-latest
+drag id:chart-plot 1120,1000 --hold 0 --ms 900
+wait id:chart-readout-latest
+shot 07_reading
+tap id:chart-readout-latest
+wait id:chart-readout-latest --gone
+perf stop
+scroll-to id:chart-value-{{epochday}} --in id:chart-body
+tap id:chart-value-{{epochday}} --settle 700
+wait id:editor-body --timeout 20
+expect "{{dmy}} load" --timeout 10
+shot 07_note_opened
+key back
+wait id:editor-body --gone
+wait id:chart-plot
+errors

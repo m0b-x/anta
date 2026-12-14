@@ -1,0 +1,32 @@
+# Charts from the drawer: the row under Counters opens the list, the two
+# seeded charts read in their stored order with their captions, and Weight
+# opens on its page — the title, edit and ⋮, the five chips, the plot and
+# its latest reading — then back to the list.
+# - A row's caption is the values' names, a dot and the note count, the dot
+#   joined by no-break spaces (pages.md §2): a `.` in the pattern stands
+#   for each.
+# - Weight opens on 1Y, its stored range; the plot's sentence carries the
+#   readout's latest value and date (the readout's own texts are excluded),
+#   and the goal. `wait id:chart-plot` can pass while the page still loads,
+#   so the sentence is waited for with `expect --timeout`.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+expect --ordered id:chart-row-qa-chart-weight id:chart-row-qa-chart-measurements
+expect id:charts-add id:charts-list id:chart-row-menu-qa-chart-weight id:chart-row-menu-qa-chart-measurements
+text id:chart-row-qa-chart-weight --match 'Weight.·.1.note'
+text id:chart-row-qa-chart-measurements --match 'Chest, Waist.·.1.note'
+shot 00_charts
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+expect "Weight, 1 year. Latest 92.5 on {{shortdate}}." --timeout 15
+expect id:chart-title id:chart-edit id:chart-more id:chart-range-1m id:chart-range-3m id:chart-range-6m id:chart-range-1y id:chart-range-all
+text id:chart-title --match Weight
+text id:chart-plot --match 'Goal 90, '
+shot 00_chart_page
+tap id:nav-back
+wait id:charts-title
+expect id:chart-row-qa-chart-weight id:chart-row-qa-chart-measurements
+errors

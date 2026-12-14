@@ -1,0 +1,44 @@
+# Measurements' page: the edit button opens its setup, Chest is removed
+# and Waist given a goal of 85, Save — the page reads one series now, with
+# its goal; then ⋮ › Delete asks, and the confirm returns to the list
+# without the chart.
+# - With one series left the readout shows its "to goal" figure; the
+#   readout's texts are excluded from semantics, so the goal is read from
+#   the plot's sentence ("Goal 85, −3 to go.") and the figure is in the
+#   shot. A series removed in the setup leaves at once; the next value
+#   takes its place, so Waist becomes chart-setup-value-0.
+# - The sentence is read from the range on (02_create says why).
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:chart-row-qa-chart-measurements --settle 700
+wait id:chart-plot --timeout 15
+expect "6 months." "Latest 101" "Latest 88" --absent "Goal " --timeout 15
+tap id:chart-edit --settle 700
+wait id:chart-setup-value-1
+text id:chart-setup-value-0 --match chest
+text id:chart-setup-value-1 --match waist
+tap id:chart-setup-value-remove-0
+wait id:chart-setup-value-1 --gone
+text id:chart-setup-value-0 --match waist
+tap id:chart-setup-value-0 --settle 700
+wait id:chart-value-goal
+tap id:chart-value-goal
+type "85"
+tap id:chart-value-done
+wait id:chart-value-done --gone
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+expect "6 months. Latest 88" "Goal 85, " --absent "Latest 101" --timeout 10
+shot 06_goal
+tap id:chart-more
+wait id:chart-delete
+tap id:chart-delete
+wait id:sheet-confirm
+tap id:sheet-confirm
+wait id:charts-title --timeout 10
+expect id:chart-row-qa-chart-weight --absent id:chart-row-qa-chart-measurements
+errors

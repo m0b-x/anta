@@ -1,0 +1,61 @@
+# Weight's page: each range chip moves the range, a tap on the plot reads
+# a day and a chip clears it, Values lists the newest days under this
+# month's label with the missed day left out, and the newest row opens the
+# Weight note at its line; back returns to the chart. Last, the page left
+# on 1M and opened again opens on 1Y: a chip never writes the chart.
+# - A chip's selection is not readable by a step (`expect` checks presence
+#   only); the plot's sentence names the range, so each chip is checked
+#   through it.
+# - A tap on the plot puts the cursor on the nearest day; the readout's
+#   close button (chart-readout-latest) is there only while it reads.
+# - Values rows are keyed by the day number (`{{epochday-N}}`): today,
+#   yesterday and the day before have lines, the third day back is the
+#   fixture's missed day.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+expect "Weight, 1 year. Latest 92.5 on {{shortdate}}." --timeout 15
+tap id:chart-range-1m
+expect "Weight, 1 month. Latest 92.5" --timeout 5
+tap id:chart-range-3m
+expect "Weight, 3 months." --timeout 5
+tap id:chart-range-6m
+expect "Weight, 6 months." --timeout 5
+tap id:chart-range-all
+expect "Weight, All time." --timeout 5
+shot 01_all_time
+tap id:chart-range-1y
+expect "Weight, 1 year." --timeout 5
+tap id:chart-plot
+wait id:chart-readout-latest
+shot 01_reading
+tap id:chart-range-3m
+wait id:chart-readout-latest --gone
+expect "Weight, 3 months." --timeout 5
+tap id:chart-range-1y
+expect "Weight, 1 year." --timeout 5
+scroll-to id:chart-value-{{epochday}} --in id:chart-body
+expect id:chart-values "{{monthyear}}" id:chart-value-{{epochday}} id:chart-value-{{epochday-1}} id:chart-value-{{epochday-2}} --absent id:chart-value-{{epochday-3}}
+text id:chart-value-{{epochday}} --match '92\.5'
+text id:chart-value-{{epochday-1}} --match '92\.9'
+shot 01_values
+tap id:chart-value-{{epochday}} --settle 700
+wait id:editor-body --timeout 10
+expect "{{dmy}} :92.5kg" --timeout 10
+shot 01_note_opened
+key back
+wait id:editor-body --gone
+wait id:chart-plot
+expect "Weight, 1 year." --timeout 5
+tap id:chart-range-1m
+expect "Weight, 1 month." --timeout 5
+tap id:nav-back
+wait id:charts-title
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+expect "Weight, 1 year. Latest 92.5" --timeout 15
+errors

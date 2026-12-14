@@ -1,0 +1,33 @@
+# The record's check that the owner's own line — `- [x] 13.12.2026 :92.5kg`,
+# a line a day — reads as one point a line: Weight's value opened from the
+# setup (the row's ⋮ › Edit), its preview's newest row is today's 92.5, the
+# next four are the four days with lines before it, newest first, the
+# missed third day not among them, and the count is the note's 335 lines,
+# with no line without a date and none after today. Both sheets are left
+# untouched, so neither asks.
+# - A preview row is one node, its date (`yMMMd`, `{{shortdate-N}}`) over
+#   its value; the rows carry no id.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:chart-row-menu-qa-chart-weight
+wait id:chart-menu-edit
+tap id:chart-menu-edit --settle 700
+wait id:chart-setup-value-0
+text id:chart-setup-note-0 --match Weight
+text id:chart-setup-value-0 --match kg
+tap id:chart-setup-value-0 --settle 700
+wait id:chart-value-preview
+expect "335 values" --timeout 10
+expect --ordered "{{shortdate}}" "{{shortdate-1}}" "{{shortdate-2}}" "{{shortdate-4}}" "{{shortdate-5}}"
+expect "92.5" "92.9" "93.1" "92.8" "92.7" --absent "{{shortdate-3}}" --absent "without a date" --absent "after today"
+shot 03_owner_line
+tap id:chart-value-close
+wait id:chart-value-close --gone
+tap id:chart-setup-close
+wait id:chart-setup-close --gone
+wait id:charts-title
+expect id:chart-row-qa-chart-weight id:chart-row-qa-chart-measurements
+errors
