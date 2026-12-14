@@ -4,20 +4,25 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsData;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/widgets/chart_dates_sheet.dart';
+import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/widgets/chart_setup_sheet.dart';
+import 'package:anta/widgets/chart_timeframe_sheet.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
-import 'package:anta/widgets/charts/chart_words.dart' show chartDatesExample;
+import 'package:anta/widgets/charts/chart_words.dart'
+    show chartDatesExample, chartWindowLabel;
 import 'package:anta/widgets/form_rows.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -143,6 +148,7 @@ void main() {
     Locale locale = const Locale('en'),
     double scale = 1.0,
     Size? surface,
+    CalendarAppearance appearance = const CalendarAppearance(),
   }) async {
     if (surface != null) {
       addTearDown(tester.view.reset);
@@ -174,6 +180,7 @@ void main() {
                   pickNote: picker.call,
                   readPreview: _preview,
                   countDates: dateCounts.call,
+                  calendarAppearance: () async => appearance,
                 );
                 outcome.returned = true;
               },
@@ -696,6 +703,151 @@ void main() {
     );
   });
 
+  group('Opens on a window (timeframe.md §5)', () {
+    final today = chartDayOfDate(DateTime.now());
+    final march = ChartSpan(
+      firstDay: chartDayOfDate(DateTime(2026, 3)),
+      lastDay: chartDayOfDate(DateTime(2026, 3, 31)),
+    );
+    final windowed = _stored.copyWith(span: march);
+
+    String rangeValue(WidgetTester tester) => tester
+        .widget<FormPickerRow>(
+          find.ancestor(
+            of: byId(SemanticsIds.chartSetupRange),
+            matching: find.byType(FormPickerRow),
+          ),
+        )
+        .value!;
+
+    ChartTimeframeSheet sheet(WidgetTester tester) =>
+        tester.widget<ChartTimeframeSheet>(find.byType(ChartTimeframeSheet));
+
+    Future<void> openCustom(WidgetTester tester) async {
+      await tap(tester, byId(SemanticsIds.chartSetupRange));
+      await tester.tap(byId(SemanticsIds.chartSetupRangeCustom));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Custom… is the menu\'s last item and opens the sheet on '
+        'the window the preset covers today; Done saves it as a window and '
+        'marks the form dirty', (tester) async {
+      final outcome = await open(tester, initial: _stored);
+      await openCustom(tester);
+      final window = chartWindowOf(ChartRange.y1, today: today);
+      expect(sheet(tester).initial, window);
+
+      await tester.tap(byId(SemanticsIds.chartTimeframeDone));
+      await tester.pumpAndSettle();
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(rangeValue(tester), chartWindowLabel(l10n, window, today: today));
+
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Keep editing').last);
+      await tester.pumpAndSettle();
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result, _stored.copyWith(span: window));
+      expect(outcome.result!.range, ChartRange.custom);
+    });
+
+    testWidgets('a saved window shows its days and opens the sheet on '
+        'them; a shortcut and Done save the new days', (tester) async {
+      final outcome = await open(tester, initial: windowed);
+      expect(rangeValue(tester), 'March 2026');
+      await openCustom(tester);
+      expect(sheet(tester).initial, march);
+
+      await tester.tap(
+        byId(SemanticsIds.chartTimeframeShortcut(ChartShortcut.lastYear)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(byId(SemanticsIds.chartTimeframeDone));
+      await tester.pumpAndSettle();
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      final year = chartDateOfDay(today).year - 1;
+      expect(
+        outcome.result!.span,
+        ChartSpan(
+          firstDay: chartDayOfDate(DateTime(year)),
+          lastDay: chartDayOfDate(DateTime(year, 12, 31)),
+        ),
+      );
+    });
+
+    for (final (what, initial, value) in [
+      ('a preset', _stored, '1Y'),
+      ('an older window', windowed, 'March 2026'),
+    ]) {
+      testWidgets('a cancel keeps $what', (tester) async {
+        final outcome = await open(tester, initial: initial);
+        await openCustom(tester);
+        await tester.tap(
+          byId(SemanticsIds.chartTimeframeShortcut(ChartShortcut.lastWeek)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(byId(SemanticsIds.chartTimeframeClose));
+        await tester.pumpAndSettle();
+        expect(rangeValue(tester), value);
+
+        await tap(tester, byId(SemanticsIds.chartSetupClose));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(outcome.returned, isTrue);
+      });
+    }
+
+    testWidgets('a preset after a window drops the window', (tester) async {
+      final outcome = await open(tester, initial: windowed);
+      await pick(tester, SemanticsIds.chartSetupRange, '1 year');
+      expect(rangeValue(tester), '1Y');
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result!.range, ChartRange.y1);
+      expect(outcome.result!.span, isNull);
+    });
+
+    testWidgets('a day in another year is spoken with its year', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final day = DateTime(chartDateOfDay(today).year - 1, 9, 24);
+      final window = ChartSpan(
+        firstDay: chartDayOfDate(day),
+        lastDay: chartDayOfDate(day),
+      );
+      await open(tester, initial: _stored.copyWith(span: window));
+      expect(
+        find.bySemanticsLabel(
+          'Opens on, ${DateFormat.yMMMMEEEEd('en').format(day)}',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    for (final (what, initial, spoken) in [
+      (
+        'a preset\'s row stays 48 dp at 1.0 and speaks its range in words',
+        _stored,
+        'Opens on, 1 year',
+      ),
+      (
+        'a window\'s row speaks its days, never the dash',
+        windowed,
+        'Opens on, March 2026',
+      ),
+    ]) {
+      testWidgets(what, (tester) async {
+        final handle = tester.ensureSemantics();
+        await open(tester, initial: initial);
+        if (initial == _stored) {
+          expect(tester.getSize(byId(SemanticsIds.chartSetupRange)).height, 48);
+        }
+        expect(find.bySemanticsLabel(spoken), findsOneWidget);
+        handle.dispose();
+      });
+    }
+  });
+
   group('Dates (dates.md §2)', () {
     testWidgets('the row shows Any date and each example, at one height, '
         'and the rows under it stay put', (tester) async {
@@ -1006,6 +1158,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(textCuts(tester, sheet), isEmpty);
       handle.dispose();
+    });
+
+    testWidgets('at 2.0 on 360 × 780 a window in another year shows whole '
+        'in Opens on, its year included, in en, de and ro', (tester) async {
+      final year = DateTime.now().year;
+      final day = DateTime(year - 1, 9, 24);
+      final windows = [
+        ChartSpan(firstDay: chartDayOfDate(day), lastDay: chartDayOfDate(day)),
+        ChartSpan(
+          firstDay: chartDayOfDate(DateTime(year - 1, 9, 28)),
+          lastDay: chartDayOfDate(DateTime(year, 9, 28)),
+        ),
+      ];
+      for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+        for (final window in windows) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await open(
+            tester,
+            initial: _stored.copyWith(span: window),
+            locale: locale,
+            scale: 2.0,
+            surface: const Size(360, 780),
+          );
+          final row = byId(SemanticsIds.chartSetupRange);
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          final reason = '$locale ${window.firstDay}';
+          expect(textCuts(tester, row), isEmpty, reason: reason);
+          expect(
+            find.descendant(
+              of: row,
+              matching: find.textContaining('${year - 1}'),
+            ),
+            findsOneWidget,
+            reason: reason,
+          );
+        }
+      }
     });
 
     testWidgets('at 2.0 the Dates row is one height whatever it says, in '

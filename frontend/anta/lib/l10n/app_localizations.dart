@@ -7267,6 +7267,72 @@ abstract class AppLocalizations {
   /// **'All time'**
   String get chartRangeSpokenAll;
 
+  /// Title of a chart's Timeframe sheet: the first and last day a chart shows. The same word as calendarCheckTimeframe
+  ///
+  /// In en, this message translates to:
+  /// **'Timeframe'**
+  String get chartTimeframe;
+
+  /// Chart page, spoken: the button that opens the Timeframe sheet, with the window shown. {window} is the window as spoken, e.g. 'from 13 December 2025 to 13 December 2026', 'December 2025' or '2025'; it is written to follow the comma (a span starts lower-case: 'vom … bis …', 'de la … până la …')
+  ///
+  /// In en, this message translates to:
+  /// **'Timeframe, {window}'**
+  String chartTimeframeSpoken(String window);
+
+  /// Chart page: tooltip of the arrow that moves the window back by its own length
+  ///
+  /// In en, this message translates to:
+  /// **'Previous timeframe'**
+  String get chartTimeframePrevious;
+
+  /// Chart page: tooltip of the arrow that moves the window forward by its own length
+  ///
+  /// In en, this message translates to:
+  /// **'Next timeframe'**
+  String get chartTimeframeNext;
+
+  /// Timeframe sheet shortcut: the current week
+  ///
+  /// In en, this message translates to:
+  /// **'This week'**
+  String get chartTimeframeThisWeek;
+
+  /// Timeframe sheet shortcut: the week before the current one
+  ///
+  /// In en, this message translates to:
+  /// **'Last week'**
+  String get chartTimeframeLastWeek;
+
+  /// Timeframe sheet shortcut: the current calendar month
+  ///
+  /// In en, this message translates to:
+  /// **'This month'**
+  String get chartTimeframeThisMonth;
+
+  /// Timeframe sheet shortcut: the calendar month before the current one
+  ///
+  /// In en, this message translates to:
+  /// **'Last month'**
+  String get chartTimeframeLastMonth;
+
+  /// Timeframe sheet shortcut: the current calendar year
+  ///
+  /// In en, this message translates to:
+  /// **'This year'**
+  String get chartTimeframeThisYear;
+
+  /// Timeframe sheet shortcut: the calendar year before the current one
+  ///
+  /// In en, this message translates to:
+  /// **'Last year'**
+  String get chartTimeframeLastYear;
+
+  /// Chart setup, Opens on menu: the last item, which opens the Timeframe sheet to pick a saved window
+  ///
+  /// In en, this message translates to:
+  /// **'Custom…'**
+  String get chartRangeCustomItem;
+
   /// Title of the sheet that edits one value (series) of a chart
   ///
   /// In en, this message translates to:

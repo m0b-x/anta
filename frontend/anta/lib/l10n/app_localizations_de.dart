@@ -4288,6 +4288,41 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartRangeSpokenAll => 'Gesamter Zeitraum';
 
   @override
+  String get chartTimeframe => 'Zeitraum';
+
+  @override
+  String chartTimeframeSpoken(String window) {
+    return 'Zeitraum, $window';
+  }
+
+  @override
+  String get chartTimeframePrevious => 'Voriger Zeitraum';
+
+  @override
+  String get chartTimeframeNext => 'Nächster Zeitraum';
+
+  @override
+  String get chartTimeframeThisWeek => 'Diese Woche';
+
+  @override
+  String get chartTimeframeLastWeek => 'Letzte Woche';
+
+  @override
+  String get chartTimeframeThisMonth => 'Dieser Monat';
+
+  @override
+  String get chartTimeframeLastMonth => 'Letzter Monat';
+
+  @override
+  String get chartTimeframeThisYear => 'Dieses Jahr';
+
+  @override
+  String get chartTimeframeLastYear => 'Letztes Jahr';
+
+  @override
+  String get chartRangeCustomItem => 'Eigener Zeitraum …';
+
+  @override
   String get chartValue => 'Wert';
 
   @override

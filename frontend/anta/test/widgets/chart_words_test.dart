@@ -1,9 +1,13 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
+import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/utils/note_chart_reader.dart';
 import 'package:anta/widgets/charts/chart_words.dart';
@@ -201,6 +205,117 @@ void main() {
             '${ChartNumbers('de').value(ChartMetrics.hintSampleValue)} kg',
         '14.12.2026 92,5 kg',
       );
+    });
+  });
+
+  group('a window\'s words (timeframe.md L48)', () {
+    setUpAll(initializeDateFormatting);
+
+    const nb = ' ';
+    final today = chartDayOfDate(DateTime.utc(2026, 12, 13));
+    ChartSpan spanOf(DateTime first, DateTime last) => ChartSpan(
+      firstDay: chartDayOfDate(first),
+      lastDay: chartDayOfDate(last),
+    );
+    final dayIn2025 = spanOf(
+      DateTime.utc(2025, 9, 24),
+      DateTime.utc(2025, 9, 24),
+    );
+
+    test('a day in another year is written short, with its year and '
+        'breakable spaces; spoken with its weekday and its year', () {
+      for (final (locale, label, spoken) in const [
+        ('en', 'Sep 24, 2025', 'Wednesday, September 24, 2025'),
+        ('de', '24. Sept. 2025', 'Mittwoch, 24. September 2025'),
+        ('ro', '24 sept. 2025', 'miercuri, 24 septembrie 2025'),
+      ]) {
+        final l10n = lookupAppLocalizations(Locale(locale));
+        expect(
+          chartWindowLabel(l10n, dayIn2025, today: today),
+          label,
+          reason: locale,
+        );
+        expect(
+          chartWindowSpoken(l10n, dayIn2025, today: today),
+          spoken,
+          reason: locale,
+        );
+      }
+    });
+
+    test('the spoken window names the year wherever the label writes one', () {
+      final cases = {
+        'days in 2025': (
+          spanOf(DateTime.utc(2025, 9), DateTime.utc(2025, 11, 28)),
+          {
+            'en': 'from September 1, 2025 to November 28, 2025',
+            'de': 'vom 1. September 2025 bis 28. November 2025',
+            'ro': 'de la 1 septembrie 2025 până la 28 noiembrie 2025',
+          },
+        ),
+        'across New Year': (
+          spanOf(DateTime.utc(2025, 12, 13), DateTime.utc(2026, 12, 13)),
+          {
+            'en': 'from December 13, 2025 to December 13, 2026',
+            'de': 'vom 13. Dezember 2025 bis 13. Dezember 2026',
+            'ro': 'de la 13 decembrie 2025 până la 13 decembrie 2026',
+          },
+        ),
+        'December 2025': (
+          spanOf(DateTime.utc(2025, 12), DateTime.utc(2025, 12, 31)),
+          {
+            'en': 'December 2025',
+            'de': 'Dezember 2025',
+            'ro': 'decembrie 2025',
+          },
+        ),
+        '2025': (
+          spanOf(DateTime.utc(2025), DateTime.utc(2025, 12, 31)),
+          {'en': '2025', 'de': '2025', 'ro': '2025'},
+        ),
+      };
+      for (final MapEntry(key: what, value: (span, spoken)) in cases.entries) {
+        for (final MapEntry(key: locale, value: words) in spoken.entries) {
+          final l10n = lookupAppLocalizations(Locale(locale));
+          expect(
+            chartWindowLabel(l10n, span, today: today),
+            contains('2025'),
+            reason: '$what, $locale',
+          );
+          expect(
+            chartWindowSpoken(l10n, span, today: today),
+            words,
+            reason: '$what, $locale',
+          );
+        }
+      }
+    });
+
+    test('every form within today\'s year is the checks\' own', () {
+      for (final locale in const ['en', 'de', 'ro']) {
+        final l10n = lookupAppLocalizations(Locale(locale));
+        final checks = CheckLabels(l10n, categories: const []);
+        for (final (first, last) in [
+          (DateTime.utc(2026, 9, 27), DateTime.utc(2026, 9, 27)),
+          (DateTime.utc(2026, 9), DateTime.utc(2026, 11, 28)),
+          (DateTime.utc(2026), DateTime.utc(2026, 3, 31)),
+          (DateTime.utc(2026, 12), DateTime.utc(2026, 12, 31)),
+          (DateTime.utc(2026), DateTime.utc(2026, 12, 31)),
+        ]) {
+          final span = spanOf(first, last);
+          final drawn = checks.range(first, last, today: chartDateOfDay(today));
+          expect(
+            chartWindowLabel(l10n, span, today: today),
+            first == last ? drawn.replaceFirst(',$nb', ', ') : drawn,
+            reason: '$locale $first',
+          );
+          expect(
+            chartWindowSpoken(l10n, span, today: today),
+            checks.rangeSpoken(first, last),
+            reason: '$locale $first',
+          );
+        }
+      }
     });
   });
 }

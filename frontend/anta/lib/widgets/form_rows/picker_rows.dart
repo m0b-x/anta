@@ -526,6 +526,12 @@ class FormMenuRow<T> extends FormDividedRow {
   /// [onSelected] is off, when no [caption] says it.
   final String? semanticsHint;
 
+  /// [FormPickerRow.semanticsLabel] of the row it builds: the row's words
+  /// as spoken where the drawn value would read wrong aloud — a chart's
+  /// "1Y" said "1 year", a window said without its dash. Null speaks the
+  /// label and the value as drawn.
+  final String? semanticsLabel;
+
   const FormMenuRow({
     super.key,
     required this.glyph,
@@ -540,6 +546,7 @@ class FormMenuRow<T> extends FormDividedRow {
     this.captionMaxLines,
     this.valueTemplates,
     this.semanticsHint,
+    this.semanticsLabel,
   });
 
   @override
@@ -558,6 +565,7 @@ class FormMenuRow<T> extends FormDividedRow {
         captionMaxLines: captionMaxLines,
         valueTemplates: valueTemplates,
         semanticsHint: semanticsHint,
+        semanticsLabel: semanticsLabel,
         enabled: onSelected != null,
         onTap: () => _open(rowContext),
       ),

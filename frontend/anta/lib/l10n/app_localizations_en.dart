@@ -4258,6 +4258,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartRangeSpokenAll => 'All time';
 
   @override
+  String get chartTimeframe => 'Timeframe';
+
+  @override
+  String chartTimeframeSpoken(String window) {
+    return 'Timeframe, $window';
+  }
+
+  @override
+  String get chartTimeframePrevious => 'Previous timeframe';
+
+  @override
+  String get chartTimeframeNext => 'Next timeframe';
+
+  @override
+  String get chartTimeframeThisWeek => 'This week';
+
+  @override
+  String get chartTimeframeLastWeek => 'Last week';
+
+  @override
+  String get chartTimeframeThisMonth => 'This month';
+
+  @override
+  String get chartTimeframeLastMonth => 'Last month';
+
+  @override
+  String get chartTimeframeThisYear => 'This year';
+
+  @override
+  String get chartTimeframeLastYear => 'Last year';
+
+  @override
+  String get chartRangeCustomItem => 'Custom…';
+
+  @override
   String get chartValue => 'Value';
 
   @override

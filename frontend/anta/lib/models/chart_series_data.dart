@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../constants/chart_metrics.dart';
 import 'saved_chart.dart';
 
 /// The day the civil date of [date] falls on, counted from the epoch: the
@@ -27,14 +28,179 @@ DateTime chartDateOfDay(int day) => DateTime.fromMillisecondsSinceEpoch(
 /// The first day [range] covers when it ends on [today]: the same day one,
 /// three, six or twelve months back, or the month's last day where that day
 /// does not exist (§4.5). [ChartRange.all] starts at the first value a
-/// series holds, so it has no first day of its own and answers null.
+/// series holds, so it has no first day of its own and answers null; nor
+/// has [ChartRange.custom], whose days are its span's.
 int? chartRangeFirstDay(ChartRange range, int today) => switch (range) {
   ChartRange.m1 => _monthsBack(today, 1),
   ChartRange.m3 => _monthsBack(today, 3),
   ChartRange.m6 => _monthsBack(today, 6),
   ChartRange.y1 => _monthsBack(today, DateTime.monthsPerYear),
-  ChartRange.all => null,
+  ChartRange.all || ChartRange.custom => null,
 };
+
+/// The days the plot draws for [range] on [today] (§12.2): a preset from
+/// [chartRangeFirstDay] to [today]; All from [firstValueDay], but at least
+/// [ChartMetrics.allRangeMinDays] back (BN), to [today]; a custom range its
+/// [span] as it is — which must be given for it, and may end after today.
+ChartSpan chartWindowOf(
+  ChartRange range, {
+  required int today,
+  ChartSpan? span,
+  int? firstValueDay,
+}) {
+  if (range == ChartRange.custom) {
+    if (span == null) throw ArgumentError.notNull('span');
+    return span;
+  }
+  return ChartSpan(
+    firstDay:
+        chartRangeFirstDay(range, today) ??
+        math.min(firstValueDay ?? today, today - ChartMetrics.allRangeMinDays),
+    lastDay: today,
+  );
+}
+
+/// The earliest day any of [series] has a value on, or null where none has
+/// one: where All starts, and where ◄ stops (CE).
+int? chartFirstValueDay(Iterable<ChartSeriesData> series) {
+  int? first;
+  for (final one in series) {
+    final days = one.days;
+    if (days.isNotEmpty && (first == null || days.first < first)) {
+      first = days.first;
+    }
+  }
+  return first;
+}
+
+/// Whether an arrow may move [window], the window [range] shows, one step
+/// later (a positive [direction]) or earlier (CE). Never under All. Later
+/// only while the window ends before [today]; earlier only while it starts
+/// after [firstValueDay] — the earliest value of every series, null where
+/// there is none. Neither past the reader's years ([ChartSpan.stepped]). A
+/// preset's window may step: it becomes a custom one.
+bool chartWindowCanStep(
+  int direction, {
+  required ChartRange range,
+  required ChartSpan window,
+  required int today,
+  int? firstValueDay,
+}) {
+  if (range == ChartRange.all) return false;
+  if (direction > 0) {
+    if (window.lastDay >= today) return false;
+  } else {
+    if (firstValueDay == null || window.firstDay <= firstValueDay) {
+      return false;
+    }
+  }
+  return window.stepped(direction) != null;
+}
+
+/// The Timeframe sheet's shortcuts (CF), each a whole period around today.
+enum ChartShortcut {
+  thisWeek,
+  lastWeek,
+  thisMonth,
+  lastMonth,
+  thisYear,
+  lastYear,
+}
+
+/// The window [shortcut] names on [today], a week starting on [weekStart]
+/// (a `DateTime` weekday, [DateTime.monday]–[DateTime.sunday]). Whole
+/// periods, so this week, month or year may end after today (CA) — kept
+/// inside the reader's years ([ChartSpan.minDay]–[ChartSpan.maxDay]), which
+/// a week or a year at their edge would leave.
+ChartSpan chartShortcutSpan(
+  ChartShortcut shortcut, {
+  required int today,
+  required int weekStart,
+}) {
+  final span = _shortcutSpan(shortcut, today: today, weekStart: weekStart);
+  int clamped(int day) => day.clamp(ChartSpan.minDay, ChartSpan.maxDay);
+  return ChartSpan(
+    firstDay: clamped(span.firstDay),
+    lastDay: clamped(span.lastDay),
+  );
+}
+
+ChartSpan _shortcutSpan(
+  ChartShortcut shortcut, {
+  required int today,
+  required int weekStart,
+}) {
+  assert(
+    weekStart >= DateTime.monday && weekStart <= DateTime.sunday,
+    'weekday $weekStart',
+  );
+  final date = chartDateOfDay(today);
+  switch (shortcut) {
+    case ChartShortcut.thisWeek || ChartShortcut.lastWeek:
+      final back = (date.weekday - weekStart) % DateTime.daysPerWeek;
+      final first =
+          today -
+          back -
+          (shortcut == ChartShortcut.lastWeek ? DateTime.daysPerWeek : 0);
+      return ChartSpan(
+        firstDay: first,
+        lastDay: first + DateTime.daysPerWeek - 1,
+      );
+    case ChartShortcut.thisMonth:
+      return _monthsSpan(date.year, date.month, 1);
+    case ChartShortcut.lastMonth:
+      return _monthsSpan(date.year, date.month - 1, 1);
+    case ChartShortcut.thisYear:
+      return _monthsSpan(date.year, DateTime.january, DateTime.monthsPerYear);
+    case ChartShortcut.lastYear:
+      return _monthsSpan(
+        date.year - 1,
+        DateTime.january,
+        DateTime.monthsPerYear,
+      );
+  }
+}
+
+/// [months] whole months from the first day of [month] of [year]; a month
+/// out of 1–12 rolls into the next or the last year, as `DateTime.utc` does.
+ChartSpan _monthsSpan(int year, int month, int months) => ChartSpan(
+  firstDay: chartDayOfDate(DateTime.utc(year, month)),
+  // Day 0 of a month is the last day of the one before.
+  lastDay: chartDayOfDate(DateTime.utc(year, month + months, 0)),
+);
+
+/// The arrows' step (CE).
+extension ChartSpanSteps on ChartSpan {
+  /// This window moved by its own length, later for a positive [direction]
+  /// and earlier for a negative one: by its count of whole months where it
+  /// starts on a month's first day and ends on a month's last — a month, a
+  /// quarter, a year, whatever February holds — else by its count of days.
+  /// Null where the result would leave the reader's years.
+  ChartSpan? stepped(int direction) {
+    assert(direction != 0, 'a step goes somewhere');
+    final sign = direction.sign;
+    final first = chartDateOfDay(firstDay);
+    final last = chartDateOfDay(lastDay);
+    final ChartSpan moved;
+    if (first.day == 1 && chartDateOfDay(lastDay + 1).day == 1) {
+      final months =
+          (last.year - first.year) * DateTime.monthsPerYear +
+          last.month -
+          first.month +
+          1;
+      moved = _monthsSpan(first.year, first.month + sign * months, months);
+    } else {
+      moved = ChartSpan(
+        firstDay: firstDay + sign * length,
+        lastDay: lastDay + sign * length,
+      );
+    }
+    if (moved.firstDay < ChartSpan.minDay || moved.lastDay > ChartSpan.maxDay) {
+      return null;
+    }
+    return moved;
+  }
+}
 
 int _monthsBack(int today, int months) {
   final date = chartDateOfDay(today);
@@ -104,17 +270,34 @@ final class ChartSeriesData {
 
   /// The facts of [range] ending on [today], by binary search on [days]:
   /// what a chart's Values band reads, computed from the data and never from
-  /// the plot. [goal] is the series' own, where it has one.
+  /// the plot. [goal] is the series' own, where it has one; [span] is the
+  /// window of a [ChartRange.custom] range, and must be given for it.
   ///
   /// The window is found in O(log n) but the low, the high and the mean are
   /// a walk of it, so an `all` range of years is thousands of iterations: the
   /// caller keeps the answer per (range, today) rather than ask again per
   /// frame.
-  ChartRangeFacts factsFor(ChartRange range, {required int today, num? goal}) {
+  ChartRangeFacts factsFor(
+    ChartRange range, {
+    required int today,
+    ChartSpan? span,
+    num? goal,
+  }) {
+    if (range == ChartRange.custom) {
+      if (span == null) throw ArgumentError.notNull('span');
+      return factsBetween(span.firstDay, span.lastDay, goal: goal);
+    }
     final from =
         chartRangeFirstDay(range, today) ?? (days.isEmpty ? today : days.first);
-    final first = _lowerBound(from);
-    final count = _lowerBound(today + 1) - first;
+    return factsBetween(from, today, goal: goal);
+  }
+
+  /// The facts of the days [firstDay] to [lastDay], both counted in:
+  /// [factsFor]'s core. A window that ends after today holds nothing after
+  /// it, since a reading holds no day past the one it was folded on (W).
+  ChartRangeFacts factsBetween(int firstDay, int lastDay, {num? goal}) {
+    final first = _lowerBound(firstDay);
+    final count = _lowerBound(lastDay + 1) - first;
     if (count <= 0) {
       return ChartRangeFacts(firstIndex: first, count: 0);
     }

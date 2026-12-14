@@ -42,7 +42,9 @@ import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/chart_dates_sheet.dart';
+import 'package:anta/models/chart_series_data.dart' show chartDayOfDate;
 import 'package:anta/widgets/chart_setup_sheet.dart';
+import 'package:anta/widgets/chart_timeframe_sheet.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
 import 'package:anta/bloc/calendar_checks/calendar_checks_event.dart'
@@ -1296,6 +1298,7 @@ void main() {
         pickNote: (_) async => null,
         readPreview: (_, _) async => const ChartPreviewFound(),
         countDates: (_) async => const {},
+        calendarAppearance: () async => const CalendarAppearance(),
       );
 
   Future<({String? dates})?> openChartDates(BuildContext context) =>
@@ -1328,6 +1331,43 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.chartDatesClose));
     await tester.pumpAndSettle();
     expect(find.byType(ChartDatesSheet), findsNothing);
+  });
+
+  Future<ChartSpan?> openChartTimeframe(BuildContext context) =>
+      ChartTimeframeSheet.show(
+        context,
+        initial: ChartSpan(
+          firstDay: chartDayOfDate(DateTime(2026, 12)),
+          lastDay: chartDayOfDate(DateTime(2026, 12, 31)),
+        ),
+        appearance: const CalendarAppearance(),
+        today: DateTime(2026, 12, 14),
+      );
+
+  testWidgets('a chart\'s Timeframe sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openChartTimeframe);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+  });
+
+  testWidgets('a chart\'s Timeframe sheet keeps its header when the keyboard '
+      'is taller than the sheet', (tester) async {
+    sizeSurfaceWithTallKeyboard(tester);
+    await openFrom(tester, openChartTimeframe);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.chartTimeframeDone),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.bySemanticsIdentifier(SemanticsIds.chartTimeframeClose),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ChartTimeframeSheet), findsNothing);
   });
 
   testWidgets('the chart setup sheet clears the navigation bar', (

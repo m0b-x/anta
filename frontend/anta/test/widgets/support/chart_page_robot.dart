@@ -17,6 +17,7 @@ import 'package:anta/services/chart_service.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
+import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/settings_reorder.dart';
 
 import 'series_plot_robot.dart';
@@ -238,29 +239,38 @@ ChartData chartDataOf(
   today: chartToday,
 );
 
-/// [data] for [chart] on [range], with the facts the bloc computes.
+/// [data] for [chart] on [range] — on [span] as a custom window when one is
+/// given — with the facts the bloc computes.
 ChartReady readyOf(
   SavedChart chart,
   ChartData data, {
   ChartRange? range,
+  ChartSpan? span,
   int stamp = 1,
 }) {
-  final shown = range ?? chart.range;
+  final shownSpan = span ?? (range == null ? chart.span : null);
+  final shown = shownSpan != null ? ChartRange.custom : range ?? chart.range;
   return ChartReady(
     chart: chart,
     range: shown,
+    span: shownSpan,
     data: data,
     facts: [
       for (var at = 0; at < data.series.length; at++)
         data.series[at].reading.data.factsFor(
           shown,
           today: data.today,
+          span: shownSpan,
           goal: chart.series[at].goal,
         ),
     ],
     stamp: stamp,
   );
 }
+
+/// The window from [first] to [last], both counted in.
+ChartSpan spanOf(DateTime first, DateTime last) =>
+    ChartSpan(firstDay: chartDayOfDate(first), lastDay: chartDayOfDate(last));
 
 /// Finders over a chart's page.
 class ChartPageRobot {
@@ -296,6 +306,30 @@ class ChartPageRobot {
   Finder chip(String id) => byId(id);
 
   Finder valueRow(int day) => byId(SemanticsIds.chartValueDay(day));
+
+  /// The window line's label — the Custom chip — and its two arrows.
+  Finder get windowLabel => byId(SemanticsIds.chartRangeCustom);
+  Finder get previous => byId(SemanticsIds.chartWindowPrevious);
+  Finder get next => byId(SemanticsIds.chartWindowNext);
+
+  /// The window line: the row the arrows stand in.
+  Rect get lineRect => tester.getRect(
+    find.ancestor(of: previous, matching: find.byType(Row)).first,
+  );
+
+  /// Whether an arrow takes a press.
+  bool enabled(Finder arrow) =>
+      tester
+          .widget<IconButton>(
+            find.descendant(of: arrow, matching: find.byType(IconButton)),
+          )
+          .onPressed !=
+      null;
+
+  /// The [FormChip] under [chip]: a range chip's, or the window label's.
+  FormChip chipWidget(Finder chip) => tester.widget<FormChip>(
+    find.descendant(of: chip, matching: find.byType(FormChip)),
+  );
 }
 
 /// Finders and presses over the Charts list.

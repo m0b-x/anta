@@ -15,6 +15,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/chart_setup_flow.dart';
 import '../l10n/app_localizations.dart';
+import '../models/calendar_appearance.dart';
 import '../models/chart_data.dart';
 import '../models/chart_note_readings.dart';
 import '../models/chart_series_data.dart';
@@ -22,10 +23,12 @@ import '../models/saved_chart.dart';
 import '../services/app_navigator.dart';
 import '../services/chart_data_service.dart';
 import '../services/chart_service.dart';
+import '../services/settings_service.dart';
 import '../utils/calendar_check_pattern.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/chart_timeframe_sheet.dart';
 import '../widgets/charts/chart_words.dart';
 import '../widgets/charts/series_plot.dart';
 import '../widgets/charts/series_plot_geometry.dart';
@@ -63,10 +66,12 @@ class ChartPage extends StatefulWidget {
     : _chartBloc = null,
       _chartsBloc = null,
       _flow = null,
-      _openNote = null;
+      _openNote = null,
+      _calendarAppearance = _readCalendarAppearance;
 
-  /// Hands the page its two blocs, the setup's flow and the note opener, so
-  /// a suite drives it with fakes. Blocs handed in are the suite's to close.
+  /// Hands the page its two blocs, the setup's flow, the note opener and
+  /// the calendar's look, so a suite drives it with fakes. Blocs handed in
+  /// are the suite's to close.
   @visibleForTesting
   const ChartPage.forTesting({
     super.key,
@@ -75,10 +80,13 @@ class ChartPage extends StatefulWidget {
     required ChartsBloc chartsBloc,
     ChartSetupFlow? flow,
     ChartNoteOpener? openNote,
+    Future<CalendarAppearance> Function() calendarAppearance =
+        _defaultCalendarAppearance,
   }) : _chartBloc = chartBloc,
        _chartsBloc = chartsBloc,
        _flow = flow,
-       _openNote = openNote;
+       _openNote = openNote,
+       _calendarAppearance = calendarAppearance;
 
   /// The chart as it was when the page was asked for; the store's copy
   /// replaces it as soon as the list lands.
@@ -88,6 +96,16 @@ class ChartPage extends StatefulWidget {
   final ChartsBloc? _chartsBloc;
   final ChartSetupFlow? _flow;
   final ChartNoteOpener? _openNote;
+
+  /// The calendar's look: the day a week starts on and the day picker's
+  /// look, for the Timeframe sheet.
+  final Future<CalendarAppearance> Function() _calendarAppearance;
+
+  static Future<CalendarAppearance> _readCalendarAppearance() async =>
+      (await SettingsService.getInstance()).getCalendarAppearance();
+
+  static Future<CalendarAppearance> _defaultCalendarAppearance() async =>
+      const CalendarAppearance();
 
   @override
   State<ChartPage> createState() => _ChartPageState();
@@ -130,9 +148,27 @@ class _ChartPageState extends State<ChartPage>
   /// What the shown state draws, computed once per state and language.
   _ChartView? _view;
 
+  /// The calendar's look, read once when the page opens (`timeframe.md`
+  /// §2): never after a sheet opens, and a label tapped before it lands
+  /// waits for this one read.
+  late final Future<CalendarAppearance> _appearance;
+
+  /// The Timeframe sheet is opening or open: a second tap opens nothing.
+  bool _sheetOpen = false;
+
+  /// The window line's fixed templates, kept per language and year.
+  ({AppLocalizations l10n, int year, List<String> labels})? _lineTemplates;
+
   @override
   void initState() {
     super.initState();
+    _appearance = widget._calendarAppearance().catchError((
+      Object e,
+      StackTrace st,
+    ) {
+      debugPrint('[ChartPage] Calendar look not read: $e\n$st');
+      return const CalendarAppearance();
+    });
     final chartBloc = widget._chartBloc;
     final chartsBloc = widget._chartsBloc;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -284,6 +320,80 @@ class _ChartPageState extends State<ChartPage>
     _chart.add(ChartRangeChanged(range));
   }
 
+  /// A window shown, a view as a preset is (CB): nothing is written.
+  void _showWindow(ChartSpan span) {
+    _cursor.value = null;
+    _chart.add(ChartRangeChanged(ChartRange.custom, span: span));
+  }
+
+  /// An arrow: the window shown, moved by its own length (CE).
+  void _step(int direction) {
+    final stepped = _view?.window.stepped(direction);
+    if (stepped != null) _showWindow(stepped);
+  }
+
+  /// The Timeframe sheet on the window shown; Done shows its answer, a
+  /// cancel changes nothing.
+  Future<void> _openTimeframe() async {
+    final initial = _view?.window;
+    if (_sheetOpen || initial == null) return;
+    _sheetOpen = true;
+    final ChartSpan? picked;
+    try {
+      final appearance = await _appearance;
+      if (!mounted) return;
+      picked = await ChartTimeframeSheet.show(
+        context,
+        initial: initial,
+        appearance: appearance,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (picked == null || !mounted || _chart.isClosed) return;
+    _showWindow(picked);
+  }
+
+  /// The window line's templates that do not depend on the window shown
+  /// (`timeframe.md` §2): All's words, a cross-year span ending on the 28th
+  /// of each month of [today]'s year, and the one-day titles of seven days
+  /// that fall on every weekday — so no window it may show is taller.
+  List<String> _lineTemplatesOf(AppLocalizations l10n, int today) {
+    final year = chartDateOfDay(today).year;
+    final kept = _lineTemplates;
+    if (kept != null && identical(kept.l10n, l10n) && kept.year == year) {
+      return kept.labels;
+    }
+    const lastDay = ChartMetrics.dayTemplateFirst + DateTime.daysPerWeek - 1;
+    final labels = [
+      l10n.chartRangeSpokenAll,
+      for (var month = DateTime.january; month <= DateTime.december; month++)
+        chartWindowLabel(
+          l10n,
+          ChartSpan(
+            firstDay: chartDayOfDate(DateTime.utc(year - 1, month, lastDay)),
+            lastDay: chartDayOfDate(DateTime.utc(year, month, lastDay)),
+          ),
+          today: today,
+        ),
+      for (var day = ChartMetrics.dayTemplateFirst; day <= lastDay; day++)
+        chartWindowLabel(
+          l10n,
+          ChartSpan(
+            firstDay: chartDayOfDate(
+              DateTime.utc(year, DateTime.september, day),
+            ),
+            lastDay: chartDayOfDate(
+              DateTime.utc(year, DateTime.september, day),
+            ),
+          ),
+          today: today,
+        ),
+    ];
+    _lineTemplates = (l10n: l10n, year: year, labels: labels);
+    return labels;
+  }
+
   void _retry() => _chart.add(const ChartOpened());
 
   /// The note the day's value came from: the first series, in the chart's
@@ -393,7 +503,10 @@ class _ChartPageState extends State<ChartPage>
                 child: _ChartBody(
                   view: view,
                   cursor: _cursor,
+                  lineTemplates: _lineTemplatesOf(l10n, view.today),
                   onRange: _pickRange,
+                  onStep: _step,
+                  onTimeframe: () => unawaited(_openTimeframe()),
                   onEdit: () => unawaited(_edit()),
                   onRetry: _retry,
                   onOpenDay: (day) {
@@ -417,7 +530,10 @@ class _ChartBody extends StatelessWidget {
   const _ChartBody({
     required this.view,
     required this.cursor,
+    required this.lineTemplates,
     required this.onRange,
+    required this.onStep,
+    required this.onTimeframe,
     required this.onEdit,
     required this.onRetry,
     required this.onOpenDay,
@@ -425,7 +541,10 @@ class _ChartBody extends StatelessWidget {
 
   final _ChartView view;
   final ValueNotifier<int?> cursor;
+  final List<String> lineTemplates;
   final ValueChanged<ChartRange> onRange;
+  final ValueChanged<int> onStep;
+  final VoidCallback onTimeframe;
   final VoidCallback onEdit;
   final VoidCallback onRetry;
   final ValueChanged<int> onOpenDay;
@@ -455,22 +574,44 @@ class _ChartBody extends StatelessWidget {
             horizontal: RowMetrics.groupInset,
           ),
           sliver: SliverToBoxAdapter(
+            child: Wrap(
+              spacing: FormMetrics.chipSpacing,
+              children: [
+                for (final range in ChartRange.presets)
+                  _RangeChip(
+                    label: chartRangeShort(l10n, range),
+                    spoken: chartRangeSpoken(l10n, range),
+                    identifier: _chipIds[range]!,
+                    selected: view.state.range == range,
+                    onTap: () => onRange(range),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        // The page's width, outside the chips' inset: the ◄ glyph lines up
+        // with the first chip.
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ChartMetrics.windowLineInset,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: _WindowLine(
+              view: view,
+              templates: lineTemplates,
+              onStep: onStep,
+              onTimeframe: onTimeframe,
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: RowMetrics.groupInset,
+          ),
+          sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: FormMetrics.chipSpacing,
-                  children: [
-                    for (final range in ChartRange.values)
-                      _RangeChip(
-                        label: chartRangeShort(l10n, range),
-                        spoken: chartRangeSpoken(l10n, range),
-                        identifier: _chipIds[range]!,
-                        selected: view.state.range == range,
-                        onTap: () => onRange(range),
-                      ),
-                  ],
-                ),
                 const SizedBox(height: FormMetrics.bodyTop),
                 _ChartCard(
                   view: view,
@@ -506,6 +647,91 @@ class _ChartBody extends StatelessWidget {
             ),
           ),
         SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
+      ],
+    );
+  }
+}
+
+/// The line under the chips (`timeframe.md` §2, L45–L50): ◄ · the window's
+/// days · ►. Its label is the Custom chip: outlined under a preset, selected
+/// under a window, and it opens the Timeframe sheet. The line is always as
+/// tall as its tallest template, so no step, chip or landing of data moves
+/// the card under it.
+class _WindowLine extends StatelessWidget {
+  const _WindowLine({
+    required this.view,
+    required this.templates,
+    required this.onStep,
+    required this.onTimeframe,
+  });
+
+  final _ChartView view;
+  final List<String> templates;
+  final ValueChanged<int> onStep;
+  final VoidCallback onTimeframe;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = view.l10n;
+    final custom = view.state.range == ChartRange.custom;
+    // The scale decides the glyph, never the label (L49).
+    final scaled = MediaQuery.textScalerOf(
+      context,
+    ).scale(FormMetrics.chipFontSize);
+    final glyph =
+        scaled / FormMetrics.chipFontSize < RowMetrics.compactLeadingTextScale
+        ? Icons.date_range_rounded
+        : null;
+    Widget chipOf(String label, {required bool selected}) => FormChip(
+      label: label,
+      selected: selected,
+      onTap: onTimeframe,
+      glyph: glyph,
+    );
+    return Row(
+      children: [
+        AutomationId(
+          identifier: SemanticsIds.chartWindowPrevious,
+          child: IconButton(
+            icon: const Icon(Icons.chevron_left_rounded),
+            iconSize: FormMetrics.periodNavGlyphSize,
+            tooltip: l10n.chartTimeframePrevious,
+            onPressed: view.canStepBack ? () => onStep(-1) : null,
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: FormCaptionSlot(
+              alignment: Alignment.center,
+              candidates: [
+                chipOf(view.windowLabel, selected: false),
+                for (final template in templates)
+                  chipOf(template, selected: false),
+              ],
+              child: AutomationId(
+                identifier: SemanticsIds.chartRangeCustom,
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  selected: custom,
+                  label: l10n.chartTimeframeSpoken(view.windowSpoken),
+                  onTap: onTimeframe,
+                  excludeSemantics: true,
+                  child: chipOf(view.windowLabel, selected: custom),
+                ),
+              ),
+            ),
+          ),
+        ),
+        AutomationId(
+          identifier: SemanticsIds.chartWindowNext,
+          child: IconButton(
+            icon: const Icon(Icons.chevron_right_rounded),
+            iconSize: FormMetrics.periodNavGlyphSize,
+            tooltip: l10n.chartTimeframeNext,
+            onPressed: view.canStepForward ? () => onStep(1) : null,
+          ),
+        ),
       ],
     );
   }

@@ -5299,6 +5299,55 @@
   "@chartRangeSpokenAll": {
     "description": "Chart range in words, every value"
   },
+  "chartTimeframe": "Timeframe",
+  "@chartTimeframe": {
+    "description": "Title of a chart's Timeframe sheet: the first and last day a chart shows. The same word as calendarCheckTimeframe"
+  },
+  "chartTimeframeSpoken": "Timeframe, {window}",
+  "@chartTimeframeSpoken": {
+    "description": "Chart page, spoken: the button that opens the Timeframe sheet, with the window shown. {window} is the window as spoken, e.g. 'from 13 December 2025 to 13 December 2026', 'December 2025' or '2025'; it is written to follow the comma (a span starts lower-case: 'vom … bis …', 'de la … până la …')",
+    "placeholders": {
+      "window": {
+        "type": "String"
+      }
+    }
+  },
+  "chartTimeframePrevious": "Previous timeframe",
+  "@chartTimeframePrevious": {
+    "description": "Chart page: tooltip of the arrow that moves the window back by its own length"
+  },
+  "chartTimeframeNext": "Next timeframe",
+  "@chartTimeframeNext": {
+    "description": "Chart page: tooltip of the arrow that moves the window forward by its own length"
+  },
+  "chartTimeframeThisWeek": "This week",
+  "@chartTimeframeThisWeek": {
+    "description": "Timeframe sheet shortcut: the current week"
+  },
+  "chartTimeframeLastWeek": "Last week",
+  "@chartTimeframeLastWeek": {
+    "description": "Timeframe sheet shortcut: the week before the current one"
+  },
+  "chartTimeframeThisMonth": "This month",
+  "@chartTimeframeThisMonth": {
+    "description": "Timeframe sheet shortcut: the current calendar month"
+  },
+  "chartTimeframeLastMonth": "Last month",
+  "@chartTimeframeLastMonth": {
+    "description": "Timeframe sheet shortcut: the calendar month before the current one"
+  },
+  "chartTimeframeThisYear": "This year",
+  "@chartTimeframeThisYear": {
+    "description": "Timeframe sheet shortcut: the current calendar year"
+  },
+  "chartTimeframeLastYear": "Last year",
+  "@chartTimeframeLastYear": {
+    "description": "Timeframe sheet shortcut: the calendar year before the current one"
+  },
+  "chartRangeCustomItem": "Custom…",
+  "@chartRangeCustomItem": {
+    "description": "Chart setup, Opens on menu: the last item, which opens the Timeframe sheet to pick a saved window"
+  },
   "chartValue": "Value",
   "@chartValue": {
     "description": "Title of the sheet that edits one value (series) of a chart"

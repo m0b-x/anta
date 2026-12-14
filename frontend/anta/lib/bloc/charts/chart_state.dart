@@ -14,10 +14,14 @@ sealed class ChartState extends Equatable {
   /// afterwards; never stored.
   final ChartRange range;
 
-  const ChartState({required this.chart, required this.range});
+  /// The window on screen where [range] is [ChartRange.custom], else null;
+  /// never stored either.
+  final ChartSpan? span;
+
+  const ChartState({required this.chart, required this.range, this.span});
 
   @override
-  List<Object?> get props => [chart, range];
+  List<Object?> get props => [chart, range, span];
 }
 
 /// The notes are being read. [previous] is what was drawn before, kept so a
@@ -29,6 +33,7 @@ final class ChartLoading extends ChartState {
   const ChartLoading({
     required super.chart,
     required super.range,
+    super.span,
     this.previous,
   });
 
@@ -47,6 +52,7 @@ final class ChartFailed extends ChartState {
   const ChartFailed({
     required super.chart,
     required super.range,
+    super.span,
     required this.stamp,
   });
 
@@ -73,6 +79,7 @@ final class ChartReady extends ChartState {
   const ChartReady({
     required super.chart,
     required super.range,
+    super.span,
     required this.data,
     required this.facts,
     required this.stamp,
