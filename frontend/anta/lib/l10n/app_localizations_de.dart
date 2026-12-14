@@ -4127,6 +4127,386 @@ class AppLocalizationsDe extends AppLocalizations {
   String get counterManageNoteValues => 'Notizwerte verwalten';
 
   @override
+  String get chartNew => 'Neues Diagramm';
+
+  @override
+  String get chartEdit => 'Diagramm bearbeiten';
+
+  @override
+  String get chartNameHint => 'Name des Diagramms';
+
+  @override
+  String get chartValues => 'Werte';
+
+  @override
+  String get chartAddNote => 'Notiz hinzufügen';
+
+  @override
+  String get chartAddValue => 'Wert hinzufügen';
+
+  @override
+  String get chartNoteNotFound => 'Notiz nicht gefunden';
+
+  @override
+  String get chartReadFailed => 'Notizen nicht lesbar';
+
+  @override
+  String get chartNotAvailableYet => 'Noch nicht verfügbar';
+
+  @override
+  String get chartAverage => '7-Tage-Schnitt';
+
+  @override
+  String get chartDatesLike => 'Daten wie 03/04';
+
+  @override
+  String get chartDayFirst => 'Tag zuerst';
+
+  @override
+  String get chartMonthFirst => 'Monat zuerst';
+
+  @override
+  String get chartOpensOn => 'Öffnet mit';
+
+  @override
+  String get chartRange1M => '1M';
+
+  @override
+  String get chartRange3M => '3M';
+
+  @override
+  String get chartRange6M => '6M';
+
+  @override
+  String get chartRange1Y => '1J';
+
+  @override
+  String get chartRangeAll => 'Alle';
+
+  @override
+  String get chartRangeSpoken1M => '1 Monat';
+
+  @override
+  String get chartRangeSpoken3M => '3 Monate';
+
+  @override
+  String get chartRangeSpoken6M => '6 Monate';
+
+  @override
+  String get chartRangeSpoken1Y => '1 Jahr';
+
+  @override
+  String get chartRangeSpokenAll => 'Gesamter Zeitraum';
+
+  @override
+  String get chartValue => 'Wert';
+
+  @override
+  String get chartValueNameHint => 'Name';
+
+  @override
+  String get chartFoundBy => 'Gefunden über';
+
+  @override
+  String get chartByLabel => 'Bezeichnung';
+
+  @override
+  String get chartByPattern => 'Muster';
+
+  @override
+  String get chartLabelHint => 'Bezeichnung, etwa kg';
+
+  @override
+  String get chartPatternHint => 'Muster';
+
+  @override
+  String get chartFoundInNotes => 'In deinen Notizen gefunden';
+
+  @override
+  String get chartNothingFound => 'Noch nichts gefunden';
+
+  @override
+  String chartPreviewValues(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Werte',
+      one: '$countString Wert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPreviewNoDate(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Zeilen ohne Datum',
+      one: '$countString Zeile ohne Datum',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPreviewAfterToday(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString nach heute',
+      one: '$countString nach heute',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartSeveralADay => 'Mehrere an einem Tag';
+
+  @override
+  String get chartFoldLast => 'Letzter';
+
+  @override
+  String get chartFoldAverage => 'Durchschnitt';
+
+  @override
+  String get chartFoldHighest => 'Höchster';
+
+  @override
+  String get chartFoldLowest => 'Niedrigster';
+
+  @override
+  String get chartFoldTotal => 'Summe';
+
+  @override
+  String get chartGoal => 'Ziel';
+
+  @override
+  String chartColour(int number) {
+    return 'Farbe $number';
+  }
+
+  @override
+  String get chartPatternRanOut =>
+      'Dieses Muster braucht bei diesen Notizen zu lange';
+
+  @override
+  String get chartSaveNeedsName => 'Gib dem Diagramm zuerst einen Namen';
+
+  @override
+  String get chartSaveNeedsValue => 'Füge zuerst einen Wert hinzu';
+
+  @override
+  String get chartSaveFailed => 'Diagramm konnte nicht gespeichert werden';
+
+  @override
+  String get charts => 'Diagramme';
+
+  @override
+  String get chartsRowDesc => 'Zahlen aus Notizen im Verlauf';
+
+  @override
+  String get chart => 'Diagramm';
+
+  @override
+  String get chartLatest => 'Zuletzt';
+
+  @override
+  String get chartChange => 'Änderung';
+
+  @override
+  String get chartLow => 'Tief';
+
+  @override
+  String get chartHigh => 'Hoch';
+
+  @override
+  String get chartFactAverage => 'Schnitt';
+
+  @override
+  String chartLatestOn(String date) {
+    return 'Zuletzt · $date';
+  }
+
+  @override
+  String chartReadingAverage(String date, String value) {
+    return '$date · 7-Tage-Schnitt $value';
+  }
+
+  @override
+  String chartToGoalOf(String goal) {
+    return 'bis Ziel $goal';
+  }
+
+  @override
+  String get chartToGoal => 'Bis Ziel';
+
+  @override
+  String get chartBackToLatest => 'Zurück zum letzten Wert';
+
+  @override
+  String get chartNoneInRange => 'Keine Werte in diesem Zeitraum';
+
+  @override
+  String chartSpokenLatest(
+    String name,
+    String range,
+    String value,
+    String date,
+  ) {
+    return '$name, $range. Zuletzt $value am $date.';
+  }
+
+  @override
+  String chartSpokenFacts(
+    String change,
+    String low,
+    String high,
+    String average,
+  ) {
+    return 'Änderung $change. Tief $low. Hoch $high. Schnitt $average.';
+  }
+
+  @override
+  String chartSpokenGoal(String goal, String distance) {
+    return 'Ziel $goal, noch $distance.';
+  }
+
+  @override
+  String chartSpokenEmpty(String name, String range) {
+    return '$name, $range. Keine Werte.';
+  }
+
+  @override
+  String chartNewFull(int count) {
+    return 'Höchstens $count Diagramme';
+  }
+
+  @override
+  String get chartActions => 'Diagrammaktionen';
+
+  @override
+  String chartReorder(String name) {
+    return '$name verschieben';
+  }
+
+  @override
+  String chartNotes(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Notizen',
+      one: '$countString Notiz',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartValuesCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Werte',
+      one: '$countString Wert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartNewerVersion => 'Aus einer neueren Version';
+
+  @override
+  String get chartsEmpty =>
+      'Ein Diagramm zeichnet die Zahlen aus deinen Notizen über die Zeit — etwa ein Gewicht pro Zeile und Tag.';
+
+  @override
+  String get chartDeleteTitle => 'Diagramm löschen?';
+
+  @override
+  String chartDeleteBody(String name) {
+    return '„$name“ wird entfernt. Deine Notizen bleiben unverändert.';
+  }
+
+  @override
+  String get chartNoValuesTitle => 'Noch keine Werte';
+
+  @override
+  String get chartNoValuesLine => 'Zeilen mit Datum und Wert erscheinen hier.';
+
+  @override
+  String get chartOnlyFutureLine => 'Alle gefundenen Werte liegen nach heute.';
+
+  @override
+  String get chartNoNotesTitle => 'Noch keine Notizen';
+
+  @override
+  String get chartNoNotesLine => 'Füge die Notizen dieses Diagramms hinzu.';
+
+  @override
+  String get chartNotesMissingTitle => 'Notizen fehlen';
+
+  @override
+  String chartNotesNotFound(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Notizen nicht gefunden',
+      one: '$countString Notiz nicht gefunden',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartNoteNotAvailable(String title) {
+    return '„$title“ ist noch nicht verfügbar';
+  }
+
+  @override
+  String chartNotesNotAvailable(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString Notizen sind noch nicht verfügbar',
+      one: '$countString Notiz ist noch nicht verfügbar',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPatternSlow(String name) {
+    return 'Das Muster von „$name“ braucht zu lange';
+  }
+
+  @override
+  String get chartOpensNote => 'Öffnet die Notiz';
+
+  @override
   String get pinCounter => 'Anheften';
 
   @override
@@ -5138,6 +5518,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'digest': 'Eine Zusammenfassung',
       'vocabulary': 'Eine Begriffsliste',
       'check': 'Ein Check',
+      'chart': 'Ein Diagramm',
       'other': 'Ein Eintrag',
     });
     return '$_temp0';

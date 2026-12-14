@@ -133,6 +133,31 @@ void main() {
       expect(NavDestination.decodeStack(raw), stack);
     });
 
+    test('Charts round-trips with a chart above it, by its name', () {
+      final stack = [
+        const NavDestination(NavDestinationKind.charts),
+        NavDestination.chart(chartId: 'ch1'),
+      ];
+      final raw = NavDestination.encodeStack(stack);
+      expect(raw, contains('"k":"charts"'));
+
+      expect(NavDestination.decodeStack(raw), stack);
+    });
+
+    test('a chart\'s page round-trips with its chart id, by its name', () {
+      final stack = [
+        const NavDestination(NavDestinationKind.allNotes),
+        NavDestination.chart(chartId: 'ch1'),
+      ];
+      final raw = NavDestination.encodeStack(stack);
+      expect(raw, contains('"k":"chart"'));
+
+      final decoded = NavDestination.decodeStack(raw);
+
+      expect(decoded, stack);
+      expect(decoded.last.chartId, 'ch1');
+    });
+
     test('a stack stored before Checks decodes as it did', () {
       final raw = jsonEncode({
         'v': NavDestination.stackVersion,
@@ -209,6 +234,24 @@ void main() {
 
       expect(NavDestination.decodeStack(raw), [
         NavDestination.counterManagement(),
+      ]);
+    });
+
+    test('a chart\'s page without its chart id truncates', () {
+      final raw = jsonEncode({
+        'v': NavDestination.stackVersion,
+        'stack': [
+          {'k': 'allNotes'},
+          {'k': 'chart'},
+          {
+            'k': 'chart',
+            'p': {'chartId': ''},
+          },
+        ],
+      });
+
+      expect(NavDestination.decodeStack(raw), const [
+        NavDestination(NavDestinationKind.allNotes),
       ]);
     });
 
@@ -308,6 +351,8 @@ void main() {
           'syncGuide',
           'autocompleteSettings',
           'calendarChecks',
+          'chart',
+          'charts',
         ]);
       },
     );

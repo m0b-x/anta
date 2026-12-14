@@ -1,0 +1,593 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/bloc/charts/chart_bloc.dart';
+import 'package:anta/models/chart_data.dart';
+import 'package:anta/models/chart_note_entry.dart';
+import 'package:anta/models/chart_note_readings.dart';
+import 'package:anta/models/chart_preview.dart';
+import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/models/saved_chart.dart';
+import 'package:anta/services/chart_data_service.dart';
+
+/// The reader, scripted: every read it was asked for, and the note changes
+/// it announces. A bloc that reads a note it should not is the one defect
+/// this page cannot have — a chart under the editor must never re-read a
+/// note being typed — so the count of [reads] is what most of these pin.
+class _FakeChartData implements ChartDataService {
+  final List<SavedChart> reads = [];
+  final StreamController<Set<String>> _notes =
+      StreamController<Set<String>>.broadcast();
+
+  /// The readings every read answers with, by day.
+  List<({int day, double value})> readings = const [];
+  Object? failure;
+
+  /// Holds every read open until completed.
+  Completer<void>? gate;
+
+  int today = 0;
+
+  void announce(Set<String> noteIds) => _notes.add(noteIds);
+
+  /// Whether any bloc still listens for note changes.
+  bool get listened => _notes.hasListener;
+
+  @override
+  Duration get debounce => const Duration(milliseconds: 1);
+
+  @override
+  Stream<Set<String>> get notesChanged => _notes.stream;
+
+  @override
+  Future<ChartData> read(SavedChart chart) async {
+    reads.add(chart);
+    await gate?.future;
+    if (failure != null) throw failure!;
+    return ChartData(
+      series: [
+        for (final series in chart.series)
+          ChartSeriesResult(
+            reading: ChartSeriesReading.fold(
+              notes: [
+                ChartNoteReadings(
+                  noteId: 'note-1',
+                  readings: [
+                    for (final one in readings)
+                      (day: one.day, value: one.value, line: 0),
+                  ],
+                ),
+              ],
+              fold: series.fold,
+              today: today,
+            ),
+            linesWithoutDate: 0,
+            problem: null,
+          ),
+      ],
+      notesLeftOut: const [],
+      notesRead: 1,
+      today: today,
+    );
+  }
+
+  /// The setup's reads: a chart's page never asks for them.
+  @override
+  Future<List<ChartNoteEntry>> noteEntries(List<String> noteIds) =>
+      throw UnsupportedError('the setup asks this, never the page');
+
+  @override
+  Future<ChartPreview> preview(ChartSeries series, NotesChartSource source) =>
+      throw UnsupportedError('the setup asks this, never the page');
+
+  @override
+  void reset() {}
+
+  Future<void> dispose() => _notes.close();
+}
+
+void main() {
+  late _FakeChartData data;
+  late ChartBloc bloc;
+
+  int dayOf(int year, int month, int day) =>
+      chartDayOfDate(DateTime.utc(year, month, day));
+
+  /// Never a const series list: `SavedChart.fromRow` builds a fresh one on
+  /// every decode, and a const one would let an identity compare pass.
+  SavedChart chartOf({
+    List<String>? noteIds,
+    List<ChartSeries>? series,
+    String name = 'Weight',
+    ChartRange range = ChartRange.m3,
+  }) => SavedChart(
+    id: 'chart-1',
+    name: name,
+    source: NotesChartSource(noteIds: noteIds ?? ['note-1']),
+    range: range,
+    series: series ?? [ChartSeries(key: 'kg')],
+    createdAt: DateTime(2026),
+  );
+
+  setUp(() {
+    data = _FakeChartData()
+      ..today = dayOf(2026, 12, 13)
+      ..readings = [
+        (day: dayOf(2026, 12, 12), value: 92.8),
+        (day: dayOf(2026, 12, 13), value: 92.5),
+      ];
+    bloc = ChartBloc(chart: chartOf(), data: () => data);
+  });
+
+  tearDown(() async {
+    await bloc.close();
+    await data.dispose();
+  });
+
+  /// Every state the bloc emits from now on.
+  List<ChartState> listen() {
+    final states = <ChartState>[];
+    bloc.stream.listen(states.add);
+    return states;
+  }
+
+  group('opening', () {
+    test(
+      'reads once and answers the facts of the chart\'s own range',
+      () async {
+        final states = listen();
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+
+        expect(data.reads, hasLength(1));
+        expect(states.whereType<ChartLoading>(), hasLength(1));
+        final ready = states.last as ChartReady;
+        expect(ready.range, ChartRange.m3);
+        expect(ready.today, dayOf(2026, 12, 13));
+        expect(ready.data.series.single.reading.data.values, [92.8, 92.5]);
+        expect(ready.facts.single.count, 2);
+        expect(ready.facts.single.latest, 92.5);
+      },
+    );
+
+    test('a chart opens on the range it was saved with', () async {
+      await bloc.close();
+      bloc = ChartBloc(
+        chart: chartOf(range: ChartRange.y1),
+        data: () => data,
+      );
+      expect(bloc.state.range, ChartRange.y1);
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).range, ChartRange.y1);
+    });
+
+    test('a read that fails lands on the problem state', () async {
+      data.failure = StateError('no notes here');
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<ChartFailed>());
+    });
+
+    test('no reader at all lands on the problem state', () async {
+      await bloc.close();
+      bloc = ChartBloc(
+        chart: chartOf(),
+        data: () => Future<ChartDataService>.error(StateError('no reader')),
+      );
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect(
+        states.whereType<ChartFailed>(),
+        hasLength(2),
+        reason: 'each attempt is answered, however alike the answers are',
+      );
+    });
+
+    test('a chart opened out of sight reads nothing until it is in front — '
+        'a launch restore parks a note above it', () async {
+      await bloc.close();
+      bloc = ChartBloc(chart: chartOf(), data: () => data, inFront: false);
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      data.announce({'note-1'});
+      await pumpEventQueue();
+
+      expect(data.reads, isEmpty);
+      expect(states, isEmpty);
+      expect(bloc.state, isA<ChartLoading>());
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1));
+      expect(bloc.state, isA<ChartReady>());
+    });
+
+    test('a page closed as it opens leaves no subscription behind', () async {
+      await bloc.close();
+      await pumpEventQueue();
+      expect(data.listened, isFalse);
+
+      for (final microtasks in [0, 1, 2]) {
+        bloc = ChartBloc(chart: chartOf(), data: () => data);
+        for (var i = 0; i < microtasks; i++) {
+          await Future<void>.microtask(() {});
+        }
+        await bloc.close();
+        await pumpEventQueue();
+        expect(
+          data.listened,
+          isFalse,
+          reason: 'closed $microtasks microtasks after it was built',
+        );
+      }
+    });
+  });
+
+  group('the range chips', () {
+    test(
+      'a chip reads no note and reaches the page on identical facts',
+      () async {
+        // One value, inside every timeframe: the facts of m1 and m3 are the
+        // same, so only the stamp tells the two answers apart.
+        data.readings = [(day: dayOf(2026, 12, 13), value: 92.5)];
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+        final states = listen();
+
+        bloc.add(const ChartRangeChanged(ChartRange.m1));
+        await pumpEventQueue();
+
+        expect(data.reads, hasLength(1), reason: 'a range is only a window');
+        final before = bloc.state as ChartReady;
+        expect(states, hasLength(1));
+        final after = states.single as ChartReady;
+        expect(after.range, ChartRange.m1);
+        expect(after.facts.single.count, before.facts.single.count);
+        expect(after.stamp, isNot(before.stamp - 1));
+      },
+    );
+
+    test('the chip already shown changes nothing', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      bloc.add(const ChartRangeChanged(ChartRange.m3));
+      await pumpEventQueue();
+
+      expect(states, isEmpty);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a chip moves at once while the first read runs, and the read '
+        'lands on the last one picked', () async {
+      final gate = data.gate = Completer<void>();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChartLoading>());
+
+      bloc.add(const ChartRangeChanged(ChartRange.m1));
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChartLoading>());
+      expect(bloc.state.range, ChartRange.m1);
+
+      bloc.add(const ChartRangeChanged(ChartRange.all));
+      await pumpEventQueue();
+      expect(bloc.state.range, ChartRange.all);
+
+      gate.complete();
+      await pumpEventQueue();
+      final ready = bloc.state as ChartReady;
+      expect(ready.range, ChartRange.all);
+      expect(ready.facts.single.count, 2);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a chip moves at once while a refold runs, the plot kept drawn '
+        'for the new window', () async {
+      data.readings = [
+        (day: dayOf(2026, 9, 1), value: 95),
+        (day: dayOf(2026, 12, 13), value: 92.5),
+      ];
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final gate = data.gate = Completer<void>();
+      data.announce({'note-1'});
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChartLoading>());
+
+      bloc.add(const ChartRangeChanged(ChartRange.m1));
+      await pumpEventQueue();
+      final loading = bloc.state as ChartLoading;
+      expect(loading.range, ChartRange.m1);
+      expect(loading.previous!.range, ChartRange.m1);
+      expect(loading.previous!.facts.single.count, 1);
+
+      gate.complete();
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+      expect(data.reads, hasLength(2));
+    });
+
+    test('a chip on a failed read moves and reads nothing', () async {
+      data.failure = StateError('no notes here');
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(const ChartRangeChanged(ChartRange.y1));
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<ChartFailed>());
+      expect(bloc.state.range, ChartRange.y1);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('reads stay one at a time behind the chips', () async {
+      final gate = data.gate = Completer<void>();
+      bloc.add(const ChartOpened());
+      bloc.add(const ChartRangeChanged(ChartRange.m1));
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect(data.reads, hasLength(1));
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2));
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+    });
+  });
+
+  group('a note that moved', () {
+    test('one the chart reads, while it is in front, refolds', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      data.announce({'note-1'});
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect(bloc.state, isA<ChartReady>());
+    });
+
+    test('one the chart does not read is ignored', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      data.announce({'another-note'});
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1));
+      expect(states, isEmpty);
+    });
+
+    test(
+      'a chart that is not in front marks itself and reads nothing',
+      () async {
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+
+        bloc.add(const ChartVisibilityChanged(false));
+        data.announce({'note-1'});
+        data.announce({'note-1'});
+        await pumpEventQueue();
+
+        expect(
+          data.reads,
+          hasLength(1),
+          reason: 'the editor is above it: the note is being typed',
+        );
+
+        bloc.add(const ChartVisibilityChanged(true));
+        await pumpEventQueue();
+
+        expect(data.reads, hasLength(2), reason: 'read once, when in front');
+
+        bloc.add(const ChartVisibilityChanged(false));
+        bloc.add(const ChartVisibilityChanged(true));
+        await pumpEventQueue();
+
+        expect(
+          data.reads,
+          hasLength(2),
+          reason: 'coming back with nothing stale reads nothing',
+        );
+      },
+    );
+  });
+
+  group('a definition that changed', () {
+    test('another key is read again', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(
+        ChartRedefined(chartOf(series: const [ChartSeries(key: 'reps')])),
+      );
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.series.single.key, 'reps');
+    });
+
+    test('another note is read again', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf(noteIds: const ['note-1', 'note-2'])));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+    });
+
+    test('a new name is drawn from the readings already held', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      bloc.add(ChartRedefined(chartOf(name: 'Body weight')));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1));
+      expect((states.single as ChartReady).chart.name, 'Body weight');
+    });
+
+    test(
+      'a definition changed under a covered chart waits for its turn',
+      () async {
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+        bloc.add(const ChartVisibilityChanged(false));
+
+        bloc.add(
+          ChartRedefined(chartOf(series: const [ChartSeries(key: 'reps')])),
+        );
+        await pumpEventQueue();
+        expect(data.reads, hasLength(1));
+
+        expect(
+          bloc.state.chart.series.single.key,
+          'reps',
+          reason: 'the page shows, and Edit opens, the definition it holds',
+        );
+
+        bloc.add(const ChartVisibilityChanged(true));
+        await pumpEventQueue();
+        expect(data.reads, hasLength(2));
+        expect(data.reads.last.series.single.key, 'reps');
+      },
+    );
+
+    test('a new name on a failed read is shown', () async {
+      data.failure = StateError('no notes here');
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf(name: 'Body weight')));
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<ChartFailed>());
+      expect(bloc.state.chart.name, 'Body weight');
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a new name on a chart not read yet is shown', () async {
+      await bloc.close();
+      bloc = ChartBloc(chart: chartOf(), data: () => data, inFront: false);
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf(name: 'Body weight')));
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<ChartLoading>());
+      expect(bloc.state.chart.name, 'Body weight');
+      expect(data.reads, isEmpty);
+    });
+
+    test('the chart already held changes nothing', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      bloc.add(ChartRedefined(chartOf()));
+      await pumpEventQueue();
+
+      expect(states, isEmpty, reason: 'one edit redraws the page once');
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a goal added to the same key is not read again', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(
+        ChartRedefined(chartOf(series: [ChartSeries(key: 'kg', goal: 90)])),
+      );
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1), reason: 'a goal is no part of the read');
+      expect((bloc.state as ChartReady).facts.single.goalDistance, -2.5);
+    });
+
+    test('another fold asks again — the reader re-folds, it re-reads '
+        'nothing', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(
+        ChartRedefined(
+          chartOf(
+            series: [ChartSeries(key: 'kg', fold: ChartFold.highest)],
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.series.single.fold, ChartFold.highest);
+    });
+  });
+
+  group('a database switch under the page', () {
+    test('the chart reads again through the new reader at once, and hears '
+        'its notes from then on', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      // What `resetInstance()` does to a page that already resolved the old
+      // service: its stream is closed, and the next reader is another
+      // object.
+      final next = _FakeChartData()
+        ..today = data.today
+        ..readings = data.readings;
+      final retired = data;
+      data = next;
+      await retired.dispose();
+      await pumpEventQueue();
+
+      expect(next.reads, hasLength(1), reason: 'the other database is drawn');
+      expect(bloc.state, isA<ChartReady>());
+
+      next.announce({'note-1'});
+      await pumpEventQueue();
+
+      expect(next.reads, hasLength(2), reason: 'subscribed to the new reader');
+      expect(bloc.state, isA<ChartReady>());
+    });
+
+    test('a covered chart is marked and reads the new reader when it is in '
+        'front again', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+
+      final next = _FakeChartData()
+        ..today = data.today
+        ..readings = data.readings;
+      final retired = data;
+      data = next;
+      await retired.dispose();
+      await pumpEventQueue();
+      expect(next.reads, isEmpty, reason: 'a covered chart reads nothing');
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(next.reads, hasLength(1));
+      expect(bloc.state, isA<ChartReady>());
+    });
+  });
+}

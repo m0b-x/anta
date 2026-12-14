@@ -18,6 +18,10 @@
 /// | `{{month+N}}` | that day's month, 1–12 | `9` |
 /// | `{{dom+N}}` | that day's day of month | `29` |
 /// | `{{longdate+N}}` | the label a month-grid day cell carries in English, so a step can tap a day (`tap "{{longdate+1}}"`) | `Sunday, September 27, 2026` |
+/// | `{{dmy+N}}` | that day as `dd.MM.yyyy` — a date written inside a note's text, as the owner writes his daily lines | `29.09.2026` |
+/// | `{{epochday+N}}` | that day counted from the epoch — the tail of a chart's Values row id (`chartDayOfDate`) | `20725` |
+/// | `{{shortdate+N}}` | that day as English `yMMMd`, the date a chart's readout and preview rows show | `Sep 29, 2026` |
+/// | `{{monthyear+N}}` | that day's month as English `yMMMM`, a chart's Values month label | `September 2026` |
 /// | `{{minute+N}}` | the minute of the day the clock shows **N minutes** from now, 0–1439 — what `startMinute` holds | `873` |
 /// | `{{minuteday+N}}` | UTC midnight of the local day that minute falls on, epoch ms — the `startDateMs` / `dayMs` beside it | `1790380800000` |
 ///
@@ -37,13 +41,14 @@
 library;
 
 final RegExp _placeholder = RegExp(
-  r'("?)\{\{\s*(today|now|day|weekday|year|month|dom|longdate|minuteday|minute)\s*([+-]\s*\d+)?\s*\}\}("?)',
+  r'("?)\{\{\s*(today|now|day|weekday|year|monthyear|month|dom|longdate|shortdate|dmy|epochday|minuteday|minute)\s*([+-]\s*\d+)?\s*\}\}("?)',
 );
 
 /// The kinds whose value is a number, and therefore shed surrounding quotes.
 const Set<String> _numericKinds = {
   'today',
   'now',
+  'epochday',
   'weekday',
   'year',
   'month',
@@ -109,6 +114,18 @@ String _valueOf(String kind, int offset, DateTime reference) {
     case 'longdate':
       return '${_weekdayNames[day.weekday - 1]}, '
           '${_monthNames[day.month - 1]} ${day.day}, ${day.year}';
+    case 'dmy':
+      return '${day.day.toString().padLeft(2, '0')}.'
+          '${day.month.toString().padLeft(2, '0')}.'
+          '${day.year.toString().padLeft(4, '0')}';
+    case 'epochday':
+      return (day.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay)
+          .toString();
+    case 'shortdate':
+      return '${_monthNames[day.month - 1].substring(0, 3)} ${day.day}, '
+          '${day.year}';
+    case 'monthyear':
+      return '${_monthNames[day.month - 1]} ${day.year}';
   }
   throw ArgumentError.value(kind, 'kind');
 }

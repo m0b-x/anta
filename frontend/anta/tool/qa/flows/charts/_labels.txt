@@ -1,0 +1,11 @@
+# The labels the charts flows may still target, one per line: seeded
+# content only, never a control's own words — a control gets a SemanticsIds
+# entry instead (test/qa/flows_lint_test.dart). A comment is "# " and its
+# text, so a label may start with "#".
+# charts.json's folder and the two notes a flow opens from the browser or
+# picks in the note picker: an import gives every folder and note a fresh
+# id, so they are named by their titles. Each note's preview holds no other
+# note's title, so a title matches one row.
+Body log
+Weight
+No numbers

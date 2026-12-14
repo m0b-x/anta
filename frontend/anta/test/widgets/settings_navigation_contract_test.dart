@@ -40,6 +40,7 @@ import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
 import 'package:anta/pages/calendar_report_settings_page.dart';
 import 'package:anta/pages/calendar_settings_page.dart';
+import 'package:anta/pages/charts_page.dart';
 import 'package:anta/pages/counter_management_page.dart';
 import 'package:anta/pages/counter_per_note_page.dart';
 import 'package:anta/pages/database_settings_page.dart';
@@ -1713,6 +1714,14 @@ final _drawerRows = <_Row>[
     barId: SemanticsIds.settingsBarCounters,
     title: (l10n) => l10n.counterSettings,
     stamp: NavDestination.counterManagement(),
+  ),
+  _Row(
+    name: 'Charts',
+    rowId: SemanticsIds.drawerCharts,
+    pageType: ChartsPage,
+    barId: SemanticsIds.chartsTitle,
+    title: (l10n) => l10n.charts,
+    stamp: const NavDestination(NavDestinationKind.charts),
   ),
   _Row(
     name: 'Settings',

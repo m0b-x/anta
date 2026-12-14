@@ -15,6 +15,7 @@ import '../calendar_check_service.dart';
 import '../calendar_event_service.dart';
 import '../category_profile_service.dart';
 import '../category_service.dart';
+import '../chart_service.dart';
 import '../counter_service.dart';
 import '../event_alert_service.dart';
 import '../event_digest_service.dart';
@@ -61,6 +62,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
   final Future<void> Function() _reconcileAlerts;
   final Future<bool> Function() _reportDigestOrCheckNotifies;
   final Future<void> Function() _reloadVocabularies;
+  final Future<void> Function() _reloadCharts;
   final Future<void> Function() _refreshShareMarks;
   final Future<Set<String>> Function(Set<String> eventIds) _armedEvents;
   final Future<Set<String>> Function() _sharedCategories;
@@ -116,6 +118,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     Future<void> Function()? reconcileAlerts,
     Future<bool> Function()? reportDigestOrCheckNotifies,
     Future<void> Function()? reloadVocabularies,
+    Future<void> Function()? reloadCharts,
     Future<void> Function()? refreshShareMarks,
     Future<Set<String>> Function(Set<String> eventIds)? armedEvents,
     Future<Set<String>> Function()? sharedCategories,
@@ -135,6 +138,7 @@ class AppSyncApplyHooks implements SyncApplyHooks {
        _reportDigestOrCheckNotifies =
            reportDigestOrCheckNotifies ?? _appReportDigestOrCheckNotifies,
        _reloadVocabularies = reloadVocabularies ?? _appReloadVocabularies,
+       _reloadCharts = reloadCharts ?? _appReloadCharts,
        _refreshShareMarks = refreshShareMarks ?? _appRefreshShareMarks,
        _armedEvents = armedEvents ?? _appArmedEvents,
        _sharedCategories = sharedCategories ?? _appSharedCategories,
@@ -356,6 +360,11 @@ class AppSyncApplyHooks implements SyncApplyHooks {
     // deleted are swept by the puller after a complete pull, not here.
     if (touched.contains(SyncInvalidation.vocabularies)) {
       await _guard('vocabulary reload', _reloadVocabularies);
+    }
+    // After the notes: a chart's page reads its points from their text, and
+    // a chart list refilled before them would read what the pull replaced.
+    if (touched.contains(SyncInvalidation.charts)) {
+      await _guard('chart reload', _reloadCharts);
     }
     // Last, once the calendar holds what they name: a listener that opens
     // the Sharing page finds the rows.
@@ -708,6 +717,9 @@ class AppSyncApplyHooks implements SyncApplyHooks {
 
   static Future<void> _appReloadVocabularies() async =>
       (await VocabularyService.getInstance()).reload();
+
+  static Future<void> _appReloadCharts() async =>
+      (await ChartService.getInstance()).reload();
 
   /// The two caches that hold a share mark of the person's own rows; each
   /// refreshes only a live instance, so a calendar nobody opened stays

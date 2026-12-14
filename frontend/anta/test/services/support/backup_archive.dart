@@ -8,6 +8,7 @@ import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
 import 'package:anta/services/category_service.dart';
+import 'package:anta/services/chart_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/event_alert_service.dart';
 import 'package:anta/services/event_digest_service.dart';
@@ -116,6 +117,7 @@ Future<Map<String, dynamic>> exportBackupArchive() async {
       .exportData();
   final calendarChecks = await (await CalendarCheckService.getInstance())
       .exportData();
+  final noteCharts = await (await ChartService.getInstance()).exportData();
   final vocabularies = await (await VocabularyService.getInstance())
       .exportData();
 
@@ -167,6 +169,9 @@ Future<Map<String, dynamic>> exportBackupArchive() async {
     // Purely additive (v59), self-contained but for the category ids in a
     // payload.
     'calendarChecks': calendarChecks,
+    // Purely additive (v61): a chart's only foreign references are the note
+    // ids in its payload, which the restore rewrites through its note map.
+    'charts': noteCharts,
     // Purely additive (v32): each entry nests its own terms.
     'vocabularies': vocabularies,
   };

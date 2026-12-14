@@ -308,6 +308,7 @@ void main() {
       expect(SyncHeldKind.ofTable('vocabulary_items'), SyncHeldKind.vocabulary);
       expect(SyncHeldKind.ofTable('content_chunks'), SyncHeldKind.other);
       expect(SyncHeldKind.ofTable('calendar_checks'), SyncHeldKind.check);
+      expect(SyncHeldKind.ofTable('charts'), SyncHeldKind.chart);
       // A table added to the wire without a word here reads "An item".
       for (final table in syncedTables) {
         if (table.name == 'content_chunks') continue;

@@ -61,6 +61,40 @@ void main() {
     );
   });
 
+  // The charts fixture writes a year of daily lines in the owner's shape and
+  // its flows find the rows and labels those lines become.
+  test(
+    'the chart forms: a padded day in a note, its day number, its labels',
+    () {
+      expect(
+        resolvePlaceholders('- [x] {{dmy-21}} :92.5kg', now: now),
+        '- [x] 05.09.2026 :92.5kg',
+      );
+      expect(resolvePlaceholders('{{dmy+100}}', now: now), '04.01.2027');
+      expect(
+        resolvePlaceholders('{{epochday}}', now: now),
+        '${todayUtc ~/ dayMs}',
+      );
+      expect(
+        resolvePlaceholders('id:chart-value-{{epochday-1}}', now: now),
+        'id:chart-value-${todayUtc ~/ dayMs - 1}',
+      );
+      expect(
+        resolvePlaceholders('"{{epochday}}"', now: now),
+        '${todayUtc ~/ dayMs}',
+      );
+      expect(resolvePlaceholders('{{shortdate}}', now: now), 'Sep 26, 2026');
+      expect(resolvePlaceholders('{{shortdate+40}}', now: now), 'Nov 5, 2026');
+      expect(resolvePlaceholders('{{monthyear}}', now: now), 'September 2026');
+      expect(resolvePlaceholders('{{monthyear-30}}', now: now), 'August 2026');
+      // `month` beside `monthyear`: the longer form is not cut at its prefix.
+      expect(
+        resolvePlaceholders('{{month}}/{{monthyear}}', now: now),
+        '9/September 2026',
+      );
+    },
+  );
+
   test('now is the instant, not midnight', () {
     expect(
       resolvePlaceholders('{{now}}', now: now),

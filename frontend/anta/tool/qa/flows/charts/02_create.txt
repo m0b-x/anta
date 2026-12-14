@@ -1,0 +1,53 @@
+# A new chart from the list's +: a name typed, the note Weight added
+# through the note picker, a value found by the label kg whose preview
+# shows today's reading and the count of the note's 335 lines, Done, Save
+# — and the new chart's page opens with its plot; back, the list holds it
+# after the two seeded charts.
+# - The name is not a note's title, so the picker's rows are the only
+#   "Weight" on screen while it is open (a dialog hides the sheet's
+#   semantics under it).
+# - A value's Done waits for a name and a key; the preview recomputes
+#   250 ms after the last keystroke.
+# - A new chart opens on 3M (SavedChart.defaultRange). It gets a fresh id,
+#   so its row is found by its name.
+# - The plot's sentence leads each series with a name (plot.md §8), the
+#   chart's or the series' — the spec's example has both called Weight —
+#   so it is read from the range on. The range is read with its full stop:
+#   a chip's own name is the bare spoken range.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:charts-add --settle 700
+wait id:chart-setup-name
+tap id:chart-setup-name
+type "Morning trend"
+tap id:chart-setup-add-note --settle 700
+wait "Weight"
+tap "Weight"
+wait id:chart-setup-note-0
+text id:chart-setup-note-0 --match Weight
+tap id:chart-setup-add-value --settle 700
+wait id:chart-value-name
+tap id:chart-value-name
+type "Weight"
+tap id:chart-value-key
+type "kg"
+expect "335 values" --timeout 10
+expect id:chart-value-preview "{{shortdate}}" "92.5"
+shot 02_value_preview
+tap id:chart-value-done
+wait id:chart-value-done --gone
+wait id:chart-setup-value-0
+text id:chart-setup-value-0 --match kg
+shot 02_setup
+tap id:chart-setup-save --settle 700
+wait id:chart-plot --timeout 15
+expect "3 months. Latest 92.5 on {{shortdate}}." --timeout 15
+text id:chart-title --match "Morning trend"
+shot 02_new_chart
+tap id:nav-back
+wait id:charts-title
+expect --ordered id:chart-row-qa-chart-weight id:chart-row-qa-chart-measurements "Morning trend"
+errors

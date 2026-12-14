@@ -57,6 +57,11 @@ class FormLabelValue extends StatelessWidget {
   /// pair's own value is the one judged. A [wrap] false pair ignores them.
   final List<String>? labelTemplates;
 
+  /// Clamps a wrapping label to this many lines with an ellipsis, for a
+  /// label the user wrote — a note's title — that may be one long word; null
+  /// lets it wrap whole. A [wrap] false pair is one line whatever this says.
+  final int? labelMaxLines;
+
   const FormLabelValue({
     super.key,
     required this.label,
@@ -68,6 +73,7 @@ class FormLabelValue extends StatelessWidget {
     this.wrap = true,
     this.valueTemplates,
     this.labelTemplates,
+    this.labelMaxLines,
   }) : assert(
          (valueTemplates == null && labelTemplates == null) ||
              valueLeading == null,
@@ -151,10 +157,11 @@ class FormLabelValue extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final labelLines = wrap ? labelMaxLines : 1;
     final labelText = Text(
       label,
-      maxLines: wrap ? null : 1,
-      overflow: wrap ? null : TextOverflow.ellipsis,
+      maxLines: labelLines,
+      overflow: labelLines == null ? null : TextOverflow.ellipsis,
       style: labelStyle(
         labelColor ?? colorScheme.onSurface,
         weight: labelWeight,

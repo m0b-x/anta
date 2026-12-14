@@ -122,44 +122,55 @@ abstract final class CheckPattern {
 
   static final Set<int> _metacharacters = r'\^$.|?*+()[]{}'.codeUnits.toSet();
 
-  static final LruCache<String, _Compiled> _programs = LruCache(
+  static final LruCache<String, CompiledCheckPattern> _programs = LruCache(
     maxSize: CheckMetrics.maxChecks * CheckMetrics.maxRules,
   );
 
-  static _Compiled _compiled(String pattern) {
+  static CompiledCheckPattern _compiled(String pattern) {
     final cached = _programs.get(pattern);
     if (cached != null) return cached;
-    final compiled = _compile(pattern);
+    final compiled = compile(pattern);
     _programs.put(pattern, compiled);
     return compiled;
   }
 
-  static _Compiled _compile(String pattern) {
-    if (pattern.isEmpty) return const _Compiled(CheckPatternProblem.empty);
+  /// [pattern]'s verdict and program, compiled afresh — the checks reach it
+  /// through [problemOf] and [programOf], which remember the last
+  /// `CheckMetrics.maxChecks * CheckMetrics.maxRules` of them.
+  ///
+  /// Public for a caller that must not take a place in that cache: a note
+  /// chart's reader compiles each of its series once per read
+  /// (`docs/note-charts-roadmap.md` §4.4), and letting a chart's patterns
+  /// push the calendar's out would make a check's next pass pay for them.
+  /// Never throws.
+  static CompiledCheckPattern compile(String pattern) {
+    if (pattern.isEmpty) {
+      return const CompiledCheckPattern(CheckPatternProblem.empty);
+    }
     if (pattern.length > CheckMetrics.patternMaxLength) {
-      return const _Compiled(CheckPatternProblem.tooLong);
+      return const CompiledCheckPattern(CheckPatternProblem.tooLong);
     }
     final parser = _Parser(pattern);
     final _Node tree;
     try {
       tree = parser.parse();
     } on _Unreadable {
-      return const _Compiled(CheckPatternProblem.invalid);
+      return const CompiledCheckPattern(CheckPatternProblem.invalid);
     }
     if (parser.overCount ||
         _size(tree) + _frameSize > CheckMetrics.patternMaxProgram) {
-      return const _Compiled(CheckPatternProblem.tooSlow);
+      return const CompiledCheckPattern(CheckPatternProblem.tooSlow);
     }
-    return _Compiled(null, _Compiler(parser).compile(tree));
+    return CompiledCheckPattern(null, _Compiler(parser).compile(tree));
   }
 }
 
 /// One pattern's verdict and, when it has no problem, its program.
-final class _Compiled {
+final class CompiledCheckPattern {
   final CheckPatternProblem? problem;
   final CheckPatternProgram? program;
 
-  const _Compiled(this.problem, [this.program]);
+  const CompiledCheckPattern(this.problem, [this.program]);
 }
 
 /// A compiled custom pattern; [scan] reads a text with it.

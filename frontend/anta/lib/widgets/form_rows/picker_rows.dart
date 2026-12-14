@@ -40,6 +40,12 @@ class FormPickerRow extends FormDividedRow {
   /// and semantics node, so the row stays one target and one announcement.
   final String? caption;
 
+  /// [caption] as runs that carry their own styles over the caption's — a
+  /// chart's Values row sets each series' number in `onSurface` beside its
+  /// name in the caption's grey. Its plain text stands for [caption]
+  /// wherever the row reads it; never both.
+  final InlineSpan? captionSpan;
+
   /// Clamps a glyph row's [caption] like a value, ellipsizing past the limit
   /// — the fasting style's description read back at two lines, where a
   /// 500-character text would otherwise run the row to a paragraph. Null
@@ -53,7 +59,10 @@ class FormPickerRow extends FormDividedRow {
   /// as it needs rather than clamp at [captionMaxLines] or its own two
   /// lines: a caption every word of which counts — the Single events
   /// sheet's time and the category it stays shared through — loses the
-  /// time or the name to an ellipsis at German 2.0.
+  /// time or the name to an ellipsis at German 2.0. With [checkRowShape] it
+  /// does the same for that shape's two-line clamp: a list's rows whose
+  /// second line is data of a varying length (a chart's day, one entry per
+  /// series measured) and which have nothing to lead with.
   final bool captionWraps;
 
   /// Gives a glyph row with a [caption] and no value [FormCheckRow]'s
@@ -77,6 +86,10 @@ class FormPickerRow extends FormDividedRow {
   /// [FormLabelValue.labelTemplates]: the labels of the rows this row
   /// shares its form with, so they stand stacked or beside together.
   final List<String>? labelTemplates;
+
+  /// [FormLabelValue.labelMaxLines]: a label the user wrote, clamped with an
+  /// ellipsis rather than a long word broken over as many lines as it takes.
+  final int? labelMaxLines;
 
   /// False draws the row at the disabled opacity — all but its [caption],
   /// which says why and stays readable — with no ink and no tap, and marks
@@ -120,12 +133,14 @@ class FormPickerRow extends FormDividedRow {
     this.identifier,
     this.subRow = false,
     this.caption,
+    this.captionSpan,
     this.captionMaxLines,
     this.captionWraps = false,
     this.checkRowShape = false,
     this.singleLine = false,
     this.valueTemplates,
     this.labelTemplates,
+    this.labelMaxLines,
     this.enabled = true,
     this.handle,
     double? dividerIndent,
@@ -134,8 +149,13 @@ class FormPickerRow extends FormDividedRow {
          'the check row shape is for a glyph row without a value',
        ),
        assert(
-         !captionWraps || leading != null,
-         'only the stacked shape under a leading widget clamps by default',
+         !captionWraps || leading != null || checkRowShape,
+         'only the stacked shape under a leading widget and the check row '
+         'shape clamp by default',
+       ),
+       assert(
+         caption == null || captionSpan == null,
+         'a caption is plain or styled, never both',
        ),
        _dividerIndent = dividerIndent;
 
@@ -152,7 +172,8 @@ class FormPickerRow extends FormDividedRow {
   Widget build(BuildContext context) {
     final button = trailingButton;
     final avatar = leading;
-    final captionText = caption;
+    final styledCaption = captionSpan;
+    final captionText = caption ?? styledCaption?.toPlainText();
     final tap = enabled ? onTap : null;
     // A disabled row dims what it offers — the glyph, the label, the value,
     // the chevron — and keeps its caption whole: the caption is what says
@@ -170,6 +191,7 @@ class FormPickerRow extends FormDividedRow {
       wrap: !singleLine,
       valueTemplates: valueTemplates,
       labelTemplates: labelTemplates,
+      labelMaxLines: labelMaxLines,
     );
     // Under a leading widget the caption joins the label in one column — the
     // check row's two-line shape — so the avatar centres against both lines
@@ -190,8 +212,9 @@ class FormPickerRow extends FormDividedRow {
               ),
             ),
             caption: captionText,
+            captionSpan: styledCaption,
             enabled: enabled,
-            captionMaxLines: captionMaxLines ?? 2,
+            captionMaxLines: captionWraps ? null : captionMaxLines ?? 2,
           )
         : stacked
         ? Column(
@@ -201,6 +224,7 @@ class FormPickerRow extends FormDividedRow {
               dim(pair),
               FormCaption(
                 text: captionText,
+                span: styledCaption,
                 maxLines: captionWraps ? null : captionMaxLines ?? 2,
                 padding: const EdgeInsets.only(
                   bottom: FormMetrics.pairVerticalPadding,
@@ -271,6 +295,7 @@ class FormPickerRow extends FormDividedRow {
               line,
               FormCaption(
                 text: captionText,
+                span: styledCaption,
                 maxLines: captionMaxLines,
                 padding: EdgeInsets.only(
                   left: leftInset + leadingColumn,

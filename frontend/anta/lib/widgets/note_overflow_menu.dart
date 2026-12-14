@@ -12,6 +12,7 @@ enum _NoteMenuAction {
   move,
   label,
   share,
+  chart,
   copyToMine,
   delete,
   settings,
@@ -31,6 +32,7 @@ class NoteOverflowMenu extends StatelessWidget {
     required this.onMove,
     this.onLabel,
     required this.onShare,
+    required this.onChart,
     required this.onDelete,
     required this.onSettings,
     this.fromPartner = false,
@@ -52,6 +54,12 @@ class NoteOverflowMenu extends StatelessWidget {
   final VoidCallback? onLabel;
 
   final VoidCallback onShare;
+
+  /// The note's chart, or the setup of one (`note-charts-specs/sheets.md`
+  /// §4). Not offered on a partner's note at all — her note is never read
+  /// into a chart — so unlike the writes it is absent there, not off.
+  final VoidCallback onChart;
+
   final VoidCallback onDelete;
   final VoidCallback onSettings;
 
@@ -96,6 +104,8 @@ class NoteOverflowMenu extends StatelessWidget {
             onLabel?.call();
           case _NoteMenuAction.share:
             onShare();
+          case _NoteMenuAction.chart:
+            onChart();
           case _NoteMenuAction.copyToMine:
             onCopyToMine?.call();
           case _NoteMenuAction.delete:
@@ -144,6 +154,14 @@ class NoteOverflowMenu extends StatelessWidget {
             label: l10n.shareNote,
             enabled: writable,
           ),
+          if (writable)
+            _row(
+              colorScheme,
+              value: _NoteMenuAction.chart,
+              icon: Icons.show_chart_rounded,
+              label: l10n.chart,
+              identifier: SemanticsIds.noteMenuChart,
+            ),
           if (!writable)
             _row(
               colorScheme,

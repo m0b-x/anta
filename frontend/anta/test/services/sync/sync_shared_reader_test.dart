@@ -1170,10 +1170,11 @@ void main() {
 
         // 283 before the count accounted for what is not held: the held rows
         // and the records, read in two statements per table, are one now —
-        // 277, and 283 again since `calendar_checks` joined the pull (v60):
-        // the six statements every table adds to a quiet sync — four reads
-        // of the binding, then the table's cursor and its settle key.
-        expect(partner().statements.count, 283);
+        // 277, 283 again since `calendar_checks` joined the pull (v60) and
+        // 289 since `charts` did (v61): the six statements every table adds
+        // to a quiet sync — four reads of the binding, then the table's
+        // cursor and its settle key.
+        expect(partner().statements.count, 289);
       },
     );
 
@@ -1200,7 +1201,7 @@ void main() {
       expect((held.title, held.preview), ('', ''));
       partner().statements.reset();
       await partner().sync();
-      expect(partner().statements.count, 283);
+      expect(partner().statements.count, 289);
     });
 
     test('a note whose text cannot be read yet — the owner\'s space does '

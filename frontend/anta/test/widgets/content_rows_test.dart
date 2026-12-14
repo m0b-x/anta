@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/label_appearance.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -1329,11 +1330,18 @@ void main() {
     Widget sheetHost({
       Widget Function(BuildContext sheetContext)? headerBuilder,
       List<RowAction>? actions,
+      double scale = 1.0,
     }) {
       return MaterialApp(
         theme: AppTheme.light(),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
         home: Builder(
           builder: (context) => Scaffold(
             body: Center(
@@ -1389,6 +1397,56 @@ void main() {
         reason: 'picking a swatch closes the sheet',
       );
     });
+
+    // A note's own sheet holds six actions under the colour strip since the
+    // Chart action: Material's default cap of 9/16 of the screen left Delete
+    // under the screen's edge on a 360 × 780 phone.
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('a note\'s six actions under the strip end on screen at '
+          '$scale', (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(360, 780);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          sheetHost(
+            scale: scale,
+            headerBuilder: (sheetContext) =>
+                LabelSwatchStrip(value: ItemLabel.none, onChanged: (_) {}),
+            actions: [
+              for (final (icon, label) in [
+                (Icons.check_circle_outline, l10n.select),
+                (Icons.edit_rounded, l10n.rename),
+                (Icons.drive_file_move_outlined, l10n.moveToFolder),
+                (Icons.share_rounded, l10n.shareNote),
+                (Icons.show_chart_rounded, l10n.chart),
+              ])
+                RowAction(icon: icon, label: label, onSelected: () {}),
+              RowAction(
+                icon: Icons.delete_rounded,
+                label: l10n.delete,
+                isDestructive: true,
+                onSelected: () {},
+              ),
+            ],
+          ),
+        );
+
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        final delete = tester.getRect(
+          find.ancestor(
+            of: find.text(l10n.delete),
+            matching: find.byType(ListTile),
+          ),
+        );
+        expect(delete.bottom, lessThanOrEqualTo(780));
+        expect(
+          tester.getTopLeft(find.byType(BottomSheet)).dy,
+          greaterThanOrEqualTo(780 * (1 - FormMetrics.sheetHeightFactor)),
+        );
+      });
+    }
 
     testWidgets('without a header the sheet is exactly what it was', (
       tester,

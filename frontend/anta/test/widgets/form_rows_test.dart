@@ -484,6 +484,38 @@ void main() {
       expect(size.height, FormMetrics.chipTapTarget);
     });
 
+    testWidgets('a short chip takes its minimum width, its label centred; '
+        'a long one is left alone', (tester) async {
+      await tester.pumpWidget(
+        host(
+          FormChipRow(
+            chips: [
+              FormChip(
+                label: '1Y',
+                selected: false,
+                onTap: () {},
+                minWidth: 80,
+              ),
+              FormChip(
+                label: 'Count from 1',
+                selected: false,
+                onTap: () {},
+                minWidth: 80,
+              ),
+              FormChip(label: 'Count from 1', selected: false, onTap: () {}),
+            ],
+          ),
+        ),
+      );
+      final short = tester.getRect(find.byType(FormChip).at(0));
+      expect(short.width, 80);
+      expect(tester.getCenter(find.text('1Y')).dx, short.center.dx);
+      expect(
+        tester.getSize(find.byType(FormChip).at(1)).width,
+        tester.getSize(find.byType(FormChip).at(2)).width,
+      );
+    });
+
     testWidgets('a picker row is at least the row minimum', (tester) async {
       await tester.pumpWidget(
         host(FormPickerRow(label: 'Repeat', value: 'Weekly', onTap: () {})),
@@ -565,6 +597,37 @@ void main() {
           ),
         );
         expect(wrapped, greaterThan(short), reason: 'the default still wraps');
+      });
+
+      testWidgets('labelMaxLines clamps a wrapping label with an ellipsis; '
+          'without it the label wraps whole', (tester) async {
+        const word = 'Körpergewichtsentwicklungsprotokollierungsheft';
+        const label = '$word $word $word';
+        final clamped = await heightOf(
+          tester,
+          const FormPickerRow(
+            label: label,
+            onTap: null,
+            showChevron: false,
+            labelMaxLines: 2,
+          ),
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(label),
+        );
+        expect(paragraph.maxLines, 2);
+        expect(paragraph.overflow, TextOverflow.ellipsis);
+        expect(paragraph.didExceedMaxLines, isTrue);
+
+        final whole = await heightOf(
+          tester,
+          const FormPickerRow(label: label, onTap: null, showChevron: false),
+        );
+        expect(whole, greaterThan(clamped));
+        expect(
+          tester.renderObject<RenderParagraph>(find.text(label)).maxLines,
+          isNull,
+        );
       });
 
       testWidgets('a single-line row with a leading widget keeps its title '
@@ -806,6 +869,71 @@ void main() {
         );
       });
     }
+
+    testWidgets('a row in the check row shape with nothing to lead with and '
+        'a styled caption that wraps: 62 tall on one line, growing by its '
+        'lines alone, its runs in their own styles', (tester) async {
+      const strong = TextStyle(fontWeight: FontWeight.w500);
+      TextSpan runs(int count) => TextSpan(
+        children: [
+          for (var i = 0; i < count; i++) ...[
+            if (i > 0) const TextSpan(text: ' · '),
+            TextSpan(text: 'Waist$i\u00A0'),
+            const TextSpan(text: '83.5', style: strong),
+          ],
+        ],
+      );
+      Future<void> pumpRow(TextSpan caption) => tester.pumpWidget(
+        host(
+          FormPickerRow(
+            label: 'Sun 13',
+            captionSpan: caption,
+            checkRowShape: true,
+            captionWraps: true,
+            identifier: 'day',
+            onTap: () {},
+          ),
+        ),
+      );
+
+      final line = find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText().startsWith('Waist0'),
+      );
+
+      await pumpRow(runs(1));
+      final one = tester.getRect(find.bySemanticsIdentifier('day'));
+      expect(one.height, FormMetrics.twoLineRowMinHeight);
+      final label = tester.getRect(find.text('Sun 13'));
+      expect(tester.getTopLeft(line).dy - label.bottom, RowMetrics.lineGap);
+      expect(tester.getTopLeft(line).dx, label.left);
+      final drawn = tester.widget<RichText>(line).text as TextSpan;
+      expect(drawn.style?.fontSize, FormMetrics.captionSize);
+      final number = (drawn.children!.single as TextSpan).children!.last;
+      expect((number as TextSpan).style?.fontWeight, FontWeight.w500);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('day'))
+            .getSemanticsData()
+            .label,
+        contains('Waist0\u00A083.5'),
+      );
+
+      // Wrapped whole, never clamped: the row is its air, its label and as
+      // many caption lines as the runs take.
+      await pumpRow(runs(12));
+      final lines = tester.getSize(line).height / FormMetrics.captionLineHeight;
+      expect(lines, greaterThan(2));
+      expect(tester.widget<RichText>(line).maxLines, isNull);
+      expect(
+        tester.getSize(find.bySemanticsIdentifier('day')).height,
+        RowMetrics.twoLinePadding.vertical +
+            FormMetrics.labelLineHeight +
+            RowMetrics.lineGap +
+            lines * FormMetrics.captionLineHeight,
+      );
+    });
 
     testWidgets('a disabled action row is faded and inert', (tester) async {
       await tester.pumpWidget(
@@ -1642,11 +1770,56 @@ void main() {
       expect(countStyle.letterSpacing, labelStyle.letterSpacing);
       expect(countStyle.color, labelStyle.color);
       // One node: the section and its count are one line to a screen
-      // reader.
+      // reader, spoken as written — capitals can be spelt letter by letter.
       final node = tester.getSemantics(label);
       expect(node.id, tester.getSemantics(count).id);
-      expect(node.label, contains('DEINE FARBEN'));
-      expect(node.label, contains('24 OF 24'));
+      expect(node.label, 'Deine Farben, 24 of 24');
+    });
+
+    testWidgets('a section label with a count stays one node under a '
+        'heading wrapper, which marks that node', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Semantics(
+              container: true,
+              identifier: 'list',
+              child: Column(
+                children: [
+                  MergeSemantics(
+                    child: Semantics(
+                      header: true,
+                      headingLevel: 2,
+                      child: const FormSectionLabel(
+                        text: 'December 2026',
+                        trailing: '12 values',
+                      ),
+                    ),
+                  ),
+                  const Text('a row'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final node = tester
+          .getSemantics(find.text('DECEMBER 2026'))
+          .getSemanticsData();
+      expect(node.label, 'December 2026, 12 values');
+      expect(node.flagsCollection.isHeader, isTrue);
+      expect(node.headingLevel, 2);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('list'))
+            .getSemanticsData()
+            .flagsCollection
+            .isHeader,
+        isFalse,
+      );
+      semantics.dispose();
     });
 
     testWidgets('a section label with a count wraps its own text rather '
@@ -3218,6 +3391,90 @@ void main() {
 
       await tester.enterText(find.byType(TextField), 'axb');
       expect(controller.text, 'ab');
+    });
+
+    testWidgets('its keyboard and autocorrect reach the field; both default '
+        'to a text field\'s', (tester) async {
+      await tester.pumpWidget(host(entry()));
+      var field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.keyboardType, TextInputType.text);
+      expect(field.autocorrect, isTrue);
+      expect(field.enableSuggestions, isTrue);
+
+      await tester.pumpWidget(
+        host(
+          FormEntryRow(
+            glyph: Icons.add_rounded,
+            controller: controller,
+            hint: 'Goal',
+            keyboardType: const TextInputType.numberWithOptions(
+              signed: true,
+              decimal: true,
+            ),
+            autocorrect: false,
+          ),
+        ),
+      );
+      field = tester.widget<TextField>(find.byType(TextField));
+      expect(
+        field.keyboardType,
+        const TextInputType.numberWithOptions(signed: true, decimal: true),
+      );
+      expect(field.autocorrect, isFalse);
+      expect(field.enableSuggestions, isFalse);
+    });
+
+    testWidgets('its scroll padding and hint lines reach the field; they '
+        'default to a text field\'s', (tester) async {
+      await tester.pumpWidget(host(entry()));
+      var field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.scrollPadding, const TextField().scrollPadding);
+      expect(field.decoration!.hintMaxLines, isNull);
+
+      await tester.pumpWidget(
+        host(
+          FormEntryRow(
+            glyph: Icons.add_rounded,
+            controller: controller,
+            hint: 'Label, like kg',
+            hintMaxLines: 2,
+            scrollPadding: EdgeInsets.zero,
+          ),
+        ),
+      );
+      field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.scrollPadding, EdgeInsets.zero);
+      expect(field.decoration!.hintMaxLines, 2);
+    });
+
+    testWidgets('hint templates size the row by the tallest, unseen and '
+        'unread; the field keeps its top', (tester) async {
+      final handle = tester.ensureSemantics();
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 780);
+      const long = 'A hint long enough to take a second line on a phone';
+      FormEntryRow row(String hint) => FormEntryRow(
+        glyph: Icons.add_rounded,
+        controller: controller,
+        hint: hint,
+        hintMaxLines: 2,
+        hintTemplates: const [long, 'Short'],
+      );
+      await tester.pumpWidget(host(row('Short')));
+      expect(find.byType(TextField), findsNWidgets(3));
+      expect(find.bySemanticsLabel(long), findsNothing);
+      final short = tester.getRect(find.byType(FormEntryRow));
+      final shortField = tester.getTopLeft(find.byType(TextField).last);
+
+      await tester.pumpWidget(host(row(long)));
+      expect(tester.getRect(find.byType(FormEntryRow)), short);
+      expect(tester.getTopLeft(find.byType(TextField).last), shortField);
+      expect(
+        tester.getSize(find.byType(TextField).last).height,
+        greaterThan(FormMetrics.rowMinHeight),
+      );
+      handle.dispose();
     });
 
     testWidgets('the trailing slot keeps its width with and without a button', (

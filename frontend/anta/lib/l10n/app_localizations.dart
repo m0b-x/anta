@@ -7003,6 +7003,532 @@ abstract class AppLocalizations {
   /// **'Manage note values'**
   String get counterManageNoteValues;
 
+  /// Chart setup sheet title for a new chart
+  ///
+  /// In en, this message translates to:
+  /// **'New chart'**
+  String get chartNew;
+
+  /// Chart setup sheet title when editing a chart
+  ///
+  /// In en, this message translates to:
+  /// **'Edit chart'**
+  String get chartEdit;
+
+  /// Chart setup: placeholder of the chart's name field
+  ///
+  /// In en, this message translates to:
+  /// **'Chart name'**
+  String get chartNameHint;
+
+  /// Chart setup: section label over the chart's values (series)
+  ///
+  /// In en, this message translates to:
+  /// **'Values'**
+  String get chartValues;
+
+  /// Chart setup: row that adds a note the chart reads from
+  ///
+  /// In en, this message translates to:
+  /// **'Add note'**
+  String get chartAddNote;
+
+  /// Chart setup: row that adds a value (series) to the chart
+  ///
+  /// In en, this message translates to:
+  /// **'Add value'**
+  String get chartAddValue;
+
+  /// Chart setup: a note row whose note was deleted or is missing
+  ///
+  /// In en, this message translates to:
+  /// **'Note not found'**
+  String get chartNoteNotFound;
+
+  /// Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the notes'**
+  String get chartReadFailed;
+
+  /// Chart setup: caption of a note row whose text has not arrived on this phone yet
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get chartNotAvailableYet;
+
+  /// Chart setup: switch that draws the 7-day average line
+  ///
+  /// In en, this message translates to:
+  /// **'7-day average'**
+  String get chartAverage;
+
+  /// Chart setup: menu row choosing how an all-number date is read; keep 03/04 as written
+  ///
+  /// In en, this message translates to:
+  /// **'Dates like 03/04'**
+  String get chartDatesLike;
+
+  /// Chart setup: 03/04 is the 3rd of April
+  ///
+  /// In en, this message translates to:
+  /// **'Day first'**
+  String get chartDayFirst;
+
+  /// Chart setup: 03/04 is March 4th
+  ///
+  /// In en, this message translates to:
+  /// **'Month first'**
+  String get chartMonthFirst;
+
+  /// Chart setup: menu row choosing the range a chart opens on
+  ///
+  /// In en, this message translates to:
+  /// **'Opens on'**
+  String get chartOpensOn;
+
+  /// Chart range chip, one month
+  ///
+  /// In en, this message translates to:
+  /// **'1M'**
+  String get chartRange1M;
+
+  /// Chart range chip, three months
+  ///
+  /// In en, this message translates to:
+  /// **'3M'**
+  String get chartRange3M;
+
+  /// Chart range chip, six months
+  ///
+  /// In en, this message translates to:
+  /// **'6M'**
+  String get chartRange6M;
+
+  /// Chart range chip, one year
+  ///
+  /// In en, this message translates to:
+  /// **'1Y'**
+  String get chartRange1Y;
+
+  /// Chart range chip, every value
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get chartRangeAll;
+
+  /// Chart range in words, one month
+  ///
+  /// In en, this message translates to:
+  /// **'1 month'**
+  String get chartRangeSpoken1M;
+
+  /// Chart range in words, three months
+  ///
+  /// In en, this message translates to:
+  /// **'3 months'**
+  String get chartRangeSpoken3M;
+
+  /// Chart range in words, six months
+  ///
+  /// In en, this message translates to:
+  /// **'6 months'**
+  String get chartRangeSpoken6M;
+
+  /// Chart range in words, one year
+  ///
+  /// In en, this message translates to:
+  /// **'1 year'**
+  String get chartRangeSpoken1Y;
+
+  /// Chart range in words, every value
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get chartRangeSpokenAll;
+
+  /// Title of the sheet that edits one value (series) of a chart
+  ///
+  /// In en, this message translates to:
+  /// **'Value'**
+  String get chartValue;
+
+  /// Value sheet: placeholder of the value's name field
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get chartValueNameHint;
+
+  /// Value sheet: menu row choosing whether the value is found by a label or a pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Found by'**
+  String get chartFoundBy;
+
+  /// Value sheet: the value is found beside a label, like kg
+  ///
+  /// In en, this message translates to:
+  /// **'Label'**
+  String get chartByLabel;
+
+  /// Value sheet: the value is found by a custom pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get chartByPattern;
+
+  /// Value sheet: placeholder of the key field when found by label
+  ///
+  /// In en, this message translates to:
+  /// **'Label, like kg'**
+  String get chartLabelHint;
+
+  /// Value sheet: placeholder of the key field when found by pattern
+  ///
+  /// In en, this message translates to:
+  /// **'Pattern'**
+  String get chartPatternHint;
+
+  /// Value sheet: section label over the preview of what the value finds
+  ///
+  /// In en, this message translates to:
+  /// **'Found in your notes'**
+  String get chartFoundInNotes;
+
+  /// Value sheet: the preview found no value in the chart's notes
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing found yet'**
+  String get chartNothingFound;
+
+  /// Value sheet preview count line: how many values were found
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} value} other{{count} values}}'**
+  String chartPreviewValues(int count);
+
+  /// Value sheet preview count line: lines holding the value but no date
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} line without a date} other{{count} lines without a date}}'**
+  String chartPreviewNoDate(int count);
+
+  /// Value sheet preview count line: values dated after today, which are not drawn
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} after today} other{{count} after today}}'**
+  String chartPreviewAfterToday(int count);
+
+  /// Value sheet: menu row choosing what a day with several values shows
+  ///
+  /// In en, this message translates to:
+  /// **'Several on one day'**
+  String get chartSeveralADay;
+
+  /// Several on one day: the day's last value
+  ///
+  /// In en, this message translates to:
+  /// **'Last'**
+  String get chartFoldLast;
+
+  /// Several on one day: the mean of the day's values
+  ///
+  /// In en, this message translates to:
+  /// **'Average'**
+  String get chartFoldAverage;
+
+  /// Several on one day: the day's highest value
+  ///
+  /// In en, this message translates to:
+  /// **'Highest'**
+  String get chartFoldHighest;
+
+  /// Several on one day: the day's lowest value
+  ///
+  /// In en, this message translates to:
+  /// **'Lowest'**
+  String get chartFoldLowest;
+
+  /// Several on one day: the sum of the day's values
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get chartFoldTotal;
+
+  /// Value sheet: placeholder of the goal field, a line drawn across the chart
+  ///
+  /// In en, this message translates to:
+  /// **'Goal'**
+  String get chartGoal;
+
+  /// Value sheet: a colour swatch's accessible name
+  ///
+  /// In en, this message translates to:
+  /// **'Colour {number}'**
+  String chartColour(int number);
+
+  /// Value sheet: the preview's words when a pattern ran out of time reading the chart's notes
+  ///
+  /// In en, this message translates to:
+  /// **'This pattern takes too long on these notes'**
+  String get chartPatternRanOut;
+
+  /// Chart setup: screen reader hint on the disabled Save button while the name is blank
+  ///
+  /// In en, this message translates to:
+  /// **'Name the chart first'**
+  String get chartSaveNeedsName;
+
+  /// Chart setup: screen reader hint on the disabled Save button while the chart has no value
+  ///
+  /// In en, this message translates to:
+  /// **'Add a value first'**
+  String get chartSaveNeedsValue;
+
+  /// Chart setup: snackbar when a chart could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the chart'**
+  String get chartSaveFailed;
+
+  /// Title of the Charts page and its drawer row: charts drawn from numbers in notes
+  ///
+  /// In en, this message translates to:
+  /// **'Charts'**
+  String get charts;
+
+  /// Drawer: one-line subtitle of the Charts row
+  ///
+  /// In en, this message translates to:
+  /// **'Numbers from notes over time'**
+  String get chartsRowDesc;
+
+  /// A chart; also the name of a chart whose stored name cannot be read
+  ///
+  /// In en, this message translates to:
+  /// **'Chart'**
+  String get chart;
+
+  /// Chart readout with several values: caption over the latest values
+  ///
+  /// In en, this message translates to:
+  /// **'Latest'**
+  String get chartLatest;
+
+  /// Chart fact: the change from the range's first value to its latest
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get chartChange;
+
+  /// Chart fact: the range's lowest value
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get chartLow;
+
+  /// Chart fact: the range's highest value
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get chartHigh;
+
+  /// Chart fact: the mean of the range's values
+  ///
+  /// In en, this message translates to:
+  /// **'Average'**
+  String get chartFactAverage;
+
+  /// Chart readout caption at rest: the date of the latest value
+  ///
+  /// In en, this message translates to:
+  /// **'Latest · {date}'**
+  String chartLatestOn(String date);
+
+  /// Chart readout caption while a day is read: its date and the 7-day average there
+  ///
+  /// In en, this message translates to:
+  /// **'{date} · 7-day average {value}'**
+  String chartReadingAverage(String date, String value);
+
+  /// Chart readout caption: the goal the distance beside the latest value is measured to
+  ///
+  /// In en, this message translates to:
+  /// **'to goal {goal}'**
+  String chartToGoalOf(String goal);
+
+  /// Chart facts with several values: the distance from the latest value to the goal
+  ///
+  /// In en, this message translates to:
+  /// **'To goal'**
+  String get chartToGoal;
+
+  /// Chart readout: tooltip of the button that stops reading a day
+  ///
+  /// In en, this message translates to:
+  /// **'Back to latest'**
+  String get chartBackToLatest;
+
+  /// Chart: the plot's message when the chosen range holds no value
+  ///
+  /// In en, this message translates to:
+  /// **'No values in this range'**
+  String get chartNoneInRange;
+
+  /// Chart plot, spoken: a value's name, the range, its latest value and its date
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, {range}. Latest {value} on {date}.'**
+  String chartSpokenLatest(
+    String name,
+    String range,
+    String value,
+    String date,
+  );
+
+  /// Chart plot, spoken: the range's facts
+  ///
+  /// In en, this message translates to:
+  /// **'Change {change}. Low {low}. High {high}. Average {average}.'**
+  String chartSpokenFacts(
+    String change,
+    String low,
+    String high,
+    String average,
+  );
+
+  /// Chart plot, spoken: the goal and the signed distance to it
+  ///
+  /// In en, this message translates to:
+  /// **'Goal {goal}, {distance} to go.'**
+  String chartSpokenGoal(String goal, String distance);
+
+  /// Chart plot, spoken: a value with nothing in the range
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, {range}. No values.'**
+  String chartSpokenEmpty(String name, String range);
+
+  /// Charts page: tooltip of the disabled add button when the list is full
+  ///
+  /// In en, this message translates to:
+  /// **'{count} charts at most'**
+  String chartNewFull(int count);
+
+  /// Charts page: tooltip of a row's menu button
+  ///
+  /// In en, this message translates to:
+  /// **'Chart actions'**
+  String get chartActions;
+
+  /// Charts page: accessible name of a row's drag handle
+  ///
+  /// In en, this message translates to:
+  /// **'Reorder {name}'**
+  String chartReorder(String name);
+
+  /// Charts page row caption: how many notes the chart reads
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} note} other{{count} notes}}'**
+  String chartNotes(int count);
+
+  /// Chart page: a month's section label, how many values it holds
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} value} other{{count} values}}'**
+  String chartValuesCount(int count);
+
+  /// Charts page row caption: a chart this version cannot read, which can only be deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Made by a newer version'**
+  String get chartNewerVersion;
+
+  /// Charts page: the empty state's caption
+  ///
+  /// In en, this message translates to:
+  /// **'A chart draws the numbers you keep in your notes — a weight on a line a day, say — over time.'**
+  String get chartsEmpty;
+
+  /// Title of the dialog confirming a chart's deletion
+  ///
+  /// In en, this message translates to:
+  /// **'Delete chart?'**
+  String get chartDeleteTitle;
+
+  /// Body of the dialog confirming a chart's deletion
+  ///
+  /// In en, this message translates to:
+  /// **'\"{name}\" is removed. Your notes stay as they are.'**
+  String chartDeleteBody(String name);
+
+  /// Chart page: the plot's message when the chart's notes hold no value
+  ///
+  /// In en, this message translates to:
+  /// **'No values yet'**
+  String get chartNoValuesTitle;
+
+  /// Chart page: the line under No values yet
+  ///
+  /// In en, this message translates to:
+  /// **'Lines with a date and a value show here.'**
+  String get chartNoValuesLine;
+
+  /// Chart page: the line under No values yet when every value is dated after today
+  ///
+  /// In en, this message translates to:
+  /// **'Every value found is dated after today.'**
+  String get chartOnlyFutureLine;
+
+  /// Chart page: the plot's message when the chart names no note
+  ///
+  /// In en, this message translates to:
+  /// **'No notes yet'**
+  String get chartNoNotesTitle;
+
+  /// Chart page: the line under No notes yet
+  ///
+  /// In en, this message translates to:
+  /// **'Add the notes this chart reads.'**
+  String get chartNoNotesLine;
+
+  /// Chart page: the plot's message when none of the chart's notes can be read; the notices under the card say which
+  ///
+  /// In en, this message translates to:
+  /// **'Notes missing'**
+  String get chartNotesMissingTitle;
+
+  /// Chart page notice: notes the chart names that are gone or cannot be read here
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} note not found} other{{count} notes not found}}'**
+  String chartNotesNotFound(int count);
+
+  /// Chart page notice: a note whose text has not arrived yet
+  ///
+  /// In en, this message translates to:
+  /// **'\"{title}\" is not available yet'**
+  String chartNoteNotAvailable(String title);
+
+  /// Chart page notice: several notes whose text has not arrived yet
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} note is not available yet} other{{count} notes are not available yet}}'**
+  String chartNotesNotAvailable(int count);
+
+  /// Chart page notice: a value's pattern ran out of time on the chart's notes
+  ///
+  /// In en, this message translates to:
+  /// **'The pattern of \"{name}\" takes too long'**
+  String chartPatternSlow(String name);
+
+  /// Chart page: screen reader hint of a Values row
+  ///
+  /// In en, this message translates to:
+  /// **'Opens the note'**
+  String get chartOpensNote;
+
   /// Menu action to pin a counter
   ///
   /// In en, this message translates to:
@@ -8494,7 +9020,7 @@ abstract class AppLocalizations {
   /// Title of a held-back row the Sync page cannot name, by its kind: anything but a note or a folder, or a note or folder this device has no copy of
   ///
   /// In en, this message translates to:
-  /// **'{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} other{An item}}'**
+  /// **'{kind, select, note{A note} folder{A folder} event{A calendar event} category{A calendar category} counter{A counter} template{An event template} view{A saved view} filter{A saved filter} digest{A digest} vocabulary{A vocabulary list} check{A check} chart{A chart} other{An item}}'**
   String syncHeldBackKind(String kind);
 
   /// Last row of the Sync page's held-back list, counting the rows not listed that are still held back now

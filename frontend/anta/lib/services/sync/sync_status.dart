@@ -152,7 +152,10 @@ enum SyncHeldKind {
   other,
 
   /// A calendar check.
-  check;
+  check,
+
+  /// A saved note chart.
+  chart;
 
   /// The kind of a row of the synced [table].
   static SyncHeldKind ofTable(String table) => switch (table) {
@@ -173,6 +176,7 @@ enum SyncHeldKind {
     'event_digests' => digest,
     'vocabularies' || 'vocabulary_items' => vocabulary,
     'calendar_checks' => check,
+    'charts' => chart,
     _ => other,
   };
 }

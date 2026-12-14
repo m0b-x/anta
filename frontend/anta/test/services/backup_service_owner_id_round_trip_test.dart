@@ -24,6 +24,7 @@ import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
 import 'package:anta/services/category_service.dart';
+import 'package:anta/services/chart_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/event_alert_service.dart';
 import 'package:anta/services/event_digest_service.dart';
@@ -109,6 +110,7 @@ void main() {
     _Table('overview_views', 'id', them: 'v-them', mine: 'v-mine'),
     _Table('event_digests', 'id', them: 'd-them', mine: 'd-mine'),
     _Table('calendar_checks', 'id', them: 'ck-them', mine: 'ck-mine'),
+    _Table('charts', 'id', them: 'g-them', mine: 'g-mine'),
     _Table('vocabularies', 'id', them: 'voc-them', mine: 'voc-mine'),
     _Table('vocabulary_items', 'id', them: 'i-them', mine: 'i-mine'),
   ];
@@ -242,6 +244,10 @@ void main() {
     await (await CalendarCheckService.getInstance()).importData([
       for (final id in ['ck-them', 'ck-mine'])
         {'id': id, 'name': id, 'payload': '{"v":1}'},
+    ]);
+    await (await ChartService.getInstance()).importData([
+      for (final id in ['g-them', 'g-mine'])
+        {'id': id, 'name': id, 'payload': '{"v":1,"series":[{"key":"kg"}]}'},
     ]);
     await (await VocabularyService.getInstance()).importData([
       {
@@ -406,6 +412,7 @@ void main() {
         'ck-them',
         'ck-mine',
       ),
+      'charts': (exported['charts'] as List, 'id', 'g-them', 'g-mine'),
       'vocabularies': (
         exported['vocabularies'] as List,
         'id',

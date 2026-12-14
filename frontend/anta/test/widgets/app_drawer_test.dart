@@ -54,8 +54,9 @@ void main() {
 
   final l10n = AppLocalizationsEn();
 
-  /// The nine rows of D1, top to bottom, and Checks after the Report
-  /// (`docs/calendar-checks-roadmap.md` Q).
+  /// The nine rows of D1, top to bottom, Checks after the Report
+  /// (`docs/calendar-checks-roadmap.md` Q) and Charts under Counters
+  /// (`docs/note-charts-specs/pages.md` §4).
   const rowIds = [
     SemanticsIds.drawerCalendar,
     SemanticsIds.drawerCalendarOverview,
@@ -64,6 +65,7 @@ void main() {
     SemanticsIds.drawerCalendarCategories,
     SemanticsIds.drawerAlerts,
     SemanticsIds.drawerCounters,
+    SemanticsIds.drawerCharts,
     SemanticsIds.drawerSettings,
     SemanticsIds.drawerHowTo,
     SemanticsIds.drawerAbout,
@@ -211,7 +213,7 @@ void main() {
   });
 
   group('automation identifiers', () {
-    testWidgets('the ten places carry their ids, in order, and the rows '
+    testWidgets('the eleven places carry their ids, in order, and the rows '
         'that moved to the hub are gone (D1)', (tester) async {
       // Unlocked, so the Developer options row that used to appear with
       // the unlock is shown absent for the right reason.
@@ -442,6 +444,43 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+    testWidgets('the Charts subtitle fits one line on a 360 × 780 screen at '
+        '1.0 in ${locale.languageCode}', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        BlocProvider<AppSettingsBloc>.value(
+          value: appSettingsBloc,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: locale,
+            home: const _DrawerHost(),
+          ),
+        ),
+      );
+      await settle(tester);
+      await openDrawer(tester);
+      final words = lookupAppLocalizations(locale).chartsRowDesc;
+      final subtitle = inRow(SemanticsIds.drawerCharts, find.text(words));
+      await tester.ensureVisible(subtitle);
+      await tester.pump();
+
+      final paragraph = tester.renderObject<RenderParagraph>(subtitle);
+      final lineTops = {
+        for (final box in paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: words.length),
+        ))
+          box.top,
+      };
+      expect(lineTops, hasLength(1), reason: words);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('the Settings row reads the permissions attention line in the '
       'error colour while an essential permission is off, and its own '
       'subtitle once it is on', (tester) async {
@@ -577,10 +616,10 @@ void main() {
       tester.getRect(find.bySemanticsIdentifier(SemanticsIds.drawerCalendar)),
       const Rect.fromLTWH(0, 149, 304, 62),
     );
-    // The list's children are the three labels and the ten places alone,
+    // The list's children are the three labels and the eleven places alone,
     // so a screen reader's "x of n" counts what it shows.
     final list = scrollNodeOf(tester);
-    expect(list.scrollChildCount, 13);
+    expect(list.scrollChildCount, 14);
     expect(list.scrollIndex, 0);
 
     await tester.pumpWidget(const SizedBox.shrink());

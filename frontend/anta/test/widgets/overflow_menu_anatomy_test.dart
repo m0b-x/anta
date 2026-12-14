@@ -70,6 +70,7 @@ void main() {
             onEditTitle: () {},
             onMove: () {},
             onShare: () {},
+            onChart: () {},
             onDelete: () {},
             onSettings: () {},
           ),

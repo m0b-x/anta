@@ -7,6 +7,7 @@ import 'package:image/image.dart' as img;
 import '../../tool/qa/qa.dart'
     show
         DragCommand,
+        ExpectCommand,
         MarkerReport,
         QaContext,
         TargetLookup,
@@ -111,6 +112,16 @@ void main() {
 
     test('an ambiguous label still counts as present', () {
       expect(expectMisses(tree, present: ['All notes'], absent: []), isEmpty);
+    });
+
+    test('an --absent text keeps its comma: a date is one target', () {
+      final parsed = ExpectCommand().argParser.parse([
+        '--absent',
+        'Dec 11, 2026',
+        '--absent',
+        'Rename',
+      ]);
+      expect(parsed['absent'], ['Dec 11, 2026', 'Rename']);
     });
 
     test('absent targets that are on screen are unexpected', () {

@@ -19,6 +19,7 @@ import 'package:anta/bloc/optimized_note/optimized_note_event.dart';
 import 'package:anta/bloc/optimized_note/optimized_note_state.dart';
 import 'package:anta/constants/app_constants.dart';
 import 'package:anta/constants/app_spacing.dart';
+import 'package:anta/controllers/note_chart_door.dart';
 import 'package:anta/controllers/note_editor_stats_tracker.dart';
 import 'package:anta/controllers/partner_look_reader.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
@@ -2934,7 +2935,7 @@ void main() {
       // are counted by predicate rather than by `byType`.
       expect(
         find.byWidgetPredicate((widget) => widget is PopupMenuItem),
-        findsNWidgets(7),
+        findsNWidgets(8),
       );
       expect(find.text(menuFolder.name), findsOneWidget);
       expect(find.text(l10n.openFolder), findsOneWidget);
@@ -2942,8 +2943,17 @@ void main() {
       expect(find.text(l10n.moveToFolder), findsOneWidget);
       expect(find.text(l10n.labelAction), findsOneWidget);
       expect(find.text(l10n.shareNote), findsOneWidget);
+      expect(find.text(l10n.chart), findsOneWidget);
       expect(find.text(l10n.deleteNote), findsOneWidget);
       expect(find.text(l10n.settings), findsOneWidget);
+      // Chart between Send a copy and Delete (note charts L26).
+      expect(
+        tester.getCenter(find.text(l10n.chart)).dy,
+        inExclusiveRange(
+          tester.getCenter(find.text(l10n.shareNote)).dy,
+          tester.getCenter(find.text(l10n.deleteNote)).dy,
+        ),
+      );
       // Appearance sits with move, ahead of sharing and deleting.
       expect(
         tester.getCenter(find.text(l10n.labelAction)).dy,
@@ -3001,7 +3011,7 @@ void main() {
       expect(find.text(l10n.labelAction), findsOneWidget);
       expect(
         find.byWidgetPredicate((widget) => widget is PopupMenuItem),
-        findsNWidgets(7),
+        findsNWidgets(8),
       );
       expect(
         labelItem(tester).enabled,
@@ -3445,6 +3455,66 @@ void main() {
 
       expect(exportService.shared, hasLength(1));
       expect(exportService.shared.single.format, ExportFormat.markdown);
+
+      await teardownPage(tester);
+    });
+
+    testWidgets('Chart writes the note first, as Share does, then opens the '
+        'door on its id and title', (tester) async {
+      final tracked = <String>[];
+      OptimizedNoteEditorPage.autoSaveFactory =
+          ({required onSave, required onChangeDetected}) => _RecordingAutoSave(
+            onSave: onSave,
+            onChangeDetected: onChangeDetected,
+            tracked: tracked,
+          );
+      addTearDown(() => OptimizedNoteEditorPage.autoSaveFactory = null);
+      final door = _RecordingChartDoor(() => tracked.toList());
+      final before = OptimizedNoteEditorPage.chartDoor;
+      OptimizedNoteEditorPage.chartDoor = door;
+      addTearDown(() => OptimizedNoteEditorPage.chartDoor = before);
+      await pushEditorOverFolder(tester);
+
+      await openMenu(tester);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.noteMenuChart),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(AppLocalizationsEn().chart));
+      await tester.pumpAndSettle();
+      await settleUntil(tester, () => door.opened.isNotEmpty);
+
+      expect(door.opened, [(noteId: menuNote.id, title: menuNote.title)]);
+      expect(door.savesAtOpen.single, contains('force'));
+
+      await teardownPage(tester);
+    });
+
+    testWidgets("Chart opens nothing when the stored row turns out to be "
+        "the partner's (M)", (tester) async {
+      final rows = _PartnerRowStorage(repository: noteRepository);
+      await tester.runAsync(rows.initialize);
+      GetIt.I
+        ..unregister<NoteStorageService>()
+        ..registerSingleton<NoteStorageService>(rows);
+      addTearDown(
+        () => GetIt.I
+          ..unregister<NoteStorageService>()
+          ..registerSingleton<NoteStorageService>(storageService),
+      );
+      final door = _RecordingChartDoor(() => const []);
+      final before = OptimizedNoteEditorPage.chartDoor;
+      OptimizedNoteEditorPage.chartDoor = door;
+      addTearDown(() => OptimizedNoteEditorPage.chartDoor = before);
+      await pushEditorOverFolder(tester);
+
+      await openMenu(tester);
+      await tester.tap(find.text(AppLocalizationsEn().chart));
+      await tester.pumpAndSettle();
+      await settleUntil(tester, () => rows.answered > 0);
+      await settle(tester);
+
+      expect(door.opened, isEmpty);
 
       await teardownPage(tester);
     });
@@ -6022,6 +6092,12 @@ void main() {
       final copyTop = top(l10n.sharedNoteCopy);
       expect(top(l10n.shareNote), lessThan(copyTop));
       expect(copyTop, lessThan(top(l10n.deleteNote)));
+      // Never read into a chart (note charts M): absent, not off.
+      expect(find.text(l10n.chart), findsNothing);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.noteMenuChart),
+        findsNothing,
+      );
 
       await tester.tap(find.text(l10n.editTitle));
       await tester.pumpAndSettle();
@@ -7735,6 +7811,26 @@ class _RecordingAutoSave extends AutoSaveService {
   }
 }
 
+/// The way to a note's chart, recorded: which note it was asked for, and
+/// what the save machinery had been asked by then.
+class _RecordingChartDoor extends NoteChartDoor {
+  _RecordingChartDoor(this.saves);
+
+  final List<String> Function() saves;
+  final List<({String noteId, String title})> opened = [];
+  final List<List<String>> savesAtOpen = [];
+
+  @override
+  Future<void> open(
+    BuildContext context, {
+    required String noteId,
+    required String title,
+  }) async {
+    opened.add((noteId: noteId, title: title));
+    savesAtOpen.add(saves());
+  }
+}
+
 /// A [NoteStorageService] whose wiki-link lookup always fails, for the case
 /// about the tap handler's own `try`. Everything else is the real service
 /// over the real database.
@@ -7748,6 +7844,22 @@ class _ThrowingStorage extends NoteStorageService {
     bool fromPartner = false,
   }) async {
     throw StateError('resolveNoteByTitle failed');
+  }
+}
+
+/// A [NoteStorageService] whose stored rows all read as the partner's, for
+/// the page that opened on a row the list still called mine; [answered]
+/// counts the reads it gave.
+class _PartnerRowStorage extends NoteStorageService {
+  _PartnerRowStorage({required super.repository});
+
+  int answered = 0;
+
+  @override
+  Future<NoteMetadata?> getNoteMetadata(String noteId) async {
+    final row = await super.getNoteMetadata(noteId);
+    answered++;
+    return row?.copyWith(fromPartner: true);
   }
 }
 

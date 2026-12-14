@@ -1,0 +1,233 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show immutable;
+
+import 'saved_chart.dart';
+
+/// The day the civil date of [date] falls on, counted from the epoch: the
+/// resolution every type of this file works in
+/// (`docs/note-charts-roadmap.md` §4.5).
+///
+/// Read off the calendar fields alone, never from a difference of two local
+/// `DateTime`s: a local midnight plus a day is an hour off across a daylight
+/// saving boundary, and that hour would move a value to its neighbour's day.
+int chartDayOfDate(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch ~/
+    Duration.millisecondsPerDay;
+
+/// [chartDayOfDate]'s inverse, date-only UTC: what an axis label and a row's
+/// date are written from.
+DateTime chartDateOfDay(int day) => DateTime.fromMillisecondsSinceEpoch(
+  day * Duration.millisecondsPerDay,
+  isUtc: true,
+);
+
+/// The first day [range] covers when it ends on [today]: the same day one,
+/// three, six or twelve months back, or the month's last day where that day
+/// does not exist (§4.5). [ChartRange.all] starts at the first value a
+/// series holds, so it has no first day of its own and answers null.
+int? chartRangeFirstDay(ChartRange range, int today) => switch (range) {
+  ChartRange.m1 => _monthsBack(today, 1),
+  ChartRange.m3 => _monthsBack(today, 3),
+  ChartRange.m6 => _monthsBack(today, 6),
+  ChartRange.y1 => _monthsBack(today, DateTime.monthsPerYear),
+  ChartRange.all => null,
+};
+
+int _monthsBack(int today, int months) {
+  final date = chartDateOfDay(today);
+  var year = date.year;
+  var month = date.month - months;
+  while (month < DateTime.january) {
+    month += DateTime.monthsPerYear;
+    year--;
+  }
+  // `DateTime.utc(y, m + 1, 0)` is the last day of month `m`.
+  final lastDay = DateTime.utc(year, month + 1, 0).day;
+  return chartDayOfDate(DateTime.utc(year, month, math.min(date.day, lastDay)));
+}
+
+/// One series' values by day, laid out for the plot: typed lists, no object
+/// per point.
+///
+/// It knows nothing of notes — it is what any later source hands the plot
+/// (T) — and its resolution is the day. Equality is identity: a reading
+/// builds it whole, and comparing arrays on every state change would cost
+/// more than the rebuild it saves.
+@immutable
+final class ChartSeriesData {
+  /// Ascending, one entry per day that has a value. A day without one is
+  /// absent, so a stretch without values has no vertices and the line
+  /// crosses a trip without inventing days.
+  final Int32List days;
+
+  /// The folded value of each day of [days].
+  final Float64List values;
+
+  /// At each day of [days], the mean of the values of that day and the
+  /// [averageDays] - 1 before it. Computed once with the data, never per
+  /// range and never in paint.
+  final Float64List average;
+
+  /// The days [average] means over, the day itself included.
+  static const int averageDays = DateTime.daysPerWeek;
+
+  /// A series with no value at all: the plot's empty state.
+  static final ChartSeriesData empty = ChartSeriesData(
+    days: Int32List(0),
+    values: Float64List(0),
+    average: Float64List(0),
+  );
+
+  ChartSeriesData({
+    required Int32List days,
+    required Float64List values,
+    required Float64List average,
+  }) : days = days.asUnmodifiableView(),
+       values = values.asUnmodifiableView(),
+       average = average.asUnmodifiableView(),
+       assert(days.length == values.length),
+       assert(days.length == average.length),
+       assert(_isAscending(days), 'the days must be ascending');
+
+  /// Whether [days] rises strictly. Only an `assert` calls it: ascending is
+  /// part of the type (§4.5), and [factsFor] answers a plausible wrong
+  /// window on days that are not.
+  static bool _isAscending(Int32List days) {
+    for (var i = 1; i < days.length; i++) {
+      if (days[i] <= days[i - 1]) return false;
+    }
+    return true;
+  }
+
+  /// The facts of [range] ending on [today], by binary search on [days]:
+  /// what a chart's Values band reads, computed from the data and never from
+  /// the plot. [goal] is the series' own, where it has one.
+  ///
+  /// The window is found in O(log n) but the low, the high and the mean are
+  /// a walk of it, so an `all` range of years is thousands of iterations: the
+  /// caller keeps the answer per (range, today) rather than ask again per
+  /// frame.
+  ChartRangeFacts factsFor(ChartRange range, {required int today, num? goal}) {
+    final from =
+        chartRangeFirstDay(range, today) ?? (days.isEmpty ? today : days.first);
+    final first = _lowerBound(from);
+    final count = _lowerBound(today + 1) - first;
+    if (count <= 0) {
+      return ChartRangeFacts(firstIndex: first, count: 0);
+    }
+    final last = first + count - 1;
+    var low = values[first];
+    var high = values[first];
+    var sum = 0.0;
+    for (var i = first; i <= last; i++) {
+      final value = values[i];
+      if (value < low) low = value;
+      if (value > high) high = value;
+      sum += value;
+    }
+    final latest = values[last];
+    return ChartRangeFacts(
+      firstIndex: first,
+      count: count,
+      latest: latest,
+      latestDay: days[last],
+      change: count > 1 ? latest - values[first] : null,
+      low: low,
+      high: high,
+      average: sum.isFinite ? sum / count : meanOf(values, first, last + 1),
+      goalDistance: goal == null ? null : goal - latest,
+    );
+  }
+
+  /// The mean of `values[from..to - 1]`, finite wherever the values are: a
+  /// day's total may pass the bound a single reading is held to, and a sum
+  /// of such totals can pass a double's range where their mean does not —
+  /// then each value is divided before it is added.
+  static double meanOf(List<double> values, int from, int to) {
+    final count = to - from;
+    var sum = 0.0;
+    for (var i = from; i < to; i++) {
+      sum += values[i];
+    }
+    if (sum.isFinite) return sum / count;
+    var mean = 0.0;
+    for (var i = from; i < to; i++) {
+      mean += values[i] / count;
+    }
+    return mean;
+  }
+
+  /// The first index of [days] whose day is [day] or later; [days].length
+  /// when every day is earlier.
+  int _lowerBound(int day) {
+    var low = 0;
+    var high = days.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (days[middle] < day) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low;
+  }
+}
+
+/// What a range of a series reads as (§4.5). Every fact but the window is
+/// null where the range holds no value; [change] is null with one value too,
+/// since a single value is no change — the page writes "—" for each null,
+/// and a window of nothing is the plot's empty state.
+final class ChartRangeFacts extends Equatable {
+  /// The first index of [ChartSeriesData.days] the range covers, and how
+  /// many days of it the range holds: the window the plot draws, so it is
+  /// never searched for twice.
+  final int firstIndex;
+  final int count;
+
+  final double? latest;
+  final int? latestDay;
+
+  /// The last value less the first.
+  final double? change;
+
+  final double? low;
+  final double? high;
+
+  /// The mean of the range's values — not [ChartSeriesData.average], which
+  /// is the 7-day mean at each day.
+  final double? average;
+
+  /// The goal less the latest value: what is still to gain when positive,
+  /// to lose when negative (92.5 against 90 is −2.5), as the readout writes
+  /// it (the look's L10). Null where the series has no goal.
+  final double? goalDistance;
+
+  const ChartRangeFacts({
+    required this.firstIndex,
+    required this.count,
+    this.latest,
+    this.latestDay,
+    this.change,
+    this.low,
+    this.high,
+    this.average,
+    this.goalDistance,
+  });
+
+  @override
+  List<Object?> get props => [
+    firstIndex,
+    count,
+    latest,
+    latestDay,
+    change,
+    low,
+    high,
+    average,
+    goalDistance,
+  ];
+}

@@ -1,0 +1,472 @@
+import 'package:equatable/equatable.dart';
+
+import '../constants/calendar_check_metrics.dart';
+import '../constants/chart_metrics.dart';
+import '../models/chart_note_readings.dart';
+import '../models/saved_chart.dart';
+import '../services/folder_search_service.dart';
+import 'calendar_check_numbers.dart';
+import 'calendar_check_pattern.dart';
+import 'ghost_text.dart';
+import 'markdown_chunker.dart';
+import 'markdown_color_syntax.dart';
+import 'markdown_inline_grammar.dart';
+import 'note_chart_dates.dart';
+
+/// What one note's text gave one series of a chart
+/// (`docs/note-charts-roadmap.md` §4.4): the readings
+/// [ChartSeriesReading.fold] takes, and what the preview's count line says
+/// beside their number (§4.8).
+final class NoteChartSeriesRead extends Equatable {
+  final ChartNoteReadings readings;
+
+  /// Lines on which the key found a value but which carried no date, so
+  /// they give no point (B). A line counts once however many values it
+  /// held.
+  final int linesWithoutDate;
+
+  /// Why this series read nothing, or stopped reading: an empty key, a
+  /// pattern the guard refuses, or a pattern that ran out of budget on
+  /// [CheckMetrics.patternRanOutLimit] of this note's lines — the checks'
+  /// "too slow", since what it says is that the expression is too dear for
+  /// the text it is pointed at.
+  final CheckPatternProblem? problem;
+
+  const NoteChartSeriesRead({
+    required this.readings,
+    required this.linesWithoutDate,
+    required this.problem,
+  });
+
+  @override
+  List<Object?> get props => [readings, linesWithoutDate, problem];
+}
+
+/// Reads a note's text into dated values, one pass for every series of a
+/// chart (§4.4).
+///
+/// Pure: it caches nothing — S4 owns the cache — writes nothing, and never
+/// shares the checks' caches. [prepare] compiles a chart's series once
+/// through [CheckPattern.compile] and builds label mode's expression through
+/// [CheckNumbers.labelExpression], so a chart's keys never take a place in
+/// the readers' or the programs' caches the Checks page lives on, and every
+/// note of the chart is [read] with the same programs.
+abstract final class NoteChartReader {
+  /// [series] compiled once for a whole chart, with the chart's date order
+  /// (L). A chart's notes are all read with one of these, so eight notes of
+  /// four series cost four compiles and not thirty-two.
+  static NoteChartScan prepare(
+    List<ChartSeries> series, {
+    bool monthFirst = false,
+  }) => NoteChartScan._([
+    for (final one in series) _SeriesMatcher.of(one),
+  ], monthFirst);
+
+  /// [text] read for [scan]'s series, in their order, as the note [noteId].
+  static List<NoteChartSeriesRead> read(
+    NoteChartScan scan, {
+    required String noteId,
+    required String text,
+  }) {
+    final scans = [for (final one in scan._matchers) _SeriesScan(one)];
+    var running = 0;
+    for (final one in scans) {
+      if (!one.stopped) running++;
+    }
+    if (text.isEmpty || running == 0) {
+      return [for (final one in scans) one.result(noteId)];
+    }
+    final monthFirst = scan.monthFirst;
+    // Front matter is the chunker's own rule, read lazily: only a closer
+    // below the first property makes line 0's `---` an opener, which to a
+    // one-line step is a rule — so the block it opens is seeded on the
+    // transition at line 0, as the editor's line index seeds it.
+    final frontMatter =
+        MarkdownChunker.frontMatterEnd(_unbounded, _lineReader(text)) > 0;
+    var block = MarkdownChunker.outsideBlock;
+    final dates = NoteChartDateState();
+    for (var at = 0, index = 0; at <= text.length; index++) {
+      if (running == 0) break;
+      final br = text.indexOf('\n', at);
+      final raw = br < 0 ? text.substring(at) : text.substring(at, br);
+      final folded = NoteChartDates.fold(raw);
+      final before = block;
+      block = index == 0 && frontMatter
+          ? MarkdownChunker.insideFrontMatter
+          : MarkdownChunker.blockStateAfter(folded, block);
+      final reads =
+          before == MarkdownChunker.outsideBlock &&
+          block == MarkdownChunker.outsideBlock;
+      if (!reads) {
+        // A fenced, commented or front-matter line is literal: the inline
+        // grammar does not reach it, so its dates are the plain folded
+        // line's, and they move the heading slots alone.
+        dates.lineDay(
+          folded,
+          NoteChartDates.findIn(folded, monthFirst: monthFirst),
+          reads: false,
+        );
+      } else {
+        final spans = _hiddenSpans(folded);
+        // A date the note does not show as text dates nothing (§4.4's rule,
+        // which covers a date at least as much as a value), so the dates are
+        // read off the blanked line and never off `folded`.
+        final line = _blanked(folded, spans);
+        final found = NoteChartDates.findIn(line, monthFirst: monthFirst);
+        final day = dates.lineDay(line, found, reads: true, shape: folded);
+        if (_hasDigit(line)) {
+          String? dateless;
+          String? kept;
+          for (final one in scans) {
+            if (one.stopped) continue;
+            switch (one.mode) {
+              case ChartSeriesMode.label:
+                one.readLabel(
+                  dateless ??= _withDatesBlanked(line, found),
+                  index,
+                  day,
+                );
+              case ChartSeriesMode.pattern:
+                one.readPattern(
+                  kept ??= _patternLine(raw, spans, line),
+                  found,
+                  index,
+                  day,
+                );
+            }
+            if (one.stopped) running--;
+          }
+        }
+      }
+      if (br < 0) break;
+      at = br + 1;
+    }
+    return [for (final one in scans) one.result(noteId)];
+  }
+
+  /// One note read for [series] — [prepare] and [read] in one call, for a
+  /// caller with a single note to read.
+  static List<NoteChartSeriesRead> readOnce({
+    required String noteId,
+    required String text,
+    required List<ChartSeries> series,
+    bool monthFirst = false,
+  }) => read(
+    prepare(series, monthFirst: monthFirst),
+    noteId: noteId,
+    text: text,
+  );
+
+  /// A line count no note reaches, handed to
+  /// [MarkdownChunker.frontMatterEnd] with a reader that answers `''` past
+  /// the end: blank is neither a property nor a closer, so the scan stops
+  /// exactly where the true count would stop it, having read only the block
+  /// (the plain text's own trick).
+  static const int _unbounded = 1 << 30;
+
+  /// [text]'s lines on demand, cheapest when asked for in order.
+  static String Function(int) _lineReader(String text) {
+    var index = 0;
+    var at = 0;
+    return (int wanted) {
+      if (wanted < index) {
+        index = 0;
+        at = 0;
+      }
+      while (index < wanted && at <= text.length) {
+        final br = text.indexOf('\n', at);
+        at = br < 0 ? text.length + 1 : br + 1;
+        index++;
+      }
+      if (at > text.length) return '';
+      final br = text.indexOf('\n', at);
+      return br < 0 ? text.substring(at) : text.substring(at, br);
+    };
+  }
+
+  static bool _hasDigit(String line) {
+    for (var i = 0; i < line.length; i++) {
+      final unit = line.codeUnitAt(i);
+      if (unit >= 0x30 && unit <= 0x39) return true;
+    }
+    return false;
+  }
+
+  /// The line pattern mode reads: a check's own input — accents folded, case
+  /// kept — blanked at the same [spans].
+  ///
+  /// [folded] is the blanked, fully folded line, and the dates and the spans
+  /// are its offsets, so the two must agree in length. They differ only
+  /// where `toLowerCase` changes a line's length (a locale case such as
+  /// `İ`); that line is read fully folded, since blanking the wrong text is
+  /// worse than folding a case the matcher folds anyway.
+  static String _patternLine(String raw, List<int> spans, String folded) {
+    final kept = NoteChartDates.foldKeepingCase(raw);
+    return kept.length == folded.length ? _blanked(kept, spans) : folded;
+  }
+
+  /// [folded] with every date span blanked, so a year is never a weight and
+  /// `13.12.2026 92.5kg (06.12.2026: 93.1kg)` does not lend a second day's
+  /// digits. Blanks, not a cut: every offset stays the offset of the folded
+  /// line.
+  static String _withDatesBlanked(String folded, List<NoteChartDate> dates) {
+    if (dates.isEmpty) return folded;
+    final units = folded.codeUnits.toList(growable: false);
+    for (final date in dates) {
+      units.fillRange(date.start, date.end, _blank);
+    }
+    return String.fromCharCodes(units);
+  }
+
+  /// The spans of [folded] the note does not show as text — the comment,
+  /// struck and code runs `MarkdownInlineGrammar.tokenize` marks — as flat
+  /// `start, end` pairs, so one walk of the grammar serves both the folded
+  /// line and the case-kept one. The grammar is the only scanner: nothing
+  /// here looks for a marker of its own, and the three markers it probes for
+  /// first are a presence test, not a scan.
+  static List<int> _hiddenSpans(String folded) {
+    if (!folded.contains('%%') &&
+        !folded.contains('~~') &&
+        !folded.contains('`')) {
+      return const [];
+    }
+    // Found once for the whole line: every nested range would otherwise
+    // re-scan the line for `{{` runs at its own depth.
+    final ghosts = GhostText.mightContain(folded)
+        ? GhostText.findGhosts(folded)
+        : const <GhostMatch>[];
+    final spans = <int>[];
+    void hide(int start, int end, int depth) {
+      for (final token in MarkdownInlineGrammar.tokenize(
+        folded,
+        start: start,
+        end: end,
+        ghosts: ghosts,
+        palette: MarkdownColorPalette.presets,
+        depth: depth,
+      )) {
+        switch (token) {
+          case InlineComment():
+          case InlineCode():
+            spans.add(token.start);
+            spans.add(token.end);
+          case InlineEmphasis(:final kind)
+              when kind == InlineEmphasisKind.strikethrough:
+            spans.add(token.start);
+            spans.add(token.end);
+          case InlineEmphasis(:final contentStart, :final innerEnd):
+            hide(contentStart, innerEnd, depth + 1);
+          case InlineColor(:final innerStart, :final innerEnd):
+            hide(innerStart, innerEnd, depth + 1);
+          case InlineLink(:final textStart, :final textEnd):
+            hide(textStart, textEnd, depth + 1);
+          default:
+            break;
+        }
+      }
+    }
+
+    hide(0, folded.length, 0);
+    return spans;
+  }
+
+  /// [text] with each `start, end` pair of [spans] blanked.
+  static String _blanked(String text, List<int> spans) {
+    if (spans.isEmpty) return text;
+    final units = text.codeUnits.toList(growable: false);
+    for (var i = 0; i < spans.length; i += 2) {
+      units.fillRange(spans[i], spans[i + 1], _blank);
+    }
+    return String.fromCharCodes(units);
+  }
+
+  static const int _blank = 0x20;
+}
+
+/// A chart's series compiled once, with its date order: what [prepare]
+/// answers and [read] takes, so every note of one chart is read with the same
+/// programs (§4.4).
+final class NoteChartScan {
+  final List<_SeriesMatcher> _matchers;
+
+  /// Whether a day written as bare numbers reads month first (L).
+  final bool monthFirst;
+
+  const NoteChartScan._(this._matchers, this.monthFirst);
+
+  /// How many series this reads, in their chart's order — the length of
+  /// every [NoteChartReader.read]'s answer.
+  int get length => _matchers.length;
+}
+
+/// One series' matcher, compiled once for a whole chart.
+final class _SeriesMatcher {
+  final ChartSeriesMode mode;
+
+  /// Label mode: the folded label and the expression it reads with — the
+  /// checks' own, so a chart and a check read a line alike.
+  final String? label;
+  final RegExp? expression;
+
+  final CheckPatternProgram? program;
+
+  /// What stops this series before it reads a line: an empty key, or a
+  /// pattern the guard refuses.
+  final CheckPatternProblem? problem;
+
+  const _SeriesMatcher._(
+    this.mode, {
+    this.label,
+    this.expression,
+    this.program,
+    this.problem,
+  });
+
+  factory _SeriesMatcher.of(ChartSeries series) {
+    if (series.mode == ChartSeriesMode.pattern) {
+      final compiled = CheckPattern.compile(series.key);
+      return _SeriesMatcher._(
+        series.mode,
+        program: compiled.program,
+        problem: compiled.problem,
+      );
+    }
+    final label = normalizeForSearch(series.key.trim());
+    if (label.isEmpty) {
+      return _SeriesMatcher._(series.mode, problem: CheckPatternProblem.empty);
+    }
+    final expression = CheckNumbers.labelExpression(label);
+    if (expression == null) {
+      return _SeriesMatcher._(
+        series.mode,
+        problem: CheckPatternProblem.invalid,
+      );
+    }
+    return _SeriesMatcher._(series.mode, label: label, expression: expression);
+  }
+}
+
+/// One series' state through one note's pass, over the matcher the chart
+/// compiled once.
+final class _SeriesScan {
+  final _SeriesMatcher _matcher;
+
+  CheckPatternProblem? problem;
+
+  /// Set once this series can read no more of the note: a key with a
+  /// problem, or a pattern spent on it.
+  bool stopped;
+
+  final List<ChartReading> _readings = [];
+  int _linesWithoutDate = 0;
+  int _ranOutLines = 0;
+
+  _SeriesScan(this._matcher)
+    : problem = _matcher.problem,
+      stopped = _matcher.expression == null && _matcher.program == null;
+
+  ChartSeriesMode get mode => _matcher.mode;
+
+  /// Label mode on [blanked] — the line with its dates and its hidden spans
+  /// gone — where every match is a value (K), not a sum as a check's rule
+  /// takes them. A digit run too long to be finite (`num.parse` answers
+  /// infinity for it), or one past [ChartMetrics.valueMaxMagnitude], is no
+  /// value in either mode, nor a line without a date: no axis can place it
+  /// honestly, and the checks' parser stays as it is.
+  void readLabel(String blanked, int line, int? day) {
+    final expression = _matcher.expression!;
+    if (!blanked.contains(_matcher.label!)) return;
+    var any = false;
+    for (final match in expression.allMatches(blanked)) {
+      final digits = match.group(1) ?? match.group(2);
+      if (digits == null) continue;
+      final value = CheckNumbers.parse(digits).toDouble();
+      if (!_isReading(value)) continue;
+      any = true;
+      if (day != null) _readings.add((day: day, value: value, line: line));
+    }
+    if (any && day == null) _linesWithoutDate++;
+  }
+
+  static bool _isReading(double value) =>
+      value.abs() < ChartMetrics.valueMaxMagnitude;
+
+  /// Pattern mode on [blanked] — the line with its hidden spans gone but its
+  /// dates in place, so a pattern may anchor on the date — dropping a value
+  /// whose digits lie inside one.
+  void readPattern(
+    String blanked,
+    List<NoteChartDate> dates,
+    int line,
+    int? day,
+  ) {
+    final program = _matcher.program!;
+    final scan = program.scan(blanked);
+    if (scan.ranOut) {
+      _ranOutLines++;
+      if (_ranOutLines >= CheckMetrics.patternRanOutLimit) {
+        problem = CheckPatternProblem.tooSlow;
+        stopped = true;
+      }
+      return;
+    }
+    var any = false;
+    for (final match in scan.matches) {
+      final number = _numberOf(program, blanked, match);
+      if (number == null || !_isReading(number.value)) continue;
+      if (_inDate(dates, number.start, number.end)) continue;
+      any = true;
+      if (day != null) {
+        _readings.add((day: day, value: number.value, line: line));
+      }
+    }
+    if (any && day == null) _linesWithoutDate++;
+  }
+
+  NoteChartSeriesRead result(String noteId) => NoteChartSeriesRead(
+    readings: ChartNoteReadings(
+      noteId: noteId,
+      readings: List.unmodifiable(_readings),
+    ),
+    linesWithoutDate: _linesWithoutDate,
+    problem: problem,
+  );
+
+  /// A match's value and where its digits lie: the first capture group that
+  /// took part and holds a number (the checks' rule), else the whole match.
+  static ({int start, int end, double value})? _numberOf(
+    CheckPatternProgram program,
+    String text,
+    CheckPatternMatch match,
+  ) {
+    for (var group = 1; group <= program.groupCount; group++) {
+      final from = match.startOf(group);
+      final to = match.endOf(group);
+      if (from < 0 || to < from) continue;
+      final found = _number.firstMatch(text.substring(from, to));
+      if (found != null) return _spanOf(found, from);
+    }
+    final whole = _number.firstMatch(text.substring(match.start, match.end));
+    return whole == null ? null : _spanOf(whole, match.start);
+  }
+
+  static ({int start, int end, double value}) _spanOf(
+    RegExpMatch match,
+    int offset,
+  ) => (
+    start: offset + match.start,
+    end: offset + match.end,
+    value: CheckNumbers.parse(match.group(0)!).toDouble(),
+  );
+
+  static bool _inDate(List<NoteChartDate> dates, int start, int end) {
+    for (final date in dates) {
+      if (start < date.end && end > date.start) return true;
+    }
+    return false;
+  }
+
+  /// The number grammar as label mode compiles it — the published source, so
+  /// a chart and a check read `92.500` the same (U).
+  static final RegExp _number = RegExp(CheckNumbers.numberSource);
+}

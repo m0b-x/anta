@@ -1,0 +1,364 @@
+part of '../chart_page.dart';
+
+/// The plot's message for a chart with nothing to draw, and what its button
+/// does: retry the read, or open the setup.
+typedef _PlotMessage = ({
+  String title,
+  String? line,
+  String action,
+  bool retry,
+});
+
+/// A row under the card naming a problem; each one opens the setup.
+typedef _Notice = ({String label, String identifier});
+
+/// One item of Values' flat index: a month's label with its count, or a day
+/// with its place in the month's card.
+typedef _ValuesEntry = ({
+  bool header,
+  int day,
+  int count,
+  bool first,
+  bool last,
+});
+
+/// Everything one state draws, computed once per state and language and
+/// never per build: the kit's series, the range's facts, the notices, the
+/// plot's message and sentence, and Values' index. A cursor move rebuilds
+/// none of it.
+final class _ChartView {
+  _ChartView._({
+    required this.state,
+    required this.chart,
+    required this.l10n,
+    required this.series,
+    required this.startDay,
+    required this.endDay,
+    required this.facts,
+    required this.data,
+    required this.loading,
+    required this.message,
+    required this.notices,
+    required this.values,
+    required this.sentence,
+  }) : words = chartWordsOf(l10n),
+       dayLabel = DateFormat('EEE d', l10n.localeName),
+       fullDate = DateFormat.yMMMMEEEEd(l10n.localeName),
+       monthLabel = DateFormat.yMMMM(l10n.localeName);
+
+  final ChartState state;
+  final AppLocalizations l10n;
+  final SeriesPlotWords words;
+  final List<SeriesPlotSeries> series;
+  final int startDay;
+  final int endDay;
+
+  /// Per series, in the chart's order; null while nothing was read, where
+  /// every fact reads "—".
+  final List<ChartRangeFacts>? facts;
+
+  /// What was read, for a Values row's note; null before the first read.
+  final ChartData? data;
+
+  final bool loading;
+  final _PlotMessage? message;
+  final List<_Notice> notices;
+  final List<_ValuesEntry> values;
+  final String sentence;
+
+  final DateFormat dayLabel;
+  final DateFormat fullDate;
+  final DateFormat monthLabel;
+
+  /// The chart whose read is drawn: [state]'s own, except while a refold
+  /// keeps a read made under an earlier definition. The page's title reads
+  /// [state] instead.
+  final SavedChart chart;
+
+  /// The read a state draws: its own, or the one a refold keeps.
+  static ChartReady? _drawnOf(ChartState state) => switch (state) {
+    ChartReady() => state,
+    ChartLoading(:final previous) => previous,
+    ChartFailed() => null,
+  };
+
+  /// Whether [state] draws exactly what this view drew — the same read, on
+  /// the same chart and range — as a refold's loading state does with the
+  /// read it keeps, so nothing here needs computing again.
+  bool _drawsAs(ChartState state) {
+    final drawn = _drawnOf(state);
+    return drawn != null &&
+        identical(drawn, _drawnOf(this.state)) &&
+        state.range == this.state.range &&
+        state.chart == this.state.chart;
+  }
+
+  /// This view, answering for [state] ([_drawsAs]).
+  _ChartView _as(ChartState state) => _ChartView._(
+    state: state,
+    chart: chart,
+    l10n: l10n,
+    series: series,
+    startDay: startDay,
+    endDay: endDay,
+    facts: facts,
+    data: data,
+    loading: loading,
+    message: message,
+    notices: notices,
+    values: values,
+    sentence: sentence,
+  );
+
+  /// A refold keeps what was drawn ([ChartLoading.previous]): the plot the
+  /// person is looking at is not blanked while the notes are read again. It
+  /// is drawn as it was read — series, names, colours and goals from the
+  /// chart that read it — since an edit or a sync may have removed, moved or
+  /// rekeyed a series, and the old numbers would stand under the new names.
+  factory _ChartView.of(ChartState state, AppLocalizations l10n) {
+    return switch (state) {
+      ChartLoading(previous: final previous?) => _ready(state, previous, l10n),
+      ChartLoading() => _empty(state, l10n, loading: true),
+      ChartFailed() => _empty(state, l10n, loading: false),
+      ChartReady() => _ready(state, state, l10n),
+    };
+  }
+
+  /// The series as the chart defines them, holding [data] where it was read
+  /// and nothing where it was not.
+  static List<SeriesPlotSeries> _seriesOf(SavedChart chart, ChartData? data) =>
+      List.unmodifiable([
+        for (var at = 0; at < chart.series.length; at++)
+          SeriesPlotSeries(
+            data: data != null && at < data.series.length
+                ? data.series[at].reading.data
+                : ChartSeriesData.empty,
+            name: chartSeriesName(chart.series[at]),
+            slot: chart.series[at].colour,
+            goal: chart.series[at].goal?.toDouble(),
+          ),
+      ]);
+
+  /// Loading and a failed read: the card in its place with an empty readout
+  /// and "—" facts, nothing under it.
+  static _ChartView _empty(
+    ChartState state,
+    AppLocalizations l10n, {
+    required bool loading,
+  }) {
+    final today = chartDayOfDate(DateTime.now());
+    return _ChartView._(
+      state: state,
+      chart: state.chart,
+      l10n: l10n,
+      series: _seriesOf(state.chart, null),
+      startDay: chartRangeFirstDay(state.range, today) ?? today,
+      endDay: today,
+      facts: null,
+      data: null,
+      loading: loading,
+      message: loading
+          ? null
+          : (
+              title: l10n.chartReadFailed,
+              line: null,
+              action: l10n.retry,
+              retry: true,
+            ),
+      notices: const [],
+      values: const [],
+      sentence: chartTitleOf(state.chart, l10n),
+    );
+  }
+
+  /// [state] drawing [drawn]: its own read, or the one a refold keeps.
+  static _ChartView _ready(
+    ChartState state,
+    ChartReady drawn,
+    AppLocalizations l10n,
+  ) {
+    final ChartReady(:chart, :data, :facts, :range) = drawn;
+    final series = _seriesOf(chart, data);
+    final count = math.min(series.length, facts.length);
+    final shown = series.sublist(0, count);
+    final shownFacts = facts.sublist(0, count);
+    final today = data.today;
+    int? first;
+    for (final one in shown) {
+      final days = one.data.days;
+      if (days.isNotEmpty && (first == null || days.first < first)) {
+        first = days.first;
+      }
+    }
+    final notices = _noticesOf(chart, data, l10n);
+    return _ChartView._(
+      state: state,
+      chart: chart,
+      l10n: l10n,
+      series: shown,
+      startDay:
+          chartRangeFirstDay(range, today) ??
+          math.min(first ?? today, today - ChartMetrics.allRangeMinDays),
+      endDay: today,
+      facts: shownFacts,
+      data: data,
+      loading: false,
+      message: _messageOf(chart, data, shown, l10n),
+      notices: notices,
+      values: _valuesOf(shown, shownFacts),
+      sentence: seriesPlotSentence(
+        series: shown,
+        facts: shownFacts,
+        words: chartWordsOf(l10n),
+        speech: chartSpeechOf(l10n, range),
+      ),
+    );
+  }
+
+  /// One row per kind of problem present, in the spec's order; a pattern's
+  /// row names the first series that has one.
+  static List<_Notice> _noticesOf(
+    SavedChart chart,
+    ChartData data,
+    AppLocalizations l10n,
+  ) {
+    var notFound = 0;
+    final notAvailable = <String>[];
+    for (final note in data.notesLeftOut) {
+      switch (note.problem) {
+        case ChartNoteProblem.notFound:
+        case ChartNoteProblem.fromPartner:
+          notFound++;
+        case ChartNoteProblem.notAvailable:
+          notAvailable.add(note.title);
+      }
+    }
+    _Notice? pattern;
+    for (var at = 0; at < data.series.length && pattern == null; at++) {
+      final problem = data.series[at].problem;
+      if (problem == null) continue;
+      final name = at < chart.series.length
+          ? chartSeriesName(chart.series[at])
+          : '';
+      pattern = (
+        label: switch (problem) {
+          CheckPatternProblem.tooSlow ||
+          CheckPatternProblem.ranOut => l10n.chartPatternSlow(name),
+          _ => chartPatternProblemText(l10n, problem),
+        },
+        identifier: SemanticsIds.chartNoticePattern,
+      );
+    }
+    return List.unmodifiable([
+      if (notFound > 0)
+        (
+          label: l10n.chartNotesNotFound(notFound),
+          identifier: SemanticsIds.chartNoticeNotFound,
+        ),
+      if (notAvailable.isNotEmpty)
+        (
+          label: notAvailable.length == 1
+              ? l10n.chartNoteNotAvailable(notAvailable.single)
+              : l10n.chartNotesNotAvailable(notAvailable.length),
+          identifier: SemanticsIds.chartNoticeNotAvailable,
+        ),
+      ?pattern,
+    ]);
+  }
+
+  /// The plot's message, decided in this order: no note named; every named
+  /// note left out; nothing read but values after today; nothing at all. A
+  /// range that only holds no value needs none: the plot says so itself.
+  static _PlotMessage? _messageOf(
+    SavedChart chart,
+    ChartData data,
+    List<SeriesPlotSeries> series,
+    AppLocalizations l10n,
+  ) {
+    final noteIds = switch (chart.source) {
+      NotesChartSource(:final noteIds) => noteIds,
+    };
+    if (noteIds.isEmpty) {
+      return (
+        title: l10n.chartNoNotesTitle,
+        line: l10n.chartNoNotesLine,
+        action: l10n.chartAddNote,
+        retry: false,
+      );
+    }
+    if (data.notesRead == 0 && data.notesLeftOut.isNotEmpty) {
+      // A fixed title: the notices under the card say which notes and why,
+      // and their labels joined here were cut at 200 % in German.
+      return (
+        title: l10n.chartNotesMissingTitle,
+        line: l10n.chartNoNotesLine,
+        action: l10n.chartEdit,
+        retry: false,
+      );
+    }
+    if (series.any((one) => one.data.days.isNotEmpty)) return null;
+    final afterToday = data.series.any((one) => one.reading.afterToday > 0);
+    return (
+      title: l10n.chartNoValuesTitle,
+      line: afterToday ? l10n.chartOnlyFutureLine : l10n.chartNoValuesLine,
+      action: l10n.chartEdit,
+      retry: false,
+    );
+  }
+
+  /// Values' flat index: the range's days with a value in any series,
+  /// newest first, each month under its label with its count (L21). Built
+  /// once per data and range, so the list builds a row by index and nothing
+  /// else.
+  static List<_ValuesEntry> _valuesOf(
+    List<SeriesPlotSeries> series,
+    List<ChartRangeFacts> facts,
+  ) {
+    final days = <int>{};
+    for (var at = 0; at < series.length; at++) {
+      final all = series[at].data.days;
+      final window = facts[at];
+      for (
+        var i = window.firstIndex;
+        i < window.firstIndex + window.count;
+        i++
+      ) {
+        days.add(all[i]);
+      }
+    }
+    if (days.isEmpty) return const [];
+    final newest = days.toList()..sort((a, b) => b.compareTo(a));
+    int monthOf(int day) {
+      final date = chartDateOfDay(day);
+      return date.year * DateTime.monthsPerYear + date.month;
+    }
+
+    final entries = <_ValuesEntry>[];
+    var from = 0;
+    while (from < newest.length) {
+      final month = monthOf(newest[from]);
+      var to = from + 1;
+      while (to < newest.length && monthOf(newest[to]) == month) {
+        to++;
+      }
+      entries.add((
+        header: true,
+        day: newest[from],
+        count: to - from,
+        first: false,
+        last: false,
+      ));
+      for (var i = from; i < to; i++) {
+        entries.add((
+          header: false,
+          day: newest[i],
+          count: 0,
+          first: i == from,
+          last: i == to - 1,
+        ));
+      }
+      from = to;
+    }
+    return List.unmodifiable(entries);
+  }
+}

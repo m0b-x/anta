@@ -109,6 +109,10 @@ abstract final class FormMetrics {
   static const EdgeInsets searchFieldPadding = EdgeInsets.symmetric(
     vertical: (rowMinHeight - labelLineHeight) / 2,
   );
+
+  /// The room a text field keeps around its caret when it scrolls itself
+  /// into view — `TextField`'s own default, named so a row can hand it on.
+  static const EdgeInsets fieldScrollPadding = EdgeInsets.all(20);
   static const double captionSize = RowMetrics.secondLineFontSize;
 
   /// The line every caption sits on (`FormCaption` and the rows' own caption

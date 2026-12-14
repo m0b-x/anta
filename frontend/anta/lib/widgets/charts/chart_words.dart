@@ -1,0 +1,143 @@
+import 'package:intl/intl.dart';
+
+import '../../constants/calendar_check_metrics.dart';
+import '../../constants/chart_metrics.dart';
+import '../../l10n/app_localizations.dart';
+import '../../models/chart_series_data.dart';
+import '../../models/saved_chart.dart';
+import '../../utils/calendar_check_pattern.dart';
+import 'series_plot_words.dart';
+
+/// A chart's numbers as every chart surface writes them
+/// (`docs/note-charts-roadmap.md` §4.9): the app's number format in the
+/// locale — its separators, at most two decimals, no trailing zeros — with
+/// a true minus (U+2212), and a change or a distance always signed.
+final class ChartNumbers {
+  ChartNumbers(String locale)
+    : _format = NumberFormat.decimalPattern(locale)
+        ..maximumFractionDigits = ChartMetrics.valueDecimals;
+
+  final NumberFormat _format;
+
+  static const String _minus = '−';
+
+  /// What a number no double holds reads as, as a fact with no value does.
+  static const String _none = '—';
+
+  /// Rounded first, so a value that rounds to nothing reads "0", never "−0".
+  String value(num value) {
+    if (!value.isFinite) return _none;
+    final rounded = _rounded(value);
+    if (rounded == 0) return _format.format(0);
+    return rounded < 0
+        ? '$_minus${_format.format(-rounded)}'
+        : _format.format(rounded);
+  }
+
+  /// "+1.2", "−3.5", and zero as "0".
+  String signed(num value) {
+    if (!value.isFinite) return _none;
+    final rounded = _rounded(value);
+    if (rounded == 0) return _format.format(0);
+    return '${rounded < 0 ? _minus : '+'}${_format.format(rounded.abs())}';
+  }
+
+  /// [value] rounded to [ChartMetrics.valueDecimals] as its decimal digits
+  /// read. Never through an integer, which clamps at 2^63, nor through a
+  /// value scaled by a hundred, which loses the last decimal of a large one
+  /// (100000000000000.25 came out .23).
+  static double _rounded(num value) =>
+      double.parse(value.toStringAsFixed(ChartMetrics.valueDecimals));
+}
+
+/// The plot's and the readout's words in [l10n]'s language, built once per
+/// [AppLocalizations] instance: `Localizations` keeps one per locale, so a
+/// page asks on every build and gets the same object — and the kit, which
+/// compares its words by identity, lays nothing out again.
+SeriesPlotWords chartWordsOf(AppLocalizations l10n) =>
+    _words[l10n] ??= _buildWords(l10n);
+
+final Expando<SeriesPlotWords> _words = Expando('chart words');
+
+SeriesPlotWords _buildWords(AppLocalizations l10n) {
+  final numbers = ChartNumbers(l10n.localeName);
+  final date = DateFormat.yMMMd(l10n.localeName);
+  final month = DateFormat.MMM(l10n.localeName);
+  final monthDay = DateFormat.MMMd(l10n.localeName);
+  return SeriesPlotWords(
+    value: numbers.value,
+    signed: numbers.signed,
+    date: (day) => date.format(chartDateOfDay(day)),
+    month: (day) => month.format(chartDateOfDay(day)),
+    monthDay: (day) => monthDay.format(chartDateOfDay(day)),
+    noneInRange: l10n.chartNoneInRange,
+    latest: l10n.chartLatest,
+    latestOn: l10n.chartLatestOn,
+    readingAverage: l10n.chartReadingAverage,
+    toGoalOf: l10n.chartToGoalOf,
+    backToLatest: l10n.chartBackToLatest,
+  );
+}
+
+/// The plot's spoken sentence's words, the range spoken as [range].
+SeriesPlotSpeech chartSpeechOf(AppLocalizations l10n, ChartRange range) {
+  final spoken = chartRangeSpoken(l10n, range);
+  return SeriesPlotSpeech(
+    latest: (name, value, date) =>
+        l10n.chartSpokenLatest(name, spoken, value, date),
+    facts: l10n.chartSpokenFacts,
+    goal: l10n.chartSpokenGoal,
+    empty: (name) => l10n.chartSpokenEmpty(name, spoken),
+  );
+}
+
+/// A range's chip and menu word.
+String chartRangeShort(AppLocalizations l10n, ChartRange range) =>
+    switch (range) {
+      ChartRange.m1 => l10n.chartRange1M,
+      ChartRange.m3 => l10n.chartRange3M,
+      ChartRange.m6 => l10n.chartRange6M,
+      ChartRange.y1 => l10n.chartRange1Y,
+      ChartRange.all => l10n.chartRangeAll,
+    };
+
+/// A range as a screen reader says it.
+String chartRangeSpoken(AppLocalizations l10n, ChartRange range) =>
+    switch (range) {
+      ChartRange.m1 => l10n.chartRangeSpoken1M,
+      ChartRange.m3 => l10n.chartRangeSpoken3M,
+      ChartRange.m6 => l10n.chartRangeSpoken6M,
+      ChartRange.y1 => l10n.chartRangeSpoken1Y,
+      ChartRange.all => l10n.chartRangeSpokenAll,
+    };
+
+/// The checks' words for a pattern's shape; running out has words of the
+/// chart's own, since the checks' name events and a chart reads notes.
+String chartPatternProblemText(
+  AppLocalizations l10n,
+  CheckPatternProblem problem,
+) => switch (problem) {
+  CheckPatternProblem.empty => l10n.calendarCheckPatternEmpty,
+  CheckPatternProblem.tooLong => l10n.calendarCheckPatternTooLong(
+    CheckMetrics.patternMaxLength,
+  ),
+  CheckPatternProblem.invalid => l10n.calendarCheckPatternInvalid,
+  CheckPatternProblem.tooSlow => l10n.calendarCheckPatternTooSlow,
+  CheckPatternProblem.ranOut => l10n.chartPatternRanOut,
+};
+
+/// A series as it is named everywhere: its own name, or the key it is
+/// found by when it has none (§4.1).
+String chartSeriesName(ChartSeries series) =>
+    series.name.trim().isEmpty ? series.key : series.name;
+
+/// A chart as its bar and its row name it: its own name, else its series'
+/// names, else the word for a chart — what an unreadable row falls back to.
+String chartTitleOf(SavedChart chart, AppLocalizations l10n) {
+  if (chart.name.trim().isNotEmpty) return chart.name;
+  final names = [
+    for (final series in chart.series)
+      if (chartSeriesName(series).trim().isNotEmpty) chartSeriesName(series),
+  ];
+  return names.isEmpty ? l10n.chart : names.join(', ');
+}

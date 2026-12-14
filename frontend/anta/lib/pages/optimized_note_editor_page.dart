@@ -76,6 +76,7 @@ import '../controllers/list_indent_action.dart';
 import '../controllers/markdown_shortcut_inserter.dart';
 import '../controllers/note_editor_position_controller.dart';
 import '../controllers/note_editor_stats_tracker.dart';
+import '../controllers/note_chart_door.dart';
 import '../controllers/note_save_coordinator.dart';
 import '../controllers/preview_scroll_controller.dart';
 import '../controllers/shared_note_copy.dart';
@@ -145,6 +146,11 @@ class OptimizedNoteEditorPage extends StatefulWidget {
   /// app's. A suite records what the coordinator asks of it.
   @visibleForTesting
   static AutoSaveFactory? autoSaveFactory;
+
+  /// The ⋮ menu's way to the note's chart, one for every page: its guard
+  /// then holds across pages too. A suite records what it is asked.
+  @visibleForTesting
+  static NoteChartDoor chartDoor = NoteChartDoor();
 
   @override
   State<OptimizedNoteEditorPage> createState() =>
@@ -663,6 +669,7 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                         ? null
                         : _labelNote,
                     onShare: _showExportFormatDialog,
+                    onChart: _openChart,
                     onDelete: _deleteNote,
                     onSettings: () => _scaffoldKey.currentState?.openDrawer(),
                     fromPartner: _readOnly,

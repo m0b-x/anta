@@ -3627,6 +3627,10 @@ class ExpectCommand extends QaCommand {
     argParser
       ..addMultiOption(
         'absent',
+        // A target is a text as the screen shows it, and a date carries a
+        // comma: split there, "Dec 11, 2026" became " 2026", which every
+        // dated row matches.
+        splitCommas: false,
         help:
             'A target no node may match, scrolled out of view included. '
             'Repeatable.',

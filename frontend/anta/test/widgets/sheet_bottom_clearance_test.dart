@@ -38,6 +38,11 @@ import 'package:anta/widgets/calendar_check_number_sheet.dart';
 import 'package:anta/widgets/calendar_check_length_sheet.dart';
 import 'package:anta/widgets/calendar_check_notice_sheet.dart';
 import 'package:anta/widgets/calendar_check_rule_sheet.dart';
+import 'package:anta/models/chart_note_entry.dart';
+import 'package:anta/models/chart_preview.dart';
+import 'package:anta/models/saved_chart.dart';
+import 'package:anta/widgets/chart_setup_sheet.dart';
+import 'package:anta/widgets/chart_value_sheet.dart';
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
 import 'package:anta/bloc/calendar_checks/calendar_checks_event.dart'
     show CheckLeaveOutOutcome;
@@ -53,6 +58,8 @@ import 'package:anta/widgets/category_editor_sheet.dart';
 import 'package:anta/widgets/category_goal_sheet.dart';
 import 'package:anta/widgets/category_kind_sheet.dart';
 import 'package:anta/widgets/category_picker_sheet.dart';
+import 'package:anta/widgets/content_rows.dart'
+    show RowAction, showRowActionSheet;
 import 'package:anta/widgets/form_rows.dart' show FormCaptionSlot;
 import 'package:anta/widgets/digest_editor_sheet.dart';
 import 'package:anta/widgets/filter_check_list_sheet.dart';
@@ -294,6 +301,39 @@ void main() {
       reason:
           'the DETAILS group and the description are the last things in the '
           'body, and they rendered under the nav bar',
+    );
+  });
+
+  testWidgets('a row\'s action sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => showRowActionSheet(
+        context,
+        title: 'Leg day',
+        actions: [
+          for (final label in ['Select', 'Rename', 'Move', 'Share', 'Chart'])
+            RowAction(
+              icon: Icons.edit_rounded,
+              label: label,
+              onSelected: () {},
+            ),
+          RowAction(
+            icon: Icons.delete_rounded,
+            label: 'Delete',
+            isDestructive: true,
+            onSelected: () {},
+          ),
+        ],
+      ),
+    );
+
+    expect(scrollBottomPadding(tester), navBar);
+    expect(
+      tester.getBottomLeft(find.text('Delete')).dy,
+      lessThanOrEqualTo(surface.height - navBar),
     );
   });
 
@@ -1237,6 +1277,73 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.checkEditorClose));
     await tester.pumpAndSettle();
     expect(find.byType(CalendarCheckEditorSheet), findsNothing);
+  });
+
+  Future<SavedChart?> openChartSetup(BuildContext context) =>
+      ChartSetupSheet.show(
+        context,
+        initial: SavedChart(
+          id: 'c',
+          name: 'Weight',
+          source: const NotesChartSource(noteIds: ['a']),
+          series: const [ChartSeries(name: 'Weight', key: 'kg')],
+          createdAt: DateTime(2026, 12, 1),
+        ),
+        resolveNotes: (ids) async => [
+          for (final id in ids) ChartNoteEntry(id: id, title: 'Log'),
+        ],
+        pickNote: (_) async => null,
+        readPreview: (_, _) async => const ChartPreviewFound(),
+      );
+
+  testWidgets('the chart setup sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openChartSetup);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+  });
+
+  testWidgets('the chart setup sheet keeps its header when the keyboard is '
+      'taller than the sheet', (tester) async {
+    sizeSurfaceWithTallKeyboard(tester);
+    await openFrom(tester, openChartSetup);
+
+    final box = tester.getSize(find.byType(ChartSetupSheet));
+    expect(box.height, surface.height * 0.92);
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.chartSetupSave),
+      findsOneWidget,
+    );
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.chartSetupClose));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChartSetupSheet), findsNothing);
+  });
+
+  testWidgets('a chart value\'s sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => ChartValueSheet.show(
+        context,
+        initial: const ChartSeries(name: 'Weight', key: 'kg'),
+        source: const NotesChartSource(noteIds: ['a']),
+        readPreview: (_, _) async => const ChartPreviewFound(),
+      ),
+    );
+
+    // Content-tall, the colours last: exactly what a nav bar eats.
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+    expect(
+      tester
+          .getRect(find.bySemanticsIdentifier(SemanticsIds.chartValueColour(0)))
+          .bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+    );
   });
 
   testWidgets('the event editor sheet clears the navigation bar', (

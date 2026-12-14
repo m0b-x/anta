@@ -2088,4 +2088,81 @@ abstract final class SemanticsIds {
 
   static const String permissionsPromptContinue = 'permissions-prompt-continue';
   static const String permissionsPromptNotNow = 'permissions-prompt-not-now';
+
+  /// A chart's plot, one node with the range's facts in a sentence
+  /// (`docs/note-charts-specs/plot.md` §8), and the readout's close button,
+  /// which brings it back to the latest value.
+  static const String chartPlot = 'chart-plot';
+  static const String chartReadoutLatest = 'chart-readout-latest';
+
+  /// A chart's setup sheet (`docs/note-charts-specs/sheets.md` §2); a note
+  /// and a value by their place in the chart.
+  static const String chartSetupClose = 'chart-setup-close';
+  static const String chartSetupSave = 'chart-setup-save';
+  static const String chartSetupName = 'chart-setup-name';
+  static String chartSetupNote(int index) => 'chart-setup-note-$index';
+  static String chartSetupNoteRemove(int index) =>
+      'chart-setup-note-remove-$index';
+  static const String chartSetupAddNote = 'chart-setup-add-note';
+  static String chartSetupValue(int index) => 'chart-setup-value-$index';
+  static String chartSetupValueRemove(int index) =>
+      'chart-setup-value-remove-$index';
+  static const String chartSetupAddValue = 'chart-setup-add-value';
+  static const String chartSetupAverage = 'chart-setup-average';
+  static const String chartSetupDateOrder = 'chart-setup-date-order';
+  static const String chartSetupRange = 'chart-setup-range';
+
+  /// A value's sheet (§3); a colour by its slot.
+  static const String chartValueClose = 'chart-value-close';
+  static const String chartValueName = 'chart-value-name';
+  static const String chartValueMode = 'chart-value-mode';
+  static const String chartValueKey = 'chart-value-key';
+  static const String chartValuePreview = 'chart-value-preview';
+  static const String chartValueFold = 'chart-value-fold';
+  static const String chartValueGoal = 'chart-value-goal';
+  static String chartValueColour(int slot) => 'chart-value-colour-$slot';
+  static const String chartValueDone = 'chart-value-done';
+
+  /// The Charts list (`docs/note-charts-specs/pages.md` §5); a row and its
+  /// ⋮ by the chart's id, the ⋮'s items shared by every row.
+  static const String chartsTitle = 'charts-title';
+  static const String chartsAdd = 'charts-add';
+  static const String chartsList = 'charts-list';
+  static const String chartsEmpty = 'charts-empty';
+  static const String chartsEmptyAdd = 'charts-empty-add';
+  static String chartRow(String id) => 'chart-row-$id';
+  static String chartRowMenu(String id) => 'chart-row-menu-$id';
+  static const String chartMenuEdit = 'chart-menu-edit';
+  static const String chartMenuRename = 'chart-menu-rename';
+  static const String chartMenuUp = 'chart-menu-up';
+  static const String chartMenuDown = 'chart-menu-down';
+  static const String chartMenuDelete = 'chart-menu-delete';
+
+  /// A chart's page (§5): its bar, its range chips, the plot's message
+  /// button, the notice rows, and a Values row by its day number.
+  static const String chartTitle = 'chart-title';
+  static const String chartEdit = 'chart-edit';
+  static const String chartMore = 'chart-more';
+  static const String chartDelete = 'chart-delete';
+  static const String chartBody = 'chart-body';
+  static const String chartRange1M = 'chart-range-1m';
+  static const String chartRange3M = 'chart-range-3m';
+  static const String chartRange6M = 'chart-range-6m';
+  static const String chartRange1Y = 'chart-range-1y';
+  static const String chartRangeAll = 'chart-range-all';
+  static const String chartPlotAction = 'chart-plot-action';
+  static const String chartNoticeNotFound = 'chart-notice-not-found';
+  static const String chartNoticeNotAvailable = 'chart-notice-not-available';
+  static const String chartNoticePattern = 'chart-notice-pattern';
+  static const String chartValues = 'chart-values';
+  static String chartValueDay(int day) => 'chart-value-$day';
+
+  /// The drawer's Charts row, and the two doors from a note
+  /// (`docs/note-charts-specs/sheets.md` §5) with the chooser they open when
+  /// several charts name the note.
+  static const String drawerCharts = 'drawer-charts';
+  static const String noteMenuChart = 'note-menu-chart';
+  static const String noteRowChart = 'note-row-chart';
+  static String chartChooser(String id) => 'chart-chooser-$id';
+  static const String chartChooserNew = 'chart-chooser-new';
 }

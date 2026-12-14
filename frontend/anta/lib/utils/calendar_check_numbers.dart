@@ -114,22 +114,8 @@ final class CheckNumberReader {
     if (label.isEmpty) {
       return CheckNumberReader._(number, CheckPatternProblem.empty, null, null);
     }
-    final escaped = RegExp.escape(label);
-    // No two neighbouring repeats here can take the same characters, so a
-    // failed attempt costs one pass; form B starts only where a digit run
-    // does, since a start inside one never matches where the run's own
-    // start did not — and on a text of digits every start would rescan the
-    // rest of the run.
-    final RegExp regExp;
-    try {
-      regExp = RegExp(
-        '(?<![\\p{L}\\p{N}])$escaped(?:\\s*[:=\\-–]\\s*|\\s+)'
-        '(${CheckNumbers.numberSource})'
-        '|(?<!\\d)(${CheckNumbers.numberSource})\\s*$escaped'
-        '(?![\\p{L}\\p{N}])',
-        unicode: true,
-      );
-    } on FormatException {
+    final regExp = CheckNumbers.labelExpression(label);
+    if (regExp == null) {
       return CheckNumberReader._(
         number,
         CheckPatternProblem.invalid,
@@ -363,5 +349,35 @@ abstract final class CheckNumbers {
   static num? firstIn(String text) {
     final match = _number.firstMatch(text);
     return match == null ? null : parse(match.group(0)!);
+  }
+
+  /// Label mode's expression over [folded] — a label already folded through
+  /// `normalizeForSearch` and trimmed, never empty — or null when the
+  /// escaped label makes an expression Dart's engine refuses. Each match
+  /// holds its digits in group 1 (the label first) or group 2 (the number
+  /// first).
+  ///
+  /// Lives here so a reader that may not share
+  /// [CheckNumberReader]'s caches — a note chart's
+  /// (`docs/note-charts-roadmap.md` §4.4) — still reads a label exactly as
+  /// a check does.
+  static RegExp? labelExpression(String folded) {
+    final escaped = RegExp.escape(folded);
+    // No two neighbouring repeats here can take the same characters, so a
+    // failed attempt costs one pass; form B starts only where a digit run
+    // does, since a start inside one never matches where the run's own
+    // start did not — and on a text of digits every start would rescan the
+    // rest of the run.
+    try {
+      return RegExp(
+        '(?<![\\p{L}\\p{N}])$escaped(?:\\s*[:=\\-–]\\s*|\\s+)'
+        '($numberSource)'
+        '|(?<!\\d)($numberSource)\\s*$escaped'
+        '(?![\\p{L}\\p{N}])',
+        unicode: true,
+      );
+    } on FormatException {
+      return null;
+    }
   }
 }

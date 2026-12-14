@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 
 abstract class DatabaseSchema {
-  static const int currentVersion = 60;
+  static const int currentVersion = 61;
 
   /// The version the sync space carries and every engine compares against:
   /// a space written by a higher one pauses this build as outdated. Bumped
@@ -22,7 +22,9 @@ abstract class DatabaseSchema {
   /// accepted (`docs/vocabulary-autocomplete-rework-roadmap.md` D14). The
   /// checks' table (v60) joined without one either: a build at 48 pulls only
   /// the tables it has a binding for, so it never reads a check
-  /// (`docs/calendar-checks-roadmap.md` §4.12).
+  /// (`docs/calendar-checks-roadmap.md` §4.12). The charts' table (v61) is
+  /// the same case, and it is born bound: a build without its binding pulls
+  /// none of it (`docs/note-charts-roadmap.md` §4.2, Q).
   static const int syncSchemaVersion = 48;
 
   /// The wire version that re-cut every note's body into chunks: a database
@@ -102,6 +104,7 @@ abstract class DatabaseSchema {
   static const int v58VocabularyByNameOnly = 58;
   static const int v59CalendarChecks = 59;
   static const int v60CalendarChecksSync = 60;
+  static const int v61Charts = 61;
 }
 
 typedef MigrationStep = Future<void> Function(Migrator m, GeneratedDatabase db);

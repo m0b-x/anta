@@ -1,0 +1,58 @@
+# The two doors from a note. Weight's editor ⋮ › Chart opens the one chart
+# that reads it, and back returns to the editor. No numbers, which no chart
+# names, by its row's long-press sheet › Chart opens a new chart's setup
+# with that note listed and its title as the name; a value by kg finds
+# nothing there; ✕ on the value and ✕ on the setup leave no chart behind.
+# - A setup opened from a note is not dirty until something changes, so
+#   its ✕ does not ask.
+# - The chooser (several charts on one note) is not reached: the fixture's
+#   two charts read one note each.
+wait "Body log"
+tap "Body log"
+wait id:create-note
+wait "Weight"
+tap "Weight"
+wait id:editor-body
+tap id:editor-more
+wait id:note-menu-chart
+shot 05_editor_menu
+tap id:note-menu-chart --settle 700
+wait id:chart-plot --timeout 15
+expect "Weight, 1 year. Latest 92.5 on {{shortdate}}." --timeout 15
+text id:chart-title --match Weight
+shot 05_door_editor
+tap id:nav-back
+wait id:chart-plot --gone
+wait id:editor-body
+key back
+wait id:editor-body --gone
+wait "No numbers"
+longpress "No numbers"
+wait id:row-action-select
+expect id:note-row-chart id:row-action-delete
+tap id:note-row-chart --settle 700
+wait id:chart-setup-note-0 --timeout 10
+text id:chart-setup-note-0 --match "No numbers"
+text id:chart-setup-name --match "No numbers"
+expect --absent id:chart-setup-note-1 --absent id:chart-setup-value-0
+shot 05_setup_from_note
+tap id:chart-setup-add-value --settle 700
+wait id:chart-value-key
+tap id:chart-value-key
+type "kg"
+expect "Nothing found yet" --timeout 10
+shot 05_nothing_found
+tap id:chart-value-close
+wait id:chart-value-close --gone
+tap id:chart-setup-close
+wait id:chart-setup-name --gone
+expect id:create-note
+key back
+wait id:create-folder
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+expect --ordered id:chart-row-qa-chart-weight id:chart-row-qa-chart-measurements --absent "No numbers"
+errors

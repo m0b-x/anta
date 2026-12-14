@@ -16,6 +16,7 @@ import 'package:anta/models/note_metadata.dart';
 import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/category_profile_service.dart';
+import 'package:anta/services/chart_service.dart';
 import 'package:anta/services/category_service.dart';
 import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/event_alert_service.dart';
@@ -40,6 +41,7 @@ import 'package:anta/services/sync/tables/calendar_event_skips_binding.dart';
 import 'package:anta/services/sync/tables/calendar_event_templates_binding.dart';
 import 'package:anta/services/sync/tables/calendar_events_binding.dart';
 import 'package:anta/services/sync/tables/calendar_filter_presets_binding.dart';
+import 'package:anta/services/sync/tables/charts_binding.dart';
 import 'package:anta/services/sync/tables/content_chunks_binding.dart';
 import 'package:anta/services/sync/tables/counter_values_binding.dart';
 import 'package:anta/services/sync/tables/counters_binding.dart';
@@ -1714,6 +1716,32 @@ void main() {
   );
 
   calendarTable(
+    const ChartsBinding(),
+    key: 'g1',
+    row: ({bool deleted = false}) => ChartRow(
+      id: 'g1',
+      name: 'Weight',
+      // A payload a newer build wrote: it crosses verbatim, unread here.
+      payload: '{"v":1,"series":[],"fromTheFuture":true}',
+      sortOrder: 6,
+      createdAt: created,
+      updatedAt: updated,
+      hlcTimestamp: hlc,
+      deviceId: 'dev-a',
+      version: 5,
+      isDeleted: deleted,
+      deletedAt: deleted ? deletedAt : null,
+      ownerId: uid,
+    ),
+    insert: (row) => db.into(db.charts).insert(row),
+    exported: () async =>
+        (await (await ChartService.forTesting(db)).exportData()).single,
+    requiredKey: 'payload',
+    mismatched: const {'id': 'another-row'},
+    reset: ChartService.reset,
+  );
+
+  calendarTable(
     const CalendarFilterPresetsBinding(),
     key: 'p1',
     row: ({bool deleted = false}) => CalendarFilterPresetRow(
@@ -2095,6 +2123,15 @@ const Map<String, Set<String>> _wireKeys = {
     'payload',
     'enabled',
     'notifies',
+    'sortOrder',
+    'createdAtMs',
+    'updatedAtMs',
+    'ownerId',
+  },
+  'charts': {
+    'id',
+    'name',
+    'payload',
     'sortOrder',
     'createdAtMs',
     'updatedAtMs',

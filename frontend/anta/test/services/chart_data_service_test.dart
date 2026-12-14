@@ -1,0 +1,810 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/constants/app_constants.dart';
+import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/database/daos/sync_dao.dart';
+import 'package:anta/database/database.dart';
+import 'package:anta/models/chart_data.dart';
+import 'package:anta/models/chart_note_entry.dart';
+import 'package:anta/models/chart_preview.dart';
+import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/models/item_label.dart';
+import 'package:anta/models/saved_chart.dart';
+import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/chart_data_service.dart';
+import 'package:anta/utils/calendar_check_pattern.dart';
+
+import '../database/support/db_test_support.dart';
+
+/// The one door between a saved chart and its numbers, against the real
+/// reader and the real notes over `NativeDatabase.memory()`.
+///
+/// Every read here runs inline: a chart's read is injected its runner so a
+/// suite never reaches an `Isolate.run`, whose answer a widget test's fake
+/// clock would wait for forever.
+void main() {
+  late AppDatabase db;
+  late NoteRepository repository;
+  late String folderId;
+  var titles = 0;
+
+  setUp(() async {
+    db = await openTestDatabase();
+    repository = NoteRepository(database: db);
+    folderId = (await db.folderDao.createFolder(name: 'Training')).id;
+    titles = 0;
+    ChartDataService.noteReads = 0;
+    ChartDataService.isolateFallbacks = 0;
+  });
+
+  tearDown(() async {
+    ChartDataService.resetInstance();
+    await db.close();
+  });
+
+  /// A note of [text] in the training folder; [ownerId] makes it the
+  /// partner's.
+  Future<String> seedNote(String text, {String? ownerId}) async {
+    final note = await db.noteDao.createNote(
+      folderId: folderId,
+      title: 'Log ${++titles}',
+      content: text,
+      ownerId: ownerId,
+    );
+    return note.id;
+  }
+
+  ChartDataService build({
+    ChartReadScheduler? scheduler,
+    DateTime Function()? clock,
+    Duration? debounce,
+  }) => ChartDataService.forTesting(
+    repository: repository,
+    scheduler: scheduler,
+    clock: clock ?? () => DateTime(2026, 12, 13),
+    debounce: debounce,
+  );
+
+  SavedChart chartOf(
+    List<String> noteIds, {
+    List<ChartSeries> series = const [ChartSeries(key: 'kg')],
+    bool monthFirst = false,
+  }) => SavedChart(
+    id: 'chart-1',
+    source: NotesChartSource(noteIds: noteIds, monthFirst: monthFirst),
+    series: series,
+    createdAt: DateTime(2026),
+  );
+
+  int dayOf(int year, int month, int day) =>
+      chartDayOfDate(DateTime.utc(year, month, day));
+
+  List<double> valuesOf(ChartData data, [int series = 0]) =>
+      data.series[series].reading.data.values.toList();
+
+  List<int> daysOf(ChartData data, [int series = 0]) =>
+      data.series[series].reading.data.days.toList();
+
+  group('only on demand', () {
+    test('a service with notes under it reads nothing until a chart asks', () {
+      build();
+      expect(ChartDataService.noteReads, 0);
+    });
+
+    test('a note change marks the notes and reads nothing itself', () async {
+      final noteId = await seedNote('- [x] 13.12.2026 92.5kg');
+      final service = build(debounce: const Duration(milliseconds: 20));
+      await service.read(chartOf([noteId]));
+      expect(ChartDataService.noteReads, 1);
+
+      final announced = <Set<String>>[];
+      service.notesChanged.listen(announced.add);
+      await repository.updateNote(id: noteId, content: '13.12.2026 93kg');
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      expect(announced, [
+        {noteId},
+      ]);
+      expect(
+        ChartDataService.noteReads,
+        1,
+        reason: 'the mark never reads: the page in front does',
+      );
+    });
+
+    test('one burst of changes is announced once, with every note', () async {
+      final first = await seedNote('13.12.2026 1kg');
+      final second = await seedNote('13.12.2026 2kg');
+      final service = build(debounce: const Duration(milliseconds: 30));
+      final announced = <Set<String>>[];
+      service.notesChanged.listen(announced.add);
+
+      await repository.updateNote(id: first, content: '13.12.2026 3kg');
+      await repository.updateNote(id: second, content: '13.12.2026 4kg');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(announced, [
+        {first, second},
+      ]);
+    });
+
+    test('a move and a label move no body, so neither marks', () async {
+      final noteId = await seedNote('13.12.2026 1kg');
+      final service = build(debounce: const Duration(milliseconds: 20));
+      final announced = <Set<String>>[];
+      service.notesChanged.listen(announced.add);
+
+      await repository.setLabel(noteId: noteId, label: ItemLabel.red);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(announced, isEmpty);
+    });
+
+    test('the wait is the ledger\'s own', () {
+      expect(build().debounce, AppConstants.ledgerRefoldDebounce);
+    });
+
+    test('a reset drops the wait and says nothing after it', () async {
+      final noteId = await seedNote('13.12.2026 1kg');
+      final service = build(debounce: const Duration(milliseconds: 30));
+      final announced = <Set<String>>[];
+      var closed = false;
+      service.notesChanged.listen(announced.add, onDone: () => closed = true);
+
+      await repository.updateNote(id: noteId, content: '13.12.2026 2kg');
+      service.reset();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      expect(announced, isEmpty, reason: 'the timer went with the service');
+      expect(closed, isTrue, reason: 'a listener hears the end and re-reads');
+    });
+  });
+
+  group('the notes source', () {
+    test('folds a day a line into the plot, per series', () async {
+      final noteId = await seedNote('''
+- [x] 11.12.2026 93.1kg, 8h sleep
+- [x] 12.12.2026 92.8kg, 7h sleep
+- [x] 13.12.2026 92.5kg, 9h sleep
+''');
+      final data = await build().read(
+        chartOf(
+          [noteId],
+          series: const [
+            ChartSeries(key: 'kg'),
+            ChartSeries(key: 'h'),
+          ],
+        ),
+      );
+
+      expect(valuesOf(data), [93.1, 92.8, 92.5]);
+      expect(daysOf(data), [
+        dayOf(2026, 12, 11),
+        dayOf(2026, 12, 12),
+        dayOf(2026, 12, 13),
+      ]);
+      expect(valuesOf(data, 1), [8, 7, 9]);
+      expect(data.notesRead, 1);
+      expect(data.notesLeftOut, isEmpty);
+      expect(data.today, dayOf(2026, 12, 13));
+    });
+
+    test('every series reads every note, in the chart\'s note order', () async {
+      final first = await seedNote('13.12.2026 91kg');
+      final second = await seedNote('13.12.2026 92kg');
+      final service = build();
+
+      final data = await service.read(chartOf([first, second]));
+      expect(valuesOf(data), [
+        92,
+      ], reason: 'the last in the chart\'s order (K)');
+
+      final reversed = await service.read(chartOf([second, first]));
+      expect(valuesOf(reversed), [91]);
+      expect(ChartDataService.noteReads, 2, reason: 'each note read once');
+    });
+
+    test('a value dated after today is dropped and counted (W)', () async {
+      final noteId = await seedNote('''
+13.12.2026 92.5kg
+20.12.2026 91.0kg
+''');
+      final data = await build().read(chartOf([noteId]));
+
+      expect(valuesOf(data), [92.5]);
+      expect(data.series.single.reading.afterToday, 1);
+    });
+
+    test(
+      'a value on a line with no date is counted for the count line',
+      () async {
+        // Before any date of its own, so no heading slot lends it a day.
+        final noteId = await seedNote('''
+after the shower: 91.8kg
+13.12.2026 92.5kg
+''');
+        final data = await build().read(chartOf([noteId]));
+
+        expect(valuesOf(data), [92.5]);
+        expect(data.series.single.linesWithoutDate, 1);
+      },
+    );
+
+    test('the count line sums over every note of the series', () async {
+      // Each holds one dated value and one before any date at all.
+      final first = await seedNote('''
+after the shower: 91.8kg
+13.12.2026 92.5kg
+''');
+      final second = await seedNote('''
+before breakfast: 93.4kg
+12.12.2026 92.8kg
+''');
+      final data = await build().read(chartOf([first, second]));
+
+      expect(valuesOf(data), [92.8, 92.5]);
+      expect(data.series.single.linesWithoutDate, 2);
+    });
+
+    test(
+      'a key the guard refuses is reported for a chart of two notes',
+      () async {
+        final first = await seedNote('13.12.2026 92.5kg');
+        final second = await seedNote('12.12.2026 92.8kg');
+        final data = await build().read(
+          chartOf(
+            [first, second],
+            series: const [
+              ChartSeries(mode: ChartSeriesMode.pattern, key: '('),
+            ],
+          ),
+        );
+
+        expect(valuesOf(data), isEmpty);
+        expect(data.series.single.problem, CheckPatternProblem.invalid);
+        expect(data.notesRead, 2, reason: 'both read, both with the same key');
+      },
+    );
+
+    test('a key the guard refuses is reported, never thrown', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final data = await build().read(
+        chartOf([noteId], series: const [ChartSeries(key: '')]),
+      );
+
+      expect(valuesOf(data), isEmpty);
+      expect(data.series.single.problem, CheckPatternProblem.empty);
+    });
+
+    test('a chart with no note at all answers one empty series each', () async {
+      final data = await build().read(
+        chartOf(
+          const [],
+          series: const [
+            ChartSeries(key: 'kg'),
+            ChartSeries(key: 'h'),
+          ],
+        ),
+      );
+
+      expect(data.series, hasLength(2));
+      expect(valuesOf(data), isEmpty);
+      expect(data.notesRead, 0);
+      expect(ChartDataService.noteReads, 0);
+    });
+
+    test('a chart this build cannot read is never read', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final unreadable = SavedChart.fromRow(
+        id: 'chart-1',
+        name: 'From the future',
+        payload: '{"v":2,"series":[]}',
+        createdAt: DateTime(2026),
+      );
+      expect(unreadable.isReadable, isFalse);
+
+      final data = await build().read(unreadable);
+      expect(data.series, isEmpty);
+      expect(ChartDataService.noteReads, 0, reason: noteId);
+    });
+  });
+
+  group('the notes it leaves out', () {
+    test('a missing and a deleted note are "not found"', () async {
+      final gone = await seedNote('13.12.2026 92.5kg');
+      await repository.deleteNote(gone);
+      final data = await build().read(chartOf(['nowhere', gone]));
+
+      expect(data.notesRead, 0);
+      expect(data.notesLeftOut.map((one) => one.problem), [
+        ChartNoteProblem.notFound,
+        ChartNoteProblem.notFound,
+      ]);
+      expect(valuesOf(data), isEmpty);
+      expect(ChartDataService.noteReads, 0);
+    });
+
+    test('a partner\'s note is named and never read (M)', () async {
+      final mine = await seedNote('13.12.2026 92.5kg');
+      final theirs = await seedNote(
+        '13.12.2026 70.0kg',
+        ownerId: 'partner-account',
+      );
+      await db.syncDao.setValue(SyncDao.keySharedOwner, 'partner-account');
+
+      final data = await build().read(chartOf([mine, theirs]));
+
+      expect(valuesOf(data), [92.5], reason: 'theirs is no source');
+      expect(data.notesRead, 1);
+      expect(data.notesLeftOut.single.noteId, theirs);
+      expect(data.notesLeftOut.single.title, 'Log 2');
+      expect(data.notesLeftOut.single.problem, ChartNoteProblem.fromPartner);
+      expect(ChartDataService.noteReads, 1);
+    });
+
+    test('a body that cannot be loaded yet is named by its title', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      // A chunk no decoder can read: the DAO leaves such a note out of its
+      // answer rather than handing back `''`.
+      await (db.update(
+        db.contentChunks,
+      )..where((c) => c.noteId.equals(noteId))).write(
+        const ContentChunksCompanion(
+          content: Value('not base64 at all'),
+          isCompressed: Value(true),
+        ),
+      );
+
+      final data = await build().read(chartOf([noteId]));
+
+      expect(data.notesRead, 0);
+      expect(data.notesLeftOut.single.title, 'Log 1');
+      expect(data.notesLeftOut.single.problem, ChartNoteProblem.notAvailable);
+      expect(valuesOf(data), isEmpty);
+    });
+
+    test('the notes left out are named in the chart\'s own order', () async {
+      // The first is there with a body nothing can decode, the second is
+      // gone: found in two different passes, listed as the chart names them.
+      final undecodable = await seedNote('13.12.2026 92.5kg');
+      await (db.update(
+        db.contentChunks,
+      )..where((c) => c.noteId.equals(undecodable))).write(
+        const ContentChunksCompanion(
+          content: Value('not base64 at all'),
+          isCompressed: Value(true),
+        ),
+      );
+      final gone = await seedNote('13.12.2026 91.0kg');
+      await repository.deleteNote(gone);
+      final read = await seedNote('13.12.2026 90.0kg');
+
+      final data = await build().read(chartOf([undecodable, gone, read]));
+
+      expect(data.notesLeftOut.map((one) => one.noteId), [undecodable, gone]);
+      expect(data.notesLeftOut.map((one) => one.problem), [
+        ChartNoteProblem.notAvailable,
+        ChartNoteProblem.notFound,
+      ]);
+      expect(valuesOf(data), [90.0]);
+    });
+  });
+
+  group('one pass per chart', () {
+    test('two surfaces asking at once share the one read', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final service = build();
+      final chart = chartOf([noteId]);
+
+      final both = await Future.wait([
+        service.read(chart),
+        service.read(chart),
+      ]);
+
+      expect(ChartDataService.noteReads, 1);
+      expect(identical(both.first, both.last), isTrue);
+    });
+
+    test('a second chart asking at once is read on its own', () async {
+      final mine = await seedNote('13.12.2026 92.5kg');
+      final other = await seedNote('13.12.2026 8h');
+      final service = build();
+
+      await Future.wait([
+        service.read(chartOf([mine])),
+        service.read(chartOf([other], series: const [ChartSeries(key: 'h')])),
+      ]);
+
+      expect(ChartDataService.noteReads, 2);
+    });
+  });
+
+  group('where the read runs', () {
+    /// Counts the passes handed off and the turns given back, running
+    /// everything inline.
+    ({ChartReadScheduler scheduler, List<int> runs, List<int> yields})
+    recorder({Duration Function()? elapsed, bool failRun = false}) {
+      final runs = <int>[];
+      final yields = <int>[];
+      return (
+        runs: runs,
+        yields: yields,
+        scheduler: ChartReadScheduler(
+          run: <R>(R Function() work) async {
+            runs.add(runs.length);
+            if (failRun) throw StateError('no isolate here');
+            return work();
+          },
+          betweenSlices: () async => yields.add(yields.length),
+          elapsed: elapsed ?? () => Duration.zero,
+        ),
+      );
+    }
+
+    test('a short label chart stays on this isolate', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final seams = recorder();
+      final data = await build(
+        scheduler: seams.scheduler,
+      ).read(chartOf([noteId]));
+
+      expect(seams.runs, isEmpty);
+      expect(valuesOf(data), [92.5]);
+    });
+
+    test('a pattern series always goes off the UI isolate', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final seams = recorder();
+      final data = await build(scheduler: seams.scheduler).read(
+        chartOf(
+          [noteId],
+          series: const [
+            ChartSeries(mode: ChartSeriesMode.pattern, key: r'(\d+\.\d+)kg'),
+          ],
+        ),
+      );
+
+      expect(seams.runs, hasLength(1));
+      expect(valuesOf(data), [92.5]);
+    });
+
+    test('texts totalling the threshold go off the UI isolate', () async {
+      final filler = 'a line of prose\n' * 4500;
+      expect(filler.length, greaterThan(ChartMetrics.isolateThresholdChars));
+      final noteId = await seedNote('13.12.2026 92.5kg\n$filler');
+      final seams = recorder();
+      final data = await build(
+        scheduler: seams.scheduler,
+      ).read(chartOf([noteId]));
+
+      expect(seams.runs, hasLength(1));
+      expect(valuesOf(data), [92.5]);
+    });
+
+    test('several notes totalling the threshold go off together', () async {
+      final filler = 'a line of prose\n' * 1000;
+      expect(filler.length, lessThan(ChartMetrics.isolateThresholdChars));
+      final notes = [
+        for (var i = 0; i < 5; i++)
+          await seedNote('13.12.2026 9$i.0kg\n$filler'),
+      ];
+      final seams = recorder();
+      final data = await build(scheduler: seams.scheduler).read(chartOf(notes));
+
+      expect(seams.runs, hasLength(1), reason: 'five of them are 80 K');
+      expect(valuesOf(data), isNotEmpty);
+    });
+
+    test('one note of a long chart, read again, still goes off', () async {
+      final filler = 'a line of prose\n' * 1000;
+      final notes = [
+        for (var i = 0; i < 5; i++)
+          await seedNote('13.12.2026 9$i.0kg\n$filler'),
+      ];
+      final seams = recorder();
+      final service = build(scheduler: seams.scheduler);
+      await service.read(chartOf(notes));
+
+      // One note edited: four of the five are remembered, and the chart is
+      // still 80 K of text.
+      await repository.updateNote(
+        id: notes.first,
+        content: '13.12.2026 95.0kg\n$filler',
+      );
+      await service.read(chartOf(notes));
+
+      expect(seams.runs, hasLength(2));
+      expect(
+        ChartDataService.noteReads,
+        6,
+        reason: 'five, then the one that changed',
+      );
+    });
+
+    test(
+      'a pattern chart is read on a real isolate, never on this one',
+      () async {
+        final noteId = await seedNote('''
+11.12.2026 93.1kg
+12.12.2026 92.8kg
+13.12.2026 92.5kg
+''');
+        // The real runner: a plain test completes an `Isolate.run`, and a
+        // closure that captured this service — and the database behind it —
+        // could not be sent at all.
+        final data =
+            await ChartDataService.forTesting(
+              repository: repository,
+              scheduler: ChartReadScheduler(),
+              clock: () => DateTime(2026, 12, 13),
+            ).read(
+              chartOf(
+                [noteId],
+                series: const [
+                  ChartSeries(
+                    mode: ChartSeriesMode.pattern,
+                    key: r'(\d+\.\d+)kg',
+                  ),
+                ],
+              ),
+            );
+
+        expect(valuesOf(data), [93.1, 92.8, 92.5]);
+        expect(
+          ChartDataService.isolateFallbacks,
+          0,
+          reason: 'the hand-off must not fall back to the UI isolate',
+        );
+      },
+    );
+
+    test('an isolate that fails is read on this isolate instead', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final seams = recorder(failRun: true);
+      final data = await build(scheduler: seams.scheduler).read(
+        chartOf(
+          [noteId],
+          series: const [
+            ChartSeries(mode: ChartSeriesMode.pattern, key: r'(\d+\.\d+)kg'),
+          ],
+        ),
+      );
+
+      expect(seams.runs, hasLength(1));
+      expect(ChartDataService.isolateFallbacks, 1, reason: 'counted, not hid');
+      expect(valuesOf(data), [92.5], reason: 'the fallback read it whole');
+    });
+
+    test('the pass on this isolate gives the turn back by the slice', () async {
+      final notes = [
+        for (var i = 0; i < 3; i++) await seedNote('13.12.2026 9${i}kg'),
+      ];
+      var ticks = 0;
+      // Every look at the clock is a slice past the budget.
+      final seams = recorder(
+        elapsed: () => ChartMetrics.readSliceBudget * ++ticks,
+      );
+      final data = await build(scheduler: seams.scheduler).read(chartOf(notes));
+
+      expect(
+        seams.yields,
+        hasLength(2),
+        reason: 'between the notes, never after the last',
+      );
+      expect(valuesOf(data), isNotEmpty);
+    });
+  });
+
+  group('remembered by content', () {
+    test('a second read of the same text reads nothing again', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final service = build();
+
+      await service.read(chartOf([noteId]));
+      final again = await service.read(chartOf([noteId]));
+
+      expect(ChartDataService.noteReads, 1);
+      expect(valuesOf(again), [92.5]);
+    });
+
+    test('a changed body is read again', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final service = build();
+      await service.read(chartOf([noteId]));
+
+      await repository.updateNote(id: noteId, content: '13.12.2026 91.0kg');
+      final again = await service.read(chartOf([noteId]));
+
+      expect(ChartDataService.noteReads, 2);
+      expect(valuesOf(again), [91.0]);
+    });
+
+    test('a row stamped again over the same text is not read again', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final service = build();
+      await service.read(chartOf([noteId]));
+      final before = (await repository.getNotesByIds([noteId])).single;
+
+      await repository.updateNote(id: noteId, title: 'Renamed');
+      final after = (await repository.getNotesByIds([noteId])).single;
+      expect(after.hlcTimestamp, isNot(before.hlcTimestamp));
+
+      await service.read(chartOf([noteId]));
+      expect(
+        ChartDataService.noteReads,
+        1,
+        reason: 'the stamp moves on a rename; the text did not',
+      );
+    });
+
+    test('the date order moves the key', () async {
+      final noteId = await seedNote('03/04/2026 92.5kg');
+      final service = build();
+
+      final dayFirst = await service.read(chartOf([noteId]));
+      final monthFirst = await service.read(
+        chartOf([noteId], monthFirst: true),
+      );
+
+      expect(daysOf(dayFirst), [dayOf(2026, 4, 3)]);
+      expect(daysOf(monthFirst), [dayOf(2026, 3, 4)]);
+      expect(ChartDataService.noteReads, 2);
+    });
+
+    test('another key is read again, another fold is not', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg 8h');
+      final service = build();
+      await service.read(chartOf([noteId]));
+
+      await service.read(
+        chartOf([noteId], series: const [ChartSeries(key: 'h')]),
+      );
+      expect(ChartDataService.noteReads, 2);
+
+      final folded = await service.read(
+        chartOf(
+          [noteId],
+          series: const [ChartSeries(key: 'kg', fold: ChartFold.highest)],
+        ),
+      );
+      expect(
+        ChartDataService.noteReads,
+        2,
+        reason: 'the fold is applied to the readings, never read with them',
+      );
+      expect(valuesOf(folded), [92.5]);
+    });
+
+    test('a database switch forgets what was read', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final service = build();
+      await service.read(chartOf([noteId]));
+
+      ChartDataService.resetInstance();
+      expect(ChartDataService.instanceOrNull, isNull);
+
+      await build().read(chartOf([noteId]));
+      expect(ChartDataService.noteReads, 2);
+    });
+  });
+
+  group("the setup's reads", () {
+    /// A chunk no decoder can read: the note is there, its text is not.
+    Future<void> breakBody(String noteId) =>
+        (db.update(
+          db.contentChunks,
+        )..where((c) => c.noteId.equals(noteId))).write(
+          const ContentChunksCompanion(
+            content: Value('not base64 at all'),
+            isCompressed: Value(true),
+          ),
+        );
+
+    test(
+      'each note is listed in the order asked, and none is scanned',
+      () async {
+        final found = await seedNote('13.12.2026 92.5kg');
+        final theirs = await seedNote(
+          '13.12.2026 70.0kg',
+          ownerId: 'partner-account',
+        );
+        await db.syncDao.setValue(SyncDao.keySharedOwner, 'partner-account');
+        final waiting = await seedNote('12.12.2026 92.8kg');
+        await breakBody(waiting);
+
+        final entries = await build().noteEntries([
+          theirs,
+          found,
+          'nowhere',
+          waiting,
+        ]);
+
+        expect(entries, [
+          ChartNoteEntry(id: theirs, state: ChartNoteState.missing),
+          ChartNoteEntry(id: found, title: 'Log 1'),
+          const ChartNoteEntry(id: 'nowhere', state: ChartNoteState.missing),
+          ChartNoteEntry(
+            id: waiting,
+            title: 'Log 3',
+            state: ChartNoteState.notAvailable,
+          ),
+        ], reason: "a partner's note is never listed by its title (M)");
+        expect(ChartDataService.noteReads, 0);
+      },
+    );
+
+    test('no note asked is no entry', () async {
+      expect(await build().noteEntries(const []), isEmpty);
+    });
+
+    test(
+      'the preview lists the five newest days and the three counts',
+      () async {
+        final noteId = await seedNote('''
+before breakfast: 93.4kg
+08.12.2026 93.0kg
+09.12.2026 92.9kg
+10.12.2026 92.8kg
+11.12.2026 92.7kg
+12.12.2026 92.6kg
+13.12.2026 92.5kg
+20.12.2026 91.0kg
+''');
+        final preview = await build().preview(
+          const ChartSeries(key: 'kg'),
+          NotesChartSource(noteIds: [noteId]),
+        );
+
+        expect(
+          preview,
+          ChartPreviewFound(
+            readings: [
+              for (final (day, value) in [
+                (13, 92.5),
+                (12, 92.6),
+                (11, 92.7),
+                (10, 92.8),
+                (9, 92.9),
+              ])
+                ChartPreviewReading(day: DateTime(2026, 12, day), value: value),
+            ],
+            values: 6,
+            undated: 1,
+            afterToday: 1,
+          ),
+        );
+      },
+    );
+
+    test('a key the guard refuses is the preview\'s problem', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final service = build();
+      const refused = ChartSeries(mode: ChartSeriesMode.pattern, key: '(');
+
+      expect(
+        await service.preview(refused, NotesChartSource(noteIds: [noteId])),
+        const ChartPreviewProblem(CheckPatternProblem.invalid),
+      );
+      expect(
+        await service.preview(refused, const NotesChartSource()),
+        const ChartPreviewProblem(CheckPatternProblem.invalid),
+        reason: 'with no note to read, the key is still refused',
+      );
+    });
+
+    test('the page opened after a preview reads no note again (AO)', () async {
+      final first = await seedNote('13.12.2026 92.5kg');
+      final second = await seedNote('12.12.2026 92.8kg');
+      final service = build();
+      final source = NotesChartSource(noteIds: [first, second]);
+
+      await service.preview(const ChartSeries(key: 'kg'), source);
+      expect(ChartDataService.noteReads, 2);
+
+      final data = await service.read(chartOf([first, second]));
+      expect(valuesOf(data), [92.8, 92.5]);
+      expect(ChartDataService.noteReads, 2);
+    });
+  });
+}

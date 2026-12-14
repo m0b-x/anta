@@ -1,0 +1,62 @@
+# The list's ⋮: Weight renamed through the name dialog, then moved down
+# below Measurements — the order read again after the list is left and
+# opened from the drawer — then Measurements deleted after the
+# confirmation, Weight deleted too, and the empty state's add opening a
+# setup that ✕ leaves at once (nothing typed, so it does not ask).
+# - The rename dialog opens with the name selected; `type --replace`
+#   writes over it. Rename and Delete answer through the shared dialog's
+#   primary button (sheet-confirm).
+# - A renamed chart keeps its id, so its row keeps its id too.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:chart-row-menu-qa-chart-weight
+wait id:chart-menu-rename
+expect id:chart-menu-edit id:chart-menu-up id:chart-menu-down id:chart-menu-delete
+shot 04_row_menu
+tap id:chart-menu-rename --settle 700
+wait id:sheet-confirm
+type "Body weight" --replace
+tap id:sheet-confirm
+wait id:sheet-confirm --gone
+expect "Body weight" --timeout 5
+text id:chart-row-qa-chart-weight --match "Body weight"
+tap id:chart-row-menu-qa-chart-weight
+wait id:chart-menu-down
+tap id:chart-menu-down
+wait id:chart-menu-down --gone
+expect --ordered id:chart-row-qa-chart-measurements id:chart-row-qa-chart-weight
+shot 04_moved
+tap id:nav-back
+wait id:charts-title --gone
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+expect --ordered id:chart-row-qa-chart-measurements id:chart-row-qa-chart-weight
+tap id:chart-row-menu-qa-chart-measurements
+wait id:chart-menu-delete
+tap id:chart-menu-delete
+wait id:sheet-confirm
+expect "Delete chart?"
+tap id:sheet-confirm
+wait id:chart-row-qa-chart-measurements --gone
+expect id:chart-row-qa-chart-weight
+tap id:chart-row-menu-qa-chart-weight
+wait id:chart-menu-delete
+tap id:chart-menu-delete
+wait id:sheet-confirm
+tap id:sheet-confirm
+wait id:chart-row-qa-chart-weight --gone
+wait id:charts-empty
+expect id:charts-empty-add id:charts-add
+shot 04_empty
+tap id:charts-empty-add --settle 700
+wait id:chart-setup-name
+tap id:chart-setup-close
+wait id:chart-setup-name --gone
+expect id:charts-empty
+errors
