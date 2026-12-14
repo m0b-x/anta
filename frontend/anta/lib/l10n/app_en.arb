@@ -5303,6 +5303,269 @@
   "@chartSaveNeedsValue": {
     "description": "Chart setup: screen reader hint on the disabled Save button while the chart has no value"
   },
+  "chartSaveFailed": "Couldn't save the chart",
+  "@chartSaveFailed": {
+    "description": "Chart setup: snackbar when a chart could not be saved"
+  },
+  "charts": "Charts",
+  "@charts": {
+    "description": "Title of the Charts page and its drawer row: charts drawn from numbers in notes"
+  },
+  "chartsRowDesc": "Numbers from notes over time",
+  "@chartsRowDesc": {
+    "description": "Drawer: one-line subtitle of the Charts row"
+  },
+  "chart": "Chart",
+  "@chart": {
+    "description": "A chart; also the name of a chart whose stored name cannot be read"
+  },
+  "chartLatest": "Latest",
+  "@chartLatest": {
+    "description": "Chart readout with several values: caption over the latest values"
+  },
+  "chartChange": "Change",
+  "@chartChange": {
+    "description": "Chart fact: the change from the range's first value to its latest"
+  },
+  "chartLow": "Low",
+  "@chartLow": {
+    "description": "Chart fact: the range's lowest value"
+  },
+  "chartHigh": "High",
+  "@chartHigh": {
+    "description": "Chart fact: the range's highest value"
+  },
+  "chartFactAverage": "Average",
+  "@chartFactAverage": {
+    "description": "Chart fact: the mean of the range's values"
+  },
+  "chartLatestOn": "Latest · {date}",
+  "@chartLatestOn": {
+    "description": "Chart readout caption at rest: the date of the latest value",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "chartReadingAverage": "{date} · 7-day average {value}",
+  "@chartReadingAverage": {
+    "description": "Chart readout caption while a day is read: its date and the 7-day average there",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "chartToGoalOf": "to goal {goal}",
+  "@chartToGoalOf": {
+    "description": "Chart readout caption: the goal the distance beside the latest value is measured to",
+    "placeholders": {
+      "goal": {
+        "type": "String"
+      }
+    }
+  },
+  "chartToGoal": "To goal",
+  "@chartToGoal": {
+    "description": "Chart facts with several values: the distance from the latest value to the goal"
+  },
+  "chartBackToLatest": "Back to latest",
+  "@chartBackToLatest": {
+    "description": "Chart readout: tooltip of the button that stops reading a day"
+  },
+  "chartNoneInRange": "No values in this range",
+  "@chartNoneInRange": {
+    "description": "Chart: the plot's message when the chosen range holds no value"
+  },
+  "chartSpokenLatest": "{name}, {range}. Latest {value} on {date}.",
+  "@chartSpokenLatest": {
+    "description": "Chart plot, spoken: a value's name, the range, its latest value and its date",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "range": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "chartSpokenFacts": "Change {change}. Low {low}. High {high}. Average {average}.",
+  "@chartSpokenFacts": {
+    "description": "Chart plot, spoken: the range's facts",
+    "placeholders": {
+      "change": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      },
+      "average": {
+        "type": "String"
+      }
+    }
+  },
+  "chartSpokenGoal": "Goal {goal}, {distance} to go.",
+  "@chartSpokenGoal": {
+    "description": "Chart plot, spoken: the goal and the signed distance to it",
+    "placeholders": {
+      "goal": {
+        "type": "String"
+      },
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "chartSpokenEmpty": "{name}, {range}. No values.",
+  "@chartSpokenEmpty": {
+    "description": "Chart plot, spoken: a value with nothing in the range",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "chartNewFull": "{count} charts at most",
+  "@chartNewFull": {
+    "description": "Charts page: tooltip of the disabled add button when the list is full",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chartActions": "Chart actions",
+  "@chartActions": {
+    "description": "Charts page: tooltip of a row's menu button"
+  },
+  "chartReorder": "Reorder {name}",
+  "@chartReorder": {
+    "description": "Charts page: accessible name of a row's drag handle",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chartNotes": "{count, plural, =1{{count} note} other{{count} notes}}",
+  "@chartNotes": {
+    "description": "Charts page row caption: how many notes the chart reads",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartValuesCount": "{count, plural, =1{{count} value} other{{count} values}}",
+  "@chartValuesCount": {
+    "description": "Chart page: a month's section label, how many values it holds",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartNewerVersion": "Made by a newer version",
+  "@chartNewerVersion": {
+    "description": "Charts page row caption: a chart this version cannot read, which can only be deleted"
+  },
+  "chartsEmpty": "A chart draws the numbers you keep in your notes — a weight on a line a day, say — over time.",
+  "@chartsEmpty": {
+    "description": "Charts page: the empty state's caption"
+  },
+  "chartDeleteTitle": "Delete chart?",
+  "@chartDeleteTitle": {
+    "description": "Title of the dialog confirming a chart's deletion"
+  },
+  "chartDeleteBody": "\"{name}\" is removed. Your notes stay as they are.",
+  "@chartDeleteBody": {
+    "description": "Body of the dialog confirming a chart's deletion",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chartNoValuesTitle": "No values yet",
+  "@chartNoValuesTitle": {
+    "description": "Chart page: the plot's message when the chart's notes hold no value"
+  },
+  "chartNoValuesLine": "Lines with a date and a value in this chart's notes show here.",
+  "@chartNoValuesLine": {
+    "description": "Chart page: the line under No values yet"
+  },
+  "chartOnlyFutureLine": "Every value found is dated after today.",
+  "@chartOnlyFutureLine": {
+    "description": "Chart page: the line under No values yet when every value is dated after today"
+  },
+  "chartNoNotesTitle": "No notes yet",
+  "@chartNoNotesTitle": {
+    "description": "Chart page: the plot's message when the chart names no note"
+  },
+  "chartNoNotesLine": "Add the notes this chart reads from.",
+  "@chartNoNotesLine": {
+    "description": "Chart page: the line under No notes yet"
+  },
+  "chartNotesNotFound": "{count, plural, =1{{count} note not found} other{{count} notes not found}}",
+  "@chartNotesNotFound": {
+    "description": "Chart page notice: notes the chart names that are gone or cannot be read here",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartNoteNotAvailable": "\"{title}\" is not available yet",
+  "@chartNoteNotAvailable": {
+    "description": "Chart page notice: a note whose text has not arrived yet",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "chartNotesNotAvailable": "{count, plural, =1{{count} note is not available yet} other{{count} notes are not available yet}}",
+  "@chartNotesNotAvailable": {
+    "description": "Chart page notice: several notes whose text has not arrived yet",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "chartPatternSlow": "The pattern of \"{name}\" takes too long",
+  "@chartPatternSlow": {
+    "description": "Chart page notice: a value's pattern ran out of time on the chart's notes",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chartOpensNote": "Opens the note",
+  "@chartOpensNote": {
+    "description": "Chart page: screen reader hint of a Values row"
+  },
   "pinCounter": "Pin",
   "@pinCounter": {
     "description": "Menu action to pin a counter"

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -6,14 +8,17 @@ import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
+import 'package:anta/pages/chart_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/models/restore_location_mode.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/chart_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/note_storage_service.dart';
@@ -476,6 +481,95 @@ void main() {
     expect(history.isRecording, isTrue);
 
     await teardownApp(tester);
+  });
+
+  group('a chart\'s page', () {
+    final draft = SavedChart(
+      id: '',
+      name: 'Weight',
+      source: const NotesChartSource(noteIds: ['n1']),
+      series: const [ChartSeries(name: 'Weight', key: 'kg')],
+      createdAt: DateTime.utc(2026, 12, 1),
+    );
+
+    /// A chart in the store, the real one over the suite's database.
+    Future<SavedChart> storedChart(WidgetTester tester) async =>
+        (await tester.runAsync(() async {
+          final service = await ChartService.forTesting(db);
+          return service.create(draft);
+        }))!;
+
+    testWidgets('restored while its chart exists, it is rebuilt on top', (
+      tester,
+    ) async {
+      final chart = await storedChart(tester);
+      final stack = [
+        const NavDestination(NavDestinationKind.allNotes),
+        NavDestination.chart(chartId: chart.id),
+      ];
+      await tester.runAsync(() => settings.saveLastLocationStack(stack));
+      await pumpApp(tester);
+      observer.clear();
+
+      await restore(tester);
+
+      expect(restoredDestinations(), stack);
+      final page = pageOf(
+        observer.pushed.last,
+        AppNavigator.navigatorKey.currentContext!,
+      );
+      expect(page, isA<ChartPage>());
+      expect((page as ChartPage).chart.id, chart.id);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('a deleted chart truncates the chain beneath it', (
+      tester,
+    ) async {
+      final chart = await storedChart(tester);
+      await tester.runAsync(() async {
+        await (await ChartService.getInstance()).delete(chart.id);
+        await settings.saveLastLocationStack([
+          const NavDestination(NavDestinationKind.allNotes),
+          NavDestination.chart(chartId: chart.id),
+          const NavDestination(NavDestinationKind.settingsHub),
+        ]);
+      });
+      await pumpApp(tester);
+      observer.clear();
+
+      await restore(tester);
+
+      expect(restoredDestinations(), const [
+        NavDestination(NavDestinationKind.allNotes),
+      ]);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('toChart twice pushes the page once', (tester) async {
+      final chart = draft.copyWith(id: 'ch1');
+      await pumpApp(tester);
+      observer.clear();
+
+      final context = AppNavigator.navigatorKey.currentContext!;
+      unawaited(AppNavigator.toChart(context, chart: chart));
+      unawaited(AppNavigator.toChart(context, chart: chart));
+
+      expect(restoredDestinations(), [NavDestination.chart(chartId: 'ch1')]);
+
+      // Another chart is another page.
+      unawaited(
+        AppNavigator.toChart(context, chart: chart.copyWith(id: 'ch2')),
+      );
+      expect(restoredDestinations(), [
+        NavDestination.chart(chartId: 'ch1'),
+        NavDestination.chart(chartId: 'ch2'),
+      ]);
+
+      await teardownApp(tester);
+    });
   });
 }
 

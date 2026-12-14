@@ -4343,6 +4343,210 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartSaveNeedsValue => 'Adaugă mai întâi o valoare';
 
   @override
+  String get chartSaveFailed => 'Graficul nu a putut fi salvat';
+
+  @override
+  String get charts => 'Grafice';
+
+  @override
+  String get chartsRowDesc => 'Numere din notițe, în timp';
+
+  @override
+  String get chart => 'Grafic';
+
+  @override
+  String get chartLatest => 'Ultima';
+
+  @override
+  String get chartChange => 'Schimbare';
+
+  @override
+  String get chartLow => 'Minim';
+
+  @override
+  String get chartHigh => 'Maxim';
+
+  @override
+  String get chartFactAverage => 'Medie';
+
+  @override
+  String chartLatestOn(String date) {
+    return 'Ultima · $date';
+  }
+
+  @override
+  String chartReadingAverage(String date, String value) {
+    return '$date · media pe 7 zile $value';
+  }
+
+  @override
+  String chartToGoalOf(String goal) {
+    return 'până la ținta $goal';
+  }
+
+  @override
+  String get chartToGoal => 'Până la țintă';
+
+  @override
+  String get chartBackToLatest => 'Înapoi la ultima valoare';
+
+  @override
+  String get chartNoneInRange => 'Nicio valoare în acest interval';
+
+  @override
+  String chartSpokenLatest(
+    String name,
+    String range,
+    String value,
+    String date,
+  ) {
+    return '$name, $range. Ultima valoare $value, pe $date.';
+  }
+
+  @override
+  String chartSpokenFacts(
+    String change,
+    String low,
+    String high,
+    String average,
+  ) {
+    return 'Schimbare $change. Minim $low. Maxim $high. Medie $average.';
+  }
+
+  @override
+  String chartSpokenGoal(String goal, String distance) {
+    return 'Țintă $goal, mai sunt $distance.';
+  }
+
+  @override
+  String chartSpokenEmpty(String name, String range) {
+    return '$name, $range. Nicio valoare.';
+  }
+
+  @override
+  String chartNewFull(int count) {
+    return 'Cel mult $count grafice';
+  }
+
+  @override
+  String get chartActions => 'Acțiuni pentru grafic';
+
+  @override
+  String chartReorder(String name) {
+    return 'Reordonează $name';
+  }
+
+  @override
+  String chartNotes(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de notițe',
+      few: '$countString notițe',
+      one: '$countString notiță',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartValuesCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de valori',
+      few: '$countString valori',
+      one: '$countString valoare',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartNewerVersion => 'Dintr-o versiune mai nouă';
+
+  @override
+  String get chartsEmpty =>
+      'Un grafic desenează în timp numerele din notițele tale — de pildă o greutate pe rând, în fiecare zi.';
+
+  @override
+  String get chartDeleteTitle => 'Ștergi graficul?';
+
+  @override
+  String chartDeleteBody(String name) {
+    return '„$name” este eliminat. Notițele tale rămân neschimbate.';
+  }
+
+  @override
+  String get chartNoValuesTitle => 'Încă nicio valoare';
+
+  @override
+  String get chartNoValuesLine =>
+      'Rândurile cu o dată și o valoare din notițele acestui grafic apar aici.';
+
+  @override
+  String get chartOnlyFutureLine =>
+      'Toate valorile găsite au o dată de după azi.';
+
+  @override
+  String get chartNoNotesTitle => 'Încă nicio notiță';
+
+  @override
+  String get chartNoNotesLine =>
+      'Adaugă notițele din care citește acest grafic.';
+
+  @override
+  String chartNotesNotFound(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de notițe negăsite',
+      few: '$countString notițe negăsite',
+      one: '$countString notiță negăsită',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartNoteNotAvailable(String title) {
+    return '„$title” nu este încă disponibilă';
+  }
+
+  @override
+  String chartNotesNotAvailable(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString de notițe nu sunt încă disponibile',
+      few: '$countString notițe nu sunt încă disponibile',
+      one: '$countString notiță nu este încă disponibilă',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartPatternSlow(String name) {
+    return 'Tiparul pentru „$name” durează prea mult';
+  }
+
+  @override
+  String get chartOpensNote => 'Deschide notița';
+
+  @override
   String get pinCounter => 'Fixează';
 
   @override

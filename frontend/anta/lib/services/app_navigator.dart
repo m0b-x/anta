@@ -18,7 +18,9 @@ import '../models/overview_period.dart';
 import '../models/report_detail.dart';
 import '../models/report_look.dart';
 import '../models/restore_location_mode.dart';
+import '../models/saved_chart.dart';
 import '../repositories/note_repository.dart';
+import '../services/chart_service.dart';
 import '../services/counter_service.dart';
 import '../services/dev_options_service.dart';
 import '../services/folder_storage_service.dart';
@@ -33,6 +35,7 @@ import '../pages/all_notes_page.dart';
 import '../pages/autocomplete_settings_page.dart';
 import '../pages/calendar_page.dart';
 import '../pages/calendar_settings_page.dart';
+import '../pages/chart_page.dart';
 import '../pages/calendar_categories_page.dart';
 import '../pages/calendar_appearance_page.dart';
 import '../pages/calendar_check_detail_page.dart';
@@ -427,6 +430,24 @@ abstract final class AppNavigator {
           ? null
           : NavDestination.note(noteId: noteId, folderId: folderId),
     );
+  }
+
+  /// A note named by its id alone — a chart's Values row knows the note a
+  /// day's value came from, not its folder. Looked up as launch restore
+  /// looks a note up, so a note deleted since the chart was read opens
+  /// nothing: answers false then, and the caller says so.
+  static Future<bool> toNoteById(BuildContext context, String noteId) async {
+    final metadata = await _resolveNote(noteId);
+    if (metadata == null || !context.mounted) return false;
+    unawaited(
+      toNoteEditor(
+        context,
+        folderId: metadata.folderId,
+        noteId: noteId,
+        metadata: metadata,
+      ),
+    );
+    return true;
   }
 
   static Future<void> toNoteEditorInstant(
@@ -1478,6 +1499,30 @@ abstract final class AppNavigator {
     );
   }
 
+  /// Stamped with the chart's id alone: replay looks the chart up again, so
+  /// a chart deleted since is not reopened. Nothing is pushed when that
+  /// chart's page is already on top — a double tap, or a note's door opened
+  /// from the editor above it and back.
+  static Future<void> toChart(
+    BuildContext context, {
+    required SavedChart chart,
+  }) {
+    final routes = _livePageRoutes(Navigator.of(context));
+    if (routes.isNotEmpty) {
+      final top = routes.last.settings.arguments;
+      if (top is NavDestination &&
+          top.kind == NavDestinationKind.chart &&
+          top.chartId == chart.id) {
+        return Future<void>.value();
+      }
+    }
+    return push(
+      context,
+      ChartPage(chart: chart),
+      destination: NavDestination.chart(chartId: chart.id),
+    );
+  }
+
   /// Stamped with the counter's id alone: replay looks the counter up again,
   /// so a counter deleted or made global since is not reopened.
   ///
@@ -1688,6 +1733,18 @@ abstract final class AppNavigator {
             _RestoredEntry(destination: destination, counter: counter),
           );
 
+        // A chart deleted since — here, or by a pull — truncates the chain
+        // as a deleted note does; one this build cannot read has no page.
+        case NavDestinationKind.chart:
+          final charts = (await ChartService.getInstance()).charts;
+          final chartId = destination.chartId!;
+          SavedChart? chart;
+          for (final listed in charts) {
+            if (listed.id == chartId && listed.isReadable) chart = listed;
+          }
+          if (chart == null) return resolved;
+          resolved.add(_RestoredEntry(destination: destination, chart: chart));
+
         // Developer options is a place only while the mode is unlocked: a
         // relaunch after Lock must not reopen the page the lock hid.
         case NavDestinationKind.developerOptions:
@@ -1774,6 +1831,7 @@ abstract final class AppNavigator {
       NavDestinationKind.syncGuide => const GuideBookPage(book: GuideBook.sync),
       NavDestinationKind.autocompleteSettings =>
         const AutocompleteSettingsPage(),
+      NavDestinationKind.chart => ChartPage(chart: entry.chart!),
     };
   }
 }
@@ -1785,12 +1843,14 @@ class _RestoredEntry {
     required this.destination,
     this.metadata,
     this.counter,
+    this.chart,
     this.fromPartner,
   });
 
   final NavDestination destination;
   final NoteMetadata? metadata;
   final Counter? counter;
+  final SavedChart? chart;
 
   /// Whose a folder entry's folder is, as phase 1 read it: handed to the
   /// page, which would otherwise ask caches that may have been let go before

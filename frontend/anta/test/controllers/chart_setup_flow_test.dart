@@ -209,7 +209,7 @@ void main() {
     expect(returned, isTrue);
     expect(answer, isNull);
     expect(service.created, hasLength(1));
-    expect(find.text("Couldn't save the change"), findsOneWidget);
+    expect(find.text("Couldn't save the chart"), findsOneWidget);
   });
 
   testWidgets('an edit saves the change and answers the chart as stored', (
@@ -223,7 +223,7 @@ void main() {
     expect(returned, isTrue);
     expect(service.saved.single, _stored.copyWith(name: 'Body'));
     expect(answer, _stored.copyWith(name: 'Body'));
-    expect(find.text("Couldn't save the change"), findsNothing);
+    expect(find.text("Couldn't save the chart"), findsNothing);
   });
 
   testWidgets('an unchanged edit answers the chart; a refused one null', (
@@ -242,7 +242,7 @@ void main() {
     await tap(tester, byId(SemanticsIds.chartSetupSave));
     expect(returned, isTrue);
     expect(answer, isNull);
-    expect(find.text("Couldn't save the change"), findsOneWidget);
+    expect(find.text("Couldn't save the chart"), findsOneWidget);
   });
 
   testWidgets('a second create while the sheet is open answers null', (

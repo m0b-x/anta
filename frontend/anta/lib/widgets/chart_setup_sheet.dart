@@ -13,6 +13,7 @@ import '../models/saved_chart.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
 import 'chart_value_sheet.dart';
+import 'charts/chart_words.dart' show chartRangeShort, chartRangeSpoken;
 import 'charts/series_plot_painters.dart' show SeriesPlotInks;
 import 'form_rows.dart';
 
@@ -299,24 +300,6 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     setState(() => _series.removeAt(index));
   }
 
-  static String _rangeShort(AppLocalizations l10n, ChartRange range) =>
-      switch (range) {
-        ChartRange.m1 => l10n.chartRange1M,
-        ChartRange.m3 => l10n.chartRange3M,
-        ChartRange.m6 => l10n.chartRange6M,
-        ChartRange.y1 => l10n.chartRange1Y,
-        ChartRange.all => l10n.chartRangeAll,
-      };
-
-  static String _rangeSpoken(AppLocalizations l10n, ChartRange range) =>
-      switch (range) {
-        ChartRange.m1 => l10n.chartRangeSpoken1M,
-        ChartRange.m3 => l10n.chartRangeSpoken3M,
-        ChartRange.m6 => l10n.chartRangeSpoken6M,
-        ChartRange.y1 => l10n.chartRangeSpoken1Y,
-        ChartRange.all => l10n.chartRangeSpokenAll,
-      };
-
   static String _orderName(AppLocalizations l10n, bool monthFirst) =>
       monthFirst ? l10n.chartMonthFirst : l10n.chartDayFirst;
 
@@ -532,10 +515,10 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                       FormMenuRow<ChartRange>(
                         glyph: Icons.history_rounded,
                         label: l10n.chartOpensOn,
-                        value: _rangeShort(l10n, _range),
+                        value: chartRangeShort(l10n, _range),
                         valueTemplates: [
                           for (final range in ChartRange.values)
-                            _rangeShort(l10n, range),
+                            chartRangeShort(l10n, range),
                         ],
                         selected: _range,
                         menuWidth: FormMetrics.menuWidth,
@@ -544,7 +527,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                           for (final range in ChartRange.values)
                             FormMenuItem(
                               value: range,
-                              label: _rangeSpoken(l10n, range),
+                              label: chartRangeSpoken(l10n, range),
                             ),
                         ],
                         onSelected: (value) => setState(() => _range = value),

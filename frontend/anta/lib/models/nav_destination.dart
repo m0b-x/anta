@@ -63,7 +63,13 @@ enum NavDestinationKind {
 
   /// The calendar's fourth view, Checks (`docs/calendar-checks-roadmap.md`
   /// Q). A build before it drops the entry as a newer kind.
-  calendarChecks;
+  calendarChecks,
+
+  /// One chart's page, named by the chart's id
+  /// (`docs/note-charts-roadmap.md` §4.8); replay looks the chart up and
+  /// truncates there when it is gone. A build before it drops the entry as
+  /// a newer kind.
+  chart;
 
   /// Whether this destination belongs to the folder/note substrate rather
   /// than to the calendar or settings layered on top. Backs the "folders and
@@ -121,10 +127,15 @@ class NavDestination extends Equatable {
     : kind = NavDestinationKind.counterPerNote,
       params = {_counterIdKey: counterId};
 
+  NavDestination.chart({required String chartId})
+    : kind = NavDestinationKind.chart,
+      params = {_chartIdKey: chartId};
+
   static const String _folderIdKey = 'folderId';
   static const String _titleKey = 'title';
   static const String _noteIdKey = 'noteId';
   static const String _counterIdKey = 'counterId';
+  static const String _chartIdKey = 'chartId';
 
   /// Bumped only if the *list* semantics change — a new kind alone does not
   /// need it, since unknown kinds are already skipped. A version this build
@@ -137,6 +148,7 @@ class NavDestination extends Equatable {
   String? get folderId => params[_folderIdKey];
   String? get noteId => params[_noteIdKey];
   String? get counterId => params[_counterIdKey];
+  String? get chartId => params[_chartIdKey];
   String get title => params[_titleKey] ?? '';
 
   /// A copy carrying a freshly resolved [title] — restore refreshes folder
@@ -184,6 +196,7 @@ class NavDestination extends Equatable {
     NavDestinationKind.note =>
       (noteId ?? '').isNotEmpty && (folderId ?? '').isNotEmpty,
     NavDestinationKind.counterPerNote => (counterId ?? '').isNotEmpty,
+    NavDestinationKind.chart => (chartId ?? '').isNotEmpty,
     _ => true,
   };
 

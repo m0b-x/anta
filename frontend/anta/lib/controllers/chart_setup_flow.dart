@@ -153,7 +153,7 @@ class ChartSetupFlow {
     SnackbarHost host,
     AppLocalizations l10n,
   ) {
-    final message = l10n.categoryChangeFailed;
+    final message = l10n.chartSaveFailed;
     if (context != null) {
       CustomSnackbar.showError(context, message);
     } else {

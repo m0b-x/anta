@@ -18,6 +18,7 @@ import '../utils/calendar_check_numbers.dart' show CheckNumbers;
 import '../utils/calendar_check_pattern.dart';
 import 'automation_id.dart';
 import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
+import 'charts/chart_words.dart' show ChartNumbers, chartPatternProblemText;
 import 'charts/series_plot_painters.dart' show SeriesPlotInks;
 import 'form_rows.dart';
 
@@ -368,21 +369,6 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
         ChartFold.total => l10n.chartFoldTotal,
       };
 
-  /// The checks' words for a pattern's shape; running out has words of the
-  /// chart's own, since the checks' name events and a chart reads notes.
-  static String _problemText(
-    AppLocalizations l10n,
-    CheckPatternProblem problem,
-  ) => switch (problem) {
-    CheckPatternProblem.empty => l10n.calendarCheckPatternEmpty,
-    CheckPatternProblem.tooLong => l10n.calendarCheckPatternTooLong(
-      CheckMetrics.patternMaxLength,
-    ),
-    CheckPatternProblem.invalid => l10n.calendarCheckPatternInvalid,
-    CheckPatternProblem.tooSlow => l10n.calendarCheckPatternTooSlow,
-    CheckPatternProblem.ranOut => l10n.chartPatternRanOut,
-  };
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -491,10 +477,8 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         key: _previewBox,
                         shown: _shown,
                         problemText: switch (_shown) {
-                          ChartPreviewProblem(:final problem) => _problemText(
-                            l10n,
-                            problem,
-                          ),
+                          ChartPreviewProblem(:final problem) =>
+                            chartPatternProblemText(l10n, problem),
                           _ => null,
                         },
                       ),
@@ -608,8 +592,7 @@ class _PreviewBox extends StatelessWidget {
     final readings = found.readings;
     final showsRows = readings.isNotEmpty;
     final day = DateFormat.yMMMd(l10n.localeName);
-    final number = NumberFormat.decimalPattern(l10n.localeName)
-      ..maximumFractionDigits = ChartMetrics.valueDecimals;
+    final number = ChartNumbers(l10n.localeName);
     final dayStyle = FormLabelValue.labelStyle(colorScheme.onSurface);
     final valueStyle = dayStyle.copyWith(
       color: colorScheme.onSurfaceVariant,
@@ -648,7 +631,7 @@ class _PreviewBox extends StatelessWidget {
                         ),
                         const SizedBox(width: FormMetrics.gap),
                         Text(
-                          number.format(readings[i].value),
+                          number.value(readings[i].value),
                           style: valueStyle,
                           maxLines: 1,
                         ),

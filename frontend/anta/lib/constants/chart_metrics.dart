@@ -197,6 +197,20 @@ abstract final class ChartMetrics {
   static const double legendMarkGap = 6;
   static const double legendMarkRadius = 2.5;
 
+  // ── A chart's page (`docs/note-charts-specs/pages.md` §3) ─────────────
+
+  /// The chart card's padding around the readout and the plot: the readout
+  /// lays out its share itself, so its close button's box stays inside it.
+  static const double cardPaddingHorizontal = 16;
+  static const double cardPaddingTop = 12;
+  static const double cardPaddingBottom = 12;
+
+  /// Between the readout's caption block and the plot's top.
+  static const double readoutPlotGap = 8;
+
+  /// Above and below the facts, under the card's hairline.
+  static const double factsPaddingVertical = 10;
+
   // ── The sheets (`docs/note-charts-specs/sheets.md`) ───────────────────
 
   /// A chart's name shows its counter from here, near the limit only.
