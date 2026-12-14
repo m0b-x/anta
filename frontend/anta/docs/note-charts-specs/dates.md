@@ -135,9 +135,21 @@ Plurals: en and de `=1` / `other`, ro `one` / `few` / `other` with "de" from 20 
 | `chartDatesHintLine(line)` | Write lines like {line} | Zeilen so schreiben: {line} | Scrie rândurile așa: {line} |
 | `chartDatesHintDate(date)` | Write dates like {date} | Datum so schreiben: {date} | Scrie datele așa: {date} |
 | `chartSkipHint` | Leave out lines with: plan, goal… | Zeilen auslassen mit: Plan, Ziel… | Omite rândurile cu: plan, țintă… |
-| `chartPreviewSkipped(count)` (L41) | =1 1 line left out · {count} lines left out | 1 Zeile ausgelassen · {count} Zeilen ausgelassen | one {count} rând omis · few {count} rânduri omise · other {count} de rânduri omise |
+| `chartPreviewSkipped(count)` (L41) | =1 1 line left out · {count} lines left out | {count} ausgelassen (§6a) | one {count} rând omis · few {count} rânduri omise · other {count} de rânduri omise |
 
 `cancel` and `eventDescriptionDone` are reused. `chartDateFormatTooLong` takes S9's limit, never a literal 24.
+
+## 6a. As built, after its two reviews (2026-12-14)
+
+- The sheet's title stacks at large text (`stackTitleAtLargeText`): "Datumsformat" and "Formatul datei" were cut beside ✕ and Done at 2.0.
+- Measured on the build, where §3 and §4 guessed: German option rows at 2.0 are 96 / 136 (the count is one line since "{n} Treffer"); at 1.0 the value sheet's swatches are in view at rest; the leave-out row is 80 dp in English at 1.3, where its hint takes two lines — stable, since a hint never changes while the row is used.
+- The setup's Dates row is one height at every scale because `FormLabelValue` keeps a stacked value as tall as its tallest template (L38 was true at 1.0 only before that).
+- `chartPreviewSkipped` is "{n} ausgelassen" in German and "{n} omise" in Romanian: the longer forms were cut at 2.0 in a box §8 does not let grow; the count line's parts are joined by a no-break space and the dot, so no line begins with the dot.
+- The hint line shows the whole sample line only when the reader, asked, reads it as one value on that day; otherwise the date alone. So a value whose leave-out phrases would skip its own example is never shown one.
+- A line is "left out" when it holds a phrase, has a date and a digit and, in label mode, the label — the reader's own conditions for looking, without a scan.
+- The sample in the hint line and in the example slot is also w500: `onSurface` on the caption's grey is 1.32:1 in dark.
+- Accepted as they are: the leave-out field is one line and scrolls (a second line would move the preview while typing at 1.0); at 2.0 with the keyboard up, German and Romanian show the field and its problem and hide about a line of the help; the custom hint may break inside `dd-MM-yyyy` at German 2.0.
+- For the device: TalkBack's reading of the options and of a problem as it appears; Gboard composing a 33rd letter in the leave-out row; the real keyboard's height at 2.0.
 
 ## 7. Tests S10 ships with
 
