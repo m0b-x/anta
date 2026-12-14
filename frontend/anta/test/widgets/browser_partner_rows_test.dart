@@ -878,6 +878,27 @@ void main() {
         findsOneWidget,
       );
       expect(tile(l10n.sharedNoteCopy).enabled, isTrue);
+      // Her note is never read into a chart (note charts M): absent, not
+      // off, and the rest in their old order.
+      expect(find.text(l10n.chart), findsNothing);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.noteRowChart),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widgetList<ListTile>(find.byType(ListTile))
+            .map((tile) => (tile.title! as Text).data!)
+            .toList(),
+        [
+          l10n.select,
+          l10n.rename,
+          l10n.moveToFolder,
+          l10n.shareNote,
+          l10n.sharedNoteCopy,
+          l10n.delete,
+        ],
+      );
 
       await teardownPage(tester);
     });

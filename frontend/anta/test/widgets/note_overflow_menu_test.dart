@@ -13,7 +13,8 @@ import '../goldens/support/golden_fonts.dart';
 
 /// The partner's note's ⋮ menu (share surfaces §6.13): every write is drawn
 /// off — the words dimmed with the glyph, not the glyph alone — and the menu
-/// fits at German 2.0 on a 360 × 780 phone, measured with real Roboto.
+/// fits at German 2.0 on a 360 × 780 phone, measured with real Roboto. And
+/// where Chart stands on my note, and that hers has none.
 void main() {
   final de = AppLocalizationsDe();
 
@@ -22,6 +23,8 @@ void main() {
     double scale = 1.0,
     bool realFonts = false,
     String folderName = 'Reisen nach Portugal und Spanien im Sommer',
+    bool fromPartner = true,
+    VoidCallback? onChart,
   }) async {
     if (realFonts) await tester.runAsync(loadGoldenFonts);
     tester.view.physicalSize = const Size(360, 780);
@@ -51,10 +54,11 @@ void main() {
                 onMove: () {},
                 onLabel: () {},
                 onShare: () {},
+                onChart: onChart ?? () {},
                 onDelete: () {},
                 onSettings: () {},
-                fromPartner: true,
-                onCopyToMine: () {},
+                fromPartner: fromPartner,
+                onCopyToMine: fromPartner ? () {} : null,
               ),
             ],
           ),
@@ -126,6 +130,78 @@ void main() {
       );
     }
     expect(tester.takeException(), isNull);
+  });
+
+  /// Each entry's words, top to bottom — the folder row by its name.
+  List<String> entries(WidgetTester tester) => [
+    for (final item
+        in find
+            .byWidgetPredicate((widget) => widget is PopupMenuItem)
+            .evaluate())
+      tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byWidget(item.widget),
+                  matching: find.byType(Text),
+                )
+                .first,
+          )
+          .data!,
+  ];
+
+  group('Chart (note charts L26, M)', () {
+    testWidgets('my note: after Send a copy, before Delete, with its id; '
+        'every other entry in its old order', (tester) async {
+      var charted = 0;
+      await openMenu(
+        tester,
+        folderName: 'Reisen',
+        fromPartner: false,
+        onChart: () => charted++,
+      );
+
+      expect(entries(tester), [
+        'Reisen',
+        de.editTitle,
+        de.moveToFolder,
+        de.labelAction,
+        de.shareNote,
+        de.chart,
+        de.deleteNote,
+        de.settings,
+      ]);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.noteMenuChart),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text(de.chart));
+      await tester.pumpAndSettle();
+      expect(charted, 1);
+    });
+
+    testWidgets('the partner\'s note: absent, not off; her menu as it was', (
+      tester,
+    ) async {
+      await openMenu(tester, folderName: 'Reisen');
+
+      expect(entries(tester), [
+        'Reisen',
+        de.editTitle,
+        de.moveToFolder,
+        de.labelAction,
+        de.shareNote,
+        de.sharedNoteCopy,
+        de.deleteNote,
+        de.settings,
+      ]);
+      expect(find.text(de.chart), findsNothing);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.noteMenuChart),
+        findsNothing,
+      );
+    });
   });
 
   // Leg 10: the entry a device flow opens the note's folder by, on the

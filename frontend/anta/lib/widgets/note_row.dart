@@ -12,6 +12,7 @@ import '../bloc/optimized_note/optimized_note_event.dart';
 import '../constants/label_appearance.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../controllers/note_chart_door.dart';
 import '../controllers/selection_controller.dart';
 import '../controllers/shared_note_copy.dart';
 import '../l10n/app_localizations.dart';
@@ -104,6 +105,11 @@ class NoteRow extends StatelessWidget {
     this.onTapInSelection,
     this.partnerLook,
   });
+
+  /// The sheet's way to the note's chart, one for every row: its guard then
+  /// holds across rows too. A suite records what it is asked.
+  @visibleForTesting
+  static NoteChartDoor chartDoor = NoteChartDoor();
 
   MovableItemRef _refFor(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -328,7 +334,7 @@ class NoteRow extends StatelessWidget {
     );
   }
 
-  /// The rename / move / share / delete sheet a long-press raises, with
+  /// The rename / move / share / chart / delete sheet a long-press raises, with
   /// *Select* at the top where the page offers a selection mode — the row's
   /// own menu button is gone, so this is the only way into either.
   /// The partner's note raises the same sheet with every write disabled and
@@ -394,6 +400,20 @@ class NoteRow extends StatelessWidget {
           enabled: !theirs,
           onSelected: () => _showExportFormatDialog(context),
         ),
+        // Absent, not off, on her note: it is never read into a chart (M).
+        if (!theirs)
+          RowAction(
+            icon: Icons.show_chart_rounded,
+            label: l10n.chart,
+            identifier: SemanticsIds.noteRowChart,
+            onSelected: () => unawaited(
+              chartDoor.open(
+                context,
+                noteId: metadata.id,
+                title: metadata.title,
+              ),
+            ),
+          ),
         if (theirs)
           RowAction(
             icon: Icons.content_copy_rounded,

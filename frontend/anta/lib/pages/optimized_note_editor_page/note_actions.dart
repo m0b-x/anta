@@ -2,7 +2,7 @@ part of '../optimized_note_editor_page.dart';
 
 /// What the bar and its ⋮ menu do to the note: saving on the way out,
 /// opening its folder, moving, labelling, copying, deleting, exporting,
-/// renaming, and jumping to an edge.
+/// opening its chart, renaming, and jumping to an edge.
 mixin _NoteEditorNoteActions on _NoteEditorRemote {
   Future<void> _saveBeforeExit() async {
     _contentFocusNode.unfocus();
@@ -238,6 +238,19 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
     if (!mounted || metadata == null) return;
     context.read<ImportExportBloc>().add(
       ExportNoteRequested(metadata: metadata, format: format, share: true),
+    );
+  }
+
+  /// The note's chart from the ⋮ menu. The stored row first, as Share takes
+  /// it: the chart reads the note by id, so the line just typed is flushed
+  /// before it is read.
+  Future<void> _openChart() async {
+    final metadata = await _currentNoteMetadata();
+    if (!mounted || metadata == null) return;
+    await OptimizedNoteEditorPage.chartDoor.open(
+      context,
+      noteId: metadata.id,
+      title: metadata.title,
     );
   }
 

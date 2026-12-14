@@ -24,6 +24,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/controllers/note_chart_door.dart';
 import 'package:anta/controllers/partner_look_reader.dart';
 import 'package:anta/models/app_user.dart';
 import 'package:anta/services/share_service.dart';
@@ -1381,14 +1382,21 @@ void main() {
       await tester.longPress(find.text('Loose 1'));
       await tester.pumpAndSettle();
 
+      // Chart between Send a copy and Delete (note charts L26); the rest in
+      // their old order.
       expect(sheetRows(tester), [
         l10n.select,
         l10n.rename,
         l10n.moveToFolder,
         l10n.shareNote,
+        l10n.chart,
         l10n.delete,
       ]);
       expectRowActionIds();
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.noteRowChart),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text(l10n.select));
       await tester.pumpAndSettle();
@@ -1400,6 +1408,33 @@ void main() {
       );
 
       await leaveSelection(tester);
+      await teardownPage(tester);
+    });
+
+    testWidgets('Chart closes the sheet and opens the door on the note', (
+      tester,
+    ) async {
+      final door = _RecordingChartDoor();
+      final before = NoteRow.chartDoor;
+      NoteRow.chartDoor = door;
+      addTearDown(() => NoteRow.chartDoor = before);
+      await pumpPage(tester, folderId: notesOnly.id, title: 'Loose notes');
+      final note = tester
+          .widgetList<NoteRow>(find.byType(NoteRow))
+          .firstWhere((row) => row.metadata.title == 'Loose 1')
+          .metadata;
+
+      await tester.longPress(find.text('Loose 1'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l10n.chart));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.chart));
+      await tester.pumpAndSettle();
+
+      expect(door.opened, [(noteId: note.id, title: 'Loose 1')]);
+      expect(find.text(l10n.chart), findsNothing, reason: 'the sheet closed');
+      expect(door.contexts.single.mounted, isTrue);
+
       await teardownPage(tester);
     });
   });
@@ -4253,5 +4288,22 @@ class _SlowReorderService extends MixedReorderService {
   }) {
     calls.add(windowAtTop);
     return calls.length == 1 ? release.future : Future<void>.value();
+  }
+}
+
+/// The way to a note's chart, recorded: which note it was asked for, and on
+/// which context.
+class _RecordingChartDoor extends NoteChartDoor {
+  final List<({String noteId, String title})> opened = [];
+  final List<BuildContext> contexts = [];
+
+  @override
+  Future<void> open(
+    BuildContext context, {
+    required String noteId,
+    required String title,
+  }) async {
+    opened.add((noteId: noteId, title: title));
+    contexts.add(context);
   }
 }
