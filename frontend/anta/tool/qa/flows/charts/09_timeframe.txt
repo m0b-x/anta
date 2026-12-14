@@ -2,8 +2,9 @@
 # before as a window and ► brings it back to today; the window line's
 # label opens the Timeframe sheet, Last month and Done show it, and the
 # label names that month. Then the setup's Opens on: Custom… opens the
-# sheet, This year and Done write the row, Save; the page opens on the
-# saved year.
+# sheet, This year and Done write the row, Save; the open page keeps the
+# month it shows (an edit never moves the view), and left and opened
+# again it opens on the saved year.
 # - The label's node speaks "Timeframe, " and the window: "from … to …"
 #   for a span of days, the month and its year for a calendar month, the
 #   year alone for a calendar year (FC's spoken form), so a window is
@@ -31,6 +32,7 @@ tap id:chart-window-next
 text id:chart-range-custom --match 'Timeframe, from '
 tap id:chart-range-custom --settle 700
 wait id:chart-timeframe-last-month
+shot 09_sheet
 tap id:chart-timeframe-last-month
 tap id:chart-timeframe-done
 wait id:chart-timeframe-done --gone
@@ -50,5 +52,10 @@ shot 09_opens_on
 tap id:chart-setup-save --settle 700
 wait id:chart-setup-save --gone
 wait id:chart-plot
+text id:chart-range-custom --match 'Timeframe, \S+ \d{4}$'
+tap id:nav-back
+wait id:chart-row-qa-chart-weight
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
 text id:chart-range-custom --match 'Timeframe, \d{4}$'
 errors

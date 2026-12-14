@@ -380,7 +380,7 @@ One `implementer` and one `reviewer` per slice, the `design-reviewer` on S10, th
 
 ## 12. A custom timeframe (asked 2026-12-14)
 
-**Status: IN PROGRESS #6.** Branch `feature/6-chart-custom-timeframe`, cut from `main` at `7d6cb56b`. The look is `docs/note-charts-specs/timeframe.md` (L45–L57, standing by the owner's delegation; what it leaves for the phone is in the pull request). Nothing built yet.
+**Status: DONE #6.** Branch `feature/6-chart-custom-timeframe`, cut from `main` at `7d6cb56b`. The look is `docs/note-charts-specs/timeframe.md` (L45–L57, standing by the owner's delegation). S11: `a9c2da69`. S12: `e21d26ab`. One `reviewer` over both and the `design-reviewer` on S12 found no data loss and one defect, three ways: a single day in another year outgrew the line (L50), lost its year in the setup's row at 2.0 and was spoken without it — fixed in `ed7c35e8` with L48 amended, on which `dart analyze lib test` is clean and the whole suite is **23,829 passing, 21 skipped, 0 failures** in the seven chunks. The device pass is green on that commit (`emulator-5556`, 2026-12-14): `qa pass charts` 9 of 9 with the new `09_timeframe`, `qa pass charts_large` 1 of 1, `qa errors` clean. S11's readings where this section was silent: `ChartSpan` lives beside `ChartRange` in `saved_chart.dart` (the import graph), its steps beside `ChartSeriesData`; a chart edited while its page is open keeps the window on screen, as it keeps a chip, and opens on its saved window the next time; under All a loading or failed plot starts BN's 13 days back. For the owner: the look on the phone (dark, German and Romanian at 200 %, TalkBack on the line and on a step, the day picker over the sheet from the setup) and the merge.
 
 The owner: "make it possible to set a custom timeframe on charts, like to have charts be able to see outside of current year, or to see periods of only one week, but one custom week." Asked the same day, he chose: the chip on the chart **and** a saved one in the setup; arrows that move the window by its own length; the look by the `designer`'s lettered defaults, his own look afterwards on the phone. CA to CG are the lead's readings of that; each names the option not taken.
 
@@ -398,7 +398,7 @@ The owner: "make it possible to set a custom timeframe on charts, like to have c
 
 ### 12.2 The spec
 
-**The model** — `ChartRange.custom`; `ChartSpan` (`firstDay`, `lastDay`, epoch days as everywhere in §4.5, `firstDay <= lastDay`), pure and beside `ChartSeriesData`; `SavedChart.span` is set exactly when `range` is `custom`. The codec per CC.
+**The model** — `ChartRange.custom`; `ChartSpan` (`firstDay`, `lastDay`, epoch days as everywhere in §4.5, `firstDay <= lastDay`), pure and beside `ChartRange`; `SavedChart.span` is set exactly when `range` is `custom`. The codec per CC.
 
 **The maths** — pure, in `lib/models/chart_series_data.dart`, nothing of notes, no `intl`: the window of a range (a preset ending today; All from the first value, BN's floor kept; a span as it is); `ChartSpan.stepped(±1)` per CE and whether each arrow may step; the six shortcuts from today and the weekday a week starts on; `factsFor` over a window's two days — the presets' facts stay what they are, number for number.
 
@@ -423,3 +423,8 @@ One `implementer` per slice, one `reviewer` over both, the `design-reviewer` on 
 ### 12.5 Deferred
 
 - A rolling window ("last 7 days", "this week" that follows the calendar): a saved window is fixed days.
+- The readout at rest falls back to the chart's latest when the window's last day holds a total that is not finite (`SeriesReadout._restIndex` refuses it), where L51 wants the window's latest finite value.
+- A label that wraps (2.0) is left-aligned inside its centred chip: `FormChip`'s text has no alignment, and the primitive was not grown for it.
+- The outlined chip's edge and the selected fill stand under 3:1 against the page in light (1.48 and 1.13): `FormChip` app-wide, not this line's; the words and the semantics carry the state.
+- Around midnight the sheet's shortcuts count from the clock and the page's arrows from the day the data was read, until a note changes (§9's "a chart left open across midnight").
+- A step announces nothing to a screen reader: no live region, since one would speak on every chip.
