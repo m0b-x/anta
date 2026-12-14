@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4)
 
 ## 1. How to run this
 
@@ -313,6 +313,57 @@ From the review before the merge (2026-12-14) — found, judged able to follow t
 - **A look on the phone**, from a release build: the weight chart in light and dark, German and Romanian, text at 200 %; a drag across a year and the first open of a large note — the emulator cannot show whether a frame drops (§8).
 - **One question**: should `13.12.26` (dots, a two-digit year) read as a date? Today only `13/12/26` and `13.12.2026` do (§9).
 - **A second question**: on `13.12.2026 92.5kg (06.12.2026: 93.1kg)`, should the value after the second date be left out? Today both count for the 13th and `last` draws 93.1 (§9).
+- Both answered on 2026-12-14 — `13.12.26` counts, the later value is left out — and built in §11 (BU, BV).
 - The other device suites (calendar, settings, vocabulary) were not rerun after `6205c0ff`, where a `FormSectionLabel`'s count joined its label as one spoken node, app-wide. A flow's text target still matches by substring and the whole suite is green; the next pass of those suites will say.
 - Worktrees and branches this work left, safe to remove: `%TEMP%\anta-wt-nc-s5`, `anta-wt-nc-look`, `anta-wt-nc-doors`, `anta-wt-nc-rev`, and the local branches `wt/2-note-charts-s5`, `wt/2-note-charts-look2`, `wt/2-note-charts-doors`, `look/2-note-charts` — everything in them is on the feature branch.
 - Defaults worth a look before S1: I (every series reads every note), K (last value of a day wins unless set otherwise), L (day first), N (the list shows no values), U (`92.500` is 92,500, as in the checks), V (a date reaches down to the next blank line, a heading's over its section), W (nothing after today is drawn).
+
+## 11. Date formats and what a value leaves out (asked 2026-12-14)
+
+**Status: PLANNED #4.** Branch `feature/4-chart-date-formats`, cut from `feature/2-note-charts` at `2c38bd6a`; its pull request is based on that branch until #3 is merged.
+
+The owner, after the review: "we have many ways to define dates, the user does not know how to write their documents to be analytics friendly … options to pick how the date is structured … we should offer hints … multiple premade options to detect date and then … a custom one with instructions on how to define format." On §10's two questions: `13.12.26` "should count", and a value after a second date "should be left [out], we should have to configure an exclusion system". Then: "You may implement." BR to BZ are the lead's readings of that; each names the option not taken.
+
+### 11.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| BR | **A chart says how its dates are written**: `source.dates`, null for "Any date" (the reading of §4.3) or one format string. The seven premade formats and a custom one are the same thing, a format string. It replaces L's day/month switch: month first is the format `MM/dd/yyyy`. | An enum of presets beside a custom string; the switch kept beside the format. |
+| BS | **A chosen format is the only way a date is read in that chart.** That is what makes the choice worth making: `3/12/20` in a training line, a date in a URL and a version number stop being dates. | The format as a hint only, the reading left as it was. |
+| BT | **The format's grammar is small**: `d` or `dd`, `M` or `MM`, `MMM` or `MMMM`, `yy`, `yyyy`; every other character is written as it is; exactly one day, one month and one year; two numeric parts never touch; no other letter; at most 24 characters. It reads generously: `dd` reads `3` and `03`, a month's name is read short or long in English, German and Romanian whichever of `MMM` and `MMMM` is written, a blank reads one blank or several. | `intl`'s whole pattern language (quotes, weekdays, eras): more to explain than a line of help can. |
+| BU | **`13.12.26` is a date.** Under "Any date" a two-digit year — dotted or with `/` — is read only where the date opens its line (§4.3's opener); under a format with `yy`, anywhere on the line. This narrows `d/M/yy`, which "Any date" read anywhere before: mid-line it is more often three sets of twelve at twenty. | The dotted form anywhere under "Any date": a version and a set are written that way. |
+| BV | **A value written after a second date on a line is left out** (the owner), always: `13.12.2026 92.5kg (06.12.2026: 93.1kg)` gives 92.5. A value before the second date counts as before. | A switch for it; giving the value to the second date — one line would then feed two days. |
+| BW | **A value can leave lines out**: a series holds `skip`, up to eight phrases, and a line that holds one of them gives that series no value. The line still moves the date state and still counts for the other series. It is typed in the value's sheet, separated by commas, where the preview shows what it did. | One list per chart; a switch for brackets; an expression. |
+| BX | **The Dates sheet counts, it never chooses**: beside each premade format, how many dates in the chart's notes are written that way. | Picking the most found format silently: a reading that changes without a press. |
+| BY | **The example is a day nobody can misread**: today, or the last day of the month before when today's day is 12 or less. The options, the row's value and the hint line all write that day. Under "Any date" the hint line writes it as `dd.MM.yyyy`. | Today always (`03/04` and `04/03` look alike); the locale's own short date (`12/05/2026` is read day first). |
+| BZ | **A format this build cannot read makes the chart unreadable** (Z's `isReadable`), never read as "Any date". A payload from before this section with `monthFirst: true` and no `dates` reads as `MM/dd/yyyy`; `monthFirst` is no longer written. | Falling back to "Any date": points would move to other days without a word. |
+
+### 11.2 The spec
+
+**The format** — `lib/utils/note_chart_date_format.dart`, pure, no `intl`: `NoteChartDateFormat.compile(String)` answers the compiled format or a problem (`empty`, `tooLong`, `unknownLetter`, `missingDay` / `missingMonth` / `missingYear`, `repeated`, `touching`); `NoteChartDateFormat.premade` is the seven, in this order: `dd.MM.yyyy`, `dd.MM.yy`, `dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd`, `d MMMM yyyy`, `MMMM d, yyyy`. A match is a real day between `minYear` and `maxYear` (a `yy` is 20yy) and keeps §4.3's edges: no letter or digit on either side, no further separator-and-digit.
+
+**The dates** — `NoteChartDates.findIn(folded, {NoteChartDateFormat? format})` replaces `monthFirst:`. With a format, only its matches are dates. Without one, §4.3 as it stands with BU: a slash date is day first, the other reading taken where that is no real day. Which date a line has, the block and the heading slots are untouched.
+
+**The values** — in `NoteChartReader`: a match that starts at or after the line's second date is dropped, in label and in pattern mode (BV); a line whose folded text holds one of a series' folded `skip` phrases gives that series nothing (BW). Both are applied after the state has moved (§4.4's first rule).
+
+**The model** — `NotesChartSource.dates` (`String?`) in place of `monthFirst`; `ChartSeries.skip` (`List<String>`, trimmed, no empties, capped). Payload keys `dates` and `skip`, both additive; `v` stays 1. A `skip` that is no list reads as none. `skip` and `dates` change what is read: `ChartBloc._readsDiffer` and every key in `ChartDataService` that held `monthFirst` take them.
+
+**The count** — `ChartDataService.dateCounts(noteIds)` answers, per premade format, how many dates the notes hold in it, through the same census as every read (M: a partner's note is never read) and the same choice of runner; one pass a note, lines inside a fence, a comment block or front matter not counted.
+
+**The surfaces** — the setup's Dates row opens the Dates sheet (`lib/widgets/chart_dates_sheet.dart`): "Any date", the seven as the example day written in each with its count under it, and "Custom" with a field for the format, the example it writes or the problem it has, and one line of help on the letters. Under the setup's rows, one line that says what is read, with the example day in the chart's format and the first value's label: `14.12.2026 92.5 kg`. In a value's sheet, a row for the phrases to leave out, above the preview, which follows it as it follows the key. Their exact look is `docs/note-charts-specs/dates.md`.
+
+**Limits** in `ChartMetrics`: a format's 24 characters, eight phrases, 32 characters a phrase.
+
+### 11.3 Must not change
+
+§5 whole, and: a chart saved before this section reads as it did, but for BU and BV; the app's twelve shortcut formats still read back under "Any date" where they open a line; the reader stays pure and free of `intl` (it runs on an isolate); `v` stays 1 and both keys are additive; the setup's other rows, their order and their ids.
+
+### 11.4 Slices
+
+| | Slice | Builds | Proved by |
+| --- | --- | --- | --- |
+| S9 | The format and the exclusions | §11.2 down to the count: the format, the dates, the values, the model and its codec, the service and the bloc's keys. No widget changes beyond what compiles: the setup keeps a stand-in for the old switch | unit suites: the grammar's problems; each premade format in three languages and what it refuses; BU both ways; BV in both modes; `skip`; the codec's old payload and a bad format; the count; a `dates` or `skip` edit re-reads |
+| — | The look | the `designer`'s spec for the Dates sheet, the setup's row and hint line, and the value sheet's row, in `docs/note-charts-specs/dates.md` | — |
+| S10 | The surfaces | the Dates sheet, the setup's row and hint line, the value sheet's row, their words in three languages, the QA fixtures and flow | widget suites per `ui-language`, the clearance test, `de` at 2.0 and 360 × 780, `qa pass charts` |
+
+One `implementer` and one `reviewer` per slice, the `design-reviewer` on S10, the `qa-runner` for the pass; the session leads (Fable 5.2 at `high`).
