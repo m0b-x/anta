@@ -4,11 +4,14 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/chart_data.dart';
@@ -42,6 +45,7 @@ void main() {
   });
 
   final chart = weightChart();
+  const nb = '\u00A0';
   late ChartData year;
   late FakeChartBloc chartBloc;
   late FakeChartService service;
@@ -458,6 +462,61 @@ void main() {
     expect(days.length, greaterThan(300));
   });
 
+  testWidgets('a month\'s label is a level-2 heading of its own that speaks '
+      'as written', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final robot = ChartPageRobot(tester);
+    await open(tester, state: readyOf(chart, year));
+    final december = year.series.single.reading.data.days.where((day) {
+      final date = chartDateOfDay(day);
+      return date.year == 2026 && date.month == DateTime.december;
+    }).length;
+
+    final label = tester
+        .getSemantics(find.text('DECEMBER 2026'))
+        .getSemanticsData();
+    expect(label.label, 'December 2026, $december values');
+    expect(label.flagsCollection.isHeader, isTrue);
+    expect(label.headingLevel, 2);
+    final values = tester
+        .getSemantics(robot.byId(SemanticsIds.chartValues))
+        .getSemanticsData();
+    expect(values.flagsCollection.isHeader, isFalse);
+    semantics.dispose();
+  });
+
+  for (final inset in [0.0, 48.0]) {
+    testWidgets('the list ends 24 dp past the last row, over a system inset '
+        'of $inset', (tester) async {
+      tester.view.viewPadding = FakeViewPadding(bottom: inset);
+      tester.view.padding = FakeViewPadding(bottom: inset);
+      final state = readyOf(chart, year);
+      await open(tester, state: state);
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      // A lazy list estimates its extent until its end has been built.
+      for (var jump = 0; jump < 10; jump++) {
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+      }
+
+      final oldest =
+          year.series.single.reading.data.days[state.facts.single.firstIndex];
+      final row = ChartPageRobot(tester).valueRow(oldest);
+      expect(
+        tester.getRect(find.byType(CustomScrollView)).bottom -
+            tester.getBottomLeft(row).dy,
+        FormMetrics.bodyBottom + inset,
+      );
+    });
+  }
+
   testWidgets('a row opens the note its value came from, handing over its '
       'line; a note gone says so', (tester) async {
     final robot = ChartPageRobot(tester);
@@ -493,7 +552,7 @@ void main() {
     expect(find.text('Note not found'), findsOneWidget);
   });
 
-  testWidgets('several series: the readout\'s cells, a facts block each and '
+  testWidgets('several series: the readout\'s cells, the facts\' table and '
       'the Values caption', (tester) async {
     final robot = ChartPageRobot(tester);
     final shown = weightChart(
@@ -516,15 +575,226 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.textContaining('Change '), findsNWidgets(2));
-    expect(find.textContaining('To goal +'), findsNothing);
-    expect(find.textContaining('To goal −11'), findsOneWidget);
-    expect(find.text('Chest 108 · Waist —'), findsOneWidget);
-    expect(find.text('Chest 107.5 · Waist 91'), findsOneWidget);
+    expect(find.text('Change'), findsOneWidget);
+    expect(find.textContaining('Change$nb'), findsNothing);
+    expect(find.textContaining('To goal$nb+'), findsNothing);
+    expect(find.text('To goal$nb−11'), findsOneWidget);
+    expect(find.text('Chest${nb}108'), findsOneWidget);
+    expect(find.text('Chest${nb}107.5$nb· Waist${nb}91'), findsOneWidget);
 
     await tester.tap(robot.valueRow(chartToday - 1));
     await tester.pump();
     expect(opened.single.noteId, 'n2');
+  });
+
+  group('several series', () {
+    final shown = measurementsChart();
+    late ChartData data;
+    setUp(() => data = measurementsYear());
+
+    /// [series]' value on [day], or null where it has none.
+    double? valueOn(int series, int day) {
+      final reading = data.series[series].reading.data;
+      final at = reading.days.indexOf(day);
+      return at < 0 ? null : reading.values[at];
+    }
+
+    /// The newest day on which exactly [count] of the four have a value.
+    int newestWith(int count) {
+      for (var day = chartToday; ; day--) {
+        final has = [for (var at = 0; at < 4; at++) valueOn(at, day) != null];
+        if (has.where((one) => one).length == count) return day;
+      }
+    }
+
+    String number(double value) =>
+        value == value.roundToDouble() ? '${value.toInt()}' : '$value';
+
+    testWidgets('a Values row lists only the series measured that day, in '
+        'the chart\'s order, and opens the first one\'s note', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(shown, data), shown: shown);
+      final day = newestWith(2);
+      final measured = [
+        for (var at = 0; at < 4; at++)
+          if (valueOn(at, day) case final value?) (at, value),
+      ];
+      final row = robot.valueRow(day);
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+
+      final names = [for (final (at, _) in measured) shown.series[at].name];
+      final caption = find.descendant(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText &&
+              widget.text.toPlainText().startsWith(names.first),
+        ),
+      );
+      expect(
+        tester.widget<RichText>(caption).text.toPlainText(),
+        [
+          for (final (at, value) in measured)
+            '${shown.series[at].name}\u00A0${number(value)}',
+        ].join('\u00A0· '),
+      );
+      expect(tester.getSize(row).height, FormMetrics.twoLineRowMinHeight);
+      expect(
+        tester.getSemantics(row).getSemanticsData().label,
+        '${DateFormat.yMMMMEEEEd('en').format(chartDateOfDay(day))}, '
+        '${[for (final (at, value) in measured) '${shown.series[at].name} ${number(value)}'].join(', ')}',
+      );
+
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pump();
+      final first = data.series[measured.first.$1].reading;
+      expect(opened.single, first.sources[first.data.days.indexOf(day)]);
+      semantics.dispose();
+    });
+
+    /// The facts' table: the column the header row and the rows stand in.
+    Finder table() => find
+        .ancestor(of: find.text('Change'), matching: find.byType(Column))
+        .first;
+
+    /// [name]'s row in the table.
+    Finder rowOf(String name) => find
+        .ancestor(
+          of: find.descendant(of: table(), matching: find.text(name)),
+          matching: find.byType(Row),
+        )
+        .first;
+
+    for (final (locale, scale, words) in [
+      ('en', 1.0, ['Change', 'Low', 'High', 'Average']),
+      ('en', 2.0, ['Change', 'Low', 'High', 'Average']),
+      ('de', 1.0, ['Änderung', 'Tief', 'Hoch', 'Schnitt']),
+      ('de', 2.0, ['Änderung', 'Tief', 'Hoch', 'Schnitt']),
+    ]) {
+      final fits = scale == 1.0;
+      testWidgets('$locale at $scale on 360 × 780: the facts are '
+          '${fits ? 'one table' : 'a line per series, none beginning with '
+                    'a dot'}', (tester) async {
+        await open(
+          tester,
+          state: readyOf(shown, data),
+          shown: shown,
+          locale: Locale(locale),
+          scale: scale,
+        );
+
+        for (final word in words) {
+          expect(find.text(word), fits ? findsOneWidget : findsNothing);
+          expect(
+            find.textContaining('$word$nb'),
+            fits ? findsNothing : findsNWidgets(4),
+          );
+        }
+        if (!fits) {
+          final lines = tester.widgetList<Text>(
+            find.textContaining('${words.first}$nb'),
+          );
+          for (final line in lines) {
+            expect(line.data, isNot(contains(' ·')));
+            expect(line.data, contains('$nb· '));
+          }
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a column\'s numbers end where its word ends, on every row', (
+      tester,
+    ) async {
+      await open(tester, state: readyOf(shown, data), shown: shown);
+      final rights = [
+        for (final word in ['Change', 'Low', 'High', 'Average'])
+          tester.getTopRight(find.text(word)).dx,
+      ];
+
+      for (final series in shown.series) {
+        final numbers = [
+          for (final element
+              in find
+                  .descendant(
+                    of: rowOf(series.name),
+                    matching: find.byType(Text),
+                  )
+                  .evaluate())
+            if ((element.widget as Text).data != series.name)
+              tester.getTopRight(find.byWidget(element.widget)).dx,
+        ];
+        expect(numbers, rights, reason: series.name);
+      }
+    });
+
+    testWidgets('a series with a goal has its distance under its name, a '
+        'series without one has nothing under it', (tester) async {
+      await open(tester, state: readyOf(shown, data), shown: shown);
+      Rect nameOf(String name) => tester.getRect(
+        find.descendant(of: table(), matching: find.text(name)),
+      );
+      final goal = find.descendant(
+        of: table(),
+        matching: find.textContaining('To goal$nb'),
+      );
+
+      expect(goal, findsOneWidget);
+      final chest = nameOf('Chest');
+      expect(tester.getTopLeft(goal).dx, chest.left);
+      expect(tester.getTopLeft(goal).dy, chest.bottom + RowMetrics.lineGap);
+      expect(
+        nameOf('Waist').top - chest.top,
+        FormMetrics.labelLineHeight +
+            RowMetrics.lineGap +
+            FormMetrics.captionLineHeight +
+            ChartMetrics.factGap,
+      );
+      expect(
+        nameOf('Hips').top - nameOf('Waist').top,
+        FormMetrics.labelLineHeight + ChartMetrics.factGap,
+      );
+    });
+
+    testWidgets('one value each: every number reads —', (tester) async {
+      final lone = chartDataOf([
+        for (final value in [101.0, 83.5, 99.0, 57.5])
+          chartSeriesOf([chartToday - 1], [value]),
+      ]);
+      await open(tester, state: readyOf(shown, lone), shown: shown);
+
+      expect(
+        find.descendant(of: table(), matching: find.text('—')),
+        findsNWidgets(16),
+      );
+    });
+
+    testWidgets('German at 2.0 on 360 × 780 fits with no overflow', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        state: readyOf(shown, data),
+        shown: shown,
+        locale: const Locale('de'),
+        scale: 2.0,
+      );
+      for (var drag = 0; drag < 4; drag++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+    });
   });
 
   testWidgets('delete asks first, and leaves once the store took it', (

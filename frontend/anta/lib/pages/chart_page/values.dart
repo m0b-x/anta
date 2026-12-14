@@ -2,7 +2,8 @@ part of '../chart_page.dart';
 
 /// One item of Values, built only when it scrolls into view: a month's
 /// label with its count, or a day's row in that month's card — its value,
-/// or with several series each series' value in words (L22).
+/// or with several series the value of each one measured that day, beside
+/// its name (L22).
 class _ValuesItem extends StatelessWidget {
   const _ValuesItem({
     required this.view,
@@ -27,44 +28,70 @@ class _ValuesItem extends StatelessWidget {
     final l10n = view.l10n;
     final date = chartDateOfDay(entry.day);
     if (entry.header) {
-      return Semantics(
-        header: true,
-        headingLevel: 2,
-        child: FormSectionLabel(
-          text: view.monthLabel.format(date),
-          trailing: l10n.chartValuesCount(entry.count),
+      // Merged, so the flag lands on the label's own node and not on the
+      // Values container above it.
+      return MergeSemantics(
+        child: Semantics(
+          header: true,
+          headingLevel: 2,
+          child: FormSectionLabel(
+            text: view.monthLabel.format(date),
+            trailing: l10n.chartValuesCount(entry.count),
+          ),
         ),
       );
     }
     final words = view.words;
     final series = view.series;
+    final several = series.length > 1;
     final String? value;
-    final String? caption;
-    if (series.length == 1) {
+    final InlineSpan? caption;
+    final String spoken;
+    if (!several) {
       final one = _valueOn(series.single, entry.day);
       value = one == null ? null : words.value(one);
       caption = null;
+      spoken = value ?? _noFact;
     } else {
-      value = null;
-      caption = [
+      // Only what was measured that day: a day of one measurement out of
+      // four reads as that one, not as three dashes around it.
+      final measured = [
         for (final one in series)
-          '${one.name} ${switch (_valueOn(one, entry.day)) {
-            final v? => words.value(v),
-            null => _noFact,
-          }}',
-      ].join(' · ');
+          if (_valueOn(one, entry.day) case final v?)
+            (one.name, words.value(v)),
+      ];
+      final number = TextStyle(
+        color: Theme.of(context).colorScheme.onSurface,
+        fontWeight: FontWeight.w500,
+      );
+      value = null;
+      caption = TextSpan(
+        children: [
+          for (var at = 0; at < measured.length; at++) ...[
+            if (at > 0) const TextSpan(text: _entryJoin),
+            TextSpan(text: '${measured[at].$1}$_nbsp'),
+            TextSpan(text: measured[at].$2, style: number),
+          ],
+        ],
+      );
+      spoken = [for (final (name, v) in measured) '$name $v'].join(', ');
     }
     return FormRowShell(
       first: entry.first,
       last: entry.last,
+      // The page's own bottom padding ends the list: the last month's gap
+      // above it would leave 42 dp where the language keeps 24.
+      trailingGap: entry != view.values.last,
       child: FormPickerRow(
         label: view.dayLabel.format(date),
         value: value,
-        // A row without a leading widget wraps its caption as far as it
-        // needs: the stacked shape's `captionWraps` is not this one's.
-        caption: caption,
+        // The day over its one line of measurements, which wraps whole and
+        // only after a dot (the no-break spaces hold a name to its number).
+        captionSpan: caption,
+        checkRowShape: several,
+        captionWraps: several,
         dividerIndent: FormMetrics.dividerIndentPlain,
-        semanticsLabel: '${view.fullDate.format(date)}, ${value ?? caption}',
+        semanticsLabel: '${view.fullDate.format(date)}, $spoken',
         semanticsHint: l10n.chartOpensNote,
         identifier: SemanticsIds.chartValueDay(entry.day),
         onTap: () => onOpenDay(entry.day),

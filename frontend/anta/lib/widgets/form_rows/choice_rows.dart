@@ -485,12 +485,16 @@ class FormCheckRow extends FormDividedRow {
 class _CheckRowLines extends StatelessWidget {
   final Widget label;
   final String caption;
+  final InlineSpan? captionSpan;
   final bool enabled;
-  final int captionMaxLines;
+
+  /// Null wraps as far as the caption needs ([FormPickerRow.captionWraps]).
+  final int? captionMaxLines;
 
   const _CheckRowLines({
     required this.label,
     required this.caption,
+    this.captionSpan,
     required this.enabled,
     this.captionMaxLines = 2,
   });
@@ -509,7 +513,11 @@ class _CheckRowLines extends StatelessWidget {
         // Clamped like a value: a preset's description at 200 % German ran
         // four lines. A disabled row's caption is its reason, and a reason
         // cut short says nothing, so it wraps.
-        FormCaption(text: caption, maxLines: enabled ? captionMaxLines : null),
+        FormCaption(
+          text: caption,
+          span: captionSpan,
+          maxLines: enabled ? captionMaxLines : null,
+        ),
       ],
     ),
   );

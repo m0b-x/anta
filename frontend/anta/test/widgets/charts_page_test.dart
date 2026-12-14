@@ -1,4 +1,5 @@
-import 'package:flutter/semantics.dart' show SemanticsAction;
+import 'package:flutter/semantics.dart'
+    show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -299,6 +300,45 @@ void main() {
     expect(first.customSemanticsActionIds, hasLength(1));
     final middle = tester.getSemantics(robot.row('c2')).getSemanticsData();
     expect(middle.customSemanticsActionIds, hasLength(2));
+  });
+
+  testWidgets('the list\'s own move actions leave a chart made by a newer '
+      'version where it is, and move another row across it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final robot = await open(tester);
+    const up = CustomSemanticsAction(label: 'Move up');
+    const toStart = CustomSemanticsAction(label: 'Move to the start');
+    const toEnd = CustomSemanticsAction(label: 'Move to the end');
+
+    // The reorderable list wraps each row in a node of its own that carries
+    // these actions, whatever the row says about itself.
+    void perform(String id, CustomSemanticsAction action) {
+      final wanted = CustomSemanticsAction.getIdentifier(action);
+      SemanticsNode? node = tester.getSemantics(robot.row(id));
+      while (node != null &&
+          !(node.getSemanticsData().customSemanticsActionIds ?? const [])
+              .contains(wanted)) {
+        node = node.parent;
+      }
+      expect(node, isNotNull, reason: '$id offers ${action.label}');
+      final wrapper = node!.id;
+      tester.semantics.customAction(
+        find.semantics.byPredicate((one) => one.id == wrapper),
+        action,
+      );
+    }
+
+    perform('c3', up);
+    perform('c3', toStart);
+    await robot.flush();
+    expect(charts.events.whereType<ChartsReorderRequested>(), isEmpty);
+    expect(service.reordered, isEmpty);
+
+    perform('c2', toEnd);
+    await robot.flush();
+    expect(charts.events.last, const ChartsReorderRequested(1, 2));
+    expect(service.reordered.last, ['c1', 'c3', 'c2']);
+    semantics.dispose();
   });
 
   testWidgets('the empty state says what a chart is, and its action opens '

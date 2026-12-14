@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
+import '../constants/form_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../models/app_user.dart';
@@ -298,6 +299,10 @@ class RowAction {
 /// The bottom padding is `max(viewInsets, viewPadding)`: either alone leaves
 /// the last row under the keyboard or under the gesture bar.
 ///
+/// Content-tall under [FormMetrics.sheetHeightFactor], as every sub-sheet
+/// is: Material's default cap of 9/16 of the screen left a note's Delete,
+/// the sixth action under the colour strip, below a 360 × 780 phone's edge.
+///
 /// [headerBuilder], when given, draws between the title's divider and the
 /// first action, with a divider of its own beneath. It is a *builder* rather
 /// than a widget because the header is interactive — the colour-label strip
@@ -312,101 +317,113 @@ Future<void> showRowActionSheet(
   final colorScheme = Theme.of(context).colorScheme;
   return showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     builder: (sheetContext) {
       final media = MediaQuery.of(sheetContext);
       final bottomInset = math.max(
         media.viewInsets.bottom,
         media.viewPadding.bottom,
       );
-      return SingleChildScrollView(
-        padding: EdgeInsets.only(bottom: bottomInset),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: colorScheme.onSurfaceVariant,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(
-                title,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.onSurface,
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: media.size.height * FormMetrics.sheetHeightFactor,
+        ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.only(bottom: bottomInset),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: colorScheme.onSurfaceVariant,
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            const Divider(),
-            if (headerBuilder != null) ...[
-              // A container that keeps each swatch a node of its own, so a
-              // flow can wait for the band before it taps one.
-              Semantics(
-                container: true,
-                explicitChildNodes: true,
-                identifier: SemanticsIds.rowActionLabels,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: headerBuilder(sheetContext),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const Divider(),
-            ],
-            for (final action in actions)
-              _OneNodeWhenOff(
-                off: !action.enabled,
-                child: Semantics(
-                  container: action.identifier != null,
-                  identifier: action.identifier,
-                  // A tile with no tap drops its button flag: an off action
-                  // still says it is a button, and that it is off.
-                  button: action.enabled ? null : true,
-                  enabled: action.enabled ? null : false,
-                  child: ListTile(
-                    enabled: action.enabled,
-                    leading: Icon(
-                      action.icon,
-                      // A disabled destructive row reads as off, not as red.
-                      color: action.isDestructive && action.enabled
-                          ? colorScheme.error
-                          : null,
-                    ),
-                    title: Text(
-                      action.label,
-                      style: action.isDestructive && action.enabled
-                          ? TextStyle(color: colorScheme.error)
-                          : null,
-                    ),
-                    subtitle: action.caption == null
-                        ? null
-                        : Text(
-                            action.caption!,
-                            style: TextStyle(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                    trailing: action.checked
-                        ? Icon(Icons.check_rounded, color: colorScheme.primary)
-                        : null,
-                    onTap: action.enabled
-                        ? () {
-                            Navigator.of(sheetContext).pop();
-                            action.onSelected();
-                          }
-                        : null,
+              if (headerBuilder != null) ...[
+                // A container that keeps each swatch a node of its own, so a
+                // flow can wait for the band before it taps one.
+                Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  identifier: SemanticsIds.rowActionLabels,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: headerBuilder(sheetContext),
                   ),
                 ),
-              ),
-            const SizedBox(height: 8),
-          ],
+                const Divider(),
+              ],
+              for (final action in actions)
+                _OneNodeWhenOff(
+                  off: !action.enabled,
+                  child: Semantics(
+                    container: action.identifier != null,
+                    identifier: action.identifier,
+                    // A tile with no tap drops its button flag: an off action
+                    // still says it is a button, and that it is off.
+                    button: action.enabled ? null : true,
+                    enabled: action.enabled ? null : false,
+                    child: ListTile(
+                      enabled: action.enabled,
+                      leading: Icon(
+                        action.icon,
+                        // A disabled destructive row reads as off, not as red.
+                        color: action.isDestructive && action.enabled
+                            ? colorScheme.error
+                            : null,
+                      ),
+                      title: Text(
+                        action.label,
+                        style: action.isDestructive && action.enabled
+                            ? TextStyle(color: colorScheme.error)
+                            : null,
+                      ),
+                      subtitle: action.caption == null
+                          ? null
+                          : Text(
+                              action.caption!,
+                              style: TextStyle(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                      trailing: action.checked
+                          ? Icon(
+                              Icons.check_rounded,
+                              color: colorScheme.primary,
+                            )
+                          : null,
+                      onTap: action.enabled
+                          ? () {
+                              Navigator.of(sheetContext).pop();
+                              action.onSelected();
+                            }
+                          : null,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       );
     },

@@ -6,7 +6,9 @@ class FormSectionLabel extends StatelessWidget {
   /// A count at the label's end, in the label's own capitals — the palette's
   /// "24 of 24" — so a section can say how full it is without a row of its
   /// own. The label takes what the count leaves, and the two are one node:
-  /// a screen reader hears the section and its count as one line.
+  /// a screen reader hears the section and its count as one line, as
+  /// written rather than in the capitals drawn, which TalkBack can spell
+  /// letter by letter.
   final String? trailing;
 
   /// Keeps the label and its count on one line — the label ellipsizes, the
@@ -67,62 +69,66 @@ class FormSectionLabel extends StatelessWidget {
       ),
       child: count == null
           ? label
-          : MergeSemantics(
-              child: singleLine
-                  ? LayoutBuilder(
-                      builder: (context, constraints) => Row(
+          : Semantics(
+              container: true,
+              label: '$text, $count',
+              child: ExcludeSemantics(
+                child: singleLine
+                    ? LayoutBuilder(
+                        builder: (context, constraints) => Row(
+                          children: [
+                            Expanded(child: label),
+                            const SizedBox(width: FormMetrics.gap),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: _besideGap(constraints.maxWidth),
+                              ),
+                              child: Text(
+                                capitals(count),
+                                style: style,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : wrapTrailing
+                    ? LayoutBuilder(
+                        builder: (context, constraints) => Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: FormMetrics.gap,
+                          runSpacing: FormMetrics.pairRunSpacing,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: constraints.maxWidth,
+                              ),
+                              child: label,
+                            ),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: constraints.maxWidth,
+                              ),
+                              child: Text(
+                                capitals(count),
+                                style: style,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: label),
                           const SizedBox(width: FormMetrics.gap),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: _besideGap(constraints.maxWidth),
-                            ),
-                            child: Text(
-                              capitals(count),
-                              style: style,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
+                          Text(capitals(count), style: style),
                         ],
                       ),
-                    )
-                  : wrapTrailing
-                  ? LayoutBuilder(
-                      builder: (context, constraints) => Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        spacing: FormMetrics.gap,
-                        runSpacing: FormMetrics.pairRunSpacing,
-                        children: [
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: constraints.maxWidth,
-                            ),
-                            child: label,
-                          ),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: constraints.maxWidth,
-                            ),
-                            child: Text(
-                              capitals(count),
-                              style: style,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: label),
-                        const SizedBox(width: FormMetrics.gap),
-                        Text(capitals(count), style: style),
-                      ],
-                    ),
+              ),
             ),
     );
   }
@@ -138,29 +144,40 @@ class FormCaption extends StatelessWidget {
   /// at 200 % German would otherwise run four lines. Null wraps freely.
   final int? maxLines;
 
+  /// Drawn in place of [text] — runs with styles of their own over the
+  /// caption's, as [FormPickerRow.captionSpan] hands them — while [text]
+  /// stays what the line says in plain.
+  final InlineSpan? span;
+
   const FormCaption({
     super.key,
     required this.text,
     this.error = false,
     this.padding = EdgeInsets.zero,
     this.maxLines,
+    this.span,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final style = TextStyle(
+      fontSize: FormMetrics.captionSize,
+      height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
+      color: error ? colorScheme.error : colorScheme.onSurfaceVariant,
+    );
+    final overflow = maxLines == null ? null : TextOverflow.ellipsis;
+    final runs = span;
     return Padding(
       padding: padding,
-      child: Text(
-        text,
-        maxLines: maxLines,
-        overflow: maxLines == null ? null : TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: FormMetrics.captionSize,
-          height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
-          color: error ? colorScheme.error : colorScheme.onSurfaceVariant,
-        ),
-      ),
+      child: runs == null
+          ? Text(text, maxLines: maxLines, overflow: overflow, style: style)
+          : Text.rich(
+              runs,
+              maxLines: maxLines,
+              overflow: overflow,
+              style: style,
+            ),
     );
   }
 }

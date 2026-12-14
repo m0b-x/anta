@@ -215,6 +215,13 @@ abstract final class ChartMetrics {
   /// measured 45, and the gap between two chips is not a place to aim at.
   static const double rangeChipMinWidth = 48;
 
+  /// Several series' facts as one table: between two of its columns, and
+  /// the least its names' column keeps, unless every name fits in less,
+  /// before the table gives way to a line of facts per series (German at
+  /// 2.0 on a 360 dp phone).
+  static const double factColumnGap = 12;
+  static const double factNameMinWidth = 72;
+
   // ── The sheets (`docs/note-charts-specs/sheets.md`) ───────────────────
 
   /// A chart's name shows its counter from here, near the limit only.

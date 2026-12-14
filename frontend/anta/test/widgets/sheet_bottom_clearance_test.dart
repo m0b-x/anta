@@ -58,6 +58,8 @@ import 'package:anta/widgets/category_editor_sheet.dart';
 import 'package:anta/widgets/category_goal_sheet.dart';
 import 'package:anta/widgets/category_kind_sheet.dart';
 import 'package:anta/widgets/category_picker_sheet.dart';
+import 'package:anta/widgets/content_rows.dart'
+    show RowAction, showRowActionSheet;
 import 'package:anta/widgets/form_rows.dart' show FormCaptionSlot;
 import 'package:anta/widgets/digest_editor_sheet.dart';
 import 'package:anta/widgets/filter_check_list_sheet.dart';
@@ -299,6 +301,39 @@ void main() {
       reason:
           'the DETAILS group and the description are the last things in the '
           'body, and they rendered under the nav bar',
+    );
+  });
+
+  testWidgets('a row\'s action sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => showRowActionSheet(
+        context,
+        title: 'Leg day',
+        actions: [
+          for (final label in ['Select', 'Rename', 'Move', 'Share', 'Chart'])
+            RowAction(
+              icon: Icons.edit_rounded,
+              label: label,
+              onSelected: () {},
+            ),
+          RowAction(
+            icon: Icons.delete_rounded,
+            label: 'Delete',
+            isDestructive: true,
+            onSelected: () {},
+          ),
+        ],
+      ),
+    );
+
+    expect(scrollBottomPadding(tester), navBar);
+    expect(
+      tester.getBottomLeft(find.text('Delete')).dy,
+      lessThanOrEqualTo(surface.height - navBar),
     );
   });
 

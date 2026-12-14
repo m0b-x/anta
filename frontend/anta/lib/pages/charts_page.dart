@@ -131,8 +131,16 @@ class _ChartsPageState extends State<ChartsPage> {
 
   /// [newIndex] counts with the moved row taken out, as `onReorderItem`
   /// reports it; the bloc shows the new order before the store writes it.
+  /// A chart made by a newer version stays where it is (§4.2: it can only
+  /// be deleted): the list gives every row its own move actions for a
+  /// screen reader, whatever the row offers, and they land here.
   Future<void> _reorder(int oldIndex, int newIndex) async {
-    if (oldIndex == newIndex) return;
+    final shown = _shown;
+    if (oldIndex == newIndex ||
+        oldIndex >= shown.length ||
+        !shown[oldIndex].isReadable) {
+      return;
+    }
     final done = Completer<bool>();
     _charts.add(ChartsReorderRequested(oldIndex, newIndex, done: done));
     await _sayIfRefused(done.future);

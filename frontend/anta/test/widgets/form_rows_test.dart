@@ -870,6 +870,71 @@ void main() {
       });
     }
 
+    testWidgets('a row in the check row shape with nothing to lead with and '
+        'a styled caption that wraps: 62 tall on one line, growing by its '
+        'lines alone, its runs in their own styles', (tester) async {
+      const strong = TextStyle(fontWeight: FontWeight.w500);
+      TextSpan runs(int count) => TextSpan(
+        children: [
+          for (var i = 0; i < count; i++) ...[
+            if (i > 0) const TextSpan(text: ' · '),
+            TextSpan(text: 'Waist$i\u00A0'),
+            const TextSpan(text: '83.5', style: strong),
+          ],
+        ],
+      );
+      Future<void> pumpRow(TextSpan caption) => tester.pumpWidget(
+        host(
+          FormPickerRow(
+            label: 'Sun 13',
+            captionSpan: caption,
+            checkRowShape: true,
+            captionWraps: true,
+            identifier: 'day',
+            onTap: () {},
+          ),
+        ),
+      );
+
+      final line = find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText().startsWith('Waist0'),
+      );
+
+      await pumpRow(runs(1));
+      final one = tester.getRect(find.bySemanticsIdentifier('day'));
+      expect(one.height, FormMetrics.twoLineRowMinHeight);
+      final label = tester.getRect(find.text('Sun 13'));
+      expect(tester.getTopLeft(line).dy - label.bottom, RowMetrics.lineGap);
+      expect(tester.getTopLeft(line).dx, label.left);
+      final drawn = tester.widget<RichText>(line).text as TextSpan;
+      expect(drawn.style?.fontSize, FormMetrics.captionSize);
+      final number = (drawn.children!.single as TextSpan).children!.last;
+      expect((number as TextSpan).style?.fontWeight, FontWeight.w500);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('day'))
+            .getSemanticsData()
+            .label,
+        contains('Waist0\u00A083.5'),
+      );
+
+      // Wrapped whole, never clamped: the row is its air, its label and as
+      // many caption lines as the runs take.
+      await pumpRow(runs(12));
+      final lines = tester.getSize(line).height / FormMetrics.captionLineHeight;
+      expect(lines, greaterThan(2));
+      expect(tester.widget<RichText>(line).maxLines, isNull);
+      expect(
+        tester.getSize(find.bySemanticsIdentifier('day')).height,
+        RowMetrics.twoLinePadding.vertical +
+            FormMetrics.labelLineHeight +
+            RowMetrics.lineGap +
+            lines * FormMetrics.captionLineHeight,
+      );
+    });
+
     testWidgets('a disabled action row is faded and inert', (tester) async {
       await tester.pumpWidget(
         host(
@@ -1705,11 +1770,56 @@ void main() {
       expect(countStyle.letterSpacing, labelStyle.letterSpacing);
       expect(countStyle.color, labelStyle.color);
       // One node: the section and its count are one line to a screen
-      // reader.
+      // reader, spoken as written — capitals can be spelt letter by letter.
       final node = tester.getSemantics(label);
       expect(node.id, tester.getSemantics(count).id);
-      expect(node.label, contains('DEINE FARBEN'));
-      expect(node.label, contains('24 OF 24'));
+      expect(node.label, 'Deine Farben, 24 of 24');
+    });
+
+    testWidgets('a section label with a count stays one node under a '
+        'heading wrapper, which marks that node', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Semantics(
+              container: true,
+              identifier: 'list',
+              child: Column(
+                children: [
+                  MergeSemantics(
+                    child: Semantics(
+                      header: true,
+                      headingLevel: 2,
+                      child: const FormSectionLabel(
+                        text: 'December 2026',
+                        trailing: '12 values',
+                      ),
+                    ),
+                  ),
+                  const Text('a row'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final node = tester
+          .getSemantics(find.text('DECEMBER 2026'))
+          .getSemanticsData();
+      expect(node.label, 'December 2026, 12 values');
+      expect(node.flagsCollection.isHeader, isTrue);
+      expect(node.headingLevel, 2);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier('list'))
+            .getSemanticsData()
+            .flagsCollection
+            .isHeader,
+        isFalse,
+      );
+      semantics.dispose();
     });
 
     testWidgets('a section label with a count wraps its own text rather '

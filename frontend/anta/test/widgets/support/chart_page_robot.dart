@@ -172,6 +172,28 @@ SavedChart weightChart({
   createdAt: DateTime.utc(2026, 1, 1),
 );
 
+/// Four body measurements read from one note, a goal on Chest alone: the
+/// several-series page of the specs' renders.
+SavedChart measurementsChart() => weightChart(
+  id: 'c2',
+  name: 'Measurements',
+  series: const [
+    ChartSeries(name: 'Chest', key: 'chest', goal: 100),
+    ChartSeries(name: 'Waist', key: 'waist', colour: 1),
+    ChartSeries(name: 'Hips', key: 'hips', colour: 2),
+    ChartSeries(name: 'Thigh', key: 'thigh', colour: 3),
+  ],
+);
+
+/// A year of [measurementsChart]'s values, each series measured on its own
+/// days — Chest most days, the others on fewer — and all four today.
+ChartData measurementsYear() => chartDataOf([
+  weightYear(from: 104.5, to: 101.2, last: 101, seed: 11, skip: 0.1),
+  weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23, skip: 0.45),
+  weightYear(from: 102.4, to: 99.1, last: 99, seed: 31, skip: 0.5),
+  weightYear(from: 60.2, to: 57.6, last: 57.5, seed: 43, skip: 0.4),
+]);
+
 /// [series]' values as the chart's notes source would hand them: each day
 /// read from line i of note `n<series>`, as of [chartToday].
 ChartData chartDataOf(
