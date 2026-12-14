@@ -211,6 +211,10 @@ abstract final class ChartMetrics {
   /// Above and below the facts, under the card's hairline.
   static const double factsPaddingVertical = 10;
 
+  /// A range chip is never narrower than its 48 dp target: "1Y" and "All"
+  /// measured 45, and the gap between two chips is not a place to aim at.
+  static const double rangeChipMinWidth = 48;
+
   // ── The sheets (`docs/note-charts-specs/sheets.md`) ───────────────────
 
   /// A chart's name shows its counter from here, near the limit only.

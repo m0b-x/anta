@@ -338,6 +338,7 @@ class _ChartPageState extends State<ChartPage>
     AutomationId(
       identifier: SemanticsIds.chartMore,
       child: PopupMenuButton<_ChartAction>(
+        tooltip: l10n.chartActions,
         icon: const Icon(Icons.more_vert),
         iconSize: AppBarMetrics.glyphSize,
         constraints: const BoxConstraints(
@@ -537,7 +538,12 @@ class _RangeChip extends StatelessWidget {
       label: spoken,
       onTap: onTap,
       excludeSemantics: true,
-      child: FormChip(label: label, selected: selected, onTap: onTap),
+      child: FormChip(
+        label: label,
+        selected: selected,
+        onTap: onTap,
+        minWidth: ChartMetrics.rangeChipMinWidth,
+      ),
     ),
   );
 }

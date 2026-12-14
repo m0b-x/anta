@@ -4148,8 +4148,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartNoteNotFound => 'Notiz nicht gefunden';
 
   @override
-  String get chartReadFailed =>
-      'Die Notizen dieses Diagramms konnten nicht gelesen werden';
+  String get chartReadFailed => 'Notizen nicht lesbar';
 
   @override
   String get chartNotAvailableYet => 'Noch nicht verfügbar';
@@ -4450,8 +4449,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartNoValuesTitle => 'Noch keine Werte';
 
   @override
-  String get chartNoValuesLine =>
-      'Zeilen mit Datum und Wert aus den Notizen dieses Diagramms erscheinen hier.';
+  String get chartNoValuesLine => 'Zeilen mit Datum und Wert erscheinen hier.';
 
   @override
   String get chartOnlyFutureLine => 'Alle gefundenen Werte liegen nach heute.';
@@ -4460,8 +4458,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartNoNotesTitle => 'Noch keine Notizen';
 
   @override
-  String get chartNoNotesLine =>
-      'Füge die Notizen hinzu, aus denen dieses Diagramm liest.';
+  String get chartNoNotesLine => 'Füge die Notizen dieses Diagramms hinzu.';
+
+  @override
+  String get chartNotesMissingTitle => 'Notizen fehlen';
 
   @override
   String chartNotesNotFound(int count) {

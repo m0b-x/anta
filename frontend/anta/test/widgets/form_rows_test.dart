@@ -484,6 +484,38 @@ void main() {
       expect(size.height, FormMetrics.chipTapTarget);
     });
 
+    testWidgets('a short chip takes its minimum width, its label centred; '
+        'a long one is left alone', (tester) async {
+      await tester.pumpWidget(
+        host(
+          FormChipRow(
+            chips: [
+              FormChip(
+                label: '1Y',
+                selected: false,
+                onTap: () {},
+                minWidth: 80,
+              ),
+              FormChip(
+                label: 'Count from 1',
+                selected: false,
+                onTap: () {},
+                minWidth: 80,
+              ),
+              FormChip(label: 'Count from 1', selected: false, onTap: () {}),
+            ],
+          ),
+        ),
+      );
+      final short = tester.getRect(find.byType(FormChip).at(0));
+      expect(short.width, 80);
+      expect(tester.getCenter(find.text('1Y')).dx, short.center.dx);
+      expect(
+        tester.getSize(find.byType(FormChip).at(1)).width,
+        tester.getSize(find.byType(FormChip).at(2)).width,
+      );
+    });
+
     testWidgets('a picker row is at least the row minimum', (tester) async {
       await tester.pumpWidget(
         host(FormPickerRow(label: 'Repeat', value: 'Weekly', onTap: () {})),

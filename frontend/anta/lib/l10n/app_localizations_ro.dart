@@ -4184,7 +4184,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartNoteNotFound => 'Notiță negăsită';
 
   @override
-  String get chartReadFailed => 'Notițele acestui grafic nu au putut fi citite';
+  String get chartReadFailed => 'Nu s-au putut citi notițele';
 
   @override
   String get chartNotAvailableYet => 'Încă indisponibilă';
@@ -4490,8 +4490,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartNoValuesTitle => 'Încă nicio valoare';
 
   @override
-  String get chartNoValuesLine =>
-      'Rândurile cu o dată și o valoare din notițele acestui grafic apar aici.';
+  String get chartNoValuesLine => 'Rândurile cu dată și valoare apar aici.';
 
   @override
   String get chartOnlyFutureLine =>
@@ -4501,8 +4500,10 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartNoNotesTitle => 'Încă nicio notiță';
 
   @override
-  String get chartNoNotesLine =>
-      'Adaugă notițele din care citește acest grafic.';
+  String get chartNoNotesLine => 'Adaugă notițele acestui grafic.';
+
+  @override
+  String get chartNotesMissingTitle => 'Lipsesc notițe';
 
   @override
   String chartNotesNotFound(int count) {

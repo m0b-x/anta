@@ -4113,7 +4113,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartNoteNotFound => 'Note not found';
 
   @override
-  String get chartReadFailed => 'Couldn\'t read this chart\'s notes';
+  String get chartReadFailed => 'Couldn\'t read the notes';
 
   @override
   String get chartNotAvailableYet => 'Not available yet';
@@ -4413,8 +4413,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartNoValuesTitle => 'No values yet';
 
   @override
-  String get chartNoValuesLine =>
-      'Lines with a date and a value in this chart\'s notes show here.';
+  String get chartNoValuesLine => 'Lines with a date and a value show here.';
 
   @override
   String get chartOnlyFutureLine => 'Every value found is dated after today.';
@@ -4423,7 +4422,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartNoNotesTitle => 'No notes yet';
 
   @override
-  String get chartNoNotesLine => 'Add the notes this chart reads from.';
+  String get chartNoNotesLine => 'Add the notes this chart reads.';
+
+  @override
+  String get chartNotesMissingTitle => 'Notes missing';
 
   @override
   String chartNotesNotFound(int count) {

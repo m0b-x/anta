@@ -31,6 +31,11 @@ class FormChip extends StatelessWidget {
   /// inside the chip, which grows with it.
   final bool singleLine;
 
+  /// The least the chip's body is wide, its label centred in it — for a
+  /// chip whose label is two or three letters (a chart's "1Y"), which would
+  /// otherwise be narrower than the 48 dp its target is tall.
+  final double minWidth;
+
   const FormChip({
     super.key,
     required this.label,
@@ -41,6 +46,7 @@ class FormChip extends StatelessWidget {
     this.glyph,
     this.glyphColor,
     this.singleLine = false,
+    this.minWidth = 0,
   });
 
   @override
@@ -76,7 +82,10 @@ class FormChip extends StatelessWidget {
         // there the chip is its 32 dp; past it the 48 dp target around the
         // chip still has room at 200 %, so no row moves.
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: FormMetrics.chipHeight),
+          constraints: BoxConstraints(
+            minHeight: FormMetrics.chipHeight,
+            minWidth: minWidth,
+          ),
           child: Padding(
             padding: FormMetrics.chipPadding,
             child: Center(

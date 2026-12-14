@@ -196,7 +196,7 @@ final class _ChartView {
       facts: shownFacts,
       data: data,
       loading: false,
-      message: _messageOf(chart, data, shown, notices, l10n),
+      message: _messageOf(chart, data, shown, l10n),
       notices: notices,
       values: _valuesOf(shown, shownFacts),
       sentence: seriesPlotSentence(
@@ -266,7 +266,6 @@ final class _ChartView {
     SavedChart chart,
     ChartData data,
     List<SeriesPlotSeries> series,
-    List<_Notice> notices,
     AppLocalizations l10n,
   ) {
     final noteIds = switch (chart.source) {
@@ -281,12 +280,10 @@ final class _ChartView {
       );
     }
     if (data.notesRead == 0 && data.notesLeftOut.isNotEmpty) {
+      // A fixed title: the notices under the card say which notes and why,
+      // and their labels joined here were cut at 200 % in German.
       return (
-        title: [
-          for (final notice in notices)
-            if (notice.identifier != SemanticsIds.chartNoticePattern)
-              notice.label,
-        ].join(' · '),
+        title: l10n.chartNotesMissingTitle,
         line: l10n.chartNoNotesLine,
         action: l10n.chartEdit,
         retry: false,

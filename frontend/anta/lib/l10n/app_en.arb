@@ -5124,7 +5124,7 @@
   "@chartNoteNotFound": {
     "description": "Chart setup: a note row whose note was deleted or is missing"
   },
-  "chartReadFailed": "Couldn't read this chart's notes",
+  "chartReadFailed": "Couldn't read the notes",
   "@chartReadFailed": {
     "description": "Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it"
   },
@@ -5512,7 +5512,7 @@
   "@chartNoValuesTitle": {
     "description": "Chart page: the plot's message when the chart's notes hold no value"
   },
-  "chartNoValuesLine": "Lines with a date and a value in this chart's notes show here.",
+  "chartNoValuesLine": "Lines with a date and a value show here.",
   "@chartNoValuesLine": {
     "description": "Chart page: the line under No values yet"
   },
@@ -5524,9 +5524,13 @@
   "@chartNoNotesTitle": {
     "description": "Chart page: the plot's message when the chart names no note"
   },
-  "chartNoNotesLine": "Add the notes this chart reads from.",
+  "chartNoNotesLine": "Add the notes this chart reads.",
   "@chartNoNotesLine": {
     "description": "Chart page: the line under No notes yet"
+  },
+  "chartNotesMissingTitle": "Notes missing",
+  "@chartNotesMissingTitle": {
+    "description": "Chart page: the plot's message when none of the chart's notes can be read; the notices under the card say which"
   },
   "chartNotesNotFound": "{count, plural, =1{{count} note not found} other{{count} notes not found}}",
   "@chartNotesNotFound": {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -20,6 +21,7 @@ import 'package:anta/pages/chart_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
+import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
 import 'package:anta/widgets/form_rows.dart';
 
@@ -172,6 +174,25 @@ void main() {
     expect(service.listed.single.range, ChartRange.y1);
   });
 
+  testWidgets('every range chip is as wide as its target is tall', (
+    tester,
+  ) async {
+    final robot = ChartPageRobot(tester);
+    await open(tester, state: readyOf(chart, year));
+
+    for (final id in [
+      SemanticsIds.chartRange1M,
+      SemanticsIds.chartRange3M,
+      SemanticsIds.chartRange6M,
+      SemanticsIds.chartRange1Y,
+      SemanticsIds.chartRangeAll,
+    ]) {
+      final size = tester.getSize(robot.chip(id));
+      expect(size.width, greaterThanOrEqualTo(48), reason: id);
+      expect(size.height, greaterThanOrEqualTo(48), reason: id);
+    }
+  });
+
   testWidgets('the card keeps its rect while a day is read', (tester) async {
     final robot = ChartPageRobot(tester);
     await open(tester, state: readyOf(chart, year));
@@ -216,7 +237,7 @@ void main() {
   group('the plot\'s messages', () {
     final empty = chartSeriesOf(const [], const []);
 
-    for (final (what, shown, data, title, action) in [
+    final messages = [
       (
         'no notes',
         weightChart(noteIds: const []),
@@ -237,7 +258,7 @@ void main() {
             (noteId: 'n1', title: '', problem: ChartNoteProblem.notFound),
           ],
         ),
-        '1 note not found',
+        'Notes missing',
         'Edit chart',
       ),
       (
@@ -254,7 +275,9 @@ void main() {
         'No values yet',
         'Edit chart',
       ),
-    ]) {
+    ];
+
+    for (final (what, shown, data, title, action) in messages) {
       testWidgets('$what: its words and a button that opens the setup', (
         tester,
       ) async {
@@ -282,6 +305,52 @@ void main() {
       });
     }
 
+    /// The message's own texts, each asked whether it was cut.
+    void expectNothingCut(WidgetTester tester) {
+      final texts = find.descendant(
+        of: find.byType(SeriesPlotMessage),
+        matching: find.byType(RichText),
+      );
+      expect(texts, findsAtLeastNWidgets(2));
+      for (final paragraph in tester.renderObjectList<RenderParagraph>(texts)) {
+        expect(
+          paragraph.didExceedMaxLines,
+          isFalse,
+          reason: paragraph.text.toPlainText(),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    for (final locale in const [Locale('de'), Locale('ro')]) {
+      for (final (what, shown, data, _, _) in messages) {
+        testWidgets('$what in ${locale.languageCode} at 200 %: no word of the '
+            'message is cut', (tester) async {
+          await open(
+            tester,
+            state: readyOf(shown, data),
+            shown: shown,
+            locale: locale,
+            scale: 2.0,
+          );
+
+          expectNothingCut(tester);
+        });
+      }
+
+      testWidgets('a failed read in ${locale.languageCode} at 200 %: no word '
+          'of the message is cut', (tester) async {
+        await open(
+          tester,
+          state: ChartFailed(chart: chart, range: chart.range, stamp: 1),
+          locale: locale,
+          scale: 2.0,
+        );
+
+        expectNothingCut(tester);
+      });
+    }
+
     testWidgets('nothing in the range: the plot says so, with no button', (
       tester,
     ) async {
@@ -304,7 +373,7 @@ void main() {
         state: ChartFailed(chart: chart, range: chart.range, stamp: 1),
       );
 
-      expect(find.text("Couldn't read this chart's notes"), findsOneWidget);
+      expect(find.text("Couldn't read the notes"), findsOneWidget);
       await tester.tap(robot.byId(SemanticsIds.chartPlotAction));
       await flush(tester);
 

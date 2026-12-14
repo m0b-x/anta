@@ -7048,7 +7048,7 @@ abstract class AppLocalizations {
   /// Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t read this chart\'s notes'**
+  /// **'Couldn\'t read the notes'**
   String get chartReadFailed;
 
   /// Chart setup: caption of a note row whose text has not arrived on this phone yet
@@ -7472,7 +7472,7 @@ abstract class AppLocalizations {
   /// Chart page: the line under No values yet
   ///
   /// In en, this message translates to:
-  /// **'Lines with a date and a value in this chart\'s notes show here.'**
+  /// **'Lines with a date and a value show here.'**
   String get chartNoValuesLine;
 
   /// Chart page: the line under No values yet when every value is dated after today
@@ -7490,8 +7490,14 @@ abstract class AppLocalizations {
   /// Chart page: the line under No notes yet
   ///
   /// In en, this message translates to:
-  /// **'Add the notes this chart reads from.'**
+  /// **'Add the notes this chart reads.'**
   String get chartNoNotesLine;
+
+  /// Chart page: the plot's message when none of the chart's notes can be read; the notices under the card say which
+  ///
+  /// In en, this message translates to:
+  /// **'Notes missing'**
+  String get chartNotesMissingTitle;
 
   /// Chart page notice: notes the chart names that are gone or cannot be read here
   ///
