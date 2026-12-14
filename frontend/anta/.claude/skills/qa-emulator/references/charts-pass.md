@@ -1,0 +1,33 @@
+# The charts pass
+
+Reference, not rules — the two saved suites of the note charts (issue #2, `docs/note-charts-roadmap.md`), as first run green on 2026-12-14 on `emulator-5556`.
+
+```
+$q pass charts -d emulator-5556         # 7 flows, a fresh charts.json seed before each: ≈ 100 s
+$q pass charts_large -d emulator-5556   # 1 flow over a 306,000-character note: ≈ 40 s
+```
+
+## The fixtures
+
+- `tool/qa/fixtures/charts.json` — three notes in a folder "Body log" and two charts, seeded through `BackupService.importFromJson`, so the pass also proves that a backup's `charts` restore onto an empty database with their notes. **Weight** (`qa-chart-weight`, one value by the label `kg`, goal 90, opens on 1Y): a note of 335 lines `- [x] dd.mm.yyyy :NN.Nkg`, the newest today at 92.5, the third day back missing on purpose, a gap of weeks in the summer. **Measurements** (`qa-chart-measurements`): chest and waist. The third note, "No numbers", is prose with no value, for the "nothing found" door.
+- `tool/qa/fixtures/charts_large.json` — one note of some 306,000 characters with 400 dated lines (`- dd.mm.yyyy load NN.Nkg`, one a day, the newest today) and the chart "Long log" (`qa-chart-long-log`).
+- Dates are placeholders resolved at seed time against the host's clock (`tool/qa/src/placeholders.dart`): `{{dmy±N}}` (`14.12.2026`, what the notes hold), `{{epochday±N}}` (the day number in a Values row's id), `{{shortdate±N}}` (`Dec 14, 2026`, a preview row), `{{monthyear±N}}` (`DECEMBER 2026`, a Values header). Never run either suite across local midnight.
+
+## The flows (`tool/qa/flows/charts/`)
+
+`00_list` the drawer's Charts row and the list · `01_chart` Weight's page: chips, a read day, Values, a row opens the note · `02_create` a chart made from the list, its value's preview · `03_owner_line` the owner's line reads as one point a line (the preview's five newest rows, the missed day absent, "335 values") · `04_edit_delete` the row menu: rename, move, delete, the empty list · `05_doors` the Chart action in the editor's menu and in the row sheet · `06_page_edit` the page's Edit and its goal. `charts_large/07_large` brackets the open, the five chips and two cursor drags with `perf start` / `perf stop`.
+
+## Ids
+
+`drawer-charts`, `charts-title`, `charts-list`, `chart-row-<chartId>`, `chart-row-menu-<chartId>` and the menu's `chart-menu-edit|rename|up|down|delete`; on a chart's page `chart-body`, `chart-range-1m|3m|6m|1y|all`, `chart-plot`, `chart-readout-latest` (the read day's close button — present only while a day is read), `chart-values`, `chart-value-<epochDay>`, `chart-edit`, `chart-more`; the sheets `chart-setup-*` and `chart-value-*`; the doors `note-menu-chart`, `note-row-chart`. The catalogue is the chart block of `lib/constants/semantics_ids.dart`.
+
+## Facts and traps
+
+- **A chip's selection is not readable by a step** (`expect` checks presence only): the plot's spoken sentence names the range ("Weight, 1 year. Latest …"), so a flow checks a chip through it.
+- **A Values row opens its note at the top, not at the value's line** (record BB). A flow that expects the tapped day's line fails on any note longer than a screen: expect the note's first lines.
+- **The saved flows shoot light, English, 1.0 only, and never the several-series chart's page**: the dark, `de` / `ro` and 2.0 shots of a look are hand-driven (`qa set theme=dark locale=de text-scale=2.0`, then `shot`), on the `charts.json` seed.
+- **A date as an `--absent` target carries a comma** (`Dec 11, 2026`). `expect --absent` kept splitting at commas until 2026-12-14 and then matched " 2026" on every dated row; it no longer splits.
+- **The cursor drags of `07_large` are fleet screen points** (1280 × 2856, density 2.625): y 1000 px is inside the plot's band; on another screen move both points onto the plot's row.
+- **A value's sheet sits on the setup sheet**: `key back` there returns to the setup ("Edit chart", ✕, Save), not to the page — close each by its own ✕ (`chart-value-close`, then `chart-setup-close`); an untouched sheet never asks.
+- **What the `perf` line of `07_large` can and cannot say.** On the QA build on this emulator an ordinary page push already has build frames of 40–50 ms and raster over 16.7 ms on a third of its frames (the Charts list's push, measured 2026-12-14: 10–12 frames, 5–6 over). Measured the same day: the 306 K note's chart opens with the same frames as the 335-line one (first open build max 106 ms against 98, second open 58 against 58); a cursor drag across a year builds in 5.3 ms at p50 and 13.2 ms at worst, raster 1.9 ms at p50 with 9 of 112 frames over; a chip has one build frame near 40 ms. So the line shows that size adds nothing and that a drag stays inside a frame's build budget; it cannot show "no dropped frame", which this emulator does not give any page.
+- A system dialog of the guest ("Bluetooth keeps stopping") once sat over a pass's screenshots; the flows passed under it. Take one `shot` before a pass whose pictures matter and send `key back` if it is there.
