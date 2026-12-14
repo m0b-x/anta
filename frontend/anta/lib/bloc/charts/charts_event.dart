@@ -1,0 +1,59 @@
+import 'dart:async';
+
+import 'package:equatable/equatable.dart';
+
+import '../../models/saved_chart.dart';
+
+/// What the Charts list is asked for (`docs/note-charts-roadmap.md` §4.6).
+/// No event of it reads a note: a row is the chart's name and what it reads
+/// (N).
+sealed class ChartsEvent extends Equatable {
+  const ChartsEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// The page has opened: list what the store holds.
+final class ChartsOpened extends ChartsEvent {
+  const ChartsOpened();
+}
+
+/// The setup sheet handed a new chart back. [done] answers once with the
+/// chart as the store listed it, or null for a refusal — the store is full,
+/// or the draft cannot be stored as a payload this build reads back — so the
+/// page says the outcome it got; it is no part of the event's identity.
+final class ChartsCreateRequested extends ChartsEvent {
+  final SavedChart draft;
+  final Completer<SavedChart?>? done;
+
+  const ChartsCreateRequested(this.draft, {this.done});
+
+  @override
+  List<Object?> get props => [draft];
+}
+
+/// A row's rename, already trimmed to the store's rules by the sheet that
+/// took it; [done] answers whether the store took it.
+final class ChartsRenameRequested extends ChartsEvent {
+  final String id;
+  final String name;
+  final Completer<bool>? done;
+
+  const ChartsRenameRequested(this.id, this.name, {this.done});
+
+  @override
+  List<Object?> get props => [id, name];
+}
+
+/// A row's delete, already confirmed on the page. The one write a chart
+/// made by a newer version takes (Z); [done] as [ChartsRenameRequested]'s.
+final class ChartsDeleteRequested extends ChartsEvent {
+  final String id;
+  final Completer<bool>? done;
+
+  const ChartsDeleteRequested(this.id, {this.done});
+
+  @override
+  List<Object?> get props => [id];
+}
