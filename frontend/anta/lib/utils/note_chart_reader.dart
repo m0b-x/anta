@@ -113,7 +113,7 @@ abstract final class NoteChartReader {
         // read off the blanked line and never off `folded`.
         final line = _blanked(folded, spans);
         final found = NoteChartDates.findIn(line, monthFirst: monthFirst);
-        final day = dates.lineDay(line, found, reads: true);
+        final day = dates.lineDay(line, found, reads: true, shape: folded);
         if (_hasDigit(line)) {
           String? dateless;
           String? kept;

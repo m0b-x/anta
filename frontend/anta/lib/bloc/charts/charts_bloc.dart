@@ -87,12 +87,14 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     });
   }
 
-  /// The answers a press is still waiting for, each able to refuse itself.
+  /// The presses whose handler has not started, each able to refuse itself.
   /// A sheet awaits its [Completer] with a spinner up and no way back, so
   /// every path out of this bloc answers it: a store that never resolved, a
   /// write that threw, and a close — `oneAtATime` drops the events that have
-  /// not started, and theirs would never run at all.
-  final Set<void Function()> _unanswered = {};
+  /// not started, and theirs would never run at all. A handler that has
+  /// started answers its own press when its write returns, so a close during
+  /// a write that worked never reports it as failed.
+  final Map<ChartsEvent, void Function()> _unanswered = Map.identity();
 
   /// A press after [close] is answered with its refusal and dropped, never
   /// thrown: a sheet that outlived its page still gets its answer.
@@ -104,15 +106,15 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     }
     switch (event) {
       case ChartsCreateRequested(:final done):
-        _track<SavedChart?>(done, null);
+        _track<SavedChart?>(event, done, null);
       case ChartsRenameRequested(:final done):
-        _track<bool>(done, false);
+        _track<bool>(event, done, false);
       case ChartsDeleteRequested(:final done):
-        _track<bool>(done, false);
+        _track<bool>(event, done, false);
       case ChartsReorderRequested(:final done):
-        _track<bool>(done, false);
+        _track<bool>(event, done, false);
       case ChartsSaveRequested(:final done):
-        _track<ChartWriteOutcome?>(done, null);
+        _track<ChartWriteOutcome?>(event, done, null);
       case ChartsOpened():
       case ChartsStoreChanged():
         break;
@@ -123,7 +125,7 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
   @override
   Future<void> close() async {
     _closing = true;
-    for (final refuse in _unanswered.toList(growable: false)) {
+    for (final refuse in _unanswered.values.toList(growable: false)) {
       refuse();
     }
     _unanswered.clear();
@@ -131,11 +133,10 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     return super.close();
   }
 
-  void _track<T>(Completer<T>? done, T refusal) {
+  void _track<T>(ChartsEvent event, Completer<T>? done, T refusal) {
     if (done == null || done.isCompleted) return;
-    void refuse() => _answer(done, refusal);
-    _unanswered.add(refuse);
-    done.future.whenComplete(() => _unanswered.remove(refuse));
+    _unanswered[event] = () => _answer(done, refusal);
+    done.future.whenComplete(() => _unanswered.remove(event));
   }
 
   /// [done] answered once, never twice: a close may have refused it already.
@@ -144,6 +145,9 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
   }
 
   Future<void> _onEvent(ChartsEvent event, Emitter<ChartsState> emit) async {
+    // Started: from here this handler answers the press itself. An emit
+    // after a close lands on the emitter the close cancelled, which drops it.
+    _unanswered.remove(event);
     if (event is ChartsStoreChanged) {
       if (!_opened) return;
       _ready = _again(_ready);

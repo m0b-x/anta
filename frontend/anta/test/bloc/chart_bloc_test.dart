@@ -31,6 +31,9 @@ class _FakeChartData implements ChartDataService {
 
   void announce(Set<String> noteIds) => _notes.add(noteIds);
 
+  /// Whether any bloc still listens for note changes.
+  bool get listened => _notes.hasListener;
+
   @override
   Duration get debounce => const Duration(milliseconds: 1);
 
@@ -208,6 +211,26 @@ void main() {
 
       expect(data.reads, hasLength(1));
       expect(bloc.state, isA<ChartReady>());
+    });
+
+    test('a page closed as it opens leaves no subscription behind', () async {
+      await bloc.close();
+      await pumpEventQueue();
+      expect(data.listened, isFalse);
+
+      for (final microtasks in [0, 1, 2]) {
+        bloc = ChartBloc(chart: chartOf(), data: () => data);
+        for (var i = 0; i < microtasks; i++) {
+          await Future<void>.microtask(() {});
+        }
+        await bloc.close();
+        await pumpEventQueue();
+        expect(
+          data.listened,
+          isFalse,
+          reason: 'closed $microtasks microtasks after it was built',
+        );
+      }
     });
   });
 

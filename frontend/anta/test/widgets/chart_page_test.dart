@@ -154,6 +154,30 @@ void main() {
     expect(find.text('DECEMBER 2026'), findsOneWidget);
   });
 
+  for (final locale in const [Locale('en'), Locale('de')]) {
+    testWidgets('at 2.0 in ${locale.languageCode}, a series without a goal '
+        'keeps the card\'s rect when its data lands', (tester) async {
+      final robot = ChartPageRobot(tester);
+      final noGoal = weightChart(
+        series: const [ChartSeries(name: 'Weight', key: 'kg')],
+      );
+      await open(
+        tester,
+        state: ChartLoading(chart: noGoal, range: noGoal.range),
+        shown: noGoal,
+        locale: locale,
+        scale: 2.0,
+      );
+      final loading = robot.cardRect;
+
+      chartBloc.show(readyOf(noGoal, year));
+      await flush(tester);
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(robot.cardRect, loading);
+    });
+  }
+
   testWidgets('each chip sends its range and clears the read day', (
     tester,
   ) async {
@@ -606,6 +630,45 @@ void main() {
     await tester.tap(robot.valueRow(chartToday - 1));
     await tester.pump();
     expect(opened.single.noteId, 'n2');
+  });
+
+  testWidgets('a read redefined under the page draws what was read until the '
+      'new one lands, never old numbers under a new name', (tester) async {
+    final both = weightChart(
+      name: 'Body',
+      series: const [
+        ChartSeries(name: 'Weight', key: 'kg'),
+        ChartSeries(name: 'Chest', key: 'chest', colour: 1, goal: 100),
+      ],
+    );
+    final onlyChest = weightChart(
+      name: 'Chest only',
+      series: const [ChartSeries(name: 'Chest', key: 'chest', goal: 100)],
+    );
+    final ready = readyOf(
+      both,
+      chartDataOf([
+        chartSeriesOf([chartToday], [92.5]),
+        chartSeriesOf([chartToday], [108]),
+      ]),
+    );
+    await open(tester, state: ready, shown: both);
+
+    chartBloc.show(
+      ChartLoading(chart: onlyChest, range: onlyChest.range, previous: ready),
+    );
+    await flush(tester);
+
+    final plotted = tester.widget<SeriesPlot>(find.byType(SeriesPlot)).series;
+    expect([for (final one in plotted) one.name], ['Weight', 'Chest']);
+    for (final one in plotted) {
+      expect(
+        one.data.values,
+        one.name == 'Chest' ? [108] : [92.5],
+        reason: one.name,
+      );
+    }
+    expect(find.text('Chest only'), findsOneWidget, reason: 'the title moves');
   });
 
   group('several series', () {

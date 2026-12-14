@@ -510,12 +510,19 @@ final class NoteChartDateState {
   /// and still reads its own date, but it neither opens nor ends a block, so
   /// the block in force on either side of a fence is the one the read lines
   /// set.
+  ///
+  /// [shape] is the line as the note shows it when [folded] is a copy with
+  /// its hidden spans blanked: whether the line is blank or a heading is
+  /// judged on it, so a struck value or a `%%` comment alone on a line does
+  /// not end the block under it. The dates stay [folded]'s, whose positions
+  /// are the same.
   int? lineDay(
     String folded,
     List<NoteChartDate> dates, {
     required bool reads,
+    String? shape,
   }) {
-    final heading = MarkdownLineShape.headingAt(folded);
+    final heading = MarkdownLineShape.headingAt(shape ?? folded);
     if (heading != null) {
       if (reads) _block = null;
       final own = NoteChartDates.firstWithin(
@@ -532,7 +539,7 @@ final class NoteChartDateState {
       }
       return own?.day ?? _headingDay;
     }
-    if (MarkdownChunker.isBlankLine(folded)) {
+    if (MarkdownChunker.isBlankLine(shape ?? folded)) {
       if (reads) _block = null;
       return null;
     }

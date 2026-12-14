@@ -290,12 +290,22 @@ class _OneSeries extends StatelessWidget {
           Text(words.toGoalOf(words.value(goal)), style: caption),
       ],
     );
-    final templateMean = average && hasValue
-        ? _dayAverage(data, latestIndex)
-        : null;
-    final template = templateMean == null
-        ? words.date(endDay)
-        : words.readingAverage(words.date(endDay), words.value(templateMean));
+    // With the average on, the template is the long caption with or without
+    // a value: laid out as the bare date while the notes are read, it grew
+    // the card by a caption line when the data landed (L20). A mean written
+    // longer than the stand-in is laid out as itself.
+    final String template;
+    if (average) {
+      final mean = hasValue ? _dayAverage(data, latestIndex) : null;
+      final standIn = words.value(ChartMetrics.readoutTemplateMean);
+      final written = mean == null ? standIn : words.value(mean);
+      template = words.readingAverage(
+        words.date(endDay),
+        written.length > standIn.length ? written : standIn,
+      );
+    } else {
+      template = words.date(endDay);
+    }
     final captionBlock = LayoutBuilder(
       builder: (context, constraints) {
         final lines = _lineCount(context, template, caption, constraints);

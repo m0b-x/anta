@@ -4428,7 +4428,7 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String chartNewFull(int count) {
-    return 'Cel mult $count grafice';
+    return 'Cel mult $count de grafice';
   }
 
   @override

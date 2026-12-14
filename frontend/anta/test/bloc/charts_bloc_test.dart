@@ -28,6 +28,9 @@ class _FakeChartService implements ChartService {
   /// Holds a reorder's write open until completed.
   Completer<void>? reorderGate;
 
+  /// Holds a create's write open until completed.
+  Completer<void>? createGate;
+
   final StreamController<void> announced = StreamController<void>.broadcast();
 
   @override
@@ -42,6 +45,7 @@ class _FakeChartService implements ChartService {
   @override
   Future<SavedChart?> create(SavedChart draft) async {
     created.add(draft);
+    await createGate?.future;
     if (failure != null) throw failure!;
     final made = createAnswer;
     if (made != null) listed = [...listed, made];
@@ -293,6 +297,28 @@ void main() {
     expect(await created.future, isNull);
     expect(await renamed.future, isFalse);
     expect(await deleted.future, isFalse);
+  });
+
+  test('a close during a write that works answers its success', () async {
+    await open();
+    service.createGate = Completer<void>();
+    final made = chartOf('draft');
+    service.createAnswer = made;
+    final created = Completer<SavedChart?>();
+
+    bloc.add(ChartsCreateRequested(made, done: created));
+    await pumpEventQueue();
+    expect(service.created, hasLength(1), reason: 'the write is running');
+
+    await bloc.close();
+    service.createGate!.complete();
+    await pumpEventQueue();
+
+    // The setup sheet would say "Couldn't save the chart" over a chart that
+    // exists.
+    expect(await created.future, made);
+    expect(service.created, hasLength(1));
+    expect([for (final one in service.listed) one.id], ['c1', 'draft']);
   });
 
   group('a change the store announces', () {

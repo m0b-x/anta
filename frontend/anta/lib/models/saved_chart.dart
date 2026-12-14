@@ -396,8 +396,8 @@ class SavedChart extends Equatable {
   }
 
   /// An unknown or absent range is no fault of the row's: it is where the
-  /// chart opens, and the page writes another one the moment a chip is
-  /// tapped.
+  /// chart opens, and the setup sheet writes a known one the next time the
+  /// chart is saved — a chip on the page only changes the view.
   static ChartRange _decodeRange(Object? raw) {
     for (final value in ChartRange.values) {
       if (value.name == raw) return value;

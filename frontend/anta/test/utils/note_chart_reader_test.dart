@@ -71,11 +71,17 @@ void main() {
         labelled('kg'),
       );
       expect(
+        valuesOf(read),
+        [92.5, 93.1],
+        reason:
+            'every value on a line counts and the fold picks (§4.4, K); the '
+            "second date's digits are never a value",
+      );
+      expect(
         daysOf(read),
         everyElement(dayOf(2026, 12, 13)),
-        reason: 'the parenthetical is a note about another day, not a point',
+        reason: "a line's day is its first date, so the second dates nothing",
       );
-      expect(valuesOf(read), isNot(contains(2026)));
     });
 
     test('a year is never a weight', () {
@@ -374,6 +380,27 @@ date: 13.12.2026
         expect(read.readings.readings, isEmpty, reason: line);
         expect(read.linesWithoutDate, 1, reason: line);
       }
+    });
+
+    test('a struck or comment-only line does not end a block date', () {
+      // The line is hidden from the reading, not from the note: it is not
+      // blank, so the value under it stays on the block's day.
+      for (final middle in [
+        '  ~~93.0kg~~',
+        '  %% old scale %%',
+        '  `93.0kg`',
+      ]) {
+        final read = readOne('- 13.12.2026\n$middle\n  92.5kg', labelled('kg'));
+        expect(valuesOf(read), [92.5], reason: middle);
+        expect(daysOf(read), [dayOf(2026, 12, 13)], reason: middle);
+        expect(read.linesWithoutDate, 0, reason: middle);
+      }
+    });
+
+    test('a truly blank line still ends a block date', () {
+      final read = readOne('- 13.12.2026\n\n  92.5kg', labelled('kg'));
+      expect(read.readings.readings, isEmpty);
+      expect(read.linesWithoutDate, 1);
     });
   });
 

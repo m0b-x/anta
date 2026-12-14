@@ -29,6 +29,7 @@ typedef _ValuesEntry = ({
 final class _ChartView {
   _ChartView._({
     required this.state,
+    required this.chart,
     required this.l10n,
     required this.series,
     required this.startDay,
@@ -69,7 +70,10 @@ final class _ChartView {
   final DateFormat fullDate;
   final DateFormat monthLabel;
 
-  SavedChart get chart => state.chart;
+  /// The chart whose read is drawn: [state]'s own, except while a refold
+  /// keeps a read made under an earlier definition. The page's title reads
+  /// [state] instead.
+  final SavedChart chart;
 
   /// The read a state draws: its own, or the one a refold keeps.
   static ChartReady? _drawnOf(ChartState state) => switch (state) {
@@ -92,6 +96,7 @@ final class _ChartView {
   /// This view, answering for [state] ([_drawsAs]).
   _ChartView _as(ChartState state) => _ChartView._(
     state: state,
+    chart: chart,
     l10n: l10n,
     series: series,
     startDay: startDay,
@@ -106,18 +111,16 @@ final class _ChartView {
   );
 
   /// A refold keeps what was drawn ([ChartLoading.previous]): the plot the
-  /// person is looking at is not blanked while the notes are read again.
+  /// person is looking at is not blanked while the notes are read again. It
+  /// is drawn as it was read — series, names, colours and goals from the
+  /// chart that read it — since an edit or a sync may have removed, moved or
+  /// rekeyed a series, and the old numbers would stand under the new names.
   factory _ChartView.of(ChartState state, AppLocalizations l10n) {
     return switch (state) {
-      ChartLoading(previous: final previous?) => _ready(
-        state,
-        previous.data,
-        previous.facts,
-        l10n,
-      ),
+      ChartLoading(previous: final previous?) => _ready(state, previous, l10n),
       ChartLoading() => _empty(state, l10n, loading: true),
       ChartFailed() => _empty(state, l10n, loading: false),
-      ChartReady(:final data, :final facts) => _ready(state, data, facts, l10n),
+      ChartReady() => _ready(state, state, l10n),
     };
   }
 
@@ -146,6 +149,7 @@ final class _ChartView {
     final today = chartDayOfDate(DateTime.now());
     return _ChartView._(
       state: state,
+      chart: state.chart,
       l10n: l10n,
       series: _seriesOf(state.chart, null),
       startDay: chartRangeFirstDay(state.range, today) ?? today,
@@ -167,13 +171,13 @@ final class _ChartView {
     );
   }
 
+  /// [state] drawing [drawn]: its own read, or the one a refold keeps.
   static _ChartView _ready(
     ChartState state,
-    ChartData data,
-    List<ChartRangeFacts> facts,
+    ChartReady drawn,
     AppLocalizations l10n,
   ) {
-    final chart = state.chart;
+    final ChartReady(:chart, :data, :facts, :range) = drawn;
     final series = _seriesOf(chart, data);
     final count = math.min(series.length, facts.length);
     final shown = series.sublist(0, count);
@@ -189,10 +193,11 @@ final class _ChartView {
     final notices = _noticesOf(chart, data, l10n);
     return _ChartView._(
       state: state,
+      chart: chart,
       l10n: l10n,
       series: shown,
       startDay:
-          chartRangeFirstDay(state.range, today) ??
+          chartRangeFirstDay(range, today) ??
           math.min(first ?? today, today - ChartMetrics.allRangeMinDays),
       endDay: today,
       facts: shownFacts,
@@ -205,7 +210,7 @@ final class _ChartView {
         series: shown,
         facts: shownFacts,
         words: chartWordsOf(l10n),
-        speech: chartSpeechOf(l10n, state.range),
+        speech: chartSpeechOf(l10n, range),
       ),
     );
   }

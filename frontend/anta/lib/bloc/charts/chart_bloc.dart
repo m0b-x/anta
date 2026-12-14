@@ -69,6 +69,11 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   ChartDataService? _data;
   StreamSubscription<Set<String>>? _notesSub;
 
+  /// Set synchronously by [close]: `isClosed` turns true only once the
+  /// bloc's own close has drained, so a resolve that lands in between would
+  /// subscribe after [close] cancelled.
+  bool _closing = false;
+
   /// The live reader, subscribed to on the way out.
   Future<ChartDataService?> _resolve() async {
     final ChartDataService data;
@@ -78,9 +83,12 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       debugPrint('[ChartBloc] No reader: $e\n$st');
       return null;
     }
-    if (isClosed) return data;
+    if (_closing) return data;
     if (!identical(data, _data)) {
       await _notesSub?.cancel();
+      // [close] may have run during the cancel, and it cancelled only what
+      // was held then.
+      if (_closing) return data;
       _data = data;
       _notesSub = data.notesChanged.listen(
         (notes) {
@@ -100,6 +108,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
 
   @override
   Future<void> close() {
+    _closing = true;
     _notesSub?.cancel();
     return super.close();
   }

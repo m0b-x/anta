@@ -236,9 +236,11 @@ class ChartDataService {
   /// An unreadable chart is never read — it has no definition this build
   /// could read (Z) — and answers as a chart with no note does.
   ///
-  /// A second ask for the same chart while the first is still reading waits
-  /// on that one: the page and the setup's preview ask within a frame of
-  /// each other, and the pass they would both start is the dear one.
+  /// A second ask for the same pass ([_passKey]) while the first is still
+  /// reading waits on that one, so the dear scan runs once — two pages on one
+  /// chart, or a preview asked again before its read lands. The page and a
+  /// setup's preview never share one: the preview reads under its own id
+  /// ([_previewId]).
   Future<ChartData> read(SavedChart chart) {
     final today = chartDayOfDate(_clock());
     if (!chart.isReadable || chart.series.isEmpty) {

@@ -214,6 +214,11 @@ abstract final class ChartMetrics {
   /// Between the readout's caption block and the plot's top.
   static const double readoutPlotGap = 8;
 
+  /// The mean the readout's caption template is laid out with before there
+  /// is one: as wide as a weight or a measurement in the hundreds is written,
+  /// so the caption block keeps its height when the data lands (L20).
+  static const double readoutTemplateMean = 888.8;
+
   /// Above and below the facts, under the card's hairline.
   static const double factsPaddingVertical = 10;
 

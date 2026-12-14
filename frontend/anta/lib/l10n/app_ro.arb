@@ -1265,7 +1265,7 @@
   "chartSpokenFacts": "Schimbare {change}. Minim {low}. Maxim {high}. Medie {average}.",
   "chartSpokenGoal": "Țintă {goal}, mai sunt {distance}.",
   "chartSpokenEmpty": "{name}, {range}. Nicio valoare.",
-  "chartNewFull": "Cel mult {count} grafice",
+  "chartNewFull": "Cel mult {count} de grafice",
   "chartActions": "Acțiuni pentru grafic",
   "chartReorder": "Reordonează {name}",
   "chartNotes": "{count, plural, one{{count} notiță} few{{count} notițe} other{{count} de notițe}}",
