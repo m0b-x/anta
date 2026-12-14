@@ -5,6 +5,7 @@ import 'markdown_callout_syntax.dart';
 import 'markdown_chunker.dart';
 import 'markdown_line_shape.dart';
 import 'markdown_list_syntax.dart';
+import 'note_chart_date_format.dart';
 
 /// One date found on a folded line: the span it takes on that line and the
 /// civil day it names (`docs/note-charts-roadmap.md` §4.3).
@@ -61,10 +62,20 @@ abstract final class NoteChartDates {
   /// date and read back — between [minYear] and [maxYear], written with a
   /// year, and touching no letter and no digit on either side and no further
   /// separator-and-digit: so `192.168.1.10`, `v1.2.2026` and a rep scheme
-  /// `10-10-10` hold none. [monthFirst] is the chart's own order (L), which
-  /// only a bare `d/M` or `d-M` follows; a dotted date is always day first,
-  /// and either way a reading that is no real day gives way to the other.
-  static List<NoteChartDate> findIn(String folded, {required bool monthFirst}) {
+  /// `10-10-10` hold none.
+  ///
+  /// With the chart's [format] only that format's matches are dates (§11,
+  /// BS). Without one — "Any date" — a numeric date is day first, the other
+  /// reading taken where that is no real day, and a two-digit year, dotted or
+  /// with `/`, is read only where the date opens its line (BU): mid-line,
+  /// `3/12/20` is more often three sets of twelve at twenty. Dotted, it
+  /// takes two digits for the day and for the month too: `3.10.60` opening
+  /// a list item is a set.
+  static List<NoteChartDate> findIn(
+    String folded, {
+    NoteChartDateFormat? format,
+  }) {
+    if (format != null) return _formattedIn(folded, format);
     List<NoteChartDate>? found;
     final n = folded.length;
     var i = 0;
@@ -82,15 +93,44 @@ abstract final class NoteChartDates {
         i = _runEnd(folded, i, digit);
         continue;
       }
-      final date = digit
-          ? _numericAt(folded, i, monthFirst)
-          : _monthFirstAt(folded, i);
+      final date = digit ? _numericAt(folded, i) : _monthFirstAt(folded, i);
       if (date != null) {
         (found ??= <NoteChartDate>[]).add(date);
         i = date.end;
         continue;
       }
       i = _runEnd(folded, i, digit);
+    }
+    return found ?? const [];
+  }
+
+  /// [findIn] under a chart's own format: the same one pass, a run touched
+  /// on its left skipped whole, since the edges rule refuses any start
+  /// inside it.
+  static List<NoteChartDate> _formattedIn(
+    String folded,
+    NoteChartDateFormat format,
+  ) {
+    List<NoteChartDate>? found;
+    final n = folded.length;
+    var i = 0;
+    while (i < n) {
+      final unit = folded.codeUnitAt(i);
+      final digit = _isDigit(unit);
+      final word = digit || _isLetter(unit);
+      if (word && i > 0 && _isWordAt(folded, i - 1)) {
+        i = _runEnd(folded, i, digit);
+        continue;
+      }
+      if (format.mayStartWith(unit)) {
+        final date = format.matchAt(folded, i);
+        if (date != null) {
+          (found ??= <NoteChartDate>[]).add(date);
+          i = date.end;
+          continue;
+        }
+      }
+      i = word ? _runEnd(folded, i, digit) : i + 1;
     }
     return found ?? const [];
   }
@@ -109,7 +149,8 @@ abstract final class NoteChartDates {
   }
 
   /// The date that opens [folded] — after its quote markers, then its list
-  /// or task marker, then an optional weekday — or null when none does. A
+  /// or task marker, then a table's leading pipe and emphasis markers, then
+  /// an optional weekday — or null when none does. A
   /// line's own date opens it only there; anywhere else it is that line's
   /// alone and sets no block (§4.3, V).
   ///
@@ -120,35 +161,88 @@ abstract final class NoteChartDates {
   /// Romanian.
   static NoteChartDate? openingDate(String folded, List<NoteChartDate> dates) {
     if (dates.isEmpty) return null;
+    final first = dates.first;
+    return _opensLineAt(folded, first.start) ? first : null;
+  }
+
+  /// Where a two-digit year is read under "Any date" (BU): a date at [at]
+  /// that opens [folded] as [openingDate] means it, or, on a heading, one
+  /// that starts the heading's text after an optional weekday.
+  static bool _opensLineOrHeadingAt(String folded, int at) {
+    final heading = MarkdownLineShape.headingAt(folded);
+    if (heading == null) return _opensLineAt(folded, at);
+    return _opensAt(folded, _blanksEnd(folded, heading.contentStart), at);
+  }
+
+  /// Whether a date starting at [at] opens [folded]: after its quote
+  /// markers, then a quoted heading's `#` run or its list or task marker,
+  /// then a table's leading pipe and emphasis markers, then an optional
+  /// weekday.
+  static bool _opensLineAt(String folded, int at) {
     final quote = MarkdownCalloutSyntax.quoteMarkers(folded);
     final quoted = _blanksEnd(folded, quote?.contentStart ?? 0);
-    final first = dates.first;
     // A date that starts the line's content opens it whatever the list
     // grammar makes of the line: `13. Dezember 2026` is German's natural
     // form, and `13. ` is also an ordered-list marker, whose content would
     // begin after the date's own day.
-    if (first.start == quoted) return first;
+    if (at == quoted || at == _pastMarkers(folded, quoted)) return true;
     var start = quoted;
     final rest = start == 0 ? folded : folded.substring(start);
-    final item = MarkdownListSyntax.parse(rest);
-    if (item != null) start = _blanksEnd(folded, start + item.contentStart);
-    if (first.start == start) return first;
+    // `> ## 13.12.26` is no heading to the date state, which reads headings
+    // unquoted, but its date opens the line as an unquoted heading's does.
+    final heading = quote == null ? null : MarkdownLineShape.headingAt(rest);
+    if (heading != null) {
+      start = _blanksEnd(folded, start + heading.contentStart);
+    } else {
+      final item = MarkdownListSyntax.parse(rest);
+      if (item != null) start = _blanksEnd(folded, start + item.contentStart);
+    }
+    return _opensAt(folded, start, at);
+  }
+
+  /// Whether a date at [at] opens the content that starts at [start]: there,
+  /// past a table's leading pipe and emphasis markers, or past a weekday
+  /// after them.
+  static bool _opensAt(String folded, int start, int at) {
+    if (at == start) return true;
+    final past = _pastMarkers(folded, start);
+    return at == past || at == _pastWeekday(folded, past);
+  }
+
+  /// Past one table pipe at [start] with the blanks after it, then a run of
+  /// emphasis markers: `| 13.12.26 |` and `**13.12.26**` are dated rows,
+  /// written the way a note dresses a date up.
+  static int _pastMarkers(String folded, int start) {
+    var at = start;
+    if (at < folded.length && folded.codeUnitAt(at) == _kPipe) {
+      at = _blanksEnd(folded, at + 1);
+    }
+    while (at < folded.length &&
+        (folded.codeUnitAt(at) == _kStar ||
+            folded.codeUnitAt(at) == _kUnderscore)) {
+      at++;
+    }
+    return at;
+  }
+
+  /// Past the weekday that starts at [start], its optional `.` and `,` and
+  /// the blanks after them, or `-1` when no weekday starts there.
+  static int _pastWeekday(String folded, int start) {
     final nameEnd = _lettersEnd(folded, start);
-    if (nameEnd == start) return null;
-    if (!_weekdays.contains(folded.substring(start, nameEnd))) return null;
+    if (nameEnd == start) return -1;
+    if (!_weekdays.contains(folded.substring(start, nameEnd))) return -1;
     var after = nameEnd;
     if (after < folded.length && folded.codeUnitAt(after) == _kDot) after++;
     if (after < folded.length && folded.codeUnitAt(after) == _kComma) after++;
-    after = _blanksEnd(folded, after);
-    return first.start == after ? first : null;
+    return _blanksEnd(folded, after);
   }
 
-  static NoteChartDate? _numericAt(String t, int i, bool monthFirst) {
+  static NoteChartDate? _numericAt(String t, int i) {
     final end = _digitsEnd(t, i);
     final width = end - i;
     if (width == 4) return _yearFirstAt(t, i, end);
     if (width != 1 && width != 2) return null;
-    return _dayFirstAt(t, i, end, monthFirst) ?? _monthAfterDayAt(t, i, end);
+    return _dayFirstAt(t, i, end) ?? _monthAfterDayAt(t, i, end);
   }
 
   /// `2026-12-13`, also with `/` or `.`, optionally followed by `T` and a
@@ -165,24 +259,21 @@ abstract final class NoteChartDates {
     final dayEnd = _digitsEnd(t, monthEnd + 1);
     final dayWidth = dayEnd - monthEnd - 1;
     if (dayWidth < 1 || dayWidth > 2) return null;
-    final day = _civilDay(
+    final day = civilDay(
       int.parse(t.substring(start, yearEnd)),
       int.parse(t.substring(yearEnd + 1, monthEnd)),
       int.parse(t.substring(monthEnd + 1, dayEnd)),
     );
     if (day == null) return null;
-    if (!_edgesClear(t, start, dayEnd, allowTime: true)) return null;
+    if (!edgesClear(t, start, dayEnd, allowTime: true)) return null;
     return (start: start, end: dayEnd, day: day);
   }
 
-  /// `13.12.2026`, `13/12/2026`, `13-12-2026` and, with `/` alone, the app's
-  /// own `d/M/yy` read as 20yy.
-  static NoteChartDate? _dayFirstAt(
-    String t,
-    int start,
-    int firstEnd,
-    bool monthFirst,
-  ) {
+  /// `13.12.2026`, `13/12/2026`, `13-12-2026` and, dotted or with `/`, a
+  /// two-digit year read as 20yy where the date opens its line (BU): the
+  /// app's own `d/M/yy` and `13.12.26`, the dotted form with two digits for
+  /// the day and for the month.
+  static NoteChartDate? _dayFirstAt(String t, int start, int firstEnd) {
     final n = t.length;
     if (firstEnd >= n) return null;
     final separator = t.codeUnitAt(firstEnd);
@@ -198,19 +289,26 @@ abstract final class NoteChartDates {
       year = int.parse(t.substring(secondEnd + 1, yearEnd));
     } else if (yearWidth == 2 && separator == _kSlash) {
       year = 2000 + int.parse(t.substring(secondEnd + 1, yearEnd));
+    } else if (yearWidth == 2 &&
+        separator == _kDot &&
+        firstEnd - start == 2 &&
+        secondWidth == 2) {
+      // Dotted, the day and the month take two digits each: `13.12.26` and
+      // `03.04.26` are dates, `3.10.60` is three sets of ten at sixty.
+      year = 2000 + int.parse(t.substring(secondEnd + 1, yearEnd));
     } else {
       return null;
     }
     final first = int.parse(t.substring(start, firstEnd));
     final second = int.parse(t.substring(firstEnd + 1, secondEnd));
-    // A dotted date is day first whatever the chart says (L); the other
-    // reading is taken only where this one is no real day.
-    final readMonthFirst = separator != _kDot && monthFirst;
-    final day = readMonthFirst
-        ? (_civilDay(year, first, second) ?? _civilDay(year, second, first))
-        : (_civilDay(year, second, first) ?? _civilDay(year, first, second));
+    // Day first; the other reading is taken only where this one is no real
+    // day.
+    final day = civilDay(year, second, first) ?? civilDay(year, first, second);
     if (day == null) return null;
-    if (!_edgesClear(t, start, yearEnd)) return null;
+    if (!edgesClear(t, start, yearEnd)) return null;
+    // Last, since it is the dearest test and a two-digit year is the rare
+    // case.
+    if (yearWidth == 2 && !_opensLineOrHeadingAt(t, start)) return null;
     return (start: start, end: yearEnd, day: day);
   }
 
@@ -228,13 +326,13 @@ abstract final class NoteChartDates {
     if (at < 0) return null;
     final yearEnd = _digitsEnd(t, at);
     if (yearEnd - at != 4) return null;
-    final day = _civilDay(
+    final day = civilDay(
       int.parse(t.substring(at, yearEnd)),
       month,
       int.parse(t.substring(start, dayEnd)),
     );
     if (day == null) return null;
-    if (!_edgesClear(t, start, yearEnd)) return null;
+    if (!edgesClear(t, start, yearEnd)) return null;
     return (start: start, end: yearEnd, day: day);
   }
 
@@ -255,13 +353,13 @@ abstract final class NoteChartDates {
     if (yearStart == at) return null;
     final yearEnd = _digitsEnd(t, yearStart);
     if (yearEnd - yearStart != 4) return null;
-    final day = _civilDay(
+    final day = civilDay(
       int.parse(t.substring(yearStart, yearEnd)),
       month,
       dayOfMonth,
     );
     if (day == null) return null;
-    if (!_edgesClear(t, start, yearEnd)) return null;
+    if (!edgesClear(t, start, yearEnd)) return null;
     return (start: start, end: yearEnd, day: day);
   }
 
@@ -276,11 +374,17 @@ abstract final class NoteChartDates {
     return next == at ? -1 : next;
   }
 
+  /// The month a folded name names, long or short, in English, German or
+  /// Romanian, or null. Public, with [edgesClear] and [civilDay], so a
+  /// chart's own format (`NoteChartDateFormat`) reads a date by the same
+  /// rules as "Any date" does.
+  static int? monthNamed(String folded) => _months[folded];
+
   /// Whether nothing on either side of `[start, end)` makes the span part of
   /// something longer: no letter, no digit, and no separator-and-digit. A
   /// year-first date may be followed by `T` and a time, which [allowTime]
   /// permits.
-  static bool _edgesClear(
+  static bool edgesClear(
     String t,
     int start,
     int end, {
@@ -314,7 +418,7 @@ abstract final class NoteChartDates {
 
   /// The day `[year, month, dayOfMonth]` names, or null when it is no real
   /// calendar day or its year lies outside [minYear]–[maxYear].
-  static int? _civilDay(int year, int month, int dayOfMonth) {
+  static int? civilDay(int year, int month, int dayOfMonth) {
     if (year < minYear || year > maxYear) return null;
     if (month < DateTime.january || month > DateTime.december) return null;
     if (dayOfMonth < 1 || dayOfMonth > 31) return null;
@@ -330,6 +434,9 @@ abstract final class NoteChartDates {
   static const int _kSlash = 0x2F;
   static const int _kDash = 0x2D;
   static const int _kT = 0x74;
+  static const int _kPipe = 0x7C;
+  static const int _kStar = 0x2A;
+  static const int _kUnderscore = 0x5F;
 
   static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 

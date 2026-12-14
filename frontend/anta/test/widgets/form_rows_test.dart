@@ -2127,6 +2127,50 @@ void main() {
       );
     });
 
+    testWidgets('captionTemplates keep a check row one height whatever its '
+        'caption says, and null leaves the row as it was', (tester) async {
+      const templates = [
+        'Counting…',
+        'None found',
+        '9,999 dates found in a caption long enough to take a second line',
+      ];
+      Future<Size> sizeWith(String caption, {List<String>? templates}) async {
+        await tester.pumpWidget(
+          host(
+            SizedBox(
+              width: 240,
+              child: FormCheckRow(
+                label: '14.12.2026',
+                caption: caption,
+                captionTemplates: templates,
+                checked: false,
+                exclusive: true,
+                identifier: 'dates-row',
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        );
+        return tester.getSize(find.bySemanticsIdentifier('dates-row'));
+      }
+
+      final plainShort = await sizeWith('None found');
+      final plainLong = await sizeWith(templates.last);
+      expect(plainLong.height, greaterThan(plainShort.height));
+      final heights = {
+        for (final caption in templates)
+          (await sizeWith(caption, templates: templates)).height,
+      };
+      expect(heights, {plainLong.height});
+      // The slot draws one caption: the templates are laid out, not shown.
+      await sizeWith('None found', templates: templates);
+      expect(dataOf(tester, 'dates-row').label, isNot(contains('Counting')));
+      expect(dataOf(tester, 'dates-row').label, contains('None found'));
+      expect(find.byType(FormCaptionSlot), findsOneWidget);
+      await sizeWith('None found');
+      expect(find.byType(FormCaptionSlot), findsNothing);
+    });
+
     testWidgets("a check row's trailing button is its own node beside the "
         "row's", (tester) async {
       var picks = 0;
@@ -7336,6 +7380,45 @@ void main() {
       final rowHeight = tester.getSize(find.byType(FormPickerRow)).height;
       await pump(tester, row(long), chrome: chrome);
       expect(tester.getSize(find.byType(FormPickerRow)).height, rowHeight);
+    });
+
+    testWidgets('a template that takes two lines once stacked holds a '
+        'one-line value two lines tall, the value where it stood', (
+      tester,
+    ) async {
+      await measure(tester);
+      const twoLines = '$long $long';
+      double height() => tester.getSize(find.byType(FormLabelValue)).height;
+      await pump(tester, const FormLabelValue(label: label, value: twoLines));
+      final tall = height();
+      await pump(tester, const FormLabelValue(label: label, value: long));
+      final oneLine = height();
+      final valueRect = rectOf(tester, long);
+      expect(tall, greaterThan(oneLine));
+
+      await pump(
+        tester,
+        const FormLabelValue(
+          label: label,
+          value: long,
+          valueTemplates: [short, long, twoLines],
+        ),
+      );
+      expect(height(), tall);
+      expect(rectOf(tester, long).topLeft, valueRect.topLeft);
+      expect(find.text(long), findsOneWidget, reason: 'nothing else is drawn');
+
+      // All one line once stacked: the row it is without templates.
+      await pump(
+        tester,
+        const FormLabelValue(
+          label: label,
+          value: long,
+          valueTemplates: [short, long],
+        ),
+      );
+      expect(height(), oneLine);
+      expect(rectOf(tester, long), valueRect);
     });
 
     testWidgets('every template beside the label: the wrap, one line, the '

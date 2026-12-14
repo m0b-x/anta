@@ -4,6 +4,8 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 
 import '../constants/chart_metrics.dart';
+import '../services/folder_search_service.dart';
+import '../utils/note_chart_date_format.dart';
 
 /// What a chart draws. Every enum of this file is stored by name: the names
 /// are frozen and values are only ever appended
@@ -42,21 +44,28 @@ final class NotesChartSource extends ChartSource {
   /// chart whose page asks for a note.
   final List<String> noteIds;
 
-  /// Whether a day written as bare numbers on a line reads month first
-  /// (`03/04`).
-  final bool monthFirst;
+  /// How the chart's dates are written (§11, BR): null for "Any date", else
+  /// a format [NoteChartDateFormat.compile] reads — then the only way a
+  /// date is read in this chart (BS). Month first is `MM/dd/yyyy`.
+  final String? dates;
 
-  const NotesChartSource({this.noteIds = const [], this.monthFirst = false});
+  const NotesChartSource({this.noteIds = const [], this.dates});
 
-  NotesChartSource copyWith({List<String>? noteIds, bool? monthFirst}) {
+  /// [clearDates] sets [dates] back to "Any date", which a null [dates]
+  /// cannot say.
+  NotesChartSource copyWith({
+    List<String>? noteIds,
+    String? dates,
+    bool clearDates = false,
+  }) {
     return NotesChartSource(
       noteIds: noteIds ?? this.noteIds,
-      monthFirst: monthFirst ?? this.monthFirst,
+      dates: clearDates ? null : (dates ?? this.dates),
     );
   }
 
   @override
-  List<Object?> get props => [noteIds, monthFirst];
+  List<Object?> get props => [noteIds, dates];
 }
 
 /// One line of a chart: what is looked for on a note's line, what a day's
@@ -78,6 +87,12 @@ final class ChartSeries extends Equatable {
   /// The palette slot this series draws in, `0..colourSlots - 1` (§4.7).
   final int colour;
 
+  /// Phrases a line is left out of this series by (§11, BW): a line that
+  /// holds one, case and accents folded, gives this series no value and
+  /// still dates the lines under it and feeds the other series. Trimmed, no
+  /// empties, at most [ChartMetrics.maxSkipPhrases].
+  final List<String> skip;
+
   /// The palette's slots: one per series a chart may hold, so no two series
   /// of one chart need share a colour. A decoded slot outside the palette is
   /// taken modulo it rather than refused — a newer build's fifth colour is
@@ -91,6 +106,7 @@ final class ChartSeries extends Equatable {
     this.fold = ChartFold.last,
     this.goal,
     this.colour = 0,
+    this.skip = const [],
   });
 
   ChartSeries copyWith({
@@ -101,6 +117,7 @@ final class ChartSeries extends Equatable {
     num? goal,
     bool clearGoal = false,
     int? colour,
+    List<String>? skip,
   }) {
     return ChartSeries(
       name: name ?? this.name,
@@ -109,11 +126,12 @@ final class ChartSeries extends Equatable {
       fold: fold ?? this.fold,
       goal: clearGoal ? null : (goal ?? this.goal),
       colour: colour ?? this.colour,
+      skip: skip ?? this.skip,
     );
   }
 
   @override
-  List<Object?> get props => [name, mode, key, fold, goal, colour];
+  List<Object?> get props => [name, mode, key, fold, goal, colour, skip];
 }
 
 /// A saved chart over the lines of notes (`docs/note-charts-roadmap.md`
@@ -214,7 +232,12 @@ class SavedChart extends Equatable {
   static const String _type = 'type';
   static const String _notesType = 'notes';
   static const String _ids = 'ids';
+  static const String _dates = 'dates';
+
+  /// Read and never written (BZ): a chart saved before `dates` that read
+  /// month first reads as `MM/dd/yyyy`.
   static const String _monthFirst = 'monthFirst';
+  static const String _monthFirstFormat = 'MM/dd/yyyy';
   static const String _range = 'range';
   static const String _average = 'average';
   static const String _series = 'series';
@@ -224,6 +247,7 @@ class SavedChart extends Equatable {
   static const String _fold = 'fold';
   static const String _goal = 'goal';
   static const String _colour = 'colour';
+  static const String _skip = 'skip';
 
   /// The stored blob (§4.1): everything but the row's own columns. A
   /// whole-number goal is written as an int so `85` never reads back as
@@ -264,10 +288,10 @@ class SavedChart extends Equatable {
 
   static Map<String, Object?> _encodeSource(ChartSource source) =>
       switch (source) {
-        NotesChartSource(:final noteIds, :final monthFirst) => {
+        NotesChartSource(:final noteIds, :final dates) => {
           _type: _notesType,
           _ids: noteIds,
-          _monthFirst: monthFirst,
+          _dates: ?dates,
         },
       };
 
@@ -279,6 +303,7 @@ class SavedChart extends Equatable {
     if (series.goal case final goal? when goal.isFinite)
       _goal: _wholeAsInt(goal),
     _colour: series.colour % ChartSeries.colourSlots,
+    if (series.skip.isNotEmpty) _skip: series.skip,
   };
 
   static num _wholeAsInt(num value) =>
@@ -293,8 +318,10 @@ class SavedChart extends Equatable {
   ///
   /// - **absent** (or JSON `null`) → its default: a series' `name` `''`, its
   ///   `goal` none, its `colour` the first slot, `ids` nothing read
-  ///   (a chart whose page asks for a note), `monthFirst` and `average`
-  ///   false, `range` [defaultRange]. The fields without a default — `v`,
+  ///   (a chart whose page asks for a note), `dates` "Any date" — or
+  ///   `MM/dd/yyyy` where an older payload's `monthFirst` is true (BZ) —
+  ///   a series' `skip` none, `average` false, `range` [defaultRange]. The
+  ///   fields without a default — `v`,
   ///   `kind`, `source` and its `type`, `series`, and per series `mode`,
   ///   `key` and `fold` — are required, and a missing one is the next case.
   /// - **present with the wrong type, an entry of the wrong type, or an
@@ -303,12 +330,16 @@ class SavedChart extends Equatable {
   ///   `v` outside `1..payloadVersion`, an unknown `kind` or source `type`,
   ///   an `ids` entry that is not a string, more than
   ///   [ChartMetrics.maxNotes] of them, no series or more than
-  ///   [ChartMetrics.maxSeries], and a `goal` that is not a finite number.
-  ///   §4.1's list is closed: a field it does not name cannot cost the
-  ///   chart, whatever is stored in it.
+  ///   [ChartMetrics.maxSeries], a `goal` that is not a finite number, and a
+  ///   `dates` that is not a format this build compiles (BZ). §4.1's list is
+  ///   closed: a field it does not name cannot cost the chart, whatever is
+  ///   stored in it.
   /// - **tolerated** → an unknown `range` opens on [defaultRange], since a
-  ///   range is only a view; `average`, `monthFirst`, a series' `name` and
-  ///   its `colour` are views too, so a damaged one of those falls back to
+  ///   range is only a view; a `skip` that is no list reads as none, and its
+  ///   entries that are no string or blank are dropped, past
+  ///   [ChartMetrics.maxSkipPhrases] too; `average`, an older `monthFirst`,
+  ///   a series' `name` and its `colour` are views, so a damaged one of
+  ///   those falls back to
   ///   its default rather than hiding the definition behind it; a `colour`
   ///   outside the palette is taken modulo [ChartSeries.colourSlots]; a
   ///   blank id is dropped and duplicate ids are read once, keeping the
@@ -373,8 +404,47 @@ class SavedChart extends Equatable {
     }
     return NotesChartSource(
       noteIds: List.unmodifiable(ids),
-      monthFirst: _viewOnly<bool>(raw[_monthFirst], false),
+      dates: _decodeDates(raw),
     );
+  }
+
+  /// A format this build cannot read makes the chart unreadable, never "Any
+  /// date" (BZ): its points would move to other days without a word. With
+  /// no `dates`, a chart saved before them reads as it did.
+  ///
+  /// A format is held as it compiles, so ` dd.MM.yyyy ` is the premade
+  /// `dd.MM.yyyy` and the Dates sheet ticks it.
+  static String? _decodeDates(Map<Object?, Object?> raw) {
+    final dates = raw[_dates];
+    if (dates == null) {
+      return _viewOnly<bool>(raw[_monthFirst], false)
+          ? _monthFirstFormat
+          : null;
+    }
+    if (dates is! String) throw const _Unreadable('dates');
+    final format = NoteChartDateFormat.compile(dates).format;
+    if (format == null) throw _Unreadable('dates $dates');
+    return format.source;
+  }
+
+  /// [raw] as a series' phrases (BW): no list reads as none, and an entry
+  /// that is no string, or blank, is dropped — a phrase only narrows what a
+  /// series reads, so a damaged one costs itself and not the chart. A phrase
+  /// that repeats an earlier one, folded as the reader folds it, is dropped
+  /// too: it would take a place under the cap and leave nothing more out.
+  static List<String> _decodeSkip(Object? raw) {
+    if (raw is! List) return const [];
+    final phrases = <String>[];
+    final folded = <String>{};
+    for (final entry in raw) {
+      if (entry is! String) continue;
+      final phrase = entry.trim();
+      if (phrase.isEmpty) continue;
+      if (!folded.add(normalizeForSearch(phrase))) continue;
+      phrases.add(phrase);
+      if (phrases.length == ChartMetrics.maxSkipPhrases) break;
+    }
+    return phrases.isEmpty ? const [] : List.unmodifiable(phrases);
   }
 
   static ChartSeries _decodeSeries(Object? raw) {
@@ -392,6 +462,7 @@ class SavedChart extends Equatable {
       fold: _enum(ChartFold.values, raw[_fold]),
       goal: goal as num?,
       colour: _viewOnly<int>(raw[_colour], 0) % ChartSeries.colourSlots,
+      skip: _decodeSkip(raw[_skip]),
     );
   }
 

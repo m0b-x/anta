@@ -82,6 +82,10 @@ class _FakeChartData implements ChartDataService {
       throw UnsupportedError('the setup asks this, never the page');
 
   @override
+  Future<Map<String, int>> dateCounts(List<String> noteIds) =>
+      throw UnsupportedError('the setup asks this, never the page');
+
+  @override
   void reset() {}
 
   Future<void> dispose() => _notes.close();
@@ -101,10 +105,11 @@ void main() {
     List<ChartSeries>? series,
     String name = 'Weight',
     ChartRange range = ChartRange.m3,
+    String? dates,
   }) => SavedChart(
     id: 'chart-1',
     name: name,
-    source: NotesChartSource(noteIds: noteIds ?? ['note-1']),
+    source: NotesChartSource(noteIds: noteIds ?? ['note-1'], dates: dates),
     range: range,
     series: series ?? [ChartSeries(key: 'kg')],
     createdAt: DateTime(2026),
@@ -429,6 +434,53 @@ void main() {
       await pumpEventQueue();
 
       expect(data.reads, hasLength(2));
+    });
+
+    test('another date format is read again (§11, BR)', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf(dates: 'MM/dd/yyyy')));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect((data.reads.last.source as NotesChartSource).dates, 'MM/dd/yyyy');
+
+      bloc.add(ChartRedefined(chartOf(dates: 'MM/dd/yyyy')));
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2), reason: 'the same format, no read');
+    });
+
+    test('other phrases left out are read again, the same ones are not '
+        '(§11, BW)', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(
+        ChartRedefined(
+          chartOf(
+            series: [
+              ChartSeries(key: 'kg', skip: ['goal']),
+            ],
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.series.single.skip, ['goal']);
+
+      // A fresh list of the same phrases, as a decode builds one.
+      bloc.add(
+        ChartRedefined(
+          chartOf(
+            series: [
+              ChartSeries(key: 'kg', skip: List.of(['goal'])),
+            ],
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2), reason: 'the same phrases, no read');
     });
 
     test('a new name is drawn from the readings already held', () async {

@@ -2109,14 +2109,26 @@ abstract final class SemanticsIds {
       'chart-setup-value-remove-$index';
   static const String chartSetupAddValue = 'chart-setup-add-value';
   static const String chartSetupAverage = 'chart-setup-average';
-  static const String chartSetupDateOrder = 'chart-setup-date-order';
+  static const String chartSetupDates = 'chart-setup-dates';
   static const String chartSetupRange = 'chart-setup-range';
+  static const String chartSetupHint = 'chart-setup-hint';
+
+  /// A chart's Dates sheet (`docs/note-charts-specs/dates.md` §3); a premade
+  /// format by its place in `NoteChartDateFormat.premade`.
+  static const String chartDatesClose = 'chart-dates-close';
+  static const String chartDatesDone = 'chart-dates-done';
+  static const String chartDatesAny = 'chart-dates-any';
+  static String chartDatesPremade(int index) => 'chart-dates-premade-$index';
+  static const String chartDatesCustom = 'chart-dates-custom';
+  static const String chartDatesCustomField = 'chart-dates-custom-field';
+  static const String chartDatesCustomExample = 'chart-dates-custom-example';
 
   /// A value's sheet (§3); a colour by its slot.
   static const String chartValueClose = 'chart-value-close';
   static const String chartValueName = 'chart-value-name';
   static const String chartValueMode = 'chart-value-mode';
   static const String chartValueKey = 'chart-value-key';
+  static const String chartValueSkip = 'chart-value-skip';
   static const String chartValuePreview = 'chart-value-preview';
   static const String chartValueFold = 'chart-value-fold';
   static const String chartValueGoal = 'chart-value-goal';

@@ -42,14 +42,19 @@ final class ChartSeriesResult extends Equatable {
   /// the only one.
   final CheckPatternProblem? problem;
 
+  /// Lines of every note read whose value the series' phrases left out
+  /// (BW), summed over the chart's notes.
+  final int linesLeftOut;
+
   const ChartSeriesResult({
     required this.reading,
     required this.linesWithoutDate,
     required this.problem,
+    this.linesLeftOut = 0,
   });
 
   @override
-  List<Object?> get props => [reading, linesWithoutDate, problem];
+  List<Object?> get props => [reading, linesWithoutDate, problem, linesLeftOut];
 }
 
 /// What one read of a chart gave (§4.6): a result per series, in the chart's

@@ -7063,23 +7063,143 @@ abstract class AppLocalizations {
   /// **'7-day average'**
   String get chartAverage;
 
-  /// Chart setup: menu row choosing how an all-number date is read; keep 03/04 as written
+  /// Chart setup row and Dates sheet title: how the chart's dates are written. Names the format, not 'data'
   ///
   /// In en, this message translates to:
-  /// **'Dates like 03/04'**
-  String get chartDatesLike;
+  /// **'Dates'**
+  String get chartDates;
 
-  /// Chart setup: 03/04 is the 3rd of April
+  /// Dates sheet: section label over the date formats offered
   ///
   /// In en, this message translates to:
-  /// **'Day first'**
-  String get chartDayFirst;
+  /// **'Written as'**
+  String get chartDatesWrittenAs;
 
-  /// Chart setup: 03/04 is March 4th
+  /// Dates sheet and chart setup: no fixed format, every way of writing a date with a year is read
   ///
   /// In en, this message translates to:
-  /// **'Month first'**
-  String get chartMonthFirst;
+  /// **'Any date'**
+  String get chartDatesAny;
+
+  /// Dates sheet: caption under Any date
+  ///
+  /// In en, this message translates to:
+  /// **'Every way with a year'**
+  String get chartDatesAnyCaption;
+
+  /// Dates sheet: how many dates in the chart's notes are written in this format
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{None found} =1{1 date found} other{{count} dates found}}'**
+  String chartDatesFound(int count);
+
+  /// Dates sheet: the count of a format is still being read from the notes
+  ///
+  /// In en, this message translates to:
+  /// **'Counting…'**
+  String get chartDatesCounting;
+
+  /// Dates sheet: the chart has no notes to count dates in
+  ///
+  /// In en, this message translates to:
+  /// **'No notes yet'**
+  String get chartDatesNoNotes;
+
+  /// Dates sheet: counting the dates failed
+  ///
+  /// In en, this message translates to:
+  /// **'Not counted'**
+  String get chartDatesNotCounted;
+
+  /// Dates sheet: the option of a format the person types
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get chartDatesCustom;
+
+  /// Dates sheet: hint of the custom format field. Never translate the format dd-MM-yyyy
+  ///
+  /// In en, this message translates to:
+  /// **'Format, like dd-MM-yyyy'**
+  String get chartDatesCustomHint;
+
+  /// Dates sheet: what the typed format writes, shown as a date
+  ///
+  /// In en, this message translates to:
+  /// **'Like {example}'**
+  String chartDatesCustomExample(String example);
+
+  /// Dates sheet: help line on the letters of a format. Never translate the letters d, M, MMM, yy, yyyy
+  ///
+  /// In en, this message translates to:
+  /// **'d day · M month · MMM the month\'s name · yy or yyyy the year · anything else as written'**
+  String get chartDatesLetters;
+
+  /// Dates sheet: the custom format field is empty
+  ///
+  /// In en, this message translates to:
+  /// **'No format yet'**
+  String get chartDateFormatEmpty;
+
+  /// Dates sheet: the custom format is longer than the limit
+  ///
+  /// In en, this message translates to:
+  /// **'{max, plural, =1{At most {max} character} other{At most {max} characters}}'**
+  String chartDateFormatTooLong(int max);
+
+  /// Dates sheet: the format holds a letter it does not know. Never translate the letters d, M, y
+  ///
+  /// In en, this message translates to:
+  /// **'Use only the letters d, M and y'**
+  String get chartDateFormatLetter;
+
+  /// Dates sheet: the format has no day. Never translate the letters d, dd
+  ///
+  /// In en, this message translates to:
+  /// **'No day: add d or dd'**
+  String get chartDateFormatNoDay;
+
+  /// Dates sheet: the format has no month. Never translate the letters M, MM, MMM, MMMM
+  ///
+  /// In en, this message translates to:
+  /// **'No month: add M, MM, MMM or MMMM'**
+  String get chartDateFormatNoMonth;
+
+  /// Dates sheet: the format has no year. Never translate the letters yy, yyyy
+  ///
+  /// In en, this message translates to:
+  /// **'No year: add yy or yyyy'**
+  String get chartDateFormatNoYear;
+
+  /// Dates sheet: the format has a second day, month or year
+  ///
+  /// In en, this message translates to:
+  /// **'A part is written twice'**
+  String get chartDateFormatRepeated;
+
+  /// Dates sheet: two number parts touch (ddMM). Never translate the format dd.MM
+  ///
+  /// In en, this message translates to:
+  /// **'Put a mark between two numbers, like dd.MM'**
+  String get chartDateFormatTouching;
+
+  /// Chart setup hint line: the chart's stored date format is one this version cannot read
+  ///
+  /// In en, this message translates to:
+  /// **'This date format can\'t be read'**
+  String get chartDatesUnreadable;
+
+  /// Chart setup hint line: a sample note line (date, value, label) the chart reads. The sample is written by the app; never translate it
+  ///
+  /// In en, this message translates to:
+  /// **'Write lines like {line}'**
+  String chartDatesHintLine(String line);
+
+  /// Chart setup hint line: a sample date the chart reads. The sample is written by the app; never translate it
+  ///
+  /// In en, this message translates to:
+  /// **'Write dates like {date}'**
+  String chartDatesHintDate(String date);
 
   /// Chart setup: menu row choosing the range a chart opens on
   ///
@@ -7218,6 +7338,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{{count} after today} other{{count} after today}}'**
   String chartPreviewAfterToday(int count);
+
+  /// Value sheet preview count line: lines holding the value that the leave-out phrases left out
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 line left out} other{{count} lines left out}}'**
+  String chartPreviewSkipped(int count);
+
+  /// Value sheet: hint of the field listing phrases, comma separated, whose lines the value leaves out
+  ///
+  /// In en, this message translates to:
+  /// **'Leave out lines with: plan, goal…'**
+  String get chartSkipHint;
 
   /// Value sheet: menu row choosing what a day with several values shows
   ///

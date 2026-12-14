@@ -14,6 +14,7 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
+import 'package:anta/utils/note_chart_date_format.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -69,10 +70,10 @@ void main() {
   SavedChart chartOf(
     List<String> noteIds, {
     List<ChartSeries> series = const [ChartSeries(key: 'kg')],
-    bool monthFirst = false,
+    String? dates,
   }) => SavedChart(
     id: 'chart-1',
-    source: NotesChartSource(noteIds: noteIds, monthFirst: monthFirst),
+    source: NotesChartSource(noteIds: noteIds, dates: dates),
     series: series,
     createdAt: DateTime(2026),
   );
@@ -638,18 +639,50 @@ before breakfast: 93.4kg
       );
     });
 
-    test('the date order moves the key', () async {
+    test('the date format moves the key (§11, BR)', () async {
       final noteId = await seedNote('03/04/2026 92.5kg');
       final service = build();
 
       final dayFirst = await service.read(chartOf([noteId]));
       final monthFirst = await service.read(
-        chartOf([noteId], monthFirst: true),
+        chartOf([noteId], dates: 'MM/dd/yyyy'),
       );
 
       expect(daysOf(dayFirst), [dayOf(2026, 4, 3)]);
       expect(daysOf(monthFirst), [dayOf(2026, 3, 4)]);
       expect(ChartDataService.noteReads, 2);
+
+      await service.read(chartOf([noteId], dates: 'MM/dd/yyyy'));
+      expect(ChartDataService.noteReads, 2, reason: 'remembered per format');
+    });
+
+    test('the phrases left out move the key (§11, BW)', () async {
+      final noteId = await seedNote('12.12.2026 92.5kg\n13.12.2026 goal 90kg');
+      final service = build();
+
+      final all = await service.read(chartOf([noteId]));
+      final skipped = await service.read(
+        chartOf(
+          [noteId],
+          series: const [
+            ChartSeries(key: 'kg', skip: ['goal']),
+          ],
+        ),
+      );
+
+      expect(valuesOf(all), [92.5, 90]);
+      expect(valuesOf(skipped), [92.5]);
+      expect(ChartDataService.noteReads, 2);
+    });
+
+    test('a format that does not compile reads nothing, never "Any date" '
+        '(§11, BZ)', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg');
+      final data = await build().read(chartOf([noteId], dates: 'dd.MM'));
+
+      expect(valuesOf(data), isEmpty);
+      expect(data.notesRead, 0);
+      expect(ChartDataService.noteReads, 0);
     });
 
     test('another key is read again, another fold is not', () async {
@@ -686,6 +719,85 @@ before breakfast: 93.4kg
 
       await build().read(chartOf([noteId]));
       expect(ChartDataService.noteReads, 2);
+    });
+  });
+
+  group('the count of dates per format (§11, BX)', () {
+    test('counts each premade format over the notes, in the sheet\'s '
+        'order', () async {
+      final first = await seedNote('''
+13.12.2026 92.5kg
+03/04/2026 92.4kg
+```
+14.12.2026 93kg
+```''');
+      final second = await seedNote('2026-12-15 92.3kg\n15.12.26 92.2kg');
+
+      final counts = await build().dateCounts([first, second]);
+
+      expect(counts.keys, NoteChartDateFormat.premade);
+      expect(counts, {
+        'dd.MM.yyyy': 1,
+        'dd.MM.yy': 1,
+        'dd/MM/yyyy': 1,
+        'MM/dd/yyyy': 1,
+        'yyyy-MM-dd': 1,
+        'd MMMM yyyy': 0,
+        'MMMM d, yyyy': 0,
+      }, reason: 'the fenced date counts nothing; 03/04 fits two formats');
+      expect(ChartDataService.noteReads, 2);
+    });
+
+    test('a partner\'s note is never read (M)', () async {
+      final mine = await seedNote('13.12.2026 92.5kg');
+      final theirs = await seedNote(
+        '13.12.2026 70.0kg\n14.12.2026 70.1kg',
+        ownerId: 'partner-account',
+      );
+      await db.syncDao.setValue(SyncDao.keySharedOwner, 'partner-account');
+
+      final counts = await build().dateCounts([mine, theirs, 'nowhere']);
+
+      expect(counts['dd.MM.yyyy'], 1);
+      expect(ChartDataService.noteReads, 1);
+    });
+
+    test('no note, no read', () async {
+      final counts = await build().dateCounts(const []);
+      expect(counts.values, everyElement(0));
+      expect(counts, hasLength(NoteChartDateFormat.premade.length));
+      expect(ChartDataService.noteReads, 0);
+    });
+
+    test('runs where a read of as much text runs', () async {
+      final runs = <int>[];
+      ChartReadScheduler scheduler({bool fail = false}) => ChartReadScheduler(
+        run: <R>(R Function() work) async {
+          runs.add(runs.length);
+          if (fail) throw StateError('no isolate here');
+          return work();
+        },
+        betweenSlices: () async {},
+        elapsed: () => Duration.zero,
+      );
+      final short = await seedNote('13.12.2026 92.5kg');
+      final long = await seedNote(
+        '13.12.2026 92.5kg\n${'a line of prose\n' * 4500}',
+      );
+
+      await build(scheduler: scheduler()).dateCounts([short]);
+      expect(runs, isEmpty, reason: 'a short text stays on this isolate');
+
+      final counts = await build(scheduler: scheduler()).dateCounts([long]);
+      expect(runs, hasLength(1));
+      expect(counts['dd.MM.yyyy'], 1);
+      expect(ChartDataService.isolateFallbacks, 0);
+
+      final fallen = await build(
+        scheduler: scheduler(fail: true),
+      ).dateCounts([long]);
+      expect(fallen['dd.MM.yyyy'], 1, reason: 'counted here instead');
+      expect(ChartDataService.isolateFallbacks, 1);
     });
   });
 
@@ -776,6 +888,22 @@ before breakfast: 93.4kg
         );
       },
     );
+
+    test('the preview counts the lines a phrase left out (L41)', () async {
+      final noteId = await seedNote('''
+12.12.2026 92.6kg
+13.12.2026 goal 90kg
+13.12.2026 92.5kg
+''');
+      final preview = await build().preview(
+        const ChartSeries(key: 'kg', skip: ['goal']),
+        NotesChartSource(noteIds: [noteId]),
+      );
+      expect(preview, isA<ChartPreviewFound>());
+      final found = preview as ChartPreviewFound;
+      expect(found.values, 2);
+      expect(found.skipped, 1);
+    });
 
     test('a key the guard refuses is the preview\'s problem', () async {
       final noteId = await seedNote('13.12.2026 92.5kg');

@@ -8,12 +8,22 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_note_entry.dart';
 import '../models/chart_preview.dart';
+import '../models/chart_series_data.dart' show chartDayOfDate;
 import '../models/note_metadata.dart';
 import '../models/saved_chart.dart';
+import '../utils/note_chart_date_format.dart';
+import '../utils/note_chart_reader.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
+import 'chart_dates_sheet.dart';
 import 'chart_value_sheet.dart';
-import 'charts/chart_words.dart' show chartRangeShort, chartRangeSpoken;
+import 'charts/chart_words.dart'
+    show
+        ChartNumbers,
+        chartDatesExample,
+        chartDatesExampleDay,
+        chartRangeShort,
+        chartRangeSpoken;
 import 'charts/series_plot_painters.dart' show SeriesPlotInks;
 import 'form_rows.dart';
 
@@ -21,14 +31,20 @@ import 'form_rows.dart';
 /// `showNotePickerDialog(context, ownOnly: true)`, a test a fake.
 typedef ChartNotePicker = Future<NoteMetadata?> Function(BuildContext context);
 
+/// How many dates [noteIds] hold in each premade format, keyed by the
+/// format (§11, BX): production's is `ChartDataService.dateCounts`.
+typedef ChartDateCounter =
+    Future<Map<String, int>> Function(List<String> noteIds);
+
 /// The form a chart is made or changed in (`docs/note-charts-specs/sheets.md`
-/// §2): its name, the notes it reads, its values, the 7-day average, how an
-/// all-number date reads and the range it opens on.
+/// §2, `dates.md` §2): its name, the notes it reads, its values, the 7-day
+/// average, how its dates are written and the range it opens on.
 ///
 /// Writes nothing and reads no note: it hands back the draft, and the notes'
-/// titles, the picker and a value's preview come in through [show] — the
-/// caller owns the one door to the notes. A form sheet on [FormSheetFrame]:
-/// leaving asks first once anything differs from what the form opened with.
+/// titles, the picker, a value's preview and the dates' counts come in
+/// through [show] — the caller owns the one door to the notes. A form sheet
+/// on [FormSheetFrame]: leaving asks first once anything differs from what
+/// the form opened with.
 class ChartSetupSheet extends StatefulWidget {
   /// The chart to edit, or null for a new one. Never a chart this build
   /// cannot read: such a chart can only be deleted (§4.1).
@@ -41,6 +57,7 @@ class ChartSetupSheet extends StatefulWidget {
   final ChartNotesResolver resolveNotes;
   final ChartNotePicker pickNote;
   final ChartPreviewReader readPreview;
+  final ChartDateCounter countDates;
 
   ChartSetupSheet({
     super.key,
@@ -49,6 +66,7 @@ class ChartSetupSheet extends StatefulWidget {
     required this.resolveNotes,
     required this.pickNote,
     required this.readPreview,
+    required this.countDates,
   }) : assert(initial?.isReadable ?? true, 'an unreadable chart is not edited'),
        assert(initial == null || fromNote == null, 'an edit or a new chart');
 
@@ -61,6 +79,7 @@ class ChartSetupSheet extends StatefulWidget {
     required ChartNotesResolver resolveNotes,
     required ChartNotePicker pickNote,
     required ChartPreviewReader readPreview,
+    required ChartDateCounter countDates,
   }) {
     return showModalBottomSheet<SavedChart>(
       context: context,
@@ -81,6 +100,7 @@ class ChartSetupSheet extends StatefulWidget {
             resolveNotes: resolveNotes,
             pickNote: pickNote,
             readPreview: readPreview,
+            countDates: countDates,
           ),
         ),
       ),
@@ -100,7 +120,10 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   late final SavedChart _initialDraft;
 
   late List<String> _noteIds;
-  late bool _monthFirst;
+
+  /// The source's date format, null for Any date; the Dates sheet replaces
+  /// it, and nothing else does.
+  late String? _dates;
   late List<ChartSeries> _series;
   late bool _average;
   late ChartRange _range;
@@ -152,7 +175,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       _entries = {note.id: ChartNoteEntry(id: note.id, title: note.title)};
     }
     _noteIds = List.of(source.noteIds);
-    _monthFirst = source.monthFirst;
+    _dates = source.dates;
     _series = List.of(base.series);
     _average = base.average;
     _range = base.range;
@@ -166,10 +189,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     super.dispose();
   }
 
-  NotesChartSource get _source => NotesChartSource(
-    noteIds: List.unmodifiable(_noteIds),
-    monthFirst: _monthFirst,
-  );
+  NotesChartSource get _source =>
+      NotesChartSource(noteIds: List.unmodifiable(_noteIds), dates: _dates);
 
   SavedChart _buildDraft() => _initialDraft.copyWith(
     name: _name.text.trim(),
@@ -300,8 +321,134 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     setState(() => _series.removeAt(index));
   }
 
-  static String _orderName(AppLocalizations l10n, bool monthFirst) =>
-      monthFirst ? l10n.chartMonthFirst : l10n.chartDayFirst;
+  /// The Dates sheet on the chart's format, counted over its notes as they
+  /// stand: Done replaces the format, a cancel keeps it.
+  Future<void> _openDates() async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final ({String? dates})? result;
+    try {
+      result = await ChartDatesSheet.show(
+        context,
+        dates: _dates,
+        counts: _noteIds.isEmpty ? null : widget.countDates(List.of(_noteIds)),
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (result == null || !mounted) return;
+    setState(() => _dates = result!.dates);
+  }
+
+  /// The chart's format compiled, null for Any date; [_datesReadable] says
+  /// whether a stored one compiled at all (BZ, L44).
+  NoteChartDateFormat? get _format =>
+      _dates == null ? null : NoteChartDateFormat.compile(_dates!).format;
+
+  bool get _datesReadable => _dates == null || _format != null;
+
+  /// The setup's day in the chart's format: `dd.MM.yyyy` under Any date,
+  /// which every reading reads (BY).
+  String _exampleDay(String locale) =>
+      chartDatesExample(_format ?? _anyDateFormat, locale, DateTime.now());
+
+  static final NoteChartDateFormat _anyDateFormat = NoteChartDateFormat.compile(
+    NoteChartDateFormat.premade.first,
+  ).format!;
+
+  /// The Dates row's value and everything it may say, so the row is one
+  /// height whatever is chosen (L38).
+  ({String value, List<String> templates}) _datesValue(AppLocalizations l10n) {
+    final now = DateTime.now();
+    String example(String format) => chartDatesExample(
+      NoteChartDateFormat.compile(format).format!,
+      l10n.localeName,
+      now,
+    );
+    final dates = _dates;
+    final value = dates == null
+        ? l10n.chartDatesAny
+        : _datesReadable
+        ? example(dates)
+        : dates;
+    return (
+      value: value,
+      templates: [
+        l10n.chartDatesAny,
+        for (final format in NoteChartDateFormat.premade) example(format),
+        if (dates != null && !NoteChartDateFormat.premade.contains(dates))
+          value,
+      ],
+    );
+  }
+
+  /// The last line [_readsBack] read, so a rebuild does not read it again.
+  ({String line, ChartSeries series, String? dates, bool reads})? _hintRead;
+
+  /// Whether the chart reads [line] as [series]' one sample value on the
+  /// example day: the hint never offers a line the chart would not read —
+  /// a phrase that leaves out the label itself, a key the reader refuses.
+  bool _readsBack(String line, ChartSeries series) {
+    final memo = _hintRead;
+    if (memo != null &&
+        memo.line == line &&
+        memo.series == series &&
+        memo.dates == _dates) {
+      return memo.reads;
+    }
+    final readings = NoteChartReader.readOnce(
+      noteId: '',
+      text: line,
+      series: [series],
+      format: _format,
+    ).single.readings.readings;
+    final reads =
+        readings.length == 1 &&
+        readings.single.value == ChartMetrics.hintSampleValue &&
+        readings.single.day ==
+            chartDayOfDate(chartDatesExampleDay(DateTime.now()));
+    _hintRead = (line: line, series: series, dates: _dates, reads: reads);
+    return reads;
+  }
+
+  /// The hint line under the options (L39): a line the chart reads, or a
+  /// date when its first value is found by a pattern, there is none, or the
+  /// line would not be read.
+  Widget _buildHint(AppLocalizations l10n, ColorScheme colorScheme) {
+    final Widget caption;
+    if (!_datesReadable) {
+      caption = FormCaption(
+        text: l10n.chartDatesUnreadable,
+        error: true,
+        padding: FormMetrics.groupCaptionPadding,
+      );
+    } else {
+      final day = _exampleDay(l10n.localeName);
+      final first = _series.isEmpty ? null : _series.first;
+      final value = ChartNumbers(
+        l10n.localeName,
+      ).value(ChartMetrics.hintSampleValue);
+      final line = first == null ? '' : '$day $value ${first.key.trim()}';
+      final String sample;
+      final String sentence;
+      if (first != null &&
+          first.mode == ChartSeriesMode.label &&
+          _readsBack(line, first)) {
+        sample = line;
+        sentence = l10n.chartDatesHintLine(sample);
+      } else {
+        sample = day;
+        sentence = l10n.chartDatesHintDate(sample);
+      }
+      caption = FormCaption(
+        text: sentence,
+        span: chartDatesSampleSpan(sentence, sample, colorScheme.onSurface),
+        padding: FormMetrics.groupCaptionPadding,
+      );
+    }
+    return Semantics(identifier: SemanticsIds.chartSetupHint, child: caption);
+  }
 
   Widget _buildNote(AppLocalizations l10n, ColorScheme colorScheme, int i) {
     final id = _noteIds[i];
@@ -360,6 +507,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final inks = SeriesPlotInks.of(colorScheme);
+    final dates = _datesValue(l10n);
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body (`sheet_bottom_clearance_test.dart`).
     final clearance = math.max(
@@ -491,26 +639,14 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         identifier: SemanticsIds.chartSetupAverage,
                         onChanged: (value) => setState(() => _average = value),
                       ),
-                      FormMenuRow<bool>(
+                      FormPickerRow(
                         glyph: Icons.event_outlined,
-                        label: l10n.chartDatesLike,
-                        value: _orderName(l10n, _monthFirst),
-                        valueTemplates: [
-                          _orderName(l10n, false),
-                          _orderName(l10n, true),
-                        ],
-                        selected: _monthFirst,
-                        menuWidth: FormMetrics.menuWidth,
-                        identifier: SemanticsIds.chartSetupDateOrder,
-                        items: [
-                          for (final monthFirst in const [false, true])
-                            FormMenuItem(
-                              value: monthFirst,
-                              label: _orderName(l10n, monthFirst),
-                            ),
-                        ],
-                        onSelected: (value) =>
-                            setState(() => _monthFirst = value),
+                        label: l10n.chartDates,
+                        value: dates.value,
+                        valueTemplates: dates.templates,
+                        valueColor: _datesReadable ? null : colorScheme.error,
+                        onTap: _openDates,
+                        identifier: SemanticsIds.chartSetupDates,
                       ),
                       FormMenuRow<ChartRange>(
                         glyph: Icons.history_rounded,
@@ -534,6 +670,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                       ),
                     ],
                   ),
+                  _buildHint(l10n, colorScheme),
                 ],
               ),
             ),

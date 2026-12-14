@@ -41,6 +41,7 @@ import 'package:anta/widgets/calendar_check_rule_sheet.dart';
 import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/saved_chart.dart';
+import 'package:anta/widgets/chart_dates_sheet.dart';
 import 'package:anta/widgets/chart_setup_sheet.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
 import 'package:anta/bloc/calendar_checks/calendar_check_detail_state.dart';
@@ -1294,7 +1295,40 @@ void main() {
         ],
         pickNote: (_) async => null,
         readPreview: (_, _) async => const ChartPreviewFound(),
+        countDates: (_) async => const {},
       );
+
+  Future<({String? dates})?> openChartDates(BuildContext context) =>
+      ChartDatesSheet.show(
+        context,
+        dates: 'dd-MM-yyyy',
+        counts: Future.value(const {}),
+        today: DateTime(2026, 12, 14),
+      );
+
+  testWidgets('a chart\'s Dates sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openChartDates);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+  });
+
+  testWidgets('a chart\'s Dates sheet keeps its header when the keyboard is '
+      'taller than the sheet', (tester) async {
+    sizeSurfaceWithTallKeyboard(tester);
+    await openFrom(tester, openChartDates);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.chartDatesDone),
+      findsOneWidget,
+    );
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.chartDatesClose));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChartDatesSheet), findsNothing);
+  });
 
   testWidgets('the chart setup sheet clears the navigation bar', (
     tester,

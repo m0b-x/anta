@@ -4122,13 +4122,107 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartAverage => '7-day average';
 
   @override
-  String get chartDatesLike => 'Dates like 03/04';
+  String get chartDates => 'Dates';
 
   @override
-  String get chartDayFirst => 'Day first';
+  String get chartDatesWrittenAs => 'Written as';
 
   @override
-  String get chartMonthFirst => 'Month first';
+  String get chartDatesAny => 'Any date';
+
+  @override
+  String get chartDatesAnyCaption => 'Every way with a year';
+
+  @override
+  String chartDatesFound(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString dates found',
+      one: '1 date found',
+      zero: 'None found',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartDatesCounting => 'Counting…';
+
+  @override
+  String get chartDatesNoNotes => 'No notes yet';
+
+  @override
+  String get chartDatesNotCounted => 'Not counted';
+
+  @override
+  String get chartDatesCustom => 'Custom';
+
+  @override
+  String get chartDatesCustomHint => 'Format, like dd-MM-yyyy';
+
+  @override
+  String chartDatesCustomExample(String example) {
+    return 'Like $example';
+  }
+
+  @override
+  String get chartDatesLetters =>
+      'd day · M month · MMM the month\'s name · yy or yyyy the year · anything else as written';
+
+  @override
+  String get chartDateFormatEmpty => 'No format yet';
+
+  @override
+  String chartDateFormatTooLong(int max) {
+    final intl.NumberFormat maxNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String maxString = maxNumberFormat.format(max);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      max,
+      locale: localeName,
+      other: 'At most $maxString characters',
+      one: 'At most $maxString character',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartDateFormatLetter => 'Use only the letters d, M and y';
+
+  @override
+  String get chartDateFormatNoDay => 'No day: add d or dd';
+
+  @override
+  String get chartDateFormatNoMonth => 'No month: add M, MM, MMM or MMMM';
+
+  @override
+  String get chartDateFormatNoYear => 'No year: add yy or yyyy';
+
+  @override
+  String get chartDateFormatRepeated => 'A part is written twice';
+
+  @override
+  String get chartDateFormatTouching =>
+      'Put a mark between two numbers, like dd.MM';
+
+  @override
+  String get chartDatesUnreadable => 'This date format can\'t be read';
+
+  @override
+  String chartDatesHintLine(String line) {
+    return 'Write lines like $line';
+  }
+
+  @override
+  String chartDatesHintDate(String date) {
+    return 'Write dates like $date';
+  }
 
   @override
   String get chartOpensOn => 'Opens on';
@@ -4234,6 +4328,24 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String chartPreviewSkipped(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString lines left out',
+      one: '1 line left out',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chartSkipHint => 'Leave out lines with: plan, goal…';
 
   @override
   String get chartSeveralADay => 'Several on one day';

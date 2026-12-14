@@ -5,6 +5,8 @@ import 'package:anta/models/chart_note_readings.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/utils/calendar_check_numbers.dart';
+import 'package:anta/utils/calendar_check_pattern.dart';
+import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/utils/note_chart_reader.dart';
 
 /// Reading a note is the whole of a chart: it may never invent a point, never
@@ -16,19 +18,19 @@ void main() {
   List<NoteChartSeriesRead> readAll(
     String text,
     List<ChartSeries> series, {
-    bool monthFirst = false,
+    String? format,
   }) => NoteChartReader.readOnce(
     noteId: 'note-1',
     text: text,
     series: series,
-    monthFirst: monthFirst,
+    format: format == null ? null : NoteChartDateFormat.compile(format).format!,
   );
 
   NoteChartSeriesRead readOne(
     String text,
     ChartSeries series, {
-    bool monthFirst = false,
-  }) => readAll(text, [series], monthFirst: monthFirst).single;
+    String? format,
+  }) => readAll(text, [series], format: format).single;
 
   ChartSeries labelled(String key) => ChartSeries(key: key);
 
@@ -65,22 +67,33 @@ void main() {
       expect(onLine('kg: 92.5'), [92.5]);
     });
 
-    test('a second date on the line lends no digits and no day', () {
+    test('a second date on the line lends no digits and no day, and what '
+        'follows it is left out (§11, BV)', () {
       final read = readOne(
         '- [x] 13.12.2026 92.5kg (06.12.2026: 93.1kg)',
         labelled('kg'),
       );
       expect(
         valuesOf(read),
-        [92.5, 93.1],
+        [92.5],
         reason:
-            'every value on a line counts and the fold picks (§4.4, K); the '
-            "second date's digits are never a value",
+            "a value after the second date is that day's, and one line never "
+            "feeds two days; the second date's digits are never a value",
       );
+      expect(daysOf(read), [dayOf(2026, 12, 13)]);
+    });
+
+    test('a value before the second date still counts, every one of them '
+        '(§11, BV)', () {
+      final read = readOne(
+        '13.12.2026 80kg x 5, 85kg x 3 — since 06.12.2026 kg 93.1, 94kg',
+        labelled('kg'),
+      );
+      expect(valuesOf(read), [80, 85]);
       expect(
-        daysOf(read),
-        everyElement(dayOf(2026, 12, 13)),
-        reason: "a line's day is its first date, so the second dates nothing",
+        valuesOf(readOne('13.12.2026 kg 06.12.2026 93.1', labelled('kg'))),
+        isEmpty,
+        reason: 'the value, not its label, is what starts after the date',
       );
     });
 
@@ -172,15 +185,51 @@ ${huge}kg''';
       expect(read.problem, CheckPatternProblem.empty);
     });
 
-    test("L's two orders, one chart at a time", () {
+    test('"Any date" reads day first, a chart\'s format reads only itself '
+        '(§11, BR and BS)', () {
       for (final line in ['03/04/2026 :92.5kg', '03-04-2026 :92.5kg']) {
         expect(daysOf(readOne(line, labelled('kg'))), [
           dayOf(2026, 4, 3),
         ], reason: line);
-        expect(daysOf(readOne(line, labelled('kg'), monthFirst: true)), [
-          dayOf(2026, 3, 4),
-        ], reason: line);
       }
+      expect(
+        daysOf(
+          readOne('03/04/2026 :92.5kg', labelled('kg'), format: 'MM/dd/yyyy'),
+        ),
+        [dayOf(2026, 3, 4)],
+      );
+      final dashed = readOne(
+        '03-04-2026 :92.5kg',
+        labelled('kg'),
+        format: 'MM/dd/yyyy',
+      );
+      expect(dashed.readings.readings, isEmpty);
+      expect(
+        dashed.linesWithoutDate,
+        1,
+        reason: 'a date not written in the format leaves the line undated',
+      );
+    });
+
+    test('a two-digit year dates a line where it opens it (§11, BU)', () {
+      expect(valuesOf(readOne('13.12.26 92.5kg', labelled('kg'))), [92.5]);
+      expect(daysOf(readOne('- 13/12/26 92.5kg', labelled('kg'))), [
+        dayOf(2026, 12, 13),
+      ]);
+      final sets = readOne('''
+## 13.12.2026
+curls 3/12/20 kg 20''', labelled('kg'));
+      expect(daysOf(sets), [dayOf(2026, 12, 13)]);
+      expect(valuesOf(sets), [20]);
+      final midLine = readOne('weight 13.12.26 92.5kg', labelled('kg'));
+      expect(midLine.readings.readings, isEmpty);
+      expect(midLine.linesWithoutDate, 1);
+      expect(
+        daysOf(
+          readOne('weight 13.12.26 92.5kg', labelled('kg'), format: 'dd.MM.yy'),
+        ),
+        [dayOf(2026, 12, 13)],
+      );
     });
 
     test('a label is matched case- and accent-insensitively', () {
@@ -456,12 +505,335 @@ date: 13.12.2026
     });
   });
 
+  group('a value after a second date, in pattern mode (§11, BV)', () {
+    test('is left out, and one before it counts', () {
+      final read = readOne(
+        '- [x] 13.12.2026 92.5kg (06.12.2026: 93.1kg)',
+        patterned(r'(\d+[.,]\d)kg'),
+      );
+      expect(valuesOf(read), [92.5]);
+      expect(daysOf(read), [dayOf(2026, 12, 13)]);
+    });
+
+    test('a pattern that anchors on the second date gives nothing', () {
+      final read = readOne(
+        '13.12.2026 92.5kg, 06.12.2026 :93.1kg',
+        patterned(r'\d\d\.\d\d\.\d{4} :(\d+[.,]\d)'),
+      );
+      expect(read.readings.readings, isEmpty);
+    });
+  });
+
+  group('a second date the chart does not read (§11, BV)', () {
+    const iso = '13.12.2026 92.5kg (2026-12-06T08:00 93.1kg)';
+
+    test('still cuts, in both modes', () {
+      expect(valuesOf(readOne(iso, labelled('kg'), format: 'dd.MM.yyyy')), [
+        92.5,
+      ]);
+      expect(
+        valuesOf(
+          readOne(iso, patterned(r'(\d+[.,]\d)kg'), format: 'dd.MM.yyyy'),
+        ),
+        [92.5],
+      );
+      expect(
+        valuesOf(
+          readOne(
+            '13.12.26 92.5kg (06.12.26: 93.1kg)',
+            labelled('kg'),
+            format: 'dd.MM.yy',
+          ),
+        ),
+        [92.5],
+      );
+    });
+
+    test('and its digits are never a value, in both modes', () {
+      const line = '13.12.2026 kg 2026-12-06';
+      expect(
+        readOne(line, labelled('kg'), format: 'dd.MM.yyyy').readings.readings,
+        isEmpty,
+      );
+      expect(
+        readOne(
+          '13.12.2026 2026-12-06 kg',
+          patterned(r'(\d+) kg'),
+          format: 'dd.MM.yyyy',
+        ).readings.readings,
+        isEmpty,
+      );
+    });
+
+    test('but it never dates the line', () {
+      final read = readOne(
+        '## 13.12.2026\n2026-12-06 92.5kg',
+        labelled('kg'),
+        format: 'dd.MM.yyyy',
+      );
+      expect(daysOf(read), [dayOf(2026, 12, 13)]);
+      expect(valuesOf(read), [92.5]);
+    });
+
+    test('under "Any date" a two-digit year mid-line is no date and cuts '
+        'nothing', () {
+      expect(
+        valuesOf(
+          readOne('13.12.2026 92.5kg (06.12.26: 93.1kg)', labelled('kg')),
+        ),
+        [92.5, 93.1],
+        reason: 'mid-line, that is how sets are written (BU)',
+      );
+    });
+
+    test('a hidden second date cuts nothing', () {
+      for (final line in [
+        '13.12.2026 92.5kg ~~2026-12-06~~ 93.1kg',
+        '13.12.2026 92.5kg %%2026-12-06%% 93.1kg',
+        '13.12.2026 92.5kg `2026-12-06` 93.1kg',
+        '13.12.2026 92.5kg ~~06.12.2026~~ 93.1kg',
+      ]) {
+        for (final format in [null, 'dd.MM.yyyy']) {
+          expect(
+            valuesOf(readOne(line, labelled('kg'), format: format)),
+            [92.5, 93.1],
+            reason:
+                '$line under ${format ?? 'Any date'}: the note does not '
+                'show it as text',
+          );
+        }
+      }
+    });
+  });
+
+  group('the phrases a series leaves out (§11, BW)', () {
+    ChartSeries skipping(List<String> skip, {String key = 'kg'}) =>
+        ChartSeries(key: key, skip: skip);
+
+    test('one phrase leaves its lines out', () {
+      final read = readOne('''
+13.12.2026 92.5kg
+14.12.2026 goal 90kg
+15.12.2026 92.1kg''', skipping(['goal']));
+      expect(valuesOf(read), [92.5, 92.1]);
+    });
+
+    test('two phrases, either one leaves a line out', () {
+      final read = readOne('''
+13.12.2026 92.5kg
+14.12.2026 goal 90kg
+15.12.2026 92.1kg (estimate)
+16.12.2026 91.9kg''', skipping(['goal', 'estimate']));
+      expect(valuesOf(read), [92.5, 91.9]);
+    });
+
+    test('case and accents are folded on both sides', () {
+      for (final (line, phrase) in [
+        ('13.12.2026 GOAL 90kg', 'goal'),
+        ('13.12.2026 goal 90kg', 'GOAL'),
+        ('13.12.2026 Schätzung 90kg', 'schatzung'),
+        ('13.12.2026 estimare 90kg', 'Estimáre'),
+        ('13.12.2026 90kg %%target%%', 'target'),
+      ]) {
+        expect(
+          readOne(line, skipping([phrase])).readings.readings,
+          isEmpty,
+          reason: '"$phrase" on "$line"',
+        );
+      }
+    });
+
+    test('a phrase leaves out whole words only, and the count follows', () {
+      final read = readOne('''
+13.12.2026 interest 60kg
+14.12.2026 restart 61kg
+15.12.2026 rest day 62kg
+16.12.2026 (rest) 63kg
+17.12.2026 Rest: 64kg
+18.12.2026 rest2 65kg''', skipping(['rest']));
+      expect(valuesOf(read), [60, 61, 65]);
+      expect(read.linesLeftOut, 3);
+    });
+
+    test('a phrase of several words is matched whole', () {
+      final read = readOne('''
+13.12.2026 warm up 60kg
+14.12.2026 Warm Up: 61kg
+15.12.2026 warm upper 62kg
+16.12.2026 swarm up 63kg''', skipping(['warm up']));
+      expect(valuesOf(read), [62, 63]);
+      expect(read.linesLeftOut, 2);
+    });
+
+    test('blank phrases leave nothing out', () {
+      expect(valuesOf(readOne('13.12.2026 92.5kg', skipping(['', '  ']))), [
+        92.5,
+      ]);
+    });
+
+    test('the other series still read the line', () {
+      final reads = readAll('13.12.2026 92.5kg 45min goal', [
+        skipping(['goal']),
+        labelled('min'),
+        patterned(r'(\d+)min'),
+      ]);
+      expect(reads[0].readings.readings, isEmpty);
+      expect(valuesOf(reads[1]), [45]);
+      expect(valuesOf(reads[2]), [45]);
+    });
+
+    test('a skipped line still moves the date state', () {
+      final read = readOne('''
+- 13.12.2026 goal
+  92.5kg
+- 14.12.2026 92kg goal
+  93.0kg''', skipping(['goal']));
+      expect(valuesOf(read), [92.5, 93.0]);
+      expect(daysOf(read), [dayOf(2026, 12, 13), dayOf(2026, 12, 14)]);
+    });
+
+    test('a skipped line is not counted as a line without a date', () {
+      final read = readOne('92.5kg goal', skipping(['goal']));
+      expect(read.linesWithoutDate, 0);
+    });
+
+    test('pattern mode leaves the line out too', () {
+      final read = readOne(
+        '13.12.2026 92.5kg\n14.12.2026 goal 90kg',
+        ChartSeries(
+          mode: ChartSeriesMode.pattern,
+          key: r'(\d+[.,]?\d*)kg',
+          skip: const ['goal'],
+        ),
+      );
+      expect(valuesOf(read), [92.5]);
+      expect(read.linesLeftOut, 1);
+    });
+
+    test('counts the dated lines it left out that held the label, once each '
+        '(dates.md L41)', () {
+      final read = readOne('''
+13.12.2026 92.5kg
+14.12.2026 goal 90kg 89kg
+15.12.2026 goal reached
+goal 88kg
+16.12.2026 plan 87kg''', skipping(['goal', 'plan']));
+      expect(valuesOf(read), [92.5]);
+      // `goal 88kg` takes its day from the line above.
+      expect(read.linesLeftOut, 3, reason: 'a line without the label is none');
+      expect(read.linesWithoutDate, 0);
+      expect(readOne('13.12.2026 92.5kg', skipping(['goal'])).linesLeftOut, 0);
+    });
+
+    test('a line left out without a date is not counted, in either mode', () {
+      expect(readOne('goal 88kg', skipping(['goal'])).linesLeftOut, 0);
+      final pattern = ChartSeries(
+        mode: ChartSeriesMode.pattern,
+        key: r'(\d+)kg',
+        skip: const ['goal'],
+      );
+      final read = readOne('goal 88kg', pattern);
+      expect(read.linesLeftOut, 0);
+      expect(read.linesWithoutDate, 0);
+    });
+
+    test('a dated line left out with no digit is not counted', () {
+      const text = '- 13.12.2026\n  goal kg';
+      expect(readOne(text, skipping(['goal'])).linesLeftOut, 0);
+      final read = readOne(
+        text,
+        ChartSeries(
+          mode: ChartSeriesMode.pattern,
+          key: r'kg',
+          skip: const ['goal'],
+        ),
+      );
+      expect(read.linesLeftOut, 0);
+    });
+
+    test('in pattern mode a line left out is counted without a scan', () {
+      final scan = NoteChartReader.prepare(const [
+        ChartSeries(
+          mode: ChartSeriesMode.pattern,
+          key: r'(\d+)kg',
+          skip: ['goal'],
+        ),
+      ]);
+      // Every scan moves the programs' generation; a line never scanned
+      // leaves it where it was.
+      final before = CheckPatternProgram.generationForTesting;
+      final read = NoteChartReader.read(
+        scan,
+        noteId: 'n',
+        text: '13.12.2026 goal 90kg\n14.12.2026 goal 91kg',
+      ).single;
+      expect(read.linesLeftOut, 2);
+      expect(CheckPatternProgram.generationForTesting, before);
+
+      NoteChartReader.read(scan, noteId: 'n', text: '13.12.2026 90kg');
+      expect(CheckPatternProgram.generationForTesting, isNot(before));
+    });
+  });
+
+  group('the count of dates per format (§11, BX)', () {
+    List<int> countOf(String text) => NoteChartReader.countDates(text, [
+      for (final format in NoteChartDateFormat.premade)
+        NoteChartDateFormat.compile(format).format!,
+    ]);
+
+    int at(String format) => NoteChartDateFormat.premade.indexOf(format);
+
+    test('each format counts what is written in it', () {
+      final counts = countOf('''
+13.12.2026 92.5kg
+14.12.2026 92.4kg
+15.12.26 92.3kg
+2026-12-16 92.2kg
+16 December 2026 92.1kg
+December 17, 2026 92.0kg''');
+      expect(counts[at('dd.MM.yyyy')], 2);
+      expect(counts[at('dd.MM.yy')], 1);
+      expect(counts[at('dd/MM/yyyy')], 0);
+      expect(counts[at('MM/dd/yyyy')], 0);
+      expect(counts[at('yyyy-MM-dd')], 1);
+      expect(counts[at('d MMMM yyyy')], 1);
+      expect(counts[at('MMMM d, yyyy')], 1);
+    });
+
+    test('a date that fits two formats counts for both', () {
+      final counts = countOf('03/04/2026 92.5kg\n13/12/2026 92kg');
+      expect(counts[at('dd/MM/yyyy')], 2);
+      expect(counts[at('MM/dd/yyyy')], 1);
+    });
+
+    test('a fenced, commented, front-matter or struck date counts '
+        'nothing', () {
+      final counts = countOf('''
+---
+date: 01.12.2026
+---
+```
+02.12.2026 92kg
+```
+%%
+03.12.2026 92kg
+%%
+~~04.12.2026~~ 92kg
+05.12.2026 92kg''');
+      expect(counts[at('dd.MM.yyyy')], 1);
+    });
+
+    test('no text, no count', () {
+      expect(countOf(''), List.filled(NoteChartDateFormat.premade.length, 0));
+    });
+  });
+
   group('one chart, many notes', () {
     test('the series are compiled once and read every note', () {
       final scan = NoteChartReader.prepare([
         labelled('kg'),
         patterned(r'(\d+)min'),
-      ], monthFirst: true);
+      ], format: NoteChartDateFormat.compile('MM/dd/yyyy').format);
       expect(scan.length, 2);
       final first = NoteChartReader.read(
         scan,

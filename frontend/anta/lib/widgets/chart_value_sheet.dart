@@ -30,7 +30,8 @@ import 'form_rows.dart';
 /// A sub-sheet: content-tall, unguarded, Done hands back the draft and ✕,
 /// the barrier and back hand back `null`. It reads no note itself: the
 /// preview is [readPreview]'s answer, asked 250 ms after the last keystroke
-/// in the key and at once on a mode or a fold change.
+/// in the key or the leave-out phrases (`dates.md` §4) and at once on a mode
+/// or a fold change.
 class ChartValueSheet extends StatefulWidget {
   /// The value to edit, or null for a new one.
   final ChartSeries? initial;
@@ -39,7 +40,7 @@ class ChartValueSheet extends StatefulWidget {
   /// a new value takes the first slot outside them.
   final Set<int> takenSlots;
 
-  /// The chart's notes and date order, as the setup holds them now.
+  /// The chart's notes and date format, as the setup holds them now.
   final NotesChartSource source;
 
   final ChartPreviewReader readPreview;
@@ -94,8 +95,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   late final TextEditingController _name;
   late final TextEditingController _key;
   late final TextEditingController _goal;
+  late final TextEditingController _skip;
   final FocusNode _keyFocus = FocusNode();
+  final FocusNode _skipFocus = FocusNode();
   final GlobalKey _keyRow = GlobalKey();
+  final GlobalKey _skipRow = GlobalKey();
   final GlobalKey _previewBox = GlobalKey();
   final FormHeaderHairline _hairline = FormHeaderHairline();
   final CheckKeyboardReveal _reveal = CheckKeyboardReveal();
@@ -112,6 +116,9 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   /// The key's text as last seen: a caret move or a composing change fires
   /// the controller without changing it, and must not read the notes.
   String _keySeen = '';
+
+  /// The leave-out phrases' text as last seen, for the same reason.
+  String _skipSeen = '';
 
   /// What stops the key from running as a pattern, judged once per change
   /// of the mode or the key by an uncached compile: the checks' program
@@ -142,14 +149,18 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     _name = TextEditingController(text: initial?.name ?? '');
     _key = TextEditingController(text: initial?.key ?? '');
     _goal = TextEditingController();
+    _skip = TextEditingController(text: initial?.skip.join(', ') ?? '');
     _mode = initial?.mode ?? ChartSeriesMode.label;
     _fold = initial?.fold ?? ChartFold.last;
     _colour = initial?.colour ?? _firstFreeSlot(widget.takenSlots);
     _keySeen = _key.text;
+    _skipSeen = _skip.text;
     _judgeShape();
     _name.addListener(_changed);
     _key.addListener(_onKeyChanged);
+    _skip.addListener(_onSkipChanged);
     _keyFocus.addListener(_onKeyFocus);
+    _skipFocus.addListener(_onSkipFocus);
   }
 
   bool _opened = false;
@@ -174,10 +185,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
         _read();
       }
     }
+    final skipFocused = _skipFocus.hasFocus;
     _reveal.insetChanged(
       context,
-      _keyFocus.hasFocus ? _previewBox : null,
-      keep: _keyRow.currentContext,
+      _keyFocus.hasFocus || skipFocused ? _previewBox : null,
+      keep: (skipFocused ? _skipRow : _keyRow).currentContext,
     );
   }
 
@@ -187,7 +199,9 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     _name.dispose();
     _key.dispose();
     _goal.dispose();
+    _skip.dispose();
     _keyFocus.dispose();
+    _skipFocus.dispose();
     _hairline.dispose();
     _reveal.dispose();
     super.dispose();
@@ -250,7 +264,20 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     fold: _fold,
     goal: _goalValue,
     colour: _colour,
+    skip: _skipPhrases(_skip.text),
   );
+
+  /// The leave-out field read as phrases: split at its commas, trimmed, the
+  /// empty ones and a repeat — case folded — dropped.
+  static List<String> _skipPhrases(String text) {
+    final seen = <String>{};
+    return List.unmodifiable([
+      for (final part in text.split(','))
+        if (part.trim() case final phrase
+            when phrase.isNotEmpty && seen.add(phrase.toLowerCase()))
+          phrase,
+    ]);
+  }
 
   /// The verdict the reader's guard gives the key's shape, the same words.
   void _judgeShape() {
@@ -282,6 +309,22 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   void _onKeyFocus() {
     if (_keyFocus.hasFocus) {
       _reveal.afterFrame(context, _previewBox, keep: _keyRow.currentContext);
+    }
+  }
+
+  /// As the key: a phrase changes what the preview finds, so the notes are
+  /// read again after the same pause.
+  void _onSkipChanged() {
+    if (_skip.text == _skipSeen) return;
+    _skipSeen = _skip.text;
+    _request++;
+    _debounce?.cancel();
+    _debounce = Timer(ChartMetrics.previewDebounce, _read);
+  }
+
+  void _onSkipFocus() {
+    if (_skipFocus.hasFocus) {
+      _reveal.afterFrame(context, _previewBox, keep: _skipRow.currentContext);
     }
   }
 
@@ -468,6 +511,20 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         textInputAction: TextInputAction.done,
                         identifier: SemanticsIds.chartValueKey,
                       ),
+                      FormEntryRow(
+                        key: _skipRow,
+                        glyph: Icons.playlist_remove_rounded,
+                        controller: _skip,
+                        focusNode: _skipFocus,
+                        hint: l10n.chartSkipHint,
+                        hintMaxLines: ChartMetrics.keyHintMaxLines,
+                        scrollPadding: EdgeInsets.zero,
+                        autocorrect: false,
+                        textInputAction: TextInputAction.done,
+                        inputFormatters: [_skipFormatter],
+                        maxLength: ChartMetrics.skipFieldMaxLength,
+                        identifier: SemanticsIds.chartValueSkip,
+                      ),
                     ],
                   ),
                   FormSectionLabel(text: l10n.chartFoundInNotes),
@@ -549,6 +606,27 @@ final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction(
 
 final RegExp _goalShape = RegExp(r'^[\d.,]*$');
 
+/// Refuses a change to the leave-out phrases that would leave more of them
+/// than [ChartMetrics.maxSkipPhrases], one past
+/// [ChartMetrics.skipPhraseMaxLength], or more than
+/// [ChartMetrics.skipFieldMaxLength] characters (L40): refused whole as
+/// typed, so nothing is cut at Done without the person seeing it — and the
+/// field's own length limit, which would cut a long paste, never has to.
+final TextInputFormatter _skipFormatter = TextInputFormatter.withFunction((
+  oldValue,
+  newValue,
+) {
+  if (newValue.text.length > ChartMetrics.skipFieldMaxLength) return oldValue;
+  var phrases = 0;
+  for (final part in newValue.text.split(',')) {
+    final phrase = part.trim();
+    if (phrase.isEmpty) continue;
+    if (phrase.length > ChartMetrics.skipPhraseMaxLength) return oldValue;
+    phrases++;
+  }
+  return phrases > ChartMetrics.maxSkipPhrases ? oldValue : newValue;
+});
+
 /// Found in your notes (L25): five reading rows and a count slot of two
 /// lines — three from `ChartMetrics.previewCountLargeFrom` — in a box of one
 /// height per scale. The rows and the slot are always laid out; nothing
@@ -605,12 +683,14 @@ class _PreviewBox extends StatelessWidget {
     );
     // Only the parts that are not zero: with no reading found, what lines
     // without a date and values after today there were is the one account
-    // of why.
+    // of why. The space before each dot does not break, so no line of the
+    // count starts with one.
     final count = [
       if (found.values > 0) l10n.chartPreviewValues(found.values),
       if (found.undated > 0) l10n.chartPreviewNoDate(found.undated),
       if (found.afterToday > 0) l10n.chartPreviewAfterToday(found.afterToday),
-    ].join(' · ');
+      if (found.skipped > 0) l10n.chartPreviewSkipped(found.skipped),
+    ].join(' · ');
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

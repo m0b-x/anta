@@ -3,7 +3,7 @@
 Reference, not rules — the two saved suites of the note charts (issue #2, `docs/note-charts-roadmap.md`), as first run green on 2026-12-14 on `emulator-5556`.
 
 ```
-$q pass charts -d emulator-5556         # 7 flows, a fresh charts.json seed before each: ≈ 100 s
+$q pass charts -d emulator-5556         # 8 flows, a fresh charts.json seed before each: ≈ 105 s
 $q pass charts_large -d emulator-5556   # 1 flow over a 306,000-character note: ≈ 40 s
 ```
 
@@ -16,6 +16,8 @@ $q pass charts_large -d emulator-5556   # 1 flow over a 306,000-character note: 
 ## The flows (`tool/qa/flows/charts/`)
 
 `00_list` the drawer's Charts row and the list · `01_chart` Weight's page: chips, a read day, Values, a row opens the note · `02_create` a chart made from the list, its value's preview · `03_owner_line` the owner's line reads as one point a line (the preview's five newest rows, the missed day absent, "335 values") · `04_edit_delete` the row menu: rename, move, delete, the empty list · `05_doors` the Chart action in the editor's menu and in the row sheet · `06_page_edit` the page's Edit and its goal. `charts_large/07_large` brackets the open, the five chips and two cursor drags with `perf start` / `perf stop`.
+
+`08_dates` (issue #4) a chart's setup → the Dates sheet: a premade row's count, `dd.MM.yyyy` chosen and Done, then Custom with `ddMMyyyy` (its problem, Done held) and `dd-MM-yyyy`. Ids: `chart-setup-dates`, `chart-setup-hint`, `chart-dates-any`, `chart-dates-premade-<0…6>`, `chart-dates-custom`, `chart-dates-custom-field`, `chart-dates-custom-example`, `chart-dates-done`, `chart-dates-close`, `chart-value-skip`. Both suites green on `6286f044` on 2026-12-14: 8 of 8 and 1 of 1, `qa errors` clean; `07_large`'s `perf` line 2 ms at p50, 6 ms at p95.
 
 ## Ids
 

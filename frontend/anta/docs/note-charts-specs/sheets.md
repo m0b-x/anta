@@ -49,7 +49,7 @@ VALUES
 | A value | `FormPickerRow(glyph: Icons.show_chart_rounded, glyphColor: the slot's ink, label: name, value: the label or the pattern, showChevron: false, trailingButton: … close_rounded, remove)` | the row's tap opens the value's sheet; the value is one line, ellipsis |
 | Add value | `FormActionRow(Icons.add_rounded, chartAddValue)` | a value's sheet for a new value; disabled in place at `ChartMetrics.maxSeries` 4 |
 | 7-day average | `FormSwitchRow(glyph: Icons.ssid_chart_rounded, label: chartAverage)` | the smooth line, beside the value rows' zigzag (`timeline_rounded` drew too faint to read) |
-| Date order | `FormMenuRow(glyph: Icons.event_outlined, label: chartDatesLike, value: …)` | items `chartDayFirst`, `chartMonthFirst`; `menuWidth` `FormMetrics.menuWidth` |
+| Dates | since §11 of the record a `FormPickerRow` that opens the Dates sheet — `dates.md` §2; the date-order menu this row was is gone | |
 | Opening range | `FormMenuRow(glyph: Icons.history_rounded, label: chartOpensOn, value: …)` | items the five `chartRangeSpoken…`; the row's value is the chip's short form |
 
 - Glyphs name their fields and all draw through `FormGlyph` in the rows' ink (`primary`): the smooth line for the average, the sheet's one calendar for the date order, the clock that runs back for how far the chart opens (`setup_sheet_light.png`). Only a value's glyph takes another ink — its slot's.
@@ -142,8 +142,7 @@ Doors: `note-menu-chart` · `note-row-chart` · `chart-chooser-<id>` · `chart-c
 | `chartNameHint` | Chart name | Name des Diagramms | Numele graficului |
 | `chartAddValue` | Add value | Wert hinzufügen | Adaugă valoare |
 | `chartNotAvailableYet` | Not available yet | Noch nicht verfügbar | Încă indisponibilă |
-| `chartDatesLike` | Dates like 03/04 | Daten wie 03/04 | Date ca 03/04 |
-| `chartDayFirst` · `chartMonthFirst` (§4.9's two date orders, worded here) | Day first · Month first | Tag zuerst · Monat zuerst | Ziua întâi · Luna întâi |
+| `chartDatesLike`, `chartDayFirst`, `chartMonthFirst` | removed with the date-order row; the Dates strings are `dates.md` §6 | | |
 | `chartOpensOn` | Opens on | Öffnet mit | Se deschide cu |
 | `chartValue` | Value | Wert | Valoare |
 | `chartValueNameHint` | Name | Name | Nume |
