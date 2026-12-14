@@ -100,7 +100,11 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   late final SavedChart _initialDraft;
 
   late List<String> _noteIds;
-  late bool _monthFirst;
+
+  /// The source's date format, kept as it came unless the row is pressed:
+  /// the row offers "Any date" and `MM/dd/yyyy` alone, and any other format
+  /// shows as day first and is saved untouched.
+  late String? _dates;
   late List<ChartSeries> _series;
   late bool _average;
   late ChartRange _range;
@@ -152,7 +156,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       _entries = {note.id: ChartNoteEntry(id: note.id, title: note.title)};
     }
     _noteIds = List.of(source.noteIds);
-    _monthFirst = source.monthFirst;
+    _dates = source.dates;
     _series = List.of(base.series);
     _average = base.average;
     _range = base.range;
@@ -166,10 +170,12 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     super.dispose();
   }
 
-  NotesChartSource get _source => NotesChartSource(
-    noteIds: List.unmodifiable(_noteIds),
-    monthFirst: _monthFirst,
-  );
+  NotesChartSource get _source =>
+      NotesChartSource(noteIds: List.unmodifiable(_noteIds), dates: _dates);
+
+  static const String _monthFirstFormat = 'MM/dd/yyyy';
+
+  bool get _monthFirst => _dates == _monthFirstFormat;
 
   SavedChart _buildDraft() => _initialDraft.copyWith(
     name: _name.text.trim(),
@@ -509,8 +515,9 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                               label: _orderName(l10n, monthFirst),
                             ),
                         ],
-                        onSelected: (value) =>
-                            setState(() => _monthFirst = value),
+                        onSelected: (value) => setState(
+                          () => _dates = value ? _monthFirstFormat : null,
+                        ),
                       ),
                       FormMenuRow<ChartRange>(
                         glyph: Icons.history_rounded,

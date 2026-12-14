@@ -1200,5 +1200,9 @@ class _CountingReader implements ChartDataService {
       throw UnsupportedError('the setup asks this, never the page');
 
   @override
+  Future<Map<String, int>> dateCounts(List<String> noteIds) =>
+      throw UnsupportedError('the setup asks this, never the page');
+
+  @override
   void reset() {}
 }

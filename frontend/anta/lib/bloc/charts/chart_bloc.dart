@@ -239,9 +239,10 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   ]);
 
   /// Whether the chart now reads the notes differently: which notes and in
-  /// what date order ([ChartSource] compares by value), what is looked for
-  /// on a line, and how a day's several values fold — a fold is applied to
-  /// the readings, so asking for it again costs no scan.
+  /// what date format ([ChartSource] compares by value), what is looked for
+  /// on a line and which lines are left out, and how a day's several values
+  /// fold — a fold is applied to the readings, so asking for it again costs
+  /// no scan.
   ///
   /// Compared field by field, never over the whole series: a name, a goal
   /// and a colour are part of [ChartSeries]' own equality and no part of the
@@ -256,7 +257,8 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       final other = after.series[at];
       if (one.mode != other.mode ||
           one.key != other.key ||
-          one.fold != other.fold) {
+          one.fold != other.fold ||
+          !listEquals(one.skip, other.skip)) {
         return true;
       }
     }

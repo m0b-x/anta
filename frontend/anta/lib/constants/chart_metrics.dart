@@ -43,6 +43,16 @@ abstract final class ChartMetrics {
   /// before it is saved.
   static const int previewRows = 5;
 
+  /// A chart's date format (§11, BT): the longest premade one is 12, so 24
+  /// holds any order a person writes with room for words between the parts.
+  static const int dateFormatMaxLength = 24;
+
+  /// The phrases a series leaves lines out by (BW), and the characters of
+  /// one: each is a substring test on every line that holds a value, so the
+  /// count bounds work, and a phrase is a marker, not a sentence.
+  static const int maxSkipPhrases = 8;
+  static const int skipPhraseMaxLength = 32;
+
   // ── The plot (`docs/note-charts-specs/plot.md`) ───────────────────────
 
   /// The painted plot's height, the same at every text scale: the labels

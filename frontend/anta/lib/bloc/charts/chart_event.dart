@@ -28,9 +28,9 @@ final class ChartRangeChanged extends ChartEvent {
 }
 
 /// The chart was edited, here or on another device. The notes are read again
-/// only where [chart] reads differently — another note, another key, another
-/// date order; a new name, goal or colour is drawn from the readings the
-/// page already holds.
+/// only where [chart] reads differently — another note, another key, other
+/// phrases left out, another date format; a new name, goal or colour is drawn
+/// from the readings the page already holds.
 final class ChartRedefined extends ChartEvent {
   final SavedChart chart;
 

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/saved_list_name.dart';
 import 'package:anta/models/saved_chart.dart';
+import 'package:anta/utils/note_chart_date_format.dart';
 
 /// The payload codec of `docs/note-charts-roadmap.md` §4.1: the example of
 /// the record round-trips, every form the record refuses decodes as a
@@ -69,7 +70,7 @@ void main() {
   final full = SavedChart(
     id: 'g1',
     name: 'Weight',
-    source: const NotesChartSource(noteIds: ['n1', 'n2'], monthFirst: true),
+    source: const NotesChartSource(noteIds: ['n1', 'n2'], dates: 'MM/dd/yyyy'),
     range: ChartRange.y1,
     average: true,
     series: const [
@@ -86,6 +87,7 @@ void main() {
         key: r'(\d+) reps',
         fold: ChartFold.total,
         colour: 3,
+        skip: ['warm-up', 'Aufwärmen'],
       ),
     ],
     sortOrder: 7,
@@ -119,7 +121,7 @@ void main() {
       expect(json['source'], {
         'type': 'notes',
         'ids': ['n1', 'n2'],
-        'monthFirst': true,
+        'dates': 'MM/dd/yyyy',
       });
       expect(json['range'], 'y1');
       expect(json['average'], true);
@@ -138,8 +140,23 @@ void main() {
           'key': r'(\d+) reps',
           'fold': 'total',
           'colour': 3,
+          'skip': ['warm-up', 'Aufwärmen'],
         },
       ]);
+    });
+
+    test('"Any date" and no phrases write neither key (§11.2)', () {
+      final chart = full.copyWith(
+        source: (full.source as NotesChartSource).copyWith(clearDates: true),
+        series: [full.series.first],
+      );
+      final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+      expect(json['source'], {
+        'type': 'notes',
+        'ids': ['n1', 'n2'],
+      });
+      expect((json['series'] as List).single.containsKey('skip'), isFalse);
+      expect(json['v'], 1);
     });
 
     test('a whole goal is written as an int', () {
@@ -332,7 +349,7 @@ void main() {
         }),
       );
       expect(chart.isReadable, isTrue);
-      expect((chart.source as NotesChartSource).monthFirst, isFalse);
+      expect((chart.source as NotesChartSource).dates, isNull);
     });
 
     test('a blank id is dropped', () {
@@ -404,7 +421,7 @@ void main() {
     });
 
     test(
-      'an absent average, name, goal and monthFirst take their defaults',
+      'an absent average, name, goal, dates and skip take their defaults',
       () {
         final chart = decode(
           jsonEncode({
@@ -419,7 +436,8 @@ void main() {
         expect(chart.isReadable, isTrue);
         expect(chart.average, isFalse);
         expect(chart.range, SavedChart.defaultRange);
-        expect((chart.source as NotesChartSource).monthFirst, isFalse);
+        expect((chart.source as NotesChartSource).dates, isNull);
+        expect(chart.series.single.skip, isEmpty);
         expect(chart.series.single.name, '');
         expect(chart.series.single.goal, isNull);
         expect(chart.series.single.colour, 0);
@@ -430,6 +448,122 @@ void main() {
       final chart = decode(payloadWith({'notes': 'a later field'}));
       expect(chart.isReadable, isTrue);
       expect(chart.series, hasLength(1));
+    });
+  });
+
+  group('a date format and the phrases left out (§11, BZ and BW)', () {
+    NotesChartSource sourceOf(Map<String, Object?> source) =>
+        decode(
+              payloadWith({
+                'source': {'type': 'notes', 'ids': <String>[], ...source},
+              }),
+            ).source
+            as NotesChartSource;
+
+    test('an older payload that read month first reads MM/dd/yyyy', () {
+      expect(sourceOf({'monthFirst': true}).dates, 'MM/dd/yyyy');
+    });
+
+    test('an older payload that read day first reads "Any date"', () {
+      expect(sourceOf({'monthFirst': false}).dates, isNull);
+      expect(sourceOf({}).dates, isNull);
+    });
+
+    test('a stored format wins over an older monthFirst beside it', () {
+      expect(
+        sourceOf({'monthFirst': true, 'dates': 'yyyy-MM-dd'}).dates,
+        'yyyy-MM-dd',
+      );
+    });
+
+    test('monthFirst is no longer written, and a month-first chart '
+        'round-trips as its format', () {
+      final legacy = decode(
+        payloadWith({
+          'source': {
+            'type': 'notes',
+            'ids': ['n1'],
+            'monthFirst': true,
+          },
+        }),
+      );
+      final json = jsonDecode(legacy.encodePayload()) as Map<String, dynamic>;
+      expect(json['source'], {
+        'type': 'notes',
+        'ids': ['n1'],
+        'dates': 'MM/dd/yyyy',
+      });
+      expect(roundTrip(legacy), legacy);
+    });
+
+    test('every premade format and a custom one round-trip', () {
+      for (final format in [...NoteChartDateFormat.premade, 'dd-MM-yyyy']) {
+        final chart = full.copyWith(
+          source: NotesChartSource(noteIds: const ['n1'], dates: format),
+        );
+        expect(roundTrip(chart), chart, reason: format);
+      }
+    });
+
+    for (final (what, dates) in [
+      ('a format that does not compile', 'dd.MM'),
+      ('an empty format', ''),
+      ('a format with an unknown letter', 'dd.MM.yyyy HH'),
+      ('a format that is not a string', 1),
+    ]) {
+      test('$what makes the chart unreadable, never "Any date"', () {
+        final chart = decode(
+          payloadWith({
+            'source': {'type': 'notes', 'ids': <String>[], 'dates': dates},
+          }),
+        );
+        expect(chart.isReadable, isFalse, reason: '$dates');
+      });
+    }
+
+    test('a skip that is no list reads as none', () {
+      for (final skip in ['goal', 3, true, <String, Object?>{}]) {
+        final chart = decode(seriesWith({'skip': skip}));
+        expect(chart.isReadable, isTrue, reason: '$skip');
+        expect(chart.series.single.skip, isEmpty, reason: '$skip');
+      }
+    });
+
+    test('phrases are trimmed, blanks and non-strings dropped, and capped', () {
+      final chart = decode(
+        seriesWith({
+          'skip': [
+            '  goal ',
+            '',
+            '   ',
+            7,
+            null,
+            for (var i = 0; i < ChartMetrics.maxSkipPhrases; i++) 'p$i',
+          ],
+        }),
+      );
+      expect(chart.isReadable, isTrue);
+      expect(chart.series.single.skip, [
+        'goal',
+        for (var i = 0; i < ChartMetrics.maxSkipPhrases - 1; i++) 'p$i',
+      ]);
+    });
+
+    test('dates and skip are part of equality and of copyWith', () {
+      const source = NotesChartSource(noteIds: ['n1']);
+      expect(source.copyWith(dates: 'dd.MM.yy'), isNot(source));
+      expect(
+        source.copyWith(dates: 'dd.MM.yy').copyWith(clearDates: true),
+        source,
+      );
+      expect(source.copyWith(noteIds: ['n2']).dates, isNull);
+      expect(
+        const NotesChartSource(dates: 'dd.MM.yy').copyWith(noteIds: ['n2']),
+        const NotesChartSource(noteIds: ['n2'], dates: 'dd.MM.yy'),
+      );
+      const series = ChartSeries(key: 'kg');
+      expect(series.copyWith(skip: ['goal']), isNot(series));
+      expect(series.copyWith(skip: ['goal']).copyWith(goal: 3).skip, ['goal']);
     });
   });
 
@@ -528,6 +662,12 @@ void main() {
   });
 
   group('the limits', () {
+    test('a format, the phrases and a phrase (§11.2)', () {
+      expect(ChartMetrics.dateFormatMaxLength, 24);
+      expect(ChartMetrics.maxSkipPhrases, 8);
+      expect(ChartMetrics.skipPhraseMaxLength, 32);
+    });
+
     test('a name is as long as a saved list\'s', () {
       expect(ChartMetrics.nameMaxLength, kSavedListNameMaxLength);
     });

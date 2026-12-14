@@ -19,6 +19,7 @@ import '../models/saved_chart.dart';
 import '../repositories/note_repository.dart';
 import '../utils/calendar_check_pattern.dart';
 import '../utils/lru_cache.dart';
+import '../utils/note_chart_date_format.dart';
 import '../utils/note_chart_reader.dart';
 
 /// Where a chart's read computes and what it waits on between its slices —
@@ -243,7 +244,14 @@ class ChartDataService {
   /// ([_previewId]).
   Future<ChartData> read(SavedChart chart) {
     final today = chartDayOfDate(_clock());
-    if (!chart.isReadable || chart.series.isEmpty) {
+    // A format that does not compile is never read as "Any date" (BZ): a
+    // decoded chart holding one is already unreadable, and a setup's
+    // unsaved one reads nothing until it compiles.
+    final datesUnreadable = switch (chart.source) {
+      NotesChartSource(:final dates) =>
+        dates != null && NoteChartDateFormat.compile(dates).format == null,
+    };
+    if (!chart.isReadable || chart.series.isEmpty || datesUnreadable) {
       return Future.value(ChartData.unread(chart: chart, today: today));
     }
     final key = _passKey(chart, today);
@@ -265,7 +273,7 @@ class ChartDataService {
     chart.id,
     today,
     _readersKey(chart.series, switch (chart.source) {
-      NotesChartSource(:final monthFirst) => monthFirst,
+      NotesChartSource(:final dates) => dates,
     }),
     switch (chart.source) {
       NotesChartSource(:final noteIds) => noteIds,
@@ -449,7 +457,7 @@ class ChartDataService {
       );
     }
 
-    final readers = _readersKey(chart.series, source.monthFirst);
+    final readers = _readersKey(chart.series, source.dates);
     final reads = <String, List<NoteChartSeriesRead>>{};
     final keys = <_ReadKey>[];
     final toRead = <({String noteId, String text})>[];
@@ -477,7 +485,7 @@ class ChartDataService {
       final pass = await _readPass(
         toRead,
         chart.series,
-        source.monthFirst,
+        source.dates,
         chars: chars,
       );
       for (var i = 0; i < toRead.length; i++) {
@@ -536,7 +544,7 @@ class ChartDataService {
   Future<List<List<NoteChartSeriesRead>>> _readPass(
     List<({String noteId, String text})> texts,
     List<ChartSeries> series,
-    bool monthFirst, {
+    String? dates, {
     required int chars,
   }) async {
     noteReads += texts.length;
@@ -545,13 +553,13 @@ class ChartDataService {
         series.any((one) => one.mode == ChartSeriesMode.pattern);
     if (heavy) {
       try {
-        return await _readOffThread(_scheduler.run, texts, series, monthFirst);
+        return await _readOffThread(_scheduler.run, texts, series, dates);
       } catch (e, st) {
         isolateFallbacks++;
         debugPrint('[ChartDataService] Isolate read failed: $e\n$st');
       }
     }
-    return _readSliced(texts, series, monthFirst);
+    return _readSliced(texts, series, dates);
   }
 
   /// Static and **not** `async`, so the closure [run] is handed captures the
@@ -567,16 +575,16 @@ class ChartDataService {
     run,
     List<({String noteId, String text})> texts,
     List<ChartSeries> series,
-    bool monthFirst,
-  ) => run(() => _readAll(texts, series, monthFirst));
+    String? dates,
+  ) => run(() => _readAll(texts, series, dates));
 
   /// [texts] read whole, in one go: the body of an isolate pass.
   static List<List<NoteChartSeriesRead>> _readAll(
     List<({String noteId, String text})> texts,
     List<ChartSeries> series,
-    bool monthFirst,
+    String? dates,
   ) {
-    final scan = NoteChartReader.prepare(series, monthFirst: monthFirst);
+    final scan = NoteChartReader.prepare(series, format: _formatOf(dates));
     return [
       for (final one in texts)
         NoteChartReader.read(scan, noteId: one.noteId, text: one.text),
@@ -589,9 +597,9 @@ class ChartDataService {
   Future<List<List<NoteChartSeriesRead>>> _readSliced(
     List<({String noteId, String text})> texts,
     List<ChartSeries> series,
-    bool monthFirst,
+    String? dates,
   ) async {
-    final scan = NoteChartReader.prepare(series, monthFirst: monthFirst);
+    final scan = NoteChartReader.prepare(series, format: _formatOf(dates));
     final reads = <List<NoteChartSeriesRead>>[];
     var since = _scheduler.elapsed();
     for (var at = 0; at < texts.length; at++) {
@@ -607,15 +615,92 @@ class ChartDataService {
     return reads;
   }
 
-  /// What the readings of one pass were read with: each series' mode and
-  /// key, in their order, and the source's date order. Everything else a
-  /// series holds — its fold, its goal, its colour, its name — is applied
-  /// after the read, so moving one re-folds and re-reads nothing.
-  static String _readersKey(List<ChartSeries> series, bool monthFirst) =>
+  /// [dates] compiled; [read] has already refused one that does not compile.
+  static NoteChartDateFormat? _formatOf(String? dates) =>
+      dates == null ? null : NoteChartDateFormat.compile(dates).format;
+
+  /// What the readings of one pass were read with: each series' mode, key
+  /// and phrases left out, in their order, and the source's date format.
+  /// Everything else a series holds — its fold, its goal, its colour, its
+  /// name — is applied after the read, so moving one re-folds and re-reads
+  /// nothing.
+  static String _readersKey(List<ChartSeries> series, String? dates) =>
       jsonEncode([
-        monthFirst,
-        for (final one in series) [one.mode.index, one.key],
+        dates,
+        for (final one in series) [one.mode.index, one.key, one.skip],
       ]);
+
+  /// How many dates [noteIds] hold written in each of
+  /// [NoteChartDateFormat.premade], keyed by the format in that order: what
+  /// the Dates sheet writes beside each (§11, BX). It counts and never
+  /// chooses.
+  ///
+  /// Through the census every read takes, so a partner's note is never read
+  /// (M), and on the runner a read of as much text would take; one pass a
+  /// note, nothing remembered — the sheet asks once when it opens.
+  Future<Map<String, int>> dateCounts(List<String> noteIds) async {
+    final counts = {
+      for (final format in NoteChartDateFormat.premade) format: 0,
+    };
+    if (noteIds.isEmpty) return counts;
+    final census = await _censusOf({...noteIds});
+    final texts = [for (final one in census.readable) one.text];
+    if (texts.isEmpty) return counts;
+    noteReads += texts.length;
+    final chars = texts.fold<int>(0, (sum, text) => sum + text.length);
+    List<List<int>>? perNote;
+    if (chars >= ChartMetrics.isolateThresholdChars) {
+      try {
+        perNote = await _countOffThread(_scheduler.run, texts);
+      } catch (e, st) {
+        isolateFallbacks++;
+        debugPrint('[ChartDataService] Isolate count failed: $e\n$st');
+      }
+    }
+    perNote ??= await _countSliced(texts);
+    for (final note in perNote) {
+      for (var i = 0; i < note.length; i++) {
+        final format = NoteChartDateFormat.premade[i];
+        counts[format] = counts[format]! + note[i];
+      }
+    }
+    return counts;
+  }
+
+  /// Static for [_readOffThread]'s reason: the closure captures the texts
+  /// alone.
+  static Future<List<List<int>>> _countOffThread(
+    Future<List<List<int>>> Function(List<List<int>> Function() work) run,
+    List<String> texts,
+  ) => run(() {
+    final formats = _premadeFormats();
+    return [
+      for (final text in texts) NoteChartReader.countDates(text, formats),
+    ];
+  });
+
+  /// [texts] counted on this isolate, a turn given back every
+  /// [ChartMetrics.readSliceBudget], as [_readSliced] reads.
+  Future<List<List<int>>> _countSliced(List<String> texts) async {
+    final formats = _premadeFormats();
+    final counts = <List<int>>[];
+    var since = _scheduler.elapsed();
+    for (var at = 0; at < texts.length; at++) {
+      counts.add(NoteChartReader.countDates(texts[at], formats));
+      final last = at == texts.length - 1;
+      if (!last &&
+          _scheduler.elapsed() - since >= ChartMetrics.readSliceBudget) {
+        await _scheduler.betweenSlices();
+        since = _scheduler.elapsed();
+      }
+    }
+    return counts;
+  }
+
+  static List<NoteChartDateFormat> _premadeFormats() => [
+    for (final format in NoteChartDateFormat.premade)
+      NoteChartDateFormat.compile(format).format!,
+  ];
 }
 
 /// A remembered pass's key: the note, the content it was read from, and the

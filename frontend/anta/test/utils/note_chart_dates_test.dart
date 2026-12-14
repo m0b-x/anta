@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/utils/note_chart_dates.dart';
 
 /// A date in a note is the owner's own hand: every spelling the app can write
@@ -15,19 +16,26 @@ void main() {
   int dayOf(int year, int month, int day) =>
       chartDayOfDate(DateTime.utc(year, month, day));
 
-  List<NoteChartDate> datesIn(String line, {bool monthFirst = false}) =>
-      NoteChartDates.findIn(NoteChartDates.fold(line), monthFirst: monthFirst);
+  NoteChartDateFormat? compiled(String? format) =>
+      format == null ? null : NoteChartDateFormat.compile(format).format!;
+
+  /// [line]'s dates under [format], or under "Any date" without one.
+  List<NoteChartDate> datesIn(String line, {String? format}) =>
+      NoteChartDates.findIn(
+        NoteChartDates.fold(line),
+        format: compiled(format),
+      );
 
   /// The one date [line] holds; fails when it holds none or several.
-  int? onlyDate(String line, {bool monthFirst = false}) {
-    final found = datesIn(line, monthFirst: monthFirst);
+  int? onlyDate(String line, {String? format}) {
+    final found = datesIn(line, format: format);
     expect(found, hasLength(1), reason: line);
     return found.single.day;
   }
 
   /// The day every line of [note] carries, the state driven line by line as
   /// the reader drives it; every line is one the reader reads.
-  List<int?> lineDays(String note, {bool monthFirst = false}) {
+  List<int?> lineDays(String note, {String? format}) {
     final state = NoteChartDateState();
     final days = <int?>[];
     for (final line in note.split('\n')) {
@@ -35,7 +43,7 @@ void main() {
       days.add(
         state.lineDay(
           folded,
-          NoteChartDates.findIn(folded, monthFirst: monthFirst),
+          NoteChartDates.findIn(folded, format: compiled(format)),
           reads: true,
         ),
       );
@@ -75,11 +83,21 @@ void main() {
       for (final locale in locales) {
         for (final format in formats) {
           final written = DateFormat(format, locale).format(subject);
-          expect(
-            onlyDate('log $written weight 92.5kg'),
-            dayOf(2026, 12, 13),
-            reason: '$locale $format wrote "$written"',
-          );
+          if (format == 'd/M/yy') {
+            // A two-digit year is a date only where it opens its line (§11,
+            // BU): mid-line `13/12/26` is more often sets and reps.
+            expect(
+              datesIn('log $written weight 92.5kg'),
+              isEmpty,
+              reason: '$locale $format wrote "$written"',
+            );
+          } else {
+            expect(
+              onlyDate('log $written weight 92.5kg'),
+              dayOf(2026, 12, 13),
+              reason: '$locale $format wrote "$written"',
+            );
+          }
           // And on a line of its own it opens the block, so the values
           // written under it are dated: the case `EEE, MMM d, yyyy` lost in
           // German and Romanian, whose weekday carries a `.` and a `,`.
@@ -171,7 +189,7 @@ void main() {
         '5.13.12.2026',
         '13.12.2026.5',
         '13-12-26',
-        '13.12.26',
+        'weight 13.12.26',
         '13 Dezember 26',
         '13.12',
         'bench 3x10',
@@ -193,24 +211,132 @@ void main() {
       expect(onlyDate('2026.12.13'), dayOf(2026, 12, 13));
     });
 
-    test("the order is the chart's, and a dotted date is always day first", () {
+    test('"Any date" reads day first; month first is a format of its own, '
+        'which reads only itself (§11, BR and BS)', () {
       expect(onlyDate('03/04/2026'), dayOf(2026, 4, 3));
-      expect(onlyDate('03/04/2026', monthFirst: true), dayOf(2026, 3, 4));
+      expect(onlyDate('03/04/2026', format: 'MM/dd/yyyy'), dayOf(2026, 3, 4));
       expect(onlyDate('03-04-2026'), dayOf(2026, 4, 3));
-      expect(onlyDate('03-04-2026', monthFirst: true), dayOf(2026, 3, 4));
       expect(onlyDate('03.04.2026'), dayOf(2026, 4, 3));
-      expect(
-        onlyDate('03.04.2026', monthFirst: true),
-        dayOf(2026, 4, 3),
-        reason: 'a dotted date keeps its order',
-      );
       expect(onlyDate('03/04/26'), dayOf(2026, 4, 3));
-      expect(onlyDate('03/04/26', monthFirst: true), dayOf(2026, 3, 4));
+      // What `monthFirst: true` read before §11 and the format no longer
+      // does: a dashed, a dotted and a two-digit-year date are not written
+      // `MM/dd/yyyy`.
+      for (final line in ['03-04-2026', '03.04.2026', '03/04/26']) {
+        expect(datesIn(line, format: 'MM/dd/yyyy'), isEmpty, reason: line);
+      }
     });
 
-    test('a reading that is no real day gives way to the other', () {
+    test('under "Any date" a reading that is no real day gives way to the '
+        'other, and under a format nothing is swapped', () {
       expect(onlyDate('12/13/2026'), dayOf(2026, 12, 13));
-      expect(onlyDate('13/12/2026', monthFirst: true), dayOf(2026, 12, 13));
+      expect(datesIn('13/12/2026', format: 'MM/dd/yyyy'), isEmpty);
+      expect(datesIn('12/13/2026', format: 'dd/MM/yyyy'), isEmpty);
+    });
+
+    test('a two-digit year opens a line, a heading or a list item (§11, '
+        'BU)', () {
+      expect(onlyDate('13.12.26 92.5kg'), dayOf(2026, 12, 13));
+      expect(onlyDate('- 13/12/26 92.5kg'), dayOf(2026, 12, 13));
+      expect(onlyDate('> - [x] 13.12.26 :92.5kg'), dayOf(2026, 12, 13));
+      expect(onlyDate('- Sun, 13.12.26 92.5kg'), dayOf(2026, 12, 13));
+      expect(onlyDate('## 13.12.26'), dayOf(2026, 12, 13));
+      expect(onlyDate('### So. 13/12/26'), dayOf(2026, 12, 13));
+      expect(lineDays('13.12.26\n92.5kg'), [
+        dayOf(2026, 12, 13),
+        dayOf(2026, 12, 13),
+      ], reason: 'and it opens the block, as any opening date does');
+    });
+
+    test('mid-line a two-digit year is no date under "Any date", and is one '
+        'under a format that writes it', () {
+      expect(datesIn('weight 13.12.26 92.5kg'), isEmpty);
+      expect(datesIn('- curls 3/12/20 kg 20'), isEmpty);
+      expect(datesIn('## Week of 13.12.26'), isEmpty);
+      expect(
+        onlyDate('weight 13.12.26 92.5kg', format: 'dd.MM.yy'),
+        dayOf(2026, 12, 13),
+      );
+      expect(
+        onlyDate('- curls 3/12/20 kg 20', format: 'd/M/yy'),
+        dayOf(2020, 12, 3),
+        reason: 'the format is the person saying so',
+      );
+    });
+
+    test('sets under a dated heading keep the heading\'s day (§11, BU)', () {
+      expect(
+        lineDays('''
+## 13.12.2026
+curls 3/12/20 kg 20'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+      );
+    });
+
+    test('under a format only its matches are dates, anywhere on the line '
+        '(§11, BS)', () {
+      final found = datesIn(
+        '2026-12-13 weighed 13.12.2026 then 14.12.2026',
+        format: 'dd.MM.yyyy',
+      );
+      expect(found.map((date) => date.day), [
+        dayOf(2026, 12, 13),
+        dayOf(2026, 12, 14),
+      ]);
+      expect(found.first.start, '2026-12-13 weighed '.length);
+      expect(datesIn('13 December 2026', format: 'dd.MM.yyyy'), isEmpty);
+      expect(datesIn('13.12.2026', format: 'yyyy-MM-dd'), isEmpty);
+    });
+
+    test('a format keeps the edges rule', () {
+      for (final (line, format) in [
+        ('v1.2.2026', 'd.M.yyyy'),
+        ('192.168.1.10', 'd.M.yy'),
+        ('x13.12.2026', 'dd.MM.yyyy'),
+        ('13.12.2026x', 'dd.MM.yyyy'),
+        ('13.12.2026.5', 'dd.MM.yyyy'),
+        ('5.13.12.2026', 'dd.MM.yyyy'),
+        ('13.12.20261', 'dd.MM.yyyy'),
+        ('squat 10-10-10-10', 'dd-MM-yy'),
+        ('13-12-2026', 'dd-MM-yy'),
+      ]) {
+        expect(datesIn(line, format: format), isEmpty, reason: '$format $line');
+      }
+      expect(
+        onlyDate('squat 10-10-10', format: 'dd-MM-yy'),
+        dayOf(2010, 10, 10),
+        reason: 'a format the scheme fits reads it: the chart said so',
+      );
+      expect(
+        onlyDate('2026-12-13T08:30 weighed 92.5kg', format: 'yyyy-MM-dd'),
+        dayOf(2026, 12, 13),
+        reason: 'a year-first format may be followed by a time',
+      );
+      expect(
+        datesIn('13.12.2026T08:30', format: 'dd.MM.yyyy'),
+        isEmpty,
+        reason: 'a day-first one may not',
+      );
+    });
+
+    test('a date inside a URL is judged by the edges rule alone', () {
+      // A path segment's `/` is no separator-and-digit when a letter stands
+      // before it, so the date reads; after a year segment it does not.
+      expect(
+        onlyDate(
+          'see https://example.com/log/13.12.2026/ 92.5kg',
+          format: 'dd.MM.yyyy',
+        ),
+        dayOf(2026, 12, 13),
+      );
+      expect(
+        datesIn('https://example.com/2026/13.12.2026', format: 'dd.MM.yyyy'),
+        isEmpty,
+      );
+      expect(
+        datesIn('https://example.com/?d=13.12.2026', format: 'dd.MM.yyyy'),
+        hasLength(1),
+        reason: '`=` is no letter, digit or separator',
+      );
     });
 
     test('every date on a line is found, left to right', () {

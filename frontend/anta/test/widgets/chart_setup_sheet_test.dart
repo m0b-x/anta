@@ -623,10 +623,26 @@ void main() {
         range: ChartRange.m6,
         source: const NotesChartSource(
           noteIds: ['a', 'b', 'c'],
-          monthFirst: true,
+          dates: 'MM/dd/yyyy',
         ),
       ),
     );
+  });
+
+  testWidgets('a format the row does not offer shows as day first and is '
+      'saved untouched (§11, S9)', (tester) async {
+    final held = _stored.copyWith(
+      source: const NotesChartSource(
+        noteIds: ['a', 'b', 'c'],
+        dates: 'yyyy-MM-dd',
+      ),
+    );
+    final outcome = await open(tester, initial: held);
+    expect(find.text('Day first'), findsOneWidget);
+
+    await pick(tester, SemanticsIds.chartSetupRange, '6 months');
+    await tap(tester, byId(SemanticsIds.chartSetupSave));
+    expect(outcome.result, held.copyWith(range: ChartRange.m6));
   });
 
   testWidgets('focus is dropped before each menu, the picker and a value\'s '

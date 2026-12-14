@@ -57,7 +57,7 @@ ChartPreviewFound _found(int rows, {int undated = 2, int afterToday = 1}) =>
     );
 
 const _weight = ChartSeries(name: 'Weight', key: 'kg', goal: 90);
-const _source = NotesChartSource(noteIds: ['a', 'b'], monthFirst: true);
+const _source = NotesChartSource(noteIds: ['a', 'b'], dates: 'MM/dd/yyyy');
 const _phone = Size(360, 780);
 
 /// A value's sheet (`docs/note-charts-specs/sheets.md` §3, §7): its draft,
