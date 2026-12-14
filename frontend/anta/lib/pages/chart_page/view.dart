@@ -213,7 +213,7 @@ final class _ChartView {
           : chartWindowLabel(l10n, window, today: today),
       windowSpoken: all
           ? l10n.chartRangeSpokenAll
-          : chartWindowSpoken(l10n, window),
+          : chartWindowSpoken(l10n, window, today: today),
       canStepBack: false,
       canStepForward: false,
       restingDays: null,
@@ -246,7 +246,7 @@ final class _ChartView {
       today: today,
       firstValueDay: firstValueDay,
     );
-    final windowSpoken = chartWindowSpoken(l10n, window);
+    final windowSpoken = chartWindowSpoken(l10n, window, today: today);
     final notices = _noticesOf(chart, data, l10n);
     return _ChartView._(
       state: state,

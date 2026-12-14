@@ -7273,7 +7273,7 @@ abstract class AppLocalizations {
   /// **'Timeframe'**
   String get chartTimeframe;
 
-  /// Chart page, spoken: the button that opens the Timeframe sheet, with the window shown. {window} is the window as spoken, e.g. 'from 13 December 2025 to 13 December 2026', 'December 2025' or '2025'; it starts lower-case in all three languages ('vom … bis …', 'de la … până la …')
+  /// Chart page, spoken: the button that opens the Timeframe sheet, with the window shown. {window} is the window as spoken, e.g. 'from 13 December 2025 to 13 December 2026', 'December 2025' or '2025'; it is written to follow the comma (a span starts lower-case: 'vom … bis …', 'de la … până la …')
   ///
   /// In en, this message translates to:
   /// **'Timeframe, {window}'**

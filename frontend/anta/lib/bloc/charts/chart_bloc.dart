@@ -123,9 +123,12 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// which chip is on. Synchronous, so nothing is emitted after a close.
   /// Another window under the same custom range is a move too.
   void _onRange(ChartRangeChanged event, Emitter<ChartState> emit) {
-    if (event.range == _range && event.span == _span) return;
+    final custom = event.range == ChartRange.custom;
+    if (custom && event.span == null) return;
+    final span = custom ? event.span : null;
+    if (event.range == _range && span == _span) return;
     _range = event.range;
-    _span = event.span;
+    _span = span;
     switch (state) {
       case ChartReady(:final data):
         _emitReady(emit, data);

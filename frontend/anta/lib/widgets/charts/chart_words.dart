@@ -122,26 +122,59 @@ String chartRangeSpoken(AppLocalizations l10n, ChartRange range) =>
 /// year only where [today]'s (an epoch day) does not say it. A range breaks
 /// only after its dash; a one-day window may also break after its weekday's
 /// comma, or "Sonntag, 13. Dezember" stands over a word broken mid-way.
+///
+/// A one-day window in another year is written as a span's end is, "Sep
+/// 24, 2025", breakable at every space: with its weekday and its year it is
+/// wider than every template, and the line would grow under it (L50).
 String chartWindowLabel(
   AppLocalizations l10n,
   ChartSpan span, {
   required int today,
 }) {
-  final label = _checkLabelsOf(l10n).range(
-    chartDateOfDay(span.firstDay),
-    chartDateOfDay(span.lastDay),
-    today: chartDateOfDay(today),
-  );
+  final first = chartDateOfDay(span.firstDay);
+  if (span.firstDay == span.lastDay &&
+      first.year != chartDateOfDay(today).year) {
+    return DateFormat.yMMMd(l10n.localeName).format(first);
+  }
+  final label = _checkLabelsOf(
+    l10n,
+  ).range(first, chartDateOfDay(span.lastDay), today: chartDateOfDay(today));
   if (span.firstDay != span.lastDay) return label;
   return label.replaceFirst(', ', ', ');
 }
 
 /// A window as a screen reader says it: "from 13 December 2025 to 13
-/// December 2026", "December 2025", "2025" — never the drawn dash.
-String chartWindowSpoken(AppLocalizations l10n, ChartSpan span) =>
-    _checkLabelsOf(
-      l10n,
-    ).rangeSpoken(chartDateOfDay(span.firstDay), chartDateOfDay(span.lastDay));
+/// December 2026", "December 2025", "2025" — never the drawn dash. It names
+/// the year wherever [chartWindowLabel] writes one, which the checks'
+/// spoken form leaves out for a day and for days inside one year: a day in
+/// another year is "Wednesday, September 24, 2025", its days "from
+/// September 1, 2025 to November 28, 2025".
+String chartWindowSpoken(
+  AppLocalizations l10n,
+  ChartSpan span, {
+  required int today,
+}) {
+  final labels = _checkLabelsOf(l10n);
+  final first = chartDateOfDay(span.firstDay);
+  final last = chartDateOfDay(span.lastDay);
+  final otherYear = first.year != chartDateOfDay(today).year;
+  if (first == last && otherYear) {
+    return DateFormat.yMMMMEEEEd(l10n.localeName).format(first);
+  }
+  if (otherYear && first.year == last.year && !_wholeMonths(first, last)) {
+    return l10n.reportYearSpanSpoken(
+      labels.longDate(first),
+      labels.longDate(last),
+    );
+  }
+  return labels.rangeSpoken(first, last);
+}
+
+/// Whether [first] through [last] are whole calendar months, which the
+/// checks' spoken form names with their years already.
+bool _wholeMonths(DateTime first, DateTime last) =>
+    first.day == 1 &&
+    DateTime.utc(last.year, last.month + 1, 0).day == last.day;
 
 /// One [CheckLabels] per [AppLocalizations], as [chartWordsOf] keeps its
 /// words: the window line writes twenty templates on a build.

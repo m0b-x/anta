@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsData;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/chart_metrics.dart';
@@ -804,6 +805,25 @@ void main() {
       expect(outcome.result!.span, isNull);
     });
 
+    testWidgets('a day in another year is spoken with its year', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final day = DateTime(chartDateOfDay(today).year - 1, 9, 24);
+      final window = ChartSpan(
+        firstDay: chartDayOfDate(day),
+        lastDay: chartDayOfDate(day),
+      );
+      await open(tester, initial: _stored.copyWith(span: window));
+      expect(
+        find.bySemanticsLabel(
+          'Opens on, ${DateFormat.yMMMMEEEEd('en').format(day)}',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
     for (final (what, initial, spoken) in [
       (
         'a preset\'s row stays 48 dp at 1.0 and speaks its range in words',
@@ -1138,6 +1158,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(textCuts(tester, sheet), isEmpty);
       handle.dispose();
+    });
+
+    testWidgets('at 2.0 on 360 × 780 a window in another year shows whole '
+        'in Opens on, its year included, in en, de and ro', (tester) async {
+      final year = DateTime.now().year;
+      final day = DateTime(year - 1, 9, 24);
+      final windows = [
+        ChartSpan(firstDay: chartDayOfDate(day), lastDay: chartDayOfDate(day)),
+        ChartSpan(
+          firstDay: chartDayOfDate(DateTime(year - 1, 9, 28)),
+          lastDay: chartDayOfDate(DateTime(year, 9, 28)),
+        ),
+      ];
+      for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+        for (final window in windows) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await open(
+            tester,
+            initial: _stored.copyWith(span: window),
+            locale: locale,
+            scale: 2.0,
+            surface: const Size(360, 780),
+          );
+          final row = byId(SemanticsIds.chartSetupRange);
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          final reason = '$locale ${window.firstDay}';
+          expect(textCuts(tester, row), isEmpty, reason: reason);
+          expect(
+            find.descendant(
+              of: row,
+              matching: find.textContaining('${year - 1}'),
+            ),
+            findsOneWidget,
+            reason: reason,
+          );
+        }
+      }
     });
 
     testWidgets('at 2.0 the Dates row is one height whatever it says, in '

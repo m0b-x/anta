@@ -62,8 +62,16 @@ final class ChartSpan extends Equatable {
   /// The first and the last day the reader's years hold
   /// ([NoteChartDates.minYear]–[NoteChartDates.maxYear]): no value can lie
   /// outside them, so neither can a window.
-  static final int minDay = _epochDayOf(NoteChartDates.minYear, 1, 1);
-  static final int maxDay = _epochDayOf(NoteChartDates.maxYear, 12, 31);
+  static final int minDay = _epochDayOf(
+    NoteChartDates.minYear,
+    DateTime.january,
+    1,
+  );
+  static final int maxDay = _epochDayOf(
+    NoteChartDates.maxYear,
+    DateTime.december,
+    31,
+  );
 
   /// The days it holds.
   int get length => lastDay - firstDay + 1;
@@ -259,6 +267,9 @@ class SavedChart extends Equatable {
 
   /// A [span] alone makes the range [ChartRange.custom]; a preset [range]
   /// clears the span, so a chart can never hold a window it does not open on.
+  /// [ChartRange.custom] with no window to open on, given or held, keeps the
+  /// chart's own range: asserts are off in a release build, and a custom
+  /// chart without its window would fail on the page.
   SavedChart copyWith({
     String? id,
     String? name,
@@ -271,14 +282,18 @@ class SavedChart extends Equatable {
     int? sortOrder,
     DateTime? createdAt,
   }) {
-    final opens = range ?? (span != null ? ChartRange.custom : this.range);
+    final window = span ?? this.span;
+    final asked = range ?? (span != null ? ChartRange.custom : this.range);
+    final opens = asked == ChartRange.custom && window == null
+        ? this.range
+        : asked;
     return SavedChart(
       id: id ?? this.id,
       name: name ?? this.name,
       kind: kind ?? this.kind,
       source: source ?? this.source,
       range: opens,
-      span: opens == ChartRange.custom ? (span ?? this.span) : null,
+      span: opens == ChartRange.custom ? window : null,
       average: average ?? this.average,
       series: series ?? this.series,
       sortOrder: sortOrder ?? this.sortOrder,

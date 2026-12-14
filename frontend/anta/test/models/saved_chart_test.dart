@@ -350,9 +350,30 @@ void main() {
         () => SavedChart(id: 'x', span: week, createdAt: created),
         throwsA(isA<AssertionError>()),
       );
+    });
+
+    test('custom with no window to open on keeps the chart\'s own range', () {
+      expect(full.range, isNot(ChartRange.custom));
+      final kept = full.copyWith(range: ChartRange.custom, name: 'Other');
+      expect(kept.range, full.range);
+      expect(kept.span, isNull);
+      expect(kept.name, 'Other');
       expect(
-        () => full.copyWith(range: ChartRange.custom),
-        throwsA(isA<AssertionError>()),
+        full.copyWith(range: ChartRange.custom, span: week),
+        full.copyWith(span: week),
+      );
+    });
+
+    test('the reader\'s years bound a window', () {
+      expect(
+        ChartSpan.minDay,
+        DateTime.utc(1970).millisecondsSinceEpoch ~/
+            Duration.millisecondsPerDay,
+      );
+      expect(
+        ChartSpan.maxDay,
+        DateTime.utc(2100, 12, 31).millisecondsSinceEpoch ~/
+            Duration.millisecondsPerDay,
       );
     });
 

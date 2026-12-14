@@ -109,8 +109,23 @@ enum ChartShortcut {
 
 /// The window [shortcut] names on [today], a week starting on [weekStart]
 /// (a `DateTime` weekday, [DateTime.monday]–[DateTime.sunday]). Whole
-/// periods, so this week, month or year may end after today (CA).
+/// periods, so this week, month or year may end after today (CA) — kept
+/// inside the reader's years ([ChartSpan.minDay]–[ChartSpan.maxDay]), which
+/// a week or a year at their edge would leave.
 ChartSpan chartShortcutSpan(
+  ChartShortcut shortcut, {
+  required int today,
+  required int weekStart,
+}) {
+  final span = _shortcutSpan(shortcut, today: today, weekStart: weekStart);
+  int clamped(int day) => day.clamp(ChartSpan.minDay, ChartSpan.maxDay);
+  return ChartSpan(
+    firstDay: clamped(span.firstDay),
+    lastDay: clamped(span.lastDay),
+  );
+}
+
+ChartSpan _shortcutSpan(
   ChartShortcut shortcut, {
   required int today,
   required int weekStart,

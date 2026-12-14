@@ -22,15 +22,13 @@ final class ChartOpened extends ChartEvent {
 final class ChartRangeChanged extends ChartEvent {
   final ChartRange range;
 
-  /// The window of a [ChartRange.custom] range, and null exactly for a
-  /// preset.
+  /// The window of a [ChartRange.custom] range, and null for a preset. The
+  /// bloc holds that rule, not an assert, so it holds in a release build
+  /// too: a custom range without its window is ignored, and a preset's
+  /// window is dropped.
   final ChartSpan? span;
 
-  const ChartRangeChanged(this.range, {this.span})
-    : assert(
-        (range == ChartRange.custom) == (span != null),
-        'a span exactly when the range is custom',
-      );
+  const ChartRangeChanged(this.range, {this.span});
 
   @override
   List<Object?> get props => [range, span];

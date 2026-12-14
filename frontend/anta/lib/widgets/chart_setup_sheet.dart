@@ -405,7 +405,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         ? chartWindowLabel(l10n, span, today: today)
         : chartRangeShort(l10n, _range);
     final spoken = custom
-        ? chartWindowSpoken(l10n, span)
+        ? chartWindowSpoken(l10n, span, today: today)
         : chartRangeSpoken(l10n, _range);
     return FormMenuRow<ChartRange>(
       glyph: Icons.history_rounded,

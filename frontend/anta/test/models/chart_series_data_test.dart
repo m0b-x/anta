@@ -583,6 +583,73 @@ void main() {
       );
     });
 
+    test('all six on a Saturday week start', () {
+      final wednesday = DateTime.utc(2026, 12, 16);
+      final saturday = DateTime.saturday;
+      final expected = {
+        ChartShortcut.thisWeek: spanOf(
+          DateTime.utc(2026, 12, 12),
+          DateTime.utc(2026, 12, 18),
+        ),
+        ChartShortcut.lastWeek: spanOf(
+          DateTime.utc(2026, 12, 5),
+          DateTime.utc(2026, 12, 11),
+        ),
+        ChartShortcut.thisMonth: spanOf(
+          DateTime.utc(2026, 12),
+          DateTime.utc(2026, 12, 31),
+        ),
+        ChartShortcut.lastMonth: spanOf(
+          DateTime.utc(2026, 11),
+          DateTime.utc(2026, 11, 30),
+        ),
+        ChartShortcut.thisYear: spanOf(
+          DateTime.utc(2026),
+          DateTime.utc(2026, 12, 31),
+        ),
+        ChartShortcut.lastYear: spanOf(
+          DateTime.utc(2025),
+          DateTime.utc(2025, 12, 31),
+        ),
+      };
+      for (final MapEntry(key: which, value: span) in expected.entries) {
+        expect(shortcut(which, wednesday, saturday), span, reason: which.name);
+      }
+      // The week's own first and last day.
+      expect(
+        shortcut(ChartShortcut.thisWeek, DateTime.utc(2026, 12, 12), saturday),
+        expected[ChartShortcut.thisWeek],
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, DateTime.utc(2026, 12, 18), saturday),
+        expected[ChartShortcut.thisWeek],
+      );
+    });
+
+    test('a shortcut stays inside the reader\'s years at their edges', () {
+      final first = chartDateOfDay(ChartSpan.minDay);
+      final last = chartDateOfDay(ChartSpan.maxDay);
+      final atFirst = ChartSpan(
+        firstDay: ChartSpan.minDay,
+        lastDay: ChartSpan.minDay,
+      );
+      expect(shortcut(ChartShortcut.lastYear, first, 1), atFirst);
+      expect(shortcut(ChartShortcut.lastMonth, first, 1), atFirst);
+      expect(shortcut(ChartShortcut.lastWeek, first, 1), atFirst);
+      expect(
+        shortcut(ChartShortcut.thisWeek, first, DateTime.monday).firstDay,
+        ChartSpan.minDay,
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, last, DateTime.monday).lastDay,
+        ChartSpan.maxDay,
+      );
+      expect(
+        shortcut(ChartShortcut.thisYear, last, 1),
+        spanOf(DateTime.utc(last.year), last),
+      );
+    });
+
     test('a month or a year steps as a whole one', () {
       final today = DateTime.utc(2026, 12, 16);
       expect(

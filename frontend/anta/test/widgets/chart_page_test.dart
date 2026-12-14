@@ -16,6 +16,7 @@ import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/chart_data.dart';
 import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_note_readings.dart';
@@ -47,6 +48,7 @@ void main() {
     await loadGoldenFonts();
     await initializeDateFormatting('en');
     await initializeDateFormatting('de');
+    await initializeDateFormatting('ro');
   });
 
   final chart = weightChart();
@@ -97,6 +99,7 @@ void main() {
     Locale locale = const Locale('en'),
     double scale = 1.0,
     Size size = const Size(360, 780),
+    Future<CalendarAppearance>? appearance,
   }) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = size;
@@ -107,6 +110,7 @@ void main() {
       chartBloc: chartBloc,
       chartsBloc: charts,
       flow: flow,
+      calendarAppearance: () async => appearance ?? const CalendarAppearance(),
       openNote: (context, source) async {
         opened.add(source);
         if (noteFailure case final failure?) throw failure;
@@ -1079,6 +1083,32 @@ void main() {
     final crossYear = spanOf(DateTime(2025, 9, 28), DateTime(2026, 9, 28));
     final empty = spanOf(DateTime(2020), DateTime(2020, 12, 31));
 
+    /// Windows no template is: a day in another year, written with its
+    /// year, and a span across New Year from one month into another.
+    final dayLastYear = spanOf(DateTime(2025, 9, 24), DateTime(2025, 9, 24));
+    final newYearsEve = spanOf(DateTime(2020, 12, 31), DateTime(2020, 12, 31));
+    final acrossMonths = spanOf(DateTime(2025, 11, 3), DateTime(2026, 2, 17));
+
+    /// What the line may show, beyond the templates themselves.
+    Map<String, ChartState> statesOf() {
+      final none = chartDataOf([chartSeriesOf(const [], const [])]);
+      return {
+        'data': readyOf(chart, year),
+        '1M': readyOf(chart, year, range: ChartRange.m1),
+        'All': readyOf(chart, year, range: ChartRange.all),
+        'a day': readyOf(chart, year, span: oneDay),
+        'a day in 2025': readyOf(chart, year, span: dayLastYear),
+        'the last day of 2020': readyOf(chart, year, span: newYearsEve),
+        'across a year': readyOf(chart, year, span: crossYear),
+        'across a year, other months': readyOf(chart, year, span: acrossMonths),
+        'a step back': readyOf(chart, year, span: crossYear.stepped(-1)),
+        'no values': readyOf(chart, none, range: ChartRange.m1),
+        'no values, a day in 2025': readyOf(chart, none, span: dayLastYear),
+        'loading All': ChartLoading(chart: chart, range: ChartRange.all),
+        'failed': ChartFailed(chart: chart, range: chart.range, stamp: 2),
+      };
+    }
+
     /// The window [range] shows over [year]'s values.
     ChartSpan windowOf(ChartRange range) => chartWindowOf(
       range,
@@ -1122,29 +1152,23 @@ void main() {
       expect(robot.lineRect.height, 48);
     });
 
-    for (final (locale, scale) in const [
-      (Locale('en'), 1.0),
-      (Locale('en'), 1.3),
-      (Locale('de'), 2.0),
+    for (final (locale, scale, size) in const [
+      (Locale('en'), 1.0, Size(360, 780)),
+      (Locale('en'), 1.3, Size(360, 780)),
+      (Locale('en'), 1.3, Size(412, 915)),
+      (Locale('de'), 2.0, Size(360, 780)),
+      (Locale('ro'), 2.0, Size(360, 780)),
     ]) {
-      testWidgets('${locale.languageCode} at $scale: the line and the card '
-          'stand still through every state', (tester) async {
+      testWidgets('${locale.languageCode} at $scale on ${size.width.round()}: '
+          'the line and the card stand still through every state', (
+        tester,
+      ) async {
         final robot = ChartPageRobot(tester);
-        await open(tester, locale: locale, scale: scale);
+        await open(tester, locale: locale, scale: scale, size: size);
         final line = robot.lineRect;
         final card = robot.cardRect.top;
-        final states = <String, ChartState>{
-          'data': readyOf(chart, year),
-          '1M': readyOf(chart, year, range: ChartRange.m1),
-          'All': readyOf(chart, year, range: ChartRange.all),
-          'a day': readyOf(chart, year, span: oneDay),
-          'across a year': readyOf(chart, year, span: crossYear),
-          'a step back': readyOf(chart, year, span: crossYear.stepped(-1)),
-          'loading All': ChartLoading(chart: chart, range: ChartRange.all),
-          'failed': ChartFailed(chart: chart, range: chart.range, stamp: 2),
-        };
         final labels = <String>{};
-        for (final MapEntry(key: what, value: state) in states.entries) {
+        for (final MapEntry(key: what, value: state) in statesOf().entries) {
           chartBloc.show(state);
           await flush(tester);
           expect(tester.takeException(), isNull, reason: what);
@@ -1195,12 +1219,23 @@ void main() {
         'shown; Done shows it as a window and clears the read day, ✕ sends '
         'nothing', (tester) async {
       final robot = ChartPageRobot(tester);
-      await open(tester, state: readyOf(chart, year));
+      // The look read late holds the first tap before its push, so the
+      // second lands on the label and meets the page's guard.
+      final appearance = Completer<CalendarAppearance>();
+      await open(
+        tester,
+        state: readyOf(chart, year),
+        appearance: appearance.future,
+      );
       await robot.readAt(0.5);
       final sent = chartBloc.events.length;
 
       await tester.tap(robot.windowLabel);
+      await tester.pump();
       await tester.tap(robot.windowLabel);
+      await tester.pump();
+      expect(find.byType(ChartTimeframeSheet), findsNothing);
+      appearance.complete(const CalendarAppearance());
       await tester.pumpAndSettle();
       expect(find.byType(ChartTimeframeSheet), findsOneWidget);
       final sheet = tester.widget<ChartTimeframeSheet>(
@@ -1360,6 +1395,31 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('a window in another year is spoken with its year, by the '
+        'label and by the plot\'s sentence', (tester) async {
+      final handle = tester.ensureSemantics();
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(chart, year, span: dayLastYear));
+      expect(
+        tester.getSemantics(robot.windowLabel).getSemanticsData().label,
+        'Timeframe, Wednesday, September 24, 2025',
+      );
+
+      chartBloc.show(
+        readyOf(
+          chart,
+          year,
+          span: spanOf(DateTime(2025, 12, 14), DateTime(2025, 12, 28)),
+        ),
+      );
+      await flush(tester);
+      expect(
+        tester.widget<SeriesPlot>(find.byType(SeriesPlot)).semanticsLabel,
+        contains(', from December 14, 2025 to December 28, 2025. Latest '),
+      );
+      handle.dispose();
+    });
+
     testWidgets('the label\'s glyph stands at 1.3 and goes at 2.0', (
       tester,
     ) async {
@@ -1399,6 +1459,12 @@ void main() {
           expect(tester.getSize(finder).width, greaterThanOrEqualTo(48));
         }
         await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        for (final MapEntry(key: what, value: state) in statesOf().entries) {
+          chartBloc.show(state);
+          await flush(tester);
+          expect(tester.takeException(), isNull, reason: what);
+          expect(textCuts(tester, robot.windowLabel), isEmpty, reason: what);
+        }
         handle.dispose();
       });
     }

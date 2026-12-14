@@ -167,9 +167,14 @@ void main() {
     testWidgets('the picker opens once on a double tap, within the '
         'reader\'s years', (tester) async {
       final robot = ChartTimeframeRobot(tester);
+      final handle = tester.ensureSemantics();
       await robot.show(initial: december);
-      await tester.tap(robot.byId(from));
-      await tester.tap(robot.byId(from));
+      // Two activations before a frame: the second reaches the row only as
+      // a screen reader's action — a pointer meets the navigator, which
+      // absorbs every pointer from the push to the next frame.
+      final row = find.semantics.byPredicate((node) => node.identifier == from);
+      tester.semantics.tap(row);
+      tester.semantics.tap(row);
       await tester.pumpAndSettle();
       expect(robot.pickerOpen, isTrue);
       expect(robot.picker.firstDate, DateTime.utc(1970));
@@ -179,6 +184,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(robot.pickerOpen, isFalse);
       expect(robot.isOpen, isTrue);
+      handle.dispose();
     });
   });
 

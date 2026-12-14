@@ -405,6 +405,30 @@ void main() {
       expect(data.reads, hasLength(1));
     });
 
+    test('custom without a window is ignored, and a preset drops the '
+        'window it was sent with', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      bloc.add(const ChartRangeChanged(ChartRange.custom));
+      await pumpEventQueue();
+      expect(states, isEmpty);
+      expect(bloc.state.range, isNot(ChartRange.custom));
+
+      bloc.add(ChartRangeChanged(ChartRange.m1, span: december));
+      await pumpEventQueue();
+      expect(states, hasLength(1));
+      expect(states.last.range, ChartRange.m1);
+      expect(states.last.span, isNull);
+
+      // The same preset again, its window dropped, is no change.
+      bloc.add(ChartRangeChanged(ChartRange.m1, span: lastDay));
+      await pumpEventQueue();
+      expect(states, hasLength(1));
+      expect(data.reads, hasLength(1));
+    });
+
     test('a window moves at once while a read runs, and the read lands on '
         'it', () async {
       final gate = data.gate = Completer<void>();
