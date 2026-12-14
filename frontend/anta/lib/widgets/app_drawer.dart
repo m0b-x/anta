@@ -209,6 +209,14 @@ class _AppDrawerState extends State<AppDrawer> {
                       onTap: () =>
                           _go(context, AppNavigator.toCounterManagement),
                     ),
+                    _buildMenuItem(
+                      context: context,
+                      icon: Icons.show_chart_rounded,
+                      title: l10n.charts,
+                      subtitle: l10n.chartsRowDesc,
+                      identifier: SemanticsIds.drawerCharts,
+                      onTap: () => _go(context, AppNavigator.toCharts),
+                    ),
 
                     _buildGroupLabel(context, l10n.appGroupLabel),
                     _buildSettingsItem(context, l10n),

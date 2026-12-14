@@ -109,6 +109,8 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
         _track<bool>(done, false);
       case ChartsDeleteRequested(:final done):
         _track<bool>(done, false);
+      case ChartsReorderRequested(:final done):
+        _track<bool>(done, false);
       case ChartsSaveRequested(:final done):
         _track<ChartWriteOutcome?>(done, null);
       case ChartsOpened():
@@ -145,6 +147,11 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     if (event is ChartsStoreChanged) {
       if (!_opened) return;
       _ready = _again(_ready);
+    } else if (event is ChartsOpened && state is ChartsFailed) {
+      // The page's Retry after a store that never answered: asked again,
+      // and listened to once it answers, or the retry could only fail.
+      _ready = _again(_ready);
+      if (_changes == null) unawaited(_listen());
     }
     final service = await _ready;
     if (service == null) {
@@ -170,6 +177,13 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
           return true;
         });
         _answer(done, deleted ?? false);
+      case ChartsReorderRequested(
+        :final oldIndex,
+        :final newIndex,
+        :final done,
+      ):
+        final reordered = await _reorder(service, oldIndex, newIndex, emit);
+        _answer(done, reordered);
       case ChartsSaveRequested(:final chart, :final done):
         final outcome = await _guard(() => service.save(chart));
         _answer(done, outcome);
@@ -189,6 +203,8 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
       case ChartsRenameRequested(:final done):
         _answer<bool>(done, false);
       case ChartsDeleteRequested(:final done):
+        _answer<bool>(done, false);
+      case ChartsReorderRequested(:final done):
         _answer<bool>(done, false);
       case ChartsSaveRequested(:final done):
         _answer<ChartWriteOutcome?>(done, null);
@@ -212,6 +228,38 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
       final outcome = await service.save(renamed);
       return outcome != ChartWriteOutcome.refused;
     });
+  }
+
+  /// The shown list with the row at [oldIndex] moved to [newIndex], emitted
+  /// before the store writes it, so a dropped row stays where the finger left
+  /// it rather than snapping back for the write's length. A write that throws
+  /// answers false, and the list emitted after it is the store's order again.
+  /// Indices outside the shown list — it changed under the press — write
+  /// nothing; a row dropped back into its own slot writes nothing either,
+  /// since the write would only tick every moved row's clock.
+  Future<bool> _reorder(
+    ChartService service,
+    int oldIndex,
+    int newIndex,
+    Emitter<ChartsState> emit,
+  ) async {
+    final shown = state;
+    if (shown is! ChartsReady) return false;
+    final ordered = List<SavedChart>.of(shown.charts);
+    if (oldIndex < 0 ||
+        oldIndex >= ordered.length ||
+        newIndex < 0 ||
+        newIndex >= ordered.length) {
+      return false;
+    }
+    if (oldIndex == newIndex) return true;
+    ordered.insert(newIndex, ordered.removeAt(oldIndex));
+    emit(ChartsReady(charts: List.unmodifiable(ordered), full: shown.full));
+    final written = await _guard(() async {
+      await service.reorder([for (final chart in ordered) chart.id]);
+      return true;
+    });
+    return written ?? false;
   }
 
   /// [write]'s answer, or null when the store threw: a failed write leaves

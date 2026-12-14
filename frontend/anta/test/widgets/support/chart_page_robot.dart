@@ -17,6 +17,7 @@ import 'package:anta/services/chart_service.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
+import 'package:anta/widgets/settings_reorder.dart';
 
 import 'series_plot_robot.dart';
 
@@ -40,6 +41,11 @@ class FakeChartService implements ChartService {
 
   List<SavedChart> listed;
   final List<String> deleted = [];
+  final List<List<String>> reordered = [];
+
+  /// Every write throws, as a store whose database went away does.
+  bool failWrites = false;
+
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
   /// Lists [charts] and says so, as the store does after a write elsewhere.
@@ -64,16 +70,27 @@ class FakeChartService implements ChartService {
 
   @override
   Future<ChartWriteOutcome> save(SavedChart chart) async {
+    if (failWrites) throw StateError('no store');
     listed = [for (final one in listed) one.id == chart.id ? chart : one];
     return ChartWriteOutcome.written;
   }
 
   @override
   Future<void> delete(String id) async {
+    if (failWrites) throw StateError('no store');
     deleted.add(id);
     listed = [
       for (final one in listed)
         if (one.id != id) one,
+    ];
+  }
+
+  @override
+  Future<void> reorder(List<String> orderedIds) async {
+    if (failWrites) throw StateError('no store');
+    reordered.add(orderedIds);
+    listed = [
+      for (final id in orderedIds) ...listed.where((one) => one.id == id),
     ];
   }
 
@@ -90,11 +107,30 @@ class FakeChartService implements ChartService {
   }) async => 0;
 }
 
+/// The Charts list's bloc over [FakeChartService], keeping every event the
+/// page added: the real bloc, so a press runs to the store and back.
+class RecordingChartsBloc extends ChartsBloc {
+  RecordingChartsBloc(FakeChartService service)
+    : super(service: service, resolve: () => service);
+
+  final List<ChartsEvent> events = [];
+
+  @override
+  void add(ChartsEvent event) {
+    if (event is! ChartsStoreChanged) events.add(event);
+    super.add(event);
+  }
+}
+
 /// The setup's trip, scripted: how often the page opened it, on what, and
 /// the chart it answers.
 class FakeChartSetupFlow implements ChartSetupFlow {
   final List<SavedChart> edited = [];
   SavedChart? answer;
+
+  /// How often a new chart's setup was opened, and the chart it answers.
+  int creates = 0;
+  SavedChart? created;
 
   @override
   Future<SavedChart?> edit(
@@ -111,7 +147,10 @@ class FakeChartSetupFlow implements ChartSetupFlow {
     BuildContext context, {
     required ChartsBloc charts,
     ({String id, String title})? fromNote,
-  }) async => null;
+  }) async {
+    creates++;
+    return created;
+  }
 }
 
 /// Weight, read from one note, with a goal of 90: the specs' chart.
@@ -235,4 +274,61 @@ class ChartPageRobot {
   Finder chip(String id) => byId(id);
 
   Finder valueRow(int day) => byId(SemanticsIds.chartValueDay(day));
+}
+
+/// Finders and presses over the Charts list.
+class ChartsPageRobot {
+  ChartsPageRobot(this.tester);
+
+  final WidgetTester tester;
+
+  Finder byId(String id) => find.bySemanticsIdentifier(id);
+
+  Finder row(String id) => byId(SemanticsIds.chartRow(id));
+
+  double topOf(String id) => tester.getTopLeft(row(id)).dy;
+
+  Future<void> openMenu(String id) async {
+    await tester.tap(byId(SemanticsIds.chartRowMenu(id)));
+    await tester.pumpAndSettle();
+  }
+
+  /// The open menu's item under [id].
+  PopupMenuItem<Object?> menuItem(String id) =>
+      tester.widget<PopupMenuItem<Object?>>(
+        find.ancestor(
+          of: byId(id),
+          matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+        ),
+      );
+
+  Future<void> pick(String id) async {
+    await tester.tap(byId(id));
+    await tester.pumpAndSettle();
+  }
+
+  /// Lets the bloc, which runs on the real zone, answer a press, then draws
+  /// what it emitted.
+  Future<void> flush() async {
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+  }
+
+  /// Drags [id]'s handle by [rows] of its own height, in small steps.
+  Future<void> dragBy(String id, double rows) async {
+    final handle = find.descendant(
+      of: row(id),
+      matching: find.byType(ReorderHandle),
+    );
+    final from = tester.getCenter(handle);
+    final to = from + Offset(0, tester.getSize(row(id)).height * rows);
+    final gesture = await tester.startGesture(from);
+    await tester.pump(const Duration(milliseconds: 16));
+    for (var step = 1; step <= 20; step++) {
+      await gesture.moveTo(Offset.lerp(from, to, step / 20)!);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }
 }

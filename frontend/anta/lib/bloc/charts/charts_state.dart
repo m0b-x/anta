@@ -16,8 +16,8 @@ final class ChartsLoading extends ChartsState {
   const ChartsLoading();
 }
 
-/// The store could not be reached at all; the page says so and offers
-/// nothing to press.
+/// The store could not be reached at all; the page says so and offers a
+/// retry, which sends [ChartsOpened] again.
 final class ChartsFailed extends ChartsState {
   const ChartsFailed();
 }

@@ -12,6 +12,7 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/pages/chart_page.dart';
+import 'package:anta/pages/charts_page.dart';
 import 'package:anta/pages/optimized_folder_content_page.dart';
 import 'package:anta/pages/optimized_note_editor_page.dart';
 import 'package:anta/models/restore_location_mode.dart';
@@ -543,6 +544,66 @@ void main() {
 
       expect(restoredDestinations(), const [
         NavDestination(NavDestinationKind.allNotes),
+      ]);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('parked on Charts, the list is rebuilt with nothing to check', (
+      tester,
+    ) async {
+      const stack = [NavDestination(NavDestinationKind.charts)];
+      await tester.runAsync(() => settings.saveLastLocationStack(stack));
+      await pumpApp(tester);
+      observer.clear();
+
+      await restore(tester);
+
+      expect(restoredDestinations(), stack);
+      expect(
+        pageOf(observer.pushed.last, AppNavigator.navigatorKey.currentContext!),
+        isA<ChartsPage>(),
+      );
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('parked on a chart opened from the list, both come back, in '
+        'order', (tester) async {
+      final chart = await storedChart(tester);
+      final stack = [
+        const NavDestination(NavDestinationKind.charts),
+        NavDestination.chart(chartId: chart.id),
+      ];
+      await tester.runAsync(() => settings.saveLastLocationStack(stack));
+      await pumpApp(tester);
+      observer.clear();
+
+      await restore(tester);
+
+      expect(restoredDestinations(), stack);
+      final context = AppNavigator.navigatorKey.currentContext!;
+      final pages = [
+        for (final route in observer.pushed.skip(observer.pushed.length - 2))
+          pageOf(route, context),
+      ];
+      expect(pages.first, isA<ChartsPage>());
+      expect(pages.last, isA<ChartPage>());
+      expect((pages.last as ChartPage).chart.id, chart.id);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('toCharts twice pushes the list once', (tester) async {
+      await pumpApp(tester);
+      observer.clear();
+
+      final context = AppNavigator.navigatorKey.currentContext!;
+      unawaited(AppNavigator.toCharts(context));
+      unawaited(AppNavigator.toCharts(context));
+
+      expect(restoredDestinations(), const [
+        NavDestination(NavDestinationKind.charts),
       ]);
 
       await teardownApp(tester);

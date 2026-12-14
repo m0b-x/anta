@@ -123,6 +123,41 @@ class ChartDao extends DatabaseAccessor<AppDatabase> with _$ChartDaoMixin {
     });
   }
 
+  /// Rewrites the display order to match [orderedIds], in one transaction
+  /// ([VocabularyDao.reorderVocabularies]'s shape): a row whose position did
+  /// not change is left alone, and only the position column is written, so a
+  /// payload this build cannot read keeps its bytes (Z).
+  ///
+  /// Positions count only the live rows found: an id that is gone or
+  /// tombstoned is skipped without shifting the rows after it, and is never
+  /// brought back.
+  Future<void> reorderCharts(List<String> orderedIds) {
+    return transaction(() async {
+      final now = DateTime.now();
+      final stamp = db.newStamp();
+      final moved = <String>[];
+      var position = 0;
+      for (final id in orderedIds) {
+        final existing = await _byId(id);
+        if (existing == null || existing.isDeleted) continue;
+        final at = position++;
+        if (existing.sortOrder == at) continue;
+
+        await (update(charts)..where((t) => t.id.equals(existing.id))).write(
+          ChartsCompanion(
+            sortOrder: Value(at),
+            updatedAt: Value(now),
+            hlcTimestamp: Value(stamp.hlc),
+            deviceId: Value(stamp.deviceId),
+            version: Value(existing.version + 1),
+          ),
+        );
+        moved.add(existing.id);
+      }
+      await db.enqueueMany(charts, moved, stamp.hlc);
+    });
+  }
+
   /// Next free display position. Tombstones count: reusing a dead chart's
   /// slot would reorder the list if that chart is ever resurrected.
   Future<int> nextSortOrder() async {

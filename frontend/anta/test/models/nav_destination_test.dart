@@ -133,6 +133,17 @@ void main() {
       expect(NavDestination.decodeStack(raw), stack);
     });
 
+    test('Charts round-trips with a chart above it, by its name', () {
+      final stack = [
+        const NavDestination(NavDestinationKind.charts),
+        NavDestination.chart(chartId: 'ch1'),
+      ];
+      final raw = NavDestination.encodeStack(stack);
+      expect(raw, contains('"k":"charts"'));
+
+      expect(NavDestination.decodeStack(raw), stack);
+    });
+
     test('a chart\'s page round-trips with its chart id, by its name', () {
       final stack = [
         const NavDestination(NavDestinationKind.allNotes),
@@ -341,6 +352,7 @@ void main() {
           'autocompleteSettings',
           'calendarChecks',
           'chart',
+          'charts',
         ]);
       },
     );

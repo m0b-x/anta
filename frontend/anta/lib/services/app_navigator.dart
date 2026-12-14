@@ -36,6 +36,7 @@ import '../pages/autocomplete_settings_page.dart';
 import '../pages/calendar_page.dart';
 import '../pages/calendar_settings_page.dart';
 import '../pages/chart_page.dart';
+import '../pages/charts_page.dart';
 import '../pages/calendar_categories_page.dart';
 import '../pages/calendar_appearance_page.dart';
 import '../pages/calendar_check_detail_page.dart';
@@ -1499,6 +1500,17 @@ abstract final class AppNavigator {
     );
   }
 
+  static Future<void> toCharts(BuildContext context) {
+    if (_isOnTop(context, NavDestinationKind.charts)) {
+      return Future<void>.value();
+    }
+    return push(
+      context,
+      const ChartsPage(),
+      destination: const NavDestination(NavDestinationKind.charts),
+    );
+  }
+
   /// Stamped with the chart's id alone: replay looks the chart up again, so
   /// a chart deleted since is not reopened. Nothing is pushed when that
   /// chart's page is already on top — a double tap, or a note's door opened
@@ -1832,6 +1844,7 @@ abstract final class AppNavigator {
       NavDestinationKind.autocompleteSettings =>
         const AutocompleteSettingsPage(),
       NavDestinationKind.chart => ChartPage(chart: entry.chart!),
+      NavDestinationKind.charts => const ChartsPage(),
     };
   }
 }

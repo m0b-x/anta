@@ -69,7 +69,12 @@ enum NavDestinationKind {
   /// (`docs/note-charts-roadmap.md` §4.8); replay looks the chart up and
   /// truncates there when it is gone. A build before it drops the entry as
   /// a newer kind.
-  chart;
+  chart,
+
+  /// The Charts list, the drawer's way to every chart
+  /// (`docs/note-charts-specs/pages.md` §2). It always exists, so replay
+  /// checks nothing; a build before it drops the entry as a newer kind.
+  charts;
 
   /// Whether this destination belongs to the folder/note substrate rather
   /// than to the calendar or settings layered on top. Backs the "folders and

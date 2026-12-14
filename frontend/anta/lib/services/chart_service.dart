@@ -133,7 +133,7 @@ class ChartService {
   bool get isFull => _cache.length >= ChartMetrics.maxCharts;
 
   /// Fires once each time [charts] was re-read and published: after a write
-  /// here that wrote ([create], a [save] that wrote, [delete],
+  /// here that wrote ([create], a [save] that wrote, [delete], [reorder],
   /// [importData]), after [reload] — the sync apply hook's and the restore's
   /// — and when a new instance over a switched-to database takes the
   /// singleton's place. Never before the list holds what changed, and never
@@ -236,6 +236,18 @@ class ChartService {
   Future<void> delete(String id) {
     return _serialize(() async {
       await _dao.softDeleteById(id);
+      await _load();
+    });
+  }
+
+  /// Puts the live charts in the order of [orderedIds], the list's drag and
+  /// its Move up / Move down. A position is all it writes, so a chart made by
+  /// a newer version keeps its place like any other and its payload is never
+  /// touched (Z); an id the table does not hold live is skipped. [changes]
+  /// fires once, after the list holds the new order.
+  Future<void> reorder(List<String> orderedIds) {
+    return _serialize(() async {
+      await _dao.reorderCharts(orderedIds);
       await _load();
     });
   }

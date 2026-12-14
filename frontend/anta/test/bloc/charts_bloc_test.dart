@@ -13,6 +13,7 @@ class _FakeChartService implements ChartService {
   final List<SavedChart> created = [];
   final List<SavedChart> saved = [];
   final List<String> deleted = [];
+  final List<List<String>> reordered = [];
 
   List<SavedChart> listed = const [];
 
@@ -21,6 +22,9 @@ class _FakeChartService implements ChartService {
   SavedChart? createAnswer;
   ChartWriteOutcome saveAnswer = ChartWriteOutcome.written;
   Object? failure;
+
+  /// Holds a reorder's write open until completed.
+  Completer<void>? reorderGate;
 
   final StreamController<void> announced = StreamController<void>.broadcast();
 
@@ -59,6 +63,16 @@ class _FakeChartService implements ChartService {
     listed = [
       for (final one in listed)
         if (one.id != id) one,
+    ];
+  }
+
+  @override
+  Future<void> reorder(List<String> orderedIds) async {
+    reordered.add(orderedIds);
+    await reorderGate?.future;
+    if (failure != null) throw failure!;
+    listed = [
+      for (final id in orderedIds) ...listed.where((one) => one.id == id),
     ];
   }
 
@@ -386,6 +400,128 @@ void main() {
 
       expect(await done.future, isNull);
     });
+  });
+
+  group('a reorder', () {
+    List<String> shownIds() => [
+      for (final chart in (bloc.state as ChartsReady).charts) chart.id,
+    ];
+
+    setUp(() {
+      service.listed = [chartOf('a'), chartOf('b'), chartOf('c')];
+    });
+
+    test('shows the moved row before the store has written it', () async {
+      await open();
+      service.reorderGate = Completer<void>();
+      final done = Completer<bool>();
+
+      // `newIndex` counts with the moved row taken out: the first row to
+      // the end of three is (0, 2).
+      bloc.add(ChartsReorderRequested(0, 2, done: done));
+      await pumpEventQueue();
+
+      expect(shownIds(), ['b', 'c', 'a']);
+      expect(done.isCompleted, isFalse);
+
+      service.reorderGate!.complete();
+      await pumpEventQueue();
+
+      expect(service.reordered.single, ['b', 'c', 'a']);
+      expect(await done.future, isTrue);
+      expect(shownIds(), ['b', 'c', 'a']);
+    });
+
+    test('a move up is one slot towards the top', () async {
+      await open();
+
+      bloc.add(const ChartsReorderRequested(2, 1));
+      await pumpEventQueue();
+
+      expect(service.reordered.single, ['a', 'c', 'b']);
+    });
+
+    test(
+      'a write that throws answers false and lists the store\'s order',
+      () async {
+        await open();
+        service.failure = StateError('the database went away');
+        final done = Completer<bool>();
+
+        bloc.add(ChartsReorderRequested(0, 1, done: done));
+        await pumpEventQueue();
+
+        expect(await done.future, isFalse);
+        expect(shownIds(), ['a', 'b', 'c']);
+      },
+    );
+
+    test('a row dropped into its own slot writes nothing', () async {
+      await open();
+      final done = Completer<bool>();
+
+      bloc.add(ChartsReorderRequested(1, 1, done: done));
+      await pumpEventQueue();
+
+      expect(await done.future, isTrue);
+      expect(service.reordered, isEmpty);
+    });
+
+    test('indices past the shown list write nothing', () async {
+      await open();
+      final done = Completer<bool>();
+
+      bloc.add(ChartsReorderRequested(0, 3, done: done));
+      await pumpEventQueue();
+
+      expect(await done.future, isFalse);
+      expect(service.reordered, isEmpty);
+      expect(shownIds(), ['a', 'b', 'c']);
+    });
+
+    test('before the list opened, it writes nothing', () async {
+      final done = Completer<bool>();
+
+      bloc.add(ChartsReorderRequested(0, 1, done: done));
+      await pumpEventQueue();
+
+      expect(await done.future, isFalse);
+      expect(service.reordered, isEmpty);
+    });
+
+    test('a press the close dropped is answered', () async {
+      final done = Completer<bool>();
+
+      bloc.add(const ChartsOpened());
+      bloc.add(ChartsReorderRequested(0, 1, done: done));
+      await bloc.close();
+
+      expect(await done.future, isFalse);
+    });
+  });
+
+  test('a retry after a store that never answered asks again', () async {
+    await bloc.close();
+    bloc = ChartsBloc(
+      service: Future<ChartService>.error(StateError('no db')),
+      resolve: () => resolved,
+    );
+    bloc.add(const ChartsOpened());
+    await pumpEventQueue();
+    expect(bloc.state, isA<ChartsFailed>());
+
+    bloc.add(const ChartsOpened());
+    await pumpEventQueue();
+    expect((bloc.state as ChartsReady).charts.single.id, 'c1');
+
+    service.listed = [chartOf('c1'), chartOf('c2')];
+    service.announced.add(null);
+    await pumpEventQueue();
+    expect(
+      (bloc.state as ChartsReady).charts,
+      hasLength(2),
+      reason: 'the store that answered the retry is listened to',
+    );
   });
 
   test('two presses land in the order they were asked', () async {

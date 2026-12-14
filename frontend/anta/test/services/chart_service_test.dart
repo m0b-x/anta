@@ -455,4 +455,101 @@ void main() {
       expect(arrived.charts, isEmpty);
     },
   );
+
+  group('reorder', () {
+    late List<String> ids;
+
+    List<String> order() => [for (final chart in service.charts) chart.id];
+
+    setUp(() async {
+      ids = [
+        for (final name in ['A', 'B', 'C'])
+          await save(weight.copyWith(name: name)),
+      ];
+    });
+
+    test('lists the new order, and a fresh instance loads it', () async {
+      await service.reorder([ids[2], ids[0], ids[1]]);
+
+      expect(order(), [ids[2], ids[0], ids[1]]);
+      expect([for (final chart in service.charts) chart.sortOrder], [0, 1, 2]);
+
+      ChartService.reset();
+      final again = await ChartService.forTesting(db);
+      expect(
+        [for (final chart in again.charts) chart.id],
+        [ids[2], ids[0], ids[1]],
+      );
+    });
+
+    test('a row that keeps its place keeps its stamps', () async {
+      final kept = await row(ids[0]);
+
+      await service.reorder([ids[0], ids[2], ids[1]]);
+
+      final after = await row(ids[0]);
+      expect(after.version, kept.version);
+      expect(after.hlcTimestamp, kept.hlcTimestamp);
+      expect(after.updatedAt, kept.updatedAt);
+      final moved = await row(ids[2]);
+      expect(moved.version, 2);
+      expect(moved.sortOrder, 1);
+      expect(await queuedOp(ids[2]), 'upsert');
+    });
+
+    test('an unknown or deleted id changes nothing for the rest', () async {
+      await service.delete(ids[2]);
+      final before = {for (final id in ids) id: await row(id)};
+
+      await service.reorder(['unknown', ids[2], ids[0], ids[1]]);
+
+      expect(order(), [ids[0], ids[1]]);
+      expect(
+        (await row(ids[2])).isDeleted,
+        isTrue,
+        reason: 'never resurrected',
+      );
+      for (final id in ids) {
+        final after = await row(id);
+        expect(after.version, before[id]!.version, reason: id);
+        expect(after.hlcTimestamp, before[id]!.hlcTimestamp, reason: id);
+      }
+    });
+
+    test(
+      'a chart made by a newer version moves with its payload kept (Z)',
+      () async {
+        await storeUnreadable('future');
+        await db.customStatement(
+          "UPDATE charts SET sort_order = 3 WHERE id = 'future'",
+        );
+        await service.reload();
+        final payload = (await row('future')).payload;
+        expect(order().last, 'future');
+
+        await service.reorder(['future', ...ids]);
+
+        expect(order().first, 'future');
+        expect(listed('future').isReadable, isFalse);
+        expect((await row('future')).payload, payload);
+        expect((await row('future')).sortOrder, 0);
+      },
+    );
+
+    test('fires once, after the list holds the order', () async {
+      var heard = 0;
+      List<String>? listedWhenHeard;
+      final subscription = service.changes.listen((_) {
+        heard++;
+        listedWhenHeard = order();
+      });
+      addTearDown(subscription.cancel);
+
+      await service.reorder([ids[1], ids[0], ids[2]]);
+      await pumpEventQueue();
+
+      expect(heard, 1);
+      expect(listedWhenHeard, [ids[1], ids[0], ids[2]]);
+    });
+  });
 }

@@ -116,6 +116,48 @@ void main() {
     },
   );
 
+  test('a reorder writes only the positions that move, in one stamp, and '
+      'skips a row gone or deleted', () async {
+    await db.chartDao.upsertChart(chart('a', sortOrder: 0));
+    await db.chartDao.upsertChart(
+      chart('b', payload: '{"v":9,"future":true}', sortOrder: 1),
+    );
+    await db.chartDao.upsertChart(chart('c', sortOrder: 2));
+    await db.chartDao.upsertChart(chart('d', sortOrder: 3));
+    await db.chartDao.softDeleteById('d');
+    final before = {
+      for (final id in ['a', 'b', 'c', 'd']) id: await row(id),
+    };
+    final queuedBefore = await queued('charts');
+
+    await db.chartDao.reorderCharts(['missing', 'd', 'a', 'c', 'b']);
+
+    final a = await row('a');
+    expect(a.sortOrder, 0);
+    expect(a.version, before['a']!.version, reason: 'kept its place');
+    expect(a.hlcTimestamp, before['a']!.hlcTimestamp);
+
+    final b = await row('b');
+    final c = await row('c');
+    expect([c.sortOrder, b.sortOrder], [1, 2]);
+    expect([c.version, b.version], [2, 2]);
+    expect(b.payload, before['b']!.payload, reason: 'the position alone');
+    expect(b.name, before['b']!.name);
+    expect(b.hlcTimestamp, c.hlcTimestamp, reason: 'one stamp for the move');
+    expect(b.hlcTimestamp.compareTo(before['b']!.hlcTimestamp), greaterThan(0));
+    expect(b.deviceId, db.deviceId);
+
+    final d = await row('d');
+    expect(d.isDeleted, isTrue, reason: 'never resurrected');
+    expect(d.version, before['d']!.version);
+    expect(await queued('charts'), queuedBefore, reason: 'one entry per row');
+    expect(await db.chartDao.getAll().then((rows) => rows.map((r) => r.id)), [
+      'a',
+      'c',
+      'b',
+    ]);
+  });
+
   /// The store's edit: the companion [write] put on the row as the table
   /// holds it, asked whatever that row is, so what refuses a row gone or
   /// deleted, or a write that changes nothing, is the DAO.
