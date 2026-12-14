@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4)
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6)
 
 ## 1. How to run this
 
@@ -377,3 +377,49 @@ One `implementer` and one `reviewer` per slice, the `design-reviewer` on S10, th
 - A no-break space is no blank, in a format or in a line; a format's 24 characters are counted in UTF-16 units by the compiler and in characters by the field.
 - The setup compiles the format and writes its examples on every rebuild; the leave-out row counts a case repeat toward its eight phrases.
 - What `dates.md` §6a accepts and what it leaves for the device.
+
+## 12. A custom timeframe (asked 2026-12-14)
+
+**Status: IN PROGRESS #6.** Branch `feature/6-chart-custom-timeframe`, cut from `main` at `7d6cb56b`. Nothing built yet.
+
+The owner: "make it possible to set a custom timeframe on charts, like to have charts be able to see outside of current year, or to see periods of only one week, but one custom week." Asked the same day, he chose: the chip on the chart **and** a saved one in the setup; arrows that move the window by its own length; the look by the `designer`'s lettered defaults, his own look afterwards on the phone. CA to CG are the lead's readings of that; each names the option not taken.
+
+### 12.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| CA | **A chart can show a window: a first day and a last day, both counted in.** It is a sixth range, `custom`, beside the five that end today. Its days lie in the reader's years (`NoteChartDates.minYear`–`maxYear`); the last day may be after today — "this week" on a Wednesday is Monday to Sunday — and the days after today stay empty (W). O stands: no pinch, no pan. | A window that must end today: a week would change its length with the weekday it is picked on. |
+| CB | **On the chart a window is a view** (BA stands): the Custom chip opens the Timeframe sheet, the window lives in the page's `ChartBloc`, is forgotten when the page is left and is not restored at launch. | The chip remembering its last window per chart (offered to the owner, not chosen): a write and a sync per pick. |
+| CC | **The setup's "Opens on" can save a window**: payload `"range":"custom"` with `"from"` and `"to"` as `yyyy-MM-dd`. Additive, `v` stays 1. A build from before this section reads the unknown range as the default (Y, "it is only a view"); so does this build for a `custom` whose days are missing, unreadable, outside the reader's years or reversed. The days are fixed, not rolling. | A rolling "last 7 days" or "this week" (§12.5); epoch days in the payload: unreadable in a backup. |
+| CD | **A line under the chips always names the window shown** (for a preset too), between ◄ and ►. It is always there, so no chip moves the plot. The owner was told the arrows "appear only while a custom window is shown": they are shown always and work from a preset too — 1M stepped back is the month before, as a custom window with the Custom chip selected. | A row that appears with Custom: the plot would jump under the finger. Arrows disabled under a preset: a second press to do the obvious. |
+| CE | **An arrow moves the window by its own length**: by its count of whole months when it starts on a month's first day and ends on a month's last (a month, a quarter, a year — February and a leap year stay whole), otherwise by its count of days. ► is disabled when the window holds today or a later day; ◄ is disabled when the window starts at or before the first value of every series, and when there is no value; both are disabled under All. A step is a view (CB), also on a chart that opens on a saved window. | Stepping into windows where nothing can be; a step that rewrites the saved window. |
+| CF | **The Timeframe sheet is From, To and six shortcuts**: This week, Last week, This month, Last month, This year, Last year. A week starts where the calendar's does (`CalendarWeekStart`, the app's one week setting). A From after the To moves the To to it, and the other way round: there is no error state. The same sheet serves the chip and the setup's row. | Material's range picker (not the app's language); weeks numbered; a second week setting. |
+| CG | **The facts, the Values list and the spoken sentence read the window**; the facts' latest is the window's last value. What the readout says at rest under a window that does not hold the chart's latest (L9) is the look's to answer. | — |
+
+### 12.2 The spec
+
+**The model** — `ChartRange.custom`; `ChartSpan` (`firstDay`, `lastDay`, epoch days as everywhere in §4.5, `firstDay <= lastDay`), pure and beside `ChartSeriesData`; `SavedChart.span` is set exactly when `range` is `custom`. The codec per CC.
+
+**The maths** — pure, in `lib/models/chart_series_data.dart`, nothing of notes, no `intl`: the window of a range (a preset ending today; All from the first value, BN's floor kept; a span as it is); `ChartSpan.stepped(±1)` per CE and whether each arrow may step; the six shortcuts from today and the weekday a week starts on; `factsFor` over a window's two days — the presets' facts stay what they are, number for number.
+
+**The bloc** — `ChartRangeChanged` carries the span beside the range; every `ChartState` carries it; it is handled beside the queue and never reads (BD). A chart edited in the setup while its page is open takes its new opening range as it does today.
+
+**The surfaces** — the chart page: the Custom chip, the window line and its arrows; `_ChartView`'s two days come from the window. `lib/widgets/chart_timeframe_sheet.dart`: `ChartTimeframeSheet.show` answers a `ChartSpan` or null on cancel. The setup's "Opens on" menu gains Custom, which opens the sheet; its value then writes the window's days. Words in three languages. Their exact look is `docs/note-charts-specs/timeframe.md`.
+
+### 12.3 Must not change
+
+§5 and §11.3 whole, and: the five presets — their windows, facts, chip ids and 48 dp chips; a range change never reads a note and never waits behind a read (BD); the plot kit takes two days and imports nothing of notes; `v` stays 1 and the keys are additive; a chart saved before this section opens as it did; the setup's rows, their order and their ids.
+
+### 12.4 Slices
+
+| | Slice | Builds | Proved by |
+| --- | --- | --- | --- |
+| — | The look | the `designer`'s spec for the chip, the window line, the Timeframe sheet and the setup's row, in `docs/note-charts-specs/timeframe.md` | — |
+| S11 | The window | §12.2's model, maths and bloc. No widget changes beyond what compiles | unit suites: the codec (an old payload, a bad `custom`, a round trip); a step by days, by months, across February and a leap year; each arrow's stop; the six shortcuts on both week starts; a window's facts with none, one and many values and the presets' facts unchanged; a range event beside a running read |
+| S12 | The surfaces | the chip, the line, the sheet, the setup's row, their words, the QA flow | widget suites per `ui-language`, the clearance test, `de` at 2.0 and 360 × 780, `qa pass charts` |
+
+One `implementer` per slice, one `reviewer` over both, the `design-reviewer` on S12, the `qa-runner` for the pass; the session leads (Fable 5.2 at `high`).
+
+### 12.5 Deferred
+
+- A rolling window ("last 7 days", "this week" that follows the calendar): a saved window is fixed days.
