@@ -92,7 +92,8 @@ SeriesPlotSpeech chartSpeechOf(AppLocalizations l10n, ChartRange range) {
   );
 }
 
-/// A range's chip and menu word.
+/// A preset's chip and menu word. A custom range is named by its days, so
+/// it has no word here and asking for one is a fault.
 String chartRangeShort(AppLocalizations l10n, ChartRange range) =>
     switch (range) {
       ChartRange.m1 => l10n.chartRange1M,
@@ -100,9 +101,11 @@ String chartRangeShort(AppLocalizations l10n, ChartRange range) =>
       ChartRange.m6 => l10n.chartRange6M,
       ChartRange.y1 => l10n.chartRange1Y,
       ChartRange.all => l10n.chartRangeAll,
+      ChartRange.custom => throw StateError('a custom range has no word'),
     };
 
-/// A range as a screen reader says it.
+/// A preset as a screen reader says it; never asked for a custom range, as
+/// [chartRangeShort].
 String chartRangeSpoken(AppLocalizations l10n, ChartRange range) =>
     switch (range) {
       ChartRange.m1 => l10n.chartRangeSpoken1M,
@@ -110,6 +113,7 @@ String chartRangeSpoken(AppLocalizations l10n, ChartRange range) =>
       ChartRange.m6 => l10n.chartRangeSpoken6M,
       ChartRange.y1 => l10n.chartRangeSpoken1Y,
       ChartRange.all => l10n.chartRangeSpokenAll,
+      ChartRange.custom => throw StateError('a custom range has no word'),
     };
 
 /// The checks' words for a pattern's shape; running out has words of the

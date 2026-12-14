@@ -111,7 +111,9 @@ void main() {
         'm6',
         'y1',
         'all',
+        'custom',
       ]);
+      expect(ChartRange.presets, ChartRange.values.take(5));
     });
 
     test('the blob is the record\'s shape', () {
@@ -198,9 +200,168 @@ void main() {
     });
 
     test('keeps every range', () {
-      for (final range in ChartRange.values) {
+      for (final range in ChartRange.presets) {
         expect(roundTrip(full.copyWith(range: range)).range, range);
       }
+    });
+  });
+
+  group('a custom window (§12 CC)', () {
+    int dayOf(int year, int month, int day) =>
+        DateTime.utc(year, month, day).millisecondsSinceEpoch ~/
+        Duration.millisecondsPerDay;
+
+    final week = ChartSpan(
+      firstDay: dayOf(2025, 12, 29),
+      lastDay: dayOf(2026, 1, 4),
+    );
+    final custom = full.copyWith(span: week);
+
+    /// A `custom` payload with [from] and [to] as given; null leaves a key
+    /// out.
+    String customWith(Object? from, Object? to) =>
+        payloadWith({'range': 'custom', 'from': ?from, 'to': ?to});
+
+    test('writes its days as yyyy-MM-dd beside "custom", v still 1', () {
+      final json = jsonDecode(custom.encodePayload()) as Map<String, dynamic>;
+      expect(json['v'], 1);
+      expect(json['range'], 'custom');
+      expect(json['from'], '2025-12-29');
+      expect(json['to'], '2026-01-04');
+    });
+
+    test('round-trips', () {
+      final back = roundTrip(custom);
+      expect(back, custom);
+      expect(back.range, ChartRange.custom);
+      expect(back.span, week);
+      expect(back.isReadable, isTrue);
+    });
+
+    test('one day, and the first and last day of the reader\'s years', () {
+      final day = full.copyWith(
+        span: ChartSpan(
+          firstDay: dayOf(2026, 2, 28),
+          lastDay: dayOf(2026, 2, 28),
+        ),
+      );
+      expect(roundTrip(day), day);
+      final edges = decode(customWith('1970-01-01', '2100-12-31'));
+      expect(
+        edges.span,
+        ChartSpan(firstDay: ChartSpan.minDay, lastDay: ChartSpan.maxDay),
+      );
+      expect(decode(customWith('2024-02-29', '2024-02-29')).span, isNotNull);
+    });
+
+    test('a preset writes neither key', () {
+      final json =
+          jsonDecode(custom.copyWith(range: ChartRange.m1).encodePayload())
+              as Map<String, dynamic>;
+      expect(json['range'], 'm1');
+      expect(json.containsKey('from'), isFalse);
+      expect(json.containsKey('to'), isFalse);
+    });
+
+    test('a chart saved before it decodes and re-encodes byte for byte', () {
+      const before =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1","n2"],'
+          '"dates":"dd.MM.yyyy"},"range":"y1","average":true,"series":[{'
+          '"name":"Weight","mode":"label","key":"kg","fold":"last","goal":85,'
+          '"colour":0},{"name":"","mode":"pattern","key":"(\\\\d+) reps",'
+          '"fold":"total","colour":3,"skip":["warm-up"]}]}';
+      final chart = decode(before);
+      expect(chart.isReadable, isTrue);
+      expect(chart.span, isNull);
+      expect(chart.encodePayload(), before);
+    });
+
+    test('stray days beside a preset are ignored', () {
+      final chart = decode(
+        payloadWith({'range': 'y1', 'from': '2026-01-01', 'to': '2026-01-31'}),
+      );
+      expect(chart.range, ChartRange.y1);
+      expect(chart.span, isNull);
+      final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+      expect(json.containsKey('from'), isFalse);
+      expect(json.containsKey('to'), isFalse);
+    });
+
+    void fallsBack(String what, String payload) {
+      test('$what opens on the default, readable and without a window', () {
+        final chart = decode(payload);
+        expect(chart.isReadable, isTrue, reason: what);
+        expect(chart.range, SavedChart.defaultRange, reason: what);
+        expect(chart.span, isNull, reason: what);
+      });
+    }
+
+    fallsBack('a custom without days', customWith(null, null));
+    fallsBack('a custom without from', customWith(null, '2026-01-31'));
+    fallsBack('a custom without to', customWith('2026-01-01', null));
+    fallsBack('a day that is not a string', customWith(20260101, '2026-01-31'));
+    fallsBack(
+      'a day of one-digit month',
+      customWith('2026-1-01', '2026-01-31'),
+    );
+    fallsBack('a two-digit year', customWith('26-01-01', '2026-01-31'));
+    fallsBack(
+      'a day with a time',
+      customWith('2026-01-01T00:00', '2026-01-31'),
+    );
+    fallsBack('a day with spaces', customWith(' 2026-01-01', '2026-01-31'));
+    fallsBack(
+      'a day of non-ASCII digits',
+      customWith('2026-01-01', '２０２６-01-31'),
+    );
+    fallsBack(
+      'a day that does not exist',
+      customWith('2026-02-29', '2026-03-31'),
+    );
+    fallsBack('a thirteenth month', customWith('2026-13-01', '2027-01-31'));
+    fallsBack('a day zero', customWith('2026-01-00', '2026-01-31'));
+    fallsBack('a day before the years', customWith('1969-12-31', '2026-01-31'));
+    fallsBack('a day after the years', customWith('2026-01-01', '2101-01-01'));
+    fallsBack('a reversed pair', customWith('2026-01-31', '2026-01-01'));
+
+    test('a preset clears the span, a span alone makes the range custom', () {
+      expect(custom.range, ChartRange.custom);
+      final preset = custom.copyWith(range: ChartRange.all);
+      expect(preset.range, ChartRange.all);
+      expect(preset.span, isNull);
+      expect(custom.copyWith(name: 'Other').span, week);
+      expect(custom.copyWith(range: ChartRange.custom).span, week);
+      expect(
+        custom,
+        isNot(
+          full.copyWith(
+            span: ChartSpan(firstDay: week.firstDay, lastDay: week.lastDay + 1),
+          ),
+        ),
+      );
+    });
+
+    test('a span is held exactly when the range is custom', () {
+      expect(
+        () => SavedChart(id: 'x', range: ChartRange.custom, createdAt: created),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => SavedChart(id: 'x', span: week, createdAt: created),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => full.copyWith(range: ChartRange.custom),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('a window ends on or after its first day', () {
+      expect(
+        () => ChartSpan(firstDay: week.lastDay, lastDay: week.firstDay),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(week.length, 7);
     });
   });
 

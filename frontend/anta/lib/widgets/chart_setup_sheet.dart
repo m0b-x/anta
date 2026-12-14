@@ -653,14 +653,14 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         label: l10n.chartOpensOn,
                         value: chartRangeShort(l10n, _range),
                         valueTemplates: [
-                          for (final range in ChartRange.values)
+                          for (final range in ChartRange.presets)
                             chartRangeShort(l10n, range),
                         ],
                         selected: _range,
                         menuWidth: FormMetrics.menuWidth,
                         identifier: SemanticsIds.chartSetupRange,
                         items: [
-                          for (final range in ChartRange.values)
+                          for (final range in ChartRange.presets)
                             FormMenuItem(
                               value: range,
                               label: chartRangeSpoken(l10n, range),

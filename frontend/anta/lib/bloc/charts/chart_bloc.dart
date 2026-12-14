@@ -40,7 +40,8 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
        _chart = chart,
        _inFront = inFront,
        _range = chart.range,
-       super(ChartLoading(chart: chart, range: chart.range)) {
+       _span = chart.span,
+       super(ChartLoading(chart: chart, range: chart.range, span: chart.span)) {
     // A chip is a window on what is held, so it never waits behind a read:
     // it is handled on its own, synchronously, and the read running then
     // folds for [_range] when it lands. Everything else reads one at a time.
@@ -56,6 +57,10 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   final FutureOr<ChartDataService> Function() _reader;
   SavedChart _chart;
   ChartRange _range;
+
+  /// [_range]'s window when it is custom, else null. Like the range, the
+  /// view's: an edit of the chart leaves both as they are on screen.
+  ChartSpan? _span;
   bool _inFront;
 
   /// A note the chart reads moved while it was not in front: read again as
@@ -116,9 +121,11 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// The chip moves in the frame it was picked, whatever the state: a held
   /// read is folded for the new window, a loading or failed one only says
   /// which chip is on. Synchronous, so nothing is emitted after a close.
+  /// Another window under the same custom range is a move too.
   void _onRange(ChartRangeChanged event, Emitter<ChartState> emit) {
-    if (event.range == _range) return;
+    if (event.range == _range && event.span == _span) return;
     _range = event.range;
+    _span = event.span;
     switch (state) {
       case ChartReady(:final data):
         _emitReady(emit, data);
@@ -127,13 +134,17 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           ChartLoading(
             chart: _chart,
             range: _range,
+            span: _span,
             previous: previous == null ? null : _readyOf(previous.data),
           ),
         );
       case ChartFailed():
-        emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
+        emit(_failed());
     }
   }
+
+  ChartFailed _failed() =>
+      ChartFailed(chart: _chart, range: _range, span: _span, stamp: ++_stamp);
 
   Future<void> _onEvent(ChartEvent event, Emitter<ChartState> emit) async {
     switch (event) {
@@ -155,6 +166,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
             ChartLoading(
               chart: _chart,
               range: _range,
+              span: _span,
               previous: _drawnOf(state),
             ),
           );
@@ -167,10 +179,15 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
               _emitReady(emit, data);
             case ChartLoading(:final previous):
               emit(
-                ChartLoading(chart: _chart, range: _range, previous: previous),
+                ChartLoading(
+                  chart: _chart,
+                  range: _range,
+                  span: _span,
+                  previous: previous,
+                ),
               );
             case ChartFailed():
-              emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
+              emit(_failed());
           }
         }
       case ChartVisibilityChanged(:final inFront):
@@ -195,16 +212,23 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   Future<void> _read(Emitter<ChartState> emit) async {
     final data = await _resolve();
     if (data == null) {
-      emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
+      emit(_failed());
       return;
     }
     _stale = false;
-    emit(ChartLoading(chart: _chart, range: _range, previous: _drawnOf(state)));
+    emit(
+      ChartLoading(
+        chart: _chart,
+        range: _range,
+        span: _span,
+        previous: _drawnOf(state),
+      ),
+    );
     try {
       _emitReady(emit, await data.read(_chart));
     } catch (e, st) {
       debugPrint('[ChartBloc] Read error: $e\n$st');
-      emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
+      emit(_failed());
     }
   }
 
@@ -222,6 +246,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   ChartReady _readyOf(ChartData data) => ChartReady(
     chart: _chart,
     range: _range,
+    span: _span,
     data: data,
     facts: _factsOf(data),
     stamp: ++_stamp,
@@ -234,6 +259,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       data.series[at].reading.data.factsFor(
         _range,
         today: data.today,
+        span: _span,
         goal: at < _chart.series.length ? _chart.series[at].goal : null,
       ),
   ]);

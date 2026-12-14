@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../constants/chart_metrics.dart';
 import '../services/folder_search_service.dart';
 import '../utils/note_chart_date_format.dart';
+import '../utils/note_chart_dates.dart';
 
 /// What a chart draws. Every enum of this file is stored by name: the names
 /// are frozen and values are only ever appended
@@ -25,10 +26,57 @@ enum ChartSeriesMode { label, pattern }
 enum ChartFold { last, average, highest, lowest, total }
 
 /// The timeframe a chart opens on: the same day one, three, six or twelve
-/// months back, or every value there is (§4.5). A chip tapped on the page
-/// changes the session's view and writes nothing, so this is only where a
-/// chart opens.
-enum ChartRange { m1, m3, m6, y1, all }
+/// months back, or every value there is (§4.5), or a fixed window of days
+/// ([custom], §12 CA). A chip tapped on the page changes the session's view
+/// and writes nothing, so this is only where a chart opens.
+enum ChartRange {
+  m1,
+  m3,
+  m6,
+  y1,
+  all,
+
+  /// The days of a [ChartSpan], which is held beside the range wherever this
+  /// one is: it has no chip of its own among [presets].
+  custom;
+
+  /// The five that end today, in the order the chips and the setup's menu
+  /// list them.
+  static const List<ChartRange> presets = [m1, m3, m6, y1, all];
+}
+
+/// A window of days a chart draws (§12 CA): [firstDay] to [lastDay], both
+/// counted in, as days from the epoch — the resolution of
+/// `chart_series_data.dart`. It may end after today; the days after today
+/// hold nothing (W).
+///
+/// Here beside [ChartRange] rather than beside the data, so the payload can
+/// hold one without the model reaching for the maths that steps it.
+final class ChartSpan extends Equatable {
+  final int firstDay;
+  final int lastDay;
+
+  const ChartSpan({required this.firstDay, required this.lastDay})
+    : assert(firstDay <= lastDay, 'a window ends on or after its first day');
+
+  /// The first and the last day the reader's years hold
+  /// ([NoteChartDates.minYear]–[NoteChartDates.maxYear]): no value can lie
+  /// outside them, so neither can a window.
+  static final int minDay = _epochDayOf(NoteChartDates.minYear, 1, 1);
+  static final int maxDay = _epochDayOf(NoteChartDates.maxYear, 12, 31);
+
+  /// The days it holds.
+  int get length => lastDay - firstDay + 1;
+
+  @override
+  List<Object?> get props => [firstDay, lastDay];
+}
+
+/// `chartDayOfDate` of the civil date [year]-[month]-[day], without the
+/// import of the data's library that would make the model depend on it.
+int _epochDayOf(int year, int month, int day) =>
+    DateTime.utc(year, month, day).millisecondsSinceEpoch ~/
+    Duration.millisecondsPerDay;
 
 /// Where a chart's values come from (R). Sealed with one member: a later
 /// source — counters, the money ledger, the calendar — is a new member and a
@@ -156,6 +204,10 @@ class SavedChart extends Equatable {
   /// writes nothing.
   final ChartRange range;
 
+  /// The window a [ChartRange.custom] chart opens on, and null exactly when
+  /// [range] is a preset. Fixed days, not rolling (CC).
+  final ChartSpan? span;
+
   /// Whether the 7-day average is drawn beside the values. False is the
   /// decode default — an absent field is read as off, like every other
   /// optional one — and not what a new chart is made with: a chart drawn as
@@ -194,30 +246,39 @@ class SavedChart extends Equatable {
     this.kind = ChartKind.line,
     this.source = const NotesChartSource(),
     this.range = defaultRange,
+    this.span,
     this.average = false,
     this.series = const [],
     this.sortOrder = 0,
     required this.createdAt,
     this.isReadable = true,
-  });
+  }) : assert(
+         (range == ChartRange.custom) == (span != null),
+         'a span exactly when the range is custom',
+       );
 
+  /// A [span] alone makes the range [ChartRange.custom]; a preset [range]
+  /// clears the span, so a chart can never hold a window it does not open on.
   SavedChart copyWith({
     String? id,
     String? name,
     ChartKind? kind,
     ChartSource? source,
     ChartRange? range,
+    ChartSpan? span,
     bool? average,
     List<ChartSeries>? series,
     int? sortOrder,
     DateTime? createdAt,
   }) {
+    final opens = range ?? (span != null ? ChartRange.custom : this.range);
     return SavedChart(
       id: id ?? this.id,
       name: name ?? this.name,
       kind: kind ?? this.kind,
       source: source ?? this.source,
-      range: range ?? this.range,
+      range: opens,
+      span: opens == ChartRange.custom ? (span ?? this.span) : null,
       average: average ?? this.average,
       series: series ?? this.series,
       sortOrder: sortOrder ?? this.sortOrder,
@@ -239,6 +300,11 @@ class SavedChart extends Equatable {
   static const String _monthFirst = 'monthFirst';
   static const String _monthFirstFormat = 'MM/dd/yyyy';
   static const String _range = 'range';
+
+  /// A custom range's days, as `yyyy-MM-dd` (CC): an epoch day would be
+  /// unreadable in a backup. Written only beside `"range":"custom"`.
+  static const String _from = 'from';
+  static const String _to = 'to';
   static const String _average = 'average';
   static const String _series = 'series';
   static const String _name = 'name';
@@ -281,9 +347,23 @@ class SavedChart extends Equatable {
       _kind: kind.name,
       _source: _encodeSource(source),
       _range: range.name,
+      if (span case final span?) ...{
+        _from: _dayText(span.firstDay),
+        _to: _dayText(span.lastDay),
+      },
       _average: average,
       _series: [for (final one in series) _encodeSeries(one)],
     });
+  }
+
+  static String _dayText(int day) {
+    final date = DateTime.fromMillisecondsSinceEpoch(
+      day * Duration.millisecondsPerDay,
+      isUtc: true,
+    );
+    return '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
   }
 
   static Map<String, Object?> _encodeSource(ChartSource source) =>
@@ -335,7 +415,11 @@ class SavedChart extends Equatable {
   ///   closed: a field it does not name cannot cost the chart, whatever is
   ///   stored in it.
   /// - **tolerated** → an unknown `range` opens on [defaultRange], since a
-  ///   range is only a view; a `skip` that is no list reads as none, and its
+  ///   range is only a view, and so does a `custom` one whose `from` or `to`
+  ///   is absent, no string, not a `yyyy-MM-dd` of a real day, outside
+  ///   [NoteChartDates.minYear]–[NoteChartDates.maxYear], or later than the
+  ///   other (CC) — with no [span]; a `from` or `to` beside a preset is
+  ///   ignored; a `skip` that is no list reads as none, and its
   ///   entries that are no string or blank are dropped, past
   ///   [ChartMetrics.maxSkipPhrases] too; `average`, an older `monthFirst`,
   ///   a series' `name` and its `colour` are views, so a damaged one of
@@ -365,12 +449,14 @@ class SavedChart extends Equatable {
           rawSeries.length > ChartMetrics.maxSeries) {
         throw const _Unreadable('series');
       }
+      final (range, span) = _decodeRange(json);
       return SavedChart(
         id: id,
         name: name,
         kind: _enum(ChartKind.values, json[_kind]),
         source: _decodeSource(json[_source]),
-        range: _decodeRange(json[_range]),
+        range: range,
+        span: span,
         average: _viewOnly<bool>(json[_average], false),
         series: List.unmodifiable(rawSeries.map(_decodeSeries)),
         sortOrder: sortOrder,
@@ -468,12 +554,46 @@ class SavedChart extends Equatable {
 
   /// An unknown or absent range is no fault of the row's: it is where the
   /// chart opens, and the setup sheet writes a known one the next time the
-  /// chart is saved — a chip on the page only changes the view.
-  static ChartRange _decodeRange(Object? raw) {
-    for (final value in ChartRange.values) {
-      if (value.name == raw) return value;
+  /// chart is saved — a chip on the page only changes the view. A custom
+  /// range without a window it can draw is the same: a range, never a fault.
+  static (ChartRange, ChartSpan?) _decodeRange(Map<Object?, Object?> json) {
+    final raw = json[_range];
+    if (raw == ChartRange.custom.name) {
+      final first = _decodeDay(json[_from]);
+      final last = _decodeDay(json[_to]);
+      if (first == null || last == null || first > last) {
+        return (defaultRange, null);
+      }
+      return (ChartRange.custom, ChartSpan(firstDay: first, lastDay: last));
     }
-    return defaultRange;
+    for (final value in ChartRange.presets) {
+      if (value.name == raw) return (value, null);
+    }
+    return (defaultRange, null);
+  }
+
+  /// Exactly four, two and two ASCII digits: `2026-1-5` is not a day this
+  /// build wrote, and a looser reading could take a typo for another date.
+  static final RegExp _dayPattern = RegExp(
+    r'^([0-9]{4})-([0-9]{2})-([0-9]{2})$',
+  );
+
+  /// [raw]'s epoch day, or null where it is not a real calendar day of the
+  /// reader's years.
+  static int? _decodeDay(Object? raw) {
+    if (raw is! String) return null;
+    final match = _dayPattern.firstMatch(raw);
+    if (match == null) return null;
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    if (year < NoteChartDates.minYear || year > NoteChartDates.maxYear) {
+      return null;
+    }
+    if (month < DateTime.january || month > DateTime.december) return null;
+    // `DateTime.utc(y, m + 1, 0)` is the last day of month `m`.
+    if (day < 1 || day > DateTime.utc(year, month + 1, 0).day) return null;
+    return _epochDayOf(year, month, day);
   }
 
   static T _enum<T extends Enum>(List<T> values, Object? raw) {
@@ -495,6 +615,7 @@ class SavedChart extends Equatable {
     kind,
     source,
     range,
+    span,
     average,
     series,
     sortOrder,

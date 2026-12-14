@@ -16,15 +16,24 @@ final class ChartOpened extends ChartEvent {
   const ChartOpened();
 }
 
-/// A timeframe chip: the view only, written nowhere. The data is not read
-/// again — every range is a window on the same readings (§4.5).
+/// A timeframe chip, a picked window or an arrow's step: the view only,
+/// written nowhere. The data is not read again — every range is a window on
+/// the same readings (§4.5).
 final class ChartRangeChanged extends ChartEvent {
   final ChartRange range;
 
-  const ChartRangeChanged(this.range);
+  /// The window of a [ChartRange.custom] range, and null exactly for a
+  /// preset.
+  final ChartSpan? span;
+
+  const ChartRangeChanged(this.range, {this.span})
+    : assert(
+        (range == ChartRange.custom) == (span != null),
+        'a span exactly when the range is custom',
+      );
 
   @override
-  List<Object?> get props => [range];
+  List<Object?> get props => [range, span];
 }
 
 /// The chart was edited, here or on another device. The notes are read again

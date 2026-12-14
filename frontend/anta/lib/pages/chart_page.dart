@@ -461,7 +461,7 @@ class _ChartBody extends StatelessWidget {
                 Wrap(
                   spacing: FormMetrics.chipSpacing,
                   children: [
-                    for (final range in ChartRange.values)
+                    for (final range in ChartRange.presets)
                       _RangeChip(
                         label: chartRangeShort(l10n, range),
                         spoken: chartRangeSpoken(l10n, range),

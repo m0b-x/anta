@@ -353,6 +353,112 @@ void main() {
     });
   });
 
+  group('a custom window (§12)', () {
+    final lastDay = ChartSpan(
+      firstDay: dayOf(2026, 12, 12),
+      lastDay: dayOf(2026, 12, 12),
+    );
+    final december = ChartSpan(
+      firstDay: dayOf(2026, 12, 1),
+      lastDay: dayOf(2026, 12, 31),
+    );
+
+    test('reads no note and answers the facts of its days', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: lastDay));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1), reason: 'a window is only a view');
+      final ready = states.single as ChartReady;
+      expect(ready.range, ChartRange.custom);
+      expect(ready.span, lastDay);
+      expect(ready.facts.single.count, 1);
+      expect(ready.facts.single.latest, 92.8);
+    });
+
+    test('another window under the same range moves, the same one does '
+        'not, and a preset clears it', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: lastDay));
+      await pumpEventQueue();
+      final states = listen();
+
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: lastDay));
+      await pumpEventQueue();
+      expect(states, isEmpty);
+
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: december));
+      await pumpEventQueue();
+      expect(states, hasLength(1));
+      expect(states.last.span, december);
+      expect((states.last as ChartReady).facts.single.count, 2);
+
+      bloc.add(const ChartRangeChanged(ChartRange.m1));
+      await pumpEventQueue();
+      expect(states, hasLength(2));
+      expect(states.last.range, ChartRange.m1);
+      expect(states.last.span, isNull);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a window moves at once while a read runs, and the read lands on '
+        'it', () async {
+      final gate = data.gate = Completer<void>();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChartLoading>());
+
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: lastDay));
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChartLoading>());
+      expect(bloc.state.span, lastDay);
+
+      gate.complete();
+      await pumpEventQueue();
+      final ready = bloc.state as ChartReady;
+      expect(ready.range, ChartRange.custom);
+      expect(ready.span, lastDay);
+      expect(ready.facts.single.count, 1);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a chart saved on a window opens on it, and an edit keeps the '
+        'window on screen as it keeps a chip', () async {
+      await bloc.close();
+      final saved = chartOf().copyWith(span: december);
+      bloc = ChartBloc(chart: saved, data: () => data);
+      expect(bloc.state.range, ChartRange.custom);
+      expect(bloc.state.span, december);
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).span, december);
+      expect((bloc.state as ChartReady).facts.single.count, 2);
+
+      bloc.add(ChartRedefined(saved.copyWith(span: lastDay, name: 'Other')));
+      await pumpEventQueue();
+      expect(bloc.state.chart.span, lastDay);
+      expect(bloc.state.span, december);
+    });
+
+    test('a window on a failed read moves and reads nothing', () async {
+      data.failure = StateError('no notes here');
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: december));
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<ChartFailed>());
+      expect(bloc.state.span, december);
+      expect(data.reads, hasLength(1));
+    });
+  });
+
   group('a note that moved', () {
     test('one the chart reads, while it is in front, refolds', () async {
       bloc.add(const ChartOpened());

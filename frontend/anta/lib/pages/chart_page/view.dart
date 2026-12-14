@@ -90,6 +90,7 @@ final class _ChartView {
     return drawn != null &&
         identical(drawn, _drawnOf(this.state)) &&
         state.range == this.state.range &&
+        state.span == this.state.span &&
         state.chart == this.state.chart;
   }
 
@@ -146,14 +147,18 @@ final class _ChartView {
     AppLocalizations l10n, {
     required bool loading,
   }) {
-    final today = chartDayOfDate(DateTime.now());
+    final window = chartWindowOf(
+      state.range,
+      today: chartDayOfDate(DateTime.now()),
+      span: state.span,
+    );
     return _ChartView._(
       state: state,
       chart: state.chart,
       l10n: l10n,
       series: _seriesOf(state.chart, null),
-      startDay: chartRangeFirstDay(state.range, today) ?? today,
-      endDay: today,
+      startDay: window.firstDay,
+      endDay: window.lastDay,
       facts: null,
       data: null,
       loading: loading,
@@ -177,29 +182,25 @@ final class _ChartView {
     ChartReady drawn,
     AppLocalizations l10n,
   ) {
-    final ChartReady(:chart, :data, :facts, :range) = drawn;
+    final ChartReady(:chart, :data, :facts, :range, :span) = drawn;
     final series = _seriesOf(chart, data);
     final count = math.min(series.length, facts.length);
     final shown = series.sublist(0, count);
     final shownFacts = facts.sublist(0, count);
-    final today = data.today;
-    int? first;
-    for (final one in shown) {
-      final days = one.data.days;
-      if (days.isNotEmpty && (first == null || days.first < first)) {
-        first = days.first;
-      }
-    }
+    final window = chartWindowOf(
+      range,
+      today: data.today,
+      span: span,
+      firstValueDay: chartFirstValueDay(shown.map((one) => one.data)),
+    );
     final notices = _noticesOf(chart, data, l10n);
     return _ChartView._(
       state: state,
       chart: chart,
       l10n: l10n,
       series: shown,
-      startDay:
-          chartRangeFirstDay(range, today) ??
-          math.min(first ?? today, today - ChartMetrics.allRangeMinDays),
-      endDay: today,
+      startDay: window.firstDay,
+      endDay: window.lastDay,
       facts: shownFacts,
       data: data,
       loading: false,
@@ -210,7 +211,10 @@ final class _ChartView {
         series: shown,
         facts: shownFacts,
         words: chartWordsOf(l10n),
-        speech: chartSpeechOf(l10n, range),
+        speech: chartSpeechOf(
+          l10n,
+          range == ChartRange.custom ? ChartRange.all : range,
+        ),
       ),
     );
   }

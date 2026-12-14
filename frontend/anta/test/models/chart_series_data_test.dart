@@ -205,5 +205,494 @@ void main() {
       ).factsFor(ChartRange.m1, today: today, goal: 85);
       expect(facts.goalDistance, -2);
     });
+
+    test('six and twelve months read their own windows', () {
+      final data = dataOf(
+        [
+          dayOf(2025, 12, 12),
+          dayOf(2025, 12, 13),
+          dayOf(2026, 6, 12),
+          dayOf(2026, 6, 13),
+          dayOf(2026, 12, 13),
+        ],
+        [50, 60, 70, 80, 90],
+      );
+      final m6 = data.factsFor(ChartRange.m6, today: today);
+      expect(m6.firstIndex, 3);
+      expect(m6.count, 2);
+      expect(m6.change, 10);
+      expect(m6.low, 80);
+      final y1 = data.factsFor(ChartRange.y1, today: today);
+      expect(y1.firstIndex, 1);
+      expect(y1.count, 4);
+      expect(y1.change, 30);
+      expect(y1.average, 75);
+    });
+  });
+
+  // §12: a window of days, its steps, its arrows and its shortcuts.
+  ChartSpan spanOf(DateTime first, DateTime last) =>
+      ChartSpan(firstDay: chartDayOfDate(first), lastDay: chartDayOfDate(last));
+
+  group('a range\'s window', () {
+    final today = dayOf(2026, 12, 13);
+
+    test('a preset ends today, from its first day', () {
+      for (final range in ChartRange.presets.where(
+        (range) => range != ChartRange.all,
+      )) {
+        expect(
+          chartWindowOf(range, today: today),
+          ChartSpan(
+            firstDay: chartRangeFirstDay(range, today)!,
+            lastDay: today,
+          ),
+        );
+      }
+      expect(
+        chartWindowOf(ChartRange.m1, today: today, firstValueDay: 0),
+        spanOf(DateTime.utc(2026, 11, 13), DateTime.utc(2026, 12, 13)),
+      );
+    });
+
+    test('all starts at the first value, at least two weeks back (BN)', () {
+      expect(
+        chartWindowOf(
+          ChartRange.all,
+          today: today,
+          firstValueDay: dayOf(2020, 1, 1),
+        ),
+        ChartSpan(firstDay: dayOf(2020, 1, 1), lastDay: today),
+      );
+      expect(
+        chartWindowOf(ChartRange.all, today: today, firstValueDay: today - 2),
+        ChartSpan(firstDay: today - 13, lastDay: today),
+      );
+      expect(
+        chartWindowOf(ChartRange.all, today: today),
+        ChartSpan(firstDay: today - 13, lastDay: today),
+      );
+    });
+
+    test('a custom one is its span, after today too', () {
+      final span = spanOf(
+        DateTime.utc(2026, 12, 7),
+        DateTime.utc(2026, 12, 20),
+      );
+      expect(chartWindowOf(ChartRange.custom, today: today, span: span), span);
+      expect(
+        () => chartWindowOf(ChartRange.custom, today: today),
+        throwsArgumentError,
+      );
+      expect(chartRangeFirstDay(ChartRange.custom, today), isNull);
+    });
+
+    test('the first value is the earliest of every series', () {
+      expect(chartFirstValueDay(const []), isNull);
+      expect(chartFirstValueDay([ChartSeriesData.empty]), isNull);
+      expect(
+        chartFirstValueDay([
+          dataOf([20, 30], [1, 2]),
+          ChartSeriesData.empty,
+          dataOf([10, 40], [1, 2]),
+        ]),
+        10,
+      );
+    });
+  });
+
+  group('a step (CE)', () {
+    void steps(
+      String what,
+      ChartSpan from, {
+      required ChartSpan? later,
+      required ChartSpan? earlier,
+    }) {
+      test(what, () {
+        expect(from.stepped(1), later, reason: 'later');
+        expect(from.stepped(-1), earlier, reason: 'earlier');
+      });
+    }
+
+    steps(
+      'a week moves by seven days',
+      spanOf(DateTime.utc(2026, 12, 7), DateTime.utc(2026, 12, 13)),
+      later: spanOf(DateTime.utc(2026, 12, 14), DateTime.utc(2026, 12, 20)),
+      earlier: spanOf(DateTime.utc(2026, 11, 30), DateTime.utc(2026, 12, 6)),
+    );
+    steps(
+      'a run of days across February moves by its count',
+      spanOf(DateTime.utc(2024, 2, 20), DateTime.utc(2024, 3, 5)),
+      later: spanOf(DateTime.utc(2024, 3, 6), DateTime.utc(2024, 3, 20)),
+      earlier: spanOf(DateTime.utc(2024, 2, 5), DateTime.utc(2024, 2, 19)),
+    );
+    steps(
+      'a February that misses the leap day is days, not a month',
+      spanOf(DateTime.utc(2024, 2, 1), DateTime.utc(2024, 2, 28)),
+      later: spanOf(DateTime.utc(2024, 2, 29), DateTime.utc(2024, 3, 27)),
+      earlier: spanOf(DateTime.utc(2024, 1, 4), DateTime.utc(2024, 1, 31)),
+    );
+    steps(
+      'a month moves by a month',
+      spanOf(DateTime.utc(2026, 4, 1), DateTime.utc(2026, 4, 30)),
+      later: spanOf(DateTime.utc(2026, 5, 1), DateTime.utc(2026, 5, 31)),
+      earlier: spanOf(DateTime.utc(2026, 3, 1), DateTime.utc(2026, 3, 31)),
+    );
+    steps(
+      'a leap February is a whole month',
+      spanOf(DateTime.utc(2024, 2, 1), DateTime.utc(2024, 2, 29)),
+      later: spanOf(DateTime.utc(2024, 3, 1), DateTime.utc(2024, 3, 31)),
+      earlier: spanOf(DateTime.utc(2024, 1, 1), DateTime.utc(2024, 1, 31)),
+    );
+    steps(
+      'a month lands on February whole, leap year or not',
+      spanOf(DateTime.utc(2026, 1, 1), DateTime.utc(2026, 1, 31)),
+      later: spanOf(DateTime.utc(2026, 2, 1), DateTime.utc(2026, 2, 28)),
+      earlier: spanOf(DateTime.utc(2025, 12, 1), DateTime.utc(2025, 12, 31)),
+    );
+    steps(
+      'a month lands on a leap February whole',
+      spanOf(DateTime.utc(2024, 3, 1), DateTime.utc(2024, 3, 31)),
+      later: spanOf(DateTime.utc(2024, 4, 1), DateTime.utc(2024, 4, 30)),
+      earlier: spanOf(DateTime.utc(2024, 2, 1), DateTime.utc(2024, 2, 29)),
+    );
+    steps(
+      'a quarter moves by a quarter, across the year',
+      spanOf(DateTime.utc(2026, 1, 1), DateTime.utc(2026, 3, 31)),
+      later: spanOf(DateTime.utc(2026, 4, 1), DateTime.utc(2026, 6, 30)),
+      earlier: spanOf(DateTime.utc(2025, 10, 1), DateTime.utc(2025, 12, 31)),
+    );
+    steps(
+      'a year moves by a year',
+      spanOf(DateTime.utc(2025, 1, 1), DateTime.utc(2025, 12, 31)),
+      later: spanOf(DateTime.utc(2026, 1, 1), DateTime.utc(2026, 12, 31)),
+      earlier: spanOf(DateTime.utc(2024, 1, 1), DateTime.utc(2024, 12, 31)),
+    );
+    steps(
+      'the first month of the years has no earlier',
+      spanOf(DateTime.utc(1970, 1, 1), DateTime.utc(1970, 1, 31)),
+      later: spanOf(DateTime.utc(1970, 2, 1), DateTime.utc(1970, 2, 28)),
+      earlier: null,
+    );
+    steps(
+      'a month may land on the years\' first',
+      spanOf(DateTime.utc(1970, 2, 1), DateTime.utc(1970, 2, 28)),
+      later: spanOf(DateTime.utc(1970, 3, 1), DateTime.utc(1970, 3, 31)),
+      earlier: spanOf(DateTime.utc(1970, 1, 1), DateTime.utc(1970, 1, 31)),
+    );
+    steps(
+      'the last year of the years has no later',
+      spanOf(DateTime.utc(2100, 1, 1), DateTime.utc(2100, 12, 31)),
+      later: null,
+      earlier: spanOf(DateTime.utc(2099, 1, 1), DateTime.utc(2099, 12, 31)),
+    );
+    steps(
+      'days that would cross the years\' edge do not move',
+      spanOf(DateTime.utc(1970, 1, 3), DateTime.utc(1970, 1, 9)),
+      later: spanOf(DateTime.utc(1970, 1, 10), DateTime.utc(1970, 1, 16)),
+      earlier: null,
+    );
+  });
+
+  group('the arrows (CE)', () {
+    final today = dayOf(2026, 12, 13);
+    final first = dayOf(2026, 1, 10);
+    final november = spanOf(
+      DateTime.utc(2026, 11, 1),
+      DateTime.utc(2026, 11, 30),
+    );
+
+    bool can(
+      int direction,
+      ChartSpan window, {
+      ChartRange range = ChartRange.custom,
+      int? firstValueDay,
+    }) => chartWindowCanStep(
+      direction,
+      range: range,
+      window: window,
+      today: today,
+      firstValueDay: firstValueDay,
+    );
+
+    test('later stops at a window that holds today or a later day', () {
+      expect(can(1, november, firstValueDay: first), isTrue);
+      final toYesterday = ChartSpan(firstDay: today - 6, lastDay: today - 1);
+      expect(can(1, toYesterday, firstValueDay: first), isTrue);
+      final toToday = ChartSpan(firstDay: today - 6, lastDay: today);
+      expect(can(1, toToday, firstValueDay: first), isFalse);
+      final pastToday = spanOf(
+        DateTime.utc(2026, 12, 7),
+        DateTime.utc(2026, 12, 20),
+      );
+      expect(can(1, pastToday, firstValueDay: first), isFalse);
+      expect(can(1, november), isTrue, reason: 'later asks for no value');
+    });
+
+    test('earlier stops at the first value of every series, and with none', () {
+      expect(can(-1, november, firstValueDay: first), isTrue);
+      expect(can(-1, november, firstValueDay: november.firstDay - 1), isTrue);
+      expect(can(-1, november, firstValueDay: november.firstDay), isFalse);
+      expect(can(-1, november, firstValueDay: november.firstDay + 3), isFalse);
+      expect(can(-1, november), isFalse, reason: 'no value at all');
+    });
+
+    test('neither steps under all', () {
+      final window = chartWindowOf(
+        ChartRange.all,
+        today: today,
+        firstValueDay: first,
+      );
+      expect(
+        can(1, window, range: ChartRange.all, firstValueDay: first),
+        isFalse,
+      );
+      expect(
+        can(-1, window, range: ChartRange.all, firstValueDay: first),
+        isFalse,
+      );
+      final past = ChartSpan(firstDay: first + 1, lastDay: today - 10);
+      expect(
+        can(-1, past, range: ChartRange.all, firstValueDay: first),
+        isFalse,
+      );
+    });
+
+    test('a preset\'s window steps earlier and never later', () {
+      final window = chartWindowOf(ChartRange.m1, today: today);
+      expect(
+        can(-1, window, range: ChartRange.m1, firstValueDay: first),
+        isTrue,
+      );
+      expect(
+        can(1, window, range: ChartRange.m1, firstValueDay: first),
+        isFalse,
+      );
+    });
+
+    test('earlier stops at the years\' edge whatever the values', () {
+      final edge = spanOf(DateTime.utc(1970, 1, 1), DateTime.utc(1970, 1, 31));
+      expect(can(-1, edge, firstValueDay: ChartSpan.minDay - 100), isFalse);
+    });
+  });
+
+  group('the shortcuts (CF)', () {
+    // 2026-12-14 is a Monday, 2026-12-13 a Sunday, 2027-01-01 a Friday.
+    ChartSpan shortcut(ChartShortcut which, DateTime today, int weekStart) =>
+        chartShortcutSpan(
+          which,
+          today: chartDayOfDate(today),
+          weekStart: weekStart,
+        );
+
+    test('this and last week from the middle of a week', () {
+      final wednesday = DateTime.utc(2026, 12, 16);
+      expect(
+        shortcut(ChartShortcut.thisWeek, wednesday, DateTime.monday),
+        spanOf(DateTime.utc(2026, 12, 14), DateTime.utc(2026, 12, 20)),
+      );
+      expect(
+        shortcut(ChartShortcut.lastWeek, wednesday, DateTime.monday),
+        spanOf(DateTime.utc(2026, 12, 7), DateTime.utc(2026, 12, 13)),
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, wednesday, DateTime.sunday),
+        spanOf(DateTime.utc(2026, 12, 13), DateTime.utc(2026, 12, 19)),
+      );
+      expect(
+        shortcut(ChartShortcut.lastWeek, wednesday, DateTime.sunday),
+        spanOf(DateTime.utc(2026, 12, 6), DateTime.utc(2026, 12, 12)),
+      );
+    });
+
+    test('this week from the week\'s first and last day', () {
+      final monday = DateTime.utc(2026, 12, 14);
+      final sunday = DateTime.utc(2026, 12, 13);
+      expect(
+        shortcut(ChartShortcut.thisWeek, monday, DateTime.monday),
+        spanOf(monday, DateTime.utc(2026, 12, 20)),
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, sunday, DateTime.sunday),
+        spanOf(sunday, DateTime.utc(2026, 12, 19)),
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, sunday, DateTime.monday),
+        spanOf(DateTime.utc(2026, 12, 7), sunday),
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, monday, DateTime.sunday),
+        spanOf(sunday, DateTime.utc(2026, 12, 19)),
+      );
+      expect(
+        shortcut(ChartShortcut.lastWeek, monday, DateTime.monday),
+        spanOf(DateTime.utc(2026, 12, 7), DateTime.utc(2026, 12, 13)),
+      );
+    });
+
+    test('weeks across a year boundary', () {
+      final newYear = DateTime.utc(2027, 1, 1);
+      expect(
+        shortcut(ChartShortcut.thisWeek, newYear, DateTime.monday),
+        spanOf(DateTime.utc(2026, 12, 28), DateTime.utc(2027, 1, 3)),
+      );
+      expect(
+        shortcut(ChartShortcut.lastWeek, newYear, DateTime.monday),
+        spanOf(DateTime.utc(2026, 12, 21), DateTime.utc(2026, 12, 27)),
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, newYear, DateTime.sunday),
+        spanOf(DateTime.utc(2026, 12, 27), DateTime.utc(2027, 1, 2)),
+      );
+      expect(
+        shortcut(ChartShortcut.lastWeek, newYear, DateTime.sunday),
+        spanOf(DateTime.utc(2026, 12, 20), DateTime.utc(2026, 12, 26)),
+      );
+    });
+
+    test('months and years are whole, across a year boundary', () {
+      final january = DateTime.utc(2027, 1, 15);
+      for (final weekStart in [DateTime.monday, DateTime.sunday]) {
+        expect(
+          shortcut(ChartShortcut.thisMonth, january, weekStart),
+          spanOf(DateTime.utc(2027, 1, 1), DateTime.utc(2027, 1, 31)),
+        );
+        expect(
+          shortcut(ChartShortcut.lastMonth, january, weekStart),
+          spanOf(DateTime.utc(2026, 12, 1), DateTime.utc(2026, 12, 31)),
+        );
+        expect(
+          shortcut(ChartShortcut.thisYear, january, weekStart),
+          spanOf(DateTime.utc(2027, 1, 1), DateTime.utc(2027, 12, 31)),
+        );
+        expect(
+          shortcut(ChartShortcut.lastYear, january, weekStart),
+          spanOf(DateTime.utc(2026, 1, 1), DateTime.utc(2026, 12, 31)),
+        );
+      }
+    });
+
+    test('last month is February whole, leap year or not', () {
+      expect(
+        shortcut(ChartShortcut.lastMonth, DateTime.utc(2024, 3, 31), 1),
+        spanOf(DateTime.utc(2024, 2, 1), DateTime.utc(2024, 2, 29)),
+      );
+      expect(
+        shortcut(ChartShortcut.lastMonth, DateTime.utc(2026, 3, 1), 1),
+        spanOf(DateTime.utc(2026, 2, 1), DateTime.utc(2026, 2, 28)),
+      );
+    });
+
+    test('a month or a year steps as a whole one', () {
+      final today = DateTime.utc(2026, 12, 16);
+      expect(
+        shortcut(ChartShortcut.thisMonth, today, 1).stepped(-1),
+        shortcut(ChartShortcut.lastMonth, today, 1),
+      );
+      expect(
+        shortcut(ChartShortcut.thisYear, today, 1).stepped(-1),
+        shortcut(ChartShortcut.lastYear, today, 1),
+      );
+      expect(
+        shortcut(ChartShortcut.thisWeek, today, 1).stepped(-1),
+        shortcut(ChartShortcut.lastWeek, today, 1),
+      );
+    });
+  });
+
+  group('a window\'s facts', () {
+    final today = dayOf(2026, 12, 16);
+    final week = spanOf(DateTime.utc(2026, 12, 14), DateTime.utc(2026, 12, 20));
+
+    ChartRangeFacts custom(ChartSeriesData data, ChartSpan span, {num? goal}) =>
+        data.factsFor(ChartRange.custom, today: today, span: span, goal: goal);
+
+    test('with no value are the empty state', () {
+      final facts = custom(ChartSeriesData.empty, week, goal: 85);
+      expect(facts.count, 0);
+      expect(facts.latest, isNull);
+      expect(facts.goalDistance, isNull);
+      final outside = custom(dataOf([dayOf(2026, 1, 1)], [80]), week);
+      expect(outside.count, 0);
+      expect(outside.latest, isNull);
+    });
+
+    test('with one value show it and no change', () {
+      final facts = custom(
+        dataOf([dayOf(2026, 12, 15)], [80.5]),
+        week,
+        goal: 85,
+      );
+      expect(facts.firstIndex, 0);
+      expect(facts.count, 1);
+      expect(facts.latest, 80.5);
+      expect(facts.latestDay, dayOf(2026, 12, 15));
+      expect(facts.change, isNull);
+      expect(facts.goalDistance, 4.5);
+    });
+
+    test('with many values read only the window, its latest its last', () {
+      final data = dataOf(
+        [
+          dayOf(2025, 6, 30),
+          dayOf(2025, 7, 1),
+          dayOf(2025, 7, 15),
+          dayOf(2025, 7, 31),
+          dayOf(2025, 8, 1),
+          dayOf(2026, 12, 16),
+        ],
+        [10, 20, 40, 30, 50, 60],
+      );
+      final july = spanOf(DateTime.utc(2025, 7, 1), DateTime.utc(2025, 7, 31));
+      final facts = custom(data, july, goal: 25);
+      expect(facts.firstIndex, 1);
+      expect(facts.count, 3);
+      expect(facts.latest, 30);
+      expect(facts.latestDay, dayOf(2025, 7, 31));
+      expect(facts.change, 10);
+      expect(facts.low, 20);
+      expect(facts.high, 40);
+      expect(facts.average, 30);
+      expect(facts.goalDistance, -5);
+      expect(data.factsBetween(july.firstDay, july.lastDay, goal: 25), facts);
+    });
+
+    test('a window that ends after today holds what is up to today', () {
+      final data = dataOf(
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 14), today],
+        [90, 91, 92],
+      );
+      final facts = custom(data, week);
+      expect(facts.firstIndex, 1);
+      expect(facts.count, 2);
+      expect(facts.latest, 92);
+      expect(facts.latestDay, today);
+    });
+
+    test('a custom range asks for its window', () {
+      expect(
+        () => ChartSeriesData.empty.factsFor(ChartRange.custom, today: today),
+        throwsArgumentError,
+      );
+    });
+
+    test('a preset reads as the window of its days', () {
+      final data = dataOf(
+        [dayOf(2025, 1, 1), dayOf(2026, 9, 20), dayOf(2026, 12, 1), today],
+        [1, 2, 3, 4],
+      );
+      for (final range in ChartRange.presets) {
+        final window = chartWindowOf(
+          range,
+          today: today,
+          firstValueDay: data.days.first,
+        );
+        expect(
+          data.factsFor(range, today: today),
+          data.factsBetween(window.firstDay, window.lastDay),
+          reason: '$range',
+        );
+      }
+    });
   });
 }
