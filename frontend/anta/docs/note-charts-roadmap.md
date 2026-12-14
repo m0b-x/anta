@@ -320,7 +320,7 @@ From the review before the merge (2026-12-14) — found, judged able to follow t
 
 ## 11. Date formats and what a value leaves out (asked 2026-12-14)
 
-**Status: PLANNED #4.** Branch `feature/4-chart-date-formats`, cut from `feature/2-note-charts` at `2c38bd6a`; its pull request is based on that branch until #3 is merged.
+**Status: S9 BUILT #4.** Branch `feature/4-chart-date-formats`, cut from `feature/2-note-charts` at `2c38bd6a`; its pull request is based on that branch until #3 is merged. S9: `dcc650ef` — whole suite 23,629 passing, 21 skipped, 0 failures; its readings where this section was silent: a format's outer blanks are trimmed; a month's name may end in `.` unless the format writes one there, so `d MMMM yyyy` does not read `13. Dezember 2026` and `d. MMMM yyyy` does; BV is judged where the value's digits start; a skipped line is tested whole, hidden spans included, and is no "line without a date"; a stored `dates` wins over an old `monthFirst` beside it. The look is `docs/note-charts-specs/dates.md` (L31–L44, the lead's wording over the designer's for the German and Romanian "dates"). S10 is next.
 
 The owner, after the review: "we have many ways to define dates, the user does not know how to write their documents to be analytics friendly … options to pick how the date is structured … we should offer hints … multiple premade options to detect date and then … a custom one with instructions on how to define format." On §10's two questions: `13.12.26` "should count", and a value after a second date "should be left [out], we should have to configure an exclusion system". Then: "You may implement." BR to BZ are the lead's readings of that; each names the option not taken.
 
@@ -356,7 +356,7 @@ The owner, after the review: "we have many ways to define dates, the user does n
 
 ### 11.3 Must not change
 
-§5 whole, and: a chart saved before this section reads as it did, but for BU and BV; the app's twelve shortcut formats still read back under "Any date" where they open a line; the reader stays pure and free of `intl` (it runs on an isolate); `v` stays 1 and both keys are additive; the setup's other rows, their order and their ids.
+§5 whole, and: a chart saved before this section reads as it did, but for BU, BV and BZ's month-first chart; the app's twelve shortcut formats still read back under "Any date" where they open a line; the reader stays pure and free of `intl` (it runs on an isolate); `v` stays 1 and both keys are additive; the setup's other rows, their order and their ids.
 
 ### 11.4 Slices
 
