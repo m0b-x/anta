@@ -116,6 +116,7 @@ SeriesPlotWords chartWords([String locale = 'en']) {
     },
     date: (day) => DateFormat.yMMMd(locale).format(chartDateOfDay(day)),
     month: (day) => DateFormat.MMM(locale).format(chartDateOfDay(day)),
+    monthDay: (day) => DateFormat.MMMd(locale).format(chartDateOfDay(day)),
     noneInRange: none,
     latest: latest,
     latestOn: (date) => '$latest · $date',

@@ -518,29 +518,53 @@ void main() {
   });
 
   group('a database switch under the page', () {
-    test(
-      'the retired reader is replaced and the chart is marked again',
-      () async {
-        bloc.add(const ChartOpened());
-        await pumpEventQueue();
+    test('the chart reads again through the new reader at once, and hears '
+        'its notes from then on', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
 
-        // What `resetInstance()` does to a page that already resolved the old
-        // service: its stream is closed, and the next reader is another
-        // object.
-        final next = _FakeChartData()
-          ..today = data.today
-          ..readings = data.readings;
-        final retired = data;
-        data = next;
-        await retired.dispose();
-        await pumpEventQueue();
+      // What `resetInstance()` does to a page that already resolved the old
+      // service: its stream is closed, and the next reader is another
+      // object.
+      final next = _FakeChartData()
+        ..today = data.today
+        ..readings = data.readings;
+      final retired = data;
+      data = next;
+      await retired.dispose();
+      await pumpEventQueue();
 
-        next.announce({'note-1'});
-        await pumpEventQueue();
+      expect(next.reads, hasLength(1), reason: 'the other database is drawn');
+      expect(bloc.state, isA<ChartReady>());
 
-        expect(next.reads, hasLength(1), reason: 'read through the new reader');
-        expect(bloc.state, isA<ChartReady>());
-      },
-    );
+      next.announce({'note-1'});
+      await pumpEventQueue();
+
+      expect(next.reads, hasLength(2), reason: 'subscribed to the new reader');
+      expect(bloc.state, isA<ChartReady>());
+    });
+
+    test('a covered chart is marked and reads the new reader when it is in '
+        'front again', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+
+      final next = _FakeChartData()
+        ..today = data.today
+        ..readings = data.readings;
+      final retired = data;
+      data = next;
+      await retired.dispose();
+      await pumpEventQueue();
+      expect(next.reads, isEmpty, reason: 'a covered chart reads nothing');
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(next.reads, hasLength(1));
+      expect(bloc.state, isA<ChartReady>());
+    });
   });
 }

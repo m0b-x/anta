@@ -238,6 +238,27 @@ void main() {
     expect(find.text('92.5'), findsWidgets);
   });
 
+  testWidgets('All with a first value days old starts two weeks back, so the '
+      'value stands inside the plot', (tester) async {
+    final one = chartDataOf([
+      chartSeriesOf([chartToday - 3], [92.5]),
+    ]);
+    await open(tester, state: readyOf(chart, one, range: ChartRange.all));
+
+    final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    expect(plot.startDay, chartToday - ChartMetrics.allRangeMinDays);
+    expect(plot.endDay, chartToday);
+  });
+
+  testWidgets('All with a year of values starts at the first of them', (
+    tester,
+  ) async {
+    await open(tester, state: readyOf(chart, year, range: ChartRange.all));
+
+    final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    expect(plot.startDay, year.series.single.reading.data.days.first);
+  });
+
   group('the plot\'s messages', () {
     final empty = chartSeriesOf(const [], const []);
 
@@ -707,6 +728,8 @@ void main() {
           for (final line in lines) {
             expect(line.data, isNot(contains(' ·')));
             expect(line.data, contains('$nb· '));
+            // An entry never breaks inside itself: "To goal" stays whole.
+            expect(line.data!.replaceAll('$nb· ', ''), isNot(contains(' ')));
           }
         }
         expect(tester.takeException(), isNull);

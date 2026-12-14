@@ -201,6 +201,9 @@ final class SeriesAxisFit {
         hi = math.max(hi, goal);
       }
     }
+    // Nothing drawn is below zero, so the axis does not go there either: a
+    // first weigh-in of 0.1 would otherwise stand over a line named "−0.5".
+    final floored = lo >= 0;
     if (_isFlat(lo, hi)) {
       final centre = lo / 2 + hi / 2;
       lo = centre - span / 2;
@@ -209,11 +212,17 @@ final class SeriesAxisFit {
     final pad = (hi - lo) * ChartMetrics.axisPadShare;
     lo -= pad;
     hi += pad;
+    if (floored && lo < 0) lo = 0;
     if (!lo.isFinite || !hi.isFinite || !(hi - lo).isFinite) return null;
 
-    // The smallest round step that leaves at most four lines inside.
-    final exponent =
-        (math.log((hi - lo) / ChartMetrics.gridLinesMax) / math.ln10).floor();
+    // The smallest round step that leaves at most four lines inside — and
+    // none finer than the last decimal a value is shown to, where two lines
+    // would print alike.
+    final exponent = math.max(
+      (math.log((hi - lo) / ChartMetrics.gridLinesMax) / math.ln10).floor(),
+      -ChartMetrics.valueDecimals,
+    );
+    final finest = exponent == -ChartMetrics.valueDecimals;
     // A double base: an int power of ten wraps past 10^18.
     final power = math.pow(10.0, exponent.abs()).toDouble();
     if (!power.isFinite) return null;
@@ -224,6 +233,8 @@ final class SeriesAxisFit {
     var first = 0;
     var last = -1;
     for (final candidate in ChartMetrics.gridSteps) {
+      // Half a step of the last decimal shown prints as its neighbour.
+      if (finest && candidate != candidate.roundToDouble()) continue;
       step = candidate;
       final size = valueOf(1, step);
       final from = lo / size - 1e-9;
@@ -239,7 +250,7 @@ final class SeriesAxisFit {
     while (last - first + 1 < ChartMetrics.gridLinesMin) {
       final up = (last + 1) * size + pad - hi;
       final down = lo - ((first - 1) * size - pad);
-      if (up <= down) {
+      if (up <= down || floored && first <= 0) {
         hi += up;
         last++;
       } else {
@@ -247,6 +258,7 @@ final class SeriesAxisFit {
         first--;
       }
     }
+    if (floored && lo < 0) lo = 0;
     if (!lo.isFinite || !hi.isFinite) return null;
     // An in-reach goal's own value is no gridline: its dashed line and its
     // flagged label stand there.

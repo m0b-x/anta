@@ -466,10 +466,12 @@ class _FactLines extends StatelessWidget {
 
   final _ChartView view;
 
+  /// An entry's own spaces hold too ("To goal −1"), so the join's is the
+  /// line's only place to break.
   String _lineOf(int at) => [
     for (final (word, number) in _factCells(view, at)) '$word$_nbsp$number',
     ?_toGoalOf(view, at),
-  ].join(_entryJoin);
+  ].map((entry) => entry.replaceAll(' ', _nbsp)).join(_entryJoin);
 
   @override
   Widget build(BuildContext context) {

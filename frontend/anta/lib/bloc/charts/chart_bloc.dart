@@ -87,10 +87,11 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           if (!isClosed) add(ChartNotesChanged(notes));
         },
         // The service was retired by a database switch: its stream is
-        // closed, and until this bloc hears the new one's nothing marks the
-        // chart stale.
+        // closed and what is drawn came from the database before. The chart
+        // reads again through the new reader — which is also what subscribes
+        // to it — or is marked to, where it is not in front.
         onDone: () {
-          if (!isClosed) unawaited(_resolve());
+          if (!isClosed) add(const ChartOpened());
         },
       );
     }

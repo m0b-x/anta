@@ -191,7 +191,9 @@ final class _ChartView {
       state: state,
       l10n: l10n,
       series: shown,
-      startDay: chartRangeFirstDay(state.range, today) ?? first ?? today,
+      startDay:
+          chartRangeFirstDay(state.range, today) ??
+          math.min(first ?? today, today - ChartMetrics.allRangeMinDays),
       endDay: today,
       facts: shownFacts,
       data: data,

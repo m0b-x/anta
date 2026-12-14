@@ -16,6 +16,7 @@ final class SeriesPlotWords {
     required this.signed,
     required this.date,
     required this.month,
+    required this.monthDay,
     required this.noneInRange,
     required this.latest,
     required this.latestOn,
@@ -34,6 +35,10 @@ final class SeriesPlotWords {
   /// A day as `yMMMd`, and as the date row's `MMM`.
   final String Function(int day) date;
   final String Function(int day) month;
+
+  /// A day as `MMMd`: the date row's first label where that is a day of the
+  /// month, which alone would name no month.
+  final String Function(int day) monthDay;
 
   /// The plot's title when the range holds no value (L9).
   final String noneInRange;
@@ -165,6 +170,7 @@ List<ChartDateLabel> chartDateLabels({
   required double Function(int day) xOf,
   required double Function(String text) measure,
   required String Function(int day) month,
+  required String Function(int day) monthDay,
 }) {
   final span = endDay - startDay;
   final ladder = span <= ChartMetrics.dateLabelDaysSpan
@@ -183,6 +189,7 @@ List<ChartDateLabel> chartDateLabels({
       endDay,
       ladder[rung],
       month,
+      monthDay,
     )) {
       final textWidth = math.min(measure(text), width);
       final left = (xOf(day) - textWidth / 2)
@@ -203,12 +210,14 @@ List<ChartDateLabel> chartDateLabels({
 
 /// The labels a ladder's [step] offers between [startDay] and [endDay]: a
 /// label names the larger unit where it begins — a month's 1st its month,
-/// a January its year (L7).
+/// a January its year (L7). A row that opens on a day of the month names
+/// that day's month with it: "15 22 Dec 8" left the first two in no month.
 List<(int, String)> _candidates(
   int startDay,
   int endDay,
   int step,
   String Function(int day) month,
+  String Function(int day) monthDay,
 ) {
   final out = <(int, String)>[];
   final first = chartDateOfDay(startDay);
@@ -223,7 +232,7 @@ List<(int, String)> _candidates(
         out.add((day, monthOrYear(day, date)));
       } else if (step == 1 && const [8, 15, 22].contains(dayOfMonth) ||
           step == 2 && dayOfMonth == 15) {
-        out.add((day, '$dayOfMonth'));
+        out.add((day, out.isEmpty ? monthDay(day) : '$dayOfMonth'));
       }
     }
   } else if (endDay - startDay <= ChartMetrics.dateLabelMonthsSpan) {

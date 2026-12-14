@@ -147,6 +147,83 @@ void main() {
       expect(fit.hi, greaterThan(92.5));
     });
 
+    test('one value near zero stands over no line below zero', () {
+      for (final value in [0.0, 0.1, 0.3]) {
+        final fit = SeriesAxisFit.of(
+          [
+            plain([chartToday - 3], [value]),
+          ],
+          startDay: chartToday - 90,
+          endDay: chartToday,
+          average: true,
+        );
+        expect(fit.lo, 0, reason: '$value');
+        expect(fit.ticks.first, 0, reason: '$value');
+        expect(fit.ticks.length, inInclusiveRange(3, 4), reason: '$value');
+        expect(fit.hi, greaterThan(value), reason: '$value');
+      }
+    });
+
+    test('values from zero up widen upward, never to a line below zero', () {
+      final fit = SeriesAxisFit.of(
+        [
+          plain(
+            [chartToday - 3, chartToday - 2, chartToday - 1, chartToday],
+            [0, 1, 0, 1],
+          ),
+        ],
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        average: false,
+      );
+      expect(fit.lo, 0);
+      expect(fit.ticks, <double>[0, 0.5, 1]);
+    });
+
+    test('a goal below zero in reach keeps the axis under it', () {
+      final fit = SeriesAxisFit.of(
+        [
+          plain([chartToday - 1, chartToday], [0.2, 2], goal: -0.5),
+        ],
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        average: false,
+      );
+      expect(fit.goals, [SeriesGoalPlace.inReach]);
+      expect(fit.lo, lessThan(-0.5));
+    });
+
+    test('values a hundredth apart or less get lines a hundredth apart, each '
+        'printing its own number', () {
+      for (final values in [
+        [92.5, 92.51],
+        [92.501, 92.504],
+        [0.02, 0.07],
+      ]) {
+        final fit = SeriesAxisFit.of(
+          [
+            plain([chartToday - 1, chartToday], values),
+          ],
+          startDay: chartToday - 30,
+          endDay: chartToday,
+          average: false,
+        );
+        final printed = [
+          for (final tick in fit.ticks)
+            tick.toStringAsFixed(ChartMetrics.valueDecimals),
+        ];
+        expect(fit.ticks.length, inInclusiveRange(3, 4), reason: '$values');
+        expect(printed.toSet().length, printed.length, reason: '$printed');
+        for (final tick in fit.ticks) {
+          expect(
+            (tick * 100 - (tick * 100).roundToDouble()).abs(),
+            lessThan(1e-6),
+            reason: '$tick of $values',
+          );
+        }
+      }
+    });
+
     test('a range without values is empty', () {
       final fit = SeriesAxisFit.of(
         [
@@ -577,7 +654,7 @@ void main() {
       final noisy = fitOf([0.1 + 0.2, 0.3]);
       final flat = fitOf([0.3]);
       expect(noisy.ticks, flat.ticks);
-      expect(noisy.ticks.length, 3);
+      expect(noisy.ticks, <double>[0, 0.25, 0.5, 0.75]);
       expect(noisy.hi - noisy.lo, closeTo(flat.hi - flat.lo, 1e-12));
     });
 
@@ -705,6 +782,7 @@ void main() {
           return measured;
         },
         month: (day) => DateFormat.MMM(locale).format(chartDateOfDay(day)),
+        monthDay: (day) => DateFormat.MMMd(locale).format(chartDateOfDay(day)),
       );
     }
 
@@ -741,7 +819,8 @@ void main() {
       );
     });
 
-    test('1M names the 15th, the 22nd, the month and the 8th', () {
+    test('1M names the 15th with its month, the 22nd, the month and the '
+        '8th', () {
       expect(
         labels(
           startDay: chartRangeFirstDay(ChartRange.m1, chartToday)!,
@@ -749,7 +828,30 @@ void main() {
           scale: 1.0,
           locale: 'en',
         ).map((l) => l.text),
-        ['15', '22', 'Dec', '8'],
+        ['Nov 15', '22', 'Dec', '8'],
+      );
+    });
+
+    test('1M at 2.0 in German still opens on a day with its month', () {
+      final german = labels(
+        startDay: chartRangeFirstDay(ChartRange.m1, chartToday)!,
+        width: widths[2.0]!,
+        scale: 2.0,
+        locale: 'de',
+      );
+      expect(german.map((l) => l.text), ['15. Nov.', 'Dez']);
+    });
+
+    test('a row that opens on a month names no day with it', () {
+      final start = chartDayOfDate(DateTime.utc(2026, 12));
+      expect(
+        labels(
+          startDay: start,
+          width: widths[1.0]!,
+          scale: 1.0,
+          locale: 'en',
+        ).map((l) => l.text),
+        ['Dec', '8'],
       );
     });
 

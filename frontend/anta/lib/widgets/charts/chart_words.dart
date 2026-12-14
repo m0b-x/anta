@@ -63,11 +63,13 @@ SeriesPlotWords _buildWords(AppLocalizations l10n) {
   final numbers = ChartNumbers(l10n.localeName);
   final date = DateFormat.yMMMd(l10n.localeName);
   final month = DateFormat.MMM(l10n.localeName);
+  final monthDay = DateFormat.MMMd(l10n.localeName);
   return SeriesPlotWords(
     value: numbers.value,
     signed: numbers.signed,
     date: (day) => date.format(chartDateOfDay(day)),
     month: (day) => month.format(chartDateOfDay(day)),
+    monthDay: (day) => monthDay.format(chartDateOfDay(day)),
     noneInRange: l10n.chartNoneInRange,
     latest: l10n.chartLatest,
     latestOn: l10n.chartLatestOn,

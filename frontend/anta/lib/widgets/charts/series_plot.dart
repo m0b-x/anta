@@ -316,6 +316,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
               xOf: geometry.xOf,
               measure: measure,
               month: widget.words.month,
+              monthDay: widget.words.monthDay,
             )) {
               dates.add(
                 Positioned(

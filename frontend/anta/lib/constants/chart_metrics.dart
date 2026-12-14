@@ -170,6 +170,12 @@ abstract final class ChartMetrics {
   static const int dateLabelDaysSpan = 45;
   static const int dateLabelMonthsSpan = 800;
 
+  /// The fewest days back from today an All range starts: a chart whose
+  /// first value is days old would otherwise draw it on the plot's leading
+  /// edge, under a date row with nothing to name. Two weeks always hold one
+  /// of the days that row names.
+  static const int allRangeMinDays = 13;
+
   /// The text scale the readout's large number stops following (L15): at
   /// 2.0 it would take the card.
   static const double readoutMaxTextScale = 1.3;
