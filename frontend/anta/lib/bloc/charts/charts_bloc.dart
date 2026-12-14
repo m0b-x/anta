@@ -46,9 +46,53 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     }
   }
 
+  /// The answers a press is still waiting for, each able to refuse itself.
+  /// A sheet awaits its [Completer] with a spinner up and no way back, so
+  /// every path out of this bloc answers it: a store that never resolved, a
+  /// write that threw, and a close — `oneAtATime` drops the events that have
+  /// not started, and theirs would never run at all.
+  final Set<void Function()> _unanswered = {};
+
+  @override
+  void add(ChartsEvent event) {
+    switch (event) {
+      case ChartsCreateRequested(:final done):
+        _track<SavedChart?>(done, null);
+      case ChartsRenameRequested(:final done):
+        _track<bool>(done, false);
+      case ChartsDeleteRequested(:final done):
+        _track<bool>(done, false);
+      case ChartsOpened():
+        break;
+    }
+    super.add(event);
+  }
+
+  @override
+  Future<void> close() {
+    for (final refuse in _unanswered.toList(growable: false)) {
+      refuse();
+    }
+    _unanswered.clear();
+    return super.close();
+  }
+
+  void _track<T>(Completer<T>? done, T refusal) {
+    if (done == null || done.isCompleted) return;
+    void refuse() => _answer(done, refusal);
+    _unanswered.add(refuse);
+    done.future.whenComplete(() => _unanswered.remove(refuse));
+  }
+
+  /// [done] answered once, never twice: a close may have refused it already.
+  static void _answer<T>(Completer<T>? done, T value) {
+    if (done != null && !done.isCompleted) done.complete(value);
+  }
+
   Future<void> _onEvent(ChartsEvent event, Emitter<ChartsState> emit) async {
     final service = await _ready;
     if (service == null) {
+      _refuse(event);
       emit(const ChartsFailed());
       return;
     }
@@ -59,18 +103,33 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
       // would not evaluate its argument at all where no completer was given.
       case ChartsCreateRequested(:final draft, :final done):
         final created = await _guard<SavedChart?>(() => service.create(draft));
-        done?.complete(created);
+        _answer(done, created);
       case ChartsRenameRequested(:final id, :final name, :final done):
         final renamed = await _rename(service, id, name);
-        done?.complete(renamed ?? false);
+        _answer(done, renamed ?? false);
       case ChartsDeleteRequested(:final id, :final done):
         final deleted = await _guard(() async {
           await service.delete(id);
           return true;
         });
-        done?.complete(deleted ?? false);
+        _answer(done, deleted ?? false);
     }
     emit(ChartsReady(charts: service.charts, full: service.isFull));
+  }
+
+  /// Nothing was written and nothing will be: the press is answered with
+  /// its refusal rather than left waiting.
+  static void _refuse(ChartsEvent event) {
+    switch (event) {
+      case ChartsCreateRequested(:final done):
+        _answer<SavedChart?>(done, null);
+      case ChartsRenameRequested(:final done):
+        _answer<bool>(done, false);
+      case ChartsDeleteRequested(:final done):
+        _answer<bool>(done, false);
+      case ChartsOpened():
+        break;
+    }
   }
 
   /// The chart as the list holds it, renamed. A chart that is gone or made

@@ -33,9 +33,10 @@ abstract final class ChartMetrics {
   /// 60 Hz frame, so a chip tapped meanwhile is handled within a frame.
   static const Duration readSliceBudget = Duration(milliseconds: 4);
 
-  /// Readings kept, one per note read for one series: a chart of eight notes
-  /// and four series is 32, so a step between ranges re-reads nothing and
-  /// two charts stay read at once.
+  /// Readings kept, one entry per note read — holding every series of that
+  /// pass, since a chart's notes are all read with the same compiled keys
+  /// (§4.6). A chart of eight notes is eight entries, so a step between
+  /// ranges re-reads nothing and several charts stay read at once.
   static const int readingCacheSize = 64;
 
   /// Rows a series sheet's preview lists, so what a key finds is shown

@@ -38,7 +38,20 @@ final class ChartLoading extends ChartState {
 
 /// The read failed outright: the page says so and keeps its chips live.
 final class ChartFailed extends ChartState {
-  const ChartFailed({required super.chart, required super.range});
+  /// Which answer this is, as [ChartReady.stamp] and for the same reason:
+  /// a second failure in a row carries the same chart and range, and
+  /// `Bloc.emit` would drop it — a page that says something per failed
+  /// attempt would say it once.
+  final int stamp;
+
+  const ChartFailed({
+    required super.chart,
+    required super.range,
+    required this.stamp,
+  });
+
+  @override
+  List<Object?> get props => [...super.props, stamp];
 }
 
 /// The chart's numbers, as of the day they were folded against.

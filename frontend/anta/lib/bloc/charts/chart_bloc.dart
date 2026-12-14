@@ -24,24 +24,26 @@ export 'chart_state.dart';
 /// the editor therefore never re-reads a note being typed, and a range chip
 /// reads nothing at all — every range is a window on the same readings.
 class ChartBloc extends Bloc<ChartEvent, ChartState> {
-  /// [data] may still be resolving — a page hands over
-  /// `ChartDataService.getInstance()` unawaited, so `BlocProvider.create`
-  /// stays synchronous. [inFront] starts true: a page builds its bloc as it
-  /// opens.
+  /// [data] is asked for the reader again before every read — a page hands
+  /// over `ChartDataService.getInstance`, which answers at once and, after a
+  /// database switch, answers the service bound to the new database. A page
+  /// that held the retired one would never be marked stale again and would
+  /// quietly stop refreshing. [inFront] starts true: a page builds its bloc
+  /// as it opens.
   ChartBloc({
     required SavedChart chart,
-    required FutureOr<ChartDataService> data,
+    required FutureOr<ChartDataService> Function() data,
     bool inFront = true,
-  }) : _chart = chart,
-       _seed = data,
+  }) : _reader = data,
+       _chart = chart,
        _inFront = inFront,
        _range = chart.range,
        super(ChartLoading(chart: chart, range: chart.range)) {
     on<ChartEvent>(_onEvent, transformer: oneAtATime);
-    unawaited(_listen());
+    unawaited(_resolve());
   }
 
-  final FutureOr<ChartDataService> _seed;
+  final FutureOr<ChartDataService> Function() _reader;
   SavedChart _chart;
   ChartRange _range;
   bool _inFront;
@@ -51,24 +53,38 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   bool _stale = false;
 
   int _stamp = 0;
+
+  /// The service this bloc listens to now, so a reader that replaced it is
+  /// noticed and subscribed to.
   ChartDataService? _data;
   StreamSubscription<Set<String>>? _notesSub;
 
+  /// The live reader, subscribed to on the way out.
   Future<ChartDataService?> _resolve() async {
+    final ChartDataService data;
     try {
-      return _data ??= await _seed;
+      data = await _reader();
     } catch (e, st) {
       debugPrint('[ChartBloc] No reader: $e\n$st');
       return null;
     }
-  }
-
-  Future<void> _listen() async {
-    final data = await _resolve();
-    if (data == null || isClosed) return;
-    _notesSub = data.notesChanged.listen((notes) {
-      if (!isClosed) add(ChartNotesChanged(notes));
-    });
+    if (isClosed) return data;
+    if (!identical(data, _data)) {
+      await _notesSub?.cancel();
+      _data = data;
+      _notesSub = data.notesChanged.listen(
+        (notes) {
+          if (!isClosed) add(ChartNotesChanged(notes));
+        },
+        // The service was retired by a database switch: its stream is
+        // closed, and until this bloc hears the new one's nothing marks the
+        // chart stale.
+        onDone: () {
+          if (!isClosed) unawaited(_resolve());
+        },
+      );
+    }
+    return data;
   }
 
   @override
@@ -122,7 +138,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   Future<void> _read(Emitter<ChartState> emit) async {
     final data = await _resolve();
     if (data == null) {
-      emit(ChartFailed(chart: _chart, range: _range));
+      emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
       return;
     }
     _stale = false;
@@ -138,7 +154,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       _emitReady(emit, await data.read(_chart));
     } catch (e, st) {
       debugPrint('[ChartBloc] Read error: $e\n$st');
-      emit(ChartFailed(chart: _chart, range: _range));
+      emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
     }
   }
 
@@ -165,11 +181,30 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       ),
   ]);
 
-  /// Whether the chart now reads the notes differently: which notes, what is
-  /// looked for on a line, how a day's values fold, the date order. A chart
-  /// that only looks different is not read again.
-  static bool _readsDiffer(SavedChart before, SavedChart after) =>
-      before.source != after.source || before.series != after.series;
+  /// Whether the chart now reads the notes differently: which notes and in
+  /// what date order ([ChartSource] compares by value), what is looked for
+  /// on a line, and how a day's several values fold — a fold is applied to
+  /// the readings, so asking for it again costs no scan.
+  ///
+  /// Compared field by field, never over the whole series: a name, a goal
+  /// and a colour are part of [ChartSeries]' own equality and no part of the
+  /// read, and the list that holds it is not `Equatable` at all —
+  /// `SavedChart.fromRow` builds a fresh one on every decode, so `!=` over
+  /// the two lists is identity and would read the notes again on any edit.
+  static bool _readsDiffer(SavedChart before, SavedChart after) {
+    if (before.source != after.source) return true;
+    if (before.series.length != after.series.length) return true;
+    for (var at = 0; at < before.series.length; at++) {
+      final one = before.series[at];
+      final other = after.series[at];
+      if (one.mode != other.mode ||
+          one.key != other.key ||
+          one.fold != other.fold) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Whether this chart reads any of [noteIds].
   bool _reads(Set<String> noteIds) => switch (_chart.source) {

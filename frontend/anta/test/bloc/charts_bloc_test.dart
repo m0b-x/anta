@@ -101,7 +101,9 @@ void main() {
     bloc = ChartsBloc(service: service);
   });
 
-  tearDown(() => bloc.close());
+  tearDown(() async {
+    if (!bloc.isClosed) await bloc.close();
+  });
 
   Future<ChartsReady> open() async {
     bloc.add(const ChartsOpened());
@@ -236,6 +238,36 @@ void main() {
     await pumpEventQueue();
 
     expect(bloc.state, isA<ChartsFailed>());
+  });
+
+  test('a press is answered even where there is no store', () async {
+    await bloc.close();
+    bloc = ChartsBloc(service: Future<ChartService>.error(StateError('no db')));
+    final created = Completer<SavedChart?>();
+    final deleted = Completer<bool>();
+
+    bloc.add(ChartsCreateRequested(chartOf('draft'), done: created));
+    bloc.add(ChartsDeleteRequested('c1', done: deleted));
+    await pumpEventQueue();
+
+    // A sheet awaits this with a spinner up: unanswered, it never closes.
+    expect(await created.future, isNull);
+    expect(await deleted.future, isFalse);
+  });
+
+  test('a press the close dropped is answered', () async {
+    final created = Completer<SavedChart?>();
+    final renamed = Completer<bool>();
+    final deleted = Completer<bool>();
+
+    bloc.add(ChartsCreateRequested(chartOf('draft'), done: created));
+    bloc.add(ChartsRenameRequested('c1', 'Body weight', done: renamed));
+    bloc.add(ChartsDeleteRequested('c1', done: deleted));
+    await bloc.close();
+
+    expect(await created.future, isNull);
+    expect(await renamed.future, isFalse);
+    expect(await deleted.future, isFalse);
   });
 
   test('two presses land in the order they were asked', () async {

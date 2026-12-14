@@ -100,6 +100,10 @@ class ChartDataService {
   /// after its row, so content is the only key that cannot lie.
   final LruCache<_ReadKey, List<NoteChartSeriesRead>> _readings;
 
+  /// One entry per pass being read now ([_passKey]), so two surfaces asking
+  /// for the same chart at once scan its notes once.
+  final Map<String, Future<ChartData>> _inFlight = {};
+
   StreamSubscription<NoteChange>? _changeSub;
   final Set<String> _changed = {};
   Timer? _changeTimer;
@@ -115,6 +119,13 @@ class ChartDataService {
   /// (`BodyCut.cutCount`'s trick).
   @visibleForTesting
   static int noteReads = 0;
+
+  /// How many heavy passes the runner refused, each read on this isolate
+  /// instead. Never above zero on a sound build: a closure that captures
+  /// more than its inputs cannot be sent, and the suite pins this at zero
+  /// so such a regression fails the gate rather than costing a frame.
+  @visibleForTesting
+  static int isolateFallbacks = 0;
 
   static Future<ChartDataService> getInstance() async {
     final existing = _instance;
@@ -179,6 +190,7 @@ class ChartDataService {
     _changeTimer = null;
     _changed.clear();
     _readings.clear();
+    _inFlight.clear();
     if (!_notesChanged.isClosed) _notesChanged.close();
   }
 
@@ -220,15 +232,41 @@ class ChartDataService {
   /// Called only for the chart on the page in front or a setup's preview.
   /// An unreadable chart is never read — it has no definition this build
   /// could read (Z) — and answers as a chart with no note does.
-  Future<ChartData> read(SavedChart chart) async {
+  ///
+  /// A second ask for the same chart while the first is still reading waits
+  /// on that one: the page and the setup's preview ask within a frame of
+  /// each other, and the pass they would both start is the dear one.
+  Future<ChartData> read(SavedChart chart) {
     final today = chartDayOfDate(_clock());
     if (!chart.isReadable || chart.series.isEmpty) {
-      return ChartData.unread(chart: chart, today: today);
+      return Future.value(ChartData.unread(chart: chart, today: today));
     }
-    return switch (chart.source) {
+    final key = _passKey(chart, today);
+    final running = _inFlight[key];
+    if (running != null) return running;
+    final reading = switch (chart.source) {
       final NotesChartSource notes => _readNotes(chart, notes, today),
     };
+    _inFlight[key] = reading;
+    return reading.whenComplete(() => _inFlight.remove(key));
   }
+
+  /// What two asks must agree on to share one pass: the chart, the day, the
+  /// readers, and everything else the answer is folded from — the notes in
+  /// their order and each series' fold. The readers' key alone would hand a
+  /// setup's preview, which may have added a note or changed a fold under
+  /// the same id, the page's answer.
+  static String _passKey(SavedChart chart, int today) => jsonEncode([
+    chart.id,
+    today,
+    _readersKey(chart.series, switch (chart.source) {
+      NotesChartSource(:final monthFirst) => monthFirst,
+    }),
+    switch (chart.source) {
+      NotesChartSource(:final noteIds) => noteIds,
+    },
+    [for (final one in chart.series) one.fold.index],
+  ]);
 
   Future<ChartData> _readNotes(
     SavedChart chart,
@@ -242,23 +280,25 @@ class ChartDataService {
     final rows = await _repository.getNotesByIds(ids.toList(growable: false));
     final byId = {for (final row in rows) row.id: row};
     final shares = await _repository.shareCensus.read();
-    final leftOut = <ChartNoteLeftOut>[];
+    // Collected by id and emitted in the chart's own note order, which is
+    // the order the page names them in.
+    final problems = <String, ChartNoteLeftOut>{};
     final readable = <Note>[];
     for (final id in ids) {
       final row = byId[id];
       if (row == null) {
-        leftOut.add((
+        problems[id] = (
           noteId: id,
           title: '',
           problem: ChartNoteProblem.notFound,
-        ));
+        );
       } else if (shares.isPartner(row.ownerId)) {
         // Never read, never a source (M).
-        leftOut.add((
+        problems[id] = (
           noteId: id,
           title: row.title,
           problem: ChartNoteProblem.fromPartner,
-        ));
+        );
       } else {
         readable.add(row);
       }
@@ -267,7 +307,7 @@ class ChartDataService {
       return ChartData.unread(
         chart: chart,
         today: today,
-        notesLeftOut: leftOut,
+        notesLeftOut: [for (final id in ids) ?problems[id]],
       );
     }
 
@@ -278,19 +318,24 @@ class ChartDataService {
     final reads = <String, List<NoteChartSeriesRead>>{};
     final keys = <_ReadKey>[];
     final toRead = <({String noteId, String text})>[];
+    // Every text the chart draws from, the remembered ones included: what
+    // the hand-off is decided on (§4.6), since a chart of eight long notes
+    // is a chart of eight long notes however many of them are still read.
+    var chars = 0;
     for (final row in readable) {
       final text = texts[row.id];
       if (text == null) {
         // The row is there and the body is not — a chunk that cannot be
         // decoded yet. Named by its title, never papered over with `''`,
         // which would read as a note with no values.
-        leftOut.add((
+        problems[row.id] = (
           noteId: row.id,
           title: row.title,
           problem: ChartNoteProblem.notAvailable,
-        ));
+        );
         continue;
       }
+      chars += text.length;
       final key = (
         noteId: row.id,
         length: text.length,
@@ -306,7 +351,12 @@ class ChartDataService {
       }
     }
     if (toRead.isNotEmpty) {
-      final pass = await _readPass(toRead, chart.series, source.monthFirst);
+      final pass = await _readPass(
+        toRead,
+        chart.series,
+        source.monthFirst,
+        chars: chars,
+      );
       for (var i = 0; i < toRead.length; i++) {
         reads[toRead[i].noteId] = pass[i];
         _readings.put(keys[i], pass[i]);
@@ -341,7 +391,7 @@ class ChartDataService {
     }
     return ChartData(
       series: List.unmodifiable(series),
-      notesLeftOut: List.unmodifiable(leftOut),
+      notesLeftOut: List.unmodifiable([for (final id in ids) ?problems[id]]),
       notesRead: reads.length,
       today: today,
     );
@@ -354,31 +404,48 @@ class ChartDataService {
   ///
   /// The isolate is handed plain values and builds its expressions inside —
   /// a compiled `RegExp` crosses no port. An isolate that fails falls back
-  /// to the sliced pass rather than leaving the chart without its numbers.
+  /// to the sliced pass rather than leaving the chart without its numbers;
+  /// [isolateFallbacks] counts that, because reading a long text inline is
+  /// exactly the stall the hand-off exists to prevent.
+  ///
+  /// [chars] is every text the chart draws from, the remembered ones
+  /// included — not only what is read now.
   Future<List<List<NoteChartSeriesRead>>> _readPass(
     List<({String noteId, String text})> texts,
     List<ChartSeries> series,
-    bool monthFirst,
-  ) async {
+    bool monthFirst, {
+    required int chars,
+  }) async {
     noteReads += texts.length;
-    var chars = 0;
-    for (final one in texts) {
-      chars += one.text.length;
-    }
     final heavy =
         chars >= ChartMetrics.isolateThresholdChars ||
         series.any((one) => one.mode == ChartSeriesMode.pattern);
     if (heavy) {
       try {
-        // Only sendable values are captured: the texts, the series — plain
-        // data — and a bool.
-        return await _scheduler.run(() => _readAll(texts, series, monthFirst));
+        return await _readOffThread(_scheduler.run, texts, series, monthFirst);
       } catch (e, st) {
+        isolateFallbacks++;
         debugPrint('[ChartDataService] Isolate read failed: $e\n$st');
       }
     }
     return _readSliced(texts, series, monthFirst);
   }
+
+  /// Static and **not** `async`, so the closure [run] is handed captures the
+  /// inputs alone and never this service — whose repository holds the
+  /// database, which no port can send
+  /// (`BodySearchIndexer`'s `_projectPage`, `ContentChunkDao`'s
+  /// `_encodeOffThread`). A receiver in the closure's context would make
+  /// every heavy read throw and fall back to the UI isolate.
+  static Future<List<List<NoteChartSeriesRead>>> _readOffThread(
+    Future<List<List<NoteChartSeriesRead>>> Function(
+      List<List<NoteChartSeriesRead>> Function() work,
+    )
+    run,
+    List<({String noteId, String text})> texts,
+    List<ChartSeries> series,
+    bool monthFirst,
+  ) => run(() => _readAll(texts, series, monthFirst));
 
   /// [texts] read whole, in one go: the body of an isolate pass.
   static List<List<NoteChartSeriesRead>> _readAll(

@@ -76,17 +76,19 @@ void main() {
   int dayOf(int year, int month, int day) =>
       chartDayOfDate(DateTime.utc(year, month, day));
 
+  /// Never a const series list: `SavedChart.fromRow` builds a fresh one on
+  /// every decode, and a const one would let an identity compare pass.
   SavedChart chartOf({
-    List<String> noteIds = const ['note-1'],
-    List<ChartSeries> series = const [ChartSeries(key: 'kg')],
+    List<String>? noteIds,
+    List<ChartSeries>? series,
     String name = 'Weight',
     ChartRange range = ChartRange.m3,
   }) => SavedChart(
     id: 'chart-1',
     name: name,
-    source: NotesChartSource(noteIds: noteIds),
+    source: NotesChartSource(noteIds: noteIds ?? ['note-1']),
     range: range,
-    series: series,
+    series: series ?? [ChartSeries(key: 'kg')],
     createdAt: DateTime(2026),
   );
 
@@ -97,7 +99,7 @@ void main() {
         (day: dayOf(2026, 12, 12), value: 92.8),
         (day: dayOf(2026, 12, 13), value: 92.5),
       ];
-    bloc = ChartBloc(chart: chartOf(), data: data);
+    bloc = ChartBloc(chart: chartOf(), data: () => data);
   });
 
   tearDown(() async {
@@ -135,7 +137,7 @@ void main() {
       await bloc.close();
       bloc = ChartBloc(
         chart: chartOf(range: ChartRange.y1),
-        data: data,
+        data: () => data,
       );
       expect(bloc.state.range, ChartRange.y1);
 
@@ -150,6 +152,26 @@ void main() {
       await pumpEventQueue();
 
       expect(bloc.state, isA<ChartFailed>());
+    });
+
+    test('no reader at all lands on the problem state', () async {
+      await bloc.close();
+      bloc = ChartBloc(
+        chart: chartOf(),
+        data: () => Future<ChartDataService>.error(StateError('no reader')),
+      );
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect(
+        states.whereType<ChartFailed>(),
+        hasLength(2),
+        reason: 'each attempt is answered, however alike the answers are',
+      );
     });
   });
 
@@ -302,6 +324,64 @@ void main() {
         await pumpEventQueue();
         expect(data.reads, hasLength(2));
         expect(data.reads.last.series.single.key, 'reps');
+      },
+    );
+
+    test('a goal added to the same key is not read again', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(
+        ChartRedefined(chartOf(series: [ChartSeries(key: 'kg', goal: 90)])),
+      );
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1), reason: 'a goal is no part of the read');
+      expect((bloc.state as ChartReady).facts.single.goalDistance, 2.5);
+    });
+
+    test('another fold asks again — the reader re-folds, it re-reads '
+        'nothing', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(
+        ChartRedefined(
+          chartOf(
+            series: [ChartSeries(key: 'kg', fold: ChartFold.highest)],
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.series.single.fold, ChartFold.highest);
+    });
+  });
+
+  group('a database switch under the page', () {
+    test(
+      'the retired reader is replaced and the chart is marked again',
+      () async {
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+
+        // What `resetInstance()` does to a page that already resolved the old
+        // service: its stream is closed, and the next reader is another
+        // object.
+        final next = _FakeChartData()
+          ..today = data.today
+          ..readings = data.readings;
+        final retired = data;
+        data = next;
+        await retired.dispose();
+        await pumpEventQueue();
+
+        next.announce({'note-1'});
+        await pumpEventQueue();
+
+        expect(next.reads, hasLength(1), reason: 'read through the new reader');
+        expect(bloc.state, isA<ChartReady>());
       },
     );
   });
