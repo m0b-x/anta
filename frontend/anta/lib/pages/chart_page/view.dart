@@ -71,6 +71,40 @@ final class _ChartView {
 
   SavedChart get chart => state.chart;
 
+  /// The read a state draws: its own, or the one a refold keeps.
+  static ChartReady? _drawnOf(ChartState state) => switch (state) {
+    ChartReady() => state,
+    ChartLoading(:final previous) => previous,
+    ChartFailed() => null,
+  };
+
+  /// Whether [state] draws exactly what this view drew — the same read, on
+  /// the same chart and range — as a refold's loading state does with the
+  /// read it keeps, so nothing here needs computing again.
+  bool _drawsAs(ChartState state) {
+    final drawn = _drawnOf(state);
+    return drawn != null &&
+        identical(drawn, _drawnOf(this.state)) &&
+        state.range == this.state.range &&
+        state.chart == this.state.chart;
+  }
+
+  /// This view, answering for [state] ([_drawsAs]).
+  _ChartView _as(ChartState state) => _ChartView._(
+    state: state,
+    l10n: l10n,
+    series: series,
+    startDay: startDay,
+    endDay: endDay,
+    facts: facts,
+    data: data,
+    loading: loading,
+    message: message,
+    notices: notices,
+    values: values,
+    sentence: sentence,
+  );
+
   /// A refold keeps what was drawn ([ChartLoading.previous]): the plot the
   /// person is looking at is not blanked while the notes are read again.
   factory _ChartView.of(ChartState state, AppLocalizations l10n) {
@@ -122,7 +156,7 @@ final class _ChartView {
       message: loading
           ? null
           : (
-              title: l10n.launchOpenFailed,
+              title: l10n.chartReadFailed,
               line: null,
               action: l10n.retry,
               retry: true,

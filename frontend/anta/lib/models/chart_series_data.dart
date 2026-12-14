@@ -137,9 +137,27 @@ final class ChartSeriesData {
       change: count > 1 ? latest - values[first] : null,
       low: low,
       high: high,
-      average: sum / count,
+      average: sum.isFinite ? sum / count : meanOf(values, first, last + 1),
       goalDistance: goal == null ? null : goal - latest,
     );
+  }
+
+  /// The mean of `values[from..to - 1]`, finite wherever the values are: a
+  /// day's total may pass the bound a single reading is held to, and a sum
+  /// of such totals can pass a double's range where their mean does not —
+  /// then each value is divided before it is added.
+  static double meanOf(List<double> values, int from, int to) {
+    final count = to - from;
+    var sum = 0.0;
+    for (var i = from; i < to; i++) {
+      sum += values[i];
+    }
+    if (sum.isFinite) return sum / count;
+    var mean = 0.0;
+    for (var i = from; i < to; i++) {
+      mean += values[i] / count;
+    }
+    return mean;
   }
 
   /// The first index of [days] whose day is [day] or later; [days].length

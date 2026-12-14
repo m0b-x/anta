@@ -263,5 +263,42 @@ void main() {
       expect(data.average, hasLength(data.days.length));
       expect(data.average.every((value) => value == 1), isTrue);
     });
+
+    test('a very large value that has left the window takes no small one '
+        'with it', () {
+      final data = dataOf([
+        (day: first, value: 999999999999999, line: 0),
+        (day: first + 8, value: 0.3, line: 1),
+        (day: first + 9, value: 0.6, line: 2),
+      ]);
+      expect(data.average, [999999999999999, 0.3, (0.3 + 0.6) / 2]);
+    });
+
+    test('values whose sum passes a double still have a mean', () {
+      final data = dataOf([
+        (day: first, value: 1.5e308, line: 0),
+        (day: first + 1, value: 1.5e308, line: 1),
+      ]);
+      expect(data.average, [1.5e308, 1.5e308]);
+    });
   });
+
+  test(
+    'a day averaged over values whose sum passes a double keeps its mean',
+    () {
+      final today = dayOf(2026, 12, 13);
+      final day = dayOf(2026, 12, 10);
+      final reading = foldOf(
+        [
+          note('n1', [
+            (day: day, value: 1.5e308, line: 1),
+            (day: day, value: 1.5e308, line: 2),
+          ]),
+        ],
+        fold: ChartFold.average,
+        today: today,
+      );
+      expect(reading.data.values, [1.5e308]);
+    },
+  );
 }

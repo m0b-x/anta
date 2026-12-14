@@ -506,6 +506,17 @@ abstract final class AppNavigator {
     return routes.isEmpty || identical(routes.last, ModalRoute.of(context));
   }
 
+  /// [isTopPage] for a page that holds its [route] (`RouteSubscription`'s
+  /// `onRoute`) and must not read `ModalRoute.of` itself. Answers from the
+  /// stack, so it holds for a page built with a page already above it — a
+  /// launch restore pushes the whole chain before the first frame.
+  static bool isTopPageRoute(Route<dynamic> route) {
+    final navigator = route.navigator;
+    if (navigator == null) return true;
+    final routes = _livePageRoutes(navigator);
+    return routes.isEmpty || identical(routes.last, route);
+  }
+
   static Future<void> toDatabaseSettings(BuildContext context) {
     if (_isOnTop(context, NavDestinationKind.databaseSettings)) {
       return Future<void>.value();

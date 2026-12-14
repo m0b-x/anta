@@ -4113,6 +4113,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartNoteNotFound => 'Note not found';
 
   @override
+  String get chartReadFailed => 'Couldn\'t read this chart\'s notes';
+
+  @override
   String get chartNotAvailableYet => 'Not available yet';
 
   @override

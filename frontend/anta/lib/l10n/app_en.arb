@@ -5124,6 +5124,10 @@
   "@chartNoteNotFound": {
     "description": "Chart setup: a note row whose note was deleted or is missing"
   },
+  "chartReadFailed": "Couldn't read this chart's notes",
+  "@chartReadFailed": {
+    "description": "Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it"
+  },
   "chartNotAvailableYet": "Not available yet",
   "@chartNotAvailableYet": {
     "description": "Chart setup: caption of a note row whose text has not arrived on this phone yet"

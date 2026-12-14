@@ -2335,6 +2335,7 @@
   "chartAddNote": "Notiz hinzufügen",
   "chartAddValue": "Wert hinzufügen",
   "chartNoteNotFound": "Notiz nicht gefunden",
+  "chartReadFailed": "Die Notizen dieses Diagramms konnten nicht gelesen werden",
   "chartNotAvailableYet": "Noch nicht verfügbar",
   "chartAverage": "7-Tage-Schnitt",
   "chartDatesLike": "Daten wie 03/04",

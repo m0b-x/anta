@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,11 +11,14 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/chart_data.dart';
+import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_note_readings.dart';
+import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -41,6 +47,7 @@ void main() {
   late FakeChartSetupFlow flow;
   late List<ChartValueSource> opened;
   late bool noteFound;
+  Object? noteFailure;
 
   // The blocs are built here and closed in `tearDown`, on the real zone: one
   // built in a test body lives on its fake clock and never finishes its
@@ -56,6 +63,7 @@ void main() {
     flow = FakeChartSetupFlow();
     opened = [];
     noteFound = true;
+    noteFailure = null;
   });
 
   tearDown(() async {
@@ -90,6 +98,7 @@ void main() {
       flow: flow,
       openNote: (context, source) async {
         opened.add(source);
+        if (noteFailure case final failure?) throw failure;
         return noteFound;
       },
     );
@@ -295,7 +304,7 @@ void main() {
         state: ChartFailed(chart: chart, range: chart.range, stamp: 1),
       );
 
-      expect(find.text("Couldn't open your data"), findsOneWidget);
+      expect(find.text("Couldn't read this chart's notes"), findsOneWidget);
       await tester.tap(robot.byId(SemanticsIds.chartPlotAction));
       await flush(tester);
 
@@ -359,12 +368,10 @@ void main() {
     final robot = ChartPageRobot(tester);
     await open(tester, state: readyOf(chart, year));
     final days = year.series.single.reading.data.days;
-    final december = days
-        .where((day) {
-          final date = chartDateOfDay(day);
-          return date.year == 2026 && date.month == DateTime.december;
-        })
-        .length;
+    final december = days.where((day) {
+      final date = chartDateOfDay(day);
+      return date.year == 2026 && date.month == DateTime.december;
+    }).length;
 
     expect(find.text('DECEMBER 2026'), findsOneWidget);
     expect(find.text('$december VALUES'), findsOneWidget);
@@ -382,8 +389,8 @@ void main() {
     expect(days.length, greaterThan(300));
   });
 
-  testWidgets('a row opens the note and line its value came from; a note '
-      'gone says so', (tester) async {
+  testWidgets('a row opens the note its value came from, handing over its '
+      'line; a note gone says so', (tester) async {
     final robot = ChartPageRobot(tester);
     await open(tester, state: readyOf(chart, year));
     final reading = year.series.single.reading;
@@ -398,6 +405,22 @@ void main() {
     await tester.tap(robot.valueRow(reading.data.days[last]));
     await tester.pump();
     await tester.pump();
+    expect(find.text('Note not found'), findsOneWidget);
+  });
+
+  testWidgets('a lookup that throws says the note was not found', (
+    tester,
+  ) async {
+    final robot = ChartPageRobot(tester);
+    await open(tester, state: readyOf(chart, year));
+    final reading = year.series.single.reading;
+    noteFailure = StateError('database closed');
+
+    await tester.tap(robot.valueRow(reading.data.days.last));
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
     expect(find.text('Note not found'), findsOneWidget);
   });
 
@@ -483,6 +506,54 @@ void main() {
     expect(find.text('root'), findsOneWidget);
   });
 
+  testWidgets('a sheet open over the page leaves with it when the store '
+      'drops the chart', (tester) async {
+    await open(tester, state: readyOf(chart, year));
+    unawaited(
+      showModalBottomSheet<void>(
+        context: tester.element(find.byType(Scaffold).last),
+        builder: (_) => const Text('setup'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('setup'), findsOneWidget);
+
+    service.relist(const []);
+    await flush(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('setup'), findsNothing);
+    expect(find.byType(ChartPage), findsNothing);
+    expect(find.text('root'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a page above it stays when the store drops the chart', (
+    tester,
+  ) async {
+    await open(tester, state: readyOf(chart, year));
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('note')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    service.relist(const []);
+    await flush(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('note'), findsOneWidget);
+    expect(find.byType(ChartPage), findsNothing);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('root'), findsOneWidget);
+  });
+
   testWidgets('a chart the store holds differently is redrawn as listed', (
     tester,
   ) async {
@@ -508,6 +579,23 @@ void main() {
 
     expect(flow.edited.single, chart);
     expect(chartBloc.events.last, ChartRedefined(edited));
+  });
+
+  testWidgets('Edit starts from the store\'s copy, never an older one the '
+      'page still draws', (tester) async {
+    final robot = ChartPageRobot(tester);
+    await open(tester, state: readyOf(chart, year));
+    final renamed = chart.copyWith(name: 'Body weight');
+    service.relist([renamed]);
+    await flush(tester);
+    // The scripted bloc keeps drawing the old definition, as a real one does
+    // until the redefinition is handled.
+    expect(chartBloc.state.chart, chart);
+
+    await tester.tap(robot.byId(SemanticsIds.chartEdit));
+    await flush(tester);
+
+    expect(flow.edited.single, renamed);
   });
 
   testWidgets('the page tells its bloc when it leaves the front and returns', (
@@ -554,4 +642,138 @@ void main() {
     expect(find.text('Diagramm bearbeiten'), findsNothing);
     expect(find.byTooltip('Diagramm bearbeiten'), findsOneWidget);
   });
+
+  group('a page covered at birth', () {
+    late _CountingReader reader;
+    late ChartBloc real;
+
+    setUp(() {
+      reader = _CountingReader();
+      real = ChartBloc(chart: chart, data: () => reader);
+    });
+
+    tearDown(() async {
+      await real.close();
+      await reader.dispose();
+    });
+
+    /// The chart's page and [above] pushed in one go, as a launch restore
+    /// pushes `[chart, note]`: the page's first frame has the note on top.
+    Future<NavigatorState> pushCovered(
+      WidgetTester tester,
+      Bloc<ChartEvent, ChartState> bloc, {
+      bool covered = true,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          navigatorObservers: [AppNavigator.routeObserver],
+          home: const Scaffold(body: Text('root')),
+        ),
+      );
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => ChartPage.forTesting(
+              chart: chart,
+              chartBloc: bloc,
+              chartsBloc: charts,
+              flow: flow,
+            ),
+          ),
+        ),
+      );
+      if (covered) {
+        unawaited(
+          navigator.push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('note')),
+            ),
+          ),
+        );
+      }
+      // Not settled: a chart that reads shows a spinner until it lands.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await flush(tester);
+      return navigator;
+    }
+
+    testWidgets('it tells its bloc so before it opens the chart', (
+      tester,
+    ) async {
+      await pushCovered(tester, chartBloc);
+
+      expect(chartBloc.events, const [
+        ChartVisibilityChanged(false),
+        ChartOpened(),
+      ]);
+    });
+
+    testWidgets('it reads nothing until the page above it pops', (
+      tester,
+    ) async {
+      final navigator = await pushCovered(tester, real);
+
+      expect(reader.reads, 0);
+      expect(real.state, isA<ChartLoading>());
+
+      reader.announce({'n1'});
+      await flush(tester);
+      expect(reader.reads, 0, reason: 'the note above is being typed');
+
+      navigator.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await flush(tester);
+
+      expect(reader.reads, 1);
+      expect(real.state, isA<ChartReady>());
+    });
+
+    testWidgets('a page opened on top reads once', (tester) async {
+      await pushCovered(tester, real, covered: false);
+
+      expect(reader.reads, 1);
+      expect(real.state, isA<ChartReady>());
+    });
+  });
+}
+
+/// The reader, counting: how many reads the page's bloc asked for, and the
+/// note changes it announces.
+class _CountingReader implements ChartDataService {
+  int reads = 0;
+  final StreamController<Set<String>> _notes =
+      StreamController<Set<String>>.broadcast();
+
+  void announce(Set<String> noteIds) => _notes.add(noteIds);
+
+  Future<void> dispose() => _notes.close();
+
+  @override
+  Duration get debounce => Duration.zero;
+
+  @override
+  Stream<Set<String>> get notesChanged => _notes.stream;
+
+  @override
+  Future<ChartData> read(SavedChart chart) async {
+    reads++;
+    return ChartData.unread(chart: chart, today: chartToday);
+  }
+
+  @override
+  Future<List<ChartNoteEntry>> noteEntries(List<String> noteIds) =>
+      throw UnsupportedError('the setup asks this, never the page');
+
+  @override
+  Future<ChartPreview> preview(ChartSeries series, NotesChartSource source) =>
+      throw UnsupportedError('the setup asks this, never the page');
+
+  @override
+  void reset() {}
 }

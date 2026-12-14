@@ -181,6 +181,14 @@ void main() {
       expect(facts.average, 90);
     });
 
+    test('values whose sum passes a double still have a mean', () {
+      final facts = dataOf(
+        [dayOf(2026, 12, 12), dayOf(2026, 12, 13)],
+        [1.5e308, 1.5e308],
+      ).factsFor(ChartRange.m1, today: today);
+      expect(facts.average, 1.5e308);
+    });
+
     test('a range that holds nothing is the empty state too', () {
       final facts = dataOf(
         [dayOf(2026, 1, 1)],

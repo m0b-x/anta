@@ -252,6 +252,12 @@ abstract final class ChartMetrics {
   /// the app's number format keeps at most two decimals (§4.9).
   static const int valueDecimals = 2;
 
+  /// The magnitude from which a number on a note's line is not a reading:
+  /// beyond it a double no longer holds two decimals, and a sum of such
+  /// values overflows or cancels the small ones beside it — a chart would
+  /// draw and average numbers the note never held.
+  static const double valueMaxMagnitude = 1e15;
+
   /// What a goal can be typed to: fifteen digits stay under 2^53, so a
   /// whole goal is always an exact int.
   static const int goalMaxLength = 15;

@@ -4184,6 +4184,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartNoteNotFound => 'Notiță negăsită';
 
   @override
+  String get chartReadFailed => 'Notițele acestui grafic nu au putut fi citite';
+
+  @override
   String get chartNotAvailableYet => 'Încă indisponibilă';
 
   @override

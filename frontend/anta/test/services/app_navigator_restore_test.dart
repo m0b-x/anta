@@ -1,13 +1,19 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 
+import 'package:anta/bloc/charts/chart_bloc.dart';
+import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/all_notes_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
@@ -19,6 +25,7 @@ import 'package:anta/models/restore_location_mode.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/services/chart_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/navigation_history_service.dart';
@@ -77,6 +84,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: AppNavigator.navigatorKey,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         navigatorObservers: [
           AppNavigator.routeObserver,
           NavigationHistoryObserver(history),
@@ -549,6 +558,180 @@ void main() {
       await teardownApp(tester);
     });
 
+    testWidgets('a chart this build cannot read truncates the chain too', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        await db.chartDao.upsertChart(
+          const ChartsCompanion(
+            id: Value('future'),
+            name: Value('Weight'),
+            payload: Value('{"v":9,"future":true}'),
+            sortOrder: Value(0),
+          ),
+        );
+        final service = await ChartService.forTesting(db);
+        expect(service.charts.single.isReadable, isFalse);
+        await settings.saveLastLocationStack([
+          const NavDestination(NavDestinationKind.allNotes),
+          NavDestination.chart(chartId: 'future'),
+          const NavDestination(NavDestinationKind.settingsHub),
+        ]);
+      });
+      await pumpApp(tester);
+      observer.clear();
+
+      await restore(tester);
+
+      expect(restoredDestinations(), const [
+        NavDestination(NavDestinationKind.allNotes),
+      ]);
+
+      await teardownApp(tester);
+    });
+
+    testWidgets('a Values row\'s note opens by its id alone, and one gone '
+        'opens nothing', (tester) async {
+      final note = (await tester.runAsync(() async {
+        final folder = await folders.createFolder(name: 'Training');
+        return notes.createNote(
+          folderId: folder.id,
+          title: 'Weight',
+          content: '92.5kg',
+        );
+      }))!;
+      await pumpApp(tester);
+      observer.clear();
+      final context = AppNavigator.navigatorKey.currentContext!;
+
+      final found = await tester.runAsync(
+        () => AppNavigator.toNoteById(context, note.id),
+      );
+      expect(found, isTrue);
+      expect(restoredDestinations(), [
+        NavDestination.note(noteId: note.id, folderId: note.folderId),
+      ]);
+      expect(
+        (observer.pushed.last as MaterialPageRoute<Object?>).builder(context),
+        isA<OptimizedNoteEditorPage>(),
+      );
+
+      final gone = await tester.runAsync(
+        () => AppNavigator.toNoteById(context, 'no-such-note'),
+      );
+      expect(gone, isFalse);
+      expect(restoredDestinations(), hasLength(1));
+
+      await teardownApp(tester);
+    });
+
+    group('built', () {
+      late _RecordingBlocObserver blocs;
+      late BlocObserver before;
+
+      setUp(() {
+        before = Bloc.observer;
+        blocs = _RecordingBlocObserver();
+        Bloc.observer = blocs;
+        ChartDataService.noteReads = 0;
+      });
+
+      tearDown(() => Bloc.observer = before);
+
+      /// A note that holds one reading for [draft]'s key, and the chart over
+      /// it, read inline so a pass needs no isolate.
+      Future<(SavedChart, NoteMetadata)> chartOverANote(
+        WidgetTester tester,
+      ) async => (await tester.runAsync(() async {
+        final folder = await folders.createFolder(name: 'Training');
+        final note = await notes.createNote(
+          folderId: folder.id,
+          title: 'Weight',
+          content: '13.12.2026 92.5kg',
+        );
+        ChartDataService.forTesting(repository: noteRepository);
+        final service = await ChartService.forTesting(db);
+        final chart = await service.create(
+          draft.copyWith(source: NotesChartSource(noteIds: [note.id])),
+        );
+        return (chart!, note);
+      }))!;
+
+      /// Frames and real time, turn about: the page's blocs live on the
+      /// fake clock, the database answers on the real one.
+      Future<void> settle(WidgetTester tester) async {
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+        }
+      }
+
+      testWidgets('parked on a chart under one of its notes, the chart '
+          'reads nothing until the note is popped', (tester) async {
+        final (chart, note) = await chartOverANote(tester);
+        final stack = [
+          NavDestination.chart(chartId: chart.id),
+          NavDestination.note(noteId: note.id, folderId: note.folderId),
+        ];
+        await tester.runAsync(() => settings.saveLastLocationStack(stack));
+        await pumpApp(tester);
+        observer.clear();
+
+        await restore(tester);
+        expect(restoredDestinations(), stack);
+
+        // The editor drags in every bloc it reads; a plain page stands in
+        // for it before any frame builds either, so the chart's page is
+        // still first built with a page already above it.
+        final navigator = AppNavigator.navigatorKey.currentState!;
+        navigator.replace(
+          oldRoute: observer.pushed.last,
+          newRoute: MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('note')),
+          ),
+        );
+        await settle(tester);
+
+        expect(find.byType(ChartPage, skipOffstage: false), findsOneWidget);
+        expect(ChartDataService.noteReads, 0);
+        expect(blocs.events.whereType<ChartOpened>(), hasLength(1));
+
+        navigator.pop();
+        await settle(tester);
+        expect(ChartDataService.noteReads, 1);
+
+        await teardownApp(tester);
+      });
+
+      testWidgets('the page builds its own blocs, opens both and closes both '
+          'once', (tester) async {
+        final (chart, _) = await chartOverANote(tester);
+        await pumpApp(tester);
+
+        unawaited(
+          AppNavigator.toChart(
+            AppNavigator.navigatorKey.currentContext!,
+            chart: chart,
+          ),
+        );
+        await settle(tester);
+
+        expect(find.byType(ChartPage), findsOneWidget);
+        expect(blocs.events.whereType<ChartOpened>(), hasLength(1));
+        expect(blocs.events.whereType<ChartsOpened>(), hasLength(1));
+        expect(ChartDataService.noteReads, 1);
+        expect(blocs.closed, isEmpty);
+
+        await teardownApp(tester);
+        await settle(tester);
+
+        expect(blocs.closed.whereType<ChartBloc>(), hasLength(1));
+        expect(blocs.closed.whereType<ChartsBloc>(), hasLength(1));
+      });
+    });
+
     testWidgets('parked on Charts, the list is rebuilt with nothing to check', (
       tester,
     ) async {
@@ -632,6 +815,25 @@ void main() {
       await teardownApp(tester);
     });
   });
+}
+
+/// Every event a bloc was handed and every bloc closed, so a suite sees what
+/// a page did with the blocs it built itself.
+class _RecordingBlocObserver extends BlocObserver {
+  final List<Object?> events = [];
+  final List<BlocBase<dynamic>> closed = [];
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    events.add(event);
+  }
+
+  @override
+  void onClose(BlocBase<dynamic> bloc) {
+    super.onClose(bloc);
+    closed.add(bloc);
+  }
 }
 
 class _RecordingObserver extends NavigatorObserver {

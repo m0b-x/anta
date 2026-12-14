@@ -20,16 +20,18 @@ export 'chart_state.dart';
 ///
 /// It reads **only while the chart is in front**: a note change arrives as
 /// [ChartNotesChanged] and marks the chart stale, and a stale chart reads on
-/// the next [ChartVisibilityChanged] that says it is in front. A chart under
-/// the editor therefore never re-reads a note being typed, and a range chip
-/// reads nothing at all — every range is a window on the same readings.
+/// the next [ChartVisibilityChanged] that says it is in front, as does a
+/// chart opened out of sight. A chart under the editor therefore never reads
+/// a note being typed, and a range chip reads nothing at all — every range
+/// is a window on the same readings.
 class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// [data] is asked for the reader again before every read — a page hands
   /// over `ChartDataService.getInstance`, which answers at once and, after a
   /// database switch, answers the service bound to the new database. A page
   /// that held the retired one would never be marked stale again and would
-  /// quietly stop refreshing. [inFront] starts true: a page builds its bloc
-  /// as it opens.
+  /// quietly stop refreshing. [inFront] is whether the page is in front as
+  /// it opens: a launch restore builds a chart's page with a note already
+  /// above it, and that page must not read until the note is popped.
   ChartBloc({
     required SavedChart chart,
     required FutureOr<ChartDataService> Function() data,
@@ -39,7 +41,15 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
        _inFront = inFront,
        _range = chart.range,
        super(ChartLoading(chart: chart, range: chart.range)) {
-    on<ChartEvent>(_onEvent, transformer: oneAtATime);
+    // A chip is a window on what is held, so it never waits behind a read:
+    // it is handled on its own, synchronously, and the read running then
+    // folds for [_range] when it lands. Everything else reads one at a time.
+    on<ChartRangeChanged>(_onRange);
+    on<ChartEvent>(
+      _onEvent,
+      transformer: (events, mapper) =>
+          oneAtATime(events.where((e) => e is! ChartRangeChanged), mapper),
+    );
     unawaited(_resolve());
   }
 
@@ -93,28 +103,65 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     return super.close();
   }
 
+  /// The chip moves in the frame it was picked, whatever the state: a held
+  /// read is folded for the new window, a loading or failed one only says
+  /// which chip is on. Synchronous, so nothing is emitted after a close.
+  void _onRange(ChartRangeChanged event, Emitter<ChartState> emit) {
+    if (event.range == _range) return;
+    _range = event.range;
+    switch (state) {
+      case ChartReady(:final data):
+        _emitReady(emit, data);
+      case ChartLoading(:final previous):
+        emit(
+          ChartLoading(
+            chart: _chart,
+            range: _range,
+            previous: previous == null ? null : _readyOf(previous.data),
+          ),
+        );
+      case ChartFailed():
+        emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
+    }
+  }
+
   Future<void> _onEvent(ChartEvent event, Emitter<ChartState> emit) async {
     switch (event) {
       case ChartOpened():
-        await _read(emit);
-      case ChartRangeChanged(:final range):
-        if (range == _range) return;
-        _range = range;
-        final shown = state;
-        if (shown is ChartReady) {
-          _emitReady(emit, shown.data);
-        } else {
-          await _read(emit);
-        }
+        await _refold(emit);
+      case ChartRangeChanged():
+        // Handled by [_onRange], never queued.
+        return;
       case ChartRedefined(:final chart):
+        // The page's edit and the store's relist both send the saved chart;
+        // the second must not redraw the page again.
+        if (chart == _chart) return;
         final before = _chart;
         _chart = chart;
         if (_readsDiffer(before, chart)) {
+          // Shown at once, even where the read waits for the front: the
+          // page's title and its Edit both start from [state.chart].
+          emit(
+            ChartLoading(
+              chart: _chart,
+              range: _range,
+              previous: _drawnOf(state),
+            ),
+          );
           await _refold(emit);
-        } else if (state case final ChartReady shown) {
+        } else {
           // A name, a goal, a colour or the average line: drawn from the
-          // readings already held.
-          _emitReady(emit, shown.data);
+          // readings already held, in the state already shown.
+          switch (state) {
+            case ChartReady(:final data):
+              _emitReady(emit, data);
+            case ChartLoading(:final previous):
+              emit(
+                ChartLoading(chart: _chart, range: _range, previous: previous),
+              );
+            case ChartFailed():
+              emit(ChartFailed(chart: _chart, range: _range, stamp: ++_stamp));
+          }
         }
       case ChartVisibilityChanged(:final inFront):
         _inFront = inFront;
@@ -142,14 +189,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       return;
     }
     _stale = false;
-    final shown = state;
-    emit(
-      ChartLoading(
-        chart: _chart,
-        range: _range,
-        previous: shown is ChartReady ? shown : null,
-      ),
-    );
+    emit(ChartLoading(chart: _chart, range: _range, previous: _drawnOf(state)));
     try {
       _emitReady(emit, await data.read(_chart));
     } catch (e, st) {
@@ -158,17 +198,24 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     }
   }
 
-  void _emitReady(Emitter<ChartState> emit, ChartData data) {
-    emit(
-      ChartReady(
-        chart: _chart,
-        range: _range,
-        data: data,
-        facts: _factsOf(data),
-        stamp: ++_stamp,
-      ),
-    );
-  }
+  void _emitReady(Emitter<ChartState> emit, ChartData data) =>
+      emit(_readyOf(data));
+
+  /// The read [shown] draws, kept by a refold so the plot is not blanked.
+  static ChartReady? _drawnOf(ChartState shown) => switch (shown) {
+    ChartReady() => shown,
+    ChartLoading(:final previous) => previous,
+    ChartFailed() => null,
+  };
+
+  /// [data] as drawn for the chart and the range held now.
+  ChartReady _readyOf(ChartData data) => ChartReady(
+    chart: _chart,
+    range: _range,
+    data: data,
+    facts: _factsOf(data),
+    stamp: ++_stamp,
+  );
 
   /// What [_range] reads as per series, over the day the data was folded
   /// against.

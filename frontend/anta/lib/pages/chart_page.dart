@@ -117,7 +117,11 @@ class _ChartPageState extends State<ChartPage>
   /// last told of the two together.
   bool _resumed = true;
   bool _covered = false;
-  bool _toldInFront = true;
+  late bool _toldInFront;
+
+  /// Set once the chart was asked to open, on the first route the page
+  /// learns: only then is it known whether a page already covers it.
+  bool _opened = false;
 
   /// Set once the page has asked to leave: a delete taken here and the store
   /// relisting without the chart both lead out, and only one may pop.
@@ -131,17 +135,23 @@ class _ChartPageState extends State<ChartPage>
     super.initState();
     final chartBloc = widget._chartBloc;
     final chartsBloc = widget._chartsBloc;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _resumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _ownsBlocs = chartBloc == null;
+    // Not opened here: a launch restore pushes a note over this page before
+    // its first frame, and that is known only once the route is ([_onRoute]).
     _chart =
         chartBloc ??
-        (ChartBloc(chart: widget.chart, data: ChartDataService.getInstance)
-          ..add(const ChartOpened()));
+        ChartBloc(
+          chart: widget.chart,
+          data: ChartDataService.getInstance,
+          inFront: _resumed,
+        );
+    _toldInFront = _ownsBlocs ? _resumed : true;
     _charts =
         chartsBloc ??
         (ChartsBloc(service: ChartService.getInstance())
           ..add(const ChartsOpened()));
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    _resumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     _tellInFront();
   }
@@ -182,14 +192,33 @@ class _ChartPageState extends State<ChartPage>
     _chart.add(ChartVisibilityChanged(inFront));
   }
 
-  /// The store's list: a chart it no longer holds readable takes the page
-  /// away, and one it holds differently is drawn as it holds it.
-  void _followStore(BuildContext context, ChartsState state) {
-    if (state is! ChartsReady || _left) return;
+  /// `didPushNext` reaches only a page already subscribed, and a page built
+  /// under a route pushed in the same frame never hears it: whether it is
+  /// covered is read from the stack itself. The chart opens after the bloc
+  /// knows, so a covered one reads nothing until it comes to the front.
+  void _onRoute(ModalRoute<dynamic> route) {
+    _route = route;
+    _covered = !AppNavigator.isTopPageRoute(route);
+    _tellInFront();
+    if (_opened || _chart.isClosed) return;
+    _opened = true;
+    _chart.add(const ChartOpened());
+  }
+
+  /// The store's copy of this chart, or null when it holds none it can read.
+  SavedChart? _listedIn(ChartsReady state) {
     SavedChart? listed;
     for (final chart in state.charts) {
       if (chart.id == widget.chart.id && chart.isReadable) listed = chart;
     }
+    return listed;
+  }
+
+  /// The store's list: a chart it no longer holds readable takes the page
+  /// away, and one it holds differently is drawn as it holds it.
+  void _followStore(BuildContext context, ChartsState state) {
+    if (state is! ChartsReady || _left) return;
+    final listed = _listedIn(state);
     if (listed == null) {
       _leave();
     } else if (listed != _chart.state.chart && !_chart.isClosed) {
@@ -197,25 +226,32 @@ class _ChartPageState extends State<ChartPage>
     }
   }
 
-  /// Takes this page's route away — popped when it is on top, removed from
-  /// under a route above it otherwise — once.
+  /// Takes this page's route away, once. Whatever this page opened above
+  /// itself — the setup, a dialog, the ⋮ menu — goes first: left over the
+  /// page beneath, its Save would write a chart the store no longer holds.
+  /// Under another page (a note opened from Values) it is removed from
+  /// beneath it, and that page stays. The first route is never popped.
   void _leave() {
     final route = _route;
     if (_left || !mounted || route == null || !route.isActive) return;
     _left = true;
     final navigator = Navigator.of(context);
-    if (route.isCurrent) {
-      navigator.pop();
-    } else {
+    if (!AppNavigator.isTopPageRoute(route)) {
       navigator.removeRoute(route);
+      return;
     }
+    if (!route.isCurrent) navigator.popUntil((top) => identical(top, route));
+    if (!route.isFirst) navigator.pop();
   }
 
   Future<void> _edit() async {
+    final charts = _charts.state;
     final saved = await _flow.edit(
       context,
       charts: _charts,
-      chart: _chart.state.chart,
+      chart:
+          (charts is ChartsReady ? _listedIn(charts) : null) ??
+          _chart.state.chart,
     );
     if (saved != null && mounted && !_chart.isClosed) {
       _chart.add(ChartRedefined(saved));
@@ -259,7 +295,15 @@ class _ChartPageState extends State<ChartPage>
       if (at >= reading.data.days.length || reading.data.days[at] != day) {
         continue;
       }
-      final opened = await _openNote(context, reading.sources[at]);
+      // Spawned unawaited from a tap, so nothing above would catch a
+      // database error in the lookup.
+      bool opened;
+      try {
+        opened = await _openNote(context, reading.sources[at]);
+      } catch (e, st) {
+        debugPrint('[ChartPage] Open note error: $e\n$st');
+        opened = false;
+      }
       if (!opened && mounted) {
         CustomSnackbar.showError(
           context,
@@ -272,10 +316,11 @@ class _ChartPageState extends State<ChartPage>
 
   _ChartView _viewOf(ChartState state, AppLocalizations l10n) {
     final kept = _view;
-    if (kept != null &&
-        identical(kept.state, state) &&
-        identical(kept.l10n, l10n)) {
-      return kept;
+    if (kept != null && identical(kept.l10n, l10n)) {
+      if (identical(kept.state, state)) return kept;
+      // A refold shows the read it keeps while the notes are read again:
+      // Values' index is not sorted a second time for it.
+      if (kept._drawsAs(state)) return _view = kept._as(state);
     }
     return _view = _ChartView.of(state, l10n);
   }
@@ -323,7 +368,7 @@ class _ChartPageState extends State<ChartPage>
     final colorScheme = Theme.of(context).colorScheme;
     return RouteSubscription(
       observer: this,
-      onRoute: (route) => _route = route,
+      onRoute: _onRoute,
       child: BlocListener<ChartsBloc, ChartsState>(
         bloc: _charts,
         listener: _followStore,

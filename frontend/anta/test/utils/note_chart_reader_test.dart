@@ -146,6 +146,20 @@ ${huge}kg''';
       }
     });
 
+    test('a number from 10^15 up is no value; one just under it is', () {
+      const text = '''
+13.12.2026 1000000000000000kg
+14.12.2026 999999999999999kg
+1000000000000000kg''';
+      for (final series in [labelled('kg'), patterned(r'(\d+[.,]?\d*)kg')]) {
+        final read = readOne(text, series);
+        expect(read.readings.readings, [
+          (day: dayOf(2026, 12, 14), value: 999999999999999.0, line: 1),
+        ], reason: series.mode.name);
+        expect(read.linesWithoutDate, 0, reason: series.mode.name);
+      }
+    });
+
     test('an empty key reads nothing and says so', () {
       final read = readOne('13.12.2026 :92.5kg', labelled('  '));
       expect(read.readings.readings, isEmpty);

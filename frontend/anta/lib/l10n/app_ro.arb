@@ -1206,6 +1206,7 @@
   "chartAddNote": "Adaugă notiță",
   "chartAddValue": "Adaugă valoare",
   "chartNoteNotFound": "Notiță negăsită",
+  "chartReadFailed": "Notițele acestui grafic nu au putut fi citite",
   "chartNotAvailableYet": "Încă indisponibilă",
   "chartAverage": "Media pe 7 zile",
   "chartDatesLike": "Date ca 03/04",

@@ -110,10 +110,15 @@ class ChartService {
   /// Drops the cached singleton, so a chart from a closed database can no
   /// longer be listed before the next [getInstance] reads the new one.
   /// Invoked by [DatabaseLifecycle].
+  ///
+  /// Says so on [changes]: a list open across the switch re-resolves on it
+  /// and so builds and lists the new database's store. Nothing else would
+  /// tell it, and its writes would go on reaching the retired one.
   static void reset() {
     _generation++;
     _instance = null;
     _initializing = null;
+    _changes.add(null);
   }
 
   List<SavedChart> _cache = const [];
@@ -135,8 +140,9 @@ class ChartService {
   /// Fires once each time [charts] was re-read and published: after a write
   /// here that wrote ([create], a [save] that wrote, [delete], [reorder],
   /// [importData]), after [reload] — the sync apply hook's and the restore's
-  /// — and when a new instance over a switched-to database takes the
-  /// singleton's place. Never before the list holds what changed, and never
+  /// — when [reset] retires the singleton, and when a new instance over a
+  /// switched-to database takes its place. Never before the list holds what
+  /// changed (a listener after a [reset] resolves the next one), and never
   /// for a refused or unchanged save over a list in step, which re-reads
   /// nothing.
   ///

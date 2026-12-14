@@ -7045,6 +7045,12 @@ abstract class AppLocalizations {
   /// **'Note not found'**
   String get chartNoteNotFound;
 
+  /// Chart page: the plot's message when reading the chart's notes failed outright; a Retry button sits under it
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read this chart\'s notes'**
+  String get chartReadFailed;
+
   /// Chart setup: caption of a note row whose text has not arrived on this phone yet
   ///
   /// In en, this message translates to:

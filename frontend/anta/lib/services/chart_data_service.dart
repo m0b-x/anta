@@ -307,9 +307,11 @@ class ChartDataService {
   /// What a value's sheet shows under "Found in your notes": [series] read
   /// over [source]'s notes as a chart of that one series.
   ///
-  /// Through [read], so the pass is the page's own (AO): the readings it
-  /// remembers are keyed by the readers, not by the chart, and the page that
-  /// opens on the same series and notes scans nothing again.
+  /// Through [read], so its readings are remembered as a page's are (AO),
+  /// and a page scans nothing again only when its chart reads exactly this
+  /// one series over these notes: the readings are keyed by the readers of
+  /// the whole series list, so a chart of several series is a scan of its
+  /// own.
   Future<ChartPreview> preview(
     ChartSeries series,
     NotesChartSource source,

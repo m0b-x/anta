@@ -160,8 +160,15 @@ final class ChartSeriesReading {
         for (var i = from; i < to; i++) {
           sum += entries[i].value;
         }
-        final value = fold == ChartFold.average ? sum / (to - from) : sum;
-        return (value: value, at: to - 1);
+        if (fold == ChartFold.total) return (value: sum, at: to - 1);
+        final count = to - from;
+        if (sum.isFinite) return (value: sum / count, at: to - 1);
+        // Their sum passed a double's range; their mean did not.
+        var mean = 0.0;
+        for (var i = from; i < to; i++) {
+          mean += entries[i].value / count;
+        }
+        return (value: mean, at: to - 1);
       case ChartFold.highest:
       case ChartFold.lowest:
         var at = from;
@@ -176,19 +183,19 @@ final class ChartSeriesReading {
   }
 
   /// The 7-day average at each day, by two pointers over the days that have
-  /// a value: O(n), whatever the gaps between them.
+  /// a value, each window summed afresh: at most seven values, one per day,
+  /// so O(7n) whatever the gaps. Not a running sum: subtracting a very large
+  /// value that left the window takes the small ones that came after it
+  /// with it (999999999999999 then 0.3 averaged 0.25).
   static Float64List _averageOf(Int32List days, Float64List values) {
     final average = Float64List(days.length);
     var from = 0;
-    var sum = 0.0;
     for (var i = 0; i < days.length; i++) {
-      sum += values[i];
       final firstDay = days[i] - ChartSeriesData.averageDays + 1;
       while (days[from] < firstDay) {
-        sum -= values[from];
         from++;
       }
-      average[i] = sum / (i - from + 1);
+      average[i] = ChartSeriesData.meanOf(values, from, i + 1);
     }
     return average;
   }

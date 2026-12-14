@@ -8,6 +8,8 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/services/chart_service.dart';
 
+import '../database/support/db_test_support.dart';
+
 /// The store, scripted: what it was asked to write, and what it answers.
 class _FakeChartService implements ChartService {
   final List<SavedChart> created = [];
@@ -344,6 +346,45 @@ void main() {
       await pumpEventQueue();
       expect(resolved.deleted, ['other']);
       expect(service.deleted, isEmpty);
+    });
+
+    test('a database switch alone relists the new store, and a save '
+        'reaches it', () async {
+      final first = await openTestDatabase();
+      final second = await openTestDatabase();
+      addTearDown(() async {
+        ChartService.reset();
+        await first.close();
+        await second.close();
+      });
+      ChartService.reset();
+      var current = first;
+      final store = await ChartService.forTesting(first);
+      final kept = (await store.create(chartOf('draft', name: 'Weight')))!;
+      await bloc.close();
+      bloc = ChartsBloc(
+        service: store,
+        resolve: () => ChartService.forTesting(current),
+      );
+      expect((await open()).charts.single.id, kept.id);
+
+      // What `DatabaseLifecycle` does on a switch: nothing else announces it.
+      current = second;
+      ChartService.reset();
+      await pumpEventQueue();
+      expect((bloc.state as ChartsReady).charts, isEmpty);
+
+      final done = Completer<SavedChart?>();
+      bloc.add(
+        ChartsCreateRequested(chartOf('draft', name: 'Sleep'), done: done),
+      );
+      final made = await done.future;
+      await pumpEventQueue();
+
+      expect(made, isNotNull);
+      expect((await second.chartDao.getAll()).map((row) => row.id), [made!.id]);
+      expect((await first.chartDao.getAll()).map((row) => row.id), [kept.id]);
+      expect((bloc.state as ChartsReady).charts.single.name, 'Sleep');
     });
   });
 

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:intl/intl.dart';
 
 import '../../constants/calendar_check_metrics.dart';
@@ -22,14 +20,14 @@ final class ChartNumbers {
   final NumberFormat _format;
 
   static const String _minus = '−';
-  static final double _scale = math
-      .pow(10, ChartMetrics.valueDecimals)
-      .toDouble();
+
+  /// What a number no double holds reads as, as a fact with no value does.
+  static const String _none = '—';
 
   /// Rounded first, so a value that rounds to nothing reads "0", never "−0".
   String value(num value) {
-    if (!value.isFinite) return _format.format(value);
-    final rounded = (value * _scale).round() / _scale;
+    if (!value.isFinite) return _none;
+    final rounded = _rounded(value);
     if (rounded == 0) return _format.format(0);
     return rounded < 0
         ? '$_minus${_format.format(-rounded)}'
@@ -38,11 +36,18 @@ final class ChartNumbers {
 
   /// "+1.2", "−3.5", and zero as "0".
   String signed(num value) {
-    if (!value.isFinite) return _format.format(value);
-    final rounded = (value * _scale).round() / _scale;
+    if (!value.isFinite) return _none;
+    final rounded = _rounded(value);
     if (rounded == 0) return _format.format(0);
     return '${rounded < 0 ? _minus : '+'}${_format.format(rounded.abs())}';
   }
+
+  /// [value] rounded to [ChartMetrics.valueDecimals] as its decimal digits
+  /// read. Never through an integer, which clamps at 2^63, nor through a
+  /// value scaled by a hundred, which loses the last decimal of a large one
+  /// (100000000000000.25 came out .23).
+  static double _rounded(num value) =>
+      double.parse(value.toStringAsFixed(ChartMetrics.valueDecimals));
 }
 
 /// The plot's and the readout's words in [l10n]'s language, built once per
