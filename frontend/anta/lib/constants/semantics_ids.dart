@@ -2123,6 +2123,20 @@ abstract final class SemanticsIds {
   static const String chartDatesCustomField = 'chart-dates-custom-field';
   static const String chartDatesCustomExample = 'chart-dates-custom-example';
 
+  /// The setup's Opens on menu item that opens the Timeframe sheet.
+  static const String chartSetupRangeCustom = 'chart-setup-range-custom';
+
+  /// A chart's Timeframe sheet (`docs/note-charts-specs/timeframe.md` §3); a
+  /// shortcut by its `ChartShortcut` name in kebab case, `this-week` …
+  /// `last-year` (taken as an [Enum], so this file imports no model).
+  static const String chartTimeframeClose = 'chart-timeframe-close';
+  static const String chartTimeframeDone = 'chart-timeframe-done';
+  static const String chartTimeframeFrom = 'chart-timeframe-from';
+  static const String chartTimeframeTo = 'chart-timeframe-to';
+  static String chartTimeframeShortcut(Enum shortcut) =>
+      'chart-timeframe-${shortcut.name.replaceAllMapped(_upper, (m) => '-${m[0]!.toLowerCase()}')}';
+  static final RegExp _upper = RegExp('[A-Z]');
+
   /// A value's sheet (§3); a colour by its slot.
   static const String chartValueClose = 'chart-value-close';
   static const String chartValueName = 'chart-value-name';
@@ -2162,6 +2176,12 @@ abstract final class SemanticsIds {
   static const String chartRange6M = 'chart-range-6m';
   static const String chartRange1Y = 'chart-range-1y';
   static const String chartRangeAll = 'chart-range-all';
+
+  /// The window line (`timeframe.md` §2): its label is the Custom chip, so
+  /// it carries the custom range's id, between the two arrows.
+  static const String chartRangeCustom = 'chart-range-custom';
+  static const String chartWindowPrevious = 'chart-window-previous';
+  static const String chartWindowNext = 'chart-window-next';
   static const String chartPlotAction = 'chart-plot-action';
   static const String chartNoticeNotFound = 'chart-notice-not-found';
   static const String chartNoticeNotAvailable = 'chart-notice-not-available';

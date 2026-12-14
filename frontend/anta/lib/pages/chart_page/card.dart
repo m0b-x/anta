@@ -45,6 +45,7 @@ class _ChartCard extends StatelessWidget {
             endDay: view.endDay,
             words: view.words,
             average: view.chart.average,
+            restingDays: view.restingDays,
             padding: const EdgeInsets.fromLTRB(
               ChartMetrics.cardPaddingHorizontal,
               ChartMetrics.cardPaddingTop,

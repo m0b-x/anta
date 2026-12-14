@@ -1483,7 +1483,8 @@ class CheckLabels {
   /// What a screen reader hears for a custom or one-time period: a day and
   /// a whole month or year as [range] names them, else "from 7 December to
   /// 20 December", the years said where they differ — never the drawn dash.
-  String _rangeSpoken(DateTime first, DateTime last) {
+  /// A chart's window is spoken by it too (`chartWindowSpoken`).
+  String rangeSpoken(DateTime first, DateTime last) {
     if (first == last) return _dayTitle.format(first);
     if (_wholeMonths(first, last)) {
       final years = first.month == 1 && last.month == DateTime.monthsPerYear;
@@ -1625,7 +1626,7 @@ class CheckLabels {
     PeriodShape? kind,
   }) => l10n.reportDetailPeriodSpoken(
     switch (kind ?? check.shape) {
-      final PeriodShape shape when !shape.isCalendar => _rangeSpoken(
+      final PeriodShape shape when !shape.isCalendar => rangeSpoken(
         period.start,
         period.end,
       ),

@@ -41,6 +41,13 @@ final class _ChartView {
     required this.notices,
     required this.values,
     required this.sentence,
+    required this.today,
+    required this.window,
+    required this.windowLabel,
+    required this.windowSpoken,
+    required this.canStepBack,
+    required this.canStepForward,
+    required this.restingDays,
   }) : words = chartWordsOf(l10n),
        dayLabel = DateFormat('EEE d', l10n.localeName),
        fullDate = DateFormat.yMMMMEEEEd(l10n.localeName),
@@ -65,6 +72,26 @@ final class _ChartView {
   final List<_Notice> notices;
   final List<_ValuesEntry> values;
   final String sentence;
+
+  /// The day the window is read from: the read's, or the page's own while
+  /// nothing was read.
+  final int today;
+
+  /// The window drawn — a preset's days to [today], All's from its first
+  /// value, a custom window as it is — and the line's words for it: its
+  /// days, or All's words while All has nothing read to start from.
+  final ChartSpan window;
+  final String windowLabel;
+  final String windowSpoken;
+
+  /// Whether each arrow may step the window (CE); both off while nothing
+  /// was read.
+  final bool canStepBack;
+  final bool canStepForward;
+
+  /// Per series, the day the readout names at rest: the window's latest
+  /// value (L51); null while nothing was read.
+  final List<int?>? restingDays;
 
   final DateFormat dayLabel;
   final DateFormat fullDate;
@@ -109,6 +136,13 @@ final class _ChartView {
     notices: notices,
     values: values,
     sentence: sentence,
+    today: today,
+    window: window,
+    windowLabel: windowLabel,
+    windowSpoken: windowSpoken,
+    canStepBack: canStepBack,
+    canStepForward: canStepForward,
+    restingDays: restingDays,
   );
 
   /// A refold keeps what was drawn ([ChartLoading.previous]): the plot the
@@ -147,11 +181,10 @@ final class _ChartView {
     AppLocalizations l10n, {
     required bool loading,
   }) {
-    final window = chartWindowOf(
-      state.range,
-      today: chartDayOfDate(DateTime.now()),
-      span: state.span,
-    );
+    final today = chartDayOfDate(DateTime.now());
+    final window = chartWindowOf(state.range, today: today, span: state.span);
+    // All starts at its first value, which nothing has read yet.
+    final all = state.range == ChartRange.all;
     return _ChartView._(
       state: state,
       chart: state.chart,
@@ -173,6 +206,17 @@ final class _ChartView {
       notices: const [],
       values: const [],
       sentence: chartTitleOf(state.chart, l10n),
+      today: today,
+      window: window,
+      windowLabel: all
+          ? l10n.chartRangeSpokenAll
+          : chartWindowLabel(l10n, window, today: today),
+      windowSpoken: all
+          ? l10n.chartRangeSpokenAll
+          : chartWindowSpoken(l10n, window),
+      canStepBack: false,
+      canStepForward: false,
+      restingDays: null,
     );
   }
 
@@ -187,12 +231,22 @@ final class _ChartView {
     final count = math.min(series.length, facts.length);
     final shown = series.sublist(0, count);
     final shownFacts = facts.sublist(0, count);
+    final today = data.today;
+    final firstValueDay = chartFirstValueDay(shown.map((one) => one.data));
     final window = chartWindowOf(
       range,
-      today: data.today,
+      today: today,
       span: span,
-      firstValueDay: chartFirstValueDay(shown.map((one) => one.data)),
+      firstValueDay: firstValueDay,
     );
+    bool canStep(int direction) => chartWindowCanStep(
+      direction,
+      range: range,
+      window: window,
+      today: today,
+      firstValueDay: firstValueDay,
+    );
+    final windowSpoken = chartWindowSpoken(l10n, window);
     final notices = _noticesOf(chart, data, l10n);
     return _ChartView._(
       state: state,
@@ -213,9 +267,18 @@ final class _ChartView {
         words: chartWordsOf(l10n),
         speech: chartSpeechOf(
           l10n,
-          range == ChartRange.custom ? ChartRange.all : range,
+          range == ChartRange.custom
+              ? windowSpoken
+              : chartRangeSpoken(l10n, range),
         ),
       ),
+      today: today,
+      window: window,
+      windowLabel: chartWindowLabel(l10n, window, today: today),
+      windowSpoken: windowSpoken,
+      canStepBack: canStep(-1),
+      canStepForward: canStep(1),
+      restingDays: [for (final one in shownFacts) one.latestDay],
     );
   }
 

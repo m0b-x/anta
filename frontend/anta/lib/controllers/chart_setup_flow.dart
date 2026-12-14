@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bloc/charts/charts_bloc.dart';
 import '../l10n/app_localizations.dart';
+import '../models/calendar_appearance.dart';
 import '../models/chart_note_entry.dart';
 import '../models/chart_preview.dart';
 import '../models/note_metadata.dart';
 import '../models/saved_chart.dart';
 import '../services/chart_data_service.dart';
 import '../services/chart_service.dart' show ChartWriteOutcome;
+import '../services/settings_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/chart_setup_sheet.dart';
 import '../widgets/note_picker_dialog.dart';
@@ -33,15 +35,18 @@ class ChartSetupFlow {
     ChartNotePicker? pickNote,
     ChartPreviewReader? readPreview,
     ChartDateCounter? countDates,
+    ChartCalendarAppearance? calendarAppearance,
   }) : _resolveNotes = resolveNotes ?? _noteEntries,
        _pickNote = pickNote ?? _pickOwnNote,
        _readPreview = readPreview ?? _preview,
-       _countDates = countDates ?? _dateCounts;
+       _countDates = countDates ?? _dateCounts,
+       _calendarAppearance = calendarAppearance ?? _readCalendarAppearance;
 
   final ChartNotesResolver _resolveNotes;
   final ChartNotePicker _pickNote;
   final ChartPreviewReader _readPreview;
   final ChartDateCounter _countDates;
+  final ChartCalendarAppearance _calendarAppearance;
 
   /// Whether a sheet this flow asked for is opening or open: a second press
   /// meanwhile — two taps in one frame — opens nothing.
@@ -60,6 +65,9 @@ class ChartSetupFlow {
 
   static Future<Map<String, int>> _dateCounts(List<String> noteIds) async =>
       (await ChartDataService.getInstance()).dateCounts(noteIds);
+
+  static Future<CalendarAppearance> _readCalendarAppearance() async =>
+      (await SettingsService.getInstance()).getCalendarAppearance();
 
   /// Opens the setup on a new chart — on [fromNote] filled in, from a note's
   /// door — and hands the draft to [charts]. Answers the chart as the store
@@ -136,6 +144,7 @@ class ChartSetupFlow {
         pickNote: _pickNote,
         readPreview: _readPreview,
         countDates: _countDates,
+        calendarAppearance: _calendarAppearance,
       );
     } finally {
       _open = false;

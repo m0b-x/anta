@@ -12,8 +12,8 @@ import 'series_plot_painters.dart';
 import 'series_plot_words.dart';
 
 /// The readout above the plot (`plot.md` §5, L8): one slot that shows the
-/// chart's latest value at rest and the read day while the cursor holds
-/// one. It knows nothing of notes.
+/// latest value at rest ([restingDays]) and the read day while the cursor
+/// holds one. It knows nothing of notes.
 ///
 /// The one widget a drag rebuilds, and in a box of one height in both
 /// states: nothing on the page moves while a day is read.
@@ -34,9 +34,16 @@ class SeriesReadout extends StatelessWidget {
     required this.words,
     this.average = true,
     this.padding = EdgeInsets.zero,
+    this.restingDays,
   });
 
   final List<SeriesPlotSeries> series;
+
+  /// Per series, in [series]' order, the day the readout names at rest: the
+  /// shown window's latest value (`timeframe.md` L51), so a past window does
+  /// not sit under a number its plot contradicts. Null — for the whole list
+  /// or a series — or a day with no value names the chart's latest (L9).
+  final List<int?>? restingDays;
 
   /// The read day, shared with [SeriesPlot]; the close button clears it.
   final ValueNotifier<int?> cursor;
@@ -65,6 +72,7 @@ class SeriesReadout extends StatelessWidget {
               words: words,
               average: average,
               padding: padding,
+              restingDay: _restingDayOf(0),
               onClear: _clear,
             )
           : _SeveralSeries(
@@ -72,9 +80,15 @@ class SeriesReadout extends StatelessWidget {
               day: day,
               words: words,
               padding: padding,
+              restingDayOf: _restingDayOf,
               onClear: _clear,
             ),
     );
+  }
+
+  int? _restingDayOf(int at) {
+    final days = restingDays;
+    return days == null || at >= days.length ? null : days[at];
   }
 
   void _clear() => cursor.value = null;
@@ -152,6 +166,12 @@ int? _latestIndex(ChartSeriesData data) {
   return null;
 }
 
+/// The index the readout names at rest: [restingDay]'s value where it has
+/// one, else [data]'s latest; null only when [data] has no value at all.
+int? _restIndex(ChartSeriesData data, int? restingDay) =>
+    (restingDay == null ? null : _indexOf(data, restingDay)) ??
+    _latestIndex(data);
+
 /// The 7-day average at [index], rounded by the values of the seven days it
 /// means over (L12); null when it is not a finite number.
 double? _dayAverage(ChartSeriesData data, int index) {
@@ -172,6 +192,7 @@ class _OneSeries extends StatelessWidget {
     required this.words,
     required this.average,
     required this.padding,
+    required this.restingDay,
     required this.onClear,
   });
 
@@ -181,6 +202,7 @@ class _OneSeries extends StatelessWidget {
   final SeriesPlotWords words;
   final bool average;
   final EdgeInsets padding;
+  final int? restingDay;
   final VoidCallback onClear;
 
   /// The reading caption of [day], its value at [index]; the template for
@@ -198,7 +220,7 @@ class _OneSeries extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final caption = seriesCaptionStyle(scheme);
     final data = series.data;
-    final latestIndex = _latestIndex(data);
+    final latestIndex = _restIndex(data, restingDay);
     final hasValue = latestIndex != null;
     final day = hasValue ? this.day : null;
     final reading = day != null;
@@ -414,6 +436,7 @@ class _SeveralSeries extends StatelessWidget {
     required this.day,
     required this.words,
     required this.padding,
+    required this.restingDayOf,
     required this.onClear,
   });
 
@@ -421,10 +444,13 @@ class _SeveralSeries extends StatelessWidget {
   final int? day;
   final SeriesPlotWords words;
   final EdgeInsets padding;
+  final int? Function(int at) restingDayOf;
   final VoidCallback onClear;
 
-  String _valueOf(ChartSeriesData data, int? day) {
-    final index = day == null ? _latestIndex(data) : _indexOf(data, day);
+  String _valueOf(ChartSeriesData data, int at, int? day) {
+    final index = day == null
+        ? _restIndex(data, restingDayOf(at))
+        : _indexOf(data, day);
     return index == null ? '—' : words.value(data.values[index]);
   }
 
@@ -491,7 +517,7 @@ class _SeveralSeries extends StatelessWidget {
           spacing: ChartMetrics.factGap,
           runSpacing: ChartMetrics.factGap,
           children: [
-            for (final s in series)
+            for (final (at, s) in series.indexed)
               SizedBox(
                 width: cellWidth,
                 child: Column(
@@ -513,7 +539,7 @@ class _SeveralSeries extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      _valueOf(s.data, day),
+                      _valueOf(s.data, at, day),
                       style: valueStyle,
                       maxLines: 1,
                       softWrap: false,

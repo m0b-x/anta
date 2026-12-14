@@ -8,7 +8,8 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_note_entry.dart';
 import '../models/chart_preview.dart';
-import '../models/chart_series_data.dart' show chartDayOfDate;
+import '../models/calendar_appearance.dart';
+import '../models/chart_series_data.dart' show chartDayOfDate, chartWindowOf;
 import '../models/note_metadata.dart';
 import '../models/saved_chart.dart';
 import '../utils/note_chart_date_format.dart';
@@ -16,6 +17,7 @@ import '../utils/note_chart_reader.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
 import 'chart_dates_sheet.dart';
+import 'chart_timeframe_sheet.dart';
 import 'chart_value_sheet.dart';
 import 'charts/chart_words.dart'
     show
@@ -23,7 +25,9 @@ import 'charts/chart_words.dart'
         chartDatesExample,
         chartDatesExampleDay,
         chartRangeShort,
-        chartRangeSpoken;
+        chartRangeSpoken,
+        chartWindowLabel,
+        chartWindowSpoken;
 import 'charts/series_plot_painters.dart' show SeriesPlotInks;
 import 'form_rows.dart';
 
@@ -35,6 +39,10 @@ typedef ChartNotePicker = Future<NoteMetadata?> Function(BuildContext context);
 /// format (§11, BX): production's is `ChartDataService.dateCounts`.
 typedef ChartDateCounter =
     Future<Map<String, int>> Function(List<String> noteIds);
+
+/// The calendar's look, for the Timeframe sheet's week and day picker:
+/// production's is `SettingsService.getCalendarAppearance`.
+typedef ChartCalendarAppearance = Future<CalendarAppearance> Function();
 
 /// The form a chart is made or changed in (`docs/note-charts-specs/sheets.md`
 /// §2, `dates.md` §2): its name, the notes it reads, its values, the 7-day
@@ -58,6 +66,7 @@ class ChartSetupSheet extends StatefulWidget {
   final ChartNotePicker pickNote;
   final ChartPreviewReader readPreview;
   final ChartDateCounter countDates;
+  final ChartCalendarAppearance calendarAppearance;
 
   ChartSetupSheet({
     super.key,
@@ -67,6 +76,7 @@ class ChartSetupSheet extends StatefulWidget {
     required this.pickNote,
     required this.readPreview,
     required this.countDates,
+    required this.calendarAppearance,
   }) : assert(initial?.isReadable ?? true, 'an unreadable chart is not edited'),
        assert(initial == null || fromNote == null, 'an edit or a new chart');
 
@@ -80,6 +90,7 @@ class ChartSetupSheet extends StatefulWidget {
     required ChartNotePicker pickNote,
     required ChartPreviewReader readPreview,
     required ChartDateCounter countDates,
+    required ChartCalendarAppearance calendarAppearance,
   }) {
     return showModalBottomSheet<SavedChart>(
       context: context,
@@ -101,6 +112,7 @@ class ChartSetupSheet extends StatefulWidget {
             pickNote: pickNote,
             readPreview: readPreview,
             countDates: countDates,
+            calendarAppearance: calendarAppearance,
           ),
         ),
       ),
@@ -127,6 +139,9 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   late List<ChartSeries> _series;
   late bool _average;
   late ChartRange _range;
+
+  /// The saved window, set exactly while [_range] is custom.
+  late ChartSpan? _span;
 
   /// The notes as the resolver last named them; an id it has not answered
   /// for yet is listed with no title until it does.
@@ -179,6 +194,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _series = List.of(base.series);
     _average = base.average;
     _range = base.range;
+    _span = base.span;
     _resolve();
   }
 
@@ -196,6 +212,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     name: _name.text.trim(),
     source: _source,
     range: _range,
+    span: _span,
     average: _average,
     series: List.unmodifiable(_series),
   );
@@ -339,6 +356,91 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     }
     if (result == null || !mounted) return;
     setState(() => _dates = result!.dates);
+  }
+
+  /// Opens on: a preset is taken at once and drops a saved window; Custom…
+  /// opens the Timeframe sheet on the saved window, or on the window the
+  /// preset covers today. Done saves its window; a cancel keeps the row as
+  /// it was, a preset or an older window alike.
+  Future<void> _pickRange(ChartRange range) async {
+    if (range != ChartRange.custom) {
+      setState(() {
+        _range = range;
+        _span = null;
+      });
+      return;
+    }
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final ChartSpan? picked;
+    try {
+      final appearance = await _calendarAppearance();
+      if (!mounted) return;
+      picked = await ChartTimeframeSheet.show(
+        context,
+        initial:
+            _span ??
+            chartWindowOf(_range, today: chartDayOfDate(DateTime.now())),
+        appearance: appearance,
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (picked == null || !mounted) return;
+    setState(() {
+      _range = ChartRange.custom;
+      _span = picked;
+    });
+  }
+
+  /// The Opens on row (`timeframe.md` §5): a preset's word, or the saved
+  /// window's days. Its templates are the five words and the value shown,
+  /// so a preset's row keeps its height and only a long window stacks.
+  Widget _buildOpensOn(AppLocalizations l10n) {
+    final span = _span;
+    final today = chartDayOfDate(DateTime.now());
+    final custom = _range == ChartRange.custom && span != null;
+    final value = custom
+        ? chartWindowLabel(l10n, span, today: today)
+        : chartRangeShort(l10n, _range);
+    final spoken = custom
+        ? chartWindowSpoken(l10n, span)
+        : chartRangeSpoken(l10n, _range);
+    return FormMenuRow<ChartRange>(
+      glyph: Icons.history_rounded,
+      label: l10n.chartOpensOn,
+      value: value,
+      valueTemplates: [
+        for (final range in ChartRange.presets) chartRangeShort(l10n, range),
+        if (custom) value,
+      ],
+      semanticsLabel: '${l10n.chartOpensOn}, $spoken',
+      selected: _range,
+      menuWidth: FormMetrics.menuWidth,
+      identifier: SemanticsIds.chartSetupRange,
+      items: [
+        for (final range in ChartRange.presets)
+          FormMenuItem(value: range, label: chartRangeSpoken(l10n, range)),
+        FormMenuItem(
+          value: ChartRange.custom,
+          label: l10n.chartRangeCustomItem,
+          identifier: SemanticsIds.chartSetupRangeCustom,
+        ),
+      ],
+      onSelected: (range) => _pickRange(range),
+    );
+  }
+
+  /// The calendar's look, or its defaults when it cannot be read: the sheet
+  /// still opens, on a Monday week.
+  Future<CalendarAppearance> _calendarAppearance() async {
+    try {
+      return await widget.calendarAppearance();
+    } catch (e, st) {
+      debugPrint('[ChartSetupSheet] Calendar look not read: $e\n$st');
+      return const CalendarAppearance();
+    }
   }
 
   /// The chart's format compiled, null for Any date; [_datesReadable] says
@@ -648,26 +750,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         onTap: _openDates,
                         identifier: SemanticsIds.chartSetupDates,
                       ),
-                      FormMenuRow<ChartRange>(
-                        glyph: Icons.history_rounded,
-                        label: l10n.chartOpensOn,
-                        value: chartRangeShort(l10n, _range),
-                        valueTemplates: [
-                          for (final range in ChartRange.presets)
-                            chartRangeShort(l10n, range),
-                        ],
-                        selected: _range,
-                        menuWidth: FormMetrics.menuWidth,
-                        identifier: SemanticsIds.chartSetupRange,
-                        items: [
-                          for (final range in ChartRange.presets)
-                            FormMenuItem(
-                              value: range,
-                              label: chartRangeSpoken(l10n, range),
-                            ),
-                        ],
-                        onSelected: (value) => setState(() => _range = value),
-                      ),
+                      _buildOpensOn(l10n),
                     ],
                   ),
                   _buildHint(l10n, colorScheme),

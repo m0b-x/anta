@@ -3343,6 +3343,42 @@ void main() {
         );
       }
     });
+
+    testWidgets('a menu row\'s spoken label replaces its drawn words on its '
+        'one node; without one the node is what it was', (tester) async {
+      const id = 'chart-setup-range';
+      FormMenuRow<int> opensOn({String? spoken}) => FormMenuRow<int>(
+        glyph: Icons.history_rounded,
+        label: 'Opens on',
+        value: '1Y',
+        selected: 0,
+        identifier: id,
+        menuWidth: 220,
+        items: const [FormMenuItem(value: 0, label: '1 year')],
+        onSelected: (_) {},
+        semanticsLabel: spoken,
+      );
+      Iterable<SemanticsNode> nodes() => find.semantics
+          .byPredicate(
+            (node) =>
+                !node.isMergedIntoParent &&
+                node.getSemanticsData().identifier == id,
+          )
+          .evaluate();
+
+      await tester.pumpWidget(sheetLike(opensOn()));
+      final plain = dataOf(tester, id);
+      expect(plain.label, contains('Opens on'));
+      expect(plain.label, contains('1Y'));
+      expect(nodes(), hasLength(1));
+
+      await tester.pumpWidget(sheetLike(opensOn(spoken: 'Opens on, 1 year')));
+      final spoken = dataOf(tester, id);
+      expect(nodes(), hasLength(1), reason: 'no second node');
+      expect(spoken.label, 'Opens on, 1 year');
+      expect(spoken.flagsCollection.isButton, isTrue);
+      expect(spoken.hasAction(SemanticsAction.tap), isTrue);
+    });
   });
 
   SemanticsData dataOf(WidgetTester tester, String id) =>

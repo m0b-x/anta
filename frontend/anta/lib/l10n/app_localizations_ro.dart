@@ -4332,6 +4332,41 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartRangeSpokenAll => 'Tot timpul';
 
   @override
+  String get chartTimeframe => 'Interval';
+
+  @override
+  String chartTimeframeSpoken(String window) {
+    return 'Interval, $window';
+  }
+
+  @override
+  String get chartTimeframePrevious => 'Intervalul anterior';
+
+  @override
+  String get chartTimeframeNext => 'Intervalul următor';
+
+  @override
+  String get chartTimeframeThisWeek => 'Săptămâna aceasta';
+
+  @override
+  String get chartTimeframeLastWeek => 'Săptămâna trecută';
+
+  @override
+  String get chartTimeframeThisMonth => 'Luna aceasta';
+
+  @override
+  String get chartTimeframeLastMonth => 'Luna trecută';
+
+  @override
+  String get chartTimeframeThisYear => 'Anul acesta';
+
+  @override
+  String get chartTimeframeLastYear => 'Anul trecut';
+
+  @override
+  String get chartRangeCustomItem => 'Interval personalizat…';
+
+  @override
   String get chartValue => 'Valoare';
 
   @override

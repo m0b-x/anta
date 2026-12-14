@@ -236,6 +236,16 @@ abstract final class ChartMetrics {
   /// measured 45, and the gap between two chips is not a place to aim at.
   static const double rangeChipMinWidth = 48;
 
+  /// The window line's side padding (`timeframe.md` §2): with the arrows'
+  /// 24 dp glyph centred in its 48 dp button, the ◄ glyph's edge meets the
+  /// chips' 16 dp edge.
+  static const double windowLineInset = 4;
+
+  /// The first of the seven days whose dates size a day's slot (the window
+  /// line's one-day templates, the Timeframe sheet's day rows): from the
+  /// 22nd every day is two digits, and the seven fall on every weekday.
+  static const int dayTemplateFirst = 22;
+
   /// Several series' facts as one table: between two of its columns, and
   /// the least its names' column keeps, unless every name fits in less,
   /// before the table gives way to a line of facts per series (German at
