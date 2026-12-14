@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 
 import '../constants/chart_metrics.dart';
+import '../services/folder_search_service.dart';
 import '../utils/note_chart_date_format.dart';
 
 /// What a chart draws. Every enum of this file is stored by name: the names
@@ -410,6 +411,9 @@ class SavedChart extends Equatable {
   /// A format this build cannot read makes the chart unreadable, never "Any
   /// date" (BZ): its points would move to other days without a word. With
   /// no `dates`, a chart saved before them reads as it did.
+  ///
+  /// A format is held as it compiles, so ` dd.MM.yyyy ` is the premade
+  /// `dd.MM.yyyy` and the Dates sheet ticks it.
   static String? _decodeDates(Map<Object?, Object?> raw) {
     final dates = raw[_dates];
     if (dates == null) {
@@ -418,22 +422,25 @@ class SavedChart extends Equatable {
           : null;
     }
     if (dates is! String) throw const _Unreadable('dates');
-    if (NoteChartDateFormat.compile(dates).problem != null) {
-      throw _Unreadable('dates $dates');
-    }
-    return dates;
+    final format = NoteChartDateFormat.compile(dates).format;
+    if (format == null) throw _Unreadable('dates $dates');
+    return format.source;
   }
 
   /// [raw] as a series' phrases (BW): no list reads as none, and an entry
   /// that is no string, or blank, is dropped — a phrase only narrows what a
-  /// series reads, so a damaged one costs itself and not the chart.
+  /// series reads, so a damaged one costs itself and not the chart. A phrase
+  /// that repeats an earlier one, folded as the reader folds it, is dropped
+  /// too: it would take a place under the cap and leave nothing more out.
   static List<String> _decodeSkip(Object? raw) {
     if (raw is! List) return const [];
     final phrases = <String>[];
+    final folded = <String>{};
     for (final entry in raw) {
       if (entry is! String) continue;
       final phrase = entry.trim();
       if (phrase.isEmpty) continue;
+      if (!folded.add(normalizeForSearch(phrase))) continue;
       phrases.add(phrase);
       if (phrases.length == ChartMetrics.maxSkipPhrases) break;
     }

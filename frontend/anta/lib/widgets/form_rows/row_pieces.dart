@@ -9,12 +9,15 @@ double _besideGap(double width) =>
 /// default style and bold-text setting merged in, the text scale, the
 /// direction — so a width read off it is the width the drawn text has: what
 /// a row reads to decide, from its label alone, whether a control stands
-/// beside the label or under it. The caller disposes it.
+/// beside the label or under it. [maxLines] clamps it with an ellipsis at
+/// [maxWidth], as a clamped `Text` is drawn. The caller disposes it.
 TextPainter measureFormText(
   BuildContext context,
   String text,
-  TextStyle style,
-) {
+  TextStyle style, {
+  int? maxLines,
+  double maxWidth = double.infinity,
+}) {
   var effective = DefaultTextStyle.of(context).style.merge(style);
   if (MediaQuery.boldTextOf(context)) {
     effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
@@ -24,7 +27,9 @@ TextPainter measureFormText(
     textDirection: Directionality.of(context),
     textScaler: MediaQuery.textScalerOf(context),
     locale: Localizations.maybeLocaleOf(context),
-  )..layout();
+    maxLines: maxLines,
+    ellipsis: maxLines == null ? null : '…',
+  )..layout(maxWidth: maxWidth);
 }
 
 class FormLabelValue extends StatelessWidget {
@@ -153,6 +158,29 @@ class FormLabelValue extends StatelessWidget {
     return false;
   }
 
+  /// How tall the tallest of [valueTemplates] stands once stacked under the
+  /// label at [width], clamped as the value is: the floor of a stacked
+  /// value's cell, so the row is one height whichever template it shows —
+  /// one that wraps to two lines (a month's name at 2.0, the chart's Dates
+  /// row) sizes the row for all. Measured rather than laid out under the
+  /// value, so a row's text is still found once and spoken once; templates
+  /// of one line give the value's own height and change nothing.
+  double _tallestValue(BuildContext context, TextStyle style, double width) {
+    var tallest = 0.0;
+    for (final template in valueTemplates ?? const <String>[]) {
+      final painter = measureFormText(
+        context,
+        template,
+        style,
+        maxLines: FormMetrics.valueMaxLines,
+        maxWidth: width,
+      );
+      tallest = math.max(tallest, painter.height);
+      painter.dispose();
+    }
+    return tallest;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -237,7 +265,14 @@ class FormLabelValue extends StatelessWidget {
                   ),
                   const SizedBox(height: FormMetrics.pairRunSpacing),
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth,
+                      minHeight: _tallestValue(
+                        context,
+                        valueStyle,
+                        constraints.maxWidth,
+                      ),
+                    ),
                     child: valueCell,
                   ),
                 ],

@@ -165,8 +165,9 @@ final class NoteChartDateFormat {
   /// It reads generously (BT): a `d` or `dd` takes one digit or two, and so
   /// does `M` or `MM`; a month's name is any of the names §4.3 knows, long
   /// or short, in English, German or Romanian, whichever of `MMM` and
-  /// `MMMM` is written, and a short name may end in `.`; a blank takes one
-  /// blank or several. Nothing is swapped: a reading that is no real day is
+  /// `MMMM` is written, and a short name may end in `.`, as may a numeric
+  /// day the format follows with a blank; a blank takes one blank or
+  /// several. Nothing is swapped: a reading that is no real day is
   /// no date. The edges are §4.3's, and a format that opens on its year may
   /// be followed by `T` and a time, as a year-first date is.
   NoteChartDate? matchAt(String folded, int start) {
@@ -202,6 +203,15 @@ final class NoteChartDateFormat {
               year = value;
           }
           at = end;
+          // A day's own `.` before a blank the format writes: German's
+          // `13. Dezember 2026` under `d MMMM yyyy`.
+          if (part.kind == _Kind.day &&
+              at < n &&
+              folded.codeUnitAt(at) == _kDot &&
+              i + 1 < _parts.length &&
+              _parts[i + 1].kind == _Kind.blank) {
+            at++;
+          }
         case _Kind.monthName:
           var end = at;
           while (end < n &&

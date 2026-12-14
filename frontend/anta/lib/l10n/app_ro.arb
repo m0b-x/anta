@@ -1255,7 +1255,7 @@
   "chartPreviewValues": "{count, plural, one{{count} valoare} few{{count} valori} other{{count} de valori}}",
   "chartPreviewNoDate": "{count, plural, one{{count} rând fără dată} few{{count} rânduri fără dată} other{{count} de rânduri fără dată}}",
   "chartPreviewAfterToday": "{count, plural, one{{count} după azi} few{{count} după azi} other{{count} după azi}}",
-  "chartPreviewSkipped": "{count, plural, one{{count} rând omis} few{{count} rânduri omise} other{{count} de rânduri omise}}",
+  "chartPreviewSkipped": "{count, plural, one{{count} omis} few{{count} omise} other{{count} de omise}}",
   "chartSkipHint": "Omite rândurile cu: plan, țintă…",
   "chartSeveralADay": "Mai multe într-o zi",
   "chartFoldLast": "Ultima",

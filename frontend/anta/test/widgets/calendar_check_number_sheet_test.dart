@@ -1708,15 +1708,14 @@ void semanticsAndSizes({
 
     // The uses decide beside or under "Use" together (BO): a short one never
     // sits one line high in the sizer's two-line slot. The two "times" uses
-    // wrap at German and Romanian 2.0 and the sizer keeps their second line:
-    // every other use is the stacked row one value line shorter.
-    const times = {CheckNumberUse.timesAtLeast, CheckNumberUse.timesAtMost};
-    for (final (locale, scale, wrapping) in [
-      ('en', 1.0, const <CheckNumberUse>{}),
-      ('en', 1.3, const <CheckNumberUse>{}),
-      ('de', 1.3, const <CheckNumberUse>{}),
-      ('de', 2.0, times),
-      ('ro', 2.0, times),
+    // wrap at German and Romanian 2.0, and the pair holds every use's value
+    // as tall as theirs, so the row fills the slot whichever is chosen.
+    for (final (locale, scale) in [
+      ('en', 1.0),
+      ('en', 1.3),
+      ('de', 1.3),
+      ('de', 2.0),
+      ('ro', 2.0),
     ]) {
       testWidgets('$locale at $scale: the Use row fills its slot under every '
           'use that does not wrap', (tester) async {
@@ -1737,9 +1736,6 @@ void semanticsAndSizes({
         final slot = find
             .ancestor(of: live, matching: find.byType(CheckSizedRow))
             .first;
-        final valueLine = TextScaler.linear(
-          scale,
-        ).scale(FormMetrics.labelLineHeight);
         final forms = <bool>{};
         for (final use in CheckNumberUse.values) {
           await robot.pickUse(use);
@@ -1752,13 +1748,7 @@ void semanticsAndSizes({
           forms.add(textRect(pair.value!).top >= textRect(pair.label).bottom);
           final height = tester.getSize(live).height;
           final slotHeight = tester.getSize(slot).height;
-          expect(
-            height,
-            wrapping.isEmpty || wrapping.contains(use)
-                ? slotHeight
-                : slotHeight - valueLine,
-            reason: use.name,
-          );
+          expect(height, slotHeight, reason: use.name);
           if (locale == 'en' && scale == 1.0) {
             expect(height, FormMetrics.rowMinHeight, reason: use.name);
           }

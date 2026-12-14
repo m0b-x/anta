@@ -167,6 +167,30 @@ void main() {
       expect(robot.example.error, isFalse);
     });
 
+    testWidgets('a problem is a live region, so it is said as it changes', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final robot = ChartDatesRobot(tester);
+      await robot.show(dates: 'ddMMyyyy');
+      // The last: the slot's sizing twin stands under the line shown.
+      final problem = find
+          .descendant(
+            of: robot.byId(SemanticsIds.chartDatesCustomExample),
+            matching: find.text(problems['ddMMyyyy']!),
+          )
+          .last;
+      expect(
+        tester
+            .getSemantics(problem)
+            .getSemanticsData()
+            .flagsCollection
+            .isLiveRegion,
+        isTrue,
+      );
+      handle.dispose();
+    });
+
     testWidgets('a format that reads shows what it writes', (tester) async {
       final robot = ChartDatesRobot(tester);
       await robot.show();
@@ -320,6 +344,19 @@ void main() {
       await robot.show();
       expect(robot.captionOf(premadeId(0)), 'No notes yet');
     });
+
+    testWidgets('a count that fails before the sheet is built reaches no '
+        'zone and reads Not counted', (tester) async {
+      final robot = ChartDatesRobot(tester);
+      await robot.show(
+        countAtTap: () =>
+            Future<Map<String, int>>(() => throw StateError('fast fail')),
+      );
+      expect(tester.takeException(), isNull);
+      for (var i = 0; i < premade.length; i++) {
+        expect(robot.captionOf(premadeId(i)), 'Not counted');
+      }
+    });
   });
 
   testWidgets('with a 300 dp keyboard the field and the help line stand '
@@ -374,9 +411,14 @@ void main() {
   group('real fonts', () {
     setUpAll(loadGoldenFonts);
 
-    for (final locale in const [Locale('de'), Locale('ro')]) {
-      testWidgets('${locale.languageCode} at 2.0 on 360 × 780: nothing '
-          'overflows, no text is cut, every target is 48 dp', (tester) async {
+    for (final (locale, surface) in const [
+      (Locale('de'), Size(360, 780)),
+      (Locale('ro'), Size(360, 780)),
+      (Locale('de'), Size(412, 915)),
+    ]) {
+      testWidgets('${locale.languageCode} at 2.0 on ${surface.width.round()} '
+          '× ${surface.height.round()}: nothing overflows, no text is cut, '
+          'every target is 48 dp and named', (tester) async {
         final handle = tester.ensureSemantics();
         final robot = ChartDatesRobot(tester);
         final errors = await layoutErrorsDuring(() async {
@@ -385,11 +427,17 @@ void main() {
             counts: Future.value(_counts(9999)),
             locale: locale,
             textScale: 2.0,
+            surface: surface,
           );
         });
         expect(errors, isEmpty);
-        expect(textCuts(tester, robot.sheet), isEmpty);
+        // Where the phone is wide enough for the title beside ✕ and Done,
+        // its 17 px line at 2.0 is a few dp taller than the 48 dp row, as
+        // on every sheet with this header; the glyphs stand whole in it.
+        final except = surface.width > 360 ? {'Datumsformat'} : <String>{};
+        expect(textCuts(tester, robot.sheet, except: except), isEmpty);
         await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
         // The body scrolls at 2.0: the end is judged where it is drawn.
         await tester.ensureVisible(
           robot.byId(SemanticsIds.chartDatesCustomField),
@@ -399,7 +447,7 @@ void main() {
           robot.byId(SemanticsIds.chartDatesCustomExample),
         );
         await tester.pumpAndSettle();
-        expect(textCuts(tester, robot.sheet), isEmpty);
+        expect(textCuts(tester, robot.sheet, except: except), isEmpty);
         handle.dispose();
       });
     }

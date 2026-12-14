@@ -549,6 +549,38 @@ void main() {
       ]);
     });
 
+    test('a format is held as it compiles, so a padded one equals the '
+        'premade it is', () {
+      final source = sourceOf({'dates': ' dd.MM.yyyy '});
+      expect(source.dates, 'dd.MM.yyyy');
+      final chart = full.copyWith(
+        source: NotesChartSource(noteIds: const ['n1'], dates: source.dates),
+      );
+      expect(roundTrip(chart), chart);
+    });
+
+    test('a phrase that repeats an earlier one, folded as the reader folds '
+        'it, is dropped before the cap', () {
+      final chart = decode(
+        seriesWith({
+          'skip': [
+            'warm',
+            'Warm',
+            'goal',
+            ' wärm ',
+            'WARM',
+            for (var i = 0; i < ChartMetrics.maxSkipPhrases - 2; i++) 'p$i',
+          ],
+        }),
+      );
+      expect(chart.series.single.skip, [
+        'warm',
+        'goal',
+        for (var i = 0; i < ChartMetrics.maxSkipPhrases - 2; i++) 'p$i',
+      ]);
+      expect(roundTrip(chart), chart);
+    });
+
     test('dates and skip are part of equality and of copyWith', () {
       const source = NotesChartSource(noteIds: ['n1']);
       expect(source.copyWith(dates: 'dd.MM.yy'), isNot(source));

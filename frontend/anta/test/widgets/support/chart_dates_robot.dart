@@ -44,10 +44,13 @@ class ChartDatesRobot {
     matching: find.byType(EditableText),
   );
 
-  /// Opens the sheet from a button, as the setup does.
+  /// Opens the sheet from a button, as the setup does. [countAtTap] makes
+  /// the counts in the tap, before the sheet is built, as the setup's
+  /// `_openDates` does; it wins over [counts].
   Future<ChartDatesOutcome> show({
     String? dates,
     Future<Map<String, int>>? counts,
+    Future<Map<String, int>> Function()? countAtTap,
     DateTime? today,
     Locale locale = const Locale('en'),
     double textScale = 1.0,
@@ -78,7 +81,7 @@ class ChartDatesRobot {
                 outcome.result = await ChartDatesSheet.show(
                   context,
                   dates: dates,
-                  counts: counts,
+                  counts: countAtTap?.call() ?? counts,
                   today: today ?? december14,
                 );
                 outcome.returned = true;

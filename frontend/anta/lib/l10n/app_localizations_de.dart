@@ -4368,8 +4368,7 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$countString Zeilen ausgelassen',
-      one: '1 Zeile ausgelassen',
+      other: '$countString ausgelassen',
     );
     return '$_temp0';
   }

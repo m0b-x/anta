@@ -4415,9 +4415,9 @@ class AppLocalizationsRo extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$countString de rânduri omise',
-      few: '$countString rânduri omise',
-      one: '$countString rând omis',
+      other: '$countString de omise',
+      few: '$countString omise',
+      one: '$countString omis',
     );
     return '$_temp0';
   }

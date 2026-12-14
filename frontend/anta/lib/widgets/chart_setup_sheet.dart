@@ -8,15 +8,22 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_note_entry.dart';
 import '../models/chart_preview.dart';
+import '../models/chart_series_data.dart' show chartDayOfDate;
 import '../models/note_metadata.dart';
 import '../models/saved_chart.dart';
-import 'app_dialogs.dart';
 import '../utils/note_chart_date_format.dart';
+import '../utils/note_chart_reader.dart';
+import 'app_dialogs.dart';
 import 'automation_id.dart';
 import 'chart_dates_sheet.dart';
 import 'chart_value_sheet.dart';
 import 'charts/chart_words.dart'
-    show ChartNumbers, chartDatesExample, chartRangeShort, chartRangeSpoken;
+    show
+        ChartNumbers,
+        chartDatesExample,
+        chartDatesExampleDay,
+        chartRangeShort,
+        chartRangeSpoken;
 import 'charts/series_plot_painters.dart' show SeriesPlotInks;
 import 'form_rows.dart';
 
@@ -376,8 +383,38 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     );
   }
 
+  /// The last line [_readsBack] read, so a rebuild does not read it again.
+  ({String line, ChartSeries series, String? dates, bool reads})? _hintRead;
+
+  /// Whether the chart reads [line] as [series]' one sample value on the
+  /// example day: the hint never offers a line the chart would not read —
+  /// a phrase that leaves out the label itself, a key the reader refuses.
+  bool _readsBack(String line, ChartSeries series) {
+    final memo = _hintRead;
+    if (memo != null &&
+        memo.line == line &&
+        memo.series == series &&
+        memo.dates == _dates) {
+      return memo.reads;
+    }
+    final readings = NoteChartReader.readOnce(
+      noteId: '',
+      text: line,
+      series: [series],
+      format: _format,
+    ).single.readings.readings;
+    final reads =
+        readings.length == 1 &&
+        readings.single.value == ChartMetrics.hintSampleValue &&
+        readings.single.day ==
+            chartDayOfDate(chartDatesExampleDay(DateTime.now()));
+    _hintRead = (line: line, series: series, dates: _dates, reads: reads);
+    return reads;
+  }
+
   /// The hint line under the options (L39): a line the chart reads, or a
-  /// date when its first value is found by a pattern or there is none.
+  /// date when its first value is found by a pattern, there is none, or the
+  /// line would not be read.
   Widget _buildHint(AppLocalizations l10n, ColorScheme colorScheme) {
     final Widget caption;
     if (!_datesReadable) {
@@ -389,13 +426,16 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     } else {
       final day = _exampleDay(l10n.localeName);
       final first = _series.isEmpty ? null : _series.first;
+      final value = ChartNumbers(
+        l10n.localeName,
+      ).value(ChartMetrics.hintSampleValue);
+      final line = first == null ? '' : '$day $value ${first.key.trim()}';
       final String sample;
       final String sentence;
-      if (first != null && first.mode == ChartSeriesMode.label) {
-        final value = ChartNumbers(
-          l10n.localeName,
-        ).value(ChartMetrics.hintSampleValue);
-        sample = '$day $value ${first.key.trim()}';
+      if (first != null &&
+          first.mode == ChartSeriesMode.label &&
+          _readsBack(line, first)) {
+        sample = line;
         sentence = l10n.chartDatesHintLine(sample);
       } else {
         sample = day;

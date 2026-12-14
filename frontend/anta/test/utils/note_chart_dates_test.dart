@@ -263,6 +263,75 @@ void main() {
       );
     });
 
+    test('a date opens its line also behind a bold marker or a table pipe, '
+        'and behind a quoted heading', () {
+      expect(
+        lineDays('''
+## 12.12.2026
+| 13.12.26 | 92.5 kg |
+**13.12.26** 92.5 kg
+__13.12.26__ 92.5 kg
+*13.12.26* 92.5 kg'''),
+        [
+          dayOf(2026, 12, 12),
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 13),
+          dayOf(2026, 12, 13),
+        ],
+      );
+      expect(onlyDate('> ## 13.12.26'), dayOf(2026, 12, 13));
+      expect(onlyDate('- **13.12.26** 92.5 kg'), dayOf(2026, 12, 13));
+      expect(
+        lineDays('''
+- **13.12.2026**
+  92.5kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+        reason: 'a bold date opens its block',
+      );
+      expect(
+        lineDays('''
+| 13.12.2026 | squat |
+| 92.5 kg |'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+      );
+      expect(datesIn('weight **13.12.26** 92.5kg'), isEmpty);
+      expect(datesIn('| weight | 13.12.26 |'), isEmpty);
+    });
+
+    test('under "Any date" a dotted two-digit year takes two digits for the '
+        'day and for the month', () {
+      expect(onlyDate('13.12.26 92.5kg'), dayOf(2026, 12, 13));
+      expect(onlyDate('03.04.26 92.5kg'), dayOf(2026, 4, 3));
+      expect(datesIn('3.10.60 bench 60kg'), isEmpty);
+      expect(datesIn('- 3.4.26 bench 60kg'), isEmpty);
+      expect(datesIn('13.4.26 bench 60kg'), isEmpty);
+      expect(
+        onlyDate('3/4/26 92.5kg'),
+        dayOf(2026, 4, 3),
+        reason: "the slash form is the app's own d/M/yy",
+      );
+      expect(
+        onlyDate('3.4.26 92.5kg', format: 'dd.MM.yy'),
+        dayOf(2026, 4, 3),
+        reason: 'the format reads as generously as before',
+      );
+      expect(
+        lineDays('''
+## 13.12.2026
+- 3.10.60 bench 60kg
+- 80kg'''),
+        [dayOf(2026, 12, 13), dayOf(2026, 12, 13), dayOf(2026, 12, 13)],
+      );
+      expect(
+        onlyDate('10.10.10 squat 100kg'),
+        dayOf(2010, 10, 10),
+        reason:
+            'accepted: two digits each way is how a date is written, and a '
+            'rep scheme written with dots that opens its line reads as one',
+      );
+    });
+
     test('sets under a dated heading keep the heading\'s day (§11, BU)', () {
       expect(
         lineDays('''

@@ -33,9 +33,10 @@ final class NoteChartSeriesRead extends Equatable {
   /// the text it is pointed at.
   final CheckPatternProblem? problem;
 
-  /// Lines on which the key found a value that one of the series' phrases
-  /// left out (BW): the proof, under the value's preview, that a phrase
-  /// does what it was typed for (`dates.md` L41).
+  /// Dated lines with a digit — and in label mode the label — that one of
+  /// the series' phrases left out (BW), counted without a scan: the proof,
+  /// under the value's preview, that a phrase does what it was typed for
+  /// (`dates.md` L41).
   final int linesLeftOut;
 
   const NoteChartSeriesRead({
@@ -128,31 +129,38 @@ abstract final class NoteChartReader {
         final found = NoteChartDates.findIn(line, format: format);
         final day = dates.lineDay(line, found, reads: true, shape: folded);
         if (_hasDigit(line)) {
+          final dateLike = format == null
+              ? found
+              : _dateLike(found, NoteChartDates.findIn(line));
           // A value written after a second date is that day's, not this
           // line's, and one line never feeds two days (BV).
-          final secondDate = found.length > 1 ? found[1].start : null;
+          final secondDate = _secondDate(found, dateLike);
           String? dateless;
           String? kept;
           for (final one in scans) {
             if (one.stopped) continue;
-            final leftOut = one.skips(folded);
+            if (one.skips(folded)) {
+              one.leaveOut(
+                day,
+                () => dateless ??= _withDatesBlanked(line, dateLike),
+              );
+              continue;
+            }
             switch (one.mode) {
               case ChartSeriesMode.label:
                 one.readLabel(
-                  dateless ??= _withDatesBlanked(line, found),
+                  dateless ??= _withDatesBlanked(line, dateLike),
                   index,
                   day,
                   secondDate,
-                  leftOut: leftOut,
                 );
               case ChartSeriesMode.pattern:
                 one.readPattern(
                   kept ??= _patternLine(raw, spans, line),
-                  found,
+                  dateLike,
                   index,
                   day,
                   secondDate,
-                  leftOut: leftOut,
                 );
             }
             if (one.stopped) running--;
@@ -257,6 +265,35 @@ abstract final class NoteChartReader {
   static String _patternLine(String raw, List<int> spans, String folded) {
     final kept = NoteChartDates.foldKeepingCase(raw);
     return kept.length == folded.length ? _blanked(kept, spans) : folded;
+  }
+
+  /// The spans of a line that cut it (BV) and that are never a value, under
+  /// a chart's own format: its own dates [found] and what "Any date" reads
+  /// there, [anyDate], by its own rules — so `2026-12-06` under `dd.MM.yyyy`
+  /// still ends the line's values and never lends them `2026`. Only [found]
+  /// dates the line; the spans may overlap, sorted by where they start.
+  static List<NoteChartDate> _dateLike(
+    List<NoteChartDate> found,
+    List<NoteChartDate> anyDate,
+  ) {
+    if (anyDate.isEmpty) return found;
+    if (found.isEmpty) return anyDate;
+    return [...found, ...anyDate]..sort((a, b) => a.start - b.start);
+  }
+
+  /// Where the line's second date starts (BV): the first of [dateLike] past
+  /// the end of the date the line reads first — [found]'s, else the first
+  /// date-like span — or null when there is none.
+  static int? _secondDate(
+    List<NoteChartDate> found,
+    List<NoteChartDate> dateLike,
+  ) {
+    if (dateLike.isEmpty) return null;
+    final first = found.isEmpty ? dateLike.first : found.first;
+    for (final date in dateLike) {
+      if (date.start >= first.end) return date.start;
+    }
+    return null;
   }
 
   /// [folded] with every date span blanked, so a year is never a weight and
@@ -444,11 +481,46 @@ final class _SeriesScan {
   /// so a phrase in a `%%` comment marks a line without showing — holds one
   /// of this series' phrases, which leaves the line out of this series
   /// alone (BW).
+  ///
+  /// A phrase is a whole word or words, as a label is: no letter and no
+  /// digit may touch it on either side, so `rest` leaves out `rest day` and
+  /// `(rest)` but not `interest` or `restart`.
   bool skips(String folded) {
     for (final phrase in _matcher.skip) {
-      if (folded.contains(phrase)) return true;
+      for (
+        var at = folded.indexOf(phrase);
+        at >= 0;
+        at = folded.indexOf(phrase, at + 1)
+      ) {
+        final end = at + phrase.length;
+        if ((at == 0 || !_isWordAt(folded, at - 1)) &&
+            (end == folded.length || !_isWordAt(folded, end))) {
+          return true;
+        }
+      }
     }
     return false;
+  }
+
+  static final RegExp _wordUnit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+  /// The edge label mode's expression asks for, so a phrase and a label
+  /// agree about what touches them.
+  static bool _isWordAt(String t, int index) => _wordUnit.hasMatch(t[index]);
+
+  /// A line one of the phrases left out (BW), which gives this series
+  /// nothing and is never scanned, so it spends no pattern's budget. It is
+  /// counted for the preview (L41) where the reader would have looked for a
+  /// value — a dated line with a digit, the caller's own test, and in label
+  /// mode one that holds the label off its [dateless] line — the same in
+  /// both modes, whatever the key would have found there.
+  void leaveOut(int? day, String Function() dateless) {
+    if (day == null) return;
+    if (mode == ChartSeriesMode.label &&
+        !dateless().contains(_matcher.label!)) {
+      return;
+    }
+    _linesLeftOut++;
   }
 
   /// Label mode on [blanked] — the line with its dates and its hidden spans
@@ -457,15 +529,8 @@ final class _SeriesScan {
   /// infinity for it), or one past [ChartMetrics.valueMaxMagnitude], is no
   /// value in either mode, nor a line without a date: no axis can place it
   /// honestly, and the checks' parser stays as it is. A value whose digits
-  /// start at or after [secondDate] is dropped (BV). A line [leftOut] by a
-  /// phrase gives nothing and is only counted, when it held a value.
-  void readLabel(
-    String blanked,
-    int line,
-    int? day,
-    int? secondDate, {
-    bool leftOut = false,
-  }) {
+  /// start at or after [secondDate] is dropped (BV).
+  void readLabel(String blanked, int line, int? day, int? secondDate) {
     final expression = _matcher.expression!;
     if (!blanked.contains(_matcher.label!)) return;
     var any = false;
@@ -481,20 +546,13 @@ final class _SeriesScan {
       final value = CheckNumbers.parse(digits).toDouble();
       if (!_isReading(value)) continue;
       any = true;
-      if (day != null && !leftOut) {
-        _readings.add((day: day, value: value, line: line));
-      }
+      if (day != null) _readings.add((day: day, value: value, line: line));
     }
-    _account(any, day, leftOut);
+    _account(any, day);
   }
 
-  void _account(bool any, int? day, bool leftOut) {
-    if (!any) return;
-    if (leftOut) {
-      _linesLeftOut++;
-    } else if (day == null) {
-      _linesWithoutDate++;
-    }
+  void _account(bool any, int? day) {
+    if (any && day == null) _linesWithoutDate++;
   }
 
   static bool _isReading(double value) =>
@@ -503,20 +561,16 @@ final class _SeriesScan {
   /// Pattern mode on [blanked] — the line with its hidden spans gone but its
   /// dates in place, so a pattern may anchor on the date — dropping a value
   /// whose digits lie inside one, or start at or after [secondDate] (BV).
-  /// A line [leftOut] by a phrase is read for its count alone, and never
-  /// spends the pattern's budget: before the count it was never scanned.
   void readPattern(
     String blanked,
     List<NoteChartDate> dates,
     int line,
     int? day,
-    int? secondDate, {
-    bool leftOut = false,
-  }) {
+    int? secondDate,
+  ) {
     final program = _matcher.program!;
     final scan = program.scan(blanked);
     if (scan.ranOut) {
-      if (leftOut) return;
       _ranOutLines++;
       if (_ranOutLines >= CheckMetrics.patternRanOutLimit) {
         problem = CheckPatternProblem.tooSlow;
@@ -531,11 +585,11 @@ final class _SeriesScan {
       if (_inDate(dates, number.start, number.end)) continue;
       if (secondDate != null && number.start >= secondDate) continue;
       any = true;
-      if (day != null && !leftOut) {
+      if (day != null) {
         _readings.add((day: day, value: number.value, line: line));
       }
     }
-    _account(any, day, leftOut);
+    _account(any, day);
   }
 
   NoteChartSeriesRead result(String noteId) => NoteChartSeriesRead(

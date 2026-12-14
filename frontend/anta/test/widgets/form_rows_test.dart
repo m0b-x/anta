@@ -7382,6 +7382,45 @@ void main() {
       expect(tester.getSize(find.byType(FormPickerRow)).height, rowHeight);
     });
 
+    testWidgets('a template that takes two lines once stacked holds a '
+        'one-line value two lines tall, the value where it stood', (
+      tester,
+    ) async {
+      await measure(tester);
+      const twoLines = '$long $long';
+      double height() => tester.getSize(find.byType(FormLabelValue)).height;
+      await pump(tester, const FormLabelValue(label: label, value: twoLines));
+      final tall = height();
+      await pump(tester, const FormLabelValue(label: label, value: long));
+      final oneLine = height();
+      final valueRect = rectOf(tester, long);
+      expect(tall, greaterThan(oneLine));
+
+      await pump(
+        tester,
+        const FormLabelValue(
+          label: label,
+          value: long,
+          valueTemplates: [short, long, twoLines],
+        ),
+      );
+      expect(height(), tall);
+      expect(rectOf(tester, long).topLeft, valueRect.topLeft);
+      expect(find.text(long), findsOneWidget, reason: 'nothing else is drawn');
+
+      // All one line once stacked: the row it is without templates.
+      await pump(
+        tester,
+        const FormLabelValue(
+          label: label,
+          value: long,
+          valueTemplates: [short, long],
+        ),
+      );
+      expect(height(), oneLine);
+      expect(rectOf(tester, long), valueRect);
+    });
+
     testWidgets('every template beside the label: the wrap, one line, the '
         'geometry it has without templates', (tester) async {
       await measure(tester);

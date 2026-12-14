@@ -170,14 +170,38 @@ void main() {
           dayOf(2026, 12, 13),
         ], reason: line);
       }
-      expect(
-        daysIn('13. Dezember 2026', 'd MMMM yyyy'),
-        isEmpty,
-        reason: 'the day\'s `.` is not written in the format',
-      );
       expect(daysIn('13. Dezember 2026', 'd. MMMM yyyy'), [
         dayOf(2026, 12, 13),
       ]);
+    });
+
+    test("a numeric day may carry a `.` before the format's blank, as "
+        'German writes it', () {
+      for (final line in ['13 Dezember 2026', '13. Dezember 2026']) {
+        expect(daysIn(line, 'd MMMM yyyy'), [
+          dayOf(2026, 12, 13),
+        ], reason: line);
+      }
+      expect(
+        daysIn('13.Dezember 2026', 'd MMMM yyyy'),
+        isEmpty,
+        reason: 'the `.` is read only before a blank',
+      );
+      expect(
+        daysIn('13.. Dezember 2026', 'd. MMMM yyyy'),
+        isEmpty,
+        reason: 'a format that writes its own `.` takes no second one',
+      );
+      expect(
+        formatOf('d MMMM yyyy').write(
+          2026,
+          12,
+          13,
+          monthName: (month, {required long}) => 'Dezember',
+        ),
+        '13 Dezember 2026',
+        reason: 'the writer is unchanged',
+      );
     });
 
     test('a two-digit year is 20yy, and the year range holds', () {

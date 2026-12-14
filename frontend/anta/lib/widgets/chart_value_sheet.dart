@@ -607,13 +607,16 @@ final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction(
 final RegExp _goalShape = RegExp(r'^[\d.,]*$');
 
 /// Refuses a change to the leave-out phrases that would leave more of them
-/// than [ChartMetrics.maxSkipPhrases], or one past
-/// [ChartMetrics.skipPhraseMaxLength] (L40): refused whole as typed, so
-/// nothing is cut at Done without the person seeing it.
+/// than [ChartMetrics.maxSkipPhrases], one past
+/// [ChartMetrics.skipPhraseMaxLength], or more than
+/// [ChartMetrics.skipFieldMaxLength] characters (L40): refused whole as
+/// typed, so nothing is cut at Done without the person seeing it — and the
+/// field's own length limit, which would cut a long paste, never has to.
 final TextInputFormatter _skipFormatter = TextInputFormatter.withFunction((
   oldValue,
   newValue,
 ) {
+  if (newValue.text.length > ChartMetrics.skipFieldMaxLength) return oldValue;
   var phrases = 0;
   for (final part in newValue.text.split(',')) {
     final phrase = part.trim();
@@ -680,13 +683,14 @@ class _PreviewBox extends StatelessWidget {
     );
     // Only the parts that are not zero: with no reading found, what lines
     // without a date and values after today there were is the one account
-    // of why.
+    // of why. The space before each dot does not break, so no line of the
+    // count starts with one.
     final count = [
       if (found.values > 0) l10n.chartPreviewValues(found.values),
       if (found.undated > 0) l10n.chartPreviewNoDate(found.undated),
       if (found.afterToday > 0) l10n.chartPreviewAfterToday(found.afterToday),
       if (found.skipped > 0) l10n.chartPreviewSkipped(found.skipped),
-    ].join(' · ');
+    ].join(' · ');
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -817,10 +817,39 @@ void main() {
         hintOf(tester).text,
         'Write lines like ${example('dd.MM.yyyy')} 92.5 kg',
       );
+      // The sample stands apart from its sentence by weight as well as ink:
+      // in dark the two greys are close.
+      final sample = (hintOf(tester).span! as TextSpan).children![1];
+      expect(sample.style!.fontWeight, FontWeight.w500);
       await chooseDates(tester, SemanticsIds.chartDatesPremade(4));
       expect(
         hintOf(tester).text,
         'Write lines like ${example('yyyy-MM-dd')} 92.5 kg',
+      );
+    });
+
+    testWidgets('a line the chart would not read is never offered: a value '
+        'that leaves out its own label gives the date alone', (tester) async {
+      await open(
+        tester,
+        initial: _stored.copyWith(
+          series: const [
+            ChartSeries(name: 'Weight', key: 'kg', skip: ['kg']),
+          ],
+        ),
+      );
+      expect(hintOf(tester).text, 'Write dates like ${example('dd.MM.yyyy')}');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open(
+        tester,
+        initial: _stored.copyWith(
+          series: const [ChartSeries(name: 'Weight', key: 'kg')],
+        ),
+      );
+      expect(
+        hintOf(tester).text,
+        'Write lines like ${example('dd.MM.yyyy')} 92.5 kg',
       );
     });
 
@@ -977,6 +1006,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(textCuts(tester, sheet), isEmpty);
       handle.dispose();
+    });
+
+    testWidgets('at 2.0 the Dates row is one height whatever it says, in '
+        'en, de and ro (L38)', (tester) async {
+      for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+        final heights = <String, double>{};
+        for (final dates in [
+          null,
+          ...NoteChartDateFormat.premade,
+          'dd --- MMMM --- yyyy',
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await open(
+            tester,
+            initial: _stored.copyWith(
+              source: NotesChartSource(
+                noteIds: const ['a', 'b', 'c'],
+                dates: dates,
+              ),
+            ),
+            locale: locale,
+            scale: 2.0,
+            surface: const Size(360, 780),
+          );
+          heights['$dates'] = tester
+              .getSize(byId(SemanticsIds.chartSetupDates))
+              .height;
+        }
+        expect(
+          heights.values.toSet(),
+          hasLength(1),
+          reason: '${locale.languageCode}: $heights',
+        );
+      }
     });
   });
 }

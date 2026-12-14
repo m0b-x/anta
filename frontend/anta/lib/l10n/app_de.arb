@@ -2384,7 +2384,7 @@
   "chartPreviewValues": "{count, plural, =1{{count} Wert} other{{count} Werte}}",
   "chartPreviewNoDate": "{count, plural, =1{{count} Zeile ohne Datum} other{{count} Zeilen ohne Datum}}",
   "chartPreviewAfterToday": "{count, plural, =1{{count} nach heute} other{{count} nach heute}}",
-  "chartPreviewSkipped": "{count, plural, =1{1 Zeile ausgelassen} other{{count} Zeilen ausgelassen}}",
+  "chartPreviewSkipped": "{count, plural, other{{count} ausgelassen}}",
   "chartSkipHint": "Zeilen auslassen mit: Plan, Ziel…",
   "chartSeveralADay": "Mehrere an einem Tag",
   "chartFoldLast": "Letzter",

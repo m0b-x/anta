@@ -168,19 +168,26 @@ void main() {
         : ('Bezeichnung', 'Muster');
     final preview = _FakePreview()..answer = _found(5);
     await open(tester, preview: preview, locale: locale, scale: scale);
-    // Against the body's top, so a scroll that brings the mode row back
-    // into view is not taken for a move: the focused key reveals the
-    // preview, and at de 2.0 that scrolls Found by under the header.
-    Offset body() => tester.getTopLeft(byId(SemanticsIds.chartValueName));
-    Map<String, Object> rects() => {
-      SemanticsIds.chartValueKey:
-          tester.getTopLeft(field(SemanticsIds.chartValueKey)) - body(),
-      for (final id in [
-        SemanticsIds.chartValuePreview,
-        SemanticsIds.chartValueFold,
-      ])
-        id: tester.getRect(byId(id)).shift(-body()),
-    };
+    // On the screen until the key is focused, so a pick that scrolled the
+    // body would fail; after it, against the body's top, so the scroll that
+    // brings the mode row back into view is not taken for a move: the
+    // focused key reveals the preview, and at de 2.0 that scrolls Found by
+    // under the header.
+    Map<String, Object> rects({bool fromBody = false}) {
+      final origin = fromBody
+          ? tester.getTopLeft(byId(SemanticsIds.chartValueName))
+          : Offset.zero;
+      return {
+        SemanticsIds.chartValueKey:
+            tester.getTopLeft(field(SemanticsIds.chartValueKey)) - origin,
+        for (final id in [
+          SemanticsIds.chartValuePreview,
+          SemanticsIds.chartValueFold,
+        ])
+          id: tester.getRect(byId(id)).shift(-origin),
+      };
+    }
+
     final before = rects();
     final asked = preview.asked.length;
     await pick(tester, SemanticsIds.chartValueMode, pattern);
@@ -189,13 +196,13 @@ void main() {
 
     await type(tester, SemanticsIds.chartValueKey, '');
     await tester.pumpAndSettle();
-    final blank = rects();
+    final blank = rects(fromBody: true);
     await tester.ensureVisible(byId(SemanticsIds.chartValueMode));
     await tester.pumpAndSettle();
     await pick(tester, SemanticsIds.chartValueMode, label);
     await type(tester, SemanticsIds.chartValueKey, '');
     await tester.pumpAndSettle();
-    expect(rects(), blank);
+    expect(rects(fromBody: true), blank);
   }
 
   group('leaving', () {
@@ -570,8 +577,9 @@ void main() {
         'nothing found as the reason for it', (tester) async {
       final preview = _FakePreview()..answer = _found(5);
       await open(tester, preview: preview);
+      // A no-break space before each dot: no line of it starts with one.
       expect(
-        find.text('342 values · 2 lines without a date · 1 after today'),
+        find.text('342 values · 2 lines without a date · 1 after today'),
         findsOneWidget,
       );
 
@@ -581,12 +589,12 @@ void main() {
 
       preview.answer = _found(3, undated: 1, afterToday: 0);
       await pick(tester, SemanticsIds.chartValueFold, 'Last');
-      expect(find.text('342 values · 1 line without a date'), findsOneWidget);
+      expect(find.text('342 values · 1 line without a date'), findsOneWidget);
 
       preview.answer = _found(0, undated: 4, afterToday: 1);
       await pick(tester, SemanticsIds.chartValueFold, 'Average');
       expect(find.text('Nothing found yet'), findsOneWidget);
-      final count = find.text('4 lines without a date · 1 after today');
+      final count = find.text('4 lines without a date · 1 after today');
       expect(count, findsOneWidget);
       expect(
         tester.getRect(count).top,
@@ -743,6 +751,20 @@ void main() {
       expect(ChartMetrics.skipFieldMaxLength, 270);
     });
 
+    testWidgets('a paste past the field\'s length is refused whole, never '
+        'cut to fit (L40)', (tester) async {
+      await open(tester, preview: _FakePreview());
+      await type(tester, SemanticsIds.chartValueSkip, 'goal');
+      // Eight phrases of 32, each allowed, spaced past the field's 270.
+      final paste = [
+        for (var i = 0; i < ChartMetrics.maxSkipPhrases; i++)
+          String.fromCharCode(0x61 + i) * ChartMetrics.skipPhraseMaxLength,
+      ].join(',   ');
+      expect(paste.length, greaterThan(ChartMetrics.skipFieldMaxLength));
+      await type(tester, SemanticsIds.chartValueSkip, paste);
+      expect(skip(tester).text, 'goal');
+    });
+
     testWidgets('a keystroke reads the preview again after 250 ms, and the '
         'box does not move', (tester) async {
       final preview = _FakePreview()..answer = _found(5);
@@ -766,7 +788,7 @@ void main() {
       final preview = _FakePreview()
         ..answer = const ChartPreviewFound(readings: [], values: 3, skipped: 2);
       await open(tester, preview: preview);
-      expect(find.text('3 values · 2 lines left out'), findsOneWidget);
+      expect(find.text('3 values · 2 lines left out'), findsOneWidget);
       preview.answer = const ChartPreviewFound(values: 3);
       await type(tester, SemanticsIds.chartValueSkip, 'x');
       await tester.pump(ChartMetrics.previewDebounce);
@@ -877,7 +899,7 @@ void main() {
       // header; the glyphs stand whole in it.
       const header = {'Wert'};
       expect(
-        find.text('342 Werte · 2 Zeilen ohne Datum · 1 nach heute'),
+        find.text('342 Werte · 2 Zeilen ohne Datum · 1 nach heute'),
         findsOneWidget,
       );
       expect(textCuts(tester, sheet, except: header), isEmpty);
@@ -887,6 +909,32 @@ void main() {
       expect(find.text('Bezeichnung, etwa kg'), findsWidgets);
       expect(textCuts(tester, sheet, except: header), isEmpty);
     });
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('${locale.languageCode} at 2.0 on 360 × 780: the count line '
+          'at its longest is not cut', (tester) async {
+        final preview = _FakePreview()
+          ..answer = ChartPreviewFound(
+            readings: [
+              for (var i = 0; i < 5; i++)
+                ChartPreviewReading(day: DateTime(2026, 12, 13 - i), value: 92),
+            ],
+            values: 9999,
+            undated: 999,
+            afterToday: 999,
+            skipped: 999,
+          );
+        await open(tester, preview: preview, locale: locale, scale: 2.0);
+        final count = find.descendant(
+          of: byId(SemanticsIds.chartValuePreview),
+          matching: find.textContaining('999'),
+        );
+        expect(count, findsOneWidget);
+        final text = tester.widget<Text>(count).data!;
+        expect(' ·'.allMatches(text), hasLength(3), reason: text);
+        expect(textCuts(tester, byId(SemanticsIds.chartValuePreview)), isEmpty);
+      });
+    }
 
     testWidgets('a mode change moves nothing, de at 2.0', (tester) async {
       await modeChangeMovesNothing(tester, const Locale('de'), 2.0);

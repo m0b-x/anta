@@ -26,8 +26,8 @@ import '../widgets/note_picker_dialog.dart';
 /// Holds no [BuildContext]: each call takes the caller's.
 class ChartSetupFlow {
   /// The seams default to production's: the data service names the notes,
-  /// reads the preview and counts the dates, and the picker offers the person's own notes only
-  /// (M). A test hands fakes.
+  /// reads the preview and counts the dates, and the picker offers the
+  /// person's own notes only (M). A test hands fakes.
   ChartSetupFlow({
     ChartNotesResolver? resolveNotes,
     ChartNotePicker? pickNote,

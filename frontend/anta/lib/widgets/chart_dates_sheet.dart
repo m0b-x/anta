@@ -46,6 +46,10 @@ class ChartDatesSheet extends StatefulWidget {
     required Future<Map<String, int>>? counts,
     DateTime? today,
   }) {
+    // Made before the route is built and awaited only from the sheet's
+    // first frame: a failure in between would reach the zone uncaught. The
+    // sheet's own await still sees it and reads Not counted.
+    counts?.ignore();
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<({String? dates})>(
       context: context,
@@ -370,7 +374,8 @@ class _ChartDatesSheetState extends State<ChartDatesSheet> {
 /// [sentence] with its [sample] in [ink] and the rest in the caption's
 /// grey — the Dates sheet's example and the setup's hint line (L39) — or
 /// null, the plain sentence, when the words do not hold the sample as
-/// written.
+/// written. The sample is w500 as well: in dark its ink stands at 1.32:1 to
+/// the caption's grey, too close to tell by colour alone.
 InlineSpan? chartDatesSampleSpan(String sentence, String sample, Color ink) {
   final at = sentence.indexOf(sample);
   if (at < 0) return null;
@@ -379,7 +384,7 @@ InlineSpan? chartDatesSampleSpan(String sentence, String sample, Color ink) {
       TextSpan(text: sentence.substring(0, at)),
       TextSpan(
         text: sample,
-        style: TextStyle(color: ink),
+        style: TextStyle(color: ink, fontWeight: FontWeight.w500),
       ),
       TextSpan(text: sentence.substring(at + sample.length)),
     ],

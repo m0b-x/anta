@@ -599,15 +599,15 @@ void main() {
     });
 
     // The menu's answers decide beside or under "Count" together (BO). One
-    // answer wraps at German 2.0 — "Abgehakte Aufgaben" — and the sizer
-    // keeps its second line: every other answer is the stacked row one
-    // value line shorter, centred in the slot.
-    for (final (locale, scale, wrapping) in [
-      ('en', 1.0, const <CheckMeasure>{}),
-      ('en', 1.3, const <CheckMeasure>{}),
-      ('de', 1.3, const <CheckMeasure>{}),
-      ('de', 2.0, const {CheckMeasure.tasks}),
-      ('ro', 2.0, const <CheckMeasure>{}),
+    // answer wraps at German 2.0 — "Abgehakte Aufgaben" — and the pair
+    // holds every answer's value as tall as its, so the row fills the slot
+    // whichever is chosen.
+    for (final (locale, scale) in [
+      ('en', 1.0),
+      ('en', 1.3),
+      ('de', 1.3),
+      ('de', 2.0),
+      ('ro', 2.0),
     ]) {
       testWidgets('$locale at $scale: the Count row fills its slot under '
           'every measure that does not wrap', (tester) async {
@@ -621,9 +621,6 @@ void main() {
         );
         final live = rowOf(robot, SemanticsIds.checkRuleMeasure, FormPickerRow);
         final slot = rowOf(robot, SemanticsIds.checkRuleMeasure, CheckSizedRow);
-        final valueLine = TextScaler.linear(
-          scale,
-        ).scale(FormMetrics.labelLineHeight);
         final forms = <bool>{};
         for (final measure in CheckMeasure.values) {
           await robot.pickMeasure(measure);
@@ -636,13 +633,7 @@ void main() {
           forms.add(textRect(pair.value!).top >= textRect(pair.label).bottom);
           final height = tester.getSize(live).height;
           final slotHeight = tester.getSize(slot).height;
-          expect(
-            height,
-            wrapping.isEmpty || wrapping.contains(measure)
-                ? slotHeight
-                : slotHeight - valueLine,
-            reason: measure.name,
-          );
+          expect(height, slotHeight, reason: measure.name);
           if (locale == 'en' && scale == 1.0) {
             expect(height, FormMetrics.rowMinHeight, reason: measure.name);
           }

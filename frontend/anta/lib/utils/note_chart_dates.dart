@@ -68,7 +68,9 @@ abstract final class NoteChartDates {
   /// BS). Without one — "Any date" — a numeric date is day first, the other
   /// reading taken where that is no real day, and a two-digit year, dotted or
   /// with `/`, is read only where the date opens its line (BU): mid-line,
-  /// `3/12/20` is more often three sets of twelve at twenty.
+  /// `3/12/20` is more often three sets of twelve at twenty. Dotted, it
+  /// takes two digits for the day and for the month too: `3.10.60` opening
+  /// a list item is a set.
   static List<NoteChartDate> findIn(
     String folded, {
     NoteChartDateFormat? format,
@@ -147,7 +149,8 @@ abstract final class NoteChartDates {
   }
 
   /// The date that opens [folded] — after its quote markers, then its list
-  /// or task marker, then an optional weekday — or null when none does. A
+  /// or task marker, then a table's leading pipe and emphasis markers, then
+  /// an optional weekday — or null when none does. A
   /// line's own date opens it only there; anywhere else it is that line's
   /// alone and sets no block (§4.3, V).
   ///
@@ -168,12 +171,13 @@ abstract final class NoteChartDates {
   static bool _opensLineOrHeadingAt(String folded, int at) {
     final heading = MarkdownLineShape.headingAt(folded);
     if (heading == null) return _opensLineAt(folded, at);
-    final start = _blanksEnd(folded, heading.contentStart);
-    return at == start || at == _pastWeekday(folded, start);
+    return _opensAt(folded, _blanksEnd(folded, heading.contentStart), at);
   }
 
   /// Whether a date starting at [at] opens [folded]: after its quote
-  /// markers, then its list or task marker, then an optional weekday.
+  /// markers, then a quoted heading's `#` run or its list or task marker,
+  /// then a table's leading pipe and emphasis markers, then an optional
+  /// weekday.
   static bool _opensLineAt(String folded, int at) {
     final quote = MarkdownCalloutSyntax.quoteMarkers(folded);
     final quoted = _blanksEnd(folded, quote?.contentStart ?? 0);
@@ -181,12 +185,44 @@ abstract final class NoteChartDates {
     // grammar makes of the line: `13. Dezember 2026` is German's natural
     // form, and `13. ` is also an ordered-list marker, whose content would
     // begin after the date's own day.
-    if (at == quoted) return true;
+    if (at == quoted || at == _pastMarkers(folded, quoted)) return true;
     var start = quoted;
     final rest = start == 0 ? folded : folded.substring(start);
-    final item = MarkdownListSyntax.parse(rest);
-    if (item != null) start = _blanksEnd(folded, start + item.contentStart);
-    return at == start || at == _pastWeekday(folded, start);
+    // `> ## 13.12.26` is no heading to the date state, which reads headings
+    // unquoted, but its date opens the line as an unquoted heading's does.
+    final heading = quote == null ? null : MarkdownLineShape.headingAt(rest);
+    if (heading != null) {
+      start = _blanksEnd(folded, start + heading.contentStart);
+    } else {
+      final item = MarkdownListSyntax.parse(rest);
+      if (item != null) start = _blanksEnd(folded, start + item.contentStart);
+    }
+    return _opensAt(folded, start, at);
+  }
+
+  /// Whether a date at [at] opens the content that starts at [start]: there,
+  /// past a table's leading pipe and emphasis markers, or past a weekday
+  /// after them.
+  static bool _opensAt(String folded, int start, int at) {
+    if (at == start) return true;
+    final past = _pastMarkers(folded, start);
+    return at == past || at == _pastWeekday(folded, past);
+  }
+
+  /// Past one table pipe at [start] with the blanks after it, then a run of
+  /// emphasis markers: `| 13.12.26 |` and `**13.12.26**` are dated rows,
+  /// written the way a note dresses a date up.
+  static int _pastMarkers(String folded, int start) {
+    var at = start;
+    if (at < folded.length && folded.codeUnitAt(at) == _kPipe) {
+      at = _blanksEnd(folded, at + 1);
+    }
+    while (at < folded.length &&
+        (folded.codeUnitAt(at) == _kStar ||
+            folded.codeUnitAt(at) == _kUnderscore)) {
+      at++;
+    }
+    return at;
   }
 
   /// Past the weekday that starts at [start], its optional `.` and `,` and
@@ -235,7 +271,8 @@ abstract final class NoteChartDates {
 
   /// `13.12.2026`, `13/12/2026`, `13-12-2026` and, dotted or with `/`, a
   /// two-digit year read as 20yy where the date opens its line (BU): the
-  /// app's own `d/M/yy` and `13.12.26`.
+  /// app's own `d/M/yy` and `13.12.26`, the dotted form with two digits for
+  /// the day and for the month.
   static NoteChartDate? _dayFirstAt(String t, int start, int firstEnd) {
     final n = t.length;
     if (firstEnd >= n) return null;
@@ -250,7 +287,14 @@ abstract final class NoteChartDates {
     final int year;
     if (yearWidth == 4) {
       year = int.parse(t.substring(secondEnd + 1, yearEnd));
-    } else if (yearWidth == 2 && separator != _kDash) {
+    } else if (yearWidth == 2 && separator == _kSlash) {
+      year = 2000 + int.parse(t.substring(secondEnd + 1, yearEnd));
+    } else if (yearWidth == 2 &&
+        separator == _kDot &&
+        firstEnd - start == 2 &&
+        secondWidth == 2) {
+      // Dotted, the day and the month take two digits each: `13.12.26` and
+      // `03.04.26` are dates, `3.10.60` is three sets of ten at sixty.
       year = 2000 + int.parse(t.substring(secondEnd + 1, yearEnd));
     } else {
       return null;
@@ -390,6 +434,9 @@ abstract final class NoteChartDates {
   static const int _kSlash = 0x2F;
   static const int _kDash = 0x2D;
   static const int _kT = 0x74;
+  static const int _kPipe = 0x7C;
+  static const int _kStar = 0x2A;
+  static const int _kUnderscore = 0x5F;
 
   static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 
