@@ -243,10 +243,12 @@ mixin _NoteEditorNoteActions on _NoteEditorRemote {
 
   /// The note's chart from the ⋮ menu. The stored row first, as Share takes
   /// it: the chart reads the note by id, so the line just typed is flushed
-  /// before it is read.
+  /// before it is read. The menu offered Chart from a read-only flag that
+  /// can still be the list's stale one; the stored row is the word on whose
+  /// note it is (M).
   Future<void> _openChart() async {
     final metadata = await _currentNoteMetadata();
-    if (!mounted || metadata == null) return;
+    if (!mounted || metadata == null || metadata.fromPartner) return;
     await OptimizedNoteEditorPage.chartDoor.open(
       context,
       noteId: metadata.id,

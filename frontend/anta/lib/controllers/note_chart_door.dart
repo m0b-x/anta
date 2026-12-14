@@ -6,8 +6,10 @@ import '../bloc/charts/charts_bloc.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
+import '../models/chart_note_entry.dart';
 import '../models/saved_chart.dart';
 import '../services/app_navigator.dart';
+import '../services/chart_data_service.dart';
 import '../services/chart_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/charts/chart_words.dart';
@@ -33,13 +35,16 @@ class NoteChartDoor {
     ChartsBloc Function()? charts,
     ChartSetupFlow? setup,
     NoteChartOpener? openChart,
+    Future<List<ChartNoteEntry>> Function(List<String>)? notes,
   }) : _charts = charts ?? _storeCharts,
        _setup = setup ?? ChartSetupFlow(),
-       _openChart = openChart ?? _toChart;
+       _openChart = openChart ?? _toChart,
+       _notes = notes ?? _noteEntries;
 
   final ChartsBloc Function() _charts;
   final ChartSetupFlow _setup;
   final NoteChartOpener _openChart;
+  final Future<List<ChartNoteEntry>> Function(List<String>) _notes;
 
   /// Whether a way this door started is still being decided: a second press
   /// meanwhile — two taps in one frame — opens nothing.
@@ -48,11 +53,20 @@ class NoteChartDoor {
   static ChartsBloc _storeCharts() =>
       ChartsBloc(service: ChartService.getInstance());
 
+  static Future<List<ChartNoteEntry>> _noteEntries(List<String> ids) async =>
+      (await ChartDataService.getInstance()).noteEntries(ids);
+
   static void _toChart(BuildContext context, SavedChart chart) =>
       unawaited(AppNavigator.toChart(context, chart: chart));
 
   /// Opens the way from the note [noteId], titled [title], to its chart.
   /// A list the store cannot give is said and nothing opens.
+  ///
+  /// The note is asked about first, by the census the chart's reader uses:
+  /// both doors hide Chart on a partner's note from a flag that can be
+  /// stale, and a setup opened on her note would chart it (M). Every error
+  /// ends here, said once — the doors call this unawaited, and an uncaught
+  /// one would leave the shared door busy for the session.
   Future<void> open(
     BuildContext context, {
     required String noteId,
@@ -60,14 +74,29 @@ class NoteChartDoor {
   }) async {
     if (_busy) return;
     _busy = true;
-    final charts = _charts();
+    ChartsBloc? charts;
     try {
-      final listed = charts.stream.firstWhere(
-        (state) => state is ChartsReady || state is ChartsFailed,
-      );
-      charts.add(const ChartsOpened());
-      final state = await listed;
+      final entries = await _notes([noteId]);
       if (!context.mounted) return;
+      final note = entries.where((entry) => entry.id == noteId).firstOrNull;
+      if (note?.state != ChartNoteState.found &&
+          note?.state != ChartNoteState.notAvailable) {
+        CustomSnackbar.showError(
+          context,
+          AppLocalizations.of(context)!.chartNoteNotFound,
+        );
+        return;
+      }
+      final list = charts = _charts();
+      // A list closed before it answers ends the way with nothing said: the
+      // store refused nothing, it was torn down.
+      final listed = list.stream.cast<ChartsState?>().firstWhere(
+        (state) => state is ChartsReady || state is ChartsFailed,
+        orElse: () => null,
+      );
+      list.add(const ChartsOpened());
+      final state = await listed;
+      if (state == null || !context.mounted) return;
       if (state is! ChartsReady) {
         CustomSnackbar.showError(
           context,
@@ -81,15 +110,23 @@ class NoteChartDoor {
       ];
       switch (reading) {
         case []:
-          await _create(context, charts, state.full, noteId, title);
+          await _create(context, list, state.full, noteId, title);
         case [final only]:
           _openChart(context, only);
         default:
-          await _choose(context, charts, state.full, reading, noteId, title);
+          await _choose(context, list, state.full, reading, noteId, title);
+      }
+    } catch (e, st) {
+      debugPrint('[NoteChartDoor] open failed: $e\n$st');
+      if (context.mounted) {
+        CustomSnackbar.showError(
+          context,
+          AppLocalizations.of(context)!.launchOpenFailed,
+        );
       }
     } finally {
       // Not waited for: the way is taken, and nothing reads this list again.
-      unawaited(charts.close());
+      if (charts != null) unawaited(charts.close());
       _busy = false;
     }
   }

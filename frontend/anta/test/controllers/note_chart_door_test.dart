@@ -11,23 +11,39 @@ import 'package:anta/controllers/chart_setup_flow.dart';
 import 'package:anta/controllers/note_chart_door.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_service.dart';
 
-/// The list, scripted: [ChartsOpened] is answered with [answer] at once,
-/// and nothing reaches a store — the one it was built over never resolves.
+/// The list, scripted: [ChartsOpened] is answered with [answer] at once —
+/// or, with none, only when a case says [reply] — and nothing reaches a
+/// store: the one it was built over never resolves.
 class _ScriptedChartsBloc extends ChartsBloc {
   _ScriptedChartsBloc(this.answer)
     : super(service: Completer<ChartService>().future);
 
-  final ChartsState answer;
+  final ChartsState? answer;
+
+  /// What the door hears, apart from the bloc's own states so that [end]
+  /// does not wait on a bloc whose store never resolves.
+  final _states = StreamController<ChartsState>.broadcast();
+
+  /// Whether the door closed it.
   bool closed = false;
 
   @override
+  Stream<ChartsState> get stream => _states.stream;
+
+  @override
   void add(ChartsEvent event) {
-    // ignore: invalid_use_of_visible_for_testing_member
-    if (event is ChartsOpened) emit(answer);
+    if (event is ChartsOpened && answer != null) _states.add(answer!);
   }
+
+  void reply(ChartsState state) => _states.add(state);
+
+  /// Ends the list's stream without an answer, as a store torn down under
+  /// it would.
+  void end() => unawaited(_states.close());
 
   @override
   Future<void> close() {
@@ -44,6 +60,9 @@ class _FakeSetupFlow implements ChartSetupFlow {
   SavedChart? answer;
   Completer<void>? hold;
 
+  /// Thrown by the next trip, once.
+  Object? error;
+
   @override
   Future<SavedChart?> create(
     BuildContext context, {
@@ -53,6 +72,10 @@ class _FakeSetupFlow implements ChartSetupFlow {
     opened.add(fromNote);
     over.add(charts);
     await hold?.future;
+    if (error case final thrown?) {
+      error = null;
+      throw thrown;
+    }
     return answer;
   }
 
@@ -86,25 +109,41 @@ void main() {
   final l10n = AppLocalizationsEn();
 
   late List<_ScriptedChartsBloc> built;
-  late ChartsState answer;
+  late ChartsState? answer;
   late _FakeSetupFlow setup;
   late List<SavedChart> pushed;
+  late Map<String, ChartNoteState> noteStates;
+  late List<List<String>> asked;
   late NoteChartDoor door;
+
+  _ScriptedChartsBloc buildCharts() {
+    final bloc = _ScriptedChartsBloc(answer);
+    built.add(bloc);
+    return bloc;
+  }
+
+  /// The door over these fakes; [charts] stands in for the list's factory.
+  NoteChartDoor doorOver({ChartsBloc Function()? charts}) => NoteChartDoor(
+    charts: charts ?? buildCharts,
+    setup: setup,
+    openChart: (context, chart) => pushed.add(chart),
+    notes: (ids) async {
+      asked.add(ids);
+      return [
+        for (final id in ids)
+          ChartNoteEntry(id: id, state: noteStates[id] ?? ChartNoteState.found),
+      ];
+    },
+  );
 
   setUp(() {
     built = [];
     answer = const ChartsReady(charts: [], full: false);
     setup = _FakeSetupFlow();
     pushed = [];
-    door = NoteChartDoor(
-      charts: () {
-        final bloc = _ScriptedChartsBloc(answer);
-        built.add(bloc);
-        return bloc;
-      },
-      setup: setup,
-      openChart: (context, chart) => pushed.add(chart),
-    );
+    noteStates = {};
+    asked = [];
+    door = doorOver();
   });
 
   Future<BuildContext> pumpHost(WidgetTester tester) async {
@@ -335,5 +374,163 @@ void main() {
     await door.open(host, noteId: 'n1', title: 'Weigh-ins');
     await tester.pumpAndSettle();
     expect(built, hasLength(2));
+  });
+
+  testWidgets('a second open after a completed one takes its way again', (
+    tester,
+  ) async {
+    final weight = _chart('c1', name: 'Weight');
+    answer = _ready([weight]);
+
+    final host = await pumpHost(tester);
+    await door.open(host, noteId: 'n1', title: 'Weigh-ins');
+    await tester.pumpAndSettle();
+    await door.open(host, noteId: 'n1', title: 'Weigh-ins');
+    await tester.pumpAndSettle();
+
+    expect(pushed, [weight, weight]);
+    expect(built, hasLength(2));
+    expect(built.every((bloc) => bloc.closed), isTrue);
+  });
+
+  group('the note is asked about first (M)', () {
+    testWidgets('a note that is not the person\'s own, or is gone, opens '
+        'nothing and says so', (tester) async {
+      noteStates['n1'] = ChartNoteState.missing;
+
+      final ended = await openDoor(tester);
+
+      expect(asked, [
+        ['n1'],
+      ]);
+      expect(find.text(l10n.chartNoteNotFound), findsOneWidget);
+      expect(built, isEmpty, reason: 'no list is asked for');
+      expect(setup.opened, isEmpty);
+      expect(find.text(l10n.charts), findsNothing);
+      expect(pushed, isEmpty);
+      expect(ended(), isTrue);
+    });
+
+    testWidgets('a note whose text has not arrived yet still opens the '
+        'setup', (tester) async {
+      noteStates['n1'] = ChartNoteState.notAvailable;
+
+      await openDoor(tester);
+
+      expect(setup.opened, [(id: 'n1', title: 'Weigh-ins')]);
+      expect(find.text(l10n.chartNoteNotFound), findsNothing);
+      expectClosed();
+    });
+  });
+
+  group('no error leaves the door', () {
+    testWidgets('a list that cannot be built is said, and the door opens '
+        'again', (tester) async {
+      var throws = true;
+      door = doorOver(
+        charts: () {
+          if (throws) {
+            throws = false;
+            throw StateError('no store');
+          }
+          return buildCharts();
+        },
+      );
+
+      final ended = await openDoor(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.launchOpenFailed), findsOneWidget);
+      expect(ended(), isTrue);
+
+      final host = await pumpHost(tester);
+      await door.open(host, noteId: 'n1', title: 'Weigh-ins');
+      await tester.pumpAndSettle();
+      expect(setup.opened, hasLength(1));
+      expectClosed();
+    });
+
+    testWidgets('a setup that throws is said once, the list is closed, and '
+        'the door opens again', (tester) async {
+      setup.error = StateError('the setup broke');
+
+      final ended = await openDoor(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.launchOpenFailed), findsOneWidget);
+      expect(pushed, isEmpty);
+      expect(ended(), isTrue);
+      expectClosed();
+
+      final host = await pumpHost(tester);
+      await door.open(host, noteId: 'n1', title: 'Weigh-ins');
+      await tester.pumpAndSettle();
+      expect(setup.opened, hasLength(2));
+      expect(built, hasLength(2));
+    });
+
+    testWidgets('a notes check that throws is said, and nothing opens', (
+      tester,
+    ) async {
+      door = NoteChartDoor(
+        charts: buildCharts,
+        setup: setup,
+        openChart: (context, chart) => pushed.add(chart),
+        notes: (ids) async => throw StateError('no census'),
+      );
+
+      final ended = await openDoor(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.launchOpenFailed), findsOneWidget);
+      expect(built, isEmpty);
+      expect(setup.opened, isEmpty);
+      expect(ended(), isTrue);
+    });
+  });
+
+  testWidgets('the host leaving while the list is awaited closes it and '
+      'frees the door', (tester) async {
+    answer = null;
+
+    final ended = await openDoor(tester);
+    expect(built, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    built.single.reply(_ready([_chart('c1')]));
+    await tester.pumpAndSettle();
+
+    expect(ended(), isTrue);
+    expect(pushed, isEmpty);
+    expect(setup.opened, isEmpty);
+    expectClosed();
+
+    answer = _ready([]);
+    final host = await pumpHost(tester);
+    await door.open(host, noteId: 'n1', title: 'Weigh-ins');
+    await tester.pumpAndSettle();
+    expect(setup.opened, hasLength(1));
+  });
+
+  testWidgets('a list that ends without an answer ends the open, and shows '
+      'nothing', (tester) async {
+    answer = null;
+
+    final ended = await openDoor(tester);
+    expect(ended(), isFalse, reason: 'the list is still awaited');
+    built.single.end();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(ended(), isTrue);
+    expect(find.text(l10n.launchOpenFailed), findsNothing);
+    expect(setup.opened, isEmpty);
+    expect(pushed, isEmpty);
+    expectClosed();
+
+    answer = _ready([]);
+    final host = await pumpHost(tester);
+    await door.open(host, noteId: 'n1', title: 'Weigh-ins');
+    await tester.pumpAndSettle();
+    expect(setup.opened, hasLength(1));
   });
 }

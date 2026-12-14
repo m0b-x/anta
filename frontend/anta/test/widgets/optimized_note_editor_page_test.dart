@@ -3489,6 +3489,35 @@ void main() {
 
       await teardownPage(tester);
     });
+
+    testWidgets("Chart opens nothing when the stored row turns out to be "
+        "the partner's (M)", (tester) async {
+      final rows = _PartnerRowStorage(repository: noteRepository);
+      await tester.runAsync(rows.initialize);
+      GetIt.I
+        ..unregister<NoteStorageService>()
+        ..registerSingleton<NoteStorageService>(rows);
+      addTearDown(
+        () => GetIt.I
+          ..unregister<NoteStorageService>()
+          ..registerSingleton<NoteStorageService>(storageService),
+      );
+      final door = _RecordingChartDoor(() => const []);
+      final before = OptimizedNoteEditorPage.chartDoor;
+      OptimizedNoteEditorPage.chartDoor = door;
+      addTearDown(() => OptimizedNoteEditorPage.chartDoor = before);
+      await pushEditorOverFolder(tester);
+
+      await openMenu(tester);
+      await tester.tap(find.text(AppLocalizationsEn().chart));
+      await tester.pumpAndSettle();
+      await settleUntil(tester, () => rows.answered > 0);
+      await settle(tester);
+
+      expect(door.opened, isEmpty);
+
+      await teardownPage(tester);
+    });
   });
 
   /// The ids an accessibility-tree driver targets. The editor's own nodes —
@@ -7815,6 +7844,22 @@ class _ThrowingStorage extends NoteStorageService {
     bool fromPartner = false,
   }) async {
     throw StateError('resolveNoteByTitle failed');
+  }
+}
+
+/// A [NoteStorageService] whose stored rows all read as the partner's, for
+/// the page that opened on a row the list still called mine; [answered]
+/// counts the reads it gave.
+class _PartnerRowStorage extends NoteStorageService {
+  _PartnerRowStorage({required super.repository});
+
+  int answered = 0;
+
+  @override
+  Future<NoteMetadata?> getNoteMetadata(String noteId) async {
+    final row = await super.getNoteMetadata(noteId);
+    answered++;
+    return row?.copyWith(fromPartner: true);
   }
 }
 
