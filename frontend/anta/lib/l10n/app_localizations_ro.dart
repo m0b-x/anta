@@ -776,11 +776,11 @@ class AppLocalizationsRo extends AppLocalizations {
       'Propune o categorie pentru un eveniment nou pornind de la titlu, învățată din evenimentele tale';
 
   @override
-  String get calendarWheelSetsDate => 'Roata de date setează data';
+  String get calendarWheelSetsDate => '„Alege data” setează ziua';
 
   @override
   String get calendarWheelSetsDateDesc =>
-      'O dată aleasă pe roată se setează imediat, fără întoarcere la lună';
+      'Ziua aleasă în „Alege data” se setează imediat, fără revenire la lună';
 
   @override
   String eventDescriptionCount(int count, int limit) {
@@ -1141,10 +1141,10 @@ class AppLocalizationsRo extends AppLocalizations {
   String get datePickerMultiTitle => 'Alege datele';
 
   @override
-  String get datePickerCountOne => 'O dată';
+  String get datePickerCountOne => 'O zi';
 
   @override
-  String get datePickerCountSeveral => 'Mai multe date';
+  String get datePickerCountSeveral => 'Mai multe zile';
 
   @override
   String get monthYearPickerTitle => 'Alege data';

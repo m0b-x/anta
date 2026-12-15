@@ -387,6 +387,19 @@ void main() {
       await teardownApp(tester);
     });
 
+    testWidgets('the date wheel switch\'s title finds Calendar settings', (
+      tester,
+    ) async {
+      DevOptions.instance.developerModeUnlocked = true;
+      await pumpHub(tester);
+
+      await search(tester, 'Date wheel sets the date');
+
+      expect(row('calendarSettings'), findsOneWidget);
+
+      await teardownApp(tester);
+    });
+
     // Snooze is a row on Alert settings, not a section, and it left
     // Calendar settings with the rest of the alerts (D5).
     testWidgets('"snooze" finds Alert settings only', (tester) async {

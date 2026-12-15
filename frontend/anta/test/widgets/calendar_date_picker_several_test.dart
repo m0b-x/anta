@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_bounds.dart';
@@ -8,6 +9,8 @@ import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/form_rows.dart';
+
+import '../goldens/support/golden_fonts.dart';
 
 /// `pickOneOrSeveral`, the one-time event's Date row: the single picker as
 /// it was under a One date | Several dates switch, where Several dates is
@@ -247,4 +250,128 @@ void main() {
       expect(find.text('Datum wählen'), findsOneWidget);
     });
   }
+
+  testWidgets('back to One date brings the grid to the kept day from another '
+      'month', (tester) async {
+    await open(tester);
+    await tap(tester, several());
+    final back = find.byIcon(Icons.chevron_left_rounded);
+    final ahead = find.byIcon(Icons.chevron_right_rounded);
+    await tap(tester, back);
+    await tap(tester, gridDay(d(2026, 8, 10)));
+    await tap(tester, ahead);
+    await tap(tester, ahead);
+    expect(find.text('October 2026'), findsOneWidget);
+
+    await tap(tester, one());
+    expect(find.text('August 2026'), findsOneWidget);
+    expect(isPicked(tester, d(2026, 8, 10)), isTrue);
+  });
+
+  for (final view in const ['Year', 'List']) {
+    testWidgets('back to One date from the $view view with the repeat panel '
+        'open shows the grid, and Several dates reopens on Month with the '
+        'panel shut', (tester) async {
+      await open(tester);
+      await tap(tester, several());
+      await tap(tester, find.text('Repeat the picked dates…'));
+      expect(find.text('Repeat the picked dates…'), findsNothing);
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(SegmentedButton<CalendarDatePickerView>),
+          matching: find.text(view),
+        ),
+      );
+
+      await tap(tester, one());
+      expect(gridDay(d(2026, 9, 25)), findsOneWidget);
+      expect(isPicked(tester, d(2026, 9, 25)), isTrue);
+
+      await tap(tester, several());
+      expect(gridDay(d(2026, 9, 25)), findsOneWidget);
+      expect(
+        tester
+            .widget<SegmentedButton<CalendarDatePickerView>>(
+              find.byType(SegmentedButton<CalendarDatePickerView>),
+            )
+            .selected,
+        {CalendarDatePickerView.month},
+      );
+      expect(find.text('Repeat the picked dates…'), findsOneWidget);
+    });
+  }
+
+  testWidgets('system back and the barrier answer null', (tester) async {
+    final results = await open(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(results, [null]);
+
+    await tap(tester, find.text('open'));
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(results, [null, null]);
+    expect(find.byType(CalendarDatePickerSheet), findsNothing);
+  });
+
+  testWidgets('a double tap on a day right after back to One date answers '
+      'once', (tester) async {
+    final results = await open(tester);
+    await tap(tester, several());
+    await tap(tester, one());
+
+    await tester.tap(gridDay(d(2026, 9, 28)));
+    await tester.tap(gridDay(d(2026, 9, 28)), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(results, [
+      {d(2026, 9, 28)},
+    ]);
+    expect(find.text('open'), findsOneWidget, reason: 'the page stays');
+  });
+
+  /// Real glyphs: the test font's square glyphs are near twice Roboto's
+  /// width, so whether a label is cut is a question only Roboto answers.
+  group('the switch labels at 2.0 on 360 × 780', () {
+    setUpAll(loadGoldenFonts);
+
+    for (final (locale, labels) in const [
+      ('en', ['One date', 'Several dates']),
+      ('de', ['Ein Datum', 'Mehrere Daten']),
+      ('ro', ['O zi', 'Mai multe zile']),
+    ]) {
+      testWidgets('$locale: whole, and the switch one rect in both states', (
+        tester,
+      ) async {
+        await open(
+          tester,
+          locale: Locale(locale),
+          size: const Size(360, 780),
+          textScale: 2.0,
+        );
+        void expectWhole() {
+          for (final label in labels) {
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.text(label),
+            );
+            expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+          }
+        }
+
+        Rect switchRect() => tester.getRect(
+          find.byWidgetPredicate((w) => w is SegmentedButton).first,
+        );
+        expectWhole();
+        final rect = switchRect();
+
+        await tap(tester, several());
+        expect(tester.takeException(), isNull);
+        expectWhole();
+        expect(switchRect(), rect);
+
+        await tap(tester, one());
+        expect(switchRect(), rect);
+      });
+    }
+  });
 }

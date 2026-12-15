@@ -364,7 +364,10 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
   CalendarAppearance get _appearance => widget.appearance;
 
   /// The mode the sheet behaves as now: Several dates is multi mode inside a
-  /// sheet opened as single. Every mode read in this State goes through it.
+  /// sheet opened as single. Every mode read in this State goes through it
+  /// but two, which ask what the sheet was opened as: [initState]'s gate on
+  /// reading the wheel setting (read once, for a sheet opened single) and
+  /// the build's gate on the count switch, which stands in both states.
   CalendarDatePickerMode get _mode =>
       _count == _DateCount.several ? CalendarDatePickerMode.multi : widget.mode;
 
@@ -400,24 +403,35 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
   /// Read after the sheet is up, as the event form reads its own: an await
   /// before the route would let a double tap on a row open two sheets. The
   /// wheel keeps the default until the answer lands; nothing drawn reads it.
+  /// A read that fails leaves the default too: the sheet must stay usable,
+  /// and nothing is unfinished in it while the wheel still travels.
   Future<void> _loadWheelSetting() async {
-    final settings = await SettingsService.getInstance();
-    final setsDate = await settings.getDatePickerWheelSetsDate();
+    final bool setsDate;
+    try {
+      final settings = await SettingsService.getInstance();
+      setsDate = await settings.getDatePickerWheelSetsDate();
+    } catch (_) {
+      return;
+    }
     if (!mounted) return;
     _wheelSetsDate = setsDate;
   }
 
   /// The switch's answer. Several dates carries the highlighted day into the
-  /// set; back to One date keeps the earliest day and drops the rest. The
-  /// switch itself never answers.
+  /// set; back to One date keeps the earliest day, drops the rest and brings
+  /// the grid to that day's month, so the day a tap would replace is in
+  /// sight. The switch itself never answers.
   void _selectCount(_DateCount count) {
     if (count == _count) return;
     setState(() {
       _count = count;
       _repeatOpen = false;
       _view = CalendarDatePickerView.month;
-      if (count == _DateCount.one && _selection.length > 1) {
-        _selection = {_sortedSelection.first};
+      _flashDay = null;
+      if (count == _DateCount.one && _selection.isNotEmpty) {
+        final kept = _sortedSelection.first;
+        _selection = {kept};
+        _focusedDay = _clamp(kept);
       }
       _baseline = {..._selection};
     });
@@ -434,6 +448,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
     setState(() {
       _focusedDay = today;
       _focusedYear = today.year;
+      _flashDay = null;
       if (_view == CalendarDatePickerView.list) {
         _view = CalendarDatePickerView.month;
       }
@@ -450,6 +465,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
   void _selectView(CalendarDatePickerView view) {
     setState(() {
       _view = view;
+      _flashDay = null;
       if (view == CalendarDatePickerView.year) {
         _focusedYear = _focusedDay.year;
       }
@@ -785,6 +801,9 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
 
   /// One date | Several dates, directly under the header in both states so
   /// it never moves under the finger; the view switch's widget and padding.
+  /// Its words may wrap where the view switch's one-word labels never need
+  /// to: both labels are constant, so the switch is one height in both
+  /// states.
   Widget _buildCountSwitch(AppLocalizations l10n) {
     return Padding(
       padding: FormMetrics.datePickerSwitchPadding,
@@ -800,7 +819,8 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
                     _DateCount.one => l10n.datePickerCountOne,
                     _DateCount.several => l10n.datePickerCountSeveral,
                   },
-                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  maxLines: FormMetrics.datePickerCountMaxLines,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -1035,7 +1055,17 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
           ),
         ),
         onDaySelected: _onDaySelected,
-        onPageChanged: (focusedDay) => setState(() => _focusedDay = focusedDay),
+        onPageChanged: (focusedDay) => setState(() {
+          _focusedDay = focusedDay;
+          // A ring left mid-fade on a month paged away from would replay on
+          // the way back; the wheel's own jump lands on the ring's month.
+          final flash = _flashDay;
+          if (flash != null &&
+              (flash.year != focusedDay.year ||
+                  flash.month != focusedDay.month)) {
+            _flashDay = null;
+          }
+        }),
       ),
     );
     return LegacyMaterialScope(child: scroller);
@@ -1588,7 +1618,7 @@ class _DayFlash extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 1, end: 0),
-      duration: FormMetrics.datePickerDayFlash,
+      duration: FormMetrics.pickFlashDuration,
       curve: Curves.easeOutCubic,
       onEnd: onEnd,
       child: child,
@@ -1610,9 +1640,11 @@ class _DayFlash extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: accent.withValues(alpha: strength),
-                          width: 2,
+                          width: FormMetrics.pickFlashRingWidth,
                         ),
-                        color: accent.withValues(alpha: 0.12 * strength),
+                        color: accent.withValues(
+                          alpha: FormMetrics.pickFlashFillAlpha * strength,
+                        ),
                       ),
                     ),
                   ),

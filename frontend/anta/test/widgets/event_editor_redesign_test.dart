@@ -333,6 +333,14 @@ void main() {
       await open(tester, initial: eventOf());
       await tester.pump(const Duration(milliseconds: 250));
       expect(saveScale(), 1);
+
+      // Clearing the title and typing it again is not news to an edit.
+      await tester.enterText(find.byType(TextField).first, '');
+      await tester.pump();
+      await tester.enterText(find.byType(TextField).first, 'Leg day');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(saveScale(), 1);
     });
 
     testWidgets('the title counter appears from 100 characters', (
@@ -1074,6 +1082,31 @@ void main() {
       final saved = await saveAnd(tester, results);
       expect(saved.event.startDate, target);
       expect(saved.event.rule, isA<OneTimeRecurrence>());
+    });
+
+    testWidgets('a weekday that followed the date follows the one-time Date '
+        "row's pick back into Weekly", (tester) async {
+      final results = await open(tester);
+      await typeTitle(tester);
+      await pickRepeat(tester, 'Weekly');
+      expect(find.text('Weekly · Fri'), findsOneWidget);
+      await pickRepeat(tester, 'Does not repeat');
+
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.eventDate));
+      await tester.pumpAndSettle();
+      final wednesday = DateTime.utc(2026, 9, 30);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is CalendarDayCell && w.day == wednesday,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await pickRepeat(tester, 'Weekly');
+
+      expect(find.text('Weekly · Wed'), findsOneWidget);
+      final saved = await saveAnd(tester, results);
+      expect((saved.event.rule as WeeklyRecurrence).weekdays, {3});
+      expect(saved.event.startDate, wednesday);
     });
 
     testWidgets('the recurring Start date row opens the plain single picker', (

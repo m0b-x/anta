@@ -3,13 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/ready_cue_metrics.dart';
 
 /// Pulses [child] once — a slight swell and a fading halo — the first time
-/// [ready] turns true after the first build, so a person who did not see
-/// that the form can now be finished does.
+/// [ready] turns true after a first build that was not ready, so a person
+/// who did not see that the form can now be finished does.
 ///
-/// Once per State, never on a first build that is already ready (an edit
-/// opens saveable and has nothing to announce), never under the platform's
-/// reduced motion. Paint only: the child's size and position never change,
-/// nothing reaches semantics and no tap is taken.
+/// At most once per State. A State whose first build is already ready never
+/// plays, not even after [ready] goes false and back: an edit opens
+/// saveable, and clearing and retyping its title is not news. Never under
+/// the platform's reduced motion. Paint only: the child's size and position
+/// never change, nothing reaches semantics and no tap is taken.
 class ReadyCue extends StatefulWidget {
   final bool ready;
   final Widget child;
@@ -51,7 +52,14 @@ class _ReadyCueState extends State<ReadyCue>
     ),
   ]).animate(_beat);
 
+  /// Spent: played already, or ready on the first build.
   bool _played = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _played = widget.ready;
+  }
 
   @override
   void didUpdateWidget(ReadyCue oldWidget) {

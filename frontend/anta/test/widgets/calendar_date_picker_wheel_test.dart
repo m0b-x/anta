@@ -191,6 +191,81 @@ void main() {
     expect(find.byType(CalendarDatePickerSheet), findsNothing);
   });
 
+  testWidgets('a ring paged away from mid-fade does not replay on the way '
+      'back, and a second wheel pick rings again', (tester) async {
+    await openSingle(tester);
+    await wheelTo(tester, 'September 2026', '3/2/2027', settle: false);
+    expect(ring(), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('March 2027'), findsOneWidget);
+    await tester.fling(find.byType(PageView), const Offset(300, 0), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('February 2027'), findsOneWidget);
+    expect(ring(), findsNothing);
+    await tester.pumpAndSettle();
+
+    await wheelTo(tester, 'February 2027', '10/2/2027', settle: false);
+    expect(isPicked(tester, d(2027, 2, 10)), isTrue);
+    expect(ring(), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the wheel stays inside a narrow last date', (tester) async {
+    final results = <DateTime?>[];
+    await host(tester, (context) async {
+      results.add(
+        await CalendarDatePickerSheet.pickSingle(
+          context,
+          initialDate: d(2026, 9, 25),
+          firstDate: CalendarBounds.earliest,
+          lastDate: d(2026, 10, 10),
+          appearance: const CalendarAppearance(),
+        ),
+      );
+    });
+
+    await wheelTo(tester, 'September 2026', '25/10/2026');
+    expect(results, isEmpty);
+    expect(find.text('October 2026'), findsOneWidget);
+    expect(isPicked(tester, d(2026, 10, 10)), isTrue);
+
+    await tester.tap(gridDay(d(2026, 10, 10)));
+    await tester.pumpAndSettle();
+    expect(results, [d(2026, 10, 10)]);
+  });
+
+  testWidgets('in Several dates the wheel only travels and the set is '
+      'untouched', (tester) async {
+    final results = <Set<DateTime>?>[];
+    await host(tester, (context) async {
+      results.add(
+        await CalendarDatePickerSheet.pickOneOrSeveral(
+          context,
+          initialDate: d(2026, 9, 25),
+          firstDate: CalendarBounds.earliest,
+          lastDate: CalendarBounds.latest,
+          appearance: const CalendarAppearance(),
+        ),
+      );
+    });
+    await tester.tap(byId(SemanticsIds.datePickerCount('several')));
+    await tester.pumpAndSettle();
+
+    await wheelTo(tester, 'September 2026', '3/2/2027');
+    expect(find.text('February 2027'), findsOneWidget);
+    expect(isPicked(tester, d(2027, 2, 3)), isFalse);
+    expect(ring(), findsNothing);
+
+    await tester.tap(byId(SemanticsIds.datePickerSave));
+    await tester.pumpAndSettle();
+    expect(results, [
+      {d(2026, 9, 25)},
+    ]);
+  });
+
   testWidgets('multi mode: the wheel only travels and the set is untouched', (
     tester,
   ) async {

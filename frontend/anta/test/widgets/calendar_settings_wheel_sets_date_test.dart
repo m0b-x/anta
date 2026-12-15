@@ -115,6 +115,79 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  Future<List<DateTime?>> openPicker(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final results = <DateTime?>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                results.add(
+                  await CalendarDatePickerSheet.pickSingle(
+                    context,
+                    initialDate: DateTime.utc(2026, 9, 25),
+                    firstDate: CalendarBounds.earliest,
+                    lastDate: CalendarBounds.latest,
+                    appearance: const CalendarAppearance(),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    return results;
+  }
+
+  testWidgets('a read that fails leaves the default: the wheel returns to '
+      'the grid and nothing is thrown', (tester) async {
+    await tester.runAsync(() async {
+      await settings.setDatePickerWheelSetsDate(true);
+      // The service over a closed database: every read throws.
+      final closed = await openTestDatabase();
+      await closed.close();
+      SettingsService.reset();
+      SettingsService.forTesting(closed);
+    });
+    final results = await openPicker(tester);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('September 2026'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.monthYearTyped));
+    await settle(tester, rounds: 4);
+    await tester.enterText(find.byType(TextField), '3/2/2027');
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.monthYearApply));
+    await settle(tester);
+
+    expect(results, isEmpty);
+    expect(find.text('February 2027'), findsOneWidget);
+  });
+
+  testWidgets('a sheet closed before the read lands answers null and throws '
+      'nothing', (tester) async {
+    await tester.runAsync(() => settings.setDatePickerWheelSetsDate(true));
+    final results = await openPicker(tester);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.datePickerCancel));
+    await settle(tester);
+
+    expect(results, [null]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the single-date picker obeys the stored setting', (
     tester,
   ) async {

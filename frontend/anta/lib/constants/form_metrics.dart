@@ -558,9 +558,19 @@ abstract final class FormMetrics {
     8,
   );
 
-  /// How long the ring on a day the date wheel brought the grid to takes to
-  /// fade: the year grid's jump flash's pace, so the eye finds the day.
-  static const Duration datePickerDayFlash = Duration(milliseconds: 1200);
+  /// The event picker's One date / Several dates labels may wrap to this
+  /// many lines rather than be cut ("Mehrere Daten" at 2.0 on 360 dp).
+  static const int datePickerCountMaxLines = 2;
+
+  /// The flash that marks where a jump landed — the overview's year tile, the
+  /// date picker's day after the wheel: how long it takes to fade, so the eye
+  /// finds the place.
+  static const Duration pickFlashDuration = Duration(milliseconds: 1200);
+
+  /// The date picker's day flash: the ring's stroke and the fill's alpha at
+  /// full strength, the year tile flash's own.
+  static const double pickFlashRingWidth = 2;
+  static const double pickFlashFillAlpha = 0.12;
 
   static const double disabledOpacity = 0.38;
 

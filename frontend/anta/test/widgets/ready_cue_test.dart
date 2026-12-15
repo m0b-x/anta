@@ -59,6 +59,16 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
+  testWidgets('a State that opened ready stays silent when it goes false '
+      'and back', (tester) async {
+    await tester.pumpWidget(host(ready: true));
+    await tester.pumpWidget(host(ready: false));
+    await tester.pumpWidget(host(ready: true));
+    await tester.pump(half);
+    expect(scaleOf(tester), 1);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
   testWidgets('plays once on the first flip, the child box unmoved, and '
       'never again', (tester) async {
     await tester.pumpWidget(host(ready: false));
@@ -131,7 +141,10 @@ void main() {
       matching: find.byType(ReadyCue),
     );
 
-    Future<void> openMulti(WidgetTester tester) async {
+    Future<void> openMulti(
+      WidgetTester tester, {
+      bool allowEmpty = false,
+    }) async {
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 915);
@@ -149,6 +162,7 @@ void main() {
                   firstDate: CalendarBounds.earliest,
                   lastDate: CalendarBounds.latest,
                   appearance: const CalendarAppearance(),
+                  allowEmpty: allowEmpty,
                 ),
                 child: const Text('open'),
               ),
@@ -159,6 +173,19 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('where an empty set is allowed, Clear on a set plays it', (
+      tester,
+    ) async {
+      await openMulti(tester, allowEmpty: true);
+      expect(scaleOf(tester, saveCue()), 1);
+
+      await tester.tap(find.text('Clear'));
+      await tester.pump();
+      await tester.pump(half);
+      expect(scaleOf(tester, saveCue()), greaterThan(1));
+      await tester.pumpAndSettle();
+    });
 
     testWidgets('waits for the first pick, plays on it, and not on the next', (
       tester,

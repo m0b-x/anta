@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../constants/calendar_colors.dart';
+import '../constants/form_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../utils/agenda_day_list_index.dart';
@@ -361,7 +362,7 @@ class _TileFlash extends StatefulWidget {
 }
 
 class _TileFlashState extends State<_TileFlash> {
-  static const Duration _duration = Duration(milliseconds: 1200);
+  static const Duration _duration = FormMetrics.pickFlashDuration;
 
   @override
   void initState() {
