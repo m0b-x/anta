@@ -44,7 +44,10 @@ expect id:filter-saved-filter id:filter-update-saved id:filter-save 'Update "Top
 shot 09_filters_active
 # A change arms Update: one tap writes it into "Top priority" and keeps the
 # sheet open; the bar's Undo puts the old filter back, and the change is
-# turned off again so the draft is the preset once more.
+# turned off again so the draft is the preset once more. The Saved filter
+# row proves the Undo, not the name — the chip carries the same words: the
+# changed draft matches nothing once the preset is old again ("None"), and
+# the restored draft matches it again (no "None").
 tap id:filter-priority
 wait id:filter-list-done
 tap id:filter-list-priority-3
@@ -56,12 +59,14 @@ expect 'Updated "Top priority"'
 shot 09_filter_updated
 tap id:snackbar-undo
 wait id:filter-apply
+expect id:filter-saved-filter "None"
 tap id:filter-priority
 wait id:filter-list-done
 tap id:filter-list-priority-3
 tap id:filter-list-done
 wait id:filter-apply
 expect "Highest, High"
+expect --absent "None"
 # The seed's two presets are the chips above the Saved filter row: a chip
 # fills the draft in one tap, the way a pick in the list does.
 tap id:filter-saved-chip-1

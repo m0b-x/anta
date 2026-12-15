@@ -183,14 +183,16 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// or renamed under the sheet reads as such.
   String? _baseId;
 
-  /// Whether this sheet has chosen [_baseId] itself — a pick, a save, a
-  /// Reset or "No filter": the at-open base, resolved when a late preset
-  /// load lands, must not overwrite that choice.
-  bool _baseChosen = false;
+  /// What the base is matched against once a late preset load lands: the
+  /// filters the sheet opened with, or a pick from the list made before it
+  /// did. Null once the base has been decided — a chip, a save, a Reset,
+  /// "No filter" — so the load cannot overwrite that choice.
+  CalendarGridFilters? _baseToMatch;
 
   /// Guards the sheet's own sub-routes — the four sub-sheets and the save
   /// dialog — against a double tap pushing two identical copies, which reads
-  /// as a sheet that will not close. One flag for all: they are never nested.
+  /// as a sheet that will not close, and Update's write against a double tap
+  /// writing twice. One flag for all: they are never nested.
   bool _subRouteOpen = false;
 
   /// The body's scroll position feeds the header's hairline (a form sheet's
@@ -204,7 +206,11 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     super.initState();
     _draft = widget.initialFilters;
     _presets = widget.presets;
-    _baseId = _presets?.matching(widget.initialFilters)?.id;
+    if (_presets case final service?) {
+      _baseId = _matchId(service, widget.initialFilters);
+    } else {
+      _baseToMatch = widget.initialFilters;
+    }
     _bodyScroll.addListener(_onBodyScroll);
     if (_presets == null && !widget.sandbox) _loadPresets();
   }
@@ -227,17 +233,16 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// is editing filters, and a preset table that would not open only costs
   /// the chips, the Saved filter row its name, Update and Save as new.
   ///
-  /// The at-open base is matched against the filters the sheet opened with,
-  /// never the draft: an edit made while the load was pending is an edit off
-  /// that base.
+  /// The base is matched against [_baseToMatch], never the draft: an edit
+  /// made while the load was pending is an edit off that base.
   Future<void> _loadPresets() async {
     try {
       final service = await CalendarFilterSheet.presetService();
       if (!mounted) return;
       setState(() {
         _presets = service;
-        if (!_baseChosen) {
-          _baseId = service.matching(widget.initialFilters)?.id;
+        if (_baseToMatch case final filters?) {
+          _chooseBase(_matchId(service, filters));
         }
       });
     } catch (e) {
@@ -311,8 +316,16 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
 
   void _chooseBase(String? id) {
     _baseId = id;
-    _baseChosen = true;
+    _baseToMatch = null;
   }
+
+  /// The saved filter that stands for [filters] as a base: none for no
+  /// filter, even where a stored preset decodes as empty (a blob this build
+  /// cannot read) — there is nothing to update it with that it is not.
+  static String? _matchId(
+    FilterPresetService service,
+    CalendarGridFilters filters,
+  ) => filters.isEmpty ? null : service.matching(filters)?.id;
 
   /// [_baseId] in the live list; null once it was deleted there.
   CalendarFilterPreset? _resolveBase() {
@@ -326,9 +339,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
 
   /// Writes the draft's lens into [base] — the list's "Update to current
   /// filter" without the trip through it — and keeps the sheet open with
-  /// its draft: the grid changes only on Apply. Undo writes [base] back as
-  /// it was; it may land after the sheet has gone, so it rebuilds only a
-  /// sheet still standing.
+  /// its draft: the grid changes only on Apply. Its bar's Undo is
+  /// [_undoUpdate].
   Future<void> _updateBase(CalendarFilterPreset base) => _guarded(() async {
     final service = _presets;
     if (service == null) return;
@@ -345,12 +357,34 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       actionLabel: l10n.undo,
       actionIdentifier: SemanticsIds.snackbarUndo,
       overSheet: true,
-      onAction: () async {
-        await service.update(base);
-        if (mounted) setState(() {});
-      },
+      onAction: () =>
+          unawaited(_undoUpdate(service, base.id, base.filters.lens)),
     );
   });
+
+  /// Puts [filters] back onto the saved filter [id] as it stands at the
+  /// Undo, never the preset as it was at the tap: since then it may have
+  /// been renamed, moved or deleted, and writing the old row whole would
+  /// undo those too — a deleted one would come back, past the cap. A row
+  /// that is gone, or a database switched since [service] wrote, takes
+  /// nothing. It may land after the sheet has gone, so it rebuilds only a
+  /// sheet still standing, and it fails silently: the bar that asked is
+  /// already down.
+  Future<void> _undoUpdate(
+    FilterPresetService service,
+    String id,
+    CalendarGridFilters filters,
+  ) async {
+    try {
+      if (!identical(await FilterPresetService.getInstance(), service)) return;
+      final live = service.presets.where((preset) => preset.id == id);
+      if (live.isEmpty) return;
+      await service.update(live.first.copyWith(filters: filters));
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint('[CalendarFilterSheet] Undo of an update failed: $e');
+    }
+  }
 
   /// In the overlay, not the page's `Scaffold`: this sheet is a route above
   /// that page, and a bar raised there is drawn under the sheet.
@@ -384,8 +418,15 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       setState(() {
         _draft = picked;
         // The list pops the filters, not the preset: the first saved filter
-        // over them stands for it, as the Saved filter row names it.
-        _chooseBase(picked.isEmpty ? null : _presets?.matching(picked)?.id);
+        // over them stands for it, as the Saved filter row names it. Before
+        // a late load has landed, the load matches the pick.
+        final service = _presets;
+        if (service != null || picked.isEmpty) {
+          _chooseBase(service == null ? null : _matchId(service, picked));
+        } else {
+          _baseId = null;
+          _baseToMatch = picked;
+        }
       });
       return;
     }
@@ -399,10 +440,14 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       preset.filters.lens == _draft.lens;
 
   /// A chip fills the draft as a pick in the list does, becomes the base,
-  /// and Apply still confirms. A selected chip changes nothing: the draft is
-  /// that preset already.
+  /// and Apply still confirms. A selected chip leaves the draft alone — it
+  /// is that preset already — and only becomes the base, so the chip tapped
+  /// last is what Update names, as a pick in the list would be.
   void _pickChip(CalendarFilterPreset preset) {
-    if (_isDraft(preset)) return;
+    if (_isDraft(preset)) {
+      setState(() => _chooseBase(preset.id));
+      return;
+    }
     setState(() {
       _draft = FilterPresetSheet.applied(preset, _draft);
       _chooseBase(preset.id);
@@ -825,13 +870,11 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         if (chips.isNotEmpty) _savedChips(chips),
                         // The row names the lens the draft matches and opens
                         // the list. Under it, the two ways to keep a change,
-                        // labelled rather than an icon, in place in every
-                        // state and one line each, so nothing below moves as
-                        // the draft does. Update writes into the base, and
-                        // has nothing to write while the draft is empty or
-                        // still the base's; Save as new has nothing to save
-                        // while nothing is filtered, nor *again* once this
-                        // exact set already has a name.
+                        // labelled rather than an icon and dimmed rather than
+                        // hidden, so nothing below moves as the draft does.
+                        // Update's label carries a name, so it holds one
+                        // line; Save as new's words never change, so its
+                        // height cannot either.
                         FormPickerRow(
                           glyph: Icons.bookmark_border_rounded,
                           label: l10n.calendarFilterSavedFilter,
@@ -857,8 +900,10 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                           glyph: Icons.bookmark_add_outlined,
                           label: l10n.filterPresetSaveAsNew,
                           identifier: SemanticsIds.filterSave,
-                          singleLine: true,
-                          onTap: _draft.isEmpty || savedName != null
+                          onTap:
+                              _presets == null ||
+                                  _draft.isEmpty ||
+                                  savedName != null
                               ? null
                               : _saveAsPreset,
                         ),

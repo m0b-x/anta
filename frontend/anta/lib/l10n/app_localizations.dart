@@ -373,13 +373,13 @@ abstract class AppLocalizations {
   /// **'Update to current filter'**
   String get filterPresetUpdate;
 
-  /// Filter sheet row that writes the changed filter into the saved filter the sheet started from
+  /// Filter sheet row that writes the changed filter into the saved filter the sheet started from; verb first, so the action survives when a long name is cut
   ///
   /// In en, this message translates to:
   /// **'Update \"{name}\"'**
   String filterPresetUpdateNamed(String name);
 
-  /// The filter sheet's update row, disabled, while the sheet did not start from a saved filter
+  /// The filter sheet's update row, disabled, while there is no saved filter to update
   ///
   /// In en, this message translates to:
   /// **'Update saved filter'**

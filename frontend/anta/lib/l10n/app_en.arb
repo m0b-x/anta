@@ -197,7 +197,7 @@
   },
   "filterPresetUpdateNamed": "Update \"{name}\"",
   "@filterPresetUpdateNamed": {
-    "description": "Filter sheet row that writes the changed filter into the saved filter the sheet started from",
+    "description": "Filter sheet row that writes the changed filter into the saved filter the sheet started from; verb first, so the action survives when a long name is cut",
     "placeholders": {
       "name": {
         "type": "String",
@@ -207,7 +207,7 @@
   },
   "filterPresetUpdateSaved": "Update saved filter",
   "@filterPresetUpdateSaved": {
-    "description": "The filter sheet's update row, disabled, while the sheet did not start from a saved filter"
+    "description": "The filter sheet's update row, disabled, while there is no saved filter to update"
   },
   "filterPresetUpdated": "Updated \"{name}\"",
   "@filterPresetUpdated": {

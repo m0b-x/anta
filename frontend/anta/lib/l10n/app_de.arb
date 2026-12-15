@@ -48,7 +48,7 @@
   "filterPresetName": "Name",
   "filterPresetRename": "Umbenennen",
   "filterPresetUpdate": "Auf aktuellen Filter aktualisieren",
-  "filterPresetUpdateNamed": "\"{name}\" aktualisieren",
+  "filterPresetUpdateNamed": "Aktualisieren: \"{name}\"",
   "filterPresetUpdateSaved": "Gespeicherten Filter aktualisieren",
   "filterPresetUpdated": "\"{name}\" aktualisiert",
   "filterPresetSaveAsNew": "Als neuen Filter speichern",

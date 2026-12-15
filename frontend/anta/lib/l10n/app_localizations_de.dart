@@ -153,7 +153,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String filterPresetUpdateNamed(String name) {
-    return '\"$name\" aktualisieren';
+    return 'Aktualisieren: \"$name\"';
   }
 
   @override
