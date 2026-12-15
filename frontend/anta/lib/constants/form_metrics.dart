@@ -548,6 +548,20 @@ abstract final class FormMetrics {
   /// (several dates), else the gap over the bottom clearance.
   static const double yearViewBottomGap = 8;
 
+  /// Around the Dates sheet's segmented switches — Month / Year / List and
+  /// the event picker's One date / Several dates — so the two stack as one
+  /// rhythm under the header.
+  static const EdgeInsets datePickerSwitchPadding = EdgeInsets.fromLTRB(
+    16,
+    4,
+    16,
+    8,
+  );
+
+  /// How long the ring on a day the date wheel brought the grid to takes to
+  /// fade: the year grid's jump flash's pace, so the eye finds the day.
+  static const Duration datePickerDayFlash = Duration(milliseconds: 1200);
+
   static const double disabledOpacity = 0.38;
 
   /// The spinner that stands in a settings row's leading glyph while its

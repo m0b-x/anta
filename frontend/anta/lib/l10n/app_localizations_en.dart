@@ -767,6 +767,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Offer a category for a new event from its title, learned from your own events';
 
   @override
+  String get calendarWheelSetsDate => 'Date wheel sets the date';
+
+  @override
+  String get calendarWheelSetsDateDesc =>
+      'A date picked on the wheel is set at once, without returning to the month';
+
+  @override
   String eventDescriptionCount(int count, int limit) {
     return '$count / $limit';
   }
@@ -1109,6 +1116,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get datePickerMultiTitle => 'Pick dates';
+
+  @override
+  String get datePickerCountOne => 'One date';
+
+  @override
+  String get datePickerCountSeveral => 'Several dates';
 
   @override
   String get monthYearPickerTitle => 'Pick a date';

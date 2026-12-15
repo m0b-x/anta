@@ -140,6 +140,23 @@ mixin _EventEditorPickers on _EventEditorRules {
     _setOneTimeDates(picked);
   }
 
+  /// The one-time event's Date row while it holds one date: a tap on a day
+  /// still sets that one date, and Several dates sets a whole set in the
+  /// same pass — through [_setOneTimeDates], the one funnel, either way.
+  Future<void> _pickOneTimeDate() async {
+    _blur();
+    final picked = await CalendarDatePickerSheet.pickOneOrSeveral(
+      context,
+      initialDate: _date,
+      firstDate: CalendarBounds.earliest,
+      lastDate: CalendarBounds.latest,
+      dayLoad: widget.dayLoad,
+      appearance: widget.appearance,
+    );
+    if (picked == null || !mounted) return;
+    _setOneTimeDates(picked);
+  }
+
   void _removeOneTimeDate(DateTime date) {
     final next = <DateTime>{_date, ..._additionalDates}..remove(date);
     if (next.isEmpty) return;

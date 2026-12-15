@@ -1017,6 +1017,14 @@
   "@calendarSuggestCategoryDesc": {
     "description": "Subtitle of the category suggestion switch in calendar settings"
   },
+  "calendarWheelSetsDate": "Date wheel sets the date",
+  "@calendarWheelSetsDate": {
+    "description": "Title of the calendar settings switch that makes a date picked on the date picker's wheel answer at once instead of returning to the month grid"
+  },
+  "calendarWheelSetsDateDesc": "A date picked on the wheel is set at once, without returning to the month",
+  "@calendarWheelSetsDateDesc": {
+    "description": "Subtitle of the date wheel switch in calendar settings"
+  },
   "eventDescriptionCount": "{count} / {limit}",
   "@eventDescriptionCount": {
     "description": "Character counter shown above the event description field",
@@ -1382,6 +1390,14 @@
   "datePickerMultiTitle": "Pick dates",
   "@datePickerMultiTitle": {
     "description": "Title of the in-app calendar date picker in multi-date mode"
+  },
+  "datePickerCountOne": "One date",
+  "@datePickerCountOne": {
+    "description": "Segment of the event's date picker: a tap on a day sets the event's one date"
+  },
+  "datePickerCountSeveral": "Several dates",
+  "@datePickerCountSeveral": {
+    "description": "Segment of the event's date picker: taps toggle days and Save sets them all as the event's dates"
   },
   "monthYearPickerTitle": "Pick a date",
   "@monthYearPickerTitle": {

@@ -20,4 +20,23 @@ wait id:event-detail-close
 tap id:event-detail-close
 wait id:calendar-add-event
 tap id:calendar-today
+# Several dates on the first pick: a new event's Date row opens on One date;
+# Several dates carries today into the set, tomorrow joins it, and Save
+# hands both to the form. Tomorrow is on today's month page (an outside
+# cell at worst) unless today ends both a month and a week — flow 11's note.
+tap id:calendar-add-event
+wait id:event-title
+type "Physio"
+tap id:event-date
+wait id:date-picker-count-several
+shot 03_dates_one_date
+tap id:date-picker-count-several
+wait id:date-picker-save
+tap "{{longdate+1}}"
+shot 03_dates_several
+tap id:date-picker-save
+wait id:date-picker-save --gone
+shot 03_dates_several_rows
+tap id:event-save
+wait id:calendar-add-event
 errors

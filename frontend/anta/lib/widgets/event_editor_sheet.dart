@@ -71,6 +71,7 @@ import 'markdown_bar.dart';
 import 'modern_editor_wrapper.dart';
 import 'note_picker_dialog.dart';
 import 'overlay_snackbar.dart';
+import 'ready_cue.dart';
 import 'scroll_progress_indicator.dart';
 import 'simple_markdown_preview.dart';
 import 'time_pad_sheet.dart';
@@ -588,14 +589,18 @@ class _EventEditorSheetState extends _EventEditorState
                 _descriptionRevision,
                 _titleController,
               ]),
-              builder: (context, _) => AutomationId(
-                identifier: SemanticsIds.eventSave,
-                child: FilledButton(
-                  onPressed: _canSave ? _onSave : null,
-                  child: Text(
-                    l10n.save,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+              builder: (context, _) => ReadyCue(
+                ready: _canSave,
+                color: accent,
+                child: AutomationId(
+                  identifier: SemanticsIds.eventSave,
+                  child: FilledButton(
+                    onPressed: _canSave ? _onSave : null,
+                    child: Text(
+                      l10n.save,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),
