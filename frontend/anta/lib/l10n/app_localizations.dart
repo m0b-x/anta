@@ -343,7 +343,7 @@ abstract class AppLocalizations {
   /// **'Save filter'**
   String get filterPresetSave;
 
-  /// Confirmation after saving a filter, and the tooltip once the current filter is already saved
+  /// Confirmation after saving a filter
   ///
   /// In en, this message translates to:
   /// **'Saved as \"{name}\"'**
@@ -372,6 +372,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update to current filter'**
   String get filterPresetUpdate;
+
+  /// Filter sheet row that writes the changed filter into the saved filter the sheet started from; verb first, so the action survives when a long name is cut
+  ///
+  /// In en, this message translates to:
+  /// **'Update \"{name}\"'**
+  String filterPresetUpdateNamed(String name);
+
+  /// The filter sheet's update row, disabled, while there is no saved filter to update
+  ///
+  /// In en, this message translates to:
+  /// **'Update saved filter'**
+  String get filterPresetUpdateSaved;
+
+  /// Confirmation, with Undo, after the filter sheet updated a saved filter
+  ///
+  /// In en, this message translates to:
+  /// **'Updated \"{name}\"'**
+  String filterPresetUpdated(String name);
+
+  /// Filter sheet row that saves the current filter under a new name
+  ///
+  /// In en, this message translates to:
+  /// **'Save as new filter'**
+  String get filterPresetSaveAsNew;
 
   /// Menu item and confirmation title for deleting a saved filter
   ///
@@ -1417,6 +1441,18 @@ abstract class AppLocalizations {
   /// **'Offer a category for a new event from its title, learned from your own events'**
   String get calendarSuggestCategoryDesc;
 
+  /// Title of the calendar settings switch that makes a date picked on the date picker's wheel answer at once instead of returning to the month grid
+  ///
+  /// In en, this message translates to:
+  /// **'Date wheel sets the date'**
+  String get calendarWheelSetsDate;
+
+  /// Subtitle of the date wheel switch in calendar settings
+  ///
+  /// In en, this message translates to:
+  /// **'A date picked on the wheel is set at once, without returning to the month'**
+  String get calendarWheelSetsDateDesc;
+
   /// Character counter shown above the event description field
   ///
   /// In en, this message translates to:
@@ -1854,6 +1890,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pick dates'**
   String get datePickerMultiTitle;
+
+  /// Segment of the event's date picker: a tap on a day sets the event's one date
+  ///
+  /// In en, this message translates to:
+  /// **'One date'**
+  String get datePickerCountOne;
+
+  /// Segment of the event's date picker: taps toggle days and Save sets them all as the event's dates
+  ///
+  /// In en, this message translates to:
+  /// **'Several dates'**
+  String get datePickerCountSeveral;
 
   /// Title of the sheet that jumps the calendar to a chosen date
   ///

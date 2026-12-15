@@ -76,6 +76,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
       service?.events.where((event) => !event.fromPartner).length ?? 0;
   int _descriptionLimit = SettingsKeys.defaultEventDescriptionLimit;
   bool _suggestCategory = SettingsKeys.defaultEventCategorySuggestions;
+  bool _wheelSetsDate = SettingsKeys.defaultDatePickerWheelSetsDate;
 
   /// What a new event's first alert is seeded with, per shape — read here
   /// only for the Alert settings row's value line. `null` is a value of its
@@ -128,6 +129,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
     final fastingTraditions = await settings.getFastingTraditions();
     final descriptionLimit = await settings.getEventDescriptionLimit();
     final suggestCategory = await settings.getEventCategorySuggestions();
+    final wheelSetsDate = await settings.getDatePickerWheelSetsDate();
     final alerts = await settings.getAlertSettings();
     final collapsedSections = await settings
         .getCalendarSettingsCollapsedSections();
@@ -144,6 +146,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
       _eventCount = _ownEventCount(eventService);
       _descriptionLimit = descriptionLimit;
       _suggestCategory = suggestCategory;
+      _wheelSetsDate = wheelSetsDate;
       _timedAlertDefault = alerts.timedDefault;
       _allDayAlertDefault = alerts.allDayDefault;
       _fastingTraditions = fastingTraditions;
@@ -572,6 +575,25 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
               _onHapticFeedback();
               setState(() => _suggestCategory = value);
               await _settings?.setEventCategorySuggestions(value);
+            },
+          ),
+        ),
+        SettingsEntry(
+          title: l10n.calendarWheelSetsDate,
+          description: l10n.calendarWheelSetsDateDesc,
+          identifier: SemanticsIds.calendarWheelSetsDate,
+          builder: (context, title, description) => SwitchListTile(
+            value: _wheelSetsDate,
+            secondary: Icon(
+              Icons.event_available_outlined,
+              color: colorScheme.primary,
+            ),
+            title: title,
+            subtitle: description,
+            onChanged: (value) async {
+              _onHapticFeedback();
+              setState(() => _wheelSetsDate = value);
+              await _settings?.setDatePickerWheelSetsDate(value);
             },
           ),
         ),

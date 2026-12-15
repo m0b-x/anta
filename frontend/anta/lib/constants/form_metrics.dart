@@ -548,6 +548,48 @@ abstract final class FormMetrics {
   /// (several dates), else the gap over the bottom clearance.
   static const double yearViewBottomGap = 8;
 
+  /// Around the Dates sheet's segmented switches — Month / Year / List and
+  /// the event picker's One date / Several dates — so the two stack as one
+  /// rhythm under the header.
+  static const EdgeInsets datePickerSwitchPadding = EdgeInsets.fromLTRB(
+    16,
+    4,
+    16,
+    8,
+  );
+
+  /// The event picker's One date / Several dates labels may wrap to this
+  /// many lines rather than be cut, on a screen narrower than 360 dp.
+  static const int datePickerCountMaxLines = 2;
+
+  /// The text scale the One date / Several dates labels stop growing at:
+  /// at 2.0 on a 360 dp phone the second label wrapped and the switch stood
+  /// 80 dp high, which pushed a week of the grid under the footer; at this
+  /// scale both labels hold one line in en, de and ro there.
+  static const double datePickerCountMaxTextScale = 1.3;
+
+  /// The flash that marks where a jump landed — the overview's year tile, the
+  /// date picker's day after the wheel: how long it takes to fade, so the eye
+  /// finds the place.
+  static const Duration pickFlashDuration = Duration(milliseconds: 1200);
+
+  /// The date picker's day flash: the ring's stroke and the fill's alpha at
+  /// full strength, the year tile flash's own.
+  static const double pickFlashRingWidth = 2;
+  static const double pickFlashFillAlpha = 0.12;
+
+  /// The air between the picked day's chip and the ring around it: a ring
+  /// drawn on the chip's own edge is the chip's colour on the chip's circle,
+  /// and nothing is seen. With [pickFlashRingWidth] it spends the whole
+  /// `CalendarDayCell.chipTop` above the chip, so the ring meets the cell's
+  /// top edge and is never clipped by it.
+  static const double pickFlashRingGap = 2;
+
+  /// The share of [pickFlashDuration] the day flash holds at full strength
+  /// before it fades — the time the wheel's sheet takes to slide off the
+  /// grid, so the fade is not spent behind it.
+  static const double pickFlashHoldFraction = 0.25;
+
   static const double disabledOpacity = 0.38;
 
   /// The spinner that stands in a settings row's leading glyph while its

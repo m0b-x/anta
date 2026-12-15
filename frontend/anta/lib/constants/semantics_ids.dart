@@ -867,6 +867,7 @@ abstract final class SemanticsIds {
   static const String calendarShowFilterChips = 'calendar-show-filter-chips';
   static const String calendarDescriptionLimit = 'calendar-description-limit';
   static const String calendarSuggestCategory = 'calendar-suggest-category';
+  static const String calendarWheelSetsDate = 'calendar-wheel-sets-date';
   static const String calendarDeleteAllEvents = 'calendar-delete-all-events';
 
   /// One profile in the holiday set's menu, keyed by `HolidayProfile.name`.
@@ -910,6 +911,7 @@ abstract final class SemanticsIds {
   static const String filterApply = 'filter-apply';
   static const String filterSavedFilter = 'filter-saved-filter';
   static const String filterSave = 'filter-save';
+  static const String filterUpdateSaved = 'filter-update-saved';
 
   /// The saved-filter chips above the Saved filter row, by slot from 0: a
   /// preset's id would tie a flow to one seed, and its name is the person's.
@@ -1031,6 +1033,10 @@ abstract final class SemanticsIds {
   /// The Dates sheet's view segments (`month`, `year`, `list`), keyed by
   /// `CalendarDatePickerView.name`: their words are the day list's too.
   static String datePickerView(String view) => 'date-picker-view-$view';
+
+  /// The event date picker's One date | Several dates switch (`one`,
+  /// `several`), present only when the picker may answer several days.
+  static String datePickerCount(String count) => 'date-picker-count-$count';
 
   /// The month/year picker's chrome (Tier 1, D13) and the two rows under its
   /// wheels — Today and the "Type the date" switch.

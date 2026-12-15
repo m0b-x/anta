@@ -152,6 +152,22 @@ class AppLocalizationsDe extends AppLocalizations {
   String get filterPresetUpdate => 'Auf aktuellen Filter aktualisieren';
 
   @override
+  String filterPresetUpdateNamed(String name) {
+    return 'Aktualisieren: \"$name\"';
+  }
+
+  @override
+  String get filterPresetUpdateSaved => 'Gespeicherten Filter aktualisieren';
+
+  @override
+  String filterPresetUpdated(String name) {
+    return '\"$name\" aktualisiert';
+  }
+
+  @override
+  String get filterPresetSaveAsNew => 'Als neuen Filter speichern';
+
+  @override
   String get filterPresetDelete => 'Gespeicherten Filter löschen';
 
   @override
@@ -758,6 +774,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Für ein neues Ereignis eine Kategorie aus dem Titel vorschlagen, gelernt aus deinen eigenen Ereignissen';
 
   @override
+  String get calendarWheelSetsDate => 'Datumsrad setzt das Datum';
+
+  @override
+  String get calendarWheelSetsDateDesc =>
+      'Ein am Rad gewähltes Datum wird sofort gesetzt, ohne Rückkehr zum Monat';
+
+  @override
   String eventDescriptionCount(int count, int limit) {
     return '$count / $limit';
   }
@@ -1100,6 +1123,12 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get datePickerMultiTitle => 'Daten wählen';
+
+  @override
+  String get datePickerCountOne => 'Ein Datum';
+
+  @override
+  String get datePickerCountSeveral => 'Mehrere Daten';
 
   @override
   String get monthYearPickerTitle => 'Datum wählen';

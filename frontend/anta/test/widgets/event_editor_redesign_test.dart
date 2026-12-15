@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,7 @@ import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/category_profiles.dart';
 import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_skips.dart';
+import 'package:anta/constants/ready_cue_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
@@ -40,6 +42,7 @@ import 'package:anta/widgets/event_editor_sheet.dart';
 import 'package:anta/widgets/event_look_sheet.dart';
 import 'package:anta/widgets/event_repeat_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/ready_cue.dart';
 import 'package:anta/widgets/scroll_progress_indicator.dart';
 import 'package:anta/widgets/simple_markdown_preview.dart';
 
@@ -277,6 +280,95 @@ void main() {
             .hasFocus,
         isFalse,
       );
+    });
+
+    testWidgets('Save pulses once when the first title makes it usable, and '
+        'an edit opens without the pulse', (tester) async {
+      double saveScale() => tester
+          .widget<Transform>(
+            find
+                .descendant(
+                  of: find.ancestor(
+                    of: find.bySemanticsIdentifier(SemanticsIds.eventSave),
+                    matching: find.byType(ReadyCue),
+                  ),
+                  matching: find.byType(Transform),
+                )
+                .first,
+          )
+          .transform
+          .getMaxScaleOnAxis();
+
+      final mid = ReadyCueMetrics.delay + const Duration(milliseconds: 250);
+      final cue = find.ancestor(
+        of: find.bySemanticsIdentifier(SemanticsIds.eventSave),
+        matching: find.byType(ReadyCue),
+      );
+
+      await open(tester);
+      expect(saveScale(), 1);
+      await tester.enterText(find.byType(TextField).first, 'Leg day');
+      await tester.pump();
+      // The button's own change to enabled plays first.
+      await tester.pump(ReadyCueMetrics.delay ~/ 2);
+      expect(saveScale(), 1);
+      await tester.pump(mid - ReadyCueMetrics.delay ~/ 2);
+      expect(saveScale(), greaterThan(1));
+      // The halo is the colour of what it marks — the primary button — not
+      // the form's accent, which for a new event is the grey of Other.
+      final primary = Theme.of(tester.element(cue)).colorScheme.primary;
+      late Color halo;
+      expect(
+        tester.renderObject(
+          find.descendant(of: cue, matching: find.byType(CustomPaint)).first,
+        ),
+        paints..something((method, arguments) {
+          if (method != #drawRRect) return false;
+          halo = (arguments[1] as Paint).color;
+          return true;
+        }),
+      );
+      expect(
+        halo.withValues(alpha: 1).toARGB32(),
+        primary.withValues(alpha: 1).toARGB32(),
+      );
+      // Nothing between the cue and the sheet clips its halo.
+      final sheet = tester.renderObject(find.byType(EventEditorSheet));
+      RenderObject? node = tester
+          .renderObject(
+            find.ancestor(
+              of: find.bySemanticsIdentifier(SemanticsIds.eventSave),
+              matching: find.byType(ReadyCue),
+            ),
+          )
+          .parent;
+      while (node != null && node != sheet) {
+        expect(
+          node,
+          isNot(
+            anyOf(
+              isA<RenderClipRect>(),
+              isA<RenderClipRRect>(),
+              isA<RenderClipPath>(),
+            ),
+          ),
+        );
+        node = node.parent;
+      }
+      await tester.pumpAndSettle();
+      expect(saveScale(), 1);
+
+      await open(tester, initial: eventOf());
+      await tester.pump(mid);
+      expect(saveScale(), 1);
+
+      // Clearing the title and typing it again is not news to an edit.
+      await tester.enterText(find.byType(TextField).first, '');
+      await tester.pump();
+      await tester.enterText(find.byType(TextField).first, 'Leg day');
+      await tester.pump();
+      await tester.pump(mid);
+      expect(saveScale(), 1);
     });
 
     testWidgets('the title counter appears from 100 characters', (
@@ -961,6 +1053,103 @@ void main() {
         target,
         startDate,
       });
+    });
+
+    testWidgets('the one-time Date row takes several dates on the first pick', (
+      tester,
+    ) async {
+      final results = await open(tester);
+      await typeTitle(tester);
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.eventDate));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.datePickerCount('several')),
+      );
+      await tester.pumpAndSettle();
+      for (final day in [
+        DateTime.utc(2026, 9, 28),
+        DateTime.utc(2026, 9, 30),
+      ]) {
+        await tester.tap(
+          find.byWidgetPredicate((w) => w is CalendarDayCell && w.day == day),
+        );
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.datePickerSave));
+      await tester.pumpAndSettle();
+
+      expect(row('Date'), findsNothing);
+      expect(find.byTooltip('Remove date'), findsNWidgets(3));
+      expect(row('Mon, Sep 28, 2026'), findsOneWidget);
+      expect(find.widgetWithText(FormActionRow, 'Add date'), findsOneWidget);
+      final saved = await saveAnd(tester, results);
+      expect(saved.event.startDate, startDate);
+      expect((saved.event.rule as SpecificDatesRecurrence).dates, {
+        startDate,
+        DateTime.utc(2026, 9, 28),
+        DateTime.utc(2026, 9, 30),
+      });
+    });
+
+    testWidgets('the one-time Date row still sets one date with one tap', (
+      tester,
+    ) async {
+      final results = await open(tester);
+      await typeTitle(tester);
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.eventDate));
+      await tester.pumpAndSettle();
+      final target = DateTime.utc(2026, 9, 15);
+      await tester.tap(
+        find.byWidgetPredicate((w) => w is CalendarDayCell && w.day == target),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CalendarDatePickerSheet), findsNothing);
+      expect(row('Date'), findsOneWidget);
+      expect(find.text('Tue, Sep 15, 2026'), findsOneWidget);
+      final saved = await saveAnd(tester, results);
+      expect(saved.event.startDate, target);
+      expect(saved.event.rule, isA<OneTimeRecurrence>());
+    });
+
+    testWidgets('a weekday that followed the date follows the one-time Date '
+        "row's pick back into Weekly", (tester) async {
+      final results = await open(tester);
+      await typeTitle(tester);
+      await pickRepeat(tester, 'Weekly');
+      expect(find.text('Weekly · Fri'), findsOneWidget);
+      await pickRepeat(tester, 'Does not repeat');
+
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.eventDate));
+      await tester.pumpAndSettle();
+      final wednesday = DateTime.utc(2026, 9, 30);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is CalendarDayCell && w.day == wednesday,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await pickRepeat(tester, 'Weekly');
+
+      expect(find.text('Weekly · Wed'), findsOneWidget);
+      final saved = await saveAnd(tester, results);
+      expect((saved.event.rule as WeeklyRecurrence).weekdays, {3});
+      expect(saved.event.startDate, wednesday);
+    });
+
+    testWidgets('the recurring Start date row opens the plain single picker', (
+      tester,
+    ) async {
+      await open(tester);
+      await typeTitle(tester);
+      await pickRepeat(tester, 'Weekly');
+      await tapText(tester, 'Start date');
+
+      expect(find.byType(CalendarDatePickerSheet), findsOneWidget);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.datePickerCount('several')),
+        findsNothing,
+      );
     });
 
     testWidgets('re-picking the single date re-anchors an implicit weekday', (

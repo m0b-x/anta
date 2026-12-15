@@ -599,6 +599,76 @@ void main() {
         expect(wrapped, greaterThan(short), reason: 'the default still wraps');
       });
 
+      testWidgets('valueSingleLine cuts a long value to one line in the room '
+          'the label leaves, so the row keeps the height its templates give '
+          'it — beside at 1.0, stacked at 2.0', (tester) async {
+        const name = 'Weekday mornings at the gym before work with Maria';
+        Future<double> heightAt(double scale, String value) async {
+          addTearDown(tester.view.reset);
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = const Size(360, 780);
+          await tester.pumpWidget(
+            MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: ListView(
+                  children: [
+                    FormRowGroup(
+                      children: [
+                        FormPickerRow(
+                          glyph: Icons.bookmark_border_rounded,
+                          label: 'Saved filter',
+                          value: value,
+                          valueSingleLine: true,
+                          valueTemplates: const ['None'],
+                          onTap: () {},
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          return tester.getSize(find.byType(FormPickerRow)).height;
+        }
+
+        final none = await heightAt(1.0, 'None');
+        expect(await heightAt(1.0, name), none);
+        final value = tester.renderObject<RenderParagraph>(find.text(name));
+        expect(value.maxLines, 1);
+        expect(value.didExceedMaxLines, isTrue);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text('Saved filter'))
+              .didExceedMaxLines,
+          isFalse,
+        );
+        expect(
+          tester.getCenter(find.text(name)).dy,
+          moreOrLessEquals(tester.getCenter(find.text('Saved filter')).dy),
+          reason: 'beside the label',
+        );
+        expect(
+          tester.getTopRight(find.text(name)).dx,
+          lessThan(tester.getTopRight(find.byType(FormChevron)).dx),
+        );
+
+        final stacked = await heightAt(2.0, 'None');
+        expect(stacked, greaterThan(none), reason: 'None drops at 2.0');
+        expect(await heightAt(2.0, name), stacked);
+        expect(
+          tester.renderObject<RenderParagraph>(find.text(name)).maxLines,
+          1,
+        );
+      });
+
       testWidgets('labelMaxLines clamps a wrapping label with an ellipsis; '
           'without it the label wraps whole', (tester) async {
         const word = 'Körpergewichtsentwicklungsprotokollierungsheft';
@@ -1024,6 +1094,41 @@ void main() {
         );
         expect(data.hasAction(SemanticsAction.tap), enabled);
       }
+    });
+
+    testWidgets('a single-line action row ellipsizes a long label and keeps '
+        'the height of a short one', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<double> heightOf(String label) async {
+        await tester.pumpWidget(
+          host(
+            FormActionRow(
+              glyph: Icons.sync_rounded,
+              label: label,
+              identifier: 'row',
+              singleLine: true,
+              onTap: () {},
+            ),
+          ),
+        );
+        return tester.getSize(find.bySemanticsIdentifier('row')).height;
+      }
+
+      const long =
+          'Update "Every training session that I missed in the last season"';
+      final short = await heightOf('Update');
+      final tall = await heightOf(long);
+
+      expect(tall, short);
+      final text = find.text(long);
+      expect(tester.widget<Text>(text).maxLines, 1);
+      expect(
+        tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
     });
   });
   group('shared chrome and read rows', () {

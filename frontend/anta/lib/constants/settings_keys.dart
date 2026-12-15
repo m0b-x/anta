@@ -137,6 +137,11 @@ class SettingsKeys {
   /// calendar page's one-statement load, which draws nothing from it.
   static const String eventCategorySuggestions = 'event_category_suggestions';
 
+  /// Whether a date picked on the single-date picker's wheel answers at once,
+  /// as it did before the wheel returned to the month grid. Read by the
+  /// picker and the settings page only, like [eventCategorySuggestions].
+  static const String datePickerWheelSetsDate = 'date_picker_wheel_sets_date';
+
   // Calendar appearance settings
   static const String calendarTodayStyle = 'calendar_today_style';
   static const String calendarMarkerStyle = 'calendar_marker_style';
@@ -767,6 +772,10 @@ class SettingsKeys {
 
   /// Off: with it off the form is exactly what it was before suggestions.
   static const bool defaultEventCategorySuggestions = false;
+
+  /// Off: the wheel brings the grid to the picked day and a tap confirms it,
+  /// so a navigation never sets a date by itself.
+  static const bool defaultDatePickerWheelSetsDate = false;
 
   // Default values for calendar appearance (enum names are parsed with a
   // forward-compatible fallback in `calendar_appearance.dart`).

@@ -205,6 +205,15 @@ mixin _CalendarAppearanceSettings on _EditorSettings {
   Future<void> setEventCategorySuggestions(bool value) =>
       _setBool(SettingsKeys.eventCategorySuggestions, value);
 
+  // Calendar - the single-date picker's wheel answering at once, opt-in.
+  Future<bool> getDatePickerWheelSetsDate() => _getBool(
+    SettingsKeys.datePickerWheelSetsDate,
+    SettingsKeys.defaultDatePickerWheelSetsDate,
+  );
+
+  Future<void> setDatePickerWheelSetsDate(bool value) =>
+      _setBool(SettingsKeys.datePickerWheelSetsDate, value);
+
   Future<CalendarTodayStyle> getCalendarTodayStyle() async {
     return _decodeCalendarTodayStyle(
       await _db.userSettingsDao.getValue(SettingsKeys.calendarTodayStyle),

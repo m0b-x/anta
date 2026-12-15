@@ -21,6 +21,7 @@ import '../models/upcoming_agenda_filters.dart';
 import '../services/filter_preset_service.dart';
 import '../services/folder_search_service.dart' show normalizeForSearch;
 import '../utils/calendar_filter_summary.dart';
+import '../utils/custom_snackbar.dart';
 import 'app_dialogs.dart';
 import 'category_picker_sheet.dart';
 import 'filter_check_list_sheet.dart';
@@ -54,8 +55,8 @@ class CalendarFilterSheet extends StatefulWidget {
 
   /// The calendar guide's demos filter throwaway events: the saved filters
   /// are the owner's list, so the Saved filters section (its chips, the Saved
-  /// filter row and its bookmark) is left out, and the category picker opens
-  /// without its Create row. Apply still returns the draft.
+  /// filter row, Update and Save as new) is left out, and the category
+  /// picker opens without its Create row. Apply still returns the draft.
   final bool sandbox;
 
   /// The page's look for a partner's events, handed to the category
@@ -165,15 +166,33 @@ class _Trait {
 class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   late CalendarGridFilters _draft;
 
-  /// Read afresh in every build, never copied out: the row's name, its
-  /// bookmark and the chips all ask it about the draft in that build, so
-  /// a list that changed underneath (a sync, the saved filters' sub-sheet)
-  /// can never show a selected chip beside a row that reads None.
+  /// Read afresh in every build, never copied out: the row's name, the
+  /// Update and Save as new rows and the chips all ask it about the draft in
+  /// that build, so a list that changed underneath (a sync, the saved
+  /// filters' sub-sheet) can never show a selected chip beside a row that
+  /// reads None.
   FilterPresetService? _presets;
+
+  /// The base: the saved filter this sheet's Update writes into, by id — the
+  /// one the filters matched when the sheet opened, then whichever one is
+  /// picked here (a chip, the list, a Save as new). An edit off it keeps it,
+  /// which is the point: the matching row reads None once the draft moves,
+  /// and Update still knows what it started from. Never persisted or handed
+  /// out — a sheet opened later on filters that match nothing has no base —
+  /// and resolved against the live list in every build, so a preset deleted
+  /// or renamed under the sheet reads as such.
+  String? _baseId;
+
+  /// What the base is matched against once a late preset load lands: the
+  /// filters the sheet opened with, or a pick from the list made before it
+  /// did. Null once the base has been decided — a chip, a save, a Reset,
+  /// "No filter" — so the load cannot overwrite that choice.
+  CalendarGridFilters? _baseToMatch;
 
   /// Guards the sheet's own sub-routes — the four sub-sheets and the save
   /// dialog — against a double tap pushing two identical copies, which reads
-  /// as a sheet that will not close. One flag for all: they are never nested.
+  /// as a sheet that will not close, and Update's write against a double tap
+  /// writing twice. One flag for all: they are never nested.
   bool _subRouteOpen = false;
 
   /// The body's scroll position feeds the header's hairline (a form sheet's
@@ -187,6 +206,11 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     super.initState();
     _draft = widget.initialFilters;
     _presets = widget.presets;
+    if (_presets case final service?) {
+      _baseId = _matchId(service, widget.initialFilters);
+    } else {
+      _baseToMatch = widget.initialFilters;
+    }
     _bodyScroll.addListener(_onBodyScroll);
     if (_presets == null && !widget.sandbox) _loadPresets();
   }
@@ -207,12 +231,20 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// The late path, when [CalendarFilterSheet.show] did not have the saved
   /// filters in time: tolerated when it fails, since the sheet's whole job
   /// is editing filters, and a preset table that would not open only costs
-  /// the chips, the Saved filter row its name and its bookmark.
+  /// the chips, the Saved filter row its name, Update and Save as new.
+  ///
+  /// The base is matched against [_baseToMatch], never the draft: an edit
+  /// made while the load was pending is an edit off that base.
   Future<void> _loadPresets() async {
     try {
       final service = await CalendarFilterSheet.presetService();
       if (!mounted) return;
-      setState(() => _presets = service);
+      setState(() {
+        _presets = service;
+        if (_baseToMatch case final filters?) {
+          _chooseBase(_matchId(service, filters));
+        }
+      });
     } catch (e) {
       debugPrint('[CalendarFilterSheet] Preset load failed: $e');
     }
@@ -275,10 +307,83 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
         _report(l10n.filterPresetLimitReached(FilterPresetService.maxPresets));
         return;
       }
-      // The list grew: the build reads the row's name and the chips off it.
-      setState(() {});
+      // The list grew: the build reads the row's name and the chips off it,
+      // and the next Update writes into what was just saved.
+      setState(() => _chooseBase(saved.id));
       _report(l10n.filterPresetSaved(saved.name));
     });
+  }
+
+  void _chooseBase(String? id) {
+    _baseId = id;
+    _baseToMatch = null;
+  }
+
+  /// The saved filter that stands for [filters] as a base: none for no
+  /// filter, even where a stored preset decodes as empty (a blob this build
+  /// cannot read) — there is nothing to update it with that it is not.
+  static String? _matchId(
+    FilterPresetService service,
+    CalendarGridFilters filters,
+  ) => filters.isEmpty ? null : service.matching(filters)?.id;
+
+  /// [_baseId] in the live list; null once it was deleted there.
+  CalendarFilterPreset? _resolveBase() {
+    final id = _baseId;
+    if (id == null) return null;
+    for (final preset in _presets?.presets ?? const <CalendarFilterPreset>[]) {
+      if (preset.id == id) return preset;
+    }
+    return null;
+  }
+
+  /// Writes the draft's lens into [base] — the list's "Update to current
+  /// filter" without the trip through it — and keeps the sheet open with
+  /// its draft: the grid changes only on Apply. Its bar's Undo is
+  /// [_undoUpdate].
+  Future<void> _updateBase(CalendarFilterPreset base) => _guarded(() async {
+    final service = _presets;
+    if (service == null) return;
+    // The lens, as Save as new stores it (see [_saveAsPreset]).
+    await service.update(base.copyWith(filters: _draft.lens));
+    if (!mounted) return;
+    setState(() {});
+    final l10n = AppLocalizations.of(context)!;
+    // An action bar, raised above this route: `CustomSnackbar` records it,
+    // so a share notice waits instead of taking the Undo down.
+    CustomSnackbar.showWithAction(
+      context,
+      message: l10n.filterPresetUpdated(base.name),
+      actionLabel: l10n.undo,
+      actionIdentifier: SemanticsIds.snackbarUndo,
+      overSheet: true,
+      onAction: () =>
+          unawaited(_undoUpdate(service, base.id, base.filters.lens)),
+    );
+  });
+
+  /// Puts [filters] back onto the saved filter [id] as it stands at the
+  /// Undo, never the preset as it was at the tap: since then it may have
+  /// been renamed, moved or deleted, and writing the old row whole would
+  /// undo those too — a deleted one would come back, past the cap. A row
+  /// that is gone, or a database switched since [service] wrote, takes
+  /// nothing. It may land after the sheet has gone, so it rebuilds only a
+  /// sheet still standing, and it fails silently: the bar that asked is
+  /// already down.
+  Future<void> _undoUpdate(
+    FilterPresetService service,
+    String id,
+    CalendarGridFilters filters,
+  ) async {
+    try {
+      if (!identical(await FilterPresetService.getInstance(), service)) return;
+      final live = service.presets.where((preset) => preset.id == id);
+      if (live.isEmpty) return;
+      await service.update(live.first.copyWith(filters: filters));
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint('[CalendarFilterSheet] Undo of an update failed: $e');
+    }
   }
 
   /// In the overlay, not the page's `Scaffold`: this sheet is a route above
@@ -294,18 +399,35 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
 
   /// Clears every filter but leaves the panel preference alone
   /// ([CalendarGridFilters.cleared]): it hides nothing, it hands the day
-  /// panel its whole day back. The sheet stays open.
-  void _reset() => _update(_draft.cleared());
+  /// panel its whole day back, and leaves no base to update. The sheet stays
+  /// open.
+  void _reset() => setState(() {
+    _draft = _draft.cleared();
+    _chooseBase(null);
+  });
 
   /// Opens the saved filters over the draft. A pick — a preset, or "No
-  /// filter" — replaces the draft; a dismissal changes nothing but what the
-  /// row and the chips read, rebuilt because the list may have been renamed
-  /// or pruned while the sheet was up.
+  /// filter" — replaces the draft and becomes the base (none for "No
+  /// filter"); a dismissal changes nothing but what the rows and the chips
+  /// read, rebuilt because the list may have been renamed or pruned while
+  /// the sheet was up.
   Future<void> _openPresets() => _guarded(() async {
     final picked = await FilterPresetSheet.show(context, current: _draft);
     if (!mounted) return;
     if (picked != null) {
-      _update(picked);
+      setState(() {
+        _draft = picked;
+        // The list pops the filters, not the preset: the first saved filter
+        // over them stands for it, as the Saved filter row names it. Before
+        // a late load has landed, the load matches the pick.
+        final service = _presets;
+        if (service != null || picked.isEmpty) {
+          _chooseBase(service == null ? null : _matchId(service, picked));
+        } else {
+          _baseId = null;
+          _baseToMatch = picked;
+        }
+      });
       return;
     }
     setState(() {});
@@ -317,12 +439,19 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   bool _isDraft(CalendarFilterPreset preset) =>
       preset.filters.lens == _draft.lens;
 
-  /// A chip fills the draft as a pick in the list does, and Apply still
-  /// confirms. A selected chip changes nothing: the draft is that preset
-  /// already.
+  /// A chip fills the draft as a pick in the list does, becomes the base,
+  /// and Apply still confirms. A selected chip leaves the draft alone — it
+  /// is that preset already — and only becomes the base, so the chip tapped
+  /// last is what Update names, as a pick in the list would be.
   void _pickChip(CalendarFilterPreset preset) {
-    if (_isDraft(preset)) return;
-    _update(FilterPresetSheet.applied(preset, _draft));
+    if (_isDraft(preset)) {
+      setState(() => _chooseBase(preset.id));
+      return;
+    }
+    setState(() {
+      _draft = FilterPresetSheet.applied(preset, _draft);
+      _chooseBase(preset.id);
+    });
   }
 
   /// The first [FormMetrics.savedFilterChipCount] presets in their saved
@@ -693,11 +822,12 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     final mine = CalendarCategories.visiblePlus(_hidden);
     final partner = _partner;
     final categories = partner.isEmpty ? mine : [...mine, ...partner];
-    // One read for the row's name, its bookmark and the chips (see
+    // One read for the row's name, the two rows under it and the chips (see
     // [_presets]).
     final match = _presets?.matching(_draft);
     final savedName = match?.name;
     final chips = _chipPresets(match);
+    final base = _resolveBase();
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -739,27 +869,48 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                       children: [
                         if (chips.isNotEmpty) _savedChips(chips),
                         // The row names the lens the draft matches and opens
-                        // the list; its bookmark saves the draft. Nothing to
-                        // save while nothing is filtered, and nothing to save
-                        // *again* once this exact set already has a name.
+                        // the list. Under it, the two ways to keep a change,
+                        // labelled rather than an icon and dimmed rather than
+                        // hidden, so nothing below moves as the draft does.
+                        // Update's label carries a name, so it holds one
+                        // line; Save as new's words never change, so its
+                        // height cannot either. This row's value is a name
+                        // until the first change makes it None: one line,
+                        // placed by None, so the two rows under it do not
+                        // move as they enable.
                         FormPickerRow(
                           glyph: Icons.bookmark_border_rounded,
                           label: l10n.calendarFilterSavedFilter,
                           value: savedName ?? l10n.calendarFilterSavedNone,
+                          valueSingleLine: true,
+                          valueTemplates: [l10n.calendarFilterSavedNone],
                           identifier: SemanticsIds.filterSavedFilter,
                           onTap: _openPresets,
-                          trailingButton: FormTrailingButton(
-                            icon: savedName == null
-                                ? Icons.bookmark_add_outlined
-                                : Icons.bookmark_added_rounded,
-                            tooltip: savedName == null
-                                ? l10n.filterPresetSave
-                                : l10n.filterPresetSaved(savedName),
-                            identifier: SemanticsIds.filterSave,
-                            onPressed: _draft.isEmpty || savedName != null
-                                ? null
-                                : _saveAsPreset,
-                          ),
+                        ),
+                        FormActionRow(
+                          glyph: Icons.sync_rounded,
+                          label: base == null
+                              ? l10n.filterPresetUpdateSaved
+                              : l10n.filterPresetUpdateNamed(base.name),
+                          identifier: SemanticsIds.filterUpdateSaved,
+                          singleLine: true,
+                          onTap:
+                              base == null ||
+                                  _draft.isEmpty ||
+                                  _draft.lens == base.filters.lens
+                              ? null
+                              : () => _updateBase(base),
+                        ),
+                        FormActionRow(
+                          glyph: Icons.bookmark_add_outlined,
+                          label: l10n.filterPresetSaveAsNew,
+                          identifier: SemanticsIds.filterSave,
+                          onTap:
+                              _presets == null ||
+                                  _draft.isEmpty ||
+                                  savedName != null
+                              ? null
+                              : _saveAsPreset,
                         ),
                       ],
                     ),

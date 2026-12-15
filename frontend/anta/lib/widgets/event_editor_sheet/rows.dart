@@ -48,7 +48,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
           identifier: SemanticsIds.eventDate,
           label: l10n.eventDateLabel,
           value: dateFormat.format(_date),
-          onTap: _pickDate,
+          onTap: _pickOneTimeDate,
         )
       else if (oneTime && oneTimeDates.length > _maxInlineDates)
         FormPickerRow(

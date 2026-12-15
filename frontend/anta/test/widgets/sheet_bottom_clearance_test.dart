@@ -1840,6 +1840,35 @@ void main() {
     );
   });
 
+  testWidgets('the one-or-several date picker clears the navigation bar in '
+      'both states', (tester) async {
+    // One date has no footer, so the grid's scroll view owns the bottom
+    // edge; Several dates ends in the repeat footer, which takes it over.
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(
+      tester,
+      (context) => CalendarDatePickerSheet.pickOneOrSeveral(
+        context,
+        initialDate: DateTime.utc(2026, 8, 20),
+        firstDate: CalendarBounds.earliest,
+        lastDate: CalendarBounds.latest,
+        appearance: const CalendarAppearance(),
+      ),
+    );
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+
+    await tester.tap(
+      find.bySemanticsIdentifier(SemanticsIds.datePickerCount('several')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.text('Repeat the picked dates…')).bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+      reason: 'the picker footer ran under the gesture bar',
+    );
+  });
+
   testWidgets('the date picker sheet clears the navigation bar in range mode', (
     tester,
   ) async {

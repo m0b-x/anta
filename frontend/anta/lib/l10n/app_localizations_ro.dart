@@ -153,6 +153,22 @@ class AppLocalizationsRo extends AppLocalizations {
   String get filterPresetUpdate => 'Actualizează la filtrul curent';
 
   @override
+  String filterPresetUpdateNamed(String name) {
+    return 'Actualizează „$name”';
+  }
+
+  @override
+  String get filterPresetUpdateSaved => 'Actualizează filtrul salvat';
+
+  @override
+  String filterPresetUpdated(String name) {
+    return '„$name” actualizat';
+  }
+
+  @override
+  String get filterPresetSaveAsNew => 'Salvează ca filtru nou';
+
+  @override
   String get filterPresetDelete => 'Șterge filtrul salvat';
 
   @override
@@ -760,6 +776,13 @@ class AppLocalizationsRo extends AppLocalizations {
       'Propune o categorie pentru un eveniment nou pornind de la titlu, învățată din evenimentele tale';
 
   @override
+  String get calendarWheelSetsDate => '„Alege data” setează ziua';
+
+  @override
+  String get calendarWheelSetsDateDesc =>
+      'Ziua aleasă în „Alege data” se setează imediat, fără revenire la lună';
+
+  @override
   String eventDescriptionCount(int count, int limit) {
     return '$count / $limit';
   }
@@ -1116,6 +1139,12 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get datePickerMultiTitle => 'Alege datele';
+
+  @override
+  String get datePickerCountOne => 'O zi';
+
+  @override
+  String get datePickerCountSeveral => 'Mai multe zile';
 
   @override
   String get monthYearPickerTitle => 'Alege data';

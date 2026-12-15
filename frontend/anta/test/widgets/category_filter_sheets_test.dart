@@ -20,6 +20,7 @@ import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/services/filter_preset_service.dart';
 import 'package:anta/utils/calendar_filter_summary.dart';
 import 'package:anta/utils/category_allowlist.dart';
+import 'package:anta/utils/custom_snackbar.dart';
 import 'package:anta/utils/event_agenda.dart';
 import 'package:anta/widgets/agenda_filters_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
@@ -214,9 +215,16 @@ void main() {
       ),
     );
 
-    /// The Saved filter row's bookmark — the sheet's one trailing button.
-    FormTrailingButton bookmark(WidgetTester tester) =>
-        tester.widget<FormTrailingButton>(find.byType(FormTrailingButton));
+    FormActionRow actionRow(WidgetTester tester, String rowId) =>
+        tester.widget<FormActionRow>(
+          find.ancestor(of: id(rowId), matching: find.byType(FormActionRow)),
+        );
+
+    /// The two rows under the Saved filter row.
+    FormActionRow updateRow(WidgetTester tester) =>
+        actionRow(tester, SemanticsIds.filterUpdateSaved);
+    FormActionRow saveRow(WidgetTester tester) =>
+        actionRow(tester, SemanticsIds.filterSave);
 
     /// Opens the sheet on a phone tall enough that no row sits below the
     /// fold, so every id can be tapped without scrolling.
@@ -649,18 +657,18 @@ void main() {
     });
 
     // The calendar guide's demos: the saved filters are the owner's list, so
-    // a sandbox has neither the Saved filter row nor its bookmark, and its
-    // category picker has no Create row; every other control drafts as ever
-    // and Apply returns the draft.
-    testWidgets('sandbox: no saved-filter row, no bookmark, and Apply returns '
-        'the draft', (tester) async {
+    // a sandbox has neither the Saved filter row nor Update and Save as new,
+    // and its category picker has no Create row; every other control drafts
+    // as ever and Apply returns the draft.
+    testWidgets('sandbox: no saved-filter row, no Update, no Save as new, and '
+        'Apply returns the draft', (tester) async {
       seed(4);
       await service.create(name: 'Training', filters: tracked);
       final applied = await open(tester, tracked, sandbox: true);
 
       expect(id(SemanticsIds.filterSavedFilter), findsNothing);
       expect(id(SemanticsIds.filterSave), findsNothing);
-      expect(find.byType(FormTrailingButton), findsNothing);
+      expect(id(SemanticsIds.filterUpdateSaved), findsNothing);
 
       await tap(tester, id(SemanticsIds.filterCategories));
       expect(id(SemanticsIds.categoryPickCreate), findsNothing);
@@ -695,37 +703,38 @@ void main() {
       expect(service.presets.map((p) => p.name), ['Training']);
     });
 
-    testWidgets('the saved-filter row reads the matching preset and its '
-        'bookmark is inert once saved', (tester) async {
+    testWidgets('the saved-filter row reads the matching preset and Save as '
+        'new is inert once saved', (tester) async {
       seed(3);
       await service.create(name: 'Training', filters: tracked);
       await open(tester, tracked);
 
       expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
-      expect(bookmark(tester).icon, Icons.bookmark_added_rounded);
-      expect(bookmark(tester).onPressed, isNull);
+      expect(saveRow(tester).label, 'Save as new filter');
+      expect(saveRow(tester).onTap, isNull);
+      // The labelled row replaced the row's trailing bookmark.
+      expect(find.byType(FormTrailingButton), findsNothing);
 
-      // Off the preset: re-resolved on every edit, and the bookmark re-arms.
+      // Off the preset: re-resolved on every edit, and Save as new re-arms.
       await tap(tester, id(SemanticsIds.filterHolidays));
       expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
-      expect(bookmark(tester).icon, Icons.bookmark_add_outlined);
-      expect(bookmark(tester).onPressed, isNotNull);
+      expect(saveRow(tester).onTap, isNotNull);
 
       // Back onto it: saved again.
       await tap(tester, id(SemanticsIds.filterHolidays));
       expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
+      expect(saveRow(tester).onTap, isNull);
     });
 
-    testWidgets('the bookmark is inert on an empty draft', (tester) async {
+    testWidgets('Save as new is inert on an empty draft', (tester) async {
       seed(3);
       await open(tester, CalendarGridFilters.none);
 
       expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
-      expect(bookmark(tester).icon, Icons.bookmark_add_outlined);
-      expect(bookmark(tester).onPressed, isNull);
+      expect(saveRow(tester).onTap, isNull);
     });
 
-    testWidgets('the bookmark saves the draft under a name and the row reads '
+    testWidgets('Save as new saves the draft under a name and the row reads '
         'it back', (tester) async {
       seed(3);
       await open(tester, const CalendarGridFilters(missedOnly: true));
@@ -737,13 +746,13 @@ void main() {
       expect(service.presets.single.name, 'Skipped');
       expect(find.byType(CalendarFilterSheet), findsOneWidget);
       expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Skipped');
-      expect(bookmark(tester).onPressed, isNull);
+      expect(saveRow(tester).onTap, isNull);
       // Said above the sheet, where a finger can reach it — a bar on the
       // page's `Scaffold` would be drawn under this route.
       expect(find.text('Saved as "Skipped"').hitTestable(), findsOneWidget);
     });
 
-    testWidgets('the bookmark stores the lens, not the day panel preference', (
+    testWidgets('Save as new stores the lens, not the day panel preference', (
       tester,
     ) async {
       seed(3);
@@ -766,7 +775,7 @@ void main() {
       );
       // And the row still reads as the one in use.
       expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Skipped');
-      expect(bookmark(tester).onPressed, isNull);
+      expect(saveRow(tester).onTap, isNull);
     });
 
     testWidgets('the saved-filter row opens the presets and a pick replaces '
@@ -1204,9 +1213,9 @@ void main() {
             tester.getRect(id(SemanticsIds.filterSavedFilter)).top,
           ),
         );
-        // The row is today's: None, its bookmark inert on an empty draft.
+        // The row is today's: None, Save as new inert on an empty draft.
         expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
-        expect(bookmark(tester).onPressed, isNull);
+        expect(saveRow(tester).onTap, isNull);
       });
 
       testWidgets('a draft matching the second preset selects its chip', (
@@ -1216,21 +1225,14 @@ void main() {
         final filters = await seedPresets(6);
         await open(tester, filters[1]);
 
-        expect([for (var i = 0; i < 4; i++) chip(tester, i).selected], [
-          false,
-          true,
-          false,
-          false,
-        ]);
+        expect(
+          [for (var i = 0; i < 4; i++) chip(tester, i).selected],
+          [false, true, false, false],
+        );
         expect(row(tester, SemanticsIds.filterSavedFilter).value, 'P2');
         // What the calendar flow reads to tell the row from the chip: the
-        // bookmark's words, which no chip carries.
-        expect(
-          find.semantics.byPredicate(
-            (node) => node.tooltip == 'Saved as "P2"',
-          ),
-          findsOne,
-        );
+        // Update row's words, which no chip carries.
+        expect(find.text('Update "P2"'), findsOneWidget);
       });
 
       testWidgets('a draft matching the sixth preset takes the last slot, '
@@ -1239,12 +1241,10 @@ void main() {
         final filters = await seedPresets(6);
         await open(tester, filters[5]);
 
-        expect([for (var i = 0; i < 4; i++) chip(tester, i).label], [
-          'P1',
-          'P2',
-          'P3',
-          'P6',
-        ]);
+        expect(
+          [for (var i = 0; i < 4; i++) chip(tester, i).label],
+          ['P1', 'P2', 'P3', 'P6'],
+        );
         expect(chip(tester, 3).selected, isTrue);
         expect(chipId(4), findsNothing);
       });
@@ -1288,7 +1288,7 @@ void main() {
         expect(applied.value, filters[2]);
       });
 
-      testWidgets('a preset saved from the bookmark appears as a chip at '
+      testWidgets('a preset saved from Save as new appears as a chip at '
           'once, selected', (tester) async {
         seed(3);
         await seedPresets(4);
@@ -1395,7 +1395,7 @@ void main() {
 
         expect(chip(tester, 0).selected, isTrue);
         expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
-        expect(bookmark(tester).onPressed, isNull);
+        expect(saveRow(tester).onTap, isNull);
       });
 
       testWidgets('a later match taking the last slot never adds a run: the '
@@ -1604,6 +1604,683 @@ void main() {
         expect(tops, hasLength(2));
         expect(id(SemanticsIds.filterCategories), findsOneWidget);
       });
+    });
+
+    // Update writes the draft into the base — the saved filter the sheet
+    // opened on, or the one picked or saved in it — and Save as new names
+    // the draft; both always in place, dimmed when they would do nothing.
+    group('Update and Save as new', () {
+      const priorityOne = CalendarGridFilters(priorities: {1});
+
+      // Update's bar has an action, which stands on the wall clock past the
+      // test's tree.
+      tearDown(CustomSnackbar.forgetActionBar);
+
+      Future<void> uncheckCategory(WidgetTester tester, String name) async {
+        await tap(tester, id(SemanticsIds.filterCategories));
+        await tap(tester, pickerRow(name));
+        await tap(tester, pickerApply());
+      }
+
+      Future<void> deleteInList(WidgetTester tester, String presetId) async {
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetOptions(presetId)));
+        await tap(tester, id(SemanticsIds.filterPresetDelete));
+        await tap(tester, find.text('Delete'));
+        await tap(tester, id(SemanticsIds.filterPresetClose));
+      }
+
+      /// Opens the sheet with the preset load held past the open wait; the
+      /// returned completer lands it.
+      Future<Completer<FilterPresetService>> openLate(
+        WidgetTester tester,
+        CalendarGridFilters filters,
+      ) async {
+        addTearDown(
+          () => CalendarFilterSheet.presetService =
+              FilterPresetService.getInstance,
+        );
+        final pending = Completer<FilterPresetService>();
+        CalendarFilterSheet.presetService = () => pending.future;
+        await open(tester, filters);
+        await tester.pump(AppConstants.filterPresetOpenWait);
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        return pending;
+      }
+
+      Future<void> land(
+        WidgetTester tester,
+        Completer<FilterPresetService> pending,
+      ) async {
+        pending.complete(service);
+        await tester.pumpAndSettle();
+      }
+
+      /// Toggles [item] on the check-list sheet behind [rowId].
+      Future<void> toggleInList(
+        WidgetTester tester,
+        String rowId,
+        String item,
+      ) async {
+        await tap(tester, id(rowId));
+        await tap(tester, id(SemanticsIds.filterListRow(item)));
+        await tap(tester, id(SemanticsIds.filterListDone));
+      }
+
+      /// Changes the draft, updates the base and leaves the bar up.
+      Future<void> updateAfterAChange(WidgetTester tester) async {
+        await uncheckCategory(tester, 'Cat0');
+        await tap(tester, id(SemanticsIds.filterUpdateSaved));
+        expect(id(SemanticsIds.snackbarUndo), findsOneWidget);
+      }
+
+      const changedTracked = CalendarGridFilters(
+        trackedOnly: true,
+        hiddenCategoryIds: {'c0'},
+      );
+
+      testWidgets('opened on a saved filter, both rows are disabled and '
+          'Update names it', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, tracked);
+
+        expect(updateRow(tester).label, 'Update "Training"');
+        expect(updateRow(tester).onTap, isNull);
+        expect(saveRow(tester).onTap, isNull);
+        // Under the Saved filter row, Update first.
+        final saved = tester.getRect(id(SemanticsIds.filterSavedFilter));
+        final update = tester.getRect(id(SemanticsIds.filterUpdateSaved));
+        final save = tester.getRect(id(SemanticsIds.filterSave));
+        expect(update.top, greaterThanOrEqualTo(saved.bottom - 1));
+        expect(save.top, greaterThanOrEqualTo(update.bottom - 1));
+      });
+
+      testWidgets('a change arms Update; a tap stores the lens, keeps the '
+          'sheet, and Undo puts the old filter back', (tester) async {
+        seed(3);
+        final created = await service.create(
+          name: 'Training',
+          filters: tracked,
+        );
+        final applied = await open(
+          tester,
+          tracked.copyWith(panelShowsAll: true),
+        );
+
+        await uncheckCategory(tester, 'Cat1');
+
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(updateRow(tester).label, 'Update "Training"');
+        expect(updateRow(tester).onTap, isNotNull);
+
+        await tap(tester, id(SemanticsIds.filterUpdateSaved));
+
+        const changed = CalendarGridFilters(
+          trackedOnly: true,
+          hiddenCategoryIds: {'c1'},
+        );
+        // The lens, never the day panel's preference.
+        expect(service.presets.single.id, created!.id);
+        expect(service.presets.single.filters, changed);
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        expect(applied.returned, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
+        expect(
+          tester
+              .widget<FormChip>(
+                find.ancestor(
+                  of: id(SemanticsIds.filterSavedChip(0)),
+                  matching: find.byType(FormChip),
+                ),
+              )
+              .selected,
+          isTrue,
+        );
+        expect(updateRow(tester).onTap, isNull);
+        expect(find.text('Updated "Training"').hitTestable(), findsOneWidget);
+
+        await tap(tester, id(SemanticsIds.snackbarUndo));
+
+        expect(service.presets.single.filters, tracked);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(updateRow(tester).onTap, isNotNull);
+
+        // Update wrote the saved filter only; Apply still pops the draft.
+        await tap(tester, id(SemanticsIds.filterApply));
+        expect(applied.value, changed.copyWith(panelShowsAll: true));
+      });
+
+      testWidgets('opened on no saved filter, Update has no base and Save as '
+          'new is armed', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, missedOnly);
+
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+        expect(saveRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('a chip picks the base: a change after it updates the '
+          'chip\'s filter', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await service.create(name: 'Top', filters: priorityOne);
+        await open(tester, tracked);
+
+        await tap(tester, id(SemanticsIds.filterSavedChip(1)));
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).label, 'Update "Top"');
+
+        await tap(tester, id(SemanticsIds.filterUpdateSaved));
+
+        expect(service.presets.map((p) => p.filters), [
+          tracked,
+          const CalendarGridFilters(priorities: {1}, hiddenCategoryIds: {'c0'}),
+        ]);
+      });
+
+      testWidgets('Reset leaves no base', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, tracked);
+
+        await tap(tester, id(SemanticsIds.filterReset));
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+      });
+
+      testWidgets('"No filter" in the list leaves no base', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, tracked);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetNone));
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+      });
+
+      testWidgets('the base deleted in the list leaves no base', (
+        tester,
+      ) async {
+        seed(3);
+        final created = await service.create(
+          name: 'Training',
+          filters: tracked,
+        );
+        await open(tester, tracked);
+
+        await uncheckCategory(tester, 'Cat0');
+        expect(updateRow(tester).onTap, isNotNull);
+
+        await deleteInList(tester, created!.id);
+
+        expect(service.presets, isEmpty);
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+      });
+
+      testWidgets('a pick in the list becomes the base', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await service.create(name: 'Top', filters: priorityOne);
+        await open(tester, CalendarGridFilters.none);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(FilterPresetSheet),
+            matching: find.text('Top'),
+          ),
+        );
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).label, 'Update "Top"');
+        expect(updateRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('Save as new makes the new filter the base', (tester) async {
+        seed(3);
+        await open(tester, missedOnly);
+
+        await tap(tester, id(SemanticsIds.filterSave));
+        await tester.enterText(find.byType(TextField), 'Skipped');
+        await tap(tester, find.text('Save'));
+
+        expect(updateRow(tester).label, 'Update "Skipped"');
+        expect(updateRow(tester).onTap, isNull);
+
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('a preset load that lands late takes the base from the '
+          'filters the sheet opened with, not the draft', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        final pending = await openLate(tester, tracked);
+
+        expect(updateRow(tester).label, 'Update saved filter');
+        await uncheckCategory(tester, 'Cat0');
+        await land(tester, pending);
+
+        expect(updateRow(tester).label, 'Update "Training"');
+        expect(updateRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('a Reset before a late load leaves no base after it', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        final pending = await openLate(tester, tracked);
+
+        await tap(tester, id(SemanticsIds.filterReset));
+        await land(tester, pending);
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+      });
+
+      testWidgets('a pick in the list before a late load is the base once it '
+          'lands; "No filter" stays none', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await service.create(name: 'Top', filters: priorityOne);
+        final pending = await openLate(tester, CalendarGridFilters.none);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(FilterPresetSheet),
+            matching: find.text('Top'),
+          ),
+        );
+        await land(tester, pending);
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).label, 'Update "Top"');
+        expect(updateRow(tester).onTap, isNotNull);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetNone));
+        await uncheckCategory(tester, 'Cat1');
+
+        expect(updateRow(tester).label, 'Update saved filter');
+      });
+
+      testWidgets('"No filter" before a late load leaves no base', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        final pending = await openLate(tester, tracked);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetNone));
+        await land(tester, pending);
+        await uncheckCategory(tester, 'Cat0');
+
+        expect(updateRow(tester).label, 'Update saved filter');
+      });
+
+      // A stored blob this build decodes as empty matches no filter, and is
+      // nothing to update: a sheet opened on no filter has no base.
+      for (final late in [false, true]) {
+        testWidgets('opened on no filter, a preset that reads as empty is no '
+            'base${late ? ' (late load)' : ''}', (tester) async {
+          seed(3);
+          await service.create(
+            name: 'Blank',
+            filters: CalendarGridFilters.none,
+          );
+          if (late) {
+            await land(
+              tester,
+              await openLate(tester, CalendarGridFilters.none),
+            );
+          } else {
+            await open(tester, CalendarGridFilters.none);
+          }
+          await uncheckCategory(tester, 'Cat0');
+
+          expect(updateRow(tester).label, 'Update saved filter');
+          expect(updateRow(tester).onTap, isNull);
+        });
+      }
+
+      testWidgets('Save as new is disabled until a late load lands', (
+        tester,
+      ) async {
+        seed(3);
+        final pending = await openLate(tester, missedOnly);
+
+        expect(saveRow(tester).onTap, isNull);
+
+        await land(tester, pending);
+
+        expect(saveRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('a tap on a selected chip makes it the base and leaves the '
+          'draft alone', (tester) async {
+        seed(3);
+        await service.create(name: 'Gym', filters: tracked);
+        await service.create(name: 'Training', filters: tracked);
+        final applied = await open(tester, tracked);
+
+        expect(updateRow(tester).label, 'Update "Gym"');
+
+        await tap(tester, id(SemanticsIds.filterSavedChip(1)));
+
+        expect(updateRow(tester).label, 'Update "Training"');
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Gym');
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, tracked);
+      });
+
+      testWidgets('a renamed base reads its new name', (tester) async {
+        seed(3);
+        final created = await service.create(
+          name: 'Training',
+          filters: tracked,
+        );
+        await open(tester, tracked);
+        await uncheckCategory(tester, 'Cat0');
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetOptions(created!.id)));
+        await tap(tester, id(SemanticsIds.filterPresetRename));
+        await tester.enterText(find.byType(TextField).last, 'Gym days');
+        await tap(tester, find.text('Save'));
+        await tap(tester, id(SemanticsIds.filterPresetClose));
+
+        expect(updateRow(tester).label, 'Update "Gym days"');
+        expect(updateRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('a draft emptied by unticking leaves Update disabled, the '
+          'base still named', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, tracked);
+
+        await toggleInList(tester, SemanticsIds.filterOnlyShow, 'tracked');
+
+        expect(updateRow(tester).label, 'Update "Training"');
+        expect(updateRow(tester).onTap, isNull);
+      });
+
+      // Decided: the base is what Update writes into, whatever else the
+      // draft happens to match.
+      testWidgets('a draft equal to another saved filter keeps Update '
+          'armed', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await service.create(name: 'Top', filters: priorityOne);
+        await open(tester, tracked);
+
+        await toggleInList(tester, SemanticsIds.filterPriority, 'priority-1');
+        await toggleInList(tester, SemanticsIds.filterOnlyShow, 'tracked');
+
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Top');
+        expect(updateRow(tester).label, 'Update "Training"');
+        expect(updateRow(tester).onTap, isNotNull);
+        expect(saveRow(tester).onTap, isNull);
+      });
+
+      testWidgets('a double tap on Update writes once', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, tracked);
+        await uncheckCategory(tester, 'Cat0');
+
+        await tester.tap(id(SemanticsIds.filterUpdateSaved));
+        await tester.tap(id(SemanticsIds.filterUpdateSaved));
+        await tester.pumpAndSettle();
+
+        final stored = await db.select(db.calendarFilterPresets).getSingle();
+        // 1 at create, 2 after the one update.
+        expect(stored.version, 2);
+        expect(service.presets.single.filters, changedTracked);
+      });
+
+      testWidgets('Undo after the sheet closed still puts the old filter '
+          'back', (tester) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, tracked);
+        await updateAfterAChange(tester);
+
+        await tap(tester, id(SemanticsIds.filterClose));
+        expect(find.byType(CalendarFilterSheet), findsNothing);
+        await tap(tester, id(SemanticsIds.snackbarUndo));
+
+        expect(service.presets.single.filters, tracked);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Undo after the base was deleted writes nothing', (
+        tester,
+      ) async {
+        seed(3);
+        final created = await service.create(
+          name: 'Training',
+          filters: tracked,
+        );
+        await open(tester, tracked);
+        await updateAfterAChange(tester);
+
+        // As a sync, or the list, would while the bar stands.
+        await service.delete(created!.id);
+        await tap(tester, id(SemanticsIds.snackbarUndo));
+
+        expect(service.presets, isEmpty);
+        await service.reload();
+        expect(service.presets, isEmpty);
+      });
+
+      testWidgets('Undo writes the filters only: a rename and a move since '
+          'stay', (tester) async {
+        seed(3);
+        final training = await service.create(
+          name: 'Training',
+          filters: tracked,
+        );
+        final top = await service.create(name: 'Top', filters: priorityOne);
+        await open(tester, tracked);
+        await updateAfterAChange(tester);
+
+        await service.update(service.presets.first.copyWith(name: 'Gym days'));
+        await service.reorder([top!.id, training!.id]);
+        await tap(tester, id(SemanticsIds.snackbarUndo));
+
+        await service.reload();
+        expect(service.presets.map((p) => p.name), ['Top', 'Gym days']);
+        expect(service.presets.last.filters, tracked);
+      });
+
+      testWidgets('Undo after the database was switched writes nothing', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(name: 'Training', filters: tracked);
+        await open(tester, tracked);
+        await updateAfterAChange(tester);
+
+        FilterPresetService.reset();
+        late final AppDatabase otherDb;
+        late final FilterPresetService other;
+        await tester.runAsync(() async {
+          otherDb = await openTestDatabase();
+          other = await FilterPresetService.forTesting(otherDb);
+        });
+        addTearDown(() => otherDb.close());
+        await tap(tester, id(SemanticsIds.snackbarUndo));
+
+        expect(service.presets.single.filters, changedTracked);
+        expect(other.presets, isEmpty);
+      });
+
+      testWidgets('at text scale 2.0 in German on a 360 × 780 phone Update '
+          'keeps its verb on one line, Save as new is whole, and each keeps '
+          'its height armed or not', (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(360, 780);
+        seed(3);
+        const long = 'Krafttraining und Arzttermine der ganzen Familie';
+        await service.create(name: long, filters: tracked);
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('de'),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2.0)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () =>
+                      CalendarFilterSheet.show(context, filters: tracked),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tap(tester, find.text('open'));
+
+        ({double update, double save}) heights() => (
+          update: tester.getSize(id(SemanticsIds.filterUpdateSaved)).height,
+          save: tester.getSize(id(SemanticsIds.filterSave)).height,
+        );
+        void expectOneLine(String text) {
+          final finder = find.text(text);
+          expect(tester.widget<Text>(finder).maxLines, 1, reason: text);
+        }
+
+        // Both disabled, Update naming a long filter: cut, its verb first
+        // and drawn whole before the cut.
+        expect(tester.takeException(), isNull);
+        final updateText = find.text('Aktualisieren: "$long"');
+        expectOneLine('Aktualisieren: "$long"');
+        final update = tester.renderObject<RenderParagraph>(updateText);
+        expect(update.didExceedMaxLines, isTrue);
+        const verb = 'Aktualisieren:';
+        final verbBoxes = update.getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: verb.length),
+        );
+        expect(verbBoxes, isNotEmpty);
+        expect(verbBoxes.last.right, lessThanOrEqualTo(update.size.width));
+        // Save as new's words never change: it wraps, laid out whole.
+        final saveText = find.text('Als neuen Filter speichern');
+        expect(tester.widget<Text>(saveText).maxLines, isNull);
+        expect(
+          tester.renderObject<RenderParagraph>(saveText).didExceedMaxLines,
+          isFalse,
+        );
+        final disabled = heights();
+
+        // Both armed.
+        await tester.ensureVisible(id(SemanticsIds.filterHolidays));
+        await tap(tester, id(SemanticsIds.filterHolidays));
+        expect(updateRow(tester).onTap, isNotNull);
+        expect(saveRow(tester).onTap, isNotNull);
+        expect(tester.takeException(), isNull);
+        expect(heights(), disabled);
+
+        // No base, nothing filtered.
+        await tester.ensureVisible(id(SemanticsIds.filterReset));
+        await tap(tester, id(SemanticsIds.filterReset));
+        await tester.ensureVisible(id(SemanticsIds.filterUpdateSaved));
+        await tester.pumpAndSettle();
+        expectOneLine('Gespeicherten Filter aktualisieren');
+        expect(updateRow(tester).onTap, isNull);
+        expect(saveRow(tester).onTap, isNull);
+        expect(tester.takeException(), isNull);
+        expect(heights(), disabled);
+      });
+
+      for (final textScale in const [1.0, 1.3]) {
+        testWidgets('at text scale $textScale a long saved name keeps its '
+            'row one line, so Update and Save as new do not move as the first '
+            'change arms them', (tester) async {
+          addTearDown(tester.view.reset);
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = const Size(360, 780);
+          seed(3);
+          const long = 'Weekday mornings at the gym before work with Maria';
+          await service.create(name: long, filters: tracked);
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('en'),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(textScale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () =>
+                        CalendarFilterSheet.show(context, filters: tracked),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tap(tester, find.text('open'));
+
+          ({Offset update, Offset save}) positions() => (
+            update: tester.getTopLeft(id(SemanticsIds.filterUpdateSaved)),
+            save: tester.getTopLeft(id(SemanticsIds.filterSave)),
+          );
+          expect(row(tester, SemanticsIds.filterSavedFilter).value, long);
+          final value = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.ancestor(
+                of: id(SemanticsIds.filterSavedFilter),
+                matching: find.byType(FormPickerRow),
+              ),
+              matching: find.text(long),
+            ),
+          );
+          expect(value.maxLines, 1);
+          expect(value.didExceedMaxLines, isTrue, reason: 'cut, not wrapped');
+          expect(updateRow(tester).onTap, isNull);
+          final before = positions();
+
+          await uncheckCategory(tester, 'Cat0');
+          expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+          expect(updateRow(tester).onTap, isNotNull);
+          expect(saveRow(tester).onTap, isNotNull);
+          expect(tester.takeException(), isNull);
+          expect(positions(), before);
+        });
+      }
     });
 
     testWidgets('at text scale 2.0 in German on a 360 × 780 phone nothing '

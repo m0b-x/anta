@@ -171,7 +171,7 @@
   },
   "filterPresetSaved": "Saved as \"{name}\"",
   "@filterPresetSaved": {
-    "description": "Confirmation after saving a filter, and the tooltip once the current filter is already saved",
+    "description": "Confirmation after saving a filter",
     "placeholders": {
       "name": {
         "type": "String",
@@ -194,6 +194,34 @@
   "filterPresetUpdate": "Update to current filter",
   "@filterPresetUpdate": {
     "description": "Menu item that re-points a saved filter at what the calendar shows now"
+  },
+  "filterPresetUpdateNamed": "Update \"{name}\"",
+  "@filterPresetUpdateNamed": {
+    "description": "Filter sheet row that writes the changed filter into the saved filter the sheet started from; verb first, so the action survives when a long name is cut",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Gym · Tracked"
+      }
+    }
+  },
+  "filterPresetUpdateSaved": "Update saved filter",
+  "@filterPresetUpdateSaved": {
+    "description": "The filter sheet's update row, disabled, while there is no saved filter to update"
+  },
+  "filterPresetUpdated": "Updated \"{name}\"",
+  "@filterPresetUpdated": {
+    "description": "Confirmation, with Undo, after the filter sheet updated a saved filter",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Gym · Tracked"
+      }
+    }
+  },
+  "filterPresetSaveAsNew": "Save as new filter",
+  "@filterPresetSaveAsNew": {
+    "description": "Filter sheet row that saves the current filter under a new name"
   },
   "filterPresetDelete": "Delete saved filter",
   "@filterPresetDelete": {
@@ -989,6 +1017,14 @@
   "@calendarSuggestCategoryDesc": {
     "description": "Subtitle of the category suggestion switch in calendar settings"
   },
+  "calendarWheelSetsDate": "Date wheel sets the date",
+  "@calendarWheelSetsDate": {
+    "description": "Title of the calendar settings switch that makes a date picked on the date picker's wheel answer at once instead of returning to the month grid"
+  },
+  "calendarWheelSetsDateDesc": "A date picked on the wheel is set at once, without returning to the month",
+  "@calendarWheelSetsDateDesc": {
+    "description": "Subtitle of the date wheel switch in calendar settings"
+  },
   "eventDescriptionCount": "{count} / {limit}",
   "@eventDescriptionCount": {
     "description": "Character counter shown above the event description field",
@@ -1354,6 +1390,14 @@
   "datePickerMultiTitle": "Pick dates",
   "@datePickerMultiTitle": {
     "description": "Title of the in-app calendar date picker in multi-date mode"
+  },
+  "datePickerCountOne": "One date",
+  "@datePickerCountOne": {
+    "description": "Segment of the event's date picker: a tap on a day sets the event's one date"
+  },
+  "datePickerCountSeveral": "Several dates",
+  "@datePickerCountSeveral": {
+    "description": "Segment of the event's date picker: taps toggle days and Save sets them all as the event's dates"
   },
   "monthYearPickerTitle": "Pick a date",
   "@monthYearPickerTitle": {
