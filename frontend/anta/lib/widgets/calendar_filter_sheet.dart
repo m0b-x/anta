@@ -874,11 +874,16 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         // hidden, so nothing below moves as the draft does.
                         // Update's label carries a name, so it holds one
                         // line; Save as new's words never change, so its
-                        // height cannot either.
+                        // height cannot either. This row's value is a name
+                        // until the first change makes it None: one line,
+                        // placed by None, so the two rows under it do not
+                        // move as they enable.
                         FormPickerRow(
                           glyph: Icons.bookmark_border_rounded,
                           label: l10n.calendarFilterSavedFilter,
                           value: savedName ?? l10n.calendarFilterSavedNone,
+                          valueSingleLine: true,
+                          valueTemplates: [l10n.calendarFilterSavedNone],
                           identifier: SemanticsIds.filterSavedFilter,
                           onTap: _openPresets,
                         ),

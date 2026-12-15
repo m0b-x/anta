@@ -685,7 +685,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
           // Single mode answers on the day tap and has nothing to confirm.
           trailing: switch (_mode) {
             CalendarDatePickerMode.single => const SizedBox.shrink(),
-            CalendarDatePickerMode.multi => _buildMultiSave(l10n, accent),
+            CalendarDatePickerMode.multi => _buildMultiSave(l10n),
             CalendarDatePickerMode.range => FormHeaderTextButton(
               label: l10n.datePickerApply,
               identifier: SemanticsIds.datePickerSave,
@@ -786,11 +786,10 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
   /// Multi mode's Save. Its cue plays once the set first differs from the
   /// one this mode started with — the first pick — where a tap no longer
   /// closes the sheet and the way to finish is easy to miss.
-  Widget _buildMultiSave(AppLocalizations l10n, Color accent) {
+  Widget _buildMultiSave(AppLocalizations l10n) {
     final canSave = _selection.isNotEmpty || widget.allowEmpty;
     return ReadyCue(
       ready: canSave && !setEquals(_selection, _baseline),
-      color: accent,
       child: FormHeaderTextButton(
         label: l10n.save,
         identifier: SemanticsIds.datePickerSave,
@@ -803,32 +802,37 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
   /// it never moves under the finger; the view switch's widget and padding.
   /// Its words may wrap where the view switch's one-word labels never need
   /// to: both labels are constant, so the switch is one height in both
-  /// states.
+  /// states. Their text stops growing at
+  /// [FormMetrics.datePickerCountMaxTextScale], so at large text the switch
+  /// stays one line high and leaves the grid its rows.
   Widget _buildCountSwitch(AppLocalizations l10n) {
     return Padding(
       padding: FormMetrics.datePickerSwitchPadding,
-      child: SegmentedButton<_DateCount>(
-        segments: [
-          for (final count in _DateCount.values)
-            ButtonSegment<_DateCount>(
-              value: count,
-              label: Semantics(
-                identifier: SemanticsIds.datePickerCount(count.name),
-                child: Text(
-                  switch (count) {
-                    _DateCount.one => l10n.datePickerCountOne,
-                    _DateCount.several => l10n.datePickerCountSeveral,
-                  },
-                  textAlign: TextAlign.center,
-                  maxLines: FormMetrics.datePickerCountMaxLines,
-                  overflow: TextOverflow.ellipsis,
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: FormMetrics.datePickerCountMaxTextScale,
+        child: SegmentedButton<_DateCount>(
+          segments: [
+            for (final count in _DateCount.values)
+              ButtonSegment<_DateCount>(
+                value: count,
+                label: Semantics(
+                  identifier: SemanticsIds.datePickerCount(count.name),
+                  child: Text(
+                    switch (count) {
+                      _DateCount.one => l10n.datePickerCountOne,
+                      _DateCount.several => l10n.datePickerCountSeveral,
+                    },
+                    textAlign: TextAlign.center,
+                    maxLines: FormMetrics.datePickerCountMaxLines,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
-            ),
-        ],
-        selected: {_count},
-        showSelectedIcon: false,
-        onSelectionChanged: (selection) => _selectCount(selection.first),
+          ],
+          selected: {_count},
+          showSelectedIcon: false,
+          onSelectionChanged: (selection) => _selectCount(selection.first),
+        ),
       ),
     );
   }
@@ -976,60 +980,83 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
               children: [
                 Expanded(
                   child: Center(
-                    child: Tooltip(
-                      message: l10n.monthYearPickerTitle,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
+                    // The title is the way to the wheel and draws 32 dp high;
+                    // the band around it to the row's 48 dp — the chevrons'
+                    // height, so the row does not grow — takes the same tap
+                    // and is the one node a screen reader meets.
+                    child: Semantics(
+                      container: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
                         onTap: _openMonthYearJump,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: kMinInteractiveDimension,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                // The title may take two lines rather than
-                                // drop the year ("Septem…" at 200 %), and the
-                                // box it sits in is as tall as the year's
-                                // tallest month title at this width — so
-                                // paging from "Juli 2026" to "September
-                                // 2026" never grows the row and moves the
-                                // grid under the finger. The builder's own
-                                // constraints are exactly the text's, which
-                                // is why the measure happens here and not
-                                // outside the row.
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) => SizedBox(
-                                    height: _monthTitleHeight(
-                                      context,
-                                      format,
-                                      day.year,
-                                      titleStyle,
-                                      constraints.maxWidth,
-                                    ),
-                                    child: Center(
-                                      widthFactor: 1,
-                                      child: Text(
-                                        title,
-                                        style: titleStyle,
-                                        textAlign: TextAlign.center,
-                                        softWrap: true,
-                                        maxLines:
-                                            FormMetrics.periodTitleMaxLines,
-                                        overflow: TextOverflow.ellipsis,
+                          child: Center(
+                            widthFactor: 1,
+                            child: Tooltip(
+                              message: l10n.monthYearPickerTitle,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: _openMonthYearJump,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        // The title may take two lines rather than
+                                        // drop the year ("Septem…" at 200 %), and the
+                                        // box it sits in is as tall as the year's
+                                        // tallest month title at this width — so
+                                        // paging from "Juli 2026" to "September
+                                        // 2026" never grows the row and moves the
+                                        // grid under the finger. The builder's own
+                                        // constraints are exactly the text's, which
+                                        // is why the measure happens here and not
+                                        // outside the row.
+                                        child: LayoutBuilder(
+                                          builder: (context, constraints) =>
+                                              SizedBox(
+                                                height: _monthTitleHeight(
+                                                  context,
+                                                  format,
+                                                  day.year,
+                                                  titleStyle,
+                                                  constraints.maxWidth,
+                                                ),
+                                                child: Center(
+                                                  widthFactor: 1,
+                                                  child: Text(
+                                                    title,
+                                                    style: titleStyle,
+                                                    textAlign: TextAlign.center,
+                                                    softWrap: true,
+                                                    maxLines: FormMetrics
+                                                        .periodTitleMaxLines,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ),
+                                        ),
                                       ),
-                                    ),
+                                      Icon(
+                                        Icons.arrow_drop_down_rounded,
+                                        size: 20,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                              Icon(
-                                Icons.arrow_drop_down_rounded,
-                                size: 20,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -1601,8 +1628,15 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
 
 /// Rings the day the date wheel brought the grid to, fading once — the year
 /// grid's jump flash on a day's chip — so the eye finds the day a tap now
-/// confirms. Paint only, above the cell; it takes no taps.
+/// confirms. The ring stands clear of the chip, which is already the accent,
+/// and holds until the wheel's sheet has left before it fades. Paint only,
+/// above the cell; it takes no taps.
 class _DayFlash extends StatelessWidget {
+  /// The ring's outer diameter: the chip, the air around it, the stroke.
+  static const double _ringSize =
+      CalendarDayCell.chipSize +
+      2 * (FormMetrics.pickFlashRingGap + FormMetrics.pickFlashRingWidth);
+
   final Color accent;
   final VoidCallback onEnd;
   final Widget child;
@@ -1619,7 +1653,11 @@ class _DayFlash extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 1, end: 0),
       duration: FormMetrics.pickFlashDuration,
-      curve: Curves.easeOutCubic,
+      curve: const Interval(
+        FormMetrics.pickFlashHoldFraction,
+        1,
+        curve: Curves.easeOutCubic,
+      ),
       onEnd: onEnd,
       child: child,
       builder: (context, strength, child) => Stack(
@@ -1627,14 +1665,16 @@ class _DayFlash extends StatelessWidget {
           child!,
           if (strength > 0)
             Positioned(
-              top: CalendarDayCell.chipTop,
-              height: CalendarDayCell.chipSize,
+              top:
+                  CalendarDayCell.chipTop -
+                  (_ringSize - CalendarDayCell.chipSize) / 2,
+              height: _ringSize,
               left: 0,
               right: 0,
               child: IgnorePointer(
                 child: Center(
                   child: SizedBox.square(
-                    dimension: CalendarDayCell.chipSize,
+                    dimension: _ringSize,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,

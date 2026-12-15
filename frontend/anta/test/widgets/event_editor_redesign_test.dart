@@ -20,6 +20,7 @@ import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/category_profiles.dart';
 import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_skips.dart';
+import 'package:anta/constants/ready_cue_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
@@ -298,12 +299,39 @@ void main() {
           .transform
           .getMaxScaleOnAxis();
 
+      final mid = ReadyCueMetrics.delay + const Duration(milliseconds: 250);
+      final cue = find.ancestor(
+        of: find.bySemanticsIdentifier(SemanticsIds.eventSave),
+        matching: find.byType(ReadyCue),
+      );
+
       await open(tester);
       expect(saveScale(), 1);
       await tester.enterText(find.byType(TextField).first, 'Leg day');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      // The button's own change to enabled plays first.
+      await tester.pump(ReadyCueMetrics.delay ~/ 2);
+      expect(saveScale(), 1);
+      await tester.pump(mid - ReadyCueMetrics.delay ~/ 2);
       expect(saveScale(), greaterThan(1));
+      // The halo is the colour of what it marks — the primary button — not
+      // the form's accent, which for a new event is the grey of Other.
+      final primary = Theme.of(tester.element(cue)).colorScheme.primary;
+      late Color halo;
+      expect(
+        tester.renderObject(
+          find.descendant(of: cue, matching: find.byType(CustomPaint)).first,
+        ),
+        paints..something((method, arguments) {
+          if (method != #drawRRect) return false;
+          halo = (arguments[1] as Paint).color;
+          return true;
+        }),
+      );
+      expect(
+        halo.withValues(alpha: 1).toARGB32(),
+        primary.withValues(alpha: 1).toARGB32(),
+      );
       // Nothing between the cue and the sheet clips its halo.
       final sheet = tester.renderObject(find.byType(EventEditorSheet));
       RenderObject? node = tester
@@ -331,7 +359,7 @@ void main() {
       expect(saveScale(), 1);
 
       await open(tester, initial: eventOf());
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(mid);
       expect(saveScale(), 1);
 
       // Clearing the title and typing it again is not news to an edit.
@@ -339,7 +367,7 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField).first, 'Leg day');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(mid);
       expect(saveScale(), 1);
     });
 

@@ -37,19 +37,22 @@ void main() {
     WidgetTester tester,
     Future<void> Function(BuildContext context) onOpen, {
     bool disableAnimations = false,
+    Size size = const Size(412, 915),
+    double textScale = 1.0,
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(412, 915);
+    tester.view.physicalSize = size;
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('en'),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(disableAnimations: disableAnimations),
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: disableAnimations,
+            textScaler: TextScaler.linear(textScale),
+          ),
           child: child!,
         ),
         home: Scaffold(
@@ -69,19 +72,27 @@ void main() {
   Future<List<DateTime?>> openSingle(
     WidgetTester tester, {
     bool disableAnimations = false,
+    Size size = const Size(412, 915),
+    double textScale = 1.0,
   }) async {
     final results = <DateTime?>[];
-    await host(tester, (context) async {
-      results.add(
-        await CalendarDatePickerSheet.pickSingle(
-          context,
-          initialDate: d(2026, 9, 25),
-          firstDate: CalendarBounds.earliest,
-          lastDate: CalendarBounds.latest,
-          appearance: const CalendarAppearance(),
-        ),
-      );
-    }, disableAnimations: disableAnimations);
+    await host(
+      tester,
+      (context) async {
+        results.add(
+          await CalendarDatePickerSheet.pickSingle(
+            context,
+            initialDate: d(2026, 9, 25),
+            firstDate: CalendarBounds.earliest,
+            lastDate: CalendarBounds.latest,
+            appearance: const CalendarAppearance(),
+          ),
+        );
+      },
+      disableAnimations: disableAnimations,
+      size: size,
+      textScale: textScale,
+    );
     return results;
   }
 
@@ -122,6 +133,72 @@ void main() {
     expect(ring(), findsNothing);
     expect(results, isEmpty);
     expect(isPicked(tester, d(2027, 2, 3)), isTrue);
+  });
+
+  for (final textScale in const [1.0, 2.0]) {
+    testWidgets('on 360 dp at $textScale the ring stands clear of the picked '
+        "day's chip and inside its cell, and holds while the wheel leaves", (
+      tester,
+    ) async {
+      await openSingle(
+        tester,
+        size: const Size(360, 780),
+        textScale: textScale,
+      );
+      double strength() =>
+          (tester.widget<DecoratedBox>(ring()).decoration as BoxDecoration)
+              .border!
+              .top
+              .color
+              .a;
+
+      await tester.tap(find.text('September 2026'));
+      await tester.pumpAndSettle();
+      await tester.tap(byId(SemanticsIds.monthYearTyped));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '3/2/2027');
+      await tester.tap(byId(SemanticsIds.monthYearApply));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(MonthYearPickerSheet), findsOneWidget);
+      expect(strength(), 1, reason: 'full while the wheel is still leaving');
+
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(MonthYearPickerSheet), findsNothing);
+      expect(strength(), inExclusiveRange(0, 1));
+      final ringRect = tester.getRect(ring());
+      final cell = tester.getRect(gridDay(d(2027, 2, 3)));
+      expect(ringRect.width, ringRect.height);
+      expect(ringRect.width, greaterThan(CalendarDayCell.chipSize));
+      expect(
+        ringRect.center.dy,
+        moreOrLessEquals(
+          cell.top + CalendarDayCell.chipTop + CalendarDayCell.chipSize / 2,
+        ),
+      );
+      expect(ringRect.left, greaterThanOrEqualTo(cell.left));
+      expect(ringRect.right, lessThanOrEqualTo(cell.right));
+      expect(ringRect.top, greaterThanOrEqualTo(cell.top));
+      expect(ringRect.bottom, lessThanOrEqualTo(cell.bottom));
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets("the month title's tap target is 48 dp high, and the band "
+      'around the title opens the wheel', (tester) async {
+    await openSingle(tester);
+    final title = find.text('September 2026');
+    // Today stands in the same row, a 48 dp button.
+    final row = tester.getRect(byId(SemanticsIds.datePickerToday));
+    final titleRect = tester.getRect(title);
+    expect(row.height, kMinInteractiveDimension);
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    expect(tester.getRect(title), titleRect, reason: 'nothing moved');
+
+    // Above the title's ink, inside the 48 dp band.
+    await tester.tapAt(Offset(titleRect.center.dx, row.top + 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(MonthYearPickerSheet), findsOneWidget);
   });
 
   testWidgets('a tap on the picked day answers it', (tester) async {

@@ -67,6 +67,15 @@ class FormLabelValue extends StatelessWidget {
   /// lets it wrap whole. A [wrap] false pair is one line whatever this says.
   final int? labelMaxLines;
 
+  /// Keeps the value to one line with an ellipsis, in the room the label
+  /// leaves beside it: for a value that carries a name the user wrote (the
+  /// Filters sheet's saved filter), where a long one would drop under the
+  /// label and the row's height would follow the name. Whether the value
+  /// stands beside the label or under it is then decided by
+  /// [valueTemplates] alone — the words the row must show whole — never by
+  /// the value's own width.
+  final bool valueSingleLine;
+
   const FormLabelValue({
     super.key,
     required this.label,
@@ -79,10 +88,15 @@ class FormLabelValue extends StatelessWidget {
     this.valueTemplates,
     this.labelTemplates,
     this.labelMaxLines,
+    this.valueSingleLine = false,
   }) : assert(
          (valueTemplates == null && labelTemplates == null) ||
              valueLeading == null,
          'the templates are measured as text alone',
+       ),
+       assert(
+         !valueSingleLine || valueTemplates != null,
+         'a single-line value is placed by its templates',
        );
 
   /// The label's style — [FormMetrics.labelSize] on its 20 px line — as one
@@ -172,7 +186,7 @@ class FormLabelValue extends StatelessWidget {
         context,
         template,
         style,
-        maxLines: FormMetrics.valueMaxLines,
+        maxLines: valueSingleLine ? 1 : FormMetrics.valueMaxLines,
         maxWidth: width,
       );
       tallest = math.max(tallest, painter.height);
@@ -207,7 +221,7 @@ class FormLabelValue extends StatelessWidget {
     final valueStyle = _valueStyle(valueColor ?? colorScheme.onSurfaceVariant);
     final valueText = Text(
       valueString,
-      maxLines: wrap ? FormMetrics.valueMaxLines : 1,
+      maxLines: wrap && !valueSingleLine ? FormMetrics.valueMaxLines : 1,
       overflow: TextOverflow.ellipsis,
       style: valueStyle,
     );
@@ -274,6 +288,21 @@ class FormLabelValue extends StatelessWidget {
                       ),
                     ),
                     child: valueCell,
+                  ),
+                ],
+              )
+            : valueSingleLine
+            // The templates fit beside the label, so the label holds its
+            // one line and the value takes what is left of it.
+            ? Row(
+                children: [
+                  labelText,
+                  const SizedBox(width: FormMetrics.gap),
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: valueCell,
+                    ),
                   ),
                 ],
               )

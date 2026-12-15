@@ -591,7 +591,6 @@ class _EventEditorSheetState extends _EventEditorState
               ]),
               builder: (context, _) => ReadyCue(
                 ready: _canSave,
-                color: accent,
                 child: AutomationId(
                   identifier: SemanticsIds.eventSave,
                   child: FilledButton(

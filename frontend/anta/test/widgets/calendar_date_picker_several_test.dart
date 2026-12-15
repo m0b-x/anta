@@ -372,6 +372,64 @@ void main() {
         await tap(tester, one());
         expect(switchRect(), rect);
       });
+
+      testWidgets('$locale: one line each, the switch no taller than its '
+          '1.0 height by the clamp, and the last week clear of the footer', (
+        tester,
+      ) async {
+        Rect switchRect() => tester.getRect(
+          find.byWidgetPredicate((w) => w is SegmentedButton).first,
+        );
+        await open(tester, locale: Locale(locale), size: const Size(360, 780));
+        final atOne = switchRect().height;
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        await open(
+          tester,
+          locale: Locale(locale),
+          size: const Size(360, 780),
+          textScale: 2.0,
+        );
+        for (final label in labels) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.text(label),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+          expect(
+            paragraph.size.height,
+            lessThan(paragraph.preferredLineHeight * 1.5),
+            reason: '$label takes one line',
+          );
+        }
+        expect(
+          switchRect().height,
+          lessThanOrEqualTo(atOne * FormMetrics.datePickerCountMaxTextScale),
+        );
+
+        await tap(tester, several());
+        final body = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        final position = tester
+            .state<ScrollableState>(
+              find.ancestor(of: gridDay(d(2026, 9, 30)), matching: body).first,
+            )
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        final footer = tester.getRect(
+          find
+              .ancestor(
+                of: find.byType(FormActionRow),
+                matching: find.byType(FormRowGroup),
+              )
+              .first,
+        );
+        expect(
+          tester.getRect(gridDay(d(2026, 9, 30))).bottom,
+          lessThanOrEqualTo(footer.top),
+        );
+      });
     }
   });
 }

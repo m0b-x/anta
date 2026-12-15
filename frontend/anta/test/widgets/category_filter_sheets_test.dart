@@ -2219,6 +2219,68 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(heights(), disabled);
       });
+
+      for (final textScale in const [1.0, 1.3]) {
+        testWidgets('at text scale $textScale a long saved name keeps its '
+            'row one line, so Update and Save as new do not move as the first '
+            'change arms them', (tester) async {
+          addTearDown(tester.view.reset);
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = const Size(360, 780);
+          seed(3);
+          const long = 'Weekday mornings at the gym before work with Maria';
+          await service.create(name: long, filters: tracked);
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('en'),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(textScale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () =>
+                        CalendarFilterSheet.show(context, filters: tracked),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tap(tester, find.text('open'));
+
+          ({Offset update, Offset save}) positions() => (
+            update: tester.getTopLeft(id(SemanticsIds.filterUpdateSaved)),
+            save: tester.getTopLeft(id(SemanticsIds.filterSave)),
+          );
+          expect(row(tester, SemanticsIds.filterSavedFilter).value, long);
+          final value = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.ancestor(
+                of: id(SemanticsIds.filterSavedFilter),
+                matching: find.byType(FormPickerRow),
+              ),
+              matching: find.text(long),
+            ),
+          );
+          expect(value.maxLines, 1);
+          expect(value.didExceedMaxLines, isTrue, reason: 'cut, not wrapped');
+          expect(updateRow(tester).onTap, isNull);
+          final before = positions();
+
+          await uncheckCategory(tester, 'Cat0');
+          expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+          expect(updateRow(tester).onTap, isNotNull);
+          expect(saveRow(tester).onTap, isNotNull);
+          expect(tester.takeException(), isNull);
+          expect(positions(), before);
+        });
+      }
     });
 
     testWidgets('at text scale 2.0 in German on a 360 × 780 phone nothing '
