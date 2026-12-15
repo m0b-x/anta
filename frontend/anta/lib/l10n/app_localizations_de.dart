@@ -152,6 +152,22 @@ class AppLocalizationsDe extends AppLocalizations {
   String get filterPresetUpdate => 'Auf aktuellen Filter aktualisieren';
 
   @override
+  String filterPresetUpdateNamed(String name) {
+    return '\"$name\" aktualisieren';
+  }
+
+  @override
+  String get filterPresetUpdateSaved => 'Gespeicherten Filter aktualisieren';
+
+  @override
+  String filterPresetUpdated(String name) {
+    return '\"$name\" aktualisiert';
+  }
+
+  @override
+  String get filterPresetSaveAsNew => 'Als neuen Filter speichern';
+
+  @override
   String get filterPresetDelete => 'Gespeicherten Filter löschen';
 
   @override

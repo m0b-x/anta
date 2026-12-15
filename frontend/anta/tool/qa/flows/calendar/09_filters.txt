@@ -37,11 +37,31 @@ expect id:filter-preset-qa-cal-preset-top "Highest, High" id:filter-preset-handl
 shot 09_saved_filters
 tap id:filter-preset-qa-cal-preset-top
 wait id:filter-apply
-# Read off the Saved filter row's bookmark, not the chip of the same name:
-# a node's id and its words cannot be asked together, and the bookmark is
-# the row's node that names the preset.
-expect id:filter-save 'Saved as "Top priority"'
+# The pick is the base: the Update row names it, words no chip carries (a
+# node's id and its words cannot be asked together). Nothing to update or
+# to save again while the draft is the preset.
+expect id:filter-saved-filter id:filter-update-saved id:filter-save 'Update "Top priority"'
 shot 09_filters_active
+# A change arms Update: one tap writes it into "Top priority" and keeps the
+# sheet open; the bar's Undo puts the old filter back, and the change is
+# turned off again so the draft is the preset once more.
+tap id:filter-priority
+wait id:filter-list-done
+tap id:filter-list-priority-3
+tap id:filter-list-done
+wait id:filter-update-saved
+tap id:filter-update-saved
+wait id:snackbar-undo
+expect 'Updated "Top priority"'
+shot 09_filter_updated
+tap id:snackbar-undo
+wait id:filter-apply
+tap id:filter-priority
+wait id:filter-list-done
+tap id:filter-list-priority-3
+tap id:filter-list-done
+wait id:filter-apply
+expect "Highest, High"
 # The seed's two presets are the chips above the Saved filter row: a chip
 # fills the draft in one tap, the way a pick in the list does.
 tap id:filter-saved-chip-1

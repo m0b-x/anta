@@ -171,7 +171,7 @@
   },
   "filterPresetSaved": "Saved as \"{name}\"",
   "@filterPresetSaved": {
-    "description": "Confirmation after saving a filter, and the tooltip once the current filter is already saved",
+    "description": "Confirmation after saving a filter",
     "placeholders": {
       "name": {
         "type": "String",
@@ -194,6 +194,34 @@
   "filterPresetUpdate": "Update to current filter",
   "@filterPresetUpdate": {
     "description": "Menu item that re-points a saved filter at what the calendar shows now"
+  },
+  "filterPresetUpdateNamed": "Update \"{name}\"",
+  "@filterPresetUpdateNamed": {
+    "description": "Filter sheet row that writes the changed filter into the saved filter the sheet started from",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Gym · Tracked"
+      }
+    }
+  },
+  "filterPresetUpdateSaved": "Update saved filter",
+  "@filterPresetUpdateSaved": {
+    "description": "The filter sheet's update row, disabled, while the sheet did not start from a saved filter"
+  },
+  "filterPresetUpdated": "Updated \"{name}\"",
+  "@filterPresetUpdated": {
+    "description": "Confirmation, with Undo, after the filter sheet updated a saved filter",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Gym · Tracked"
+      }
+    }
+  },
+  "filterPresetSaveAsNew": "Save as new filter",
+  "@filterPresetSaveAsNew": {
+    "description": "Filter sheet row that saves the current filter under a new name"
   },
   "filterPresetDelete": "Delete saved filter",
   "@filterPresetDelete": {

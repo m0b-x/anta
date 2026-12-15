@@ -153,6 +153,22 @@ class AppLocalizationsRo extends AppLocalizations {
   String get filterPresetUpdate => 'Actualizează la filtrul curent';
 
   @override
+  String filterPresetUpdateNamed(String name) {
+    return 'Actualizează „$name”';
+  }
+
+  @override
+  String get filterPresetUpdateSaved => 'Actualizează filtrul salvat';
+
+  @override
+  String filterPresetUpdated(String name) {
+    return '„$name” actualizat';
+  }
+
+  @override
+  String get filterPresetSaveAsNew => 'Salvează ca filtru nou';
+
+  @override
   String get filterPresetDelete => 'Șterge filtrul salvat';
 
   @override

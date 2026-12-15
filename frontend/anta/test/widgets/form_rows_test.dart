@@ -1025,6 +1025,41 @@ void main() {
         expect(data.hasAction(SemanticsAction.tap), enabled);
       }
     });
+
+    testWidgets('a single-line action row ellipsizes a long label and keeps '
+        'the height of a short one', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<double> heightOf(String label) async {
+        await tester.pumpWidget(
+          host(
+            FormActionRow(
+              glyph: Icons.sync_rounded,
+              label: label,
+              identifier: 'row',
+              singleLine: true,
+              onTap: () {},
+            ),
+          ),
+        );
+        return tester.getSize(find.bySemanticsIdentifier('row')).height;
+      }
+
+      const long =
+          'Update "Every training session that I missed in the last season"';
+      final short = await heightOf('Update');
+      final tall = await heightOf(long);
+
+      expect(tall, short);
+      final text = find.text(long);
+      expect(tester.widget<Text>(text).maxLines, 1);
+      expect(
+        tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
   group('shared chrome and read rows', () {
     Widget page(Widget child, {double width = 412}) => MediaQuery(

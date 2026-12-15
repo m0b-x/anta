@@ -910,6 +910,7 @@ abstract final class SemanticsIds {
   static const String filterApply = 'filter-apply';
   static const String filterSavedFilter = 'filter-saved-filter';
   static const String filterSave = 'filter-save';
+  static const String filterUpdateSaved = 'filter-update-saved';
 
   /// The saved-filter chips above the Saved filter row, by slot from 0: a
   /// preset's id would tie a flow to one seed, and its name is the person's.

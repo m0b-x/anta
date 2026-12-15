@@ -343,7 +343,7 @@ abstract class AppLocalizations {
   /// **'Save filter'**
   String get filterPresetSave;
 
-  /// Confirmation after saving a filter, and the tooltip once the current filter is already saved
+  /// Confirmation after saving a filter
   ///
   /// In en, this message translates to:
   /// **'Saved as \"{name}\"'**
@@ -372,6 +372,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update to current filter'**
   String get filterPresetUpdate;
+
+  /// Filter sheet row that writes the changed filter into the saved filter the sheet started from
+  ///
+  /// In en, this message translates to:
+  /// **'Update \"{name}\"'**
+  String filterPresetUpdateNamed(String name);
+
+  /// The filter sheet's update row, disabled, while the sheet did not start from a saved filter
+  ///
+  /// In en, this message translates to:
+  /// **'Update saved filter'**
+  String get filterPresetUpdateSaved;
+
+  /// Confirmation, with Undo, after the filter sheet updated a saved filter
+  ///
+  /// In en, this message translates to:
+  /// **'Updated \"{name}\"'**
+  String filterPresetUpdated(String name);
+
+  /// Filter sheet row that saves the current filter under a new name
+  ///
+  /// In en, this message translates to:
+  /// **'Save as new filter'**
+  String get filterPresetSaveAsNew;
 
   /// Menu item and confirmation title for deleting a saved filter
   ///

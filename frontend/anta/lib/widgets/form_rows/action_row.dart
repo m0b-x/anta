@@ -15,6 +15,11 @@ class FormActionRow extends FormDividedRow {
   /// where the label alone does not say which group grows.
   final String? semanticsLabel;
 
+  /// Keeps the label on one line with an ellipsis: for a label that carries
+  /// a name the user wrote, where a second line would make the row's height
+  /// depend on which name it shows.
+  final bool singleLine;
+
   /// The glyph trails the label instead of leading it.
   final bool _trailingGlyph;
 
@@ -29,6 +34,7 @@ class FormActionRow extends FormDividedRow {
     this.destructive = false,
     this.identifier,
     this.dividerIndent = FormMetrics.dividerIndentGlyph,
+    this.singleLine = false,
   }) : expanded = null,
        semanticsLabel = null,
        _trailingGlyph = false;
@@ -47,6 +53,7 @@ class FormActionRow extends FormDividedRow {
     this.identifier,
   }) : destructive = false,
        dividerIndent = FormMetrics.dividerIndentTitle,
+       singleLine = false,
        _trailingGlyph = true;
 
   @override
@@ -59,6 +66,7 @@ class FormActionRow extends FormDividedRow {
         label: label,
         labelColor: color,
         labelWeight: FontWeight.w500,
+        wrap: !singleLine,
       ),
     );
     final row = ConstrainedBox(
