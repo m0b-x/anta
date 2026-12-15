@@ -114,6 +114,7 @@ Chain: `references/schema-lineage.md`. Rules for every version:
 - One JSON blob (`SettingsKeys.calendarGridFilters`); event axes apply in `_visibleEvents`, day-dependent ones via `hasOccurrenceAxis`.
 - Filters are render-time only: a filtered event still occurs, exports and counts. Layers gate `cellStyleForUtcDay`, zero `monthNetFor`.
 - `_applyFilters` is the one dispatch-and-write funnel; `_onChangeCalendarFilters` records `_filters` **before** the loaded guard.
+- The Filters sheet's Update writes to **the base** — an id in the State, never persisted, none when the sheet opened on no filters; its Undo only undoes: the old lens onto the live row, nothing when the row or the service instance of the tap is gone.
 - `panelShowsAll` has no chip, survives `cleared()`. The agenda inherits **only** `hiddenCategoryIds`.
 
 ## Holidays and fasting
@@ -131,6 +132,7 @@ Chain: `references/schema-lineage.md`. Rules for every version:
 - **Never back-project the anchor** (`retroactive` = `_beforeStart`); `RecurrenceCodec` is the one encoding; `endDate` is enforced in `occursOn`.
 - `RecurrenceFormatter.countLabel` is the one count entry point.
 - Dates via `CalendarDatePickerSheet`, never `showDatePicker`; times via `TimePadSheet.pick`, never `showTimePicker`; formatters honour `alwaysUse24HourFormat`.
+- A single date is answered by a day tap alone: the wheel returns to the grid unless `SettingsKeys.datePickerWheelSetsDate` is on, and the sheet reads that after opening — never an await before the route. The picker's State reads `_mode`, never `widget.mode`, for what it currently is (`pickOneOrSeveral` changes it in place).
 - Linked notes via `NoteRepository.getNotesByIds([id])`, never `getNoteById`.
 
 ## Presence, skips, occurrences

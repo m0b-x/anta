@@ -8203,3 +8203,62 @@ by its length in days.
   ES–FX, §11.3 the spec, §11.4 the must-not-change list, §11.6 as built
   with every review finding and its answer); the look is
   `docs/calendar-checks-specs/timeframes.md`.
+
+## Addendum (2026-12-15): easier picks — saved filters, the date wheel, several dates
+
+Asked for "UI easier to use with fewer clicks" in three places (issue
+#8). Each decision names what was not taken.
+
+**The Filters sheet**
+
+- **A · Two rows in the sheet.** Under the saved-filter chips: Update
+  "{name}" and Save as new filter, always there, disabled rather than
+  hidden. Not a menu on Apply (one more tap on every such Apply), not a
+  long press on a chip (nobody finds it).
+- **B · The base lives while the sheet is open.** Update writes to the
+  saved filter the sheet opened on, or the one last picked in it. A sheet
+  opened later on the changed filters has none — the owner's rule: change
+  and close, and it is no longer that filter. Not stored: a remembered
+  base would let a filter built days later overwrite one by accident.
+- **C · Reset, "No filter" and an open on no filters mean no base.** Not
+  kept through a Reset: what is built after it is a new filter.
+- **D · Update is one tap with an Undo, and only writes the saved
+  filter.** Not a confirmation dialog (a tap more, every time); not
+  "update and apply" (the sheet is draft-and-Apply, and a button that
+  also closes it would be the one exception).
+- **E · Save as new replaces the bookmark icon** on the Saved filter
+  row: one labelled action. Not both, which would be two doors to one
+  act.
+- **F · Update stays enabled when the draft equals another saved
+  filter**, as the list's own Update does. Not blocked: two filters on
+  one lens were always allowed.
+
+**The date picker**
+
+- **H · The wheel returns to the grid.** In a single-date pick its Apply
+  shows the month with the day marked and ringed once; a tap confirms.
+  Not navigation alone: the mark is what says where the wheel landed.
+- **I · Set-and-close is a setting, off** (Calendar settings → Events),
+  for every single-date pick. Not a setting of the event form alone: the
+  behaviour is the sheet's, and one picker that behaved two ways by
+  caller would have to be learned twice.
+- **L · Several dates on the first pick is a switch in the picker**, on
+  the Date row of a one-time event with one date. Not the multi sheet
+  for every pick (one date would cost a tap more), not a long press on a
+  day.
+- **M · Back to One date keeps the earliest day.** Not a disabled
+  segment while several are picked: a control that does nothing reads as
+  broken.
+
+**The cue**
+
+- **Q · One pulse with a halo, once**, when a confirming button first
+  becomes usable: the dates sheet's Save at the first pick, the event
+  form's Save at the first title. Never on a form that opened saveable,
+  nothing under reduced motion. Not a repeating or attention-holding
+  animation, and not on the range pickers' Apply (left for a later ask).
+
+No schema step, no backup or sync field; one settings key
+(`date_picker_wheel_sets_date`). The anatomy is in
+`.claude/skills/calendar-events/references/subsystems.md` (§ Grid filters
+and presets; § Recurrence, dates, times; § Event editor and sub-sheets).

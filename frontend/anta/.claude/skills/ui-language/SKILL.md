@@ -35,6 +35,7 @@ Around them: a bar reads `AppBarMetrics` (48 dp toolbar, 22 px glyphs, a 17 / 50
 | `lib/widgets/content_rows.dart` | `ContentRowShell`, the browser's rows — never mixed into a form group (`references/row-primitives.md`) |
 | `lib/widgets/settings_reorder.dart` | `ReorderHandle`, the shared reorder chrome (`references/row-primitives.md`) |
 | `lib/widgets/value_change_highlight.dart` | `ValueChangeHighlight` — flashes the row a picker just wrote to |
+| `lib/widgets/ready_cue.dart` | `ReadyCue` — one pulse with a halo the first time a confirming button becomes usable; never on a surface that opened ready, once per State, nothing under reduced motion (`ReadyCueMetrics`) |
 | `lib/constants/app_bar_metrics.dart` | `AppBarMetrics`, the bars' geometry (`references/metrics.md`) |
 | `lib/constants/alarm_metrics.dart` | `AlarmMetrics`, the takeover page's numbers (`references/metrics.md`) |
 | `lib/widgets/alarm_ground.dart` | `AlarmGround`, the takeover page's ground (`references/metrics.md`) |
