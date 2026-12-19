@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-19: a calendar setting "where we could set sev
 
 D1–D12 are the owner's answers of that day to twelve lettered questions. D13–D32 were taken by the lead for the cases those leave open; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 groups and owners, §4.3 the shared date, §4.4 the shared filter, §4.5 the Overview's own filter, §4.6 editing links, §4.7 the surfaces, §4.8 every case) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred.
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 groups and owners, §4.3 the shared date, §4.4 the shared filter, §4.5 the Overview's own filter, §4.6 editing links, §4.7 the surfaces, §4.8 every case) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 The look (§10.1 pass A's decisions, §10.2 the page, §10.3 the link sheet, §10.4 the mark, §10.5 words and ids).
 
 ## 1. How to run this
 
@@ -241,3 +241,108 @@ Nothing is retired: no widget and no constant exists twice after this.
 - Checks narrowing by linked categories (D5's second option).
 - The same span on every page (D4), Also show travelling (D12), the date kept across restarts (D20).
 - A payload version for saved views (D29).
+
+## 10. The look
+
+Specified by the `designer` on 2026-12-19 from real-font renders (light and dark, en / de / ro, scale 1.0 / 1.3 / 2.0), before the build. The lettered rows are its defaults, the owner's to overturn in one line each; **his answers are pending** — A reads D31 differently and needs his yes. Every value is an existing `FormMetrics` / `RowMetrics` name unless it is called new; tolerance ±1 dp.
+
+### 10.1 Decisions of the look, pass A (S3, S6)
+
+| # | Decision | Not taken |
+| --- | --- | --- |
+| A | The mark sits inside the page title, after the name and before the ▾, on all four pages. | Beside each shared control, D31's wording: two places per page, a new 48 dp target inside template-measured navs, three different navs on the Overview |
+| B | The mark is `Icons.link_rounded`, 18 dp, `onSurfaceVariant`. | `primary`, which reads as "a filter is on" |
+| C | The mark's tap is the title's own menu: a page sharing a part carries a caption, and a Linked views row ends the pages. | A separate 48 dp button with a sheet of its own |
+| D | The menu's Linked views row exists only while the page is linked. | Always there: it would change today's menu |
+| E | A link is named with words, "Calendar and Overview". | A ⇄ between the names: a text arrow risks Android's fallback fonts |
+| F | The two pages are picked as four check rows; a row that cannot be picked is disabled and the caption under the group says why. | Two menu rows "Link … with …": four taps, the reasons hidden in menus |
+| G | A new link starts with both parts ticked. | Neither ticked |
+| H | The sheet is fixed at `FormMetrics.sheetHeightFactor`; the Start-with rows appear below the finger and nothing scrolls to them, the preset making an unseen pick safe. | A content-tall sheet, whose header would rise; an automatic scroll |
+| I | With six links, Add link is disabled and its second line says why. | The reason in the intro's place |
+| J | Remove link asks first. | Removing at once with an undo snackbar |
+| K | The parts are headed "Share" / "Gemeinsam" / "În comun". | "Teilen" / "Partajează", cloud sharing's words |
+| L | Every link row leads with the link glyph in `primary`. | No glyph |
+| M | When both sides filter, Start with is preset to the side holding the Calendar, otherwise the Overview's: the future owner. | The side picked first |
+| N | An edit that changed nothing: Save stays enabled and returns nothing, as the digest editor does. | Save disabled until something changes |
+
+### 10.2 Linked views page (S3)
+
+- Route: `Scaffold` on `pageGround`, `SettingsAppBar(title: linkedViewsTitle, identifier: settingsBarLinkedViews)`, `SafeArea(top: false)`, a spinner while loading — `CalendarReportSettingsPage`'s shape.
+- Body: `SettingsSectionList(query: SettingsQuery.empty)` with one section: icon `link_rounded`, title `linkedViewsSection`, no `id` (it does not fold).
+- Intro: `Padding(FormMetrics.settingsRowPadding.copyWith(bottom: FormMetrics.settingsRowVerticalPadding), Text(linkedViewsIntro))` in the kit's caption role. The kit draws an `intro:` with no inset; the fasting and sharing pages pad theirs this way.
+- Link row: `SettingsEntry(title: linkPair(a, b), description: parts, identifier: linkedViewsLink('a-b'))` built as `ListTile(leading: Icon(link_rounded, primary), title, subtitle, trailing: Icon(chevron_right_rounded))`, its tap opening the sheet for editing. Rows in enum-pair order. 62 dp at 1.0, 73 at 1.3, 140 at de 2.0 where the names wrap.
+- Add link: `SettingsEntry(title: linkedViewsAdd, identifier: linkedViewsAdd)` as a `ListTile` — a `FormActionRow` would put its label 4 dp left of the kit's titles. Leading `Icon(add_rounded, primary)`, title `primary` w500, 48 dp. With six links: `enabled: false` and the subtitle `linkedViewsAllLinked` set to `onSurfaceVariant`, so the reason stays at full strength (62 dp).
+- Empty: the intro over Add link, nothing else.
+- The entry on Calendar settings: a `SettingsEntry` after `_reportEntry` — title `linkedViewsTitle`, description `linkedViewsDescription`, keywords (the part names and "link"), identifier `calendarSettingsLinkedViewsOpen`, `_reportEntry`'s `ListTile` shape with `Icons.link_rounded`.
+
+### 10.3 Link sheet (S3)
+
+- Shape, `DigestEditorSheet`'s: `showModalBottomSheet(isScrollControlled, enableDrag: false, showDragHandle: false, transparent, elevation 0)` → `FormSheetSemanticsRefresh` → `FractionallySizedBox(heightFactor: FormMetrics.sheetHeightFactor)` → `FormSheetFrame`. Body: `Expanded(hairline.watch(Semantics(identifier: linkSheetBody, SingleChildScrollView(padding: LTRB(groupInset, bodyTop, groupInset, bodyBottom + max(viewInsets, viewPadding))))))`. The sheet joins `sheet_bottom_clearance_test.dart`.
+- Header: `FormSheetHeader` — ✕ (`close_rounded`, tooltip `cancel`, `linkSheetClose`), title `linkSheetNew` or `linkSheetEdit`, `stackTitleAtLargeText: true`, `trailingInset: headerActionInset`, trailing `FormHeaderTextButton(save, identifier: linkSheetSave)`. Save's `onPressed` is null until two pages and one effective part are picked, and its `semanticsHint` names what it waits for (`linkSheetPickTwo`, `linkSheetPickOne`, `linkSheetPickPart`). ✕, back, the barrier and drag reach one `_leave()`, which asks (`AppDialogs.confirmDiscard`) only when the draft differs from its start: pages, parts, the Start-with pick.
+- A new link, top to bottom:
+  1. `FormSectionLabel(linkSheetPages)`.
+  2. `FormRowGroup(trailingGap: false)` of four `FormCheckRow`s with the view menu's glyphs (`calendar_month_rounded`, `grid_view_rounded`, `bar_chart_rounded`, `fact_check_rounded`), identifier `linkSheetPage(name)`. A row is disabled when two others are ticked, or one page is ticked and this pair is already linked, or nothing is ticked and this page is linked with all three others. A ticked row is never disabled.
+  3. A `FormCaptionSlot` over every pages caption of the locale, its child `Semantics(identifier: linkSheetPagesCaption)` around `FormCaption(padding: groupCaptionPadding)`. Nothing ticked: `linkSheetPickTwo`, or `linkSheetLinkedWithAll(pages)` when a row is disabled. One ticked: `linkSheetPickOne`, or `linkSheetAlreadyLinked(page, pages)` when a row is disabled. Two: `linkSheetTwoPages`.
+  4. `SizedBox(RowMetrics.groupGap)`.
+- Editing replaces 1–4 with `FormRowGroup([FormReadTitleRow(leading: FormGlyph(link_rounded), title: linkPair)])`, identifier `linkSheetPair`.
+- Both modes continue:
+  5. `FormSectionLabel(linkSheetShare)`.
+  6. `FormRowGroup(trailingGap: false)` of two `FormCheckRow`s. Filters (`filter_alt_outlined`, `linkSheetShareFilters`) is disabled and drawn unticked while Checks is picked; the draft keeps the wish, so unticking Checks brings it back, and Save never writes Filters with Checks. Period: `date_range_outlined`, `linkSheetSharePeriod`.
+  7. A `FormCaptionSlot` (`linkSheetShareCaption`), always present, sized to its longest candidate (26 dp at 1.0, 116 dp at de 2.0). Fewer than two pages: `linkSheetBothWays`. No part ticked: `linkSheetPickPart`. Otherwise `linkSheetChecksPeriodOnly` and a space when Checks is a side, then `linkSheetNoOtherPage` or `linkSheetAlsoJoins(list)` — the list is `linkSheetJoinedPage(page, inlineParts)` joined with ", " over the pages that would share a part through the chain without being one of the two.
+  8. Only when Filters is effective and saving would join sides whose filters differ (D10): `SizedBox(groupGap)`, `FormSectionLabel(linkSheetStartWith)`, `FormRowGroup(trailingGap: false)` of two `FormCheckRow(exclusive: true)`, 62 dp, no glyph, identifier `linkSheetStartWith(ownerPage)`. A row's label names its side (one page, or its pages joined with ", " and `linkPair` for the last two); its caption is `calendar_filter_summary`'s words or `linkSheetNoFilters`. The side holding the first page in enum order comes first; the preset is the side that filters, and M when both do.
+  9. Only when editing: `SizedBox(groupGap)`, then `FormRowGroup(trailingGap: false, [FormActionRow(glyph: link_off_rounded, label: linkSheetRemove, destructive: true, identifier: linkSheetRemove)])`. Its tap blurs, then `AppDialogs.confirm(title: linkRemoveConfirmTitle, content: linkRemoveConfirmBody(pair), confirmText: l10n.remove, isDestructive: true, icon: link_off_rounded, confirmIdentifier: linkSheetRemoveConfirm)`; a yes pops the sheet with a removed result.
+- Fit: every state fits unscrolled at en 1.0 (body 647.6 dp). At de 2.0 the header stacks (body 588.6 dp) and the body scrolls, Save staying in the header. Check rows 48 dp, Start-with rows 62 dp.
+
+### 10.4 The link mark (S6)
+
+- `CalendarViewMenu`'s title row, while linked: `Flexible(Text)`, `SizedBox(width: CalendarViewMenu.linkMarkGap)` (new, 4), `Icon(Icons.link_rounded, size: CalendarViewMenu.linkMarkSize, color: onSurfaceVariant)` (new, 18), then the ▾. Only the name ellipsizes. The two statics sit beside `glyphSize` and `titlePadding`. The title is 22 dp wider at every scale: 58 dp of chrome against 36.
+- Input: a new optional `links` parameter (the linked pages and their parts). Null or empty builds today's tree; the guide never passes it.
+- Semantics: as today, plus `value: calendarViewLinked` while linked. The label stays the page's name, so the route name does not change; the icon has no node.
+- The menu: a page sharing a part with this one, through its filter or its period group, gets `caption: calendarViewLinkedCaption(parts)`; the current page's row gets none. After the pages come a `PopupMenuDivider(AppTheme.menuDividerHeight)` and `_LinkedViewsChoice` — `FormMenuItemRow(identifier: calendarViewLinkedViews, icon: link_rounded, label: linkedViewsTitle)` — which opens Linked views. On the Calendar the order is pages, Linked views, the formats group. Caption rows grow per `FormMetrics.menuCaptionRowVerticalPadding`.
+- Room at 360 dp: the marked title is whole at every scale in en, de and ro on the Calendar (three actions), the Report and Checks (two), and the Overview with three actions (25 dp spare at de 2.0). The Overview's title needs the name's width + 58 dp from x = 8, so its bar holds at most three 48 dp actions.
+
+### 10.5 Words and ids of pass A
+
+Reused: `save`, `cancel`, `remove`, the four page names. A string that names a page takes the page's own key or matches its value.
+
+| Key | en | de | ro |
+| --- | --- | --- | --- |
+| `linkedViewsTitle` | Linked views | Verknüpfte Ansichten | Vizualizări legate |
+| `linkedViewsDescription` | Shared filters or period for calendar pages | Gemeinsame Filter oder Zeitraum für Kalenderseiten | Filtre sau perioadă comune pentru paginile calendarului |
+| `linkedViewsSection` | Links | Verknüpfungen | Legături |
+| `linkedViewsIntro` | Linked pages share their filters, their period or both. A change on either page shows on the other. | Verknüpfte Seiten haben dieselben Filter, denselben Zeitraum oder beides. Eine Änderung auf einer Seite zeigt sich auf der anderen. | Paginile legate au în comun filtrele, perioada sau ambele. O schimbare pe o pagină se vede și pe cealaltă. |
+| `linkPair(first, second)` | {first} and {second} | {first} und {second} | {first} și {second} |
+| `linkPartFilters` | Filters | Filter | Filtre |
+| `linkPartPeriod` | Period | Zeitraum | Perioadă |
+| `linkPartsBoth` | Filters · Period | Filter · Zeitraum | Filtre · Perioadă |
+| `linkPartFiltersInline` | filters | Filter | filtre |
+| `linkPartPeriodInline` | period | Zeitraum | perioadă |
+| `linkPartsBothInline` | filters and period | Filter und Zeitraum | filtre și perioadă |
+| `linkedViewsAdd` | Add link | Verknüpfung hinzufügen | Adaugă o legătură |
+| `linkedViewsAllLinked` | Every pair of pages is linked. | Alle Seitenpaare sind verknüpft. | Toate perechile de pagini sunt legate. |
+| `linkSheetNew` | New link | Neue Verknüpfung | Legătură nouă |
+| `linkSheetEdit` | Edit link | Verknüpfung bearbeiten | Editează legătura |
+| `linkSheetPages` | Pages | Seiten | Pagini |
+| `linkSheetPickTwo` | Pick two pages. | Wähle zwei Seiten. | Alege două pagini. |
+| `linkSheetPickOne` | Pick one more page. | Wähle noch eine Seite. | Mai alege o pagină. |
+| `linkSheetPickPart` | Tick Filters or Period. | Wähle Filter oder Zeitraum. | Bifează Filtre sau Perioadă. |
+| `linkSheetAlreadyLinked(page, pages)` | Linked with {page} already: {pages}. | Schon mit {page} verknüpft: {pages}. | Deja legate cu {page}: {pages}. |
+| `linkSheetLinkedWithAll(pages)` | Linked with every page already: {pages}. | Schon mit allen Seiten verknüpft: {pages}. | Deja legate cu toate paginile: {pages}. |
+| `linkSheetTwoPages` | A link joins two pages. | Eine Verknüpfung verbindet zwei Seiten. | O legătură unește două pagini. |
+| `linkSheetShare` | Share | Gemeinsam | În comun |
+| `linkSheetBothWays` | A change on either page shows on the other. | Eine Änderung auf einer Seite zeigt sich auf der anderen. | O schimbare pe o pagină se vede și pe cealaltă. |
+| `linkSheetChecksPeriodOnly` | Checks shares the period only. | Checks hat nur den Zeitraum gemeinsam. | Verificări are în comun doar perioada. |
+| `linkSheetNoOtherPage` | No other page joins. | Keine weitere Seite kommt dazu. | Nicio altă pagină nu se alătură. |
+| `linkSheetAlsoJoins(pages)` | Also joins {pages}. | Verbindet auch {pages}. | Leagă și {pages}. |
+| `linkSheetJoinedPage(page, parts)` | {page} ({parts}) | {page} ({parts}) | {page} ({parts}) |
+| `linkSheetStartWith` | Start with the filters of | Filter übernehmen von | Preia filtrele de la |
+| `linkSheetNoFilters` | No filters | Keine Filter | Fără filtre |
+| `linkSheetRemove` | Remove link | Verknüpfung entfernen | Elimină legătura |
+| `linkRemoveConfirmTitle` | Remove this link? | Diese Verknüpfung entfernen? | Elimini această legătură? |
+| `linkRemoveConfirmBody(pair)` | {pair} stop sharing. Each page keeps what it shows now. | {pair} sind nicht mehr verknüpft. Jede Seite behält, was sie gerade zeigt. | {pair} nu mai sunt legate. Fiecare pagină păstrează ce arată acum. |
+| `calendarViewLinked` | Linked | Verknüpft | Legată |
+| `calendarViewLinkedCaption(parts)` | Linked · {parts} | Verknüpft · {parts} | Legată · {parts} |
+
+`SemanticsIds`, new: `calendarSettingsLinkedViewsOpen` (`calendar-settings-linked-views-open`), `settingsBarLinkedViews` (`settings-bar-linked-views`), `linkedViewsAdd` (`linked-views-add`), `linkedViewsLink(pair)` (`linked-views-link-<a>-<b>`, enum order), `linkSheetClose`, `linkSheetSave`, `linkSheetBody`, `linkSheetPage(page)` (`link-sheet-page-<page>`), `linkSheetPair`, `linkSheetPagesCaption`, `linkSheetShareFilters`, `linkSheetSharePeriod`, `linkSheetShareCaption`, `linkSheetStartWith(page)` (`link-sheet-start-with-<owner page of the side>`), `linkSheetRemove`, `linkSheetRemoveConfirm`, `calendarViewLinkedViews` (`calendar-view-linked-views`).
+
+For the `design-reviewer` after the build: each of the four bars linked and unlinked over en / de / ro × 1.0 / 1.3 / 2.0, light and dark, the unlinked ones pixel-identical to the committed goldens; the page in its three states; every sheet state at de 2.0 dark, with the three the designer did not draw (one page ticked with an already-linked page disabled, the Remove confirm, the Calendar's menu with the formats group under the Linked views row); the sheet's clearance with 3-button navigation. Device-only: ro diacritics and "·" in Roboto on the phone.
