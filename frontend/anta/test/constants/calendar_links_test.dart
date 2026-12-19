@@ -94,6 +94,41 @@ void main() {
       expect(CalendarLinks.epoch, epoch + 1);
     });
 
+    test('resetConfiguration with nothing configured is a no-op: the epoch '
+        'stays', () {
+      final epoch = CalendarLinks.epoch;
+
+      CalendarLinks.resetConfiguration();
+      CalendarLinks.configure(CalendarViewLinks.none);
+
+      expect(CalendarLinks.epoch, epoch);
+    });
+
+    test('a change of the filters part alone clears the dates; the moved '
+        'page carries its date over it', () {
+      CalendarLinks.configure(calendarAndOverview);
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2027, 3);
+      final overviewPage = follow(overview);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+      year(overviewPage, 2027, arrival: true);
+      final epoch = CalendarLinks.epoch;
+
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, overview, filters: true, period: true),
+        ]),
+      );
+      expect(CalendarLinks.epoch, epoch + 1);
+      expect(CalendarLinks.dateOf(calendar), isNull);
+      expect(CalendarLinks.stampOf(calendar), 0);
+
+      expect(grid.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(calendar), day(2027, 3, 19));
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+    });
+
     test('a group shares one date: links chain (D16)', () {
       CalendarLinks.configure(
         CalendarViewLinks.of([
@@ -159,13 +194,141 @@ void main() {
       expect(CalendarLinks.stampOf(overview), 0);
     });
 
-    test('A fresh page opens after a move: it adopts', () {
+    test('A fresh page opens after a move: it adopts; a stored loose period '
+        'gives way to the unit holding the date', () {
       CalendarLinks.configure(calendarAndOverview);
       final grid = follow(calendar)..arrive();
       month(grid, 2026, 12, arrival: true);
       month(grid, 2027, 3);
+      final stamp = CalendarLinks.stampOf(calendar);
 
       expect(follow(overview).arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+
+      // The Overview's stored Last 90 days, recorded before it arrives.
+      final overviewPage = follow(
+        overview,
+      )..shows(day(2026, 9, 21), day(2026, 12, 19), arrival: true, loose: true);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+      year(overviewPage, 2027, arrival: true);
+
+      expect(CalendarLinks.dateOf(overview), day(2027, 3, 19));
+      expect(CalendarLinks.stampOf(overview), stamp);
+      expect(overviewPage.arrive(), const LinkedDateStay());
+    });
+
+    test('Today pressed where the page\'s home is a unit that does not hold '
+        'today: still home for everybody; the home is shown as an arrival '
+        'and moves no date', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, overview, period: true),
+          CalendarViewLink(overview, report, period: true),
+        ]),
+      );
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2027, 3);
+      final overviewPage = follow(overview);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+      year(overviewPage, 2027, arrival: true);
+      final reportPage = follow(report);
+      expect(reportPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+      month(reportPage, 2027, 3, arrival: true);
+
+      // The Report's home is Last month: November, which does not hold
+      // today.
+      reportPage.wentHome();
+      month(reportPage, 2026, 11, arrival: true);
+
+      expect(CalendarLinks.dateOf(report), isNull);
+      expect(grid.arrive(), const LinkedDateGoHome());
+      expect(overviewPage.arrive(), const LinkedDateGoHome());
+      expect(reportPage.arrive(), const LinkedDateStay());
+    });
+
+    test('A page steps back onto the unit holding today: the date is none; '
+        'the others go home, the Overview back to its Last 90 days '
+        '(D33)', () {
+      CalendarLinks.configure(calendarAndOverview);
+      final overviewPage = follow(overview)..arrive();
+      overviewPage.shows(
+        day(2026, 9, 21),
+        day(2026, 12, 19),
+        arrival: true,
+        loose: true,
+      );
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2027, 3);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+      year(overviewPage, 2027, arrival: true);
+
+      month(grid, 2027, 2);
+      month(grid, 2026, 12);
+
+      expect(CalendarLinks.dateOf(calendar), isNull);
+      expect(overviewPage.arrive(), const LinkedDateGoHome());
+      overviewPage.shows(
+        day(2026, 9, 21),
+        day(2026, 12, 19),
+        arrival: true,
+        loose: true,
+      );
+      final stamp = CalendarLinks.stampOf(calendar);
+      expect(overviewPage.arrive(), const LinkedDateStay());
+      expect(grid.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.stampOf(calendar), stamp);
+    });
+
+    test('The day of a stored date arrives: the date is today, so it is '
+        'none from then on and follows the clock', () {
+      CalendarLinks.configure(calendarAndOverview);
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      grid.picked(day(2026, 12, 21));
+      final overviewPage = follow(overview);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2026, 12, 21)));
+      year(overviewPage, 2026, arrival: true);
+      final stamp = CalendarLinks.stampOf(calendar);
+
+      now = DateTime(2026, 12, 21, 8);
+
+      // Settled without a move: a page that saw it adopts nothing.
+      expect(overviewPage.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(calendar), isNull);
+      expect(CalendarLinks.stampOf(calendar), stamp);
+      // A page that never saw it goes home.
+      expect(follow(overview).arrive(), const LinkedDateGoHome());
+
+      // Tapping the day is tapping today: nothing moves.
+      grid.picked(day(2026, 12, 21));
+      expect(CalendarLinks.stampOf(calendar), stamp);
+
+      // The date follows the clock: a step keeps the new today's place.
+      month(grid, 2027, 1);
+      expect(CalendarLinks.dateOf(calendar), day(2027, 1, 21));
+    });
+
+    test('A page sits on its opening default and another route is pushed '
+        'over it and popped: nothing is reported; the default moves nobody, '
+        'opened or revealed', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, report, period: true),
+        ]),
+      );
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      // The Report's stored March 2025.
+      final reportPage = follow(report)..arrive();
+      month(reportPage, 2025, 3, arrival: true);
+
+      expect(reportPage.arrive(), const LinkedDateStay());
+      expect(grid.arrive(), const LinkedDateStay());
+      expect(reportPage.arrive(), const LinkedDateStay());
+
+      expect(CalendarLinks.dateOf(calendar), isNull);
+      expect(CalendarLinks.stampOf(calendar), 0);
     });
 
     test('Today pressed on one page: the date is none and every page of the '
@@ -185,7 +348,7 @@ void main() {
       year(overviewPage, 2027, arrival: true);
 
       grid.wentHome();
-      month(grid, 2026, 12);
+      month(grid, 2026, 12, arrival: true);
 
       expect(CalendarLinks.dateOf(calendar), isNull);
       expect(overviewPage.arrive(), const LinkedDateGoHome());
@@ -234,14 +397,75 @@ void main() {
       final grid = follow(calendar)..arrive();
       month(grid, 2026, 12, arrival: true);
       month(grid, 2101, 1);
+      final stamp = CalendarLinks.stampOf(calendar);
 
       expect(overviewPage.arrive(), LinkedDateAdopt(day(2101, 1, 19)));
       year(overviewPage, 2100, arrival: true);
       expect(CalendarLinks.dateOf(overview), day(2101, 1, 19));
+      expect(CalendarLinks.stampOf(overview), stamp);
 
       // Revealed again with nothing new: the clamp is never written back.
       expect(overviewPage.arrive(), const LinkedDateStay());
       expect(CalendarLinks.dateOf(overview), day(2101, 1, 19));
+      expect(CalendarLinks.stampOf(overview), stamp);
+
+      // Nor across a links edit: the date it held comes back, not 2100.
+      CalendarLinks.configure(
+        calendarAndOverview.withLink(
+          CalendarViewLink(calendar, overview, filters: true, period: true),
+        ),
+      );
+      expect(overviewPage.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(overview), day(2101, 1, 19));
+      expect(overviewPage.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(overview), day(2101, 1, 19));
+    });
+
+    test('A mode change on a clamped page is passed as an arrival and '
+        'leaves the date alone (D24)', () {
+      CalendarLinks.configure(calendarAndOverview);
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2101, 1);
+      final stamp = CalendarLinks.stampOf(calendar);
+      final overviewPage = follow(overview);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2101, 1, 19)));
+      year(overviewPage, 2100, arrival: true);
+
+      // Year to Month mode: January 2101 is out of reach too, so the page
+      // shows its last month, clamped.
+      expect(overviewPage.date, day(2101, 1, 19));
+      month(overviewPage, 2100, 12, arrival: true);
+      // And back to Year.
+      year(overviewPage, 2100, arrival: true);
+
+      expect(CalendarLinks.dateOf(overview), day(2101, 1, 19));
+      expect(CalendarLinks.stampOf(overview), stamp);
+      expect(overviewPage.arrive(), const LinkedDateStay());
+    });
+
+    test('The links are edited while the Overview sits clamped on its last '
+        'year: the Overview puts back the date it held, not its clamp '
+        '(D24)', () {
+      CalendarLinks.configure(calendarAndOverview);
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2101, 6);
+      final overviewPage = follow(overview);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2101, 6, 19)));
+      year(overviewPage, 2100, arrival: true);
+
+      CalendarLinks.configure(
+        calendarAndOverview.withLink(
+          CalendarViewLink(overview, checks, period: true),
+        ),
+      );
+
+      // The Overview is revealed first: its date, not the year it shows.
+      expect(overviewPage.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(overview), day(2101, 6, 19));
+      expect(grid.arrive(), LinkedDateAdopt(day(2101, 6, 19)));
+      expect(follow(checks).arrive(), LinkedDateAdopt(day(2101, 6, 19)));
     });
 
     test('The Overview\'s mode, the Checks scale or the grid format changes: '
@@ -258,25 +482,27 @@ void main() {
       final stamp = CalendarLinks.stampOf(calendar);
 
       // The grid in Week: the week holding Friday March 19, Monday first.
-      grid.shows(day(2027, 3, 15), day(2027, 3, 21));
+      expect(grid.date, day(2027, 3, 19));
+      grid.shows(day(2027, 3, 15), day(2027, 3, 21), arrival: true);
       final checksPage = follow(checks);
       expect(checksPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
       checksPage.shows(day(2027, 3, 15), day(2027, 3, 21), arrival: true);
       // Week to year on Checks.
-      year(checksPage, 2027);
+      year(checksPage, checksPage.date!.year, arrival: true);
       final overviewPage = follow(overview);
       expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
       year(overviewPage, 2027, arrival: true);
       // Year to Month mode on the Overview.
-      month(overviewPage, 2027, 3);
+      final date = overviewPage.date!;
+      month(overviewPage, date.year, date.month, arrival: true);
 
       expect(CalendarLinks.dateOf(calendar), day(2027, 3, 19));
       expect(CalendarLinks.stampOf(calendar), stamp);
     });
 
     test('A link is made while a page sits on another month: dates are '
-        'cleared; the page revealed first reports what it shows and the '
-        'others follow', () {
+        'cleared; the first page revealed that the user had moved says where '
+        'it stands and the others follow', () {
       final grid = follow(calendar)..arrive();
       month(grid, 2026, 12, arrival: true);
       month(grid, 2027, 3);
@@ -301,8 +527,22 @@ void main() {
       expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
     });
 
-    test('A live page revealed under a new epoch adopts nothing and reports '
-        'what it shows; one showing a loose span reports nothing', () {
+    test('A link is made while the Calendar has another day of its own month '
+        'selected: the group starts on that day', () {
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      grid.picked(day(2026, 12, 25));
+
+      CalendarLinks.configure(calendarAndOverview);
+
+      expect(grid.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(calendar), day(2026, 12, 25));
+      expect(follow(overview).arrive(), LinkedDateAdopt(day(2026, 12, 25)));
+    });
+
+    test('A live page revealed under a new epoch adopts nothing and says '
+        'the unit the user moved it to; one on a loose arrival says '
+        'nothing', () {
       final overviewPage = follow(overview)..arrive();
       overviewPage.shows(
         day(2026, 9, 21),
@@ -390,6 +630,42 @@ void main() {
       expect(moved.weekday, DateTime.saturday);
     });
 
+    test('a week across a year boundary keeps the weekday', () {
+      // Monday December 28 to Sunday January 3.
+      page.shows(day(2026, 12, 28), day(2027, 1, 3));
+      final moved = CalendarLinks.dateOf(calendar)!;
+      expect(moved, day(2027, 1, 2));
+      expect(moved.weekday, DateTime.saturday);
+    });
+
+    test('the 31st into a 30-day month clamps to the 30th', () {
+      page.picked(day(2026, 12, 31));
+      month(page, 2027, 4);
+      expect(CalendarLinks.dateOf(calendar), day(2027, 4, 30));
+    });
+
+    test('on a DST day, local bounds and a local clock keep the place', () {
+      // Sunday March 28 2027, the clocks' change in the EU.
+      now = DateTime(2027, 3, 28, 12);
+      final weekPage = follow(overview)..arrive();
+      weekPage.shows(
+        DateTime(2027, 3, 22),
+        DateTime(2027, 3, 28),
+        arrival: true,
+      );
+
+      weekPage.shows(DateTime(2027, 3, 29), DateTime(2027, 4, 4));
+      final moved = CalendarLinks.dateOf(calendar)!;
+      expect(moved, day(2027, 4, 4));
+      expect(moved.weekday, DateTime.sunday);
+
+      month(weekPage, 2027, 5);
+      expect(CalendarLinks.dateOf(calendar), day(2027, 5, 4));
+
+      weekPage.shows(DateTime(2027, 3, 22, 23), DateTime(2027, 3, 28, 1));
+      expect(CalendarLinks.dateOf(calendar), isNull);
+    });
+
     test('a step back across a span of days keeps the offset in it', () {
       // The grid's two weeks, Monday first. Saturday the 19th is the sixth
       // day of the fortnight from December 14, so the Saturday of the first
@@ -473,6 +749,141 @@ void main() {
       grid.picked(day(2026, 12, 19));
       expect(CalendarLinks.dateOf(calendar), isNull);
       expect(follow(overview).arrive(), const LinkedDateGoHome());
+    });
+
+    test('a fresh page on an arrival never moves the date at stamp 0, '
+        'whatever the order of its first arrive and shows(arrival)', () {
+      // Each sequence once under links made before the page, once under
+      // links its own settings read makes after the follower exists.
+      for (final linkedFirst in [true, false]) {
+        for (final arriveFirst in [true, false]) {
+          CalendarLinks.configure(CalendarViewLinks.none);
+          if (linkedFirst) CalendarLinks.configure(calendarAndOverview);
+          final overviewPage = follow(overview);
+          if (!linkedFirst) CalendarLinks.configure(calendarAndOverview);
+          final reason = 'linked first $linkedFirst, arrive first $arriveFirst';
+
+          if (arriveFirst) {
+            expect(
+              overviewPage.arrive(),
+              const LinkedDateStay(),
+              reason: reason,
+            );
+          }
+          year(overviewPage, 2025, arrival: true);
+          expect(overviewPage.arrive(), const LinkedDateStay(), reason: reason);
+          expect(overviewPage.arrive(), const LinkedDateStay(), reason: reason);
+
+          expect(CalendarLinks.dateOf(overview), isNull, reason: reason);
+          expect(CalendarLinks.stampOf(overview), 0, reason: reason);
+        }
+      }
+    });
+
+    test('date is the group\'s date, settled first: a stored date whose day '
+        'has come reads as none, the stamp unmoved', () {
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      grid.picked(day(2026, 12, 22));
+      final overviewPage = follow(overview);
+      expect(overviewPage.date, day(2026, 12, 22));
+      final stamp = CalendarLinks.stampOf(calendar);
+
+      now = DateTime(2026, 12, 22, 0, 5);
+
+      expect(overviewPage.date, isNull);
+      expect(CalendarLinks.dateOf(calendar), isNull);
+      expect(CalendarLinks.stampOf(calendar), stamp);
+    });
+
+    test('date is null on a page with no period link', () {
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2027, 3);
+      expect(grid.date, day(2027, 3, 19));
+
+      expect(follow(report).date, isNull);
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, overview, filters: true),
+        ]),
+      );
+      expect(grid.date, isNull);
+    });
+
+    group('before a link exists', () {
+      setUp(CalendarLinks.resetConfiguration);
+
+      test('a day tapped on a page that shares no period is kept through a '
+          'move that holds it and dropped by one that does not', () {
+        final kept = follow(calendar)..arrive();
+        month(kept, 2026, 12, arrival: true);
+        // An outside day of the grid: tapped, and the focus follows to its
+        // month.
+        kept.picked(day(2027, 1, 2));
+        month(kept, 2027, 1);
+        CalendarLinks.configure(calendarAndOverview);
+        kept.arrive();
+        expect(CalendarLinks.dateOf(calendar), day(2027, 1, 2));
+
+        CalendarLinks.resetConfiguration();
+        final dropped = follow(calendar)..arrive();
+        month(dropped, 2026, 12, arrival: true);
+        dropped.picked(day(2026, 12, 25));
+        month(dropped, 2027, 3);
+        CalendarLinks.configure(calendarAndOverview);
+        dropped.arrive();
+        expect(CalendarLinks.dateOf(calendar), day(2027, 3, 19));
+      });
+
+      test('today tapped, Today pressed or a loose span picked after a tapped '
+          'day, on a page that shares no period, leaves nothing to say', () {
+        final tappedToday = follow(calendar)..arrive();
+        month(tappedToday, 2026, 12, arrival: true);
+        tappedToday
+          ..picked(day(2026, 12, 25))
+          ..picked(day(2026, 12, 19));
+        final wentHome = follow(checks)..arrive();
+        month(wentHome, 2026, 12, arrival: true);
+        wentHome
+          ..picked(day(2026, 12, 25))
+          ..wentHome();
+        final loose = follow(overview)..arrive();
+        month(loose, 2026, 12, arrival: true);
+        loose
+          ..picked(day(2026, 12, 25))
+          ..shows(day(2026, 9, 21), day(2026, 12, 19), loose: true);
+
+        CalendarLinks.configure(
+          CalendarViewLinks.of([
+            CalendarViewLink(calendar, overview, period: true),
+            CalendarViewLink(overview, checks, period: true),
+          ]),
+        );
+
+        for (final page in [tappedToday, wentHome, loose]) {
+          expect(page.arrive(), const LinkedDateStay());
+        }
+        expect(CalendarLinks.stampOf(calendar), 0);
+      });
+    });
+
+    test('a span that ends before it starts asserts and records nothing', () {
+      CalendarLinks.configure(CalendarViewLinks.none);
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2027, 3);
+
+      expect(
+        () => grid.shows(day(2027, 5, 31), day(2027, 5, 1)),
+        throwsA(isA<AssertionError>()),
+      );
+
+      // Under new links the page says the month it was moved to, not the
+      // span it was handed.
+      CalendarLinks.configure(calendarAndOverview);
+      expect(grid.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(calendar), day(2027, 3, 19));
     });
 
     test('a step from a loose span reports the unit it lands on', () {

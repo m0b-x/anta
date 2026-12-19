@@ -217,6 +217,48 @@ void main() {
       ]);
     });
 
+    test('a row malformed at any depth reads as no links or drops only its '
+        'entry, and never throws', () {
+      const good = '{"pages":["calendar","overview"],"share":["period"]}';
+      final kept = [CalendarViewLink(calendar, overview, period: true)];
+      const entries = [
+        '{"pages":[1,2],"share":["period"]}',
+        '{"pages":["calendar",{"a":1}],"share":["period"]}',
+        '{"pages":[null,"report"],"share":["period"]}',
+        '{"pages":["calendar","report"],"share":"period"}',
+        '{"pages":["calendar","report"],"share":{"period":true}}',
+        '{"pages":["calendar","report"],"share":[null,1,{"a":1}]}',
+        '{"pages":["calendar","report","checks"],"share":["period"]}',
+        '{"pages":{"a":"calendar","b":"report"},"share":["period"]}',
+        '{"pages":null,"share":null}',
+        '{}',
+        'null',
+        '[]',
+        'true',
+        '7',
+      ];
+
+      for (final entry in entries) {
+        expect(
+          CalendarViewLinks.decode('[$entry]'),
+          CalendarViewLinks.none,
+          reason: entry,
+        );
+        expect(
+          CalendarViewLinks.decode('[$entry,$good]').links,
+          kept,
+          reason: entry,
+        );
+      }
+      for (final raw in ['true', 'null', 'false', '"calendar"', '{}']) {
+        expect(
+          CalendarViewLinks.decode(raw),
+          CalendarViewLinks.none,
+          reason: raw,
+        );
+      }
+    });
+
     test('a part a later build adds is ignored and its link keeps the parts '
         'this build knows', () {
       const raw =

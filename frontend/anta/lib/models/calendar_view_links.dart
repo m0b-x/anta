@@ -16,7 +16,11 @@ final class CalendarViewLink extends Equatable {
   /// The later of the two pages.
   final CalendarViewPage second;
 
+  /// Whether the two pages show one filter (D3, D17, D18): the group's
+  /// owner keeps it and the others read and write that one.
   final bool filters;
+
+  /// Whether the two pages share one date, each on its own scale (D4).
   final bool period;
 
   factory CalendarViewLink(
@@ -37,6 +41,8 @@ final class CalendarViewLink extends Equatable {
       (filters || period) &&
       !(filters && joins(CalendarViewPage.checks));
 
+  /// Whether [page] is one of the two: what chaining walks (D16) and what
+  /// keeps Filters off a link with Checks (D5).
   bool joins(CalendarViewPage page) => first == page || second == page;
 
   /// The page across the link from [page], which must be one of its two.
@@ -65,9 +71,18 @@ final class CalendarViewLinks extends Equatable {
   /// once a page is appended to [CalendarViewPage].
   static const int maxLinks = 6;
 
+  /// What an absent or unreadable row reads as: every page as it was before
+  /// links existed. [CalendarViewLinks.of] returns this one for an empty
+  /// list, so "no links" is one value.
   static const CalendarViewLinks none = CalendarViewLinks._([]);
 
+  /// Unmodifiable and in pair order, so equal lists compare equal.
   final List<CalendarViewLink> links;
+
+  static const String _pagesKey = 'pages';
+  static const String _shareKey = 'share';
+  static const String _filtersPart = 'filters';
+  static const String _periodPart = 'period';
 
   const CalendarViewLinks._(this.links);
 
@@ -90,6 +105,8 @@ final class CalendarViewLinks extends Equatable {
     return byFirst != 0 ? byFirst : a.second.index.compareTo(b.second.index);
   }
 
+  /// Whether no page is linked: the settings writer then deletes the key,
+  /// so "never linked" and "every link removed" leave one absence.
   bool get isEmpty => links.isEmpty;
 
   /// The link joining [a] and [b], in either order, or null.
@@ -161,8 +178,11 @@ final class CalendarViewLinks extends Equatable {
   String encode() => jsonEncode([
     for (final link in links)
       {
-        'pages': [link.first.name, link.second.name],
-        'share': [if (link.filters) 'filters', if (link.period) 'period'],
+        _pagesKey: [link.first.name, link.second.name],
+        _shareKey: [
+          if (link.filters) _filtersPart,
+          if (link.period) _periodPart,
+        ],
       },
   ]);
 
@@ -184,8 +204,8 @@ final class CalendarViewLinks extends Equatable {
     final read = <CalendarViewLink>[];
     for (final entry in json) {
       if (entry is! Map) continue;
-      final names = entry['pages'];
-      final share = entry['share'];
+      final names = entry[_pagesKey];
+      final share = entry[_shareKey];
       if (names is! List || names.length != 2 || share is! List) continue;
       final a = pages[names[0]];
       final b = pages[names[1]];
@@ -194,8 +214,8 @@ final class CalendarViewLinks extends Equatable {
         CalendarViewLink(
           a,
           b,
-          filters: share.contains('filters'),
-          period: share.contains('period'),
+          filters: share.contains(_filtersPart),
+          period: share.contains(_periodPart),
         ),
       );
     }

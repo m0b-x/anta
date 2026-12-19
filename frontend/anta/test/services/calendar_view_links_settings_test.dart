@@ -68,6 +68,27 @@ void main() {
     expect(await settings.getCalendarViewLinks(), CalendarViewLinks.none);
   });
 
+  test('the getter reads the row and leaves the facade alone', () async {
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarViewLinks,
+      links.encode(),
+    );
+    final epoch = CalendarLinks.epoch;
+
+    expect(await settings.getCalendarViewLinks(), links);
+
+    expect(CalendarLinks.links, CalendarViewLinks.none);
+    expect(CalendarLinks.epoch, epoch);
+  });
+
+  test('No link stored: SettingsService.reset leaves the epoch alone', () {
+    final epoch = CalendarLinks.epoch;
+
+    SettingsService.reset();
+
+    expect(CalendarLinks.epoch, epoch);
+  });
+
   test('the writer republishes to the facade', () async {
     final epoch = CalendarLinks.epoch;
 

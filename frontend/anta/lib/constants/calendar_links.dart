@@ -1,7 +1,14 @@
+/// The calendar pages' links and the date each period group shares, with the
+/// one helper that moves it: [LinkedDateFollower] lives beside
+/// [CalendarLinks] because only this library can move a shared date.
+library;
+
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../models/calendar_view_links.dart';
 import '../models/calendar_view_page.dart';
+import '../utils/event_agenda.dart';
 
 /// The links between the calendar's pages as the pages read them, and the
 /// date each period group shares (`docs/calendar-linked-views-roadmap.md`
@@ -35,6 +42,9 @@ abstract final class CalendarLinks {
   /// match a move it has not seen.
   static int _lastStamp = 0;
 
+  /// What the pages last read from their settings, or what
+  /// `setCalendarViewLinks` last wrote: the list a link mark and the link
+  /// sheet describe.
   static CalendarViewLinks get links => _links;
 
   /// Moves whenever the links change or are reset, and only then: what a
@@ -68,8 +78,11 @@ abstract final class CalendarLinks {
   /// from a settings row, so switching databases would otherwise keep the
   /// previous one's links joining the pages until each page read its
   /// settings again. Invoked from `SettingsService.reset`, beside
-  /// `FastingCalendar.resetConfiguration`, for the same reason.
+  /// `FastingCalendar.resetConfiguration`, for the same reason. With no
+  /// link and no date it is a no-op, so a reset on a database that never
+  /// linked a page moves no epoch (§4.8, "No link stored").
   static void resetConfiguration() {
+    if (_links.isEmpty && _dates.isEmpty) return;
     _links = CalendarViewLinks.none;
     _periodGroup = const {};
     _sharesPeriod = const {};
@@ -84,13 +97,16 @@ abstract final class CalendarLinks {
   /// The date [page]'s period group shares, date-only UTC; null means
   /// today and follows the clock — the date nobody moved, or one a Today or
   /// a step onto today's unit sent home — and is all a page with no period
-  /// link ever reads. A page placing its unit on a change of scale reads
-  /// it here.
+  /// link ever reads. A stored date whose day has come is settled to null at
+  /// the group's next follower call (D33), so a page reads
+  /// [LinkedDateFollower.date], never this.
+  @visibleForTesting
   static DateTime? dateOf(CalendarViewPage page) =>
       _dates[_periodGroup[page]]?.date;
 
   /// Moves with every move of [dateOf]; 0 while nobody has moved it under
-  /// the current links.
+  /// the current links. A page asks its follower, never this.
+  @visibleForTesting
   static int stampOf(CalendarViewPage page) =>
       _dates[_periodGroup[page]]?.stamp ?? 0;
 
@@ -110,6 +126,16 @@ abstract final class CalendarLinks {
     _dates[group] = (date: date, stamp: stamp);
     return stamp;
   }
+
+  /// Turns [page]'s group's date into null once it is [today], keeping its
+  /// stamp: the date being today and the group at rest are one state (D33),
+  /// and nobody moved it, so a page that saw its last move adopts nothing.
+  static void _settle(CalendarViewPage page, DateTime today) {
+    final group = _periodGroup[page];
+    final current = _dates[group];
+    if (group == null || current == null || current.date != today) return;
+    _dates[group] = (date: null, stamp: current.stamp);
+  }
 }
 
 /// What a page does when it arrives ([LinkedDateFollower.arrive]).
@@ -128,6 +154,9 @@ final class LinkedDateStay extends LinkedDateArrival {
 /// Show the unit holding [day] (date-only UTC), clamped where the page
 /// cannot show it (D24); a loose span gives way to it (D8).
 final class LinkedDateAdopt extends LinkedDateArrival {
+  /// The group's date itself, never the page's unit: each page places it on
+  /// its own scale (D4), and a page that has to clamp still knows where the
+  /// date was.
   final DateTime day;
 
   const LinkedDateAdopt(this.day);
@@ -145,22 +174,28 @@ final class LinkedDateGoHome extends LinkedDateArrival {
 /// One page instance's side of the shared date (§4.3): the one place the
 /// rule is written, so each of the four pages only tells it what happened.
 ///
-/// - [arrive] when the page opens and when it is revealed (`didPopNext`),
-///   and do what it answers.
-/// - [shows] whenever what the page shows changes — a step, a scroll, a
-///   change of scale, format or mode, an alert's tap landing on a unit
-///   (D25) — and with `arrival: true` for what [arrive] led to: the
-///   opening unit, the unit holding an adopted date, home, or a clamp.
+/// - [arrive] when the page opens, when it is revealed (`didPopNext`) and
+///   after a settings read of its own has configured the links — a read
+///   that lands after the opening, or a row that changed under a page that
+///   was never covered — and do what it answers.
+/// - [shows] whenever what the page shows changes — a step, a scroll, an
+///   alert's tap landing on a unit (D25) — and with `arrival: true` for
+///   what the user did not move it to: the opening unit, the unit holding
+///   an adopted date, home, a clamp, or the unit holding [date] after a
+///   change of scale, format or mode.
 /// - [picked] for a tapped day, [wentHome] for Today.
 ///
-/// Dates are date-only UTC; [shows] takes inclusive bounds, as
-/// `CheckTimeframe`, `OverviewMonthPeriod.first` / `last` and
-/// `OverviewCustomPeriod` hold them. A page with no period link reports
-/// nothing, adopts nothing, and pays one set lookup per call.
+/// Only moves are reported (§4.3, rule 1): an arrival is recorded and
+/// moves nobody, opened or revealed. Dates are date-only UTC; [shows] takes
+/// inclusive bounds, as `CheckTimeframe`, `OverviewMonthPeriod.first` /
+/// `last` and `OverviewCustomPeriod` hold them. A page with no period link
+/// reports nothing, adopts nothing, and pays one set lookup per call.
 final class LinkedDateFollower {
   LinkedDateFollower(this.page, {DateTime Function() clock = DateTime.now})
     : _clock = clock;
 
+  /// The page this follower speaks for: the facade finds its group, and so
+  /// the date it reads and moves, by it.
   final CalendarViewPage page;
 
   /// The page's own clock seam, so "today" here is the page's today.
@@ -169,86 +204,164 @@ final class LinkedDateFollower {
   /// The last move this page made or adopted.
   int _seenStamp = 0;
 
+  /// The links this page last arrived under: a reveal under others may say
+  /// again where the page stands, once ([arrive]).
+  int _seenEpoch = CalendarLinks.epoch;
+
+  /// The group's date as this page last knew it, after its own move or an
+  /// adoption — what it puts back when new links have cleared the dates. Null
+  /// when it knew none. While the page shares no period it is the day the
+  /// user last tapped, kept until the user moves the page off it: the unit
+  /// the page shows is then what it would say.
+  DateTime? _carried;
+
   /// What the page last said it shows; null until it first says.
   ({DateTime first, DateTime last, bool loose})? _shown;
 
+  /// Whether the user moved the page to [_shown], rather than it arriving
+  /// there: only a move is said again under new links.
+  bool _shownMoved = false;
+
+  /// The group's date, date-only UTC, for a page placing its unit after a
+  /// change of scale, format or mode; null means today and follows the
+  /// clock, and is all a page with no period link reads. A page reads the
+  /// date here and nowhere else: a stored date whose day has come is
+  /// settled against this page's clock first, so it reads as none (D33).
+  DateTime? get date {
+    if (!CalendarLinks.sharesPeriod(page)) return null;
+    CalendarLinks._settle(page, _today());
+    return CalendarLinks.dateOf(page);
+  }
+
   /// Where the page should be as it opens or is revealed.
   ///
-  /// It adopts when the group's date moved since this page last saw it —
-  /// a fresh page after a move included — and adopting is never a report.
-  /// With nothing to adopt it reports again what it shows, so the page on
-  /// screen is always right: under links nobody has moved since they
-  /// changed, a live page's unit becomes the group's date; one that adopted
-  /// a date it had to clamp (D24) has nothing to say, and never writes the
-  /// clamp back. A fresh page whose group nobody moved adopts nothing and
-  /// opens on its own stored default.
+  /// It adopts when the group's date moved since this page last saw it — a
+  /// fresh page after a move included — and adopting is never a report.
+  /// Otherwise it stays: a page on its opening default or a clamp (D24)
+  /// moves nobody, however often it is revealed. The one exception is the
+  /// first arrival under new links while nobody has moved the date (§4.3,
+  /// rule 3): the page puts back the date it carried over the edit, or else
+  /// the unit the user had moved it to, so a link made while a page sits on
+  /// another month starts from that page.
   LinkedDateArrival arrive() {
+    final newLinks = CalendarLinks.epoch != _seenEpoch;
+    _seenEpoch = CalendarLinks.epoch;
     if (!CalendarLinks.sharesPeriod(page)) return const LinkedDateStay();
+    final today = _today();
+    CalendarLinks._settle(page, today);
     final stamp = CalendarLinks.stampOf(page);
     if (stamp == 0) {
-      final shown = _shown;
-      if (shown != null) _report(shown);
+      if (newLinks) _sayAgain(today);
       return const LinkedDateStay();
     }
     if (stamp == _seenStamp) return const LinkedDateStay();
     _seenStamp = stamp;
-    final date = CalendarLinks.dateOf(page);
+    final date = _carried = CalendarLinks.dateOf(page);
     return date == null ? const LinkedDateGoHome() : LinkedDateAdopt(date);
   }
 
-  /// The page now shows `first .. last`, inclusive. A [loose] span — one
-  /// no date can hold: Last 90 days, Last 12 months, All time, a custom
-  /// span — reports nothing (D8). A unit reports when it changed and does
-  /// not hold the group's date: the date moves into it by D21, keeping its
-  /// place — the same month and day in another year, the same day in
-  /// another month, the same offset in a span of days, so the same weekday
-  /// in another week — clamped to the unit's last day; a unit holding today
-  /// sends the date home. With [arrival] it is recorded and never reported:
-  /// adopting, and the scroll or the rebuild it causes, is no move.
-  ///
-  /// Today on a page whose home is a unit is [wentHome] and then this, as a
-  /// step: a home that is a unit is reported as one.
+  /// The page now shows `first .. last`, inclusive. A unit is passed by its
+  /// natural bounds — the whole week, month or year, never clipped to
+  /// `CalendarBounds` — since D21 reads the unit's kind from its shape. A
+  /// [loose] span — one no date can hold: Last 90 days, Last 12 months, All
+  /// time, a custom span — reports nothing (D8). A unit reports when it
+  /// changed and does not hold the group's date: the date moves into it by
+  /// D21, keeping its place — the same month and day in another year, the
+  /// same day in another month, the same offset in a span of days, so the
+  /// same weekday in another week — clamped to the unit's last day; a unit
+  /// holding today sends the date home. With [arrival] it is recorded and
+  /// never reported: adopting, and the scroll or the rebuild it causes, is
+  /// no move. Nor is a change of scale, format or mode: the unit the page
+  /// then shows, the one holding [date], is passed with `arrival: true`,
+  /// which is also what keeps a clamped page from writing its clamp back
+  /// through such a change (D24). [last] before [first] asserts and is
+  /// otherwise ignored.
   void shows(
     DateTime first,
     DateTime last, {
     bool loose = false,
     bool arrival = false,
   }) {
-    final shown = (first: _dayOf(first), last: _dayOf(last), loose: loose);
+    final from = EventAgenda.dateOnly(first);
+    final to = EventAgenda.dateOnly(last);
+    assert(!to.isBefore(from), 'a span ends before it starts: $from .. $to');
+    if (to.isBefore(from)) return;
+    final shown = (first: from, last: to, loose: loose);
     if (shown == _shown) return;
     _shown = shown;
-    if (arrival || !CalendarLinks.sharesPeriod(page)) return;
-    _report(shown);
+    _shownMoved = !arrival;
+    if (!CalendarLinks.sharesPeriod(page)) {
+      final carried = _carried;
+      final keeps = carried != null && !loose && _holds(shown, carried);
+      if (!arrival && !keeps) _carried = null;
+      return;
+    }
+    final today = _today();
+    CalendarLinks._settle(page, today);
+    if (!arrival) _report(shown, today);
   }
 
   /// A tapped [day] is the date itself (D21); tapping today sends it home,
-  /// and a day that already is the date moves nothing.
+  /// and a day that already is the date moves nothing. On a page that shares
+  /// no period the day is kept as where the page stands, so an alert's day
+  /// served before the links were read, or a day tapped before a link was
+  /// made, is what the group starts from ([arrive]).
   void picked(DateTime day) {
-    if (!CalendarLinks.sharesPeriod(page)) return;
-    final today = _dayOf(_clock());
-    final tapped = _dayOf(day);
-    if (tapped == (CalendarLinks.dateOf(page) ?? today)) return;
-    _seenStamp = CalendarLinks._move(page, tapped == today ? null : tapped);
+    final today = _today();
+    final tapped = EventAgenda.dateOnly(day);
+    final date = tapped == today ? null : tapped;
+    if (!CalendarLinks.sharesPeriod(page)) {
+      _carried = date;
+      return;
+    }
+    CalendarLinks._settle(page, today);
+    if (date == CalendarLinks.dateOf(page)) return;
+    _seenStamp = CalendarLinks._move(page, date);
+    _carried = date;
   }
 
   /// Today: the group goes home, every page to its own home period, a
   /// loose one included (D22) — even when the date already is today, since
   /// a page may sit on a span it picked away from home.
+  ///
+  /// The page then shows its home as an arrival — `shows(home, arrival:
+  /// true)`, or `loose: true` — never as a step: a home that is a unit not
+  /// holding today, shown as a step, would move the date into it.
   void wentHome() {
+    _carried = null;
     if (!CalendarLinks.sharesPeriod(page)) return;
     _seenStamp = CalendarLinks._move(page, null, always: true);
   }
 
-  void _report(({DateTime first, DateTime last, bool loose}) shown) {
-    if (shown.loose) return;
-    final today = _dayOf(_clock());
-    final date = CalendarLinks.dateOf(page) ?? today;
-    if (_holds(shown, date)) return;
-    _seenStamp = CalendarLinks._move(
-      page,
-      _holds(shown, today) ? null : _keepPlace(date, shown),
-    );
+  /// Says once, under new links nobody has moved, where the page stands:
+  /// the date it carried, or else the unit the user moved it to.
+  void _sayAgain(DateTime today) {
+    final carried = _carried;
+    if (carried != null) {
+      _seenStamp = CalendarLinks._move(page, carried == today ? null : carried);
+      _carried = CalendarLinks.dateOf(page);
+      return;
+    }
+    final shown = _shown;
+    if (shown != null && _shownMoved) _report(shown, today);
   }
+
+  void _report(
+    ({DateTime first, DateTime last, bool loose}) shown,
+    DateTime today,
+  ) {
+    if (shown.loose) return;
+    final date = CalendarLinks.dateOf(page) ?? today;
+    if (!_holds(shown, date)) {
+      _seenStamp = CalendarLinks._move(
+        page,
+        _holds(shown, today) ? null : _keepPlace(date, shown),
+      );
+    }
+    _carried = CalendarLinks.dateOf(page);
+  }
+
+  DateTime _today() => EventAgenda.dateOnly(_clock());
 
   static bool _holds(
     ({DateTime first, DateTime last, bool loose}) unit,
@@ -291,7 +404,4 @@ final class LinkedDateFollower {
 
   static int _lastDayOf(int year, int month) =>
       DateTime.utc(year, month + 1, 0).day;
-
-  static DateTime _dayOf(DateTime day) =>
-      DateTime.utc(day.year, day.month, day.day);
 }
