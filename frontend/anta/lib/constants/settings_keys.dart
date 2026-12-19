@@ -323,6 +323,12 @@ class SettingsKeys {
   /// Absent — the default — is the page's own order with every card on (W).
   static const String reportCards = 'calendar_report_cards';
 
+  /// The links between the calendar's pages, in `CalendarViewLinks.encode`'s
+  /// grammar: one JSON list, a link an object naming its two pages and the
+  /// parts they share. Absent — the default — is no link; the key is
+  /// deleted rather than stored as an empty list.
+  static const String calendarViewLinks = 'calendar_view_links';
+
   /// Whether day-panel / agenda event rows mention the repeat pattern
   /// ("Daily", "Every 2 weeks", …) in their subtitle.
   static const String calendarShowRecurrenceLabels =

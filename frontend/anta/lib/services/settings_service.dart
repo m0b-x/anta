@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../constants/calendar_icons.dart';
+import '../constants/calendar_links.dart';
 import '../constants/event_alerts.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/font_constants.dart';
@@ -31,6 +32,7 @@ import '../models/agenda_day_list_mode.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_grid_filters.dart';
 import '../models/calendar_panel_mode.dart';
+import '../models/calendar_view_links.dart';
 import '../models/color_picker_mode.dart';
 import '../models/upcoming_agenda_filters.dart';
 import '../models/utility_button_config.dart';
@@ -157,9 +159,10 @@ class SettingsService extends _SettingsStore
   /// currently-active [AppDatabase]. Invoked by [DatabaseLifecycle] when the
   /// active database changes.
   ///
-  /// Also clears the static [FastingCalendar] configuration: it is derived
-  /// entirely from settings rows this service owns, and would otherwise keep
-  /// painting the previous database's practice.
+  /// Also clears the static [FastingCalendar] configuration and the
+  /// [CalendarLinks] with their shared dates: both are derived entirely
+  /// from settings rows this service owns, and would otherwise keep
+  /// painting the previous database's practice and joining its pages.
   ///
   /// Debounced writes are dropped rather than flushed: this runs while the
   /// active database is being swapped, so a pending row would land in the
@@ -169,6 +172,7 @@ class SettingsService extends _SettingsStore
     _instance = null;
     _opening = null;
     FastingCalendar.resetConfiguration();
+    CalendarLinks.resetConfiguration();
     EventAlerts.configureDefaultDayMinute(null);
     EventAlerts.configureShareAlerts(null);
   }

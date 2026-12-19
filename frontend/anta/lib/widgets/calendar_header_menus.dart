@@ -6,12 +6,11 @@ import '../constants/app_bar_metrics.dart';
 import '../constants/app_theme.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
+import '../models/calendar_view_page.dart';
 import 'automation_id.dart';
 import 'form_menu_item.dart';
 
-/// The pages of the calendar feature, which [CalendarViewMenu] switches
-/// between. Appended to, never reordered: the menu lists them in this order.
-enum CalendarViewPage { calendar, overview, report, checks }
+export '../models/calendar_view_page.dart';
 
 /// The app-bar title of the calendar's views, as a menu: the page it names,
 /// the others one pick away and, as a second group, how the grid is looked

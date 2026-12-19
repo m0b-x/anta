@@ -73,8 +73,9 @@ Set<String> _decodeCollapsedSections(String? raw) {
 }
 
 /// The overview's and the report's own choices — categories, mode, period,
-/// cards, list options — with the recent icons and the settings pages'
-/// folded sections.
+/// cards, list options — the Checks page's scale, the links between the
+/// calendar's pages, with the recent icons and the settings pages' folded
+/// sections.
 mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// Everything the calendar overview page needs before it can paint, in one
   /// statement — the appearance through the same decoder the calendar page
@@ -282,6 +283,31 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
 
   Future<void> setCalendarChecksScale(CheckScale scale) async {
     await _db.userSettingsDao.setValue(SettingsKeys.checksScale, scale.name);
+  }
+
+  /// The links between the calendar's pages, on their own. The pages read
+  /// the key in their own settings statements; this is for callers outside
+  /// them, and shares [CalendarViewLinks.decode] with those reads.
+  Future<CalendarViewLinks> getCalendarViewLinks() async {
+    return CalendarViewLinks.decode(
+      await _db.userSettingsDao.getValue(SettingsKeys.calendarViewLinks),
+    );
+  }
+
+  /// Stores [links], or deletes the key when there are none, so "never
+  /// linked" and "every link removed" leave the same absence; then
+  /// republishes them to [CalendarLinks], so a page revealed after the edit
+  /// already follows them, before it reads its settings again.
+  Future<void> setCalendarViewLinks(CalendarViewLinks links) async {
+    if (links.isEmpty) {
+      await _db.userSettingsDao.deleteValue(SettingsKeys.calendarViewLinks);
+    } else {
+      await _db.userSettingsDao.setValue(
+        SettingsKeys.calendarViewLinks,
+        links.encode(),
+      );
+    }
+    CalendarLinks.configure(links);
   }
 
   Future<void> setCalendarReportCategories(Set<String> ids) async {
