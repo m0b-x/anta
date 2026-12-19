@@ -1,6 +1,6 @@
 # Linked calendar views — design record (2026-12-19)
 
-**Status: PLAN — issue #10, branch `feature/10-linked-views`; nothing built. Next: S1 (§7).**
+**Status: PLAN — issue #10, branch `feature/10-linked-views`; nothing built. Next: session 1 (S1 and S2, §7).**
 
 Asked for by the owner on 2026-12-19: a calendar setting "where we could set several links between calendars" — "sync the calendar filters, period or only filters or period between overview and calendar, or analytics" — because "sometimes I also like to set a filter in the calendar, then I'd like to go to overview and see them in a year".
 
@@ -10,7 +10,7 @@ Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1
 
 ## 1. How to run this
 
-- Switch to `feature/10-linked-views` first. One slice per session; the slice's row in §7 names the parts of §4 to read, §5 is read whole every time, and every §6 fact is re-grepped before it is edited.
+- Switch to `feature/10-linked-views` first. Five sessions, grouped under the slices in §7; a session is started as "linked views, session N". For each slice, its row in §7 names the parts of §4 to read, §5 is read whole every time, and every §6 fact is re-grepped before it is edited.
 - Skills: `calendar-events` (and, as the slice touches them, `references/subsystems.md` § Grid filters and presets and § Overview, drill-down, years; `references/surface-rules.md` § Overview, § Report, § Checks), `anta-context`, `flutter-principles`, `verify`, `delegation`. The visual slices add `ui-language`, `calendar-ui` and `ui-revamp`; any ARB edit adds `l10n`.
 - Shape: a Fable lead at `high` briefs one `implementer` per slice and one `reviewer` on its commit. S3, S4b and S6 are visual: `designer` → the owner's yes on its lettered defaults → `implementer` → `reviewer` → `design-reviewer`. S7's device pass is a `qa-runner`.
 - Gate per slice (`verify`): analyze clean, the whole suite green in its chunks, `gen-l10n` with an ARB change, §5 re-read against the diff. Commit on the branch at the green gate, push, then the review reads that commit.
@@ -209,6 +209,16 @@ Nothing is retired: no widget and no constant exists twice after this.
 | S5 | The filter link: owners, the merged write, the Report's derived list, the link edit's plan and the Start-with row, D26's categories half | §4.2, §4.4, §4.6, §4.8 | implementer, reviewer |
 | S6 | The link mark on the four pages | §4.7 | designer (with S3's run), implementer, reviewer, design-reviewer |
 | S7 | Device pass (the calendar suite and new linked-views flows), the feature doc's addendum, the skill's rule lines and references, the pull request | §8 | qa-runner, docs-writer |
+
+**Sessions** (planned with the owner, 2026-12-19): five. Four is the floor, by folding the fifth into the fourth; S4a is never paired, since it changes how the Overview narrows its events and that page, its saved views and the digest taps are where a regression is likeliest.
+
+| Session | Slices | At its end |
+| --- | --- | --- |
+| 1 | S1, S2, then both designer passes, one after the other (S3 with S6; S4b) | Period links work under tests; both passes' lettered defaults are with the owner, so no later session waits on him |
+| 2 | S3, S6 | Linked views page, the link sheet and the mark; period links work on a phone |
+| 3 | S4a | The Overview filters on every axis as data; saved views and the looks converted |
+| 4 | S4b, S5 | The Overview's Filters sheet and bar; filter links work |
+| 5 | S7 | Device pass, the reviews answered, docs, the pull request |
 
 ## 8. Definition of done
 
