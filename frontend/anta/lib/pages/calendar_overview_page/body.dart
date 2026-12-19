@@ -428,7 +428,7 @@ mixin _OverviewBody on _OverviewChrome {
           ? () => _goToYear(_year - 1)
           : null,
       onNext: _year < _scrollYears.last ? () => _goToYear(_year + 1) : null,
-      onToday: _year == _today.year ? null : () => _goToYear(_today.year),
+      onToday: _year == _today.year ? null : _goHomeLinked,
     );
   }
 
@@ -460,7 +460,7 @@ mixin _OverviewBody on _OverviewChrome {
           : null,
       onToday: order == AgendaMonthStore.monthOrder(todayMonth)
           ? null
-          : () => _goToMonth(todayMonth),
+          : _goHomeLinked,
     );
   }
 }

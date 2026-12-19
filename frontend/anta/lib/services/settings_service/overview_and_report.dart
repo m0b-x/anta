@@ -19,6 +19,7 @@ const List<String> _calendarOverviewKeys = [
   SettingsKeys.markdownCustomColors,
   SettingsKeys.shareEventLook,
   SettingsKeys.shareMarkMine,
+  SettingsKeys.calendarViewLinks,
 ];
 
 const List<String> _calendarReportKeys = [
@@ -84,8 +85,9 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// events are drawn. The fasting settings come through the calendar
   /// page's decoders because the overview configures `FastingCalendar`
   /// itself: opened at launch or from a digest, it may run before the
-  /// calendar page ever has. [today] (date-only, defaulting to the wall
-  /// clock's) is what a stored `thisYear` means.
+  /// calendar page ever has; the links between the calendar's pages ride
+  /// along for the same reason, for `CalendarLinks`. [today] (date-only,
+  /// defaulting to the wall clock's) is what a stored `thisYear` means.
   Future<
     ({
       CalendarAppearance appearance,
@@ -100,6 +102,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       FastingAppearance fastingAppearance,
       bool fastingGreatFasts,
       FastingSchedule fastingSchedule,
+      CalendarViewLinks links,
     })
   >
   getCalendarOverviewSettings({DateTime? today}) async {
@@ -162,6 +165,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
         values[SettingsKeys.calendarFastingSchedule],
         values[SettingsKeys.calendarFastingWeekdays],
       ),
+      links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
     );
   }
 

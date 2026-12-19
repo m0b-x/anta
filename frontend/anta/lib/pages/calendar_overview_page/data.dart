@@ -46,6 +46,7 @@ mixin _OverviewData on _OverviewLoading {
         orthodoxGreatFasts: loaded.fastingGreatFasts,
         schedule: loaded.fastingSchedule,
       );
+      CalendarLinks.configure(loaded.links);
       if (_factRevisions !=
           (PublicHolidays.revision, FastingCalendar.revision)) {
         _storeStale = true;
@@ -70,6 +71,12 @@ mixin _OverviewData on _OverviewLoading {
       _scheduleYearRun();
     }
     if (raw != null) _land();
+    // The links' own page republishes them at once, so the arrival taken as
+    // the cover left already ran under them. A row a sync or a restore
+    // changed is first met by the read above: the page arrives again under
+    // it (§4.3), after the rebuild so that its landing is the one that
+    // stays.
+    _arriveLinked();
   }
 
   /// The rows show no description and no alert, so `occurrenceRevision` —

@@ -179,6 +179,9 @@ mixin _CalendarNotices on _CalendarActions {
         ? state.selectedDay
         : DateTime.utc(requested.year, requested.month, requested.day);
     if (requested != null) {
+      // The alert's day is a move like a tapped one (D25), and wins over a
+      // date adopted on the way here.
+      _linkedDate.picked(day);
       context.read<CalendarBloc>().add(
         SelectCalendarDay(
           day: day,

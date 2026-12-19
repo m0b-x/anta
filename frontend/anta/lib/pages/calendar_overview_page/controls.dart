@@ -3,7 +3,7 @@ part of '../calendar_overview_page.dart';
 /// What narrows the page and where each choice is kept: the search, the
 /// period and its steps, the list options, the categories and the saved
 /// views.
-mixin _OverviewControls on _OverviewNavigation {
+mixin _OverviewControls on _OverviewLinkedDate {
   /// Typing waits out the debounce; clearing applies at once, as the clear
   /// button promises.
   void _onQueryChanged(String raw) {
@@ -132,17 +132,22 @@ mixin _OverviewControls on _OverviewNavigation {
       _recompute();
     });
     _land();
+    _showLinked();
   }
 
-  /// The list nav's Today slot (D15b): back to the period as picked.
+  /// The list nav's Today slot (D15b): back to the period as picked — and
+  /// the linked pages home with it (D22). The home is an arrival: a month
+  /// picked as the home moves no date.
   void _goHome() {
     _click();
+    _linkedDate.wentHome();
     setState(() {
       _period = _home;
       _year = _firstYearOf(_home);
       _recompute();
     });
     _land();
+    _showLinked(arrival: true);
   }
 
   /// Turns the page to the list on [period] in one rebuild and one landing —
@@ -158,6 +163,7 @@ mixin _OverviewControls on _OverviewNavigation {
       _recompute();
     });
     _land();
+    _showLinked();
     unawaited(_persistMode(AgendaDayListMode.list));
     unawaited(_persistPeriod(period));
   }
@@ -181,6 +187,7 @@ mixin _OverviewControls on _OverviewNavigation {
       if (_mode == AgendaDayListMode.year) {
         _yearScroll.jumpToYear(_firstYearOf(period));
       }
+      _showLinked();
       unawaited(_persistPeriod(period));
       return;
     }
@@ -193,6 +200,7 @@ mixin _OverviewControls on _OverviewNavigation {
     });
     if (inYear) _yearScroll.jumpToYear(_year);
     _land();
+    _showLinked();
     unawaited(_persistPeriod(period));
   }
 
@@ -345,6 +353,10 @@ mixin _OverviewControls on _OverviewNavigation {
     // Cleared before it is acted on, so a page mounting later cannot replay
     // a trip already made.
     AppNavigator.pendingOverviewLook.value = null;
+    // The tap's landing wins over a date moved elsewhere before it (D25):
+    // the arrival is taken here and not acted on, so the return that follows
+    // a collapse finds nothing new to adopt.
+    _linkedDate.arrive();
     _listLook(
       period: OverviewCustomPeriod(look.start, look.end),
       categoryIds: look.categoryIds,
@@ -398,6 +410,9 @@ mixin _OverviewControls on _OverviewNavigation {
     // field does; the landing below then wins over its anchor.
     if (categoriesChanged || queryDropped) _rebuild();
     _land();
+    // A view on a week, a month or a year is a move; a digest's custom span
+    // is loose and reports nothing (D25).
+    _showLinked();
     unawaited(_persistMode(AgendaDayListMode.list));
     if (options != null) {
       unawaited(_persistPeriod(period));

@@ -158,11 +158,7 @@ sealed class OverviewPeriod extends Equatable {
     return next;
   }
 
-  static DateTime _clamp(DateTime day) {
-    if (day.isBefore(CalendarBounds.earliest)) return CalendarBounds.earliest;
-    if (day.isAfter(CalendarBounds.latest)) return CalendarBounds.latest;
-    return day;
-  }
+  static DateTime _clamp(DateTime day) => CalendarBounds.clamp(day);
 
   /// How the nav title's Period menu and a saved view's caption name the
   /// period: a week's span and a custom one in the Dates sheet's grammar, a

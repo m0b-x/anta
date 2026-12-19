@@ -18,6 +18,7 @@ import '../constants/app_colors.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_colors.dart';
+import '../constants/calendar_links.dart';
 import '../constants/event_presence.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/overview_list_metrics.dart';
@@ -78,6 +79,7 @@ part 'calendar_overview_page/years.dart';
 part 'calendar_overview_page/row_actions.dart';
 part 'calendar_overview_page/list_scroll.dart';
 part 'calendar_overview_page/navigation.dart';
+part 'calendar_overview_page/linked_date.dart';
 part 'calendar_overview_page/controls.dart';
 part 'calendar_overview_page/loading.dart';
 part 'calendar_overview_page/data.dart';
@@ -141,6 +143,7 @@ class _CalendarOverviewPageState extends _OverviewState
         _OverviewRowActions,
         _OverviewListScroll,
         _OverviewNavigation,
+        _OverviewLinkedDate,
         _OverviewControls,
         _OverviewLoading,
         _OverviewData,
@@ -245,6 +248,11 @@ class _CalendarOverviewPageState extends _OverviewState
     _covered = false;
     if (_mode == AgendaDayListMode.list && _listResolving) _scheduleListRun();
     _scheduleYearRun();
+    // Home is today's: the day is refreshed before a group that went home
+    // is followed there. The read below finds it refreshed and still
+    // rebuilds, through the flag.
+    if (_refreshToday()) _storeStale = true;
+    _arriveLinked();
     unawaited(_resumeUncovered());
   }
 

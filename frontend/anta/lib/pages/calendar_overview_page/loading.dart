@@ -34,6 +34,7 @@ mixin _OverviewLoading on _OverviewControls {
       orthodoxGreatFasts: loaded.fastingGreatFasts,
       schedule: loaded.fastingSchedule,
     );
+    CalendarLinks.configure(loaded.links);
     _takeShareLook(loaded.share);
     _appearance = loaded.appearance;
     _palette = loaded.palette;
@@ -49,7 +50,11 @@ mixin _OverviewLoading on _OverviewControls {
     _hapticFeedback = loaded.hapticFeedback;
     _settingsLoaded = true;
     _storeStale = true;
+    // A date moved on a linked page wins over the stored period, as a step;
+    // the page opens on what it lands on without reporting it.
+    _arriveOpening();
     _rebuild();
+    _showLinked(arrival: true);
     // A look that arrived while the settings loaded wins over what they kept.
     _serveOverviewLook();
   }

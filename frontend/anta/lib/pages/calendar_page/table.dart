@@ -53,6 +53,10 @@ class _CalendarTable extends StatelessWidget {
   /// under the very double tap it exists to catch.
   final SheetGuard sheetGuard;
 
+  /// The page's side of the shared date, told of a tapped or picked day and
+  /// of Today; the page reports the month or week shown itself.
+  final LinkedDateFollower linkedDate;
+
   const _CalendarTable({
     required this.state,
     required this.format,
@@ -69,6 +73,7 @@ class _CalendarTable extends StatelessWidget {
     required this.railOutputCache,
     required this.onDayLongPressed,
     required this.sheetGuard,
+    required this.linkedDate,
   });
 
   StartingDayOfWeek get _startingDayOfWeek =>
@@ -121,6 +126,7 @@ class _CalendarTable extends StatelessWidget {
       accent: appearance.accentOr(Theme.of(context).colorScheme.primary),
     );
     if (picked == null) return;
+    linkedDate.picked(picked);
     bloc.add(
       SelectCalendarDay(
         day: picked,
@@ -133,7 +139,15 @@ class _CalendarTable extends StatelessWidget {
   void _goToToday(BuildContext context) {
     final today = DateTime.now();
     final normalized = DateTime.utc(today.year, today.month, today.day);
-    context.read<CalendarBloc>().add(
+    linkedDate.wentHome();
+    // Home is shown as an arrival (D22): the focus move that follows finds
+    // today's unit already recorded and reports nothing.
+    final bloc = context.read<CalendarBloc>();
+    if (bloc.state case CalendarPageLoaded(:final format)) {
+      final home = _gridUnitOf(normalized, format, appearance.weekStart);
+      linkedDate.shows(home.first, home.last, arrival: true);
+    }
+    bloc.add(
       SelectCalendarDay(
         day: normalized,
         focusedDay: normalized,
@@ -481,6 +495,7 @@ class _CalendarTable extends StatelessWidget {
         },
       ),
       onDaySelected: (selectedDay, focusedDay) {
+        linkedDate.picked(selectedDay);
         context.read<CalendarBloc>().add(
           SelectCalendarDay(
             day: selectedDay,

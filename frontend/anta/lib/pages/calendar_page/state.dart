@@ -5,8 +5,7 @@ part of '../calendar_page.dart';
 /// [_CalendarViewState] lists them, and each of them sees only the ones
 /// before it — a member that an earlier one needs from a later one is
 /// declared at the end of this class and defined where it belongs.
-abstract class _CalendarViewBase extends State<_CalendarView>
-    with RouteAware {
+abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// Guards every gesture-driven sheet on this page against double opens.
   final SheetGuard _sheetGuard = SheetGuard();
 
@@ -205,4 +204,25 @@ abstract class _CalendarViewBase extends State<_CalendarView>
 
   /// Whether the `initialDay` / `initialEventId` request has been served.
   bool _initialTargetDone = false;
+
+  /// This page's side of the date its period links share
+  /// (`docs/calendar-linked-views-roadmap.md` §4.3). Here, not in its
+  /// mixin, because an occurrence served by [_CalendarNotices] reports its
+  /// day too (D25).
+  final LinkedDateFollower _linkedDate = LinkedDateFollower(
+    CalendarViewPage.calendar,
+  );
+
+  /// The format the follower last saw, so a change of format is told apart
+  /// from a move.
+  CalendarFormat? _linkedFormat;
+
+  /// What an arrival answered before the bloc had loaded, served by the
+  /// first loaded state.
+  LinkedDateArrival? _pendingArrival;
+
+  /// Defined by `_CalendarLinkedDate`; the settings read, an earlier mixin,
+  /// calls both once it has configured the links and taken the appearance.
+  void _arriveLinked();
+  void _linkedWeekStartChanged();
 }

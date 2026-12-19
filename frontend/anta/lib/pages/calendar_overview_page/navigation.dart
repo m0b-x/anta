@@ -6,6 +6,10 @@ mixin _OverviewNavigation on _OverviewListScroll {
   /// Whether the wall clock has moved [_today] to another day. Across New
   /// Year, This year moves on with it — the period and the year it opens
   /// year mode on — except in year mode, whose scroll holds the year shown.
+  ///
+  /// A period the clock rolled is where the page arrives, not where the
+  /// user moved it: the linked date hears it as an arrival, or a step back
+  /// onto the unit it last heard of would pass for no change.
   bool _refreshToday() {
     final today = EventAgenda.dateOnly(DateTime.now());
     if (today == _today) return false;
@@ -19,6 +23,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
         _year = _firstYearOf(period);
       }
     }
+    _showLinked(arrival: true);
     return true;
   }
 
@@ -37,6 +42,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
             ? _month
             : DateTime.utc(_year, _today.year == _year ? _today.month : 1, 1);
       }
+      _takeLinkedMode();
       // A switch into Year lands on the year, resolved before its frame.
       if (mode == AgendaDayListMode.year) _resolveYear(_year);
       _recompute();
@@ -44,6 +50,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
     // A switch into the list opens it, so it lands as an open does.
     if (mode == AgendaDayListMode.list) _land();
     if (mode == AgendaDayListMode.year) _yearScroll.jumpToYear(_year);
+    _showLinked(arrival: true);
     unawaited(_persistMode(mode));
   }
 
@@ -82,6 +89,13 @@ mixin _OverviewNavigation on _OverviewListScroll {
       _period = OverviewYearPeriod(year);
       _recompute();
     });
+    // The title is the shared date (D11): a scroll that changes it reports,
+    // except on the way home; a landing a finger took over ends the way.
+    final home = _linkedHomeYear;
+    final homing =
+        home != null && (year == home || _yearScroll.landingYear == home);
+    if (!homing || year == home) _linkedHomeYear = null;
+    _showLinked(arrival: _linkedArrival || homing);
   }
 
   /// Scrolls [year]'s header to the top while the scroll is laid out, its
@@ -113,9 +127,11 @@ mixin _OverviewNavigation on _OverviewListScroll {
       _selectedDay = null;
       _recompute();
     });
+    _showLinked();
   }
 
-  void _goToMonth(DateTime month) {
+  /// [home] is the Today slot's landing, shown as an arrival (D22).
+  void _goToMonth(DateTime month, {bool home = false}) {
     final order = AgendaMonthStore.monthOrder(month);
     if (order < AgendaMonthStore.monthOrder(_firstMonth) ||
         order > AgendaMonthStore.monthOrder(_lastMonth) ||
@@ -130,6 +146,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
       _recompute();
     });
     _scrollMonthToTop();
+    _showLinked(arrival: home);
   }
 
   void _toggleSelectedDay(DateTime day) {
@@ -139,6 +156,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
       _selectedDay = _selectedDay == day ? null : day;
       _recompute();
     });
+    if (_selectedDay == day) _linkedDate.picked(day);
     _scrollMonthToTop();
   }
 

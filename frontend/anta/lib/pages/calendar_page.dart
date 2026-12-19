@@ -20,6 +20,7 @@ import '../constants/app_spacing.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_colors.dart';
+import '../constants/calendar_links.dart';
 import '../constants/calendar_weekend.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/public_holidays.dart';
@@ -81,6 +82,7 @@ part 'calendar_page/prewarm.dart';
 part 'calendar_page/settings_and_filters.dart';
 part 'calendar_page/actions.dart';
 part 'calendar_page/notices.dart';
+part 'calendar_page/linked_date.dart';
 part 'calendar_page/table.dart';
 
 class CalendarPage extends StatelessWidget {
@@ -122,13 +124,15 @@ class _CalendarViewState extends _CalendarViewBase
         _CalendarPrewarm,
         _CalendarFilters,
         _CalendarActions,
-        _CalendarNotices {
+        _CalendarNotices,
+        _CalendarLinkedDate {
   @override
   void initState() {
     super.initState();
     _keyboardInset.addListener(_handleKeyboardInset);
     DevOptions.instance.addListener(_handleDevOptions);
     _loadSettings();
+    _arriveLinked();
     // `CalendarBloc` is app-wide and is loaded at launch, so by the time this
     // page mounts its state is usually *already* `CalendarPageLoaded` — a
     // listener alone would never fire. The post-frame pass covers that case,
@@ -255,6 +259,7 @@ class _CalendarViewState extends _CalendarViewBase
     _handleKeyboardInset();
     _loadSettings();
     _reloadIfStale();
+    _arriveLinked();
     // Coming back to the page is a fresh look at it: whatever the list was
     // doing before the settings trip, the label is the useful state now.
     _fabExtended.value = true;
@@ -575,6 +580,7 @@ class _CalendarViewState extends _CalendarViewBase
                                         onDayLongPressed: (day) =>
                                             _quickAddFromTemplate(context, day),
                                         sheetGuard: _sheetGuard,
+                                        linkedDate: _linkedDate,
                                       );
                                     },
                                   ),
@@ -719,6 +725,19 @@ class _CalendarViewState extends _CalendarViewBase
           listenWhen: (previous, current) =>
               _selectedDayOf(previous) != _selectedDayOf(current),
           listener: (context, state) => _fabExtended.value = true,
+        ),
+        BlocListener<CalendarBloc, CalendarPageState>(
+          // What the grid shows, for the period its links share: a new
+          // month or week, a new format, or the first loaded state an
+          // arrival was waiting for.
+          listenWhen: (previous, current) =>
+              current is CalendarPageLoaded &&
+              (_pendingArrival != null ||
+                  previous is! CalendarPageLoaded ||
+                  previous.focusedDay != current.focusedDay ||
+                  previous.format != current.format),
+          listener: (context, state) =>
+              _followUnit(state as CalendarPageLoaded),
         ),
         BlocListener<CalendarBloc, CalendarPageState>(
           // Month-level, not day-level: the neighbours only move when the

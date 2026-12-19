@@ -41,6 +41,7 @@ mixin _CalendarFilters on _CalendarPrewarm {
         orthodoxGreatFasts: loaded.fastingGreatFasts,
         schedule: loaded.fastingSchedule,
       );
+      CalendarLinks.configure(loaded.links);
       if (restoring) {
         // A change made while this read was out was made on the defaults, so
         // it is replayed field by field onto the stored set rather than
@@ -59,6 +60,8 @@ mixin _CalendarFilters on _CalendarPrewarm {
         // shows.
         if (_filtersPicked) unawaited(_persistFilters(restored));
       }
+      final weekStartChanged =
+          loaded.appearance.weekStart != _appearance.weekStart;
       setState(() {
         _appearance = loaded.appearance;
         _colorPalette = loaded.palette;
@@ -70,6 +73,12 @@ mixin _CalendarFilters on _CalendarPrewarm {
           unpaired: _partnerLook.unpaired,
         );
       });
+      // The links may be new to this page — on a cold start they were not
+      // read when it opened, and a row can change under a page that was
+      // never covered — so it arrives again under them (§4.3): what an
+      // alert's tap or the user moved it to is where the group starts.
+      _arriveLinked();
+      if (weekStartChanged) _linkedWeekStartChanged();
       // The pairing may have changed on the page this trip returned from.
       _partnerAsked = false;
       unawaited(_readPartner());

@@ -338,6 +338,20 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   bool _covered = false;
   CalendarPageState? _pendingState;
 
+  /// This page's side of the date its period links share
+  /// (`docs/calendar-linked-views-roadmap.md` §4.3).
+  final LinkedDateFollower _linkedDate = LinkedDateFollower(
+    CalendarViewPage.overview,
+  );
+
+  /// Set while the page jumps the year scroll onto a date it adopted: the
+  /// top year the jump reports is the adoption's, never a user's move.
+  bool _linkedArrival = false;
+
+  /// The year Year mode's Today is landing on: the home is shown as an
+  /// arrival (D22), and so are the years the landing passes on its way.
+  int? _linkedHomeYear;
+
   void _click() {
     if (_hapticFeedback) HapticFeedback.selectionClick();
   }
@@ -356,6 +370,8 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   void _foldNav();
   void _scheduleYearRun();
   void _onYearScrolled(int year);
+  void _showLinked({bool arrival = false});
+  void _takeLinkedMode();
 }
 
 /// One month's day facts as the month grid draws them: a bit per day,
