@@ -1,6 +1,6 @@
 # Linked calendar views — design record (2026-12-19)
 
-**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`), with its review's fixes in hand. The look of S3, S6 and S4b is specified (§10); the owner's answers to A–V are pending. Next: S2 in two runs — the Calendar and the Overview, then the Report and Checks.**
+**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`, its review's fixes `afd1954c`) and the first half of S2, the Calendar and the Overview (`2f376548`). The look of S3, S6 and S4b is specified (§10); the owner's answers to A–V are pending. Next: the second half of S2 — the Report and Checks — then S2's review.**
 
 Asked for by the owner on 2026-12-19: a calendar setting "where we could set several links between calendars" — "sync the calendar filters, period or only filters or period between overview and calendar, or analytics" — because "sometimes I also like to set a filter in the calendar, then I'd like to go to overview and see them in a year".
 
@@ -79,10 +79,10 @@ The owner of a filter group is the Calendar when it is a member, otherwise the O
 Per period group, in memory only: a date (none means today, and follows the clock) and a stamp that moves when the date does. None is also the group at rest: every page shows its own home (D33). Every linked page does three things, through one helper so the rule is written once (`LinkedDateFollower`: `arrive()`, `shows(first, last, {loose, arrival})`, `picked(day)`, `wentHome()`).
 
 1. **It reports its moves.** When the user moves it to a unit that does not already hold the date, the date moves into the unit by D21; a unit holding today, or a tapped today, makes the date none, and so does a stored date whose day has come. A loose span reports nothing (D8). A tapped day is reported as that day. Today reports home (D22) whatever the page's home is, and always moves the stamp. What a page shows without the user having moved it there — its opening default, the unit holding an adopted date, its home, a clamp — is an arrival and reports nothing.
-2. **It adopts on arrival** — when it opens and when it is revealed (`didPopNext`): if the group's stamp is not the one it last saw, it shows its unit holding the date, or goes home when the date is none. Adopting is never a report, and neither is the scroll or the rebuild it causes.
-3. **A revealed page with nothing to adopt stays as it is.** Only under new links, while nobody has moved the date yet, does a page say again where it stands: it puts back the date it last held, or the unit the user had moved it to before the links existed. So a link made while a page sits on another month starts from that page, an opening default never moves anybody, and a clamp is never written back. The order in which a page makes its first calls does not matter.
+2. **It adopts on arrival** — when it opens, when it is revealed (`didPopNext`) and once a settings read of its own has configured the links (on a cold start they are not read yet when the page opens, and a row can change under a page that was never covered): if the group's stamp is not the one it last saw, it shows its unit holding the date, or goes home when the date is none. Adopting is never a report, and neither is the scroll or the rebuild it causes.
+3. **An arriving page with nothing to adopt stays as it is.** Only under new links, while nobody has moved the date yet, does a page say again where it stands: it puts back the date it last held — a day tapped before the links existed is one — or the unit the user had moved it to. So a link made while a page sits on another month starts from that page, an alert's day served before the links were read is still the date, an opening default never moves anybody, and a clamp is never written back. The order in which a page makes its first calls does not matter.
 
-A change of scale, format or mode is not a move: the page shows, on the new one, the unit holding the date. A unit is reported by its natural bounds — the whole week, month or year, never a span clipped to `CalendarBounds` — since D21 reads the unit's kind from its shape.
+A change of scale, format or mode is not a move: a linked page shows, on the new one, the unit holding the date, today's when it is none — read from its follower (`date`), the one place a page reads it — and passes it as an arrival, which is also what keeps a clamped page from writing its clamp back through such a change. So is a period the clock rolled at midnight, and a week counted from another first day. The Overview's list keeps its period through a look at Year or Month, a loose span included. An adoption places every mode of the Overview, not only the one showing — the list's period takes its own kind holding the date, the year for a loose span (D8), the home when the group went home — so what the list shows afterwards never depends on the mode the page was revealed in. A unit is reported by its natural bounds — the whole week, month or year, never a span clipped to `CalendarBounds` — since D21 reads the unit's kind from its shape; a date such a week puts past the bounds is clamped where it is shown (D24). The Calendar's unit is its stored format's: the week the keyboard forces on the grid is layout.
 
 | Page | Its unit | A date arrives |
 | --- | --- | --- |
@@ -146,11 +146,16 @@ A link edit is one settings write that also keeps D19 and D10, planned by a pure
 | A page sits on its opening default and another route is pushed over it and popped | Nothing is reported: the default moves nobody, opened or revealed |
 | The Overview on Last 90 days, then the Calendar steps | On return the Overview shows the year holding the date (D8) |
 | The date is outside the Overview's year scroll | The Overview shows its nearest year and reports nothing (D24) |
-| The Overview's mode, the Checks scale or the grid format changes | The new one shows the unit holding the date; the date stays |
+| The Overview's mode, the Checks scale or the grid format changes | The new one shows the unit holding the date, today's when it is none; the date stays |
+| The Overview's list is on a week and the page looks at Year and returns | The same week: a mode change rewrites no period |
+| A date arrives while the Overview shows Year or Month | The list's period takes it too: its own kind holding the date, the year for a loose span, the home when the group went home |
+| An alert's tap opens the Calendar before any page has read the links | The alert's day is the date, whichever of its landing and the settings read comes first |
+| The links row changes under a page that is showing (a sync, a restore) | The page arrives again after its own read: it says where it stands, or adopts |
 | A link is made while a page sits on another month | Dates are cleared; the first page revealed that the user had moved says where it stands and the others follow |
 | The links are edited while the Overview sits clamped on its last year | The Overview puts back the date it held, not its clamp (D24) |
+| A link is made while the Calendar has another day of its own month selected | The group starts on that day: a tapped day is where the page stands until the user moves it off |
 | A link is removed | Dates cleared; each page keeps the filter it showed (D19) and stays where it is |
-| Midnight passes | A date of none follows the clock; "this" periods roll as now |
+| Midnight passes | A date of none follows the clock; "this" periods roll as now, and a roll moves no date |
 | Database switch, settings reset | `SettingsService.reset` clears the links and the dates |
 | Every category of mine hidden on the Calendar | The linked Report counts nothing; unlinked in that state it shows every category, since its list cannot say "none" |
 | An event of mine on an id no category holds | The grid draws it as Other; a linked Report leaves it out while anything is hidden. A moment (a sync race, a categories-only restore) |
