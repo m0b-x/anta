@@ -2,6 +2,8 @@
 paths:
   - "lib/pages/calendar_*.dart"
   - "lib/pages/calendar_overview_page/**"
+  - "lib/pages/calendar_page/**"
+  - "lib/pages/calendar_categories_page/**"
   - "lib/pages/alerts_page.dart"
   - "lib/pages/alarm_page.dart"
   - "lib/bloc/calendar/**"
