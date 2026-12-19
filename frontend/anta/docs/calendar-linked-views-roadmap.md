@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-19: a calendar setting "where we could set sev
 
 D1–D12 are the owner's answers of that day to twelve lettered questions. D13–D32 were taken by the lead for the cases those leave open; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 groups and owners, §4.3 the shared date, §4.4 the shared filter, §4.5 the Overview's own filter, §4.6 editing links, §4.7 the surfaces, §4.8 every case) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 The look (§10.1 pass A's decisions, §10.2 the page, §10.3 the link sheet, §10.4 the mark, §10.5 words and ids).
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 groups and owners, §4.3 the shared date, §4.4 the shared filter, §4.5 the Overview's own filter, §4.6 editing links, §4.7 the surfaces, §4.8 every case) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 The look (§10.1 pass A's decisions, §10.2 the page, §10.3 the link sheet, §10.4 the mark, §10.5 words and ids, §10.6 pass B's decisions, §10.7 the Overview's bar, List options and Filters sheet).
 
 ## 1. How to run this
 
@@ -195,7 +195,7 @@ A link edit is one settings write that also keeps D19 and D10, planned by a pure
 - Settings: `lib/pages/calendar_settings_page.dart:231`, `:251`, `:678` (`_reportEntry`); `lib/pages/calendar_report_settings_page.dart:30`; `lib/services/app_navigator.dart:897`; `lib/services/settings_service.dart:167` (`reset`); the facade precedent `lib/constants/fasting_calendar.dart:181–222`.
 - Suites that pin today: `test/widgets/calendar_overview_page_test.dart`, `test/goldens/overview_page_golden_test.dart`, `test/widgets/overview_view_sheet_test.dart`, `test/models/overview_view_test.dart`, `test/services/calendar_overview_settings_test.dart`, `test/widgets/app_navigator_digest_tap_test.dart`, and the report's, the checks' and the filter sheet's own.
 
-Nothing is retired: no widget and no constant exists twice after this.
+Retired in S4b with their controls: the ids `overview-categories` and `overview-missed-only` (§10.7). Nothing else is, and no widget and no constant exists twice after this.
 
 ## 7. Slices
 
@@ -244,7 +244,7 @@ Nothing is retired: no widget and no constant exists twice after this.
 
 ## 10. The look
 
-Specified by the `designer` on 2026-12-19 from real-font renders (light and dark, en / de / ro, scale 1.0 / 1.3 / 2.0), before the build. The lettered rows are its defaults, the owner's to overturn in one line each; **his answers are pending** — A reads D31 differently and needs his yes. Every value is an existing `FormMetrics` / `RowMetrics` name unless it is called new; tolerance ±1 dp.
+Specified by the `designer` on 2026-12-19 from real-font renders (light and dark, en / de / ro, scale 1.0 / 1.3 / 2.0), before the build. The lettered rows are its defaults, the owner's to overturn in one line each; **his answers are pending** — A reads D31 differently and Q changes an unlinked Overview, so both need his yes. Every value is an existing `FormMetrics` / `RowMetrics` name unless it is called new; tolerance ±1 dp.
 
 ### 10.1 Decisions of the look, pass A (S3, S6)
 
@@ -346,3 +346,33 @@ Reused: `save`, `cancel`, `remove`, the four page names. A string that names a p
 `SemanticsIds`, new: `calendarSettingsLinkedViewsOpen` (`calendar-settings-linked-views-open`), `settingsBarLinkedViews` (`settings-bar-linked-views`), `linkedViewsAdd` (`linked-views-add`), `linkedViewsLink(pair)` (`linked-views-link-<a>-<b>`, enum order), `linkSheetClose`, `linkSheetSave`, `linkSheetBody`, `linkSheetPage(page)` (`link-sheet-page-<page>`), `linkSheetPair`, `linkSheetPagesCaption`, `linkSheetShareFilters`, `linkSheetSharePeriod`, `linkSheetShareCaption`, `linkSheetStartWith(page)` (`link-sheet-start-with-<owner page of the side>`), `linkSheetRemove`, `linkSheetRemoveConfirm`, `calendarViewLinkedViews` (`calendar-view-linked-views`).
 
 For the `design-reviewer` after the build: each of the four bars linked and unlinked over en / de / ro × 1.0 / 1.3 / 2.0, light and dark, the unlinked ones pixel-identical to the committed goldens; the page in its three states; every sheet state at de 2.0 dark, with the three the designer did not draw (one page ticked with an already-linked page disabled, the Remove confirm, the Calendar's menu with the formats group under the Linked views row); the sheet's clearance with 3-button navigation. Device-only: ro diacritics and "·" in Roboto on the phone.
+
+### 10.6 Decisions of the look, pass B (S4b)
+
+Lettered on from pass A's, so one letter names one decision. The designer also found that moving the mark out of the title would gain no fourth bar action — unmarked, four actions already cut the title at en 2.0, de 1.3 and de 2.0 — and that `Icons.link_rounded` is `CalendarFilterSummary.linkedNoteIcon` as well, the "Linked note" trait's glyph in the Filters sheet and the chips: B is put to the owner with that said.
+
+| # | Decision | Not taken |
+| --- | --- | --- |
+| O | The Overview's bar is [Saved views] [Filter] [⋮], the Calendar's order and slots, so the funnel sits at the same x on both pages. | [Filter] [Saved views] [⋮], today's slot for Saved views |
+| P | List options becomes the first entry of the Overview's ⋮ menu, a divider under it, and stays the sheet behind `overview-options-open`. | A fourth bar action: the title is cut. A tune button on the chip row: it wraps at de 2.0 and the guide's card shares the row. Saved views inside ⋮: it would lose its state |
+| Q | The Saved views glyph fills while a view is shown: `isSelected` draws nothing on a bar button, so that state was never visible. It changes an unlinked Overview beyond §5.1 and needs the owner's yes. | Leaving it invisible |
+| R | In Year mode the Filters sheet says nothing about Missed only and keeps it enabled; only the badge leaves it out. On a linked page it may be set for the Calendar. | Disabling it in Year mode, as today's switch is; a caption saying the tiles ignore it |
+| S | The filter badge is the Calendar's, with no text-scale clamp. | Clamping both at `AppBarMetrics.actionMaxTextScale`: it changes the Calendar's pixels and belongs app-wide |
+| T | A saved filter that narrows nothing stays enabled on the Overview, is never drawn selected, and narrows nothing when picked. | Drawing it disabled in scope |
+| U | Saved filters' subtitles stay whole in scope, the Also show facets included. | Trimming them to the narrowing axes |
+| V | The two "saved" things are told apart by words and place: Saved views on the bar with the double bookmark, Saved filters only inside the Filters sheet with the single one. | A new glyph for views |
+
+### 10.7 The Overview's bar, List options and the scoped Filters sheet (S4b)
+
+- Bar actions: today [tune] [bookmarks] [⋮], now [Saved views] [Filter] [⋮]. At 360 dp three actions start at x = 216; the marked title ends at 190.9 at de 2.0, whole at every scale in en, de and ro, linked or not.
+- Filter button, the Calendar's: `IconButton(iconSize: AppBarMetrics.glyphSize, isSelected: n > 0, icon: ExcludeSemantics(Badge.count(count: n, isLabelVisible: n > 0, child: Icon(n > 0 ? filter_alt_rounded : filter_alt_outlined))))`, tooltip `filterOverview`, inside `AutomationId(SemanticsIds.overviewFilterOpen)`. It opens `CalendarFilterSheet.show(..., scope: CalendarFilterScope.overview)`. Spoken by its tooltip; the count stays out of the node, as on the Calendar.
+- n is the count of active narrowing axes — the hidden set, priorities, eventType, timing and the seven traits, one each — as a getter `CalendarGridFilters.narrowingCount` (no field: `encode` / `decode` untouched), Missed only subtracted in Year mode in `chrome.dart`. Never `activeCount`, which counts the layer axes.
+- Saved views button: `bookmarks_rounded` while `_activeView != null`, else `bookmarks_outlined`, by swapping `icon:` itself (no `selectedIcon`); `isSelected` kept for semantics; id and tooltip as they are.
+- `CalendarOverflowMenu` gains an optional `VoidCallback? onListOptions`. Non-null: `FormMenuItemRow(icon: tune_rounded, label: l10n.overviewListOptions, identifier: SemanticsIds.overviewOptionsOpen)` first, then `PopupMenuDivider(height: AppTheme.menuDividerHeight)`. Null: today's menu. Only the Overview passes it.
+- List options sheet: Group [Order, Rows] · `FormSectionLabel(calendarFilterSectionAlsoShow)` · Group `trailingGap: false` [Holidays, Fasting]; 334 dp at en 1.0, 488 at de 2.0, 356 at ro 1.3. Still a live-apply sub-sheet with ✕ and an empty trailing slot, titled "List options". `categoryIds`, `onCategoriesChanged` and `partnerLook` leave it; a `bool missedOnly`, the filter's value, keeps today's dimming (`layersMuted = missedOnly && mode != year`). Order and Rows stay inert outside List mode.
+- Filters sheet: `CalendarFilterScope { calendar, overview }`, default `calendar`. `overview` omits the Also show label and its group (Holidays, Fasting, Money, All events in the day panel) and draws nothing else differently; the gap closes itself, the Events group's trailing gap being the one Also show had above Reset. 665 dp at en 1.0 — no scroll in the 717.6 clamp — 721 at ro 1.3, 1073 at de 2.0.
+- Saved filters in scope: a chip is selected when the preset's narrowing axes equal the draft's and are not empty. The Saved filter row names the first preset matching on narrowing axes, else "None". Update needs a base, a draft that narrows, and narrowing that differs from the base's; it writes the narrowing axes and keeps the base's Also show. Save as new needs a draft that narrows and no matching preset; it stores Also show at its defaults. Reset needs a draft that narrows. Scope matching compares narrowing axes, never the `lens`.
+- Retired with their controls, in the same slice: the ids `overview-categories` and `overview-missed-only` and their flow steps. A flow that taps `overview-options-open` taps `calendar-more` first.
+- Words: one new key, `filterOverview` — "Filter overview" / "Übersicht filtern" / "Filtrează sumarul". Id: `overviewFilterOpen` (`overview-filter-open`).
+
+For the `design-reviewer` after the build: the bar over en / de / ro × 1.0 / 1.3 / 2.0, linked and unlinked, light and dark (the title whole, the actions from x = 216, a shown view's glyph filled); the Overview's ⋮ open and the Calendar's unchanged; List options in List and Year mode with Missed only on and off; the scoped sheet at en 1.0 (665 ±1 dp, unscrolled) and de 2.0, a chip matched on narrowing axes only, Update and Save as new in both states; the Calendar's sheet and `show(sandbox: true)` pixel-identical; the badge in Year mode with Missed only alone — none, the funnel outlined.
