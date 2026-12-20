@@ -484,11 +484,39 @@ void main() {
         filterLink(calendar, report),
         startWith: report,
       );
-      final pick = settings.setFilterGroupReportCategories(calendar, {'gym'});
+      final pick = settings.setFilterGroupReportCategories({'gym'});
       final plan = await edit;
       await pick;
 
       expect(plan!.grid!.hiddenCategoryIds, {'gym', 'c0', 'c-old'});
+      expect((await settings.getCalendarGridFilters()).hiddenCategoryIds, {
+        'other',
+        'c0',
+        'c-old',
+      });
+    });
+
+    test('a Report pick and an edit that removes its link, issued back to '
+        'back: the edit plans over the row the pick wrote', () async {
+      await storeRows(
+        grid: const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+        report: 'other',
+      );
+      await settings.setCalendarViewLinks(
+        filterLink(calendar, report),
+        startWith: calendar,
+      );
+
+      final pick = settings.setFilterGroupReportCategories({'gym'});
+      final edit = settings.setCalendarViewLinks(CalendarViewLinks.none);
+      await pick;
+      final plan = await edit;
+
+      expect(plan!.report, {'gym'});
+      expect(
+        await db.userSettingsDao.getValue(SettingsKeys.reportCategoryIds),
+        'gym',
+      );
       expect((await settings.getCalendarGridFilters()).hiddenCategoryIds, {
         'other',
         'c0',

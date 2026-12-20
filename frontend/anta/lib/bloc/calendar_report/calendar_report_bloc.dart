@@ -11,7 +11,6 @@ import '../../database/database_lifecycle.dart';
 import '../../models/agenda_day_list.dart';
 import '../../models/calendar_appearance.dart';
 import '../../models/calendar_event.dart';
-import '../../models/calendar_grid_filters.dart';
 import '../../models/calendar_report.dart';
 import '../../models/calendar_view_page.dart';
 import '../../models/date_range.dart';
@@ -642,40 +641,37 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
   }
 
   /// Writes [_owed] into the filter group's stored filter, through the
-  /// settings' serialised edit, and holds the filter written, so the next
-  /// derive answers the list. When the Calendar owns the group the written
-  /// filter goes to the app-wide bloc too, so the grid is right before any
-  /// page reads its settings again. While no category is known the edit
-  /// writes nothing and the list stays owed; a store that fails keeps it
-  /// owed and shown, as [_persist] keeps a pick.
+  /// settings' serialised edit, and holds the group it answers, so the next
+  /// derive answers the list. The edit finds the owner in the stored links,
+  /// never in the copy this bloc read last: the links may have changed under
+  /// a cover since. When the Calendar owns the group the written filter goes
+  /// to the app-wide bloc too, so the grid is right before any page reads
+  /// its settings again. While no category is known, or no filter link
+  /// joins the Report any more, the edit writes nothing and the list stays
+  /// owed — the next [_reread] drops it in the second case; a store that
+  /// fails keeps it owed and shown, as [_persist] keeps a pick.
   ///
   /// Awaited in the handler like every other write: events are handled one
   /// at a time, so a [_reread] never lands between the edit's read and its
   /// write.
   Future<void> _payOwed() async {
     final owed = _owed;
-    final group = _filterGroup;
     final settings = _settings;
-    if (owed == null || group == null || settings == null) return;
-    final CalendarGridFilters? written;
+    if (owed == null || _filterGroup == null || settings == null) return;
+    final ReportFilterGroup? written;
     try {
-      written = await settings.setFilterGroupReportCategories(
-        group.owner,
-        owed,
-      );
+      written = await settings.setFilterGroupReportCategories(owed);
     } catch (e, st) {
       debugPrint('[CalendarReportBloc] filter group write failed: $e\n$st');
       return;
     }
     if (written == null) return;
     _owed = null;
-    _filterGroup = (
-      owner: group.owner,
-      filters: written,
-      legacyCategoryIds: group.legacyCategoryIds,
-    );
-    if (group.owner == CalendarViewPage.calendar) {
-      _calendarBloc.add(ChangeCalendarFilters(filters: written));
+    _filterGroup = written;
+    if (written.owner == CalendarViewPage.calendar) {
+      if (written.filters case final filters?) {
+        _calendarBloc.add(ChangeCalendarFilters(filters: filters));
+      }
     }
   }
 

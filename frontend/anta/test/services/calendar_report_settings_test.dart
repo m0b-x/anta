@@ -330,28 +330,30 @@ void main() {
       expect(group?.filters, row.overviewStored);
     });
 
+    final calendarLink = [
+      CalendarViewLink(calendarPage, report, filters: true),
+    ];
+    final overviewLink = [CalendarViewLink(overview, report, filters: true)];
+
     test('setFilterGroupReportCategories: two edits issued back to back each '
         'see the row the one before wrote', () async {
+      await storeLinks(calendarLink);
       await settings.setCalendarGridFilters(
         const CalendarGridFilters(hiddenCategoryIds: {'p0'}),
       );
       counter.reset();
 
-      final first = settings.setFilterGroupReportCategories(calendarPage, {
-        'gym',
-      });
-      final second = settings.setFilterGroupReportCategories(calendarPage, {
-        'c0',
-      });
+      final first = settings.setFilterGroupReportCategories({'gym'});
+      final second = settings.setFilterGroupReportCategories({'c0'});
 
       expect(
-        await first,
+        (await first)?.filters,
         const CalendarGridFilters(hiddenCategoryIds: {'p0', 'other', 'c0'}),
       );
       const last = CalendarGridFilters(
         hiddenCategoryIds: {'p0', 'other', 'gym'},
       );
-      expect(await second, last);
+      expect((await second)?.filters, last);
       // Read, write, then read, write: never two reads before a write.
       expect(
         [for (final c in counter.captured) c.isSelect],
@@ -362,6 +364,7 @@ void main() {
 
     test('setFilterGroupReportCategories: an edit that throws does not stop '
         'the next', () async {
+      await storeLinks(calendarLink);
       var failed = false;
       counter.onStatement = (statement, args) {
         if (failed || CapturedStatement(statement, args).isSelect) return null;
@@ -369,16 +372,12 @@ void main() {
         return Future<void>.error(StateError('store'));
       };
 
-      final first = settings.setFilterGroupReportCategories(calendarPage, {
-        'gym',
-      });
-      final second = settings.setFilterGroupReportCategories(calendarPage, {
-        'c0',
-      });
+      final first = settings.setFilterGroupReportCategories({'gym'});
+      final second = settings.setFilterGroupReportCategories({'c0'});
 
       await expectLater(first, throwsStateError);
       const written = CalendarGridFilters(hiddenCategoryIds: {'other', 'gym'});
-      expect(await second, written);
+      expect((await second)?.filters, written);
       expect(await settings.getCalendarGridFilters(), written);
     });
 
@@ -388,19 +387,64 @@ void main() {
       await settings.setCalendarGridFilters(grid);
       await storeLegacy('gym');
       CalendarCategories.updateCache(const []);
-      counter.reset();
 
-      expect(
-        await settings.setFilterGroupReportCategories(calendarPage, {'c0'}),
-        isNull,
-      );
-      expect(
-        await settings.setFilterGroupReportCategories(overview, const {}),
-        isNull,
-      );
+      await storeLinks(calendarLink);
+      counter.reset();
+      expect(await settings.setFilterGroupReportCategories({'c0'}), isNull);
+      expect(counter.captured.where((c) => !c.isSelect), isEmpty);
+
+      await storeLinks(overviewLink);
+      counter.reset();
+      expect(await settings.setFilterGroupReportCategories(const {}), isNull);
       expect(counter.captured.where((c) => !c.isSelect), isEmpty);
       expect(await settings.getCalendarGridFilters(), grid);
       expect(await stored(SettingsKeys.calendarOverviewFilters), isNull);
+    });
+
+    test('setFilterGroupReportCategories: no filter link stored — null and '
+        'nothing written', () async {
+      const grid = CalendarGridFilters(hiddenCategoryIds: {'gym'});
+      await settings.setCalendarGridFilters(grid);
+      await storeLinks([CalendarViewLink(calendarPage, report, period: true)]);
+      counter.reset();
+
+      expect(await settings.setFilterGroupReportCategories({'c0'}), isNull);
+      expect(counter.captured.where((c) => !c.isSelect), isEmpty);
+      expect(await settings.getCalendarGridFilters(), grid);
+      expect(await stored(SettingsKeys.calendarOverviewFilters), isNull);
+    });
+
+    test('setFilterGroupReportCategories: the owner is the stored '
+        "links' — after Calendar ⇄ Report becomes Overview ⇄ Report the "
+        "write lands in the Overview's row and the Calendar's is not "
+        'written', () async {
+      const grid = CalendarGridFilters(hiddenCategoryIds: {'p0'});
+      const row = CalendarGridFilters(
+        hiddenCategoryIds: {'c0'},
+        eventType: AgendaEventType.recurring,
+      );
+      await settings.setCalendarGridFilters(grid);
+      await settings.setCalendarOverviewFilters(row);
+      await storeLegacy('gym');
+      await storeLinks(calendarLink);
+      await storeLinks(overviewLink);
+      counter.reset();
+
+      final written = await settings.setFilterGroupReportCategories({'gym'});
+
+      const expected = CalendarGridFilters(
+        hiddenCategoryIds: {'other', 'c0'},
+        eventType: AgendaEventType.recurring,
+      );
+      expect(written?.owner, overview);
+      expect(written?.filters, expected);
+      expect(written?.legacyCategoryIds, {'gym'});
+      expect(
+        await stored(SettingsKeys.calendarOverviewFilters),
+        expected.encode(),
+      );
+      expect(wrote(SettingsKeys.calendarGridFilters), isFalse);
+      expect(await settings.getCalendarGridFilters(), grid);
     });
 
     test("setFilterGroupReportCategories: the Calendar's row is deleted when "
@@ -409,16 +453,20 @@ void main() {
       await settings.setCalendarGridFilters(gym);
       await settings.setCalendarOverviewFilters(gym);
 
-      expect(
-        await settings.setFilterGroupReportCategories(calendarPage, const {}),
-        CalendarGridFilters.none,
+      await storeLinks(calendarLink);
+      final fromCalendar = await settings.setFilterGroupReportCategories(
+        const {},
       );
+      expect(fromCalendar?.owner, calendarPage);
+      expect(fromCalendar?.filters, CalendarGridFilters.none);
       expect(await stored(SettingsKeys.calendarGridFilters), isNull);
 
-      expect(
-        await settings.setFilterGroupReportCategories(overview, const {}),
-        CalendarGridFilters.none,
+      await storeLinks(overviewLink);
+      final fromOverview = await settings.setFilterGroupReportCategories(
+        const {},
       );
+      expect(fromOverview?.owner, overview);
+      expect(fromOverview?.filters, CalendarGridFilters.none);
       expect(await stored(SettingsKeys.calendarOverviewFilters), '{}');
     });
 
@@ -427,9 +475,11 @@ void main() {
       await storeLegacy('gym');
       counter.reset();
 
-      await settings.setFilterGroupReportCategories(overview, {'c0'});
-      await settings.setFilterGroupReportCategories(overview, const {});
-      await settings.setFilterGroupReportCategories(calendarPage, {'gym'});
+      await storeLinks(overviewLink);
+      await settings.setFilterGroupReportCategories({'c0'});
+      await settings.setFilterGroupReportCategories(const {});
+      await storeLinks(calendarLink);
+      await settings.setFilterGroupReportCategories({'gym'});
 
       expect(wrote(SettingsKeys.calendarOverviewCategories), isFalse);
       expect(await stored(SettingsKeys.calendarOverviewCategories), 'gym');

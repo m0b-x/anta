@@ -792,6 +792,33 @@ void main() {
       },
     );
 
+    test('a filter link removed in the stored row while a list is owed, and '
+        'a fold before any re-read: no filter row is written, and the next '
+        'resume drops the owed list', () async {
+      final bloc = await openOn(CalendarReportService());
+
+      storeBroken = true;
+      await settle(bloc, const ReportCategoriesPicked({'gym'}));
+      expect(ready(bloc).categoryIds, {'gym'});
+
+      storeBroken = false;
+      await db.userSettingsDao.deleteValue(SettingsKeys.calendarViewLinks);
+      await refold(1);
+
+      expect(await storedGrid(), grid);
+      expect(await storedOverview(), isNull);
+      expect(ready(bloc).categoryIds, {'gym'});
+
+      await reveal(bloc);
+      // Linked again: a list still owed would be written now.
+      await storeLinks(calendarAndReport);
+      await reveal(bloc);
+      await refold(2);
+
+      expect(await storedGrid(), grid);
+      expect(ready(bloc).categoryIds, derived);
+    });
+
     test('A Report closed before a list it owed could be written leaves the '
         "owner's row as it was", () async {
       await storeLinks(calendarAndReport);

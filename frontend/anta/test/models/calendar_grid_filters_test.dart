@@ -688,6 +688,18 @@ void main() {
       );
     });
 
+    test('the narrowing axes and the Calendar taking them name the same '
+        'fields', () {
+      expect(
+        everyField.withNarrowingAxesOf(everyField.narrowingAxes),
+        everyField,
+      );
+      expect(
+        CalendarGridFilters.none.withNarrowingAxesOf(everyField).narrowingAxes,
+        everyField.narrowingAxes,
+      );
+    });
+
     test('the filter off is the filter off in every form', () {
       expect(CalendarGridFilters.none.narrowingAxes, CalendarGridFilters.none);
       expect(CalendarGridFilters.none.overviewStored, CalendarGridFilters.none);

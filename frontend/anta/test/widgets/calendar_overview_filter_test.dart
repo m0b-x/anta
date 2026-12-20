@@ -15,6 +15,7 @@ import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
@@ -364,12 +365,19 @@ void main() {
 
       await robot.cover();
       CalendarCategories.updateCache(builtIns());
-      await tester.runAsync(
-        () => settings.setFilterGroupReportCategories(
-          CalendarViewPage.overview,
-          const {'gym'},
-        ),
-      );
+      await tester.runAsync(() async {
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarViewLinks,
+          CalendarViewLinks.of([
+            CalendarViewLink(
+              CalendarViewPage.overview,
+              CalendarViewPage.report,
+              filters: true,
+            ),
+          ]).encode(),
+        );
+        await settings.setFilterGroupReportCategories(const {'gym'});
+      });
       final written = await row(tester);
       final writes = filterRowWrites();
       await robot.uncover();

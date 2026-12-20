@@ -220,7 +220,9 @@ final class _Planner {
   /// hidden sets over the categories known now, so an id no category holds
   /// asks no question; a Report alone agrees when writing its list into the
   /// other side's hidden set would change nothing, whatever that side's
-  /// other axes (D3).
+  /// other axes (D3). With no category known, hidden sets that are not equal
+  /// count as differing: the edit then asks, and taking either side converts
+  /// nothing.
   bool _agree(List<CalendarViewPage> a, List<CalendarViewPage> b) {
     if (!_isFull(a)) return _reportAgrees(b);
     if (!_isFull(b)) return _reportAgrees(a);
@@ -230,11 +232,9 @@ final class _Planner {
         right.copyWith(hiddenCategoryIds: const {})) {
       return false;
     }
-    return _answer(
-      CategoryAllowlist.sameShown(
-        left.hiddenCategoryIds,
-        right.hiddenCategoryIds,
-      ),
+    return CategoryAllowlist.sameShown(
+      left.hiddenCategoryIds,
+      right.hiddenCategoryIds,
     );
   }
 

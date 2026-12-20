@@ -365,25 +365,32 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   Future<void> _filterGroupEdits = Future<void>.value();
 
   /// Writes the Report's [categoryIds] into the stored filter of the group
-  /// [owner] keeps — my part of its hidden set replaced
+  /// it is in — my part of its hidden set replaced
   /// ([CategoryAllowlist.hiddenWithReport]), every other axis, the layers
   /// and the partner's part as they stood; over the Overview's old list
   /// converted while its row is absent — through the owner's own setter.
-  /// Answers the filter written, or null when nothing could be (no category
-  /// is known yet).
+  /// Answers the group as written, or null when nothing was: no filter link
+  /// joins the Report in the stored row, or no category is known yet.
   ///
-  /// The row is read here rather than taken from a page's copy, and the
-  /// edits run one after another, so two pages cannot interleave a read and
-  /// a write ([setCalendarSettingsSectionCollapsed]'s precedent).
-  Future<CalendarGridFilters?> setFilterGroupReportCategories(
-    CalendarViewPage owner,
+  /// The owner is read with the rows rather than named by the caller: a
+  /// list the Report still owes can be paid after the links changed under a
+  /// cover, and a page's copy of them would then write into the row of a
+  /// page it is no longer linked with. The edits run one after another, so
+  /// two pages cannot interleave a read and a write
+  /// ([setCalendarSettingsSectionCollapsed]'s precedent).
+  Future<ReportFilterGroup?> setFilterGroupReportCategories(
     Set<String> categoryIds,
   ) {
     final edit = _filterGroupEdits.then((_) async {
-      final stored = _filterGroupOf(
-        owner,
-        await _db.userSettingsDao.getValuesFor(_filterGroupKeys),
+      final values = await _db.userSettingsDao.getValuesFor(const [
+        SettingsKeys.calendarViewLinks,
+        ..._filterGroupKeys,
+      ]);
+      final stored = _decodeReportFilterGroup(
+        values,
+        CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
       );
+      if (stored == null) return null;
       final filters = stored.filters;
       final hidden =
           filters?.hiddenCategoryIds ??
@@ -394,12 +401,18 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       final written = (filters ?? const CalendarGridFilters()).copyWith(
         hiddenCategoryIds: next,
       );
-      if (owner == CalendarViewPage.calendar) {
+      if (stored.owner == CalendarViewPage.calendar) {
         await setCalendarGridFilters(written);
-        return written;
+      } else {
+        await setCalendarOverviewFilters(written);
       }
-      await setCalendarOverviewFilters(written);
-      return written.overviewStored;
+      return (
+        owner: stored.owner,
+        filters: stored.owner == CalendarViewPage.calendar
+            ? written
+            : written.overviewStored,
+        legacyCategoryIds: stored.legacyCategoryIds,
+      );
     });
     _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
     return edit;

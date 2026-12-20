@@ -355,13 +355,12 @@ abstract final class CategoryAllowlist {
   /// hides nothing. How a link edit tells whether two pages it joins show
   /// one filter (§4.6 of `docs/calendar-linked-views-roadmap.md`).
   ///
-  /// While no category is known, true when the raw sets are equal and null
-  /// otherwise: which of their ids hide anything cannot be told then.
-  static bool? sameShown(Set<String> a, Set<String> b) {
+  /// While no category is known only equal sets are known to show the same,
+  /// so any other pair answers false: a comparison converts nothing, and
+  /// sides told apart are only asked about, never rewritten.
+  static bool sameShown(Set<String> a, Set<String> b) {
     final known = _known;
-    if (known.isEmpty) {
-      return a.length == b.length && a.containsAll(b) ? true : null;
-    }
+    if (known.isEmpty) return a.length == b.length && a.containsAll(b);
     return known.every((c) => a.contains(c.id) == b.contains(c.id));
   }
 

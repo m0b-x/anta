@@ -940,8 +940,9 @@ void main() {
       CalendarCategories.updateCache(const []);
       expect(CategoryAllowlist.sameShown(const {}, const {}), isTrue);
       expect(CategoryAllowlist.sameShown({'gym', 'c0'}, {'c0', 'gym'}), isTrue);
-      expect(CategoryAllowlist.sameShown({'gym'}, {'gym', 'gone'}), isNull);
-      expect(CategoryAllowlist.sameShown({'gym'}, const {}), isNull);
+      expect(CategoryAllowlist.sameShown({'gym'}, {'gym', 'gone'}), isFalse);
+      expect(CategoryAllowlist.sameShown({'gym'}, const {}), isFalse);
+      expect(CategoryAllowlist.sameShown({'gym'}, {'c0'}), isFalse);
     });
 
     test(

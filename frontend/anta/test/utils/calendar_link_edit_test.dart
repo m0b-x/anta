@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
@@ -171,6 +172,13 @@ void main() {
     );
     expect(plan, isNotNull, reason: reason);
     expect(plan!.links, after, reason: reason);
+    // The comparisons below hide Missed only on the Overview's side, so a
+    // row that kept it would pass them.
+    expect(
+      plan.overview?.missedOnly,
+      isNot(true),
+      reason: '$reason: the Overview never stores Missed only',
+    );
     final now = applied(stored, plan);
 
     CalendarGridFilters? fullBefore(CalendarViewPage page) => switch (page) {
@@ -235,6 +243,28 @@ void main() {
           if (side.contains(page)) return side;
         }
         return null;
+      }
+
+      // The sides the sheet offers are what each showed: a side that came
+      // out of another group shows what it took from that group.
+      expect(
+        [for (final side in plan.sides) side.pages],
+        groupSides,
+        reason: '$reason: the sides offered',
+      );
+      for (final (i, side) in groupSides.indexed) {
+        final offered = plan.sides[i].filters;
+        expect(
+          isFull(side)
+              ? shown(offered)
+              : offered.copyWith(
+                  hiddenCategoryIds: offered.hiddenCategoryIds
+                      .where(mineIds.contains)
+                      .toSet(),
+                ),
+          isFull(side) ? shown(sideFilter(side)) : sideFilter(side),
+          reason: '$reason: what $side showed',
+        );
       }
 
       final narrowing = [
@@ -327,9 +357,47 @@ void main() {
     reportList: {'other', 'gym', 'c-old'},
   );
 
+  // The three below differ under every grouping too. Of mine the Calendar
+  // hides {gym}; the Overview by its row {c0}, by the old list {c0, c-old}
+  // ({other, gym, p0} ticked); the Report's lists hide all of mine, or all
+  // but other. The Calendar alone narrows by priority, so no two full
+  // sides agree, and no pair of hidden sets of mine is equal — a Report
+  // derived from one group included.
+
+  /// The Overview by its old list: its row absent, the list filtering.
+  final overviewByOldList = rows(
+    grid: differing.grid,
+    legacy: {'other', 'gym', 'p0'},
+    reportList: {'other'},
+  );
+
+  /// A Report list that admits nothing.
+  final reportAdmitsNothing = rows(
+    grid: differing.grid,
+    overviewRow: differing.overview,
+    reportList: {CategoryAllowlist.noCategory},
+  );
+
+  /// A Report list that names no category of mine: an id no category holds
+  /// and a partner's.
+  final reportNamesNoneOfMine = rows(
+    grid: differing.grid,
+    overviewRow: differing.overview,
+    reportList: {'gone', 'p0'},
+  );
+
   group('the table: five groupings, before × after', () {
     final fixtures = {
       'every page differs': (stored: differing, differ: true),
+      'the Overview by its old list': (stored: overviewByOldList, differ: true),
+      'a Report that admits nothing': (
+        stored: reportAdmitsNothing,
+        differ: true,
+      ),
+      'a Report that names none of mine': (
+        stored: reportNamesNoneOfMine,
+        differ: true,
+      ),
       'no row stored': (stored: empty, differ: false),
       'one filter spelled three ways': (stored: agreeing, differ: false),
     };
@@ -340,14 +408,25 @@ void main() {
         for (final MapEntry(key: from, value: before) in groupings.entries) {
           for (final MapEntry(key: to, value: after) in groupings.entries) {
             for (final startWith in [null, ...CalendarViewPage.values]) {
-              expectKeeps(
+              final reason = '$from → $to, start with $startWith';
+              final plan = expectKeeps(
                 before,
                 after,
                 fixture.stored,
                 differ: fixture.differ,
                 startWith: startWith,
-                reason: '$from → $to, start with $startWith',
+                reason: reason,
               );
+              // An absent row is the old list still in force: an Overview
+              // whose group the edit leaves as it was keeps it absent.
+              if (fixture.stored.overview == null &&
+                  before.filterOwnerOf(overview) == overview &&
+                  setEquals(
+                    before.filterGroupOf(overview),
+                    after.filterGroupOf(overview),
+                  )) {
+                expect(plan.overview, isNull, reason: '$reason: the row');
+              }
               cases++;
             }
           }
@@ -585,6 +664,43 @@ void main() {
         ),
         isNull,
       );
+      expect(
+        CalendarLinkEdit.plan(
+          before: CalendarViewLinks.none,
+          after: groupings['Calendar+Overview']!,
+          stored: rows(grid: hiding.grid, legacy: {'c0'}),
+          startWith: overview,
+        ),
+        isNull,
+        reason: "the Overview's old list is converted",
+      );
+
+      // Two hidden sets compared need no conversion: they are told apart,
+      // and either side is taken as it stands.
+      final twoRows = rows(
+        grid: hiding.grid,
+        overviewRow: const CalendarGridFilters(hiddenCategoryIds: {'c0'}),
+      );
+      final asked = CalendarLinkEdit.plan(
+        before: CalendarViewLinks.none,
+        after: groupings['Calendar+Overview']!,
+        stored: twoRows,
+      );
+      expect(asked, isNotNull);
+      expect(asked!.sides, isNotEmpty);
+      expect(asked.startWith, calendar);
+      expect((asked.grid, asked.overview, asked.report), (null, null, null));
+      final overviewTaken = CalendarLinkEdit.plan(
+        before: CalendarViewLinks.none,
+        after: groupings['Calendar+Overview']!,
+        stored: twoRows,
+        startWith: overview,
+      )!;
+      expect(
+        overviewTaken.grid,
+        const CalendarGridFilters(hiddenCategoryIds: {'c0'}),
+      );
+      expect((overviewTaken.overview, overviewTaken.report), (null, null));
 
       final periodOnly = CalendarLinkEdit.plan(
         before: groupings['Calendar+Report']!,
@@ -738,6 +854,54 @@ void main() {
       );
       expect(twoAndOne.startWith, overview);
     });
+
+    test('a side that comes out of another group offers what it took from '
+        'that group', () {
+      final reportFromCalendar = CalendarLinkEdit.plan(
+        before: groupings['Calendar+Report']!,
+        after: groupings['Overview+Report']!,
+        stored: differing,
+      )!;
+      expect(
+        [for (final side in reportFromCalendar.sides) side.pages],
+        [
+          [overview],
+          [report],
+        ],
+      );
+      expect(
+        [for (final side in reportFromCalendar.sides) side.filters],
+        [
+          differing.overview!.narrowingAxes,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+        ],
+        reason:
+            'the Report offers what it derived from the Calendar, not '
+            'its old list',
+      );
+
+      final overviewFromCalendar = CalendarLinkEdit.plan(
+        before: groupings['Calendar+Overview']!,
+        after: groupings['Overview+Report']!,
+        stored: differing,
+      )!;
+      expect(
+        [for (final side in overviewFromCalendar.sides) side.pages],
+        [
+          [overview],
+          [report],
+        ],
+      );
+      expect(
+        [for (final side in overviewFromCalendar.sides) side.filters],
+        [
+          differing.grid.narrowingAxes,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym', 'c0'}),
+        ],
+        reason: "the Overview offers the Calendar's narrowing axes",
+      );
+      expect(overviewFromCalendar.sides.first.filters.missedOnly, isTrue);
+    });
   });
 
   group('nothing is written that equals what is stored', () {
@@ -754,6 +918,32 @@ void main() {
         differ: true,
       );
       expect((plan.grid, plan.overview, plan.report), (null, null, null));
+    });
+
+    test("the Report taken where it agrees with the Calendar's row, the "
+        'Overview differing: the grid is left alone', () {
+      final stored = rows(
+        grid: const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+        overviewRow: const CalendarGridFilters(hiddenCategoryIds: {'c0'}),
+        reportList: {'other', 'c0', 'c-old'},
+      );
+      final plan = expectKeeps(
+        CalendarViewLinks.none,
+        groupings['all three']!,
+        stored,
+        differ: true,
+        startWith: report,
+      );
+      expect(
+        [for (final side in plan.sides) side.pages],
+        [
+          [calendar],
+          [overview],
+          [report],
+        ],
+      );
+      expect(plan.startWith, report);
+      expect(plan.grid, isNull);
     });
 
     test('an Overview whose row is absent and whose old list already says '
