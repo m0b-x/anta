@@ -10,6 +10,7 @@ import '../constants/saved_list_name.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_filter_preset.dart';
+import '../models/calendar_filter_scope.dart';
 import '../models/calendar_grid_filters.dart';
 import '../services/filter_preset_service.dart';
 import '../services/folder_search_service.dart' show normalizeForSearch;
@@ -52,13 +53,22 @@ class FilterPresetSheet extends StatefulWidget {
   /// marked as the one in use.
   final CalendarGridFilters current;
 
-  const FilterPresetSheet({super.key, required this.current});
+  /// The Filters sheet's scope, handed on so a row in use, a pick, Update
+  /// and Save here follow the same rules as that sheet's chips and rows.
+  final CalendarFilterScope scope;
+
+  const FilterPresetSheet({
+    super.key,
+    required this.current,
+    this.scope = CalendarFilterScope.calendar,
+  });
 
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
   /// height, the route's own drag. No guard: nothing here can be lost.
   static Future<CalendarGridFilters?> show(
     BuildContext context, {
     required CalendarGridFilters current,
+    CalendarFilterScope scope = CalendarFilterScope.calendar,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<CalendarGridFilters>(
@@ -80,7 +90,7 @@ class FilterPresetSheet extends StatefulWidget {
                 MediaQuery.sizeOf(context).height *
                 FormMetrics.sheetHeightFactor,
           ),
-          child: FilterPresetSheet(current: current),
+          child: FilterPresetSheet(current: current, scope: scope),
         ),
       ),
     );
@@ -93,7 +103,7 @@ class FilterPresetSheet extends StatefulWidget {
   static CalendarGridFilters applied(
     CalendarFilterPreset preset,
     CalendarGridFilters current,
-  ) => preset.filters.lens.copyWith(panelShowsAll: current.panelShowsAll);
+  ) => CalendarFilterScope.calendar.applied(preset.filters, current);
 
   @override
   State<FilterPresetSheet> createState() => _FilterPresetSheetState();
@@ -259,22 +269,20 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
   /// find the bookmark).
   Future<void> _saveCurrent() async {
     final service = _service;
-    if (service == null || widget.current.isEmpty) return;
+    if (service == null || !widget.scope.narrows(widget.current)) return;
     final l10n = AppLocalizations.of(context)!;
     if (service.isFull) {
       _report(l10n.filterPresetLimitReached(FilterPresetService.maxPresets));
       return;
     }
+    final saving = widget.scope.stored(widget.current);
     final name = await _askName(
       title: l10n.filterPresetSave,
-      initialName: CalendarFilterSummary.suggestName(widget.current, l10n),
+      initialName: CalendarFilterSummary.suggestName(saving, l10n),
       existingNames: _otherNames(),
     );
     if (name == null || !mounted) return;
-    final saved = await service.create(
-      name: name,
-      filters: widget.current.lens,
-    );
+    final saved = await service.create(name: name, filters: saving);
     if (!mounted) return;
     if (saved == null) {
       _report(l10n.filterPresetLimitReached(FilterPresetService.maxPresets));
@@ -337,7 +345,11 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
   /// the "I tweaked this and want to keep the tweak" path, which otherwise
   /// means deleting and re-saving under the same name.
   Future<void> _updateToCurrent(CalendarFilterPreset preset) async {
-    await _service?.update(preset.copyWith(filters: widget.current.lens));
+    await _service?.update(
+      preset.copyWith(
+        filters: widget.scope.updated(preset.filters, widget.current),
+      ),
+    );
     if (!mounted) return;
     setState(() => _presets = _service?.presets ?? const []);
   }
@@ -373,7 +385,7 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
     // bookmark already rules that an empty set is not a preset, and letting
     // Update turn a working preset into one would be that same rule
     // disagreeing with itself.
-    final canUpdate = !inUse && !widget.current.isEmpty;
+    final canUpdate = !inUse && widget.scope.narrows(widget.current);
     // Nothing to promote while the preset already leads, and nothing to
     // promote *into* while a query hides the rows it would pass.
     final canMoveToTop =
@@ -458,6 +470,8 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final current = widget.current;
+    final scope = widget.scope;
+    final narrows = scope.narrows(current);
     final visible = _visible(l10n);
     final canReorder = _canReorder;
     // Disabled, never hidden: while there is nothing to save that is not
@@ -468,8 +482,8 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
     final canSave =
         !_loading &&
         _query.isEmpty &&
-        !current.isEmpty &&
-        _service?.matching(current) == null;
+        narrows &&
+        _service?.matchingIn(scope, current) == null;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body — the clearance rule every calendar
     // sheet follows (`sheet_bottom_clearance_test.dart`).
@@ -533,10 +547,10 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
                   FormCheckRow(
                     exclusive: true,
                     label: l10n.filterPresetNone,
-                    checked: current.isEmpty,
+                    checked: !narrows,
                     identifier: SemanticsIds.filterPresetNone,
                     onChanged: (_) =>
-                        Navigator.of(context).pop(current.cleared()),
+                        Navigator.of(context).pop(scope.cleared(current)),
                   ),
                 ],
               ),
@@ -552,6 +566,7 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
                 index,
                 l10n,
                 current: current,
+                narrows: narrows,
                 canReorder: canReorder,
                 canSave: canSave,
               ),
@@ -574,9 +589,11 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
     int index,
     AppLocalizations l10n, {
     required CalendarGridFilters current,
+    required bool narrows,
     required bool canReorder,
     required bool canSave,
   }) {
+    final scope = widget.scope;
     final item = items[index];
     final Widget row = switch (item) {
       _SearchItem() => FormSearchRow(
@@ -594,14 +611,17 @@ class _FilterPresetSheetState extends State<FilterPresetSheet> {
         // "the one in use" is that the calendar is showing exactly what it
         // saves. Both sides are read as a lens, so the day-panel preference
         // — which a preset saved by an older build may still carry — cannot
-        // make the preset the calendar is showing read as unused.
-        inUse: preset.filters.lens == current.lens,
+        // make the preset the calendar is showing read as unused. On the
+        // Overview, where "No filter" is checked while nothing narrows, a
+        // preset that narrows nothing is never in use beside it (T).
+        inUse:
+            scope.compared(preset.filters) == scope.compared(current) &&
+            (narrows || scope == CalendarFilterScope.calendar),
         caption: CalendarFilterSummary.describe(preset.filters, l10n),
         reorderLabel: l10n.filterPresetReorder,
         actionsTooltip: l10n.filterPresetActions,
-        onPick: () => Navigator.of(
-          context,
-        ).pop(FilterPresetSheet.applied(preset, current)),
+        onPick: () =>
+            Navigator.of(context).pop(scope.applied(preset.filters, current)),
         onActions: (anchor, inUse) =>
             _openActions(anchor, preset, inUse: inUse),
       ),

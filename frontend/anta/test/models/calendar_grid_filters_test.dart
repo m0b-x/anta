@@ -647,6 +647,42 @@ void main() {
       expect(const CalendarGridFilters(showHolidays: false).narrowingCount, 0);
     });
 
+    test('the narrowing count is one per narrowing axis, Missed only '
+        'included, and never a layer or the panel switch', () {
+      const alone = {
+        'hidden': CalendarGridFilters(hiddenCategoryIds: {'gym', 'run'}),
+        'priorities': CalendarGridFilters(priorities: {1, 2}),
+        'eventType': CalendarGridFilters(eventType: AgendaEventType.oneTime),
+        'timing': CalendarGridFilters(timing: CalendarEventTiming.allDay),
+        'tracked': CalendarGridFilters(trackedOnly: true),
+        'linked': CalendarGridFilters(linkedNotesOnly: true),
+        'money': CalendarGridFilters(moneyOnly: true),
+        'description': CalendarGridFilters(withDescriptionOnly: true),
+        'counted': CalendarGridFilters(countedOnly: true),
+        'missed': CalendarGridFilters(missedOnly: true),
+        'ended': CalendarGridFilters(hideEnded: true),
+      };
+      for (final MapEntry(:key, :value) in alone.entries) {
+        expect(value.narrowingCount, 1, reason: key);
+      }
+      expect(alone, hasLength(11));
+      expect(narrowing.narrowingCount, 11);
+      for (final layer in const [
+        CalendarGridFilters(showHolidays: false),
+        CalendarGridFilters(showFasting: false),
+        CalendarGridFilters(showMoney: false),
+        CalendarGridFilters(panelShowsAll: true),
+        CalendarGridFilters(
+          showHolidays: false,
+          showFasting: false,
+          showMoney: false,
+          panelShowsAll: true,
+        ),
+      ]) {
+        expect(layer.narrowingCount, 0, reason: '$layer');
+      }
+    });
+
     test('the Overview stores the narrowing axes without Missed only', () {
       expect(everyField.overviewStored, narrowing.copyWith(missedOnly: false));
     });
