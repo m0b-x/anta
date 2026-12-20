@@ -443,6 +443,60 @@ void main() {
       expect(stamp(), again);
     });
 
+    testWidgets('List: a date before the first event year, adopted as the '
+        'page opens, lands on the nearest unit inside; the chevron toward '
+        'the years is alive and nothing is reported (D24)', (tester) async {
+      final far = DateTime.utc(year - 9, 4, 4);
+      calendarSide.picked(far);
+      final moved = stamp();
+
+      final robot = await open(
+        tester,
+        mode: AgendaDayListMode.list,
+        period: OverviewPeriod.thisMonth(today: today),
+      );
+
+      expect(robot.periodValue, OverviewMonthPeriod(year - 2, 1).menuValue(en));
+      expect(robot.canGoNext, isTrue);
+      expect(robot.canJumpToToday, isTrue);
+      expect(shared(), far, reason: 'the clamp is never written back');
+      expect(stamp(), moved);
+
+      await robot.next();
+      expect(robot.periodValue, OverviewMonthPeriod(year - 2, 2).menuValue(en));
+    });
+
+    testWidgets('List: a date after the last event year, adopted on a '
+        'return, lands on the nearest unit inside; the chevron toward the '
+        'years is alive and nothing is reported (D24)', (tester) async {
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(
+        CalendarPageLoaded(
+          allEvents: [oldCheckup],
+          focusedDay: today,
+          selectedDay: today,
+        ),
+      );
+      final robot = await open(
+        tester,
+        mode: AgendaDayListMode.list,
+        period: OverviewPeriod.thisMonth(today: today),
+      );
+      await robot.cover();
+      final far = DateTime.utc(year + 5, 4, 4);
+      calendarSide.picked(far);
+      final moved = stamp();
+      await robot.uncover();
+
+      expect(robot.periodValue, OverviewMonthPeriod(year, 12).menuValue(en));
+      expect(robot.canGoPrevious, isTrue);
+      expect(shared(), far, reason: 'the clamp is never written back');
+      expect(stamp(), moved);
+
+      await robot.previous();
+      expect(robot.periodValue, OverviewMonthPeriod(year, 11).menuValue(en));
+    });
+
     testWidgets('Year: a scroll that changes the title reports its year, '
         'the date keeping its place (D11, D21)', (tester) async {
       final robot = await open(tester, mode: AgendaDayListMode.year);
@@ -1192,6 +1246,40 @@ void main() {
 
         await robot.previous();
         expect(shared(), DateTime.utc(year, 12, 1));
+      });
+
+      testWidgets('Midnight passes with a date set: the list keeps the unit '
+          'holding it, the home rolls and Today is offered; no date '
+          'moves', (tester) async {
+        now = DateTime(year, 12, 31, 23, 59);
+        final lastDay = DateTime.utc(year, 12, 31);
+        await tester.runAsync(
+          () => settings.setCalendarOverviewPeriod(
+            OverviewPeriod.thisMonth(today: lastDay),
+            today: lastDay,
+          ),
+        );
+        final date = DateTime.utc(year, 12, 5);
+        LinkedDateFollower(
+          CalendarViewPage.calendar,
+          clock: clock,
+        ).picked(date);
+        final moved = stamp();
+        final robot = await open(
+          tester,
+          mode: AgendaDayListMode.list,
+          clock: clock,
+        );
+        expect(robot.periodValue, OverviewMonthPeriod(year, 12).menuValue(en));
+        expect(robot.canJumpToToday, isFalse);
+
+        now = DateTime(year + 1, 1, 1, 0, 1);
+        await resume(tester);
+
+        expect(robot.periodValue, OverviewMonthPeriod(year, 12).menuValue(en));
+        expect(robot.canJumpToToday, isTrue);
+        expect(stamp(), moved);
+        expect(shared(), date);
       });
 
       testWidgets('The day of a stored date arrives: the date is none from '

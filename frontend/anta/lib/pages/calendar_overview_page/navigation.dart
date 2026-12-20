@@ -9,14 +9,17 @@ mixin _OverviewNavigation on _OverviewListScroll {
   ///
   /// A period the clock rolled is where the page arrives, not where the
   /// user moved it: the linked date hears it as an arrival, or a step back
-  /// onto the unit it last heard of would pass for no change.
+  /// onto the unit it last heard of would pass for no change. While the
+  /// group holds a date — read after the day moved, which settles one whose
+  /// day has come — the list keeps its period rather than roll off it; the
+  /// home still rolls.
   bool _refreshToday() {
     final today = EventAgenda.dateOnly(widget._clock());
     if (today == _today) return false;
     final before = _today;
     _today = today;
     _home = _home.followingToday(before: before, today: today);
-    if (_mode != AgendaDayListMode.year) {
+    if (_mode != AgendaDayListMode.year && _linkedDate.date == null) {
       final period = _period.followingToday(before: before, today: today);
       if (period != _period) {
         _period = period;

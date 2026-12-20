@@ -193,6 +193,7 @@ final class LinkedDateGoHome extends LinkedDateArrival {
 ///   an adopted date, home, a clamp, or the unit holding [date] after a
 ///   change of scale, format or mode.
 /// - [picked] for a tapped day, [wentHome] for Today.
+/// - [arrivalFailed] when what [arrive] answered could not be shown.
 ///
 /// Only moves are reported (§4.3, rule 1): an arrival is recorded and
 /// moves nobody, opened or revealed. Dates are date-only UTC; [shows] takes
@@ -212,6 +213,10 @@ final class LinkedDateFollower {
 
   /// The last move this page made or adopted.
   int _seenStamp = 0;
+
+  /// The move the last [arrive] answered with an adoption or a home; null
+  /// when it answered Stay. What [arrivalFailed] owes again.
+  int? _answeredStamp;
 
   /// The links this page last arrived under: a reveal under others may say
   /// again where the page stands, once ([arrive]).
@@ -260,6 +265,7 @@ final class LinkedDateFollower {
   /// here ends that unit's being a move: the page is about to stand where
   /// the group put it, and a home shown as an arrival moves nobody.
   LinkedDateArrival arrive() {
+    _answeredStamp = null;
     final newLinks = CalendarLinks.epoch != _seenEpoch;
     _seenEpoch = CalendarLinks.epoch;
     if (!CalendarLinks.sharesPeriod(page)) return const LinkedDateStay();
@@ -271,10 +277,24 @@ final class LinkedDateFollower {
       return const LinkedDateStay();
     }
     if (stamp == _seenStamp) return const LinkedDateStay();
-    _seenStamp = stamp;
+    _seenStamp = _answeredStamp = stamp;
     _shownMoved = false;
     final date = _carried = CalendarLinks.dateOf(page);
     return date == null ? const LinkedDateGoHome() : LinkedDateAdopt(date);
+  }
+
+  /// The page could not show what the last [arrive] answered: the fold that
+  /// followed an adoption or a home failed and put the old period back. The
+  /// answer is owed again — the stamp it saw is forgotten, so the next
+  /// [arrive] adopts the group's date as if this one had not asked; without
+  /// it no later reveal would, and the page would sit off the group's date
+  /// for good. A Stay owes nothing, nor does an answer the page has moved
+  /// past since.
+  void arrivalFailed() {
+    final answered = _answeredStamp;
+    _answeredStamp = null;
+    if (answered == null || answered != _seenStamp) return;
+    _seenStamp = 0;
   }
 
   /// The page now shows `first .. last`, inclusive. A unit is passed by its

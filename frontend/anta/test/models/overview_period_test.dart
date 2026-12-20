@@ -448,6 +448,36 @@ void main() {
         isNull,
       );
     });
+
+    test('reachable clamps a day into the span the steps reach: the years\' '
+        'first January 1 to their last December 31', () {
+      DateTime reach(DateTime day, [({int first, int last}) years = bounds]) =>
+          OverviewPeriod.reachable(day, years);
+
+      expect(reach(DateTime.utc(2012, 6, 15)), DateTime.utc(2019, 1, 1));
+      expect(reach(DateTime.utc(2041, 6, 15)), DateTime.utc(2030, 12, 31));
+      expect(reach(DateTime.utc(2026, 6, 15)), DateTime.utc(2026, 6, 15));
+      expect(reach(DateTime.utc(2019, 1, 1)), DateTime.utc(2019, 1, 1));
+      expect(reach(DateTime.utc(2030, 12, 31)), DateTime.utc(2030, 12, 31));
+      const wide = (first: 1800, last: 2200);
+      expect(reach(DateTime.utc(1850, 1, 1), wide), CalendarBounds.earliest);
+      expect(reach(DateTime.utc(2150, 1, 1), wide), CalendarBounds.latest);
+    });
+
+    test('a unit holding a reachable day always steps back toward the '
+        'years, and never past them', () {
+      final first = OverviewPeriod.reachable(DateTime.utc(2012, 6, 15), bounds);
+      final last = OverviewPeriod.reachable(DateTime.utc(2041, 6, 15), bounds);
+      final january = OverviewPeriod.thisMonth(today: first);
+      final december = OverviewPeriod.thisMonth(today: last);
+
+      expect(step(january, 1), const OverviewMonthPeriod(2019, 2));
+      expect(step(january, -1), isNull);
+      expect(step(december, -1), const OverviewMonthPeriod(2030, 11));
+      expect(step(december, 1), isNull);
+      expect(step(OverviewYearPeriod(first.year), 1), isNotNull);
+      expect(step(OverviewYearPeriod(last.year), -1), isNotNull);
+    });
   });
 
   // October 11, 2026 is a Sunday.

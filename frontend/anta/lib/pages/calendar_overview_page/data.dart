@@ -252,6 +252,7 @@ mixin _OverviewData on _OverviewLoading {
       );
       _years = spans.full;
       _scrollYears = spans.ceiled;
+      _placeUnplacedLinked();
       if (_yearFromPeriod) {
         _yearFromPeriod = false;
         _year = _firstYearOf(_period);

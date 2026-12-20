@@ -967,6 +967,10 @@ void main() {
           period: true,
         ),
       ]);
+      await tester.runAsync(
+        () async => (await SettingsService.getInstance())
+            .setCalendarOverviewCategories({'mobility'}),
+      );
       await pumpPage(tester);
       await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
 
@@ -977,7 +981,7 @@ void main() {
           .look;
       expect(look, isNotNull);
       expect(look!.period, isNull);
-      expect(look.categoryIds, isEmpty);
+      expect(look.categoryIds, {'mobility'});
     });
 
     testWidgets('D26: unlinked by their period — a filters-only link, a '

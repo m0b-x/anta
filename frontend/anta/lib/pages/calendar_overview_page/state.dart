@@ -351,6 +351,11 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// arrival (D22), and so are the years the landing passes on its way.
   int? _linkedHomeYear;
 
+  /// A date adopted before the first store gave the events' years, with the
+  /// list's period it was placed on: placed again once they are known
+  /// (`_placeUnplacedLinked`).
+  ({DateTime day, OverviewPeriod period})? _unplacedLinkedDay;
+
   void _click() {
     if (_hapticFeedback) HapticFeedback.selectionClick();
   }

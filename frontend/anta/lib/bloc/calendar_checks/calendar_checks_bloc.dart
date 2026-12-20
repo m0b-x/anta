@@ -274,7 +274,12 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         final shown = _timeframe;
         if (!_settingsLoaded || shown == null || _calendar == null) return;
         _arrive();
-        if (_timeframe != shown) await _fold(emit);
+        final arrived = _timeframe;
+        if (arrived == shown) return;
+        await _fold(emit);
+        // A fold that put the old timeframe back has not shown the adoption:
+        // the next reveal owes it.
+        if (_timeframe != arrived) _linkedDate.arrivalFailed();
       case ChecksReadDue(:final generation):
         await _continueReads(generation, emit);
       // Each write is awaited before `?.`: a null [done] would skip its
@@ -471,9 +476,12 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         ? !shown.canStepBack(_today)
         : shown.holdsToday(_today);
     if (refused) return;
-    _timeframe = shown.stepped(direction.sign);
-    _showLinked();
+    final moved = _timeframe = shown.stepped(direction.sign);
     await _fold(emit);
+    // Told once the fold has run: one that put the old timeframe back has
+    // told nothing, so the group never follows a timeframe this page does
+    // not show.
+    if (_timeframe == moved) _showLinked();
   }
 
   /// Arrives on the shared date and does what it answers: the timeframe of
@@ -523,13 +531,23 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// The day moved under an open page: the timeframe that held the old
   /// today follows it; one paged away stays where it is. A roll is an
   /// arrival: it moves no shared date, which follows the clock by itself
-  /// while it is none.
+  /// while it is none. While the group holds a date — read after the day
+  /// moved, which settles one whose day has come — a linked page shows the
+  /// timeframe holding it instead, a date still ahead of today following
+  /// today, rather than roll off it.
   void _moveTo(DateTime today) {
     if (today == _today) return;
     final before = _today;
     _today = today;
     final shown = _timeframe;
-    if (shown != null && shown.holdsToday(before)) {
+    final date = _linkedDate.date;
+    if (shown != null && date != null) {
+      _timeframe = CheckTimeframe.holding(
+        shown.scale,
+        _showable(date),
+        weekStart: _weekStart,
+      );
+    } else if (shown != null && shown.holdsToday(before)) {
       _timeframe = CheckTimeframe.holding(
         shown.scale,
         today,
@@ -550,12 +568,14 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     if (!_settingsLoaded || settings == null) return;
     try {
       final loaded = await settings.getCalendarChecksSettings();
+      // The links first: the week below is placed under them, so a restore
+      // that changes both reads the new links' date.
+      CalendarLinks.configure(loaded.links);
       if (loaded.appearance.weekStart != _appearance.weekStart) {
         _followWeekStart(loaded.appearance.weekStart.weekday);
       }
       _appearance = loaded.appearance;
       _hapticFeedback = loaded.hapticFeedback;
-      CalendarLinks.configure(loaded.links);
     } catch (e, st) {
       debugPrint('[CalendarChecksBloc] settings re-read failed: $e\n$st');
     }

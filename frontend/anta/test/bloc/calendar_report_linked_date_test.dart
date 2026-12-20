@@ -97,13 +97,31 @@ void main() {
         nextFrame: () async {},
       );
 
-  /// Opens [bloc] over the loaded calendar and waits for its first report.
+  /// One event in March 2025: the events' years are 2025 to today's 2026,
+  /// so the chevrons reach January 2025 to December 2026.
+  final bounded = CalendarPageLoaded(
+    allEvents: [
+      CalendarEvent(
+        id: 'dentist',
+        title: 'Dentist',
+        categoryId: 'gym',
+        startDate: DateTime.utc(2025, 3, 10),
+        rule: const OneTimeRecurrence(),
+      ),
+    ],
+    focusedDay: DateTime.utc(2026, 10, 30),
+    selectedDay: DateTime.utc(2026, 10, 30),
+  );
+
+  /// Opens [bloc] over the loaded calendar — [over] when given — and waits
+  /// for its first report.
   Future<List<ReportState>> open(
     CalendarReportBloc bloc, {
     ReportOpened opened = const ReportOpened(),
+    CalendarPageLoaded? over,
   }) async {
     // ignore: invalid_use_of_visible_for_testing_member
-    calendar.emit(loaded);
+    calendar.emit(over ?? loaded);
     final states = <ReportState>[];
     bloc.stream.listen(states.add);
     bloc.add(opened);
@@ -144,7 +162,6 @@ void main() {
   test('No link stored: the report is as today; the facade is never moved '
       'through open, step, pick, Today and a return', () async {
     final epoch = CalendarLinks.epoch;
-    final stamp = CalendarLinks.stampOf(report);
     final bloc = build();
     addTearDown(bloc.close);
 
@@ -157,13 +174,20 @@ void main() {
     bloc.add(const ReportStepped(1));
     await pumpEventQueue();
     expect(ready(bloc).period, const OverviewYearPeriod(2027));
+    // A page that shares no period moves nothing the report could adopt.
+    showMonth(grid(), 2028, 3);
+    await reveal(bloc);
+    expect(ready(bloc).period, const OverviewYearPeriod(2027));
+    bloc.add(const ReportStepped(1));
+    await pumpEventQueue();
+    expect(ready(bloc).period, const OverviewYearPeriod(2028));
     bloc.add(const ReportHomePressed());
     await pumpEventQueue();
     expect(ready(bloc).period, const OverviewYearPeriod(2026));
     await reveal(bloc);
 
+    expect(ready(bloc).period, const OverviewYearPeriod(2026));
     expect(CalendarLinks.epoch, epoch);
-    expect(CalendarLinks.stampOf(report), stamp);
     expect(CalendarLinks.sharesPeriod(report), false);
   });
 
@@ -398,21 +422,23 @@ void main() {
       expect(CalendarLinks.stampOf(report), 0);
     });
 
-    test('a fold that throws on a step leaves the follower knowing the old '
-        'period', () async {
+    test('a fold that throws on a step tells nothing: the group\'s date '
+        'stays, and the next step that lands reports', () async {
       await settings.setCalendarViewLinks(calendarAndReport);
       final other = grid();
       final service = _FailingReportService();
       final bloc = build(service);
       addTearDown(bloc.close);
       await open(bloc);
+      final stamp = CalendarLinks.stampOf(report);
 
       service.failWith = StateError('fold');
       bloc.add(const ReportStepped(1));
       await pumpEventQueue();
       expect(ready(bloc).period, const OverviewMonthPeriod(2026, 10));
-      other.wentHome();
-      final stamp = CalendarLinks.stampOf(report);
+      expect(CalendarLinks.dateOf(report), isNull);
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(other.arrive(), const LinkedDateStay());
 
       service.failWith = null;
       bloc.add(const ReportStepped(1));
@@ -420,7 +446,26 @@ void main() {
 
       expect(ready(bloc).period, const OverviewMonthPeriod(2026, 11));
       expect(CalendarLinks.dateOf(report), DateTime.utc(2026, 11, 30));
-      expect(CalendarLinks.stampOf(report), isNot(stamp));
+      expect(other.arrive(), LinkedDateAdopt(DateTime.utc(2026, 11, 30)));
+    });
+
+    test('a fold that throws on a pick tells nothing', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final service = _FailingReportService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      final stamp = CalendarLinks.stampOf(report);
+
+      service.failWith = StateError('fold');
+      bloc.add(const ReportPeriodPicked(OverviewMonthPeriod(2027, 2)));
+      await pumpEventQueue();
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 10));
+      expect(CalendarLinks.dateOf(report), isNull);
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(other.arrive(), const LinkedDateStay());
     });
   });
 
@@ -564,6 +609,220 @@ void main() {
       expect(ready(bloc).period, const OverviewMonthPeriod(2027, 3));
       expect(ready(bloc).home, const OverviewMonthPeriod(2026, 10));
     });
+
+    test('a look onto the unit the report last showed, after the date moved '
+        'elsewhere, arrives first and then moves the date into it '
+        '(D25)', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      bloc.add(const ReportPeriodPicked(OverviewMonthPeriod(2027, 3)));
+      await pumpEventQueue();
+      expect(other.arrive(), LinkedDateAdopt(DateTime.utc(2027, 3, 30)));
+      // The Calendar is pushed over the report and steps to May.
+      showMonth(other, 2027, 5);
+
+      bloc.add(
+        const ReportLookArrived((
+          period: OverviewMonthPeriod(2027, 3),
+          categoryIds: {},
+        )),
+      );
+      await pumpEventQueue();
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2027, 3));
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2027, 3, 30));
+      expect(other.arrive(), LinkedDateAdopt(DateTime.utc(2027, 3, 30)));
+    });
+
+    test('An Overview that shares no period with the report still hands '
+        'its period on the switch: a look with a period, on a report linked '
+        'to the Calendar, moves the group\'s date (D25, D26)', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      final stamp = CalendarLinks.stampOf(report);
+
+      bloc.add(
+        const ReportLookArrived((
+          period: OverviewYearPeriod(2028),
+          categoryIds: {},
+        )),
+      );
+      await pumpEventQueue();
+
+      expect(ready(bloc).period, const OverviewYearPeriod(2028));
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2028, 10, 30));
+      expect(CalendarLinks.stampOf(report), isNot(stamp));
+      expect(other.arrive(), LinkedDateAdopt(DateTime.utc(2028, 10, 30)));
+    });
+
+    test('a reveal whose fold fails owes the adoption to the next '
+        'reveal', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final service = _FailingReportService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      showMonth(other, 2027, 3);
+      final stamp = CalendarLinks.stampOf(report);
+
+      service.failWith = StateError('fold');
+      await reveal(bloc);
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 10));
+
+      service.failWith = null;
+      await reveal(bloc);
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2027, 3));
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2027, 3, 30));
+    });
+
+    test('revealed before the calendar has loaded, nothing is asked: the '
+        'adoption is still there for the next reveal', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      bloc.add(const ReportOpened());
+      await pumpEventQueue();
+      expect(bloc.state, isA<ReportLoading>());
+      showMonth(other, 2027, 3);
+
+      await reveal(bloc);
+      // ignore: invalid_use_of_visible_for_testing_member
+      calendar.emit(loaded);
+      await pumpEventQueue();
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 10));
+
+      await reveal(bloc);
+      expect(ready(bloc).period, const OverviewMonthPeriod(2027, 3));
+    });
+  });
+
+  group('A date the report\'s chevrons cannot reach (D24)', () {
+    bool stepsTo(CalendarReportBloc bloc, int direction) {
+      final shown = ready(bloc);
+      return shown.period.stepped(
+            direction: direction,
+            today: shown.today,
+            yearBounds: shown.years,
+          ) !=
+          null;
+    }
+
+    test('a date before the first event year: the nearest unit inside, the '
+        'chevron toward the years alive, nothing reported', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      showMonth(other, 2020, 6);
+      final stamp = CalendarLinks.stampOf(report);
+      final bloc = build();
+      addTearDown(bloc.close);
+
+      await open(bloc, over: bounded);
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2025, 1));
+      expect(stepsTo(bloc, 1), isTrue);
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2020, 6, 30));
+      bloc.add(const ReportStepped(1));
+      await pumpEventQueue();
+      expect(ready(bloc).period, const OverviewMonthPeriod(2025, 2));
+    });
+
+    test('a date after the last event year: the nearest unit inside, the '
+        'chevron toward the years alive, nothing reported', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc, over: bounded);
+      showMonth(other, 2031, 6);
+      final stamp = CalendarLinks.stampOf(report);
+
+      await reveal(bloc);
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 12));
+      expect(stepsTo(bloc, -1), isTrue);
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2031, 6, 30));
+      bloc.add(const ReportStepped(-1));
+      await pumpEventQueue();
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 11));
+    });
+
+    test('an adoption answered before the calendar has loaded is placed '
+        'again once the years are known, as an arrival', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      showMonth(grid(), 2020, 6);
+      final stamp = CalendarLinks.stampOf(report);
+      final bloc = build();
+      addTearDown(bloc.close);
+      bloc.add(const ReportOpened());
+      await pumpEventQueue();
+      expect(
+        bloc.state,
+        const ReportLoading(period: OverviewMonthPeriod(2020, 6)),
+      );
+
+      // ignore: invalid_use_of_visible_for_testing_member
+      calendar.emit(bounded);
+      await pumpEventQueue();
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2025, 1));
+      expect(stepsTo(bloc, 1), isTrue);
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2020, 6, 30));
+    });
+  });
+
+  group('the links change under an open report', () {
+    test('A link is removed: the date is cleared and the page stays where it '
+        'is', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      showMonth(other, 2027, 3);
+      await reveal(bloc);
+      expect(ready(bloc).period, const OverviewMonthPeriod(2027, 3));
+
+      await storeLinks(CalendarViewLinks.none);
+      await reveal(bloc);
+
+      expect(CalendarLinks.sharesPeriod(report), false);
+      expect(CalendarLinks.dateOf(report), isNull);
+      expect(ready(bloc).period, const OverviewMonthPeriod(2027, 3));
+      expect(ready(bloc).home, const OverviewMonthPeriod(2026, 10));
+    });
+
+    test('Database switch, settings reset: nothing adopted, nothing '
+        'thrown', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      showMonth(other, 2027, 3);
+
+      CalendarLinks.resetConfiguration();
+      await storeLinks(CalendarViewLinks.none);
+      await reveal(bloc);
+      bloc.add(const ReportStepped(1));
+      await pumpEventQueue();
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 11));
+      expect(CalendarLinks.sharesPeriod(report), false);
+      expect(CalendarLinks.dateOf(report), isNull);
+    });
   });
 
   group('Midnight passes', () {
@@ -597,6 +856,52 @@ void main() {
       await pumpEventQueue();
 
       expect(CalendarLinks.dateOf(report), DateTime.utc(2026, 12, 1));
+    });
+
+    test('a date set and held: the unit holding it stays, the home rolls and '
+        'Today is offered; no date moves', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      other.picked(DateTime.utc(2026, 10, 5));
+      await reveal(bloc);
+      expect(ready(bloc).period, ready(bloc).home);
+      final stamp = CalendarLinks.stampOf(report);
+
+      now = DateTime(2026, 11, 1, 9);
+      await reveal(bloc);
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 10));
+      expect(ready(bloc).home, const OverviewMonthPeriod(2026, 11));
+      expect(ready(bloc).period, isNot(ready(bloc).home));
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2026, 10, 5));
+    });
+
+    test('The day of a stored date arrives: the date is none from then on '
+        'and the page rolls', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      other.picked(DateTime.utc(2026, 11, 1));
+      await reveal(bloc);
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 11));
+      final stamp = CalendarLinks.stampOf(report);
+
+      now = DateTime(2026, 11, 1, 9);
+      await reveal(bloc);
+      expect(CalendarLinks.dateOf(report), isNull);
+      expect(ready(bloc).period, ready(bloc).home);
+      now = DateTime(2026, 12, 1, 9);
+      await reveal(bloc);
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 12));
+      expect(ready(bloc).period, ready(bloc).home);
+      expect(CalendarLinks.stampOf(report), stamp);
     });
   });
 

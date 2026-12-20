@@ -340,6 +340,31 @@ void main() {
       expect(CalendarLinks.stampOf(calendar), stamp);
     });
 
+    test('A scroll of the Overview\'s years passes today\'s year: the date '
+        'goes home on the way and takes today\'s place in the year the '
+        'scroll lands on (D33)', () {
+      CalendarLinks.configure(calendarAndOverview);
+      final grid = follow(calendar)..arrive();
+      month(grid, 2026, 12, arrival: true);
+      month(grid, 2025, 3);
+      final overviewPage = follow(overview);
+      expect(overviewPage.arrive(), LinkedDateAdopt(day(2025, 3, 19)));
+      year(overviewPage, 2025, arrival: true);
+
+      // Away from today's year the date keeps its place in each year passed.
+      year(overviewPage, 2024);
+      expect(CalendarLinks.dateOf(overview), day(2024, 3, 19));
+
+      year(overviewPage, 2025);
+      year(overviewPage, 2026);
+      expect(CalendarLinks.dateOf(overview), isNull);
+      year(overviewPage, 2027);
+      year(overviewPage, 2028);
+
+      expect(CalendarLinks.dateOf(overview), day(2028, 12, 19));
+      expect(grid.arrive(), LinkedDateAdopt(day(2028, 12, 19)));
+    });
+
     test('The day of a stored date arrives: the date is today, so it is '
         'none from then on and follows the clock', () {
       CalendarLinks.configure(calendarAndOverview);
@@ -793,6 +818,72 @@ void main() {
       month(grid, 2027, 3);
 
       expect(grid.arrive(), const LinkedDateStay());
+    });
+
+    group('arrivalFailed', () {
+      test('an adoption that could not be shown is owed again', () {
+        final grid = follow(calendar)..arrive();
+        month(grid, 2026, 12, arrival: true);
+        month(grid, 2027, 3);
+        final overviewPage = follow(overview);
+        expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+        month(overviewPage, 2027, 3, arrival: true);
+        month(grid, 2027, 5);
+        final stamp = CalendarLinks.stampOf(overview);
+
+        expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 5, 19)));
+        // The page's fold failed: back on March, told as an arrival.
+        month(overviewPage, 2027, 3, arrival: true);
+        overviewPage.arrivalFailed();
+
+        expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 5, 19)));
+        expect(CalendarLinks.stampOf(overview), stamp);
+        expect(overviewPage.arrive(), const LinkedDateStay());
+      });
+
+      test('a home that could not be shown is owed again', () {
+        final grid = follow(calendar)..arrive();
+        month(grid, 2026, 12, arrival: true);
+        month(grid, 2027, 3);
+        final overviewPage = follow(overview);
+        expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+        month(overviewPage, 2027, 3, arrival: true);
+        grid.wentHome();
+
+        expect(overviewPage.arrive(), const LinkedDateGoHome());
+        overviewPage.arrivalFailed();
+
+        expect(overviewPage.arrive(), const LinkedDateGoHome());
+      });
+
+      test('nothing is owed when the arrival answered Stay', () {
+        final grid = follow(calendar)..arrive();
+        month(grid, 2026, 12, arrival: true);
+        month(grid, 2027, 3);
+        final overviewPage = follow(overview);
+        expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+        month(overviewPage, 2027, 3, arrival: true);
+
+        expect(overviewPage.arrive(), const LinkedDateStay());
+        overviewPage.arrivalFailed();
+
+        expect(overviewPage.arrive(), const LinkedDateStay());
+      });
+
+      test('nothing is owed once the page has moved past the answer', () {
+        final grid = follow(calendar)..arrive();
+        month(grid, 2026, 12, arrival: true);
+        month(grid, 2027, 3);
+        final overviewPage = follow(overview);
+        expect(overviewPage.arrive(), LinkedDateAdopt(day(2027, 3, 19)));
+        month(overviewPage, 2027, 3, arrival: true);
+        month(overviewPage, 2027, 4);
+
+        overviewPage.arrivalFailed();
+
+        expect(overviewPage.arrive(), const LinkedDateStay());
+        expect(grid.arrive(), LinkedDateAdopt(day(2027, 4, 19)));
+      });
     });
 
     test('a tapped day is the date itself; today sends it home; the date '

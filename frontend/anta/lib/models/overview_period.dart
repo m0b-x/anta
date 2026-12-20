@@ -101,8 +101,7 @@ sealed class OverviewPeriod extends Equatable {
   /// custom span of its own resolved length laid beside it, because a
   /// rolling span moved off today no longer ends today and must say which
   /// days it lists. All time has no neighbour, and a result wholly outside
-  /// `[Jan 1 of yearBounds.first, Dec 31 of yearBounds.last]` or
-  /// [CalendarBounds] would list nothing the year nav can reach.
+  /// [reachable]'s span would list nothing the year nav can reach.
   OverviewPeriod? stepped({
     required int direction,
     required DateTime today,
@@ -146,6 +145,22 @@ sealed class OverviewPeriod extends Equatable {
       OverviewCustomPeriod(:final start, :final end) => (start, end),
       OverviewRollingPeriod() => throw StateError('a step is never rolling'),
     };
+    // Wholly before the reach, its end is pulled forward; wholly after, its
+    // start is pulled back.
+    if (reachable(end, yearBounds).isAfter(end) ||
+        reachable(start, yearBounds).isBefore(start)) {
+      return null;
+    }
+    return next;
+  }
+
+  /// [day] clamped into what [stepped] lets the chevrons reach: January 1
+  /// of `yearBounds.first` to December 31 of `yearBounds.last`, inside
+  /// [CalendarBounds]. A page placing a date it did not step to — one
+  /// adopted from a linked page — clamps by this, so the unit it lands on
+  /// always has a live chevron back toward the years (D24); [stepped]
+  /// refuses by it too, so the two can never disagree.
+  static DateTime reachable(DateTime day, AgendaYearBounds yearBounds) {
     final first = DateTime.utc(yearBounds.first, 1, 1);
     final last = DateTime.utc(yearBounds.last, 12, 31);
     final low = first.isAfter(CalendarBounds.earliest)
@@ -154,8 +169,8 @@ sealed class OverviewPeriod extends Equatable {
     final high = last.isBefore(CalendarBounds.latest)
         ? last
         : CalendarBounds.latest;
-    if (end.isBefore(low) || start.isAfter(high)) return null;
-    return next;
+    if (day.isBefore(low)) return low;
+    return day.isAfter(high) ? high : day;
   }
 
   static DateTime _clamp(DateTime day) => CalendarBounds.clamp(day);

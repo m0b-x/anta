@@ -335,27 +335,29 @@ void main() {
       expect(CalendarLinks.dateOf(checks), day(2025, 12, 3));
     });
 
-    test('a fold that fails after a step leaves the follower knowing the '
-        'timeframe put back', () async {
+    test('a fold that fails after a step tells nothing: the group\'s date '
+        'stays, and the next step that lands reports', () async {
       await settings.setCalendarViewLinks(calendarAndChecks);
       final other = grid();
       final service = _FailingService();
       final bloc = build(service);
       addTearDown(bloc.close);
       await open(bloc);
+      final stamp = CalendarLinks.stampOf(checks);
 
       service.failWith = StateError('fold');
       await step(bloc, -1);
       expect(shown(bloc), thisWeek);
-      other.wentHome();
-      final stamp = CalendarLinks.stampOf(checks);
+      expect(CalendarLinks.dateOf(checks), isNull);
+      expect(CalendarLinks.stampOf(checks), stamp);
+      expect(other.arrive(), const LinkedDateStay());
 
       service.failWith = null;
       await step(bloc, -1);
 
       expect(shown(bloc), week(day(2026, 11, 23)));
       expect(CalendarLinks.dateOf(checks), day(2026, 11, 26));
-      expect(CalendarLinks.stampOf(checks), isNot(stamp));
+      expect(other.arrive(), LinkedDateAdopt(day(2026, 11, 26)));
     });
   });
 
@@ -387,16 +389,24 @@ void main() {
         expect(await storedScale(), 'week');
       });
 
-      test('today\'s when it is none', () async {
+      test('today\'s when it is none, not the shown week\'s', () async {
         await settings.setCalendarViewLinks(calendarAndChecks);
+        final other = grid();
         final bloc = build();
         addTearDown(bloc.close);
         await open(bloc);
+        await step(bloc, -1);
+        await step(bloc, -1);
+        expect(shown(bloc), week(day(2026, 11, 16)));
+        // Today on the Calendar, while Checks sits on its November week.
+        other.wentHome();
+        final stamp = CalendarLinks.stampOf(checks);
 
         await pickScale(bloc, CheckScale.month);
 
         expect(shown(bloc), month(today));
-        expect(CalendarLinks.stampOf(checks), 0);
+        expect(CalendarLinks.dateOf(checks), isNull);
+        expect(CalendarLinks.stampOf(checks), stamp);
       });
     },
   );
@@ -449,6 +459,29 @@ void main() {
       await reveal(bloc);
       expect(shown(bloc), week(day(2026, 9, 3)));
     });
+
+    test('a reveal whose fold fails owes the adoption to the next '
+        'reveal', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final service = _FailingService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      showMonth(other, 2026, 9);
+      final stamp = CalendarLinks.stampOf(checks);
+
+      service.failWith = StateError('fold');
+      await reveal(bloc);
+      expect(shown(bloc), thisWeek);
+
+      service.failWith = null;
+      await reveal(bloc);
+
+      expect(shown(bloc), week(day(2026, 9, 3)));
+      expect(CalendarLinks.stampOf(checks), stamp);
+      expect(CalendarLinks.dateOf(checks), day(2026, 9, 3));
+    });
   });
 
   group('A date Checks cannot show (D24)', () {
@@ -476,6 +509,34 @@ void main() {
       expect(CalendarLinks.dateOf(checks), day(2026, 11, 25));
       expect(CalendarLinks.stampOf(checks), isNot(stamp));
       expect(other.arrive(), LinkedDateAdopt(day(2026, 11, 25)));
+
+      // The date goes after today again while Checks sits on its November
+      // week: a scale change shows today's month, the date's clamp, not the
+      // month the shown week ends in.
+      showMonth(other, 2027, 4);
+      final moved = CalendarLinks.stampOf(checks);
+      await pickScale(bloc, CheckScale.month);
+      expect(shown(bloc), month(today));
+      expect(CalendarLinks.dateOf(checks), day(2027, 4, 25));
+      expect(CalendarLinks.stampOf(checks), moved);
+    });
+
+    test('a week start changed under a page clamped on today: the week '
+        'holding today, the clamp never written back', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      showMonth(grid(), 2027, 3);
+      final stamp = CalendarLinks.stampOf(checks);
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      expect(shown(bloc), thisWeek);
+
+      await settings.setCalendarWeekStart(CalendarWeekStart.sunday);
+      await reveal(bloc);
+
+      expect(shown(bloc), week(today, weekStart: DateTime.sunday));
+      expect(CalendarLinks.dateOf(checks), day(2027, 3, 3));
+      expect(CalendarLinks.stampOf(checks), stamp);
     });
 
     test('a date before the history floor: the floor\'s timeframe, never '
@@ -514,6 +575,69 @@ void main() {
       expect(CalendarLinks.stampOf(checks), stamp);
       expect(other.date, isNull);
       expect(other.arrive(), const LinkedDateStay());
+    });
+
+    test('a date set and held: the timeframe holding it stays and Today is '
+        'offered; no date moves', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      // The Tuesday of this week.
+      other.picked(day(2026, 12, 1));
+      await reveal(bloc);
+      expect(shown(bloc), thisWeek);
+      final stamp = CalendarLinks.stampOf(checks);
+
+      now = DateTime(2026, 12, 7, 9);
+      await reveal(bloc);
+
+      expect(shown(bloc), thisWeek);
+      expect((bloc.state as ChecksReady).isHome, isFalse);
+      expect(CalendarLinks.stampOf(checks), stamp);
+      expect(CalendarLinks.dateOf(checks), day(2026, 12, 1));
+    });
+
+    test('a date still ahead of today follows today', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      other.picked(day(2026, 12, 23));
+      await reveal(bloc);
+      expect(shown(bloc), thisWeek);
+      final stamp = CalendarLinks.stampOf(checks);
+
+      now = DateTime(2026, 12, 9, 9);
+      await reveal(bloc);
+
+      expect(shown(bloc), week(day(2026, 12, 9)));
+      expect(CalendarLinks.stampOf(checks), stamp);
+      expect(CalendarLinks.dateOf(checks), day(2026, 12, 23));
+    });
+
+    test('The day of a stored date arrives: the date is none from then on '
+        'and the page rolls', () async {
+      await settings.setCalendarChecksScale(CheckScale.month);
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      other.picked(day(2026, 12, 4));
+      await reveal(bloc);
+      final stamp = CalendarLinks.stampOf(checks);
+
+      now = DateTime(2026, 12, 4, 9);
+      await reveal(bloc);
+      expect(CalendarLinks.dateOf(checks), isNull);
+      now = DateTime(2027, 1, 2, 9);
+      await reveal(bloc);
+
+      expect(shown(bloc), month(day(2027, 1, 2)));
+      expect(CalendarLinks.stampOf(checks), stamp);
     });
   });
 
@@ -597,6 +721,66 @@ void main() {
       expect(shown(bloc), month(day(2026, 10, 1)));
       expect(CalendarLinks.dateOf(checks), day(2026, 10, 3));
       expect(other.arrive(), LinkedDateAdopt(day(2026, 10, 3)));
+    });
+
+    test('A link is removed: the date is cleared and the page stays where it '
+        'is', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      showMonth(other, 2026, 9);
+      await reveal(bloc);
+      expect(shown(bloc), week(day(2026, 9, 3)));
+
+      await storeLinks(CalendarViewLinks.none);
+      await reveal(bloc);
+
+      expect(CalendarLinks.sharesPeriod(checks), false);
+      expect(CalendarLinks.dateOf(checks), isNull);
+      expect(shown(bloc), week(day(2026, 9, 3)));
+    });
+
+    test('Database switch, settings reset: nothing adopted, nothing '
+        'thrown', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      showMonth(other, 2026, 9);
+
+      CalendarLinks.resetConfiguration();
+      await storeLinks(CalendarViewLinks.none);
+      await reveal(bloc);
+      await step(bloc, -1);
+
+      expect(shown(bloc), week(day(2026, 11, 23)));
+      expect(CalendarLinks.sharesPeriod(checks), false);
+      expect(CalendarLinks.dateOf(checks), isNull);
+    });
+
+    test('a restore that changes the links and the week start places the '
+        'week under the new links', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final bloc = build();
+      addTearDown(bloc.close);
+      await open(bloc);
+      // A Sunday, the last day of its Monday week.
+      other.picked(day(2026, 10, 4));
+      await reveal(bloc);
+      expect(shown(bloc), week(day(2026, 9, 28)));
+
+      await storeLinks(CalendarViewLinks.none);
+      await settings.setCalendarWeekStart(CalendarWeekStart.sunday);
+      await reveal(bloc);
+
+      // Unlinked, the week holding the old week's middle day: Thursday,
+      // 1 October.
+      expect(shown(bloc), week(day(2026, 10, 1), weekStart: DateTime.sunday));
+      expect(CalendarLinks.sharesPeriod(checks), false);
     });
   });
 }

@@ -173,21 +173,46 @@ mixin _OverviewLinkedDate on _OverviewNavigation {
 
   /// A date moved on another page, the fields alone: the mode showing goes
   /// to the unit holding [date], and the list's period to its own kind
-  /// holding it — a loose span gives way to the year (D8). Whether the mode
-  /// showing moved.
+  /// holding it — a loose span gives way to the year (D8) — clamped to what
+  /// the list's chevrons reach once the events' years are known
+  /// ([OverviewPeriod.reachable], D24). Whether the mode showing moved.
   bool _takeLinkedDay(DateTime date) {
     final day = CalendarBounds.clamp(date);
-    final period = _periodHolding(day);
+    final known = _store != null;
+    final period = _periodHolding(
+      known ? OverviewPeriod.reachable(day, _years) : day,
+    );
+    _unplacedLinkedDay = known ? null : (day: day, period: period);
     if (_mode == AgendaDayListMode.list) return _placeList(period);
     final moved = _placeUnit(day);
     _period = period;
     return moved;
   }
 
+  /// Places the list's period again once the first store has given the
+  /// events' years: a date adopted before them was clamped to
+  /// [CalendarBounds] alone, and its unit may lie where no chevron reaches
+  /// (D24). Only while the list still shows what that adoption placed, and
+  /// as an arrival, like the adoption itself. Inside [_rebuild], before the
+  /// year the list opens Year mode on is derived.
+  void _placeUnplacedLinked() {
+    final unplaced = _unplacedLinkedDay;
+    _unplacedLinkedDay = null;
+    if (unplaced == null || _period != unplaced.period) return;
+    final period = _periodHolding(
+      OverviewPeriod.reachable(unplaced.day, _years),
+    );
+    if (period == _period) return;
+    _period = period;
+    if (_mode == AgendaDayListMode.list) _yearFromPeriod = true;
+    _showLinked(arrival: true);
+  }
+
   /// The group went home (D22): Year and Month on today's year and month,
   /// and the list on its home period, a loose one included — whichever mode
   /// is showing. Whether the mode showing moved.
   bool _takeLinkedHome() {
+    _unplacedLinkedDay = null;
     if (_mode == AgendaDayListMode.list) return _placeList(_home);
     final moved = _placeUnit(_today);
     _period = _home;
