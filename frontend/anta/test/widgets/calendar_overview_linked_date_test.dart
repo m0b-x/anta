@@ -331,15 +331,7 @@ void main() {
     late LinkedDateFollower calendarSide;
 
     setUp(() async {
-      // What the link edit stores for a period link, and the facade it
-      // publishes — never the edit itself: its chain's tail would belong to
-      // this root zone, and every filter write of the page queues on that
-      // chain, which `FakeAsync` then never drains.
-      await db.userSettingsDao.setValue(
-        SettingsKeys.calendarViewLinks,
-        linked.encode(),
-      );
-      CalendarLinks.configure(linked);
+      await settings.setCalendarViewLinks(linked);
       calendarSide = LinkedDateFollower(CalendarViewPage.calendar);
     });
 

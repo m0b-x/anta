@@ -291,6 +291,23 @@ void main() {
       expect(counted(bloc), isEmpty);
     });
 
+    test('Every category of mine hidden on the Calendar: unlinked, the Report '
+        'shows every category, its own list being unable to say "none", and '
+        'counts them', () async {
+      await settings.setCalendarGridFilters(
+        const CalendarGridFilters(
+          hiddenCategoryIds: {'other', 'gym', 'c0', 'c-old'},
+        ),
+      );
+      final bloc = build();
+      addTearDown(bloc.close);
+
+      await open(bloc);
+
+      expect(ready(bloc).categoryIds, isEmpty);
+      expect(counted(bloc), {'gym', 'c0', 'c-old'});
+    });
+
     test('A category is archived: the derived list holds it until it is '
         'hidden', () async {
       await storeLinks(calendarAndReport);

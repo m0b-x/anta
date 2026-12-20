@@ -385,11 +385,29 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// [setCalendarViewLinks] — so each one reads the
   /// rows the previous one wrote. The tail swallows an edit's error: the
   /// edit's own future carries it to its caller, and the next edit must
-  /// still run. Null until the first edit, never a completed future in the
-  /// initializer: one built in a widget test's `setUp` belongs to the root
-  /// zone, and `then` on it queues the first edit where `FakeAsync` never
-  /// drains (`CategoryService._serialize`).
+  /// still run. Null while no edit is in flight: never a completed future in
+  /// the initializer, and forgotten once it settles while it is still the
+  /// tail ([_runFilterGroupEdit]). A settled future kept from another zone —
+  /// a widget test's `setUp`, a `runAsync` — would queue every later edit
+  /// made under the test's fake clock where `FakeAsync` never drains
+  /// (`CategoryService._serialize`); in the app forgetting it only frees a
+  /// finished future.
   Future<void>? _filterGroupEdits;
+
+  /// Runs [edit] behind every filter group edit queued before it and
+  /// answers [edit]'s own future, its error included; the tail it leaves
+  /// swallows that error, so the next edit still runs.
+  Future<T> _runFilterGroupEdit<T>(Future<T> Function() edit) {
+    final run = (_filterGroupEdits ?? Future<void>.value()).then((_) => edit());
+    final tail = run.then<void>((_) {}, onError: (_) {});
+    _filterGroupEdits = tail;
+    unawaited(
+      tail.then((_) {
+        if (identical(_filterGroupEdits, tail)) _filterGroupEdits = null;
+      }),
+    );
+    return run;
+  }
 
   /// Writes the Report's [categoryIds] into the stored filter of the group
   /// it is in — my part of its hidden set replaced
@@ -408,7 +426,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   Future<ReportFilterGroup?> setFilterGroupReportCategories(
     Set<String> categoryIds,
   ) {
-    final edit = (_filterGroupEdits ?? Future<void>.value()).then((_) async {
+    return _runFilterGroupEdit(() async {
       final values = await _db.userSettingsDao.getValuesFor(const [
         SettingsKeys.calendarViewLinks,
         ..._filterGroupKeys,
@@ -441,8 +459,6 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
         legacyCategoryIds: stored.legacyCategoryIds,
       );
     });
-    _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
-    return edit;
   }
 
   /// Stores the Overview's [filters] in the row that holds its filter
@@ -468,7 +484,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     CalendarGridFilters filters, {
     bool ownRowOnly = false,
   }) {
-    final edit = (_filterGroupEdits ?? Future<void>.value()).then((_) async {
+    return _runFilterGroupEdit(() async {
       final values = await _db.userSettingsDao.getValuesFor(const [
         SettingsKeys.calendarViewLinks,
         SettingsKeys.calendarGridFilters,
@@ -492,8 +508,6 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       await setCalendarGridFilters(written);
       return (owner: CalendarViewPage.calendar, filters: written);
     });
-    _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
-    return edit;
   }
 
   /// Stores [period] as [OverviewPeriod.encode] spells it, or clears the key
@@ -592,7 +606,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     CalendarViewLinks links, {
     CalendarViewPage? startWith,
   }) {
-    final edit = (_filterGroupEdits ?? Future<void>.value()).then((_) async {
+    return _runFilterGroupEdit(() async {
       final plan = await _db.transaction(() async {
         final stored = _decodeLinkSettings(
           await _db.userSettingsDao.getValuesFor(_calendarLinkKeys),
@@ -624,8 +638,6 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       if (plan != null) CalendarLinks.configure(links);
       return plan;
     });
-    _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
-    return edit;
   }
 
   Future<void> setCalendarReportCategories(Set<String> ids) async {

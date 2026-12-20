@@ -701,6 +701,41 @@ void main() {
     expect(robot.shows('Stretch class'), isFalse);
   });
 
+  testWidgets("A partner's categories in the hidden set: the Overview honours "
+      "them as the grid does, and a partner's shown category's event stays", (
+    tester,
+  ) async {
+    const day = CalendarCategory(
+      id: 'p-day',
+      name: 'Day shift',
+      colorValue: 0xFF00897B,
+      iconKey: 'work',
+      sortOrder: 1,
+      isBuiltIn: false,
+      fromPartner: true,
+    );
+    final dayShift = CalendarEvent(
+      id: 'p2',
+      title: 'Day shift',
+      categoryId: 'p-day',
+      startDate: DateTime.utc(year, 3, 10),
+      rule: const OneTimeRecurrence(),
+      fromPartner: true,
+    );
+    CalendarCategories.updateCache([...builtIns(), night, day]);
+    await storeRow(
+      const CalendarGridFilters(hiddenCategoryIds: {'p-night'}).encode(),
+    );
+    emit([legDay, stretch, oldCourse, shift, dayShift]);
+
+    final robot = await openList(tester);
+
+    expect(robot.shows('Night shift'), isFalse);
+    expect(robot.shows('Day shift'), isTrue);
+    expect(robot.shows('Leg day'), isTrue);
+    expect(robot.shows('Stretch class'), isTrue);
+  });
+
   group('the return', () {
     testWidgets('a filter changed while a return still waits for an earlier '
         'write of the page stands, and is what the row holds afterwards', (
