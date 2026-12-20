@@ -1,0 +1,75 @@
+# Start with and an edit (docs/calendar-linked-views-roadmap.md D10, §4.6,
+# §10.3): with Tracked on the Calendar and nothing on the Overview, a new
+# Filters link asks "Start with the filters of" with a row per side; the
+# Overview's side is picked and saved, which clears the Calendar's filter.
+# Then the link's row opens the edit sheet — the pair read-only, no page
+# rows — Period unticked and ✕ meets the discard confirm, Keep editing
+# returns to the draft, and Save stores the link as Filters alone.
+# - Tracked drops the daily Morning walk and keeps Lifting, both on today,
+#   as in 44_link_filters: the walk's row in the day panel is the
+#   Calendar's filter.
+# - The Start-with rows come below the share caption and nothing scrolls to
+#   them (H); a tap reveals a row first.
+# - The preset is the side that filters, the Calendar's (M), and the
+#   Overview's side is captioned "No filters".
+tap id:calendar-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-tracked
+tap id:filter-list-done
+wait id:filter-apply
+tap id:filter-apply
+wait id:filter-apply --gone
+wait id:event-row-qa-cal-lift
+expect id:event-row-qa-cal-lift --absent id:event-row-qa-cal-walk
+tap id:calendar-more
+wait id:calendar-settings-open
+tap id:calendar-settings-open
+wait id:settings-bar-calendar
+scroll-to id:calendar-settings-linked-views-open --max 14
+tap id:calendar-settings-linked-views-open
+wait id:settings-bar-linked-views
+tap id:linked-views-add
+wait id:link-sheet-save
+tap id:link-sheet-page-calendar
+tap id:link-sheet-page-overview
+wait id:link-sheet-start-with-overview
+expect id:link-sheet-start-with-calendar "Start with the filters of" "No filters"
+shot 46_start_with
+tap id:link-sheet-start-with-overview
+tap id:link-sheet-save
+wait id:link-sheet-save --gone
+wait id:linked-views-link-calendar-overview
+tap id:linked-views-link-calendar-overview
+wait id:link-sheet-pair
+expect id:link-sheet-share-filters id:link-sheet-share-period id:link-sheet-remove "Edit link" --absent id:link-sheet-page-calendar --absent id:link-sheet-start-with-calendar
+shot 46_edit_sheet
+tap id:link-sheet-share-period
+tap id:link-sheet-close
+wait id:unsaved-dialog
+expect id:unsaved-keep-editing id:unsaved-discard
+shot 46_discard_confirm
+tap id:unsaved-keep-editing
+wait id:unsaved-dialog --gone
+wait id:link-sheet-save
+tap id:link-sheet-save
+wait id:link-sheet-save --gone
+wait id:linked-views-link-calendar-overview
+text id:linked-views-link-calendar-overview --match 'Calendar and Overview\s+Filters'
+expect --absent "Filters · Period"
+shot 46_linked_views_filters
+key back
+wait id:settings-bar-calendar
+key back
+wait id:calendar-add-event
+wait id:event-row-qa-cal-walk
+expect id:event-row-qa-cal-lift id:event-row-qa-cal-walk
+tap id:calendar-view-menu
+wait id:calendar-view-linked-views
+expect "Linked · Filters"
+expect --absent "Linked · Filters · Period"
+shot 46_view_menu_filters
+tap id:calendar-view-calendar
+wait id:calendar-view-linked-views --gone
+errors

@@ -1,0 +1,67 @@
+# A Checks link and a removal (docs/calendar-linked-views-roadmap.md D5,
+# F, J, §10.3): with the Calendar and the Overview linked, a new link from
+# the Calendar to Checks shares the period only — the share caption says so
+# — and is left through ✕ and Discard; then the
+# Calendar–Overview row's Remove link asks first, and after the yes the row
+# is gone and the Calendar's title menu has neither the Linked views row
+# nor a caption.
+# - The first link is made on both parts, as a new link offers them.
+# - With the Calendar ticked, Overview is disabled (already linked) and its
+#   caption says so; with Checks ticked, Filters is disabled and drawn
+#   unticked. `expect` cannot read a row's enabled or checked state, so the
+#   share caption is the evidence (its words exist only with Checks a side)
+#   and the shot shows the rows. A disabled row is never tapped: the agent
+#   retargets a tap on an unclickable node to its nearest clickable
+#   ancestor.
+# - The Calendar–Checks period group would join the Overview through the
+#   Calendar's period link, so the caption names it: "Also joins Overview
+#   (period)".
+tap id:calendar-more
+wait id:calendar-settings-open
+tap id:calendar-settings-open
+wait id:settings-bar-calendar
+scroll-to id:calendar-settings-linked-views-open --max 14
+tap id:calendar-settings-linked-views-open
+wait id:settings-bar-linked-views
+tap id:linked-views-add
+wait id:link-sheet-save
+tap id:link-sheet-page-calendar
+tap id:link-sheet-page-overview
+tap id:link-sheet-save
+wait id:link-sheet-save --gone
+wait id:linked-views-link-calendar-overview
+tap id:linked-views-add
+wait id:link-sheet-save
+tap id:link-sheet-page-calendar
+text id:link-sheet-pages-caption --match '^Linked with Calendar already: Overview\.$'
+tap id:link-sheet-page-checks
+text id:link-sheet-share-caption --match '^Checks shares the period only\. Also joins Overview \(period\)\.$'
+shot 47_link_sheet_checks
+tap id:link-sheet-close
+wait id:unsaved-dialog
+tap id:unsaved-discard
+wait id:unsaved-dialog --gone
+wait id:link-sheet-save --gone
+expect id:linked-views-link-calendar-overview --absent id:linked-views-link-calendar-checks
+tap id:linked-views-link-calendar-overview
+wait id:link-sheet-remove
+tap id:link-sheet-remove
+wait id:link-sheet-remove-confirm
+expect "Remove this link?"
+shot 47_remove_confirm
+tap id:link-sheet-remove-confirm
+wait id:link-sheet-save --gone
+wait id:linked-views-link-calendar-overview --gone
+expect id:linked-views-add
+shot 47_linked_views_removed
+key back
+wait id:settings-bar-calendar
+key back
+wait id:calendar-add-event
+tap id:calendar-view-menu
+wait id:calendar-overview-open
+expect id:calendar-checks-open id:calendar-format-month --absent id:calendar-view-linked-views --absent "Linked ·"
+shot 47_view_menu_unlinked
+tap id:calendar-view-calendar
+wait id:calendar-overview-open --gone
+errors
