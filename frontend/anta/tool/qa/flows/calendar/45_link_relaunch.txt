@@ -1,0 +1,71 @@
+# A link and its filter survive a restart
+# (docs/calendar-linked-views-roadmap.md §8.2): the Calendar and the
+# Overview linked on both parts,
+# Tracked set on the Calendar's Filters sheet, the app relaunched on the
+# same database (a bare `relaunch`), then the Calendar still narrowed and
+# its title's menu still captioned, and the Overview's list narrowed too.
+# - Tracked drops the daily Morning walk and keeps Lifting, both on today,
+#   as in 44_link_filters.
+# - A relaunch force-stops the app with no pause to flush on, so the step
+#   before it holds 2 s (the settings flows' restore precedent) — the filter
+#   and the navigation stack are written by then.
+# - A relaunch is a cold start: launch restore puts the Calendar back
+#   (RestoreLocationMode.everything, the default), waited for 20 s; the day
+#   panel's rows come with the calendar's load, waited for as long.
+tap id:calendar-more
+wait id:calendar-settings-open
+tap id:calendar-settings-open
+wait id:settings-bar-calendar
+scroll-to id:calendar-settings-linked-views-open --max 14
+tap id:calendar-settings-linked-views-open
+wait id:settings-bar-linked-views
+tap id:linked-views-add
+wait id:link-sheet-save
+tap id:link-sheet-page-calendar
+tap id:link-sheet-page-overview
+tap id:link-sheet-save
+wait id:link-sheet-save --gone
+wait id:linked-views-link-calendar-overview
+key back
+wait id:settings-bar-calendar
+key back
+wait id:calendar-add-event
+tap id:calendar-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-tracked
+tap id:filter-list-done
+wait id:filter-apply
+tap id:filter-apply
+wait id:filter-apply --gone
+wait id:event-row-qa-cal-lift
+expect id:event-row-qa-cal-lift --absent id:event-row-qa-cal-walk
+tap id:panel-mode-day --settle 2000
+relaunch
+wait id:calendar-add-event --timeout 20
+wait id:event-row-qa-cal-lift --timeout 20
+expect id:event-row-qa-cal-lift --absent id:event-row-qa-cal-walk
+shot 45_calendar_relaunched
+tap id:calendar-view-menu
+wait id:calendar-view-linked-views
+expect "Linked · Filters · Period"
+tap id:calendar-overview-open --settle 700
+wait id:overview-nav-title
+tap id:overview-view-list
+wait id:overview-list
+scroll-to id:overview-row-qa-cal-lift-{{day}} --in id:overview-list --max 20
+expect id:overview-row-qa-cal-lift-{{day}} --absent id:overview-row-qa-cal-walk-{{day}}
+shot 45_overview_relaunched
+tap id:calendar-view-menu
+wait id:calendar-view-linked-views
+tap id:calendar-view-linked-views
+wait id:settings-bar-linked-views
+expect id:linked-views-link-calendar-overview id:linked-views-add
+key back
+wait id:overview-nav-title
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

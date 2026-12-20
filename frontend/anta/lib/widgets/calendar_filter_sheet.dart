@@ -15,6 +15,7 @@ import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart';
 import '../models/calendar_filter_preset.dart';
+import '../models/calendar_filter_scope.dart';
 import '../models/calendar_grid_filters.dart';
 import '../models/partner_look.dart';
 import '../models/upcoming_agenda_filters.dart';
@@ -37,9 +38,9 @@ import 'overlay_snackbar.dart';
 /// A two-level summary in the editor's grouped-row language (the 2026-09-27
 /// redesign, `docs/calendar-filters-redesign-roadmap.md`): a *set* is a
 /// picker row that reads its value back and opens a check-list sub-sheet, a
-/// three-way choice is a menu row, a boolean is a switch row. Twelve rows,
-/// so the top level never scrolls on a phone and every row says what it is
-/// set to.
+/// three-way choice is a menu row, a boolean is a switch row. Twelve rows —
+/// eight in the Overview's scope, which builds no Also show — so the top
+/// level never scrolls on a phone and every row says what it is set to.
 ///
 /// Edits a **local draft** and returns it on Apply (or `null` when dismissed),
 /// mirroring `AgendaFiltersSheet`: a live-applying sheet would re-filter the
@@ -58,6 +59,12 @@ class CalendarFilterSheet extends StatefulWidget {
   /// filter row, Update and Save as new) is left out, and the category
   /// picker opens without its Create row. Apply still returns the draft.
   final bool sandbox;
+
+  /// The page the sheet filters. The Overview has its own switches for the
+  /// day layers, so there the Also show group is not built and the draft
+  /// comes back with its layers and panel switch as they went in; the saved
+  /// filters follow [CalendarFilterScope]'s rules.
+  final CalendarFilterScope scope;
 
   /// The page's look for a partner's events, handed to the category
   /// picker's "From {name}" group so its avatars match the grid's.
@@ -79,9 +86,10 @@ class CalendarFilterSheet extends StatefulWidget {
     super.key,
     required this.initialFilters,
     this.sandbox = false,
+    this.scope = CalendarFilterScope.calendar,
     this.partnerLook = const PartnerLook(),
     this.presets,
-  });
+  }) : assert(!sandbox || scope == CalendarFilterScope.calendar);
 
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
   /// height, the route's own drag.
@@ -89,8 +97,10 @@ class CalendarFilterSheet extends StatefulWidget {
     BuildContext context, {
     required CalendarGridFilters filters,
     bool sandbox = false,
+    CalendarFilterScope scope = CalendarFilterScope.calendar,
     PartnerLook partnerLook = const PartnerLook(),
   }) async {
+    assert(!sandbox || scope == CalendarFilterScope.calendar);
     // Nothing in a sandbox reads the presets, so the service is never opened.
     // A bounded wait: the page's sheet guard is held across it, and a load
     // that stalls must cost the chips their first frame, not the sheet.
@@ -131,6 +141,7 @@ class CalendarFilterSheet extends StatefulWidget {
           child: CalendarFilterSheet(
             initialFilters: filters,
             sandbox: sandbox,
+            scope: scope,
             partnerLook: partnerLook,
             presets: presets,
           ),
@@ -273,12 +284,17 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// step with no reason behind it.
   Future<void> _saveAsPreset() async {
     final service = _presets;
-    if (service == null || _draft.isEmpty) return;
+    if (service == null || !widget.scope.narrows(_draft)) return;
     final l10n = AppLocalizations.of(context)!;
     if (service.isFull) {
       _report(l10n.filterPresetLimitReached(FilterPresetService.maxPresets));
       return;
     }
+    // The lens, never the draft whole: a saved filter that carried the day
+    // panel's preference would rewrite it on whoever applied the preset —
+    // including a device on an older build, which pops `filters` as stored.
+    // On the Overview, Also show at its defaults as well.
+    final saving = widget.scope.stored(_draft);
     await _guarded(() async {
       // Both save paths warn on a duplicate name, or the warning would be a
       // property of which sheet you happened to save from.
@@ -289,7 +305,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
         context,
         title: l10n.filterPresetSave,
         labelText: l10n.filterPresetName,
-        initialValue: CalendarFilterSummary.suggestName(_draft, l10n),
+        initialValue: CalendarFilterSummary.suggestName(saving, l10n),
         maxLength: kSavedListNameMaxLength,
         selectAll: true,
         allowEmpty: false,
@@ -298,10 +314,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
         confirmIdentifier: SemanticsIds.filterPresetNameSave,
       ))?.trim();
       if (name == null || !mounted) return;
-      // The lens, never the draft whole: a saved filter that carried the day
-      // panel's preference would rewrite it on whoever applied the preset —
-      // including a device on an older build, which pops `filters` as stored.
-      final saved = await service.create(name: name, filters: _draft.lens);
+      final saved = await service.create(name: name, filters: saving);
       if (!mounted) return;
       if (saved == null) {
         _report(l10n.filterPresetLimitReached(FilterPresetService.maxPresets));
@@ -322,10 +335,10 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// The saved filter that stands for [filters] as a base: none for no
   /// filter, even where a stored preset decodes as empty (a blob this build
   /// cannot read) — there is nothing to update it with that it is not.
-  static String? _matchId(
-    FilterPresetService service,
-    CalendarGridFilters filters,
-  ) => filters.isEmpty ? null : service.matching(filters)?.id;
+  String? _matchId(FilterPresetService service, CalendarGridFilters filters) =>
+      widget.scope.narrows(filters)
+      ? service.matchingIn(widget.scope, filters)?.id
+      : null;
 
   /// [_baseId] in the live list; null once it was deleted there.
   CalendarFilterPreset? _resolveBase() {
@@ -344,8 +357,11 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   Future<void> _updateBase(CalendarFilterPreset base) => _guarded(() async {
     final service = _presets;
     if (service == null) return;
-    // The lens, as Save as new stores it (see [_saveAsPreset]).
-    await service.update(base.copyWith(filters: _draft.lens));
+    // The lens, as Save as new stores it (see [_saveAsPreset]); on the
+    // Overview over the base's own Also show, which it never drew.
+    await service.update(
+      base.copyWith(filters: widget.scope.updated(base.filters, _draft)),
+    );
     if (!mounted) return;
     setState(() {});
     final l10n = AppLocalizations.of(context)!;
@@ -400,9 +416,9 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// Clears every filter but leaves the panel preference alone
   /// ([CalendarGridFilters.cleared]): it hides nothing, it hands the day
   /// panel its whole day back, and leaves no base to update. The sheet stays
-  /// open.
+  /// open. On the Overview the layers stay as they came in too.
   void _reset() => setState(() {
-    _draft = _draft.cleared();
+    _draft = widget.scope.cleared(_draft);
     _chooseBase(null);
   });
 
@@ -412,7 +428,11 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// read, rebuilt because the list may have been renamed or pruned while
   /// the sheet was up.
   Future<void> _openPresets() => _guarded(() async {
-    final picked = await FilterPresetSheet.show(context, current: _draft);
+    final picked = await FilterPresetSheet.show(
+      context,
+      current: _draft,
+      scope: widget.scope,
+    );
     if (!mounted) return;
     if (picked != null) {
       setState(() {
@@ -421,7 +441,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
         // over them stands for it, as the Saved filter row names it. Before
         // a late load has landed, the load matches the pick.
         final service = _presets;
-        if (service != null || picked.isEmpty) {
+        if (service != null || !widget.scope.narrows(picked)) {
           _chooseBase(service == null ? null : _matchId(service, picked));
         } else {
           _baseId = null;
@@ -435,22 +455,37 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
 
   /// Whether the draft is [preset]'s filter — each chip asks for itself, so
   /// two presets saved over the same filter both read as selected. Lens
-  /// against lens, as [FilterPresetService.matching] compares.
-  bool _isDraft(CalendarFilterPreset preset) =>
-      preset.filters.lens == _draft.lens;
+  /// against lens, as [FilterPresetService.matching] compares; on the
+  /// Overview the narrowing axes alone, and never while the draft narrows
+  /// nothing, so a preset that narrows nothing is never drawn selected (T).
+  bool _isDraft(CalendarFilterPreset preset) {
+    final scope = widget.scope;
+    return scope.compared(preset.filters) == scope.compared(_draft) &&
+        (scope == CalendarFilterScope.calendar || scope.narrows(_draft));
+  }
 
   /// A chip fills the draft as a pick in the list does, becomes the base,
   /// and Apply still confirms. A selected chip leaves the draft alone — it
   /// is that preset already — and only becomes the base, so the chip tapped
   /// last is what Update names, as a pick in the list would be.
+  ///
+  /// On the Overview a preset that narrows nothing clears the draft's
+  /// narrowing and leaves no base, as the same pick from the list does:
+  /// Update would otherwise name it and, after a narrowing edit, write
+  /// narrowing into a saved filter that only sets the Calendar's layers.
   void _pickChip(CalendarFilterPreset preset) {
     if (_isDraft(preset)) {
       setState(() => _chooseBase(preset.id));
       return;
     }
+    final scope = widget.scope;
     setState(() {
-      _draft = FilterPresetSheet.applied(preset, _draft);
-      _chooseBase(preset.id);
+      _draft = scope.applied(preset.filters, _draft);
+      _chooseBase(
+        scope == CalendarFilterScope.calendar || scope.narrows(preset.filters)
+            ? preset.id
+            : null,
+      );
     });
   }
 
@@ -798,12 +833,18 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   }
 
   void _apply() {
-    Navigator.of(context).pop(
-      _draft.copyWith(
-        hiddenCategoryIds: Set.unmodifiable(_hidden),
-        priorities: Set.unmodifiable(_draft.priorities),
-      ),
+    final draft = _draft.copyWith(
+      hiddenCategoryIds: Set.unmodifiable(_hidden),
+      priorities: Set.unmodifiable(_draft.priorities),
     );
+    Navigator.of(context).pop(switch (widget.scope) {
+      CalendarFilterScope.calendar => draft,
+      // Every path here already keeps them; this is the guarantee that an
+      // axis the sheet does not draw comes back as it went in.
+      CalendarFilterScope.overview => widget.initialFilters.withNarrowingAxesOf(
+        draft,
+      ),
+    });
   }
 
   @override
@@ -824,7 +865,9 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     final categories = partner.isEmpty ? mine : [...mine, ...partner];
     // One read for the row's name, the two rows under it and the chips (see
     // [_presets]).
-    final match = _presets?.matching(_draft);
+    final scope = widget.scope;
+    final narrows = scope.narrows(_draft);
+    final match = _presets?.matchingIn(scope, _draft);
     final savedName = match?.name;
     final chips = _chipPresets(match);
     final base = _resolveBase();
@@ -868,10 +911,12 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                     FormRowGroup(
                       children: [
                         if (chips.isNotEmpty) _savedChips(chips),
-                        // The row names the lens the draft matches and opens
-                        // the list. Under it, the two ways to keep a change,
-                        // labelled rather than an icon and dimmed rather than
-                        // hidden, so nothing below moves as the draft does.
+                        // The row names the saved filter the draft matches —
+                        // by lens, in the Overview's scope by narrowing axes —
+                        // and opens the list. Under it, the two ways to keep
+                        // a change, labelled rather than an icon and dimmed
+                        // rather than hidden, so nothing below moves as the
+                        // draft does.
                         // Update's label carries a name, so it holds one
                         // line; Save as new's words never change, so its
                         // height cannot either. This row's value is a name
@@ -896,8 +941,9 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                           singleLine: true,
                           onTap:
                               base == null ||
-                                  _draft.isEmpty ||
-                                  _draft.lens == base.filters.lens
+                                  !narrows ||
+                                  scope.compared(_draft) ==
+                                      scope.compared(base.filters)
                               ? null
                               : () => _updateBase(base),
                         ),
@@ -906,9 +952,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                           label: l10n.filterPresetSaveAsNew,
                           identifier: SemanticsIds.filterSave,
                           onTap:
-                              _presets == null ||
-                                  _draft.isEmpty ||
-                                  savedName != null
+                              _presets == null || !narrows || savedName != null
                               ? null
                               : _saveAsPreset,
                         ),
@@ -1005,49 +1049,53 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                   // default and composes a provider out of the bar/tint/summary
                   // resolvers when switched off, clearing the annotation from
                   // the grid and the day panel together. The panel switch is
-                  // the one control here that *widens*.
-                  FormSectionLabel(text: l10n.calendarFilterSectionAlsoShow),
-                  FormRowGroup(
-                    children: [
-                      FormSwitchRow(
-                        glyph: CalendarFilterSummary.holidayIcon,
-                        label: l10n.upcomingShowHolidays,
-                        value: _draft.showHolidays,
-                        identifier: SemanticsIds.filterHolidays,
-                        onChanged: (v) =>
-                            _update(_draft.copyWith(showHolidays: v)),
-                      ),
-                      // Fasting is inert until a tradition is configured —
-                      // the same gate the agenda sheet uses. Disabled with its
-                      // stored value rather than omitted: a row that appears
-                      // between two openings moves everything under it.
-                      FormSwitchRow(
-                        glyph: CalendarFilterSummary.fastingIcon,
-                        label: l10n.upcomingShowFasting,
-                        value: _draft.showFasting,
-                        identifier: SemanticsIds.filterFasting,
-                        onChanged: FastingCalendar.isEnabled
-                            ? (v) => _update(_draft.copyWith(showFasting: v))
-                            : null,
-                      ),
-                      FormSwitchRow(
-                        glyph: CalendarFilterSummary.moneyIcon,
-                        label: l10n.calendarFilterMoneyLayer,
-                        value: _draft.showMoney,
-                        identifier: SemanticsIds.filterMoney,
-                        onChanged: (v) =>
-                            _update(_draft.copyWith(showMoney: v)),
-                      ),
-                      FormSwitchRow(
-                        glyph: Icons.view_day_outlined,
-                        label: l10n.calendarFilterPanelShowsAll,
-                        value: _draft.panelShowsAll,
-                        identifier: SemanticsIds.filterPanelAll,
-                        onChanged: (v) =>
-                            _update(_draft.copyWith(panelShowsAll: v)),
-                      ),
-                    ],
-                  ),
+                  // the one control here that *widens*. Not on the Overview,
+                  // which has its own layer switches; the Events group's
+                  // trailing gap then stands above Reset.
+                  if (scope == CalendarFilterScope.calendar) ...[
+                    FormSectionLabel(text: l10n.calendarFilterSectionAlsoShow),
+                    FormRowGroup(
+                      children: [
+                        FormSwitchRow(
+                          glyph: CalendarFilterSummary.holidayIcon,
+                          label: l10n.upcomingShowHolidays,
+                          value: _draft.showHolidays,
+                          identifier: SemanticsIds.filterHolidays,
+                          onChanged: (v) =>
+                              _update(_draft.copyWith(showHolidays: v)),
+                        ),
+                        // Fasting is inert until a tradition is configured —
+                        // the same gate the agenda sheet uses. Disabled with its
+                        // stored value rather than omitted: a row that appears
+                        // between two openings moves everything under it.
+                        FormSwitchRow(
+                          glyph: CalendarFilterSummary.fastingIcon,
+                          label: l10n.upcomingShowFasting,
+                          value: _draft.showFasting,
+                          identifier: SemanticsIds.filterFasting,
+                          onChanged: FastingCalendar.isEnabled
+                              ? (v) => _update(_draft.copyWith(showFasting: v))
+                              : null,
+                        ),
+                        FormSwitchRow(
+                          glyph: CalendarFilterSummary.moneyIcon,
+                          label: l10n.calendarFilterMoneyLayer,
+                          value: _draft.showMoney,
+                          identifier: SemanticsIds.filterMoney,
+                          onChanged: (v) =>
+                              _update(_draft.copyWith(showMoney: v)),
+                        ),
+                        FormSwitchRow(
+                          glyph: Icons.view_day_outlined,
+                          label: l10n.calendarFilterPanelShowsAll,
+                          value: _draft.panelShowsAll,
+                          identifier: SemanticsIds.filterPanelAll,
+                          onChanged: (v) =>
+                              _update(_draft.copyWith(panelShowsAll: v)),
+                        ),
+                      ],
+                    ),
+                  ],
                   FormRowGroup(
                     trailingGap: false,
                     children: [
@@ -1055,7 +1103,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         glyph: Icons.restart_alt_rounded,
                         label: l10n.calendarFilterReset,
                         identifier: SemanticsIds.filterReset,
-                        onTap: _draft.isEmpty ? null : _reset,
+                        onTap: narrows ? _reset : null,
                       ),
                     ],
                   ),

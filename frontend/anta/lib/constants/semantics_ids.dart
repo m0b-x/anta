@@ -261,6 +261,9 @@ abstract final class SemanticsIds {
   /// The Report cards settings page's bar title.
   static const String settingsBarReportCards = 'settings-bar-report-cards';
 
+  /// The Linked views settings page's bar title.
+  static const String settingsBarLinkedViews = 'settings-bar-linked-views';
+
   /// Markdown shortcuts' bar title.
   static const String settingsBarMarkdown = 'settings-bar-markdown';
 
@@ -637,6 +640,9 @@ abstract final class SemanticsIds {
   static const String calendarFormatTwoWeeks = 'calendar-format-two-weeks';
   static const String calendarFormatWeek = 'calendar-format-week';
 
+  /// The view menu's Linked views row, there only while the page is linked.
+  static const String calendarViewLinkedViews = 'calendar-view-linked-views';
+
   /// The ⋮ menu of the calendar and the overview, and its rows.
   static const String calendarMore = 'calendar-more';
   static const String calendarAlertsOpen = 'calendar-alerts-open';
@@ -792,9 +798,9 @@ abstract final class SemanticsIds {
   /// controls the cards add are `try-*`.
   ///
   /// The screen stage's (D86): `try-screen-saved-filters` and
-  /// `try-screen-filter` on the Calendar's bar, `try-screen-overview-options`
-  /// and `try-screen-overview-views` on the Overview's — each disabled, never
-  /// hidden — and `try-screen-more`, the ⋮ of every view; the Overview's
+  /// `try-screen-filter` on the Calendar's bar, `try-screen-overview-views`
+  /// and `try-screen-overview-filter` on the Overview's — each disabled,
+  /// never hidden — and `try-screen-more`, the ⋮ of every view; the Overview's
   /// body keeps the `try-overview-*` ids of the card it was.
   static String calendarGuideTryControl(String slug, String control) =>
       'try-$slug-$control';
@@ -859,6 +865,41 @@ abstract final class SemanticsIds {
 
   /// The Report cards page's reset to the default order, every card on.
   static const String reportCardsReset = 'report-cards-reset';
+
+  /// Calendar settings' row that opens Linked views
+  /// (`docs/calendar-linked-views-roadmap.md` §10.2).
+  static const String calendarSettingsLinkedViewsOpen =
+      'calendar-settings-linked-views-open';
+
+  /// Linked views' Add link, and a link's row by its two `CalendarViewPage`
+  /// names in enum order: `linked-views-link-calendar-overview`, …
+  static const String linkedViewsAdd = 'linked-views-add';
+  static String linkedViewsLink(String pair) => 'linked-views-link-$pair';
+
+  /// The link sheet's ✕, Save and scrolling body — a container, so a flow's
+  /// `scroll-to … --in id:link-sheet-body` swipes the rows, not the header.
+  static const String linkSheetClose = 'link-sheet-close';
+  static const String linkSheetSave = 'link-sheet-save';
+  static const String linkSheetBody = 'link-sheet-body';
+
+  /// A new link's page row by its `CalendarViewPage` name
+  /// (`link-sheet-page-report`), the caption under the four, and the read
+  /// row that names an edited link's pair in their place.
+  static String linkSheetPage(String page) => 'link-sheet-page-$page';
+  static const String linkSheetPagesCaption = 'link-sheet-pages-caption';
+  static const String linkSheetPair = 'link-sheet-pair';
+
+  /// The two parts, the caption under them, and a Start-with row by the
+  /// page that names its side — the first of its pages in enum order.
+  static const String linkSheetShareFilters = 'link-sheet-share-filters';
+  static const String linkSheetSharePeriod = 'link-sheet-share-period';
+  static const String linkSheetShareCaption = 'link-sheet-share-caption';
+  static String linkSheetStartWith(String page) =>
+      'link-sheet-start-with-$page';
+
+  /// An edited link's Remove link and its confirm's button.
+  static const String linkSheetRemove = 'link-sheet-remove';
+  static const String linkSheetRemoveConfirm = 'link-sheet-remove-confirm';
 
   /// Calendar settings' rows that had no id (D13): the holiday set's
   /// row, the filter chips switch, the description-limit slider and
@@ -1428,8 +1469,10 @@ abstract final class SemanticsIds {
 
   /// The calendar overview (`docs/calendar-overview-list-roadmap.md` §3.10):
   /// the mode chips (§3.11) and the search button ending their row, the
-  /// summoned search row, the list options sheet and its rows (the
-  /// categories row among them since §3.13), the nav — its title opens the
+  /// summoned search row, the bar's Filter button (the Calendar's Filters
+  /// sheet in the Overview's scope since S4b of
+  /// `docs/calendar-linked-views-roadmap.md`), the ⋮ menu's List options and
+  /// the sheet's rows, the nav — its title opens the
   /// period menu, whose items are `overview-period-*` — the list, the
   /// scrubber, and one id per row — a title repeats down a list of
   /// occurrences, so a flow taps a row by event and day, or by event alone
@@ -1438,6 +1481,7 @@ abstract final class SemanticsIds {
   static const String overviewViewMonth = 'overview-view-month';
   static const String overviewViewList = 'overview-view-list';
   static const String overviewSearchOpen = 'overview-search-open';
+  static const String overviewFilterOpen = 'overview-filter-open';
   static const String overviewOptionsOpen = 'overview-options-open';
   static const String overviewOptionsClose = 'overview-options-close';
   static const String overviewOrder = 'overview-order';
@@ -1446,9 +1490,7 @@ abstract final class SemanticsIds {
   static const String overviewRows = 'overview-rows';
   static const String overviewRowsEvery = 'overview-rows-every';
   static const String overviewRowsPerEvent = 'overview-rows-per-event';
-  static const String overviewMissedOnly = 'overview-missed-only';
   static const String overviewSearch = 'overview-search';
-  static const String overviewCategories = 'overview-categories';
   static const String overviewPeriodThisWeek = 'overview-period-this-week';
   static const String overviewPeriodThisMonth = 'overview-period-this-month';
   static const String overviewPeriodThisYear = 'overview-period-this-year';

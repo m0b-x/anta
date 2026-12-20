@@ -34,10 +34,25 @@ mixin _OverviewLoading on _OverviewControls {
       orthodoxGreatFasts: loaded.fastingGreatFasts,
       schedule: loaded.fastingSchedule,
     );
+    CalendarLinks.configure(loaded.links);
     _takeShareLook(loaded.share);
     _appearance = loaded.appearance;
     _palette = loaded.palette;
-    _categoryIds = loaded.categoryIds;
+    // A stored row, `{}` included, is the filter. While it is absent the old
+    // list is converted, once (D9); an empty one is no filter and writes
+    // nothing. In the Calendar's filter group the row is the Calendar's,
+    // never absent.
+    if (loaded.filters case final stored?) {
+      _takeStored(stored, followsCalendar: loaded.followsCalendar);
+    } else {
+      final legacy = loaded.legacyCategoryIds;
+      _takeList(
+        legacy,
+        otherAxes: CalendarGridFilters.none,
+        storeAlways: legacy.isNotEmpty,
+        oldList: true,
+      );
+    }
     _mode = loaded.mode;
     _period = _home = loaded.period;
     if (loaded.period case OverviewYearPeriod(:final year)) {
@@ -49,7 +64,11 @@ mixin _OverviewLoading on _OverviewControls {
     _hapticFeedback = loaded.hapticFeedback;
     _settingsLoaded = true;
     _storeStale = true;
+    // A date moved on a linked page wins over the stored period, as a step;
+    // the page opens on what it lands on without reporting it.
+    _arriveOpening();
     _rebuild();
+    _showLinked(arrival: true);
     // A look that arrived while the settings loaded wins over what they kept.
     _serveOverviewLook();
   }

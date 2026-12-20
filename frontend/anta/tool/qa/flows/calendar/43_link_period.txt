@@ -1,0 +1,97 @@
+# A period link end to end (docs/calendar-linked-views-roadmap.md §8.2,
+# §10.2–§10.4): Calendar settings → Linked views, empty but for Add link; a
+# new link between the Calendar and the Overview with Filters unticked (a
+# new link starts with both, G), saved as the row "Calendar and Overview" ·
+# "Period". Then the Calendar on a month of next year, its title's menu with
+# the Overview captioned and Linked views after the pages, the Overview in
+# Year on that year; the Overview's ◄ and ► moving the date back to the
+# Calendar; the Calendar's Today sending the Overview home.
+# - The month is typed into the month/year picker: day 15 of the month 180
+#   days out, in the year 365 days out — always next year (but on 1 January
+#   of a leap year) and never today's month. Next year is the last the
+#   Overview's year scroll reaches (an open-ended series ends it there), so
+#   the Overview shows it unclamped.
+# - The Overview's ◄ lands on today's year, which sends the group home
+#   (D33); ► then moves the date into next year at today's place (D21), so
+#   the Calendar comes back on today's month of next year — not the typed
+#   month. Today's month name is captured from the Calendar's title before
+#   anything moves.
+# - `text` reads once and never polls, so each title is read after a held
+#   tap (`--settle 700`: the year scroll's animation, a sheet's slide-out)
+#   or, on the Overview's first open, after next year's header has come.
+# - No bar carries a mark on a linked page (A); the caption lives in the
+#   open menu only, so it is expected there.
+text id:calendar-month-title --match '^\S+' --capture home_month
+tap id:calendar-more
+wait id:calendar-settings-open
+tap id:calendar-settings-open
+wait id:settings-bar-calendar
+scroll-to id:calendar-settings-linked-views-open --max 14
+tap id:calendar-settings-linked-views-open
+wait id:settings-bar-linked-views
+expect id:linked-views-add --absent id:linked-views-link-calendar-overview
+shot 43_linked_views_empty
+tap id:linked-views-add
+wait id:link-sheet-save
+expect id:link-sheet-page-calendar id:link-sheet-page-overview id:link-sheet-page-report id:link-sheet-page-checks id:link-sheet-share-filters id:link-sheet-share-period id:link-sheet-pages-caption id:link-sheet-share-caption --absent id:link-sheet-remove --absent id:link-sheet-pair
+tap id:link-sheet-page-calendar
+tap id:link-sheet-page-overview
+tap id:link-sheet-share-filters
+text id:link-sheet-share-caption --match '^No other page joins\.$'
+shot 43_link_sheet_period
+tap id:link-sheet-save
+wait id:link-sheet-save --gone
+wait id:linked-views-link-calendar-overview
+text id:linked-views-link-calendar-overview --match 'Calendar and Overview\s+Period'
+expect id:linked-views-add --absent "Filters · Period"
+shot 43_linked_views_row
+key back
+wait id:settings-bar-calendar
+key back
+wait id:calendar-add-event
+tap id:calendar-month-title
+wait id:month-year-apply
+tap id:month-year-typed
+type "15/{{month+180}}/{{year+365}}" --replace
+tap id:month-year-apply --settle 700
+wait id:month-year-apply --gone
+wait id:calendar-add-event
+text id:calendar-month-title --match '{{year+365}}'
+tap id:calendar-view-menu
+wait id:calendar-view-linked-views
+expect "Linked · Period"
+expect --ordered id:calendar-view-calendar id:calendar-overview-open id:calendar-report-open id:calendar-checks-open id:calendar-view-linked-views id:calendar-format-month
+shot 43_view_menu_linked
+tap id:calendar-overview-open --settle 700
+wait id:overview-nav-title
+tap id:overview-view-year
+wait id:overview-years
+wait id:overview-year-{{year+365}}
+text id:overview-nav-title --match '{{year+365}}'
+shot 43_overview_year
+tap id:overview-nav-previous --settle 700
+text id:overview-nav-title --match '{{year}}'
+tap id:overview-nav-next --settle 700
+text id:overview-nav-title --match '{{year+365}}'
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+expect "Linked · Period" id:calendar-view-linked-views
+tap id:calendar-view-calendar
+wait id:overview-nav-title --gone
+wait id:calendar-add-event
+text id:calendar-month-title --match '{{var:home_month}} {{year+365}}'
+shot 43_calendar_followed
+tap id:calendar-today
+wait id:calendar-add-event
+text id:calendar-month-title --match '{{monthyear}}'
+tap id:calendar-view-menu
+wait id:calendar-overview-open
+tap id:calendar-overview-open --settle 700
+wait id:overview-years
+text id:overview-nav-title --match '{{year}}'
+shot 43_overview_home
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:calendar-add-event
+errors

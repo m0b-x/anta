@@ -18,6 +18,7 @@ import '../constants/app_colors.dart';
 import '../constants/calendar_bounds.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_colors.dart';
+import '../constants/calendar_links.dart';
 import '../constants/event_presence.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/overview_list_metrics.dart';
@@ -30,6 +31,8 @@ import '../models/agenda_day_list_mode.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart';
+import '../models/calendar_filter_scope.dart';
+import '../models/calendar_grid_filters.dart';
 import '../models/date_range.dart';
 import '../models/day_bar.dart';
 import '../models/day_cell_tint.dart';
@@ -37,12 +40,14 @@ import '../models/overview_list_options.dart';
 import '../models/overview_period.dart';
 import '../models/overview_view.dart';
 import '../models/partner_look.dart';
+import '../models/report_look.dart';
 import '../models/share_settings.dart';
 import '../services/agenda_search_text.dart';
 import '../services/alert_keep_notice.dart';
 import '../services/app_navigator.dart';
 import '../services/cell_tint_resolver.dart';
 import '../services/day_bars_resolver.dart';
+import '../services/note_money_ledger_service.dart';
 import '../services/overview_view_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
@@ -64,6 +69,7 @@ import '../widgets/agenda_year_grid.dart';
 import '../widgets/agenda_year_scroll.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/calendar_date_picker_sheet.dart';
+import '../widgets/calendar_filter_sheet.dart';
 import '../widgets/calendar_header_menus.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
@@ -78,6 +84,7 @@ part 'calendar_overview_page/years.dart';
 part 'calendar_overview_page/row_actions.dart';
 part 'calendar_overview_page/list_scroll.dart';
 part 'calendar_overview_page/navigation.dart';
+part 'calendar_overview_page/linked_date.dart';
 part 'calendar_overview_page/controls.dart';
 part 'calendar_overview_page/loading.dart';
 part 'calendar_overview_page/data.dart';
@@ -101,11 +108,14 @@ part 'calendar_overview_page/row_extent_probe.dart';
 /// state is also what guarantees the category and presence facades the rows
 /// read are configured; a row tap opens the occurrence's detail sheet right
 /// over the list (D14 · A), the calendar's own trip through it
-/// ([EventSheetsFlow]), so back closes it onto the row. The category allowlist (empty = all, the
-/// agenda's convention), the presentation, a preset period and the list's
-/// order and rows are persisted; a custom span, Missed only and the search
-/// are not, so the page never opens on a narrowing nobody remembers asking
-/// for.
+/// ([EventSheetsFlow]), so back closes it onto the row. The filter — the
+/// grid's narrowing axes, its categories a denylist, so a category made later
+/// shows (D9 of `docs/calendar-linked-views-roadmap.md`) — the presentation,
+/// a preset period and the list's order and rows are persisted; a custom
+/// span and the search are not, nor is Missed only on the page's own row
+/// (D28), so the page never opens on a narrowing nobody remembers asking
+/// for. In the Calendar's filter group Missed only rides the Calendar's row,
+/// which stores it.
 class CalendarOverviewPage extends StatefulWidget {
   /// Handed every store the page resolves into, so a budget test can ask
   /// which months it holds.
@@ -122,13 +132,21 @@ class CalendarOverviewPage extends StatefulWidget {
   @visibleForTesting
   static void resetDebugListedEntryVisits() => _debugListedEntryVisits = 0;
 
-  const CalendarOverviewPage({super.key}) : _onStore = null;
+  /// The page's clock seam, so a test can pass midnight: "today" here and
+  /// for its linked date.
+  final DateTime Function() _clock;
+
+  const CalendarOverviewPage({super.key})
+    : _onStore = null,
+      _clock = DateTime.now;
 
   @visibleForTesting
   const CalendarOverviewPage.forTesting({
     super.key,
     ValueChanged<AgendaMonthStore>? onStore,
-  }) : _onStore = onStore;
+    DateTime Function() clock = DateTime.now,
+  }) : _onStore = onStore,
+       _clock = clock;
 
   @override
   State<CalendarOverviewPage> createState() => _CalendarOverviewPageState();
@@ -141,6 +159,7 @@ class _CalendarOverviewPageState extends _OverviewState
         _OverviewRowActions,
         _OverviewListScroll,
         _OverviewNavigation,
+        _OverviewLinkedDate,
         _OverviewControls,
         _OverviewLoading,
         _OverviewData,
@@ -150,7 +169,11 @@ class _CalendarOverviewPageState extends _OverviewState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _today = EventAgenda.dateOnly(DateTime.now());
+    _linkedDate = LinkedDateFollower(
+      CalendarViewPage.overview,
+      clock: widget._clock,
+    );
+    _today = EventAgenda.dateOnly(widget._clock());
     _year = _today.year;
     _years = _scrollYears = (first: _year, last: _year);
     _month = AgendaMonthStore.monthOf(_today);
@@ -196,7 +219,9 @@ class _CalendarOverviewPageState extends _OverviewState
       _take(context.read<CalendarBloc>().state);
       rebuild = true;
     }
-    if (localeChanged || _refreshCategoryLabels()) {
+    // The labels are the locale's words: a new locale derives them again.
+    if (localeChanged) _categoryRevision = null;
+    if (_followCatalogue()) {
       _storeStale = true;
       rebuild = true;
     }
@@ -259,22 +284,17 @@ class _CalendarOverviewPageState extends _OverviewState
       title: CalendarViewMenu(
         page: CalendarViewPage.overview,
         onPageSelected: (page) => switch (page) {
-          // The report opens on what this page shows, for the visit (D35):
-          // Month mode hands its month, not its year (D36.8).
           CalendarViewPage.report => AppNavigator.switchToCalendarReport(
             context,
-            look: (
-              period: _mode == AgendaDayListMode.month
-                  ? OverviewMonthPeriod(_month.year, _month.month)
-                  : _shownPeriod,
-              categoryIds: _categoryIds,
-            ),
+            look: _reportLook,
           ),
           CalendarViewPage.checks => AppNavigator.switchToCalendarChecks(
             context,
           ),
           _ => AppNavigator.switchToCalendar(context),
         },
+        links: () => CalendarLinks.links,
+        onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
       ),
       toolbarHeight: AppBarMetrics.toolbarHeight,
       // The leading glyph and the actions take their size and colour from
@@ -293,9 +313,10 @@ class _CalendarOverviewPageState extends _OverviewState
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       actions: [
-        _buildOptionsButton(l10n),
         _buildViewsButton(l10n),
+        _buildFilterButton(l10n),
         CalendarOverflowMenu(
+          onListOptions: _openOptions,
           onAlerts: () => AppNavigator.toAlertsFromCalendar(context),
           onCategories: () => AppNavigator.toCalendarCategories(context),
           onExport: (_events?.isNotEmpty ?? false) ? _exportEvents : null,

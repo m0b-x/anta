@@ -4,14 +4,16 @@ import 'package:table_calendar/table_calendar.dart' show CalendarFormat;
 
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_theme.dart';
+import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
+import '../models/calendar_view_links.dart';
+import '../models/calendar_view_page.dart';
+import '../utils/calendar_page_labels.dart';
 import 'automation_id.dart';
 import 'form_menu_item.dart';
 
-/// The pages of the calendar feature, which [CalendarViewMenu] switches
-/// between. Appended to, never reordered: the menu lists them in this order.
-enum CalendarViewPage { calendar, overview, report, checks }
+export '../models/calendar_view_page.dart';
 
 /// The app-bar title of the calendar's views, as a menu: the page it names,
 /// the others one pick away and, as a second group, how the grid is looked
@@ -39,7 +41,20 @@ class CalendarViewMenu extends StatelessWidget {
     this.onFormatSelected,
     this.namesRoute,
     this.pages = CalendarViewPage.values,
+    this.links,
+    this.onLinkedViews,
   });
+
+  /// Reads the links as stored each time the menu opens, never at the bar's
+  /// last build: coming back from Linked views rebuilds no bar, and the menu
+  /// must still describe the links just edited
+  /// (`docs/calendar-linked-views-roadmap.md` §10.4). Null, or links that
+  /// join this page to none, draws today's menu; the guide passes none.
+  final CalendarViewLinks Function()? links;
+
+  /// Opens Linked views from the row that ends the pages while this page is
+  /// linked (decision D). Null leaves the row out.
+  final VoidCallback? onLinkedViews;
 
   /// The pages the menu lists, in [CalendarViewPage]'s order whatever the
   /// order given. The guide passes the three it has stages for, so a pick
@@ -78,24 +93,6 @@ class CalendarViewMenu extends StatelessWidget {
   );
   static const double titleRadius = 24;
   static const double glyphSize = 24;
-
-  static String _labelOf(AppLocalizations l10n, CalendarViewPage page) {
-    return switch (page) {
-      CalendarViewPage.calendar => l10n.calendar,
-      CalendarViewPage.overview => l10n.calendarOverview,
-      CalendarViewPage.report => l10n.reportTitle,
-      CalendarViewPage.checks => l10n.calendarChecks,
-    };
-  }
-
-  static IconData _pageIcon(CalendarViewPage page) {
-    return switch (page) {
-      CalendarViewPage.calendar => Icons.calendar_month_rounded,
-      CalendarViewPage.overview => Icons.grid_view_rounded,
-      CalendarViewPage.report => Icons.bar_chart_rounded,
-      CalendarViewPage.checks => Icons.fact_check_rounded,
-    };
-  }
 
   static String _pageId(CalendarViewPage page) {
     return switch (page) {
@@ -153,24 +150,63 @@ class CalendarViewMenu extends StatelessWidget {
         if (picked != page) onPageSelected(picked);
       case _FormatChoice(format: final picked):
         if (picked != format) onFormatSelected?.call(picked);
+      case _LinkedViewsChoice():
+        onLinkedViews?.call();
     }
+  }
+
+  /// What [other] shares with [page] through [links] — a chain counts, so
+  /// a page two links away is captioned too — or null when nothing.
+  String? _linkedCaption(
+    AppLocalizations l10n,
+    CalendarViewLinks links,
+    CalendarViewPage other,
+  ) {
+    if (other == page) return null;
+    final filters = links.filterGroupOf(page).contains(other);
+    final period = links.periodGroupOf(page).contains(other);
+    if (!filters && !period) return null;
+    return l10n.calendarViewLinkedCaption(
+      CalendarPageLabels.partsLabel(
+        l10n,
+        CalendarViewLink(page, other, filters: filters, period: period),
+      ),
+    );
   }
 
   List<PopupMenuEntry<_ViewChoice>> _items(AppLocalizations l10n) {
     final format = this.format;
-    return [
+    final links = this.links?.call() ?? CalendarViewLinks.none;
+    final captions = {
       for (final option in CalendarViewPage.values)
-        if (pages.contains(option))
-          FormMenuChoiceItem<_ViewChoice>(
-            value: _PageChoice(option),
+        if (pages.contains(option)) option: _linkedCaption(l10n, links, option),
+    };
+    final linked = captions.values.any((caption) => caption != null);
+    return [
+      for (final MapEntry(key: option, value: caption) in captions.entries)
+        FormMenuChoiceItem<_ViewChoice>(
+          value: _PageChoice(option),
+          checked: page == option,
+          child: FormMenuItemRow(
+            identifier: _pageId(option),
+            icon: CalendarPageLabels.pageIcon(option),
+            label: CalendarPageLabels.pageLabel(l10n, option),
+            caption: caption,
             checked: page == option,
-            child: FormMenuItemRow(
-              identifier: _pageId(option),
-              icon: _pageIcon(option),
-              label: _labelOf(l10n, option),
-              checked: page == option,
-            ),
           ),
+        ),
+      if (linked && onLinkedViews != null) ...[
+        const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+        PopupMenuItem<_ViewChoice>(
+          value: const _LinkedViewsChoice(),
+          height: FormMetrics.menuRowHeight,
+          child: FormMenuItemRow(
+            identifier: SemanticsIds.calendarViewLinkedViews,
+            icon: Icons.link_rounded,
+            label: l10n.linkedViewsTitle,
+          ),
+        ),
+      ],
       if (format != null) ...[
         const PopupMenuDivider(height: AppTheme.menuDividerHeight),
         for (final option in CalendarFormat.values)
@@ -220,7 +256,7 @@ class CalendarViewMenu extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      _labelOf(l10n, page),
+                      CalendarPageLabels.pageLabel(l10n, page),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -255,6 +291,7 @@ class CalendarOverflowMenu extends StatelessWidget {
     required this.onExport,
     required this.onGuide,
     required this.onSettings,
+    this.onListOptions,
     this.identifier = SemanticsIds.calendarMore,
   });
 
@@ -274,8 +311,15 @@ class CalendarOverflowMenu extends StatelessWidget {
 
   final VoidCallback onSettings;
 
+  /// The Overview's List options, its first entry over a divider (S4b's P of
+  /// `docs/calendar-linked-views-roadmap.md`): a fourth bar action would cut
+  /// the title. Null — every other page — leaves the menu as it was.
+  final VoidCallback? onListOptions;
+
   void _select(_OverflowAction action) {
     switch (action) {
+      case _OverflowAction.listOptions:
+        onListOptions?.call();
       case _OverflowAction.alerts:
         onAlerts();
       case _OverflowAction.categories:
@@ -301,6 +345,18 @@ class CalendarOverflowMenu extends StatelessWidget {
         onOpened: _dropFocus,
         onSelected: _select,
         itemBuilder: (_) => [
+          if (onListOptions != null) ...[
+            PopupMenuItem<_OverflowAction>(
+              value: _OverflowAction.listOptions,
+              height: AppTheme.menuItemHeight,
+              child: FormMenuItemRow(
+                identifier: SemanticsIds.overviewOptionsOpen,
+                icon: Icons.tune_rounded,
+                label: l10n.overviewListOptions,
+              ),
+            ),
+            const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          ],
           PopupMenuItem<_OverflowAction>(
             value: _OverflowAction.alerts,
             height: AppTheme.menuItemHeight,
@@ -355,7 +411,14 @@ class CalendarOverflowMenu extends StatelessWidget {
   }
 }
 
-enum _OverflowAction { alerts, categories, export, guide, settings }
+enum _OverflowAction {
+  listOptions,
+  alerts,
+  categories,
+  export,
+  guide,
+  settings,
+}
 
 /// [AppTheme.menuWidth] as the floor, as in every menu of the app, but sized
 /// to the labels up to [AppTheme.menuMaxWidth]: the German export row does
@@ -381,4 +444,8 @@ final class _FormatChoice extends _ViewChoice {
   const _FormatChoice(this.format);
 
   final CalendarFormat format;
+}
+
+final class _LinkedViewsChoice extends _ViewChoice {
+  const _LinkedViewsChoice();
 }

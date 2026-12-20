@@ -6,6 +6,7 @@ import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/overview_view.dart';
@@ -58,12 +59,14 @@ void main() {
     OverviewPeriod period = lastYear,
     OverviewListOptions options = OverviewListOptions.defaults,
     Set<String> categoryIds = const {},
+    CalendarGridFilters otherAxes = CalendarGridFilters.none,
   }) async {
     final view = await service.create(
       name: name,
       period: period,
       options: options,
       categoryIds: categoryIds,
+      otherAxes: otherAxes,
     );
     return view!.id;
   }
@@ -228,6 +231,42 @@ void main() {
     );
     expect(robot.isChecked(id), isTrue);
     expect(robot.isOpen, isTrue);
+  });
+
+  group('the filter\'s other axes', () {
+    const axes = CalendarGridFilters(priorities: {1}, countedOnly: true);
+    final filtered = current.copyWith(otherAxes: axes);
+
+    testWidgets('save and update carry the axes of the list shown', (
+      tester,
+    ) async {
+      final id = await seed('Gym');
+      final robot = OverviewViewRobot(tester);
+      await robot.show(current: filtered, applied: applied);
+
+      await robot.saveCurrent('Gym counted');
+      await robot.updateToCurrent(id);
+
+      expect(service.views.map((v) => v.otherAxes), [axes, axes]);
+      expect(robot.isChecked(id), isTrue);
+    });
+
+    for (final (shown, inUse) in [(current, false), (filtered, true)]) {
+      testWidgets('a view with axes is in use only when they match: '
+          '${inUse ? 'the same axes' : 'none shown'}', (tester) async {
+        final id = await seed(
+          'Gym counted',
+          period: last90,
+          options: perEvent,
+          categoryIds: {'gym'},
+          otherAxes: axes,
+        );
+        final robot = OverviewViewRobot(tester);
+        await robot.show(current: shown, applied: applied);
+
+        expect(robot.isChecked(id), inUse);
+      });
+    }
   });
 
   testWidgets('move to top reorders in place', (tester) async {

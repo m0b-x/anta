@@ -2,10 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_category.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/overview_view.dart';
+import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/utils/category_allowlist.dart';
 
 void main() {
@@ -47,9 +51,9 @@ void main() {
         options: OverviewListOptions(
           order: OverviewOrder.newestFirst,
           rows: OverviewRows.perEvent,
-          missedOnly: true,
         ),
         categoryIds: {'work', 'gym'},
+        otherAxes: CalendarGridFilters(missedOnly: true),
       );
       expect(roundTrip(view), view);
     });
@@ -520,6 +524,272 @@ void main() {
       expect(
         custom.periodOn(today: later, weekStart: CalendarWeekStart.monday),
         custom.period,
+      );
+    });
+  });
+
+  group('the other axes (D29)', () {
+    const axes = CalendarGridFilters(
+      priorities: {1, 2},
+      eventType: AgendaEventType.recurring,
+      timing: CalendarEventTiming.allDay,
+      trackedOnly: true,
+      linkedNotesOnly: true,
+      moneyOnly: true,
+      withDescriptionOnly: true,
+      countedOnly: true,
+      hideEnded: true,
+    );
+    const plain = OverviewView(
+      id: 'x',
+      name: 'Gym',
+      period: OverviewYearPeriod(2025),
+      options: OverviewListOptions(rows: OverviewRows.perEvent),
+      categoryIds: {'gym'},
+    );
+    final withAxes = plain.copyWith(otherAxes: axes);
+
+    tearDown(() => CalendarCategories.updateCache(const []));
+
+    test('a blob with no key reads as before and re-encodes identically', () {
+      final blob = jsonEncode(plain.toJson(today: today));
+      expect(blob, isNot(contains('"filters"')));
+      final decoded = OverviewView.fromJson(
+        jsonDecode(blob),
+        id: 'x',
+        name: 'Gym',
+        today: today,
+        weekStart: CalendarWeekStart.monday,
+      );
+      expect(decoded.otherAxes, CalendarGridFilters.none);
+      expect(decoded, plain);
+      expect(jsonEncode(decoded.toJson(today: today)), blob);
+    });
+
+    test('the axes round-trip under one key', () {
+      final json = withAxes.toJson(today: today);
+      expect(json['filters'], axes.encode());
+      expect(roundTrip(withAxes), withAxes);
+    });
+
+    test('a category, Missed only or a layer is never kept there; Missed only '
+        'keeps its own key (D34)', () {
+      final view = plain.copyWith(
+        otherAxes: axes.copyWith(
+          hiddenCategoryIds: {'work'},
+          missedOnly: true,
+          showHolidays: false,
+          showMoney: false,
+          panelShowsAll: true,
+        ),
+      );
+      expect(view.toJson(today: today)['filters'], axes.encode());
+      expect(view.toJson(today: today)['missedOnly'], isTrue);
+      expect(roundTrip(view).otherAxes, axes.copyWith(missedOnly: true));
+      expect(
+        read({
+          'filters': const CalendarGridFilters(
+            hiddenCategoryIds: {'work'},
+            missedOnly: true,
+            countedOnly: true,
+          ).encode(),
+        }).otherAxes,
+        const CalendarGridFilters(countedOnly: true),
+      );
+    });
+
+    test('junk under the key is none, never a throw', () {
+      for (final junk in [42, true, 'not json', '[1]', '', null, const {}]) {
+        expect(read({'filters': junk}).otherAxes, CalendarGridFilters.none);
+      }
+    });
+
+    bool matches(
+      OverviewView view,
+      Set<String> categoryIds, {
+      CalendarGridFilters otherAxes = CalendarGridFilters.none,
+    }) => view.matches(
+      view.period,
+      view.options,
+      categoryIds,
+      otherAxes: otherAxes,
+      today: today,
+      weekStart: CalendarWeekStart.monday,
+    );
+
+    test('a view with axes matches only the same axes', () {
+      expect(matches(withAxes, {'gym'}, otherAxes: axes), isTrue);
+      expect(matches(withAxes, {'gym'}), isFalse);
+      expect(
+        matches(withAxes, {'gym'}, otherAxes: axes.copyWith(hideEnded: false)),
+        isFalse,
+      );
+      expect(matches(plain, {'gym'}), isTrue);
+      expect(matches(plain, {'gym'}, otherAxes: axes), isFalse);
+    });
+
+    test('An older build renames a saved view: it loses the other axes and '
+        'keeps its categories', () {
+      // The keys a build from before the other axes knew: it rewrites a
+      // view through them alone.
+      const olderKeys = {
+        'period',
+        'order',
+        'rows',
+        'missedOnly',
+        'holidays',
+        'fasting',
+        'categories',
+      };
+      final json = withAxes.toJson(today: today)
+        ..removeWhere((key, _) => !olderKeys.contains(key));
+      final renamed = OverviewView.fromJson(
+        jsonDecode(jsonEncode(json)),
+        id: 'x',
+        name: 'Gym, renamed',
+        today: today,
+        weekStart: CalendarWeekStart.monday,
+      );
+      expect(renamed.otherAxes, CalendarGridFilters.none);
+      expect(renamed.categoryIds, {'gym'});
+      expect(renamed.options, plain.options);
+      expect(renamed.period, plain.period);
+      // The list it was saved over, its axes still on, is no longer it.
+      expect(matches(renamed, {'gym'}, otherAxes: axes), isFalse);
+      expect(matches(renamed, {'gym'}), isTrue);
+    });
+
+    test('a layer and the categories in the axes passed are not compared '
+        'there; Missed only is, as an axis since D34', () {
+      expect(
+        matches(
+          withAxes,
+          {'gym'},
+          otherAxes: axes.copyWith(
+            hiddenCategoryIds: {'work'},
+            showFasting: false,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        matches(withAxes, {'gym'}, otherAxes: axes.copyWith(missedOnly: true)),
+        isFalse,
+      );
+    });
+
+    test('under a known catalogue a list is compared by what it shows', () {
+      CalendarCategories.updateCache([
+        for (final id in ['other', 'gym', 'work'])
+          CalendarCategory(
+            id: id,
+            name: id,
+            colorValue: 0xFF1E88E5,
+            iconKey: 'event',
+            sortOrder: 0,
+            isBuiltIn: false,
+          ),
+      ]);
+      expect(
+        matches(plain, {'gym', 'gone'}),
+        isTrue,
+        reason: 'an id no category holds any more changes nothing',
+      );
+      expect(
+        matches(plain.copyWith(categoryIds: const {}), {
+          CategoryAllowlist.mineEntry,
+        }),
+        isTrue,
+        reason: 'another spelling of every category',
+      );
+      expect(matches(plain, {'work'}), isFalse);
+    });
+
+    test('with no catalogue the raw sets are compared, as before', () {
+      expect(matches(plain, {'gym', 'gone'}), isFalse);
+      expect(matches(plain, {'gym'}), isTrue);
+    });
+  });
+
+  // D34 of `docs/calendar-linked-views-roadmap.md`: Missed only is an axis
+  // of the Overview's filter, and a view keeps it under its own key.
+  group('Missed only in the view\'s filter (D34)', () {
+    const missed = CalendarGridFilters(missedOnly: true);
+    const plain = OverviewView(
+      id: 'm',
+      name: 'Missed',
+      period: OverviewYearPeriod(2025),
+      categoryIds: {'gym'},
+    );
+
+    test('a view saved before this build reads its Missed only into the '
+        'filter and writes it back byte for byte', () {
+      // What a build that kept Missed only in the list options wrote.
+      final blob = jsonEncode({
+        'period': {'kind': 'year', 'year': 2025},
+        'order': 'oldestFirst',
+        'rows': 'everyOccurrence',
+        'missedOnly': true,
+        'holidays': true,
+        'fasting': false,
+        'categories': ['gym'],
+      });
+      final view = read(jsonDecode(blob));
+      expect(view.otherAxes, missed);
+      expect(jsonEncode(view.toJson(today: today)), blob);
+    });
+
+    test('a view saved now round-trips, its key in the same place, and the '
+        'filters key never carries it', () {
+      final view = plain.copyWith(otherAxes: missed);
+      final json = view.toJson(today: today);
+      expect(json.keys.toList(), [
+        'period',
+        'order',
+        'rows',
+        'missedOnly',
+        'holidays',
+        'fasting',
+        'categories',
+      ]);
+      expect(json['missedOnly'], isTrue);
+      expect(roundTrip(view), view);
+      expect(plain.toJson(today: today)['missedOnly'], isFalse);
+    });
+
+    test('matches compares it as before', () {
+      bool matches(OverviewView view, CalendarGridFilters otherAxes) =>
+          view.matches(
+            view.period,
+            view.options,
+            view.categoryIds,
+            otherAxes: otherAxes,
+            today: today,
+            weekStart: CalendarWeekStart.monday,
+          );
+      final view = plain.copyWith(otherAxes: missed);
+      expect(matches(view, missed), isTrue);
+      expect(matches(view, CalendarGridFilters.none), isFalse);
+      expect(matches(plain, missed), isFalse);
+      expect(
+        matches(view, missed.copyWith(hiddenCategoryIds: {'x'})),
+        isTrue,
+        reason: 'the hidden set is the list, compared apart',
+      );
+    });
+
+    test('axesOf keeps Missed only and the saved-view axes, nothing else', () {
+      expect(
+        OverviewView.axesOf(
+          const CalendarGridFilters(
+            hiddenCategoryIds: {'work'},
+            missedOnly: true,
+            countedOnly: true,
+            showHolidays: false,
+            panelShowsAll: true,
+          ),
+        ),
+        const CalendarGridFilters(missedOnly: true, countedOnly: true),
       );
     });
   });

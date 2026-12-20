@@ -20,6 +20,7 @@ import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/constants/alert_constants.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_digests.dart';
@@ -32,6 +33,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_report.dart';
 import 'package:anta/models/category_profile.dart';
 import 'package:anta/models/event_digest.dart';
@@ -43,6 +45,9 @@ import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/models/report_breakdown.dart';
 import 'package:anta/models/report_cards.dart';
 import 'package:anta/models/report_detail.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/models/calendar_view_page.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/pages/calendar_report_detail_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
@@ -225,6 +230,8 @@ void main() {
   setUp(() async {
     DatabaseLifecycle.notifyDatabaseSwitching();
     SettingsService.reset();
+    // Every open configures the links from the settings it reads.
+    CalendarLinks.resetConfiguration();
     db = await openTestDatabase();
     settings = SettingsService.forTesting(db);
     // The bloc resolves the saved views as the page opens, for Compare
@@ -319,6 +326,16 @@ void main() {
     return robot;
   }
 
+  /// Stores [links] as the Linked views page would, before the page opens:
+  /// the report reads them with its settings, as a launch does.
+  Future<void> storeLinks(WidgetTester tester, List<CalendarViewLink> links) =>
+      tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarViewLinks,
+          CalendarViewLinks.of(links).encode(),
+        ),
+      );
+
   group('bar', () {
     testWidgets('the view menu, the Categories button and the ⋮ by id, on a '
         '48 dp bar', (tester) async {
@@ -339,6 +356,42 @@ void main() {
       await tester.tap(robot.byId(SemanticsIds.calendarViewMenu));
       await tester.pumpAndSettle();
       expect(robot.byId(SemanticsIds.calendarReportOpen), findsOneWidget);
+    });
+
+    testWidgets('linked, the menu captions the Overview and opens Linked '
+        'views (linked views §10.4)', (tester) async {
+      // Drift answers on real time: the Linked views page reads its links
+      // from the database.
+      Future<void> settle() async {
+        for (var i = 0; i < 14; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+      }
+
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.report,
+          period: true,
+        ),
+      ]);
+      final robot = await open(tester);
+      await tester.tap(robot.byId(SemanticsIds.calendarViewMenu));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: robot.byId(SemanticsIds.calendarOverviewOpen),
+          matching: find.text('Linked · Period'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(robot.byId(SemanticsIds.calendarViewLinkedViews));
+      await settle();
+      expect(find.byType(CalendarLinkedViewsPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the badge counts the categories while narrowed, and shows '
@@ -1301,6 +1354,29 @@ void main() {
       final robot = await open(tester, plain: true);
       expect(robot.nav.title, robot.l10n.overviewPeriodLast90Days);
       expect((robot.state as ReportReady).categoryIds, {'gym'});
+    });
+
+    testWidgets('a look opened under a stored filter link gets ready, its '
+        'list written into the owner\'s filter (linked views §4.4)', (
+      tester,
+    ) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.report,
+          filters: true,
+        ),
+      ]);
+      final robot = await open(tester, categoryIds: {'gym'});
+      expect((robot.state as ReportReady).categoryIds, {'gym'});
+      final stored = CalendarGridFilters.decode(
+        await tester.runAsync<String?>(
+          () =>
+              db.userSettingsDao.getValue(SettingsKeys.calendarOverviewFilters),
+        ),
+      );
+      expect(stored.hiddenCategoryIds, contains('other'));
+      expect(stored.hiddenCategoryIds, isNot(contains('gym')));
     });
 
     testWidgets('the Categories button is read as its tooltip alone, the '

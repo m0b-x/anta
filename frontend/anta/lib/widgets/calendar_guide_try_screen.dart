@@ -326,7 +326,8 @@ class GuideScreenDemo extends GuideCardDemo {
   /// Each view's own bar (D81): the Calendar's on `surface` with its
   /// formats, the Overview's and the Report's on the page's ground without
   /// them. Their buttons other than the ⋮ are drawn disabled, never hidden:
-  /// the stage shows where they live; the lessons are where they work.
+  /// the stage shows where they live; the lessons are where they work. The
+  /// Overview's ⋮ leads with List options, as the real page's does.
   Widget _bar(
     AppLocalizations l10n,
     ColorScheme colorScheme,
@@ -339,6 +340,7 @@ class GuideScreenDemo extends GuideCardDemo {
       onExport: _more,
       onGuide: _more,
       onSettings: _more,
+      onListOptions: view == CalendarViewPage.overview ? _more : null,
     );
     final calendar = view == CalendarViewPage.calendar;
     return GuideCalendarBar(
@@ -367,14 +369,15 @@ class GuideScreenDemo extends GuideCardDemo {
         ],
         CalendarViewPage.overview => [
           _disabledAction(
-            identifier: _control('overview-options'),
-            tooltip: l10n.overviewListOptions,
-            icon: Icons.tune_rounded,
-          ),
-          _disabledAction(
             identifier: _control('overview-views'),
             tooltip: l10n.overviewViewsTitle,
             icon: Icons.bookmarks_outlined,
+          ),
+          GuideCalendarBar.filterButton(
+            identifier: _control('overview-filter'),
+            tooltip: l10n.filterOverview,
+            activeCount: 0,
+            onPressed: null,
           ),
           more,
         ],

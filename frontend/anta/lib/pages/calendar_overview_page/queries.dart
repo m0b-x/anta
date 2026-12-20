@@ -4,10 +4,12 @@ part of '../calendar_overview_page.dart';
 /// search, the per-category tallies, what a day lists and which rows a mode
 /// shows.
 mixin _OverviewQueries on _OverviewState {
-  /// Localized category labels for the search, re-resolved when the catalog
-  /// or the locale moves. A partner's shown categories join, a hidden one
-  /// never: hiding bumps no revision, so the shown list's identity is
-  /// compared too.
+  /// [_shownList] and the localized category labels for the search,
+  /// re-derived when the catalog, the filter (which clears
+  /// [_categoryRevision]) or the locale moves. A partner's shown categories
+  /// join, a hidden one never: hiding bumps no revision, so the shown list's
+  /// identity is compared too. Answers whether the catalogue moved, which is
+  /// also when a [_heldList] can be converted.
   bool _refreshCategoryLabels() {
     final l10n = _l10n;
     if (l10n == null) return false;
@@ -19,8 +21,12 @@ mixin _OverviewQueries on _OverviewState {
     }
     _categoryRevision = revision;
     _categoryPartnerShown = partner;
+    _shownList =
+        _heldList ?? CategoryAllowlist.ofHidden(_filter.hiddenCategoryIds);
     _categoryLabels = {
-      for (final category in CalendarCategories.visiblePlus(_categoryIds))
+      for (final category in CalendarCategories.visiblePlus(
+        _shownList ?? const {},
+      ))
         category.id: CalendarCategories.labelOf(category, l10n),
       for (final category in partner)
         category.id: CalendarCategories.labelOf(category, l10n),
@@ -78,7 +84,7 @@ mixin _OverviewQueries on _OverviewState {
   /// the heat-map of my days, whose tiles count none of theirs.
   void _tally(Map<String, int> totals, Iterable<AgendaDayListEntry> entries) {
     final inYear = _mode == AgendaDayListMode.year;
-    final missed = _options.missedOnly && !inYear;
+    final missed = _filter.missedOnly && !inYear;
     for (final entry in entries) {
       if (entry.missed != missed) continue;
       if (inYear && entry.fromPartner) continue;
@@ -162,7 +168,7 @@ mixin _OverviewQueries on _OverviewState {
   /// A day's entries as the rows list them: only the missed ones under
   /// Missed only.
   List<AgendaDayListEntry> _listed(List<AgendaDayListEntry> entries) {
-    if (!_options.missedOnly) return entries;
+    if (!_filter.missedOnly) return entries;
     return [
       for (final entry in entries)
         if (entry.missed) entry,

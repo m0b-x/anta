@@ -259,6 +259,10 @@
   "@filterCalendar": {
     "description": "Tooltip for the calendar filter button"
   },
+  "filterOverview": "Filter overview",
+  "@filterOverview": {
+    "description": "Tooltip of the overview page's filter button, which opens the calendar's Filters sheet for the overview"
+  },
   "goToToday": "Go to today",
   "@goToToday": {
     "description": "Tooltip for the button that jumps the calendar back to today"
@@ -7786,10 +7790,6 @@
   "@calendarViewMenuTooltip": {
     "description": "Tooltip of the calendar's and the overview's app-bar title, which opens the menu switching between the two pages and between the grid's month, two-week and week views"
   },
-  "overviewCategories": "Categories",
-  "@overviewCategories": {
-    "description": "Label of the overview page's row choosing which event categories it shows"
-  },
   "overviewPeriod": "Period",
   "@overviewPeriod": {
     "description": "Label of the overview list's row choosing the span of days it lists, and the title of the picker choosing a custom span"
@@ -7839,7 +7839,7 @@
   },
   "overviewListOptions": "List options",
   "@overviewListOptions": {
-    "description": "Tooltip of the overview list's options button and the title of the sheet it opens"
+    "description": "The overview's ⋮ menu entry for its list options (order, rows, holidays, fasting) and the title of the sheet it opens"
   },
   "overviewOrder": "Order",
   "@overviewOrder": {
@@ -7864,10 +7864,6 @@
   "overviewRowsPerEvent": "One per event",
   "@overviewRowsPerEvent": {
     "description": "Overview list rows: one row standing for all of an event's occurrences in the period"
-  },
-  "overviewMissedOnly": "Missed only",
-  "@overviewMissedOnly": {
-    "description": "Switch in the overview list options keeping only the occurrences marked missed"
   },
   "overviewViewsTitle": "Saved views",
   "@overviewViewsTitle": {
@@ -18022,5 +18018,199 @@
   "reportDetailEmptyNameless": "Nothing in this period.",
   "@reportDetailEmptyNameless": {
     "description": "Report detail page: the empty page's caption when the page has no subject to name — the whole report's Over time, When, or a category or an event that no longer exists"
+  },
+  "linkedViewsTitle": "Linked views",
+  "@linkedViewsTitle": {
+    "description": "Title of the settings page that lists the links between the calendar's pages, and of its row on Calendar settings"
+  },
+  "linkedViewsDescription": "Shared filters or period for calendar pages",
+  "@linkedViewsDescription": {
+    "description": "Calendar settings: the second line of the row that opens Linked views"
+  },
+  "linkedViewsSection": "Links",
+  "@linkedViewsSection": {
+    "description": "Linked views page: the header of the one section, which lists the links"
+  },
+  "linkedViewsIntro": "Linked pages share their filters, their period or both. A change on either page shows on the other.",
+  "@linkedViewsIntro": {
+    "description": "Linked views page: the line above the links saying what a link does"
+  },
+  "linkPair": "{first} and {second}",
+  "@linkPair": {
+    "description": "The name of a link between two calendar pages, or the last two pages of a list",
+    "placeholders": {
+      "first": {
+        "type": "String",
+        "example": "Calendar"
+      },
+      "second": {
+        "type": "String",
+        "example": "Overview"
+      }
+    }
+  },
+  "linkPartFilters": "Filters",
+  "@linkPartFilters": {
+    "description": "Linked views page: a link row's second line when the two pages share only their filters"
+  },
+  "linkPartPeriod": "Period",
+  "@linkPartPeriod": {
+    "description": "Linked views page: a link row's second line when the two pages share only their period"
+  },
+  "linkPartsBoth": "Filters · Period",
+  "@linkPartsBoth": {
+    "description": "Linked views page: a link row's second line when the two pages share both"
+  },
+  "linkPartFiltersInline": "filters",
+  "@linkPartFiltersInline": {
+    "description": "Link sheet: what a page shares, inside a sentence — Also joins Report (filters)"
+  },
+  "linkPartPeriodInline": "period",
+  "@linkPartPeriodInline": {
+    "description": "Link sheet: what a page shares, inside a sentence — Also joins Checks (period)"
+  },
+  "linkPartsBothInline": "filters and period",
+  "@linkPartsBothInline": {
+    "description": "Link sheet: what a page shares, inside a sentence, when it is both parts"
+  },
+  "linkedViewsAdd": "Add link",
+  "@linkedViewsAdd": {
+    "description": "Linked views page: the row that opens the sheet for a new link"
+  },
+  "linkedViewsAllLinked": "Every pair of pages is linked.",
+  "@linkedViewsAllLinked": {
+    "description": "Linked views page: why Add link is disabled once every pair of pages has a link"
+  },
+  "linkSheetNew": "New link",
+  "@linkSheetNew": {
+    "description": "Title of the link sheet when it makes a new link"
+  },
+  "linkSheetEdit": "Edit link",
+  "@linkSheetEdit": {
+    "description": "Title of the link sheet when it edits a link"
+  },
+  "linkSheetPages": "Pages",
+  "@linkSheetPages": {
+    "description": "Link sheet: the label over the four pages to pick two of"
+  },
+  "linkSheetPickTwo": "Pick two pages.",
+  "@linkSheetPickTwo": {
+    "description": "Link sheet: the caption under the pages while none is ticked, and what Save waits for"
+  },
+  "linkSheetPickOne": "Pick one more page.",
+  "@linkSheetPickOne": {
+    "description": "Link sheet: the caption under the pages while one is ticked, and what Save waits for"
+  },
+  "linkSheetPickPart": "Tick Filters or Period.",
+  "@linkSheetPickPart": {
+    "description": "Link sheet: the caption under the parts while none is ticked, and what Save waits for"
+  },
+  "linkSheetAlreadyLinked": "Linked with {page} already: {pages}.",
+  "@linkSheetAlreadyLinked": {
+    "description": "Link sheet: the caption under the pages when the ticked page is already linked with the disabled ones",
+    "placeholders": {
+      "page": {
+        "type": "String",
+        "example": "Calendar"
+      },
+      "pages": {
+        "type": "String",
+        "example": "Overview, Report"
+      }
+    }
+  },
+  "linkSheetLinkedWithAll": "Linked with every page already: {pages}.",
+  "@linkSheetLinkedWithAll": {
+    "description": "Link sheet: the caption under the pages when a page is disabled because it is linked with every other page",
+    "placeholders": {
+      "pages": {
+        "type": "String",
+        "example": "Calendar"
+      }
+    }
+  },
+  "linkSheetTwoPages": "A link joins two pages.",
+  "@linkSheetTwoPages": {
+    "description": "Link sheet: the caption under the pages once two are ticked"
+  },
+  "linkSheetShare": "Share",
+  "@linkSheetShare": {
+    "description": "Link sheet: the label over Filters and Period, what the two pages have in common (not cloud sharing)"
+  },
+  "linkSheetBothWays": "A change on either page shows on the other.",
+  "@linkSheetBothWays": {
+    "description": "Link sheet: the caption under the parts while fewer than two pages are picked"
+  },
+  "linkSheetChecksPeriodOnly": "Checks shares the period only.",
+  "@linkSheetChecksPeriodOnly": {
+    "description": "Link sheet: why Filters is disabled while Checks is one of the two pages"
+  },
+  "linkSheetNoOtherPage": "No other page joins.",
+  "@linkSheetNoOtherPage": {
+    "description": "Link sheet: the caption under the parts when the link joins no page beyond its two"
+  },
+  "linkSheetAlsoJoins": "Also joins {pages}.",
+  "@linkSheetAlsoJoins": {
+    "description": "Link sheet: the pages the link joins through another link, each with what it shares",
+    "placeholders": {
+      "pages": {
+        "type": "String",
+        "example": "Report (filters)"
+      }
+    }
+  },
+  "linkSheetJoinedPage": "{page} ({parts})",
+  "@linkSheetJoinedPage": {
+    "description": "Link sheet: one page in the Also joins list with what it shares",
+    "placeholders": {
+      "page": {
+        "type": "String",
+        "example": "Report"
+      },
+      "parts": {
+        "type": "String",
+        "example": "filters"
+      }
+    }
+  },
+  "linkSheetStartWith": "Start with the filters of",
+  "@linkSheetStartWith": {
+    "description": "Link sheet: the label over the pages whose filters the joined pages start with, shown when they differ"
+  },
+  "linkSheetNoFilters": "No filters",
+  "@linkSheetNoFilters": {
+    "description": "Link sheet: a Start with row's second line when that side narrows nothing"
+  },
+  "linkSheetRemove": "Remove link",
+  "@linkSheetRemove": {
+    "description": "Link sheet: the row that removes the link being edited"
+  },
+  "linkRemoveConfirmTitle": "Remove this link?",
+  "@linkRemoveConfirmTitle": {
+    "description": "Title of the dialog that confirms removing a link"
+  },
+  "linkRemoveConfirmBody": "{pair} stop sharing. Each page keeps what it shows now.",
+  "@linkRemoveConfirmBody": {
+    "description": "Body of the dialog that confirms removing a link",
+    "placeholders": {
+      "pair": {
+        "type": "String",
+        "example": "Calendar and Overview"
+      }
+    }
+  },
+  "calendarViewLinkedCaption": "Linked · {parts}",
+  "@calendarViewLinkedCaption": {
+    "description": "Second line of a page's row in the calendar's view menu while that page shares a part with the current one",
+    "placeholders": {
+      "parts": {
+        "type": "String",
+        "example": "Filters · Period"
+      }
+    }
+  },
+  "linkedViewsSaveFailed": "Couldn't save the links",
+  "@linkedViewsSaveFailed": {
+    "description": "Snackbar on the Linked views page when storing or reading back the links fails"
   }
 }

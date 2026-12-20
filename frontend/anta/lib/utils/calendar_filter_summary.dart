@@ -273,10 +273,16 @@ abstract final class CalendarFilterSummary {
   /// Returns [AppLocalizations.calendarFilterShowsEverything] for a filter set
   /// that hides nothing, which a preset can still hold: a blob written by a
   /// newer build, or one corrupted in storage, decodes to exactly that rather
-  /// than throwing, and the row must still say something true.
-  static String describe(CalendarGridFilters filters, AppLocalizations l10n) {
+  /// than throwing, and the row must still say something true. [empty]
+  /// replaces that word where a surface has its own (the link sheet's "No
+  /// filters").
+  static String describe(
+    CalendarGridFilters filters,
+    AppLocalizations l10n, {
+    String? empty,
+  }) {
     final facets = facetsOf(filters, l10n, named: true);
-    if (facets.isEmpty) return l10n.calendarFilterShowsEverything;
+    if (facets.isEmpty) return empty ?? l10n.calendarFilterShowsEverything;
     return facets.map((facet) => facet.label).join(' · ');
   }
 

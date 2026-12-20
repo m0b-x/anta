@@ -43,6 +43,7 @@ import '../pages/calendar_check_detail_page.dart';
 import '../pages/calendar_checks_page.dart';
 import '../pages/calendar_guide_page.dart';
 import '../pages/calendar_guide_topic_page.dart';
+import '../pages/calendar_linked_views_page.dart';
 import '../pages/calendar_overview_page.dart';
 import '../pages/calendar_report_detail_page.dart';
 import '../pages/calendar_report_page.dart';
@@ -902,6 +903,20 @@ abstract final class AppNavigator {
       context,
       const CalendarReportSettingsPage(),
       destination: const NavDestination(NavDestinationKind.reportSettings),
+    );
+  }
+
+  /// Linked views (§10.2 of `docs/calendar-linked-views-roadmap.md`):
+  /// stamped like Report cards, so a relaunch restores it above Calendar
+  /// settings.
+  static Future<void> toCalendarLinkedViews(BuildContext context) {
+    if (_isOnTop(context, NavDestinationKind.linkedViews)) {
+      return Future<void>.value();
+    }
+    return push(
+      context,
+      const CalendarLinkedViewsPage(),
+      destination: const NavDestination(NavDestinationKind.linkedViews),
     );
   }
 
@@ -1856,6 +1871,7 @@ abstract final class AppNavigator {
         const AutocompleteSettingsPage(),
       NavDestinationKind.chart => ChartPage(chart: entry.chart!),
       NavDestinationKind.charts => const ChartsPage(),
+      NavDestinationKind.linkedViews => const CalendarLinkedViewsPage(),
     };
   }
 }

@@ -13,6 +13,7 @@ import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/day_cell_tint.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/overview_list_options.dart';
@@ -26,6 +27,7 @@ import 'package:anta/widgets/agenda_month_grid.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
 import 'package:anta/widgets/agenda_year_scroll.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
+import 'package:anta/widgets/calendar_filter_sheet.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/event_detail_sheet.dart';
 import 'package:anta/widgets/form_menu_item.dart';
@@ -48,9 +50,10 @@ import 'overview_view_robot.dart';
 /// Slice 3a's chrome: the mode was the view menu's second group, picked by
 /// id, until slice 8a's chips below. Since slice 10a the Search row comes
 /// from a button at the end of the chip row, the period is set by the nav
-/// title's Period menu and the Dates sheet's range mode, and the categories,
-/// the order, the rows and Missed live in the options sheet behind the bar's
-/// tune button. Every mode draws a period nav, which [navTitle] and
+/// title's Period menu and the Dates sheet's range mode, and the order and
+/// the rows live in the options sheet behind the ⋮ menu's List options (S4b
+/// of `docs/calendar-linked-views-roadmap.md`; the bar's tune button until
+/// then). Every mode draws a period nav, which [navTitle] and
 /// [navCount] read, over the per-category [totals] (slice 9a).
 ///
 /// Slice 3b's body: the list and month mode draw the day list's rows —
@@ -75,8 +78,11 @@ import 'overview_view_robot.dart';
 /// Slice 10a's chrome (D19–D25): the filter group left the page. The nav's
 /// title is the Period menu in every mode ([openPeriodMenu], [periodValue],
 /// [periodChoice]); the Search row is summoned by the button ending the chip
-/// row ([openSearch], [closeSearch]); the categories are the options sheet's
-/// first row ([pickCategories], [categoriesValue]); the jump picker is gone.
+/// row ([openSearch], [closeSearch]); the jump picker is gone.
+///
+/// S4b's filter: the categories and Missed only are the Calendar's Filters
+/// sheet's, behind the bar's Filter button ([openFilter], [pickCategories],
+/// [categoriesValue], [setMissedOnly], [filterBadge]).
 ///
 /// Slice 11's year scroll (D26–D30): Year mode is one continuous scroll of
 /// year sections ([yearHeader], [yearTiles], [builtYears], [jumpYearsTo],
@@ -193,7 +199,8 @@ class OverviewRobot {
   /// and [surface] stand in for a phone's accessibility setting and size;
   /// [onStore] is handed every month store the page resolves into;
   /// [markdownBar] is for the cases that go on from a row's detail sheet into
-  /// the event editor, which reads that bloc as it mounts.
+  /// the event editor, which reads that bloc as it mounts; [clock] is the
+  /// page's, for the cases that pass midnight.
   Future<void> open({
     required CalendarBloc bloc,
     required ImportExportBloc importExport,
@@ -205,6 +212,7 @@ class OverviewRobot {
     Size? surface,
     ValueChanged<AgendaMonthStore>? onStore,
     MarkdownBarBloc? markdownBar,
+    DateTime Function() clock = DateTime.now,
   }) async {
     _setSurface(surface);
     await _persist(mode: mode, period: period, options: options);
@@ -215,7 +223,7 @@ class OverviewRobot {
         locale: locale,
         textScale: textScale,
         markdownBar: markdownBar,
-        home: CalendarOverviewPage.forTesting(onStore: onStore),
+        home: CalendarOverviewPage.forTesting(onStore: onStore, clock: clock),
       ),
     );
     await _pumpUntilLoaded();
@@ -832,12 +840,25 @@ class OverviewRobot {
 
   // --- The options -----------------------------------------------------------
 
-  Finder get _optionsButton => _byId(SemanticsIds.overviewOptionsOpen);
-
   /// The sheet's own handle, once [openOptions] has it up.
   OverviewOptionsRobot get options => OverviewOptionsRobot(tester);
 
-  Future<void> openOptions() => _tap(_optionsButton);
+  /// The ⋮ menu, open: its entries by id, top to bottom.
+  Future<void> openMore() => _tap(_byId(SemanticsIds.calendarMore));
+
+  /// The ids of the open ⋮ menu's entries, top to bottom.
+  List<String?> get moreMenuIds => [
+    for (final row in tester.widgetList<FormMenuItemRow>(
+      find.byType(FormMenuItemRow),
+    ))
+      row.identifier,
+  ];
+
+  /// The ⋮ menu's List options entry.
+  Future<void> openOptions() async {
+    await openMore();
+    await _tap(_byId(SemanticsIds.overviewOptionsOpen));
+  }
 
   Future<void> setOrder(OverviewOrder order) async {
     await openOptions();
@@ -848,12 +869,6 @@ class OverviewRobot {
   Future<void> setRows(OverviewRows rows) async {
     await openOptions();
     await options.pickRows(rows);
-    await options.close();
-  }
-
-  Future<void> setMissedOnly(bool value) async {
-    await openOptions();
-    if (options.missedOnly != value) await options.toggleMissedOnly();
     await options.close();
   }
 
@@ -869,22 +884,35 @@ class OverviewRobot {
     await options.close();
   }
 
-  /// Whether the tune button reads selected — a restriction only.
-  bool get optionsSelected => tester
-      .widget<IconButton>(
-        find.descendant(of: _optionsButton, matching: find.byType(IconButton)),
+  // --- The filter (the Calendar's Filters sheet since S4b) ------------------
+
+  Finder get _filterButton => _byId(SemanticsIds.overviewFilterOpen);
+
+  IconButton get _filterIconButton => tester.widget(
+    find.descendant(of: _filterButton, matching: find.byType(IconButton)),
+  );
+
+  /// Whether the Filter button reads selected — a narrowing axis only.
+  bool get filterSelected => _filterIconButton.isSelected!;
+
+  bool get filterEnabled => _filterIconButton.onPressed != null;
+
+  /// The glyph the Filter button wears: the filled funnel while it counts.
+  IconData get filterGlyph => tester
+      .widget<Icon>(
+        find.descendant(of: _filterButton, matching: find.byType(Icon)),
       )
-      .isSelected!;
+      .icon!;
 
   /// The badge rides the glyph inside the button, so it is a descendant.
-  Finder get _optionsBadgeFinder =>
-      find.descendant(of: _optionsButton, matching: find.byType(Badge));
+  Finder get _filterBadgeFinder =>
+      find.descendant(of: _filterButton, matching: find.byType(Badge));
 
-  Badge get _optionsBadge => tester.widget(_optionsBadgeFinder);
+  Badge get _filterBadge => tester.widget(_filterBadgeFinder);
 
-  /// The number on the tune button, or null while it wears none.
-  String? get optionsBadge {
-    final badge = _optionsBadge;
+  /// The number on the Filter button, or null while it wears none.
+  String? get filterBadge {
+    final badge = _filterBadge;
     if (!badge.isLabelVisible) return null;
     return (badge.label! as Text).data;
   }
@@ -892,21 +920,66 @@ class OverviewRobot {
   /// The painted pill's box on screen — the stadium around the count, which
   /// stands 4 dp proud of the count's text — for the rule that it stays
   /// inside the bar's toolbar clip.
-  Rect get optionsBadgeRect {
-    if (optionsBadge == null) {
-      throw StateError('the tune button wears no badge');
+  Rect get filterBadgeRect {
+    if (filterBadge == null) {
+      throw StateError('the Filter button wears no badge');
     }
     return tester.getRect(
       find
-          .descendant(of: _optionsBadgeFinder, matching: find.byType(Container))
+          .descendant(of: _filterBadgeFinder, matching: find.byType(Container))
           .first,
     );
   }
 
-  /// The label of the tune button's merged semantics node — empty while the
-  /// tooltip alone names it, which is what keeps Android 9+ announcing the
-  /// name rather than the badge's number. Needs `tester.ensureSemantics()`.
-  String get optionsSemanticsLabel => tester.getSemantics(_optionsButton).label;
+  /// The label of the Filter button's merged semantics node — empty while
+  /// the tooltip alone names it, which is what keeps Android 9+ announcing
+  /// the name rather than the badge's number. Needs
+  /// `tester.ensureSemantics()`.
+  String get filterSemanticsLabel => tester.getSemantics(_filterButton).label;
+
+  Finder get _filterSheet => find.byType(CalendarFilterSheet);
+
+  /// Whether the Filters sheet is up.
+  bool get filterOpen => _filterSheet.evaluate().isNotEmpty;
+
+  /// The Filters sheet the bar's button opens, as the page opened it.
+  CalendarFilterSheet get filterSheet => tester.widget(_filterSheet);
+
+  Future<void> openFilter() => _tap(_filterButton);
+
+  /// The Filters sheet's Apply: the draft becomes the page's filter.
+  Future<void> applyFilter() => _tap(_byId(SemanticsIds.filterApply));
+
+  /// The Filters sheet's ✕: nothing changes.
+  Future<void> closeFilter() => _tap(_byId(SemanticsIds.filterClose));
+
+  /// Sets the Only show list's Missed row in the open Filters sheet.
+  Future<void> setFilterMissed(bool value) async {
+    await _tap(_byId(SemanticsIds.filterOnlyShow));
+    final row = _byId(SemanticsIds.filterListRow('missed'));
+    final ticked = tester
+        .widget<FormCheckRow>(
+          find.ancestor(of: row, matching: find.byType(FormCheckRow)),
+        )
+        .checked;
+    if (ticked != value) await _tap(row);
+    await _tap(_byId(SemanticsIds.filterListDone));
+  }
+
+  /// The filter the page hands its Filters sheet: opened, read, closed.
+  Future<CalendarGridFilters> shownFilter() async {
+    await openFilter();
+    final filters = filterSheet.initialFilters;
+    await closeFilter();
+    return filters;
+  }
+
+  /// Missed only through the Filters sheet: opened, set, applied.
+  Future<void> setMissedOnly(bool value) async {
+    await openFilter();
+    await setFilterMissed(value);
+    await applyFilter();
+  }
 
   // --- The saved views (slice 9c) --------------------------------------------
 
@@ -1010,24 +1083,50 @@ class OverviewRobot {
           .focusNode
           .hasFocus;
 
-  // --- The categories (the options sheet's first row since slice 10a) -------
+  // --- The categories (the Filters sheet's Categories row since S4b) -------
 
-  /// What the options sheet's Categories row reads back: opens the sheet,
+  /// What the open Filters sheet's Categories row reads back.
+  String get filterCategoriesValue => tester
+      .widget<FormPickerRow>(
+        find.descendant(
+          of: _filterSheet,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is FormPickerRow &&
+                widget.identifier == SemanticsIds.filterCategories,
+          ),
+        ),
+      )
+      .value!;
+
+  /// What the Filters sheet's Categories row reads back: opens the sheet,
   /// reads the row, closes the sheet.
   Future<String> categoriesValue() async {
-    await openOptions();
-    final value = options.categoriesValue;
-    await options.close();
+    await openFilter();
+    final value = filterCategoriesValue;
+    await closeFilter();
     return value;
   }
 
-  /// Narrows the allowlist to [ids] through the options sheet's Categories
-  /// row and the multi picker: none first, then each id ticked, then Done,
-  /// then the sheet closed.
+  /// Narrows the open Filters sheet's draft to [ids] through its Categories
+  /// row and the multi picker: none first, then each id ticked, then Done.
+  Future<void> pickFilterCategories(Set<String> ids) async {
+    await _tap(_byId(SemanticsIds.filterCategories));
+    await _tap(_byId(SemanticsIds.categoryPickSelectNone));
+    for (final id in ids) {
+      final row = _byId(SemanticsIds.categoryPickRow(id));
+      await tester.ensureVisible(row);
+      await _tap(row);
+    }
+    await _tap(_byId(SemanticsIds.categoryPickDone));
+  }
+
+  /// Narrows the filter to the categories [ids] through the Filters sheet:
+  /// opened, picked, applied.
   Future<void> pickCategories(Set<String> ids) async {
-    await openOptions();
-    await options.pickCategories(ids);
-    await options.close();
+    await openFilter();
+    await pickFilterCategories(ids);
+    await applyFilter();
   }
 
   // --- The list --------------------------------------------------------------

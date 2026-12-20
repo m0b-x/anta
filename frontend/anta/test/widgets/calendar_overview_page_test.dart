@@ -35,6 +35,8 @@ import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/day_cell_tint.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/fasting_schedule.dart';
@@ -42,6 +44,7 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/pages/calendar_overview_page.dart';
 import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
@@ -234,6 +237,17 @@ void main() {
       ),
     );
   }
+
+  /// Stores [csv] as the allowlist an older build kept, the old key the
+  /// first read converts (D9 of `docs/calendar-linked-views-roadmap.md`).
+  Future<void> storeLegacyCategories(String csv) =>
+      db.userSettingsDao.setValue(SettingsKeys.calendarOverviewCategories, csv);
+
+  /// The hidden set that shows [id] alone among the built-ins.
+  Set<String> hidingAllBut(String id) => {
+    for (final seed in CalendarCategories.builtInSeeds)
+      if (seed.id != id) seed.id,
+  };
 
   /// Records every bloc event from here to the end of the test.
   _RecordingObserver recordBlocEvents() => observer..events.clear();
@@ -487,8 +501,7 @@ void main() {
   testWidgets('one category bounds the years to its own events', (
     tester,
   ) async {
-    final settings = await SettingsService.getInstance();
-    await settings.setCalendarOverviewCategories({'mobility'});
+    await storeLegacyCategories('mobility');
 
     await pumpPage(tester);
 
@@ -500,8 +513,7 @@ void main() {
   testWidgets('a persisted category allowlist narrows what the tiles count', (
     tester,
   ) async {
-    final settings = await SettingsService.getInstance();
-    await settings.setCalendarOverviewCategories({'mobility'});
+    await storeLegacyCategories('mobility');
 
     await pumpPage(tester);
 
@@ -939,6 +951,254 @@ void main() {
       expect(page.look?.period, OverviewMonthPeriod(month.year, month.month));
     });
 
+    /// Stores [links] as the settings hold them, read by the page as it
+    /// opens.
+    Future<void> storeLinks(
+      WidgetTester tester,
+      List<CalendarViewLink> links,
+    ) => tester.runAsync(
+      () => db.userSettingsDao.setValue(
+        SettingsKeys.calendarViewLinks,
+        CalendarViewLinks.of(links).encode(),
+      ),
+    );
+
+    testWidgets('D26: the Overview hands the report no period when one '
+        'period group holds both, a chain included; the categories are '
+        'still handed', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.calendar,
+          period: true,
+        ),
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.report,
+          period: true,
+        ),
+      ]);
+      await tester.runAsync(() => storeLegacyCategories('mobility'));
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look, isNotNull);
+      expect(look!.period, isNull);
+      expect(look.categoryIds, {'mobility'});
+    });
+
+    testWidgets('linked, the menu captions the Calendar and opens Linked '
+        'views (linked views §10.4)', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.calendar,
+          filters: true,
+        ),
+      ]);
+      await pumpPage(tester);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      expect(
+        find.descendant(
+          of: id(SemanticsIds.calendarViewCalendar),
+          matching: find.text('Linked · Filters'),
+        ),
+        findsOneWidget,
+      );
+      await open(tester, SemanticsIds.calendarViewLinkedViews);
+      expect(find.byType(CalendarLinkedViewsPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the switch to the Report hands the list the hidden set '
+        'shows', (tester) async {
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewFilters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+        ),
+      );
+      await pumpPage(tester);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look?.categoryIds, {
+        for (final seed in CalendarCategories.builtInSeeds)
+          if (seed.id != 'gym') seed.id,
+      });
+    });
+
+    testWidgets("Every category of mine hidden while a partner's is shown: "
+        'the switch hands a Report that counts nothing', (tester) async {
+      CalendarCategories.updateCache([
+        ...CalendarCategories.all,
+        const CalendarCategory(
+          id: 'p-night',
+          name: 'Night shift',
+          colorValue: 0xFF8E24AA,
+          iconKey: 'work',
+          sortOrder: 0,
+          isBuiltIn: false,
+          fromPartner: true,
+        ),
+      ]);
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewFilters,
+          CalendarGridFilters(
+            hiddenCategoryIds: {
+              for (final seed in CalendarCategories.builtInSeeds) seed.id,
+            },
+          ).encode(),
+        ),
+      );
+      await pumpPage(tester);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look?.categoryIds, {CategoryAllowlist.noCategory});
+      expect(CategoryAllowlist.forReport(look!.categoryIds!), {
+        CategoryAllowlist.noCategory,
+      });
+    });
+
+    testWidgets('D26: inside a filter group the switch hands the Report no '
+        'categories, a chain included; the period is still handed', (
+      tester,
+    ) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.overview,
+          filters: true,
+        ),
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.report,
+          filters: true,
+        ),
+      ]);
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewFilters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+        ),
+      );
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look, isNotNull);
+      expect(look!.categoryIds, isNull);
+      expect(look.period, OverviewMonthPeriod(today.year, today.month));
+    });
+
+    testWidgets('D26: sharing both a filter and a period with the Report, the '
+        'switch hands it no look', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.report,
+          period: true,
+          filters: true,
+        ),
+      ]);
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewFilters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+        ),
+      );
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look, isNull);
+    });
+
+    testWidgets('outside a filter group — the Overview linked to the Calendar '
+        'alone — the switch hands its list', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.overview,
+          filters: true,
+        ),
+      ]);
+      // The group's filter is the Calendar's row (S5c), so its hidden set is
+      // what the switch speaks for; the old list stored beside it is not.
+      await tester.runAsync(() async {
+        await storeLegacyCategories('mobility');
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarGridFilters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+        );
+      });
+      await pumpPage(tester);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look?.categoryIds, {
+        'cardio',
+        'rest',
+        'holiday',
+        'competition',
+        'measurement',
+        'mobility',
+        'birthday',
+        'other',
+      });
+    });
+
+    testWidgets('D26: unlinked by their period — a filters-only link, a '
+        'period link elsewhere — the Overview hands its month as '
+        'today', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.report,
+          filters: true,
+        ),
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.report,
+          period: true,
+        ),
+      ]);
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final page = tester.widget<CalendarReportPage>(
+        find.byType(CalendarReportPage),
+      );
+      expect(page.look?.period, OverviewMonthPeriod(today.year, today.month));
+    });
+
     testWidgets('the bar is AppBarMetrics on the page ground: 48 dp, 22 px '
         'glyphs, no tint (D33)', (tester) async {
       await pumpPage(tester);
@@ -951,8 +1211,8 @@ void main() {
       expect(tester.getSize(bar).height, AppBarMetrics.toolbarHeight);
       expect(appBar.iconTheme?.size, AppBarMetrics.glyphSize);
       for (final icon in const [
-        Icons.tune_rounded,
         Icons.bookmarks_outlined,
+        Icons.filter_alt_outlined,
         Icons.more_vert,
       ]) {
         expect(
@@ -2026,19 +2286,19 @@ void main() {
         });
       });
 
-      testWidgets('the tune button reads selected for restrictions alone', (
+      testWidgets('the Filter button reads selected for restrictions alone', (
         tester,
       ) async {
         final (robot, _) = await openRowing(tester);
         expect(robot.presenceButton(rowingJanuary), findsOneWidget);
-        expect(robot.optionsSelected, isFalse);
+        expect(robot.filterSelected, isFalse);
         await robot.selectMode(AgendaDayListMode.month);
-        expect(robot.optionsSelected, isFalse);
+        expect(robot.filterSelected, isFalse);
         await robot.selectMode(AgendaDayListMode.list);
 
         await robot.setMissedOnly(true);
 
-        expect(robot.optionsSelected, isTrue);
+        expect(robot.filterSelected, isTrue);
       });
 
       testWidgets('a mark\'s forget re-resolves its month alone, and the year '
@@ -3411,7 +3671,7 @@ void main() {
           OverviewRollingPreset.last90Days,
         );
         final settings = await SettingsService.getInstance();
-        await settings.setCalendarOverviewCategories({'gym'});
+        await storeLegacyCategories('gym');
         final robot = OverviewRobot(tester);
         await robot.open(
           bloc: bloc,
@@ -3431,7 +3691,13 @@ void main() {
 
         final stored = await settings.getCalendarOverviewSettings();
         expect(stored.mode, AgendaDayListMode.list);
-        expect(stored.categoryIds, {'mobility'});
+        // The look's list lands as its hidden set (D9), in the new row; the
+        // old key keeps what an older build wrote.
+        expect(
+          stored.filters,
+          CalendarGridFilters(hiddenCategoryIds: hidingAllBut('mobility')),
+        );
+        expect(stored.legacyCategoryIds, {'gym'});
         expect(
           stored.period,
           last90Days,
@@ -3456,8 +3722,8 @@ void main() {
 
         expect(robot.searchText, isEmpty);
         expect(robot.shows('Stretch class'), isTrue);
+        expect((await robot.shownFilter()).missedOnly, isFalse);
         await robot.openOptions();
-        expect(robot.options.missedOnly, isFalse);
         expect(robot.options.order, OverviewOrder.newestFirst);
         expect(robot.options.rows, OverviewRows.everyOccurrence);
         await robot.options.close();
@@ -3501,7 +3767,7 @@ void main() {
         tester,
       ) async {
         final settings = await SettingsService.getInstance();
-        await settings.setCalendarOverviewCategories({'gym'});
+        await storeLegacyCategories('gym');
         publishMarch();
 
         final robot = OverviewRobot(tester);
@@ -3518,9 +3784,10 @@ void main() {
         expect(robot.periodValue, march.menuValue(en));
         expect(robot.shows('Stretch class'), isTrue);
         expect(robot.shows('Leg day'), isFalse);
-        expect((await settings.getCalendarOverviewSettings()).categoryIds, {
-          'mobility',
-        });
+        expect(
+          (await settings.getCalendarOverviewSettings()).filters,
+          CalendarGridFilters(hiddenCategoryIds: hidingAllBut('mobility')),
+        );
       });
 
       testWidgets('a tap with an overview under another page collapses onto '
@@ -3664,8 +3931,10 @@ void main() {
         );
       });
 
-      testWidgets('the bookmarks button sits between the tune button and the '
-          '⋮, live and unselected with nothing saved', (tester) async {
+      testWidgets('the bookmarks button leads the bar, before the Filter '
+          'button, live and unselected with nothing saved (S4b, O)', (
+        tester,
+      ) async {
         final robot = OverviewRobot(tester);
         await openList(robot);
 
@@ -3673,8 +3942,8 @@ void main() {
         expect(robot.viewsEnabled, isTrue);
         expect(robot.viewsSelected, isFalse);
         expect(
-          robot.barButtonLeft(SemanticsIds.overviewOptionsOpen),
-          lessThan(robot.barButtonLeft(SemanticsIds.overviewViewsOpen)),
+          robot.barButtonLeft(SemanticsIds.overviewViewsOpen),
+          lessThan(robot.barButtonLeft(SemanticsIds.overviewFilterOpen)),
         );
       });
 
@@ -3737,7 +4006,17 @@ void main() {
         );
         expect(stored.listOptions.order, OverviewOrder.newestFirst);
         expect(stored.listOptions.rows, OverviewRows.perEvent);
-        expect(stored.categoryIds, {'gym'});
+        expect(
+          stored.filters,
+          CalendarGridFilters(hiddenCategoryIds: hidingAllBut('gym')),
+        );
+        expect(
+          await db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewCategories,
+          ),
+          isNull,
+          reason: 'the old key is never written',
+        );
       });
 
       testWidgets('applying a preset persists it', (tester) async {
@@ -4373,12 +4652,12 @@ void main() {
       expect(history.stack, restorable);
     });
 
-    testWidgets('the options sheet\'s categories row reads back All, two '
+    testWidgets('the Filters sheet\'s categories row reads back All, two '
         'names, then "+N more" (D22)', (tester) async {
       final robot = OverviewRobot(tester);
       await openList(robot);
       expect(
-        find.bySemanticsIdentifier(SemanticsIds.overviewCategories),
+        find.bySemanticsIdentifier(SemanticsIds.filterCategories),
         findsNothing,
         reason: 'not on the page',
       );
@@ -4405,48 +4684,51 @@ void main() {
       );
     });
 
-    testWidgets('the tune badge counts the categories allowlist in every '
-        'mode, and a pick over the sheet applies at once (D22)', (
-      tester,
-    ) async {
+    testWidgets('the filter badge counts the hidden categories in every '
+        'mode, and the Filters sheet applies them (D22)', (tester) async {
       final settings = await SettingsService.getInstance();
       final robot = OverviewRobot(tester);
       await openList(robot);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
 
-      await robot.openOptions();
-      await robot.options.pickCategories({'mobility'});
-      expect(robot.options.isOpen, isTrue, reason: 'the sheet stays up');
-      await robot.options.close();
+      await robot.openFilter();
+      await robot.pickFilterCategories({'mobility'});
+      expect(robot.filterOpen, isTrue, reason: 'a draft until Apply');
+      expect(robot.shows('Leg day'), isTrue);
+      await robot.applyFilter();
 
       expect(robot.shows('Leg day'), isFalse);
       expect(robot.shows('Stretch class'), isTrue);
-      expect((await settings.getCalendarOverviewSettings()).categoryIds, {
-        'mobility',
-      });
+      expect(
+        (await settings.getCalendarOverviewSettings()).filters,
+        CalendarGridFilters(hiddenCategoryIds: hidingAllBut('mobility')),
+      );
+      expect(
+        await db.userSettingsDao.getValue(
+          SettingsKeys.calendarOverviewCategories,
+        ),
+        isNull,
+        reason: 'the old key is never written',
+      );
       for (final mode in AgendaDayListMode.values) {
         await robot.selectMode(mode);
-        expect(robot.optionsBadge, '1', reason: mode.name);
-        expect(robot.optionsSelected, isTrue, reason: mode.name);
+        expect(robot.filterBadge, '1', reason: mode.name);
+        expect(robot.filterSelected, isTrue, reason: mode.name);
       }
 
-      // Missed only is inert in Year mode (D33), so it is set from the list.
       await robot.selectMode(AgendaDayListMode.list);
       await robot.setMissedOnly(true);
-      expect(robot.optionsBadge, '2');
+      expect(robot.filterBadge, '2');
+      // Year mode's tiles ignore Missed only, so the badge leaves it out.
+      await robot.selectMode(AgendaDayListMode.year);
+      expect(robot.filterBadge, '1');
     });
 
-    /// R18 (H1 fix pass): "all of mine" filters only while a category of the
-    /// partner's is listed — the pair ended, it reads off; listed again, it
-    /// is "only mine" again.
-    testWidgets('R18: the badge counts all of mine only while a partner\'s '
-        'category is listed', (tester) async {
-      final settings = await SettingsService.getInstance();
-      await settings.setCalendarOverviewCategories({
-        CategoryAllowlist.mineEntry,
-      });
-      final mine = CalendarCategories.all;
-      addTearDown(() => CalendarCategories.updateCache(mine));
+    /// R18 (H1 fix pass), since D9 of `docs/calendar-linked-views-roadmap.md`
+    /// at the first read's conversion: an old "all of mine" filters nothing
+    /// while no category of the partner's is listed, and hides theirs while
+    /// one is — the conversion speaks of the categories known then.
+    group('R18: an old "all of mine"', () {
       const night = CalendarCategory(
         id: 'p-night',
         name: 'Night shift',
@@ -4456,20 +4738,57 @@ void main() {
         isBuiltIn: false,
         fromPartner: true,
       );
+      final shift = CalendarEvent(
+        id: 'p1',
+        title: 'Night shift',
+        categoryId: night.id,
+        // Today, where the list lands.
+        startDate: today,
+        rule: const OneTimeRecurrence(),
+        fromPartner: true,
+      );
 
-      // The pair ended: nothing of theirs is listed.
-      var robot = OverviewRobot(tester);
-      await openList(robot);
-      expect(robot.optionsBadge, isNull);
-      expect(robot.shows('Leg day'), isTrue);
-      await tester.pumpWidget(const SizedBox.shrink());
+      testWidgets('converted while unpaired stores {}, and a partner\'s '
+          'category that arrives later shows with no badge', (tester) async {
+        await storeLegacyCategories(CategoryAllowlist.mineEntry);
+        final robot = OverviewRobot(tester);
+        await openList(robot);
+        expect(robot.filterBadge, isNull);
+        expect(robot.shows('Leg day'), isTrue);
+        expect(
+          await db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewFilters,
+          ),
+          '{}',
+        );
 
-      // Paired again: one of theirs is listed, and the list is mine only.
-      CalendarCategories.updateCache([...mine, night]);
-      robot = OverviewRobot(tester);
-      await openList(robot);
-      expect(robot.optionsBadge, '1');
-      expect(robot.optionsSelected, isTrue);
+        // Paired later: their category and its events arrive.
+        CalendarCategories.updateCache([...CalendarCategories.all, night]);
+        emitEvents([...loaded().allEvents, shift]);
+        await tester.pumpAndSettle();
+        expect(robot.shows('Night shift'), isTrue);
+        expect(robot.filterBadge, isNull);
+        expect(robot.filterSelected, isFalse);
+      });
+
+      testWidgets("converted while a partner's category is listed, theirs is "
+          'hidden and the badge reads 1', (tester) async {
+        CalendarCategories.updateCache([...CalendarCategories.all, night]);
+        emitEvents([...loaded().allEvents, shift]);
+        await storeLegacyCategories(CategoryAllowlist.mineEntry);
+        final robot = OverviewRobot(tester);
+        await openList(robot);
+        expect(robot.shows('Night shift'), isFalse);
+        expect(robot.shows('Leg day'), isTrue);
+        expect(robot.filterBadge, '1');
+        expect(robot.filterSelected, isTrue);
+        expect(
+          await db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewFilters,
+          ),
+          CalendarGridFilters(hiddenCategoryIds: {night.id}).encode(),
+        );
+      });
     });
 
     /// The badge rides the glyph, not the button: around the button Material
@@ -4486,26 +4805,23 @@ void main() {
         textScale: textScale,
         surface: const Size(412, 915),
       );
-      await robot.openOptions();
-      await robot.options.pickCategories({'mobility'});
-      await robot.options.close();
-      expect(robot.optionsBadge, '1');
+      await robot.pickCategories({'mobility'});
+      expect(robot.filterBadge, '1');
 
-      final pill = robot.optionsBadgeRect;
+      final pill = robot.filterBadgeRect;
       final bar = tester.getRect(find.byType(AppBar));
       expect(pill.top, greaterThanOrEqualTo(bar.top));
       expect(pill.bottom, lessThanOrEqualTo(bar.bottom));
-      expect(robot.optionsSemanticsLabel, isNot('1'));
+      expect(robot.filterSemanticsLabel, isNot('1'));
       semantics.dispose();
     }
 
-    testWidgets('the tune badge stays inside the 48 dp bar', (tester) async {
+    testWidgets('the filter badge stays inside the 48 dp bar', (tester) async {
       await badgeInsideBar(tester, 1.0);
     });
 
-    testWidgets('the tune badge stays inside the 48 dp bar at text scale 2.0', (
-      tester,
-    ) async {
+    testWidgets('the filter badge stays inside the 48 dp bar at text scale '
+        '2.0', (tester) async {
       await badgeInsideBar(tester, 2.0);
     });
 
@@ -4613,7 +4929,7 @@ void main() {
     });
 
     testWidgets('Missed only narrows the list and month mode\'s rows, badges '
-        'the tune button, and is not kept', (tester) async {
+        'the Filter button, and is not kept', (tester) async {
       addTearDown(EventPresence.resetCache);
       markSecondRowingMissed();
       emitEvents([rowing, mobilityOnce]);
@@ -4621,11 +4937,11 @@ void main() {
       // A phone again: slice 3b's picked-day row fits where the old section
       // header overflowed by 25 px at this width.
       await openList(robot, surface: const Size(412, 915));
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
 
       await robot.setMissedOnly(true);
 
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
       expect(robot.countOf('Rowing'), 1);
       expect(robot.shows('Stretch class'), isFalse);
       expect(robot.shows(dayLabel(january)), isFalse);
@@ -4637,30 +4953,31 @@ void main() {
 
       final settings = await SettingsService.getInstance();
       expect(
-        (await settings.getCalendarOverviewSettings()).listOptions.missedOnly,
+        (await settings.getCalendarOverviewSettings()).filters?.missedOnly ??
+            false,
         isFalse,
       );
 
       await robot.setMissedOnly(false);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
       // At a phone's height the month's last rows are past the viewport, so
       // the month nav's count says all three are back.
       expect(find.text('Rowing'), findsWidgets);
       expect(robot.navCount, count(2, missed: 1));
     });
 
-    testWidgets('the tune badge counts Missed only in list and month mode, '
+    testWidgets('the filter badge counts Missed only in list and month mode, '
         'never over year mode\'s tiles (review 10)', (tester) async {
       final robot = OverviewRobot(tester);
       await openList(robot, surface: const Size(412, 915));
       await robot.setMissedOnly(true);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
 
       await robot.selectMode(AgendaDayListMode.year);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
 
       await robot.selectMode(AgendaDayListMode.month);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
     });
 
     testWidgets('outside list mode the options sheet\'s Order and Rows are '
@@ -4671,15 +4988,11 @@ void main() {
       await robot.openOptions();
       expect(robot.options.enabled(SemanticsIds.overviewOrder), isFalse);
       expect(robot.options.enabled(SemanticsIds.overviewRows), isFalse);
-      // The page opens in Year mode, whose tiles Missed only does not
-      // change (D33); Month mode keeps it live.
-      expect(robot.options.enabled(SemanticsIds.overviewMissedOnly), isFalse);
       await robot.options.close();
 
       await robot.selectMode(AgendaDayListMode.month);
       await robot.openOptions();
       expect(robot.options.enabled(SemanticsIds.overviewOrder), isFalse);
-      expect(robot.options.enabled(SemanticsIds.overviewMissedOnly), isTrue);
       await robot.options.close();
 
       await robot.selectMode(AgendaDayListMode.list);

@@ -9,6 +9,7 @@ import '../database/daos/filter_preset_dao.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/calendar_filter_preset.dart';
+import '../models/calendar_filter_scope.dart';
 import '../models/calendar_grid_filters.dart';
 
 /// Owns `calendar_filter_presets` — the user's saved calendar filters.
@@ -182,6 +183,24 @@ class FilterPresetService {
       if (preset.filters.lens == filters.lens) {
         return preset;
       }
+    }
+    return null;
+  }
+
+  /// [matching] as [scope] compares ([CalendarFilterScope.compared]): the
+  /// Calendar's answer is [matching]'s, unchanged; on the Overview the first
+  /// preset with the same narrowing axes, and none while [filters] narrow
+  /// nothing — a saved filter that narrows nothing is never the one in use
+  /// there (T of `docs/calendar-linked-views-roadmap.md`).
+  CalendarFilterPreset? matchingIn(
+    CalendarFilterScope scope,
+    CalendarGridFilters filters,
+  ) {
+    if (scope == CalendarFilterScope.calendar) return matching(filters);
+    if (!scope.narrows(filters)) return null;
+    final wanted = scope.compared(filters);
+    for (final preset in _cache) {
+      if (scope.compared(preset.filters) == wanted) return preset;
     }
     return null;
   }

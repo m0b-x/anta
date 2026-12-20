@@ -13,6 +13,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_filter_scope.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/partner_look.dart';
@@ -232,6 +233,7 @@ void main() {
       WidgetTester tester,
       CalendarGridFilters filters, {
       bool sandbox = false,
+      CalendarFilterScope scope = CalendarFilterScope.calendar,
       PartnerLook partnerLook = const PartnerLook(),
     }) async {
       addTearDown(tester.view.reset);
@@ -243,6 +245,7 @@ void main() {
           context,
           filters: filters,
           sandbox: sandbox,
+          scope: scope,
           partnerLook: partnerLook,
         );
         applied.returned = true;
@@ -2336,6 +2339,565 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('Alle Ereignisse im Tagesbereich'), findsOneWidget);
+    });
+
+    /// The Overview's scope (D6, §10.7 of
+    /// `docs/calendar-linked-views-roadmap.md`): no Also show, and nothing in
+    /// it — a control, Reset, a saved filter — changes an axis it does not
+    /// draw.
+    group('the Overview scope', () {
+      const overview = CalendarFilterScope.overview;
+      const priorityOne = CalendarGridFilters(priorities: {1});
+
+      /// Every axis the scope does not draw, off its default.
+      const layers = CalendarGridFilters(
+        showHolidays: false,
+        showFasting: false,
+        showMoney: false,
+        panelShowsAll: true,
+      );
+
+      tearDown(CustomSnackbar.forgetActionBar);
+
+      FormChip chip(WidgetTester tester, int i) => tester.widget<FormChip>(
+        find.ancestor(
+          of: id(SemanticsIds.filterSavedChip(i)),
+          matching: find.byType(FormChip),
+        ),
+      );
+
+      /// Opens the scoped sheet on a [size] phone in [locale] at [scale].
+      Future<void> openOn(
+        WidgetTester tester, {
+        required Size size,
+        String locale = 'en',
+        double scale = 1.0,
+        CalendarGridFilters filters = CalendarGridFilters.none,
+      }) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: Locale(locale),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => CalendarFilterSheet.show(
+                    context,
+                    filters: filters,
+                    scope: overview,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('no Also show label, group or rows, and 632 dp unscrolled '
+          'at en 1.0 on a 360 × 780 phone', (tester) async {
+        seed(3);
+        await openOn(tester, size: const Size(360, 780));
+
+        expect(find.text('ALSO SHOW'), findsNothing);
+        for (final rowId in const [
+          SemanticsIds.filterHolidays,
+          SemanticsIds.filterFasting,
+          SemanticsIds.filterMoney,
+          SemanticsIds.filterPanelAll,
+        ]) {
+          expect(id(rowId), findsNothing, reason: rowId);
+        }
+        expect(find.byType(FormSwitchRow), findsNothing);
+        // Everything else is drawn as on the Calendar.
+        expect(find.text('SAVED FILTERS'), findsOneWidget);
+        expect(find.text('EVENTS'), findsOneWidget);
+        expect(id(SemanticsIds.filterReset), findsOneWidget);
+
+        // The Calendar's content is 889 dp here; Also show's label, four
+        // rows and the gap under them are 257 of it.
+        expect(
+          tester.getSize(find.byType(CalendarFilterSheet)).height,
+          moreOrLessEquals(632, epsilon: 1),
+        );
+        final body = tester.state<ScrollableState>(
+          find.descendant(
+            of: find.byType(CalendarFilterSheet),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(body.position.maxScrollExtent, 0);
+      });
+
+      for (final (locale, scale, reset) in const [
+        ('de', 2.0, 'Filter zurücksetzen'),
+        ('ro', 1.3, 'Resetează filtrele'),
+      ]) {
+        testWidgets('$locale at text scale $scale on a 360 × 780 phone '
+            'nothing overflows down to Reset', (tester) async {
+          seed(3);
+          await openOn(
+            tester,
+            size: const Size(360, 780),
+            locale: locale,
+            scale: scale,
+            filters: everyTrait,
+          );
+          expect(tester.takeException(), isNull);
+
+          await tester.scrollUntilVisible(
+            id(SemanticsIds.filterReset),
+            300,
+            scrollable: find
+                .descendant(
+                  of: find.byType(CalendarFilterSheet),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(find.text(reset), findsOneWidget);
+          expect(id(SemanticsIds.filterHolidays), findsNothing);
+        });
+      }
+
+      testWidgets('every control leaves the layers and the panel switch as '
+          'they came in', (tester) async {
+        seed(3);
+        final applied = await open(tester, layers, scope: overview);
+
+        // A layer that is off narrows nothing here: Reset waits.
+        expect(resetRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterCategories));
+        await tap(tester, pickerRow('Cat0'));
+        await tap(tester, pickerApply());
+        await tap(tester, id(SemanticsIds.filterPriority));
+        await tap(tester, id(SemanticsIds.filterListRow('priority-1')));
+        await tap(tester, id(SemanticsIds.filterListDone));
+        await tap(tester, id(SemanticsIds.filterRepeat));
+        await tap(tester, id(SemanticsIds.filterRepeatRecurring));
+        await tap(tester, id(SemanticsIds.filterTime));
+        await tap(tester, id(SemanticsIds.filterTimeAllDay));
+        await tap(tester, id(SemanticsIds.filterOnlyShow));
+        await tap(tester, id(SemanticsIds.filterListRow('missed')));
+        await tap(tester, id(SemanticsIds.filterListDone));
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        // Missed only stays enabled and is written as on the Calendar (R).
+        expect(
+          applied.value,
+          layers.copyWith(
+            hiddenCategoryIds: {'c0'},
+            priorities: {1},
+            eventType: AgendaEventType.recurring,
+            timing: CalendarEventTiming.allDay,
+            missedOnly: true,
+          ),
+        );
+      });
+
+      testWidgets('Reset clears the narrowing axes and keeps the layers and '
+          'the panel switch', (tester) async {
+        seed(3);
+        final applied = await open(
+          tester,
+          layers.copyWith(trackedOnly: true, priorities: {2}),
+          scope: overview,
+        );
+
+        expect(resetRow(tester).onTap, isNotNull);
+        await tap(tester, id(SemanticsIds.filterReset));
+        expect(resetRow(tester).onTap, isNull);
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, layers);
+      });
+
+      testWidgets('a saved filter that differs only in Also show matches: '
+          'its chip is selected, the row names it, Update and Save as new '
+          'wait', (tester) async {
+        seed(3);
+        await service.create(
+          name: 'Training',
+          filters: tracked.copyWith(showHolidays: false, showMoney: false),
+        );
+        await open(tester, tracked, scope: overview);
+
+        expect(chip(tester, 0).selected, isTrue);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
+        expect(updateRow(tester).label, 'Update "Training"');
+        expect(updateRow(tester).onTap, isNull);
+        expect(saveRow(tester).onTap, isNull);
+        // Its subtitle stays whole, the Also show facets included (U).
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(CalendarFilterSheet)),
+        )!;
+        final whole = CalendarFilterSummary.describe(
+          tracked.copyWith(showHolidays: false, showMoney: false),
+          l10n,
+        );
+        expect(whole, isNot(CalendarFilterSummary.describe(tracked, l10n)));
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        expect(
+          find.descendant(
+            of: find.byType(FilterPresetSheet),
+            matching: find.text(whole),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('on the Calendar the same saved filter does not match', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(
+          name: 'Training',
+          filters: tracked.copyWith(showHolidays: false),
+        );
+        await open(tester, tracked);
+
+        expect(chip(tester, 0).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(saveRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('a saved filter that narrows nothing is enabled, never '
+          'selected, and narrows nothing when picked', (tester) async {
+        seed(3);
+        await service.create(
+          name: 'No money',
+          filters: const CalendarGridFilters(showMoney: false),
+        );
+        final start = layers.copyWith(showMoney: true);
+        final applied = await open(tester, start, scope: overview);
+
+        expect(chip(tester, 0).selected, isFalse);
+        expect(chip(tester, 0).onTap, isNotNull);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+
+        await tap(tester, id(SemanticsIds.filterSavedChip(0)));
+
+        expect(chip(tester, 0).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        // It is no base, and a draft that narrows nothing updates nothing and
+        // saves nothing.
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+        expect(saveRow(tester).onTap, isNull);
+        expect(resetRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, start);
+      });
+
+      testWidgets('over a draft that narrows, the chip of a saved filter that '
+          'narrows nothing clears the narrowing and leaves no base', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(
+          name: 'No money',
+          filters: const CalendarGridFilters(showMoney: false),
+        );
+        final applied = await open(
+          tester,
+          layers.copyWith(trackedOnly: true),
+          scope: overview,
+        );
+
+        await tap(tester, id(SemanticsIds.filterSavedChip(0)));
+
+        expect(chip(tester, 0).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(row(tester, SemanticsIds.filterOnlyShow).value, 'Everything');
+        expect(updateRow(tester).label, 'Update saved filter');
+
+        // A narrowing edit after it still has no base to write into: the
+        // saved filter that only sets layers is never given narrowing.
+        await tap(tester, id(SemanticsIds.filterPriority));
+        await tap(tester, id(SemanticsIds.filterListRow('priority-1')));
+        await tap(tester, id(SemanticsIds.filterListDone));
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+        expect(applied.value, layers.copyWith(priorities: {1}));
+        expect(
+          service.presets.single.filters,
+          const CalendarGridFilters(showMoney: false),
+        );
+      });
+
+      testWidgets('over a draft that narrows, the list row of a saved filter '
+          'that narrows nothing clears the narrowing and leaves no base', (
+        tester,
+      ) async {
+        seed(3);
+        final noMoney = await service.create(
+          name: 'No money',
+          filters: const CalendarGridFilters(showMoney: false),
+        );
+        final applied = await open(
+          tester,
+          layers.copyWith(trackedOnly: true),
+          scope: overview,
+        );
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetRow(noMoney!.id)));
+
+        expect(chip(tester, 0).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(row(tester, SemanticsIds.filterOnlyShow).value, 'Everything');
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+        expect(applied.value, layers);
+      });
+
+      testWidgets('in the list, beside a draft that narrows nothing, a saved '
+          'filter that narrows nothing is not in use and "No filter" is', (
+        tester,
+      ) async {
+        seed(3);
+        final noMoney = await service.create(
+          name: 'No money',
+          filters: const CalendarGridFilters(showMoney: false),
+        );
+        // The draft's own layers equal the preset's: only the narrowing is
+        // compared, and neither narrows.
+        await open(
+          tester,
+          const CalendarGridFilters(showMoney: false),
+          scope: overview,
+        );
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+
+        FormCheckRow checkRow(String rowId) => tester.widget<FormCheckRow>(
+          find.ancestor(of: id(rowId), matching: find.byType(FormCheckRow)),
+        );
+        expect(
+          checkRow(SemanticsIds.filterPresetRow(noMoney!.id)).checked,
+          isFalse,
+        );
+        expect(checkRow(SemanticsIds.filterPresetNone).checked, isTrue);
+      });
+
+      testWidgets('Update waits with a narrowing draft and no base', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(name: 'Top', filters: priorityOne);
+        await open(tester, layers.copyWith(trackedOnly: true), scope: overview);
+
+        // The draft narrows and differs from every saved filter, but none
+        // stands as the base: there is nothing to update.
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+        expect(saveRow(tester).onTap, isNotNull);
+      });
+
+      testWidgets('a chip gives the draft its narrowing axes and leaves the '
+          'layers as they were', (tester) async {
+        seed(3);
+        await service.create(
+          name: 'Training',
+          filters: tracked.copyWith(showHolidays: false, panelShowsAll: true),
+        );
+        const start = CalendarGridFilters(priorities: {3}, showFasting: false);
+        final applied = await open(tester, start, scope: overview);
+
+        await tap(tester, id(SemanticsIds.filterSavedChip(0)));
+
+        expect(chip(tester, 0).selected, isTrue);
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(
+          applied.value,
+          const CalendarGridFilters(trackedOnly: true, showFasting: false),
+        );
+      });
+
+      testWidgets('a pick in the list gives the narrowing axes; "No filter" '
+          'clears them; both leave the layers alone', (tester) async {
+        seed(3);
+        await service.create(
+          name: 'Top',
+          filters: priorityOne.copyWith(showHolidays: false),
+        );
+        final applied = await open(
+          tester,
+          layers.copyWith(trackedOnly: true),
+          scope: overview,
+        );
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(FilterPresetSheet),
+            matching: find.text('Top'),
+          ),
+        );
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Top');
+        expect(row(tester, SemanticsIds.filterPriority).value, 'Highest');
+        expect(row(tester, SemanticsIds.filterOnlyShow).value, 'Everything');
+
+        // In the list the row in use is matched the same way.
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        expect(
+          tester
+              .widget<FormCheckRow>(
+                find.ancestor(
+                  of: id(SemanticsIds.filterPresetNone),
+                  matching: find.byType(FormCheckRow),
+                ),
+              )
+              .checked,
+          isFalse,
+        );
+        await tap(tester, id(SemanticsIds.filterPresetNone));
+        expect(row(tester, SemanticsIds.filterPriority).value, 'Any');
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, layers);
+      });
+
+      testWidgets('Update writes the narrowing axes and keeps the base\'s '
+          'Also show', (tester) async {
+        seed(3);
+        await service.create(
+          name: 'Training',
+          filters: tracked.copyWith(showHolidays: false, showMoney: false),
+        );
+        // The draft's own layers differ from the base's: neither reaches it.
+        final applied = await open(
+          tester,
+          tracked.copyWith(showFasting: false, panelShowsAll: true),
+          scope: overview,
+        );
+        expect(updateRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterPriority));
+        await tap(tester, id(SemanticsIds.filterListRow('priority-1')));
+        await tap(tester, id(SemanticsIds.filterListDone));
+
+        expect(updateRow(tester).onTap, isNotNull);
+        await tap(tester, id(SemanticsIds.filterUpdateSaved));
+
+        // Read back from the service, after its reload.
+        final stored = (await FilterPresetService.getInstance()).presets;
+        expect(
+          stored.single.filters,
+          const CalendarGridFilters(
+            trackedOnly: true,
+            priorities: {1},
+            showHolidays: false,
+            showMoney: false,
+          ),
+        );
+        expect(updateRow(tester).onTap, isNull);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'Training');
+
+        await tap(tester, id(SemanticsIds.filterApply));
+        expect(
+          applied.value,
+          const CalendarGridFilters(
+            trackedOnly: true,
+            priorities: {1},
+            showFasting: false,
+            panelShowsAll: true,
+          ),
+        );
+      });
+
+      testWidgets('Save as new stores the narrowing axes with Also show at '
+          'its defaults', (tester) async {
+        seed(3);
+        await open(tester, layers.copyWith(trackedOnly: true), scope: overview);
+
+        expect(saveRow(tester).onTap, isNotNull);
+        await tap(tester, id(SemanticsIds.filterSave));
+        // Named for what it narrows, never for a layer the scope hides.
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .controller
+              .text,
+          'Tracked',
+        );
+        await tester.enterText(find.byType(TextField), 'Tracked only');
+        await tap(tester, find.text('Save'));
+
+        final stored = (await FilterPresetService.getInstance()).presets;
+        expect(stored.single.filters, tracked);
+        expect(
+          row(tester, SemanticsIds.filterSavedFilter).value,
+          'Tracked only',
+        );
+        expect(saveRow(tester).onTap, isNull);
+      });
+
+      testWidgets('Save as new in the list stores Also show at its defaults; '
+          'its Update keeps the preset\'s', (tester) async {
+        seed(3);
+        await service.create(
+          name: 'Top',
+          filters: priorityOne.copyWith(showHolidays: false),
+        );
+        await open(tester, layers.copyWith(trackedOnly: true), scope: overview);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetSave));
+        await tester.enterText(find.byType(TextField), 'Tracked only');
+        await tap(tester, find.text('Save'));
+
+        final created = service.presets.firstWhere(
+          (preset) => preset.name == 'Tracked only',
+        );
+        expect(created.filters, tracked);
+
+        final top = service.presets.firstWhere(
+          (preset) => preset.name == 'Top',
+        );
+        await tap(tester, id(SemanticsIds.filterPresetOptions(top.id)));
+        await tap(tester, id(SemanticsIds.filterPresetUpdate));
+
+        expect(
+          service.presets.firstWhere((preset) => preset.id == top.id).filters,
+          tracked.copyWith(showHolidays: false),
+        );
+      });
+
+      testWidgets('a draft that narrows nothing saves nothing', (tester) async {
+        seed(3);
+        await open(tester, layers, scope: overview);
+
+        expect(saveRow(tester).onTap, isNull);
+        expect(updateRow(tester).onTap, isNull);
+      });
     });
   });
 

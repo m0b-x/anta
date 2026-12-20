@@ -10,16 +10,20 @@ import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/calendar_report/calendar_report_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/category_profiles.dart';
 import 'package:anta/constants/event_presence.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_report.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/category_profile.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/recurrence_rule.dart';
@@ -513,6 +517,113 @@ void main() {
       await tester.pumpAndSettle();
       expect(robot.pages, findsNothing);
       expect(asks.count, 1, reason: 'the report, back in front');
+    });
+  });
+
+  /// A linked period (`docs/calendar-linked-views-roadmap.md` §4.3): the
+  /// report adopts a date moved on the Calendar only when it is itself back
+  /// in front, never when a detail page over it asks for it.
+  group('a linked period', () {
+    Future<void> linkCalendarAndReport(WidgetTester tester) => tester.runAsync(
+      () => db.userSettingsDao.setValue(
+        SettingsKeys.calendarViewLinks,
+        CalendarViewLinks.of([
+          CalendarViewLink(
+            CalendarViewPage.calendar,
+            CalendarViewPage.report,
+            period: true,
+          ),
+        ]).encode(),
+      ),
+    );
+
+    /// The Calendar, open under the same links, steps to March 2027.
+    void moveOnTheCalendar() {
+      LinkedDateFollower(CalendarViewPage.calendar, clock: clock)
+        ..arrive()
+        ..shows(
+          DateTime.utc(2026, 10, 1),
+          DateTime.utc(2026, 10, 31),
+          arrival: true,
+        )
+        ..shows(DateTime.utc(2027, 3, 1), DateTime.utc(2027, 3, 31));
+    }
+
+    /// Short frames until the report shows [period], or the bound runs out:
+    /// its return reads the settings and folds behind a frame.
+    Future<OverviewPeriod?> reportPeriod(
+      WidgetTester tester,
+      ReportDetailRobot robot, {
+      required OverviewPeriod until,
+    }) async {
+      for (var i = 0; i < 30; i++) {
+        final state = robot.reportBloc.state;
+        if (state is ReportReady && state.period == until) break;
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final state = robot.reportBloc.state;
+      return state is ReportReady ? state.period : null;
+    }
+
+    testWidgets('the report\'s own return adopts a date moved elsewhere, in '
+        'its own kind', (tester) async {
+      await linkCalendarAndReport(tester);
+      final robot = await open(tester);
+      expect(CalendarLinks.sharesPeriod(CalendarViewPage.report), isTrue);
+      await robot.openSubject(const ReportTimeDetail(ReportScopeAll()));
+      await tester.pumpAndSettle();
+
+      moveOnTheCalendar();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(
+        await reportPeriod(
+          tester,
+          robot,
+          until: const OverviewYearPeriod(2027),
+        ),
+        const OverviewYearPeriod(2027),
+      );
+    });
+
+    testWidgets('a detail page covering the report asking again does not '
+        'adopt: it reads the report it was opened over', (tester) async {
+      await linkCalendarAndReport(tester);
+      final robot = await open(tester);
+      await robot.openSubject(const ReportTimeDetail(ReportScopeAll()));
+      final part = robot.byId(SemanticsIds.reportDetailPart('gym'));
+      await robot.reveal(part);
+      await tester.tap(part);
+      await tester.pumpAndSettle();
+      expect(robot.pages, findsNWidgets(2));
+
+      moveOnTheCalendar();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(
+        await reportPeriod(
+          tester,
+          robot,
+          until: const OverviewYearPeriod(2027),
+        ),
+        const OverviewYearPeriod(2026),
+      );
+
+      // The date was waiting: the report takes it once back in front.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        await reportPeriod(
+          tester,
+          robot,
+          until: const OverviewYearPeriod(2027),
+        ),
+        const OverviewYearPeriod(2027),
+      );
     });
   });
 

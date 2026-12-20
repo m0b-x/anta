@@ -5,10 +5,12 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/share_settings.dart';
+import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/services/settings_service.dart';
 
 import '../database/support/db_test_support.dart';
@@ -37,7 +39,8 @@ void main() {
     final loaded = await settings.getCalendarOverviewSettings(today: today);
 
     expect(loaded.mode, AgendaDayListMode.year);
-    expect(loaded.categoryIds, isEmpty);
+    expect(loaded.legacyCategoryIds, isEmpty);
+    expect(loaded.filters, isNull);
     expect(loaded.period, const OverviewYearPeriod(2026));
     expect(loaded.listOptions, OverviewListOptions.defaults);
   });
@@ -180,12 +183,11 @@ void main() {
     );
   });
 
-  test('the list options round-trip, Missed only never persists', () async {
+  test('the list options round-trip', () async {
     await settings.setCalendarOverviewListOptions(
       const OverviewListOptions(
         order: OverviewOrder.newestFirst,
         rows: OverviewRows.perEvent,
-        missedOnly: true,
       ),
     );
 
@@ -221,7 +223,10 @@ void main() {
 
   test('the new settings leave the mode and the categories alone', () async {
     await settings.setCalendarOverviewMode(AgendaDayListMode.list);
-    await settings.setCalendarOverviewCategories({'gym', 'health'});
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarOverviewCategories,
+      UpcomingAgendaFilters.encodeCategories({'gym', 'health'}),
+    );
     await settings.setCalendarOverviewPeriod(
       const OverviewRollingPeriod(OverviewRollingPreset.last12Months),
       today: today,
@@ -232,7 +237,7 @@ void main() {
 
     final loaded = await settings.getCalendarOverviewSettings(today: today);
     expect(loaded.mode, AgendaDayListMode.list);
-    expect(loaded.categoryIds, {'gym', 'health'});
+    expect(loaded.legacyCategoryIds, {'gym', 'health'});
   });
 
   test('the share look rides the same read: the default until one is '
@@ -313,6 +318,110 @@ void main() {
     expect(loaded.fastingAppearance, page.fastingAppearance);
     expect(loaded.fastingGreatFasts, page.fastingGreatFasts);
     expect(loaded.fastingSchedule, page.fastingSchedule);
+  });
+
+  group('the Overview\'s own filter', () {
+    test('absent reads as null, beside the old list', () async {
+      await db.userSettingsDao.setValue(
+        SettingsKeys.calendarOverviewCategories,
+        'gym',
+      );
+
+      final loaded = await settings.getCalendarOverviewSettings(today: today);
+      expect(loaded.filters, isNull);
+      expect(loaded.legacyCategoryIds, {'gym'});
+    });
+
+    test(
+      'a stored {} or an unreadable blob is no filter, not absent',
+      () async {
+        for (final raw in ['{}', 'not json', '[1]', '']) {
+          await db.userSettingsDao.setValue(
+            SettingsKeys.calendarOverviewFilters,
+            raw,
+          );
+          final loaded = await settings.getCalendarOverviewSettings(
+            today: today,
+          );
+          expect(loaded.filters, CalendarGridFilters.none, reason: raw);
+        }
+      },
+    );
+
+    test('a blob reads as its axes', () async {
+      const filters = CalendarGridFilters(
+        hiddenCategoryIds: {'gym'},
+        priorities: {1, 2},
+        trackedOnly: true,
+        hideEnded: true,
+      );
+      await db.userSettingsDao.setValue(
+        SettingsKeys.calendarOverviewFilters,
+        filters.encode(),
+      );
+
+      final loaded = await settings.getCalendarOverviewSettings(today: today);
+      expect(loaded.filters, filters);
+    });
+
+    test('the setter keeps the narrowing axes alone: no Missed only, no '
+        'layer, no panel switch', () async {
+      await settings.setCalendarOverviewFilters(
+        const CalendarGridFilters(
+          hiddenCategoryIds: {'gym'},
+          countedOnly: true,
+          missedOnly: true,
+          showHolidays: false,
+          showFasting: false,
+          showMoney: false,
+          panelShowsAll: true,
+        ),
+      );
+
+      final loaded = await settings.getCalendarOverviewSettings(today: today);
+      expect(
+        loaded.filters,
+        const CalendarGridFilters(
+          hiddenCategoryIds: {'gym'},
+          countedOnly: true,
+        ),
+      );
+      expect(
+        await db.userSettingsDao.getValue(SettingsKeys.calendarOverviewFilters),
+        const CalendarGridFilters(
+          hiddenCategoryIds: {'gym'},
+          countedOnly: true,
+        ).encode(),
+      );
+    });
+
+    test('a cleared filter is written as {}, never left empty', () async {
+      await settings.setCalendarOverviewFilters(
+        const CalendarGridFilters(missedOnly: true, showMoney: false),
+      );
+
+      expect(
+        await db.userSettingsDao.getValue(SettingsKeys.calendarOverviewFilters),
+        '{}',
+      );
+      final loaded = await settings.getCalendarOverviewSettings(today: today);
+      expect(loaded.filters, CalendarGridFilters.none);
+    });
+
+    test('the new setter never writes the old key', () async {
+      await settings.setCalendarOverviewFilters(
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+      );
+
+      expect(
+        await db.userSettingsDao.getValue(
+          SettingsKeys.calendarOverviewCategories,
+        ),
+        isNull,
+      );
+      final loaded = await settings.getCalendarOverviewSettings(today: today);
+      expect(loaded.legacyCategoryIds, isEmpty);
+    });
   });
 
   test('the default keys name real values', () {

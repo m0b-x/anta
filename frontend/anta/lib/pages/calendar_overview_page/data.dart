@@ -17,15 +17,39 @@ mixin _OverviewData on _OverviewLoading {
   /// calendar's settings are one ⋮ away, from here or from a calendar pushed
   /// over this page — the day, and a query typed just before the cover.
   ///
-  /// The allowlist, the mode and the period are left alone. Only this page
-  /// writes them, and a month drilled into from a year tile is not persisted,
-  /// so reading the mode back would throw the user out of it. The one
-  /// exception is This week under a new week start ([_followWeekStart]).
+  /// The mode and the period are left alone. Only this page writes them,
+  /// and a month drilled into from a year tile is not persisted, so reading
+  /// the mode back would throw the user out of it. The one exception is This
+  /// week under a new week start ([_followWeekStart]). The filter is read
+  /// back: another calendar page can write its row while this one is
+  /// covered — a second Overview, a linked page's pick (§4.8 of
+  /// `docs/calendar-linked-views-roadmap.md`), the Calendar itself while
+  /// the two share a filter — and the money ledger it
+  /// narrows by under Money only can move meanwhile. The catalogue is
+  /// followed here too: one published while the page was covered moves no
+  /// bloc state this page takes, and the return does not lean on the
+  /// dependency change its route's status happens to give today.
   Future<void> _resumeUncovered() async {
+    // The row is read behind this page's own writes of it — a sheet that
+    // applies and closes in one turn starts both — and is taken only if the
+    // page has not changed its filter since the return began: counted
+    // before the wait, so a change made during it is never taken back by
+    // the older row the read finds.
+    final filterChanges = _filterChanges;
+    await _filterWrites;
+    // A filter still owed is paid before the read, as the Report pays its
+    // list (§4.4), into the row the stored links name now: one a link edit
+    // under the cover took out of the Calendar's group lands on its own row,
+    // and the page keeps showing it (D19).
+    if (_owedFilter case final owed? when mounted) {
+      _persistFilter(owed.filter, convertsOldList: owed.convertsOldList);
+      await _filterWrites;
+    }
     final settings = await SettingsService.getInstance();
     final loaded = await settings.getCalendarOverviewSettings(today: _today);
     if (!mounted || _covered) return;
     if (_refreshToday()) _storeStale = true;
+    var filterTaken = false;
     final lookChanged = _takeShareLook(loaded.share);
     if (_settingsLoaded) {
       _hapticFeedback = loaded.hapticFeedback;
@@ -46,6 +70,32 @@ mixin _OverviewData on _OverviewLoading {
         orthodoxGreatFasts: loaded.fastingGreatFasts,
         schedule: loaded.fastingSchedule,
       );
+      CalendarLinks.configure(loaded.links);
+      // The old list converts only while its new row is absent (§4.5): a row
+      // written under the cover — a linked Report's pick — is the filter, so
+      // the old list goes unconverted and the row is taken below. Not a
+      // change of the page's own: the count stays.
+      if (_heldListIsOld && loaded.filters != null) {
+        _heldList = null;
+        _heldListIsOld = false;
+        _filterMoved();
+      }
+      // A held list converted here is the page's own change, so the row
+      // read before it is not taken.
+      if (_followCatalogue()) _storeStale = true;
+      // A filter still owed is what the page shows, and the row it failed
+      // to reach is not taken over it.
+      if (filterChanges == _filterChanges && _owedFilter == null) {
+        // Missed only alone narrows the rows the store holds and marks
+        // nothing stale, yet still asks for a rebuild.
+        if (loaded.filters case final stored?) {
+          filterTaken = _takeStored(
+            stored,
+            followsCalendar: loaded.followsCalendar,
+          );
+        }
+      }
+      if (_ledgerMoved) _storeStale = true;
       if (_factRevisions !=
           (PublicHolidays.revision, FastingCalendar.revision)) {
         _storeStale = true;
@@ -54,7 +104,7 @@ mixin _OverviewData on _OverviewLoading {
     // A page pushed from inside a row's trip returns to the trip: what was
     // parked waits for its end.
     final pending = _sheetGuard.isOpen ? null : _pendingState;
-    var changed = _storeStale;
+    var changed = _storeStale || filterTaken;
     if (pending != null) {
       _pendingState = null;
       _take(pending);
@@ -70,6 +120,15 @@ mixin _OverviewData on _OverviewLoading {
       _scheduleYearRun();
     }
     if (raw != null) _land();
+    // The reveal's one arrival (§4.3), after the catch-up: an adoption then
+    // clamps to the year scroll the parked state gives (D24), and lands last.
+    // What the catch-up re-read — This week under a new week start, a year
+    // clamped to a new span — is told first, as an arrival: nobody moved it.
+    // While a row's trip holds the parked state, the arrival waits for the
+    // trip's end with it ([_openDetail]).
+    if (_sheetGuard.isOpen) return;
+    _showLinked(arrival: true);
+    _arriveLinked();
   }
 
   /// The rows show no description and no alert, so `occurrenceRevision` —
@@ -130,8 +189,40 @@ mixin _OverviewData on _OverviewLoading {
       _adoptedInputs = inputs;
       if (!_forgetMarked(adopted, inputs)) _storeStale = true;
     }
-    if (_refreshCategoryLabels()) _storeStale = true;
+    if (_followCatalogue()) _storeStale = true;
+    if (_ledgerMoved) _storeStale = true;
   }
+
+  /// Whether the catalogue moved since the labels were last derived
+  /// ([_refreshCategoryLabels]) — which is also when a list held for it is
+  /// converted and stored ([_takeList]); while no category is known yet it
+  /// stays held. The move is noticed once, by whoever asks first, so every
+  /// caller asks here.
+  ///
+  /// An old list is never converted in the Calendar's filter group (§4.4):
+  /// links made under a cover can reach the facade before the return's read
+  /// does, and the list is then dropped unstored — not a change of the
+  /// page's own, so the return takes the Calendar's row. The link edit's
+  /// plan read the stored list for what the page showed (§4.6).
+  bool _followCatalogue() {
+    if (!_refreshCategoryLabels()) return false;
+    if (_heldList case final held?) {
+      if (_heldListIsOld && _followsCalendar) {
+        _heldList = null;
+        _heldListIsOld = false;
+        _filterMoved();
+      } else {
+        _takeList(held, oldList: _heldListIsOld);
+      }
+    }
+    return true;
+  }
+
+  /// Whether Money only narrows by a ledger that moved since the store was
+  /// built: a note's money changes no event, so no bloc input says so.
+  bool get _ledgerMoved =>
+      _filter.moneyOnly &&
+      _narrowedLedger != NoteMoneyLedgerService.instanceOrNull?.revision;
 
   /// Whether [next] moved from [previous] by nothing but presence bumps the
   /// pending marks account for. Then the marks' months — and only they — are
@@ -186,10 +277,10 @@ mixin _OverviewData on _OverviewLoading {
   /// Resolves what the current presentation shows through the query, then
   /// repaints — and, while the list shows, keeps it on the row it was on.
   /// Every input funnels through here: the events and their revisions, the
-  /// categories, the query, the locale, the appearance. Those that feed the
-  /// resolvers set [_storeStale] first, and only then is every resolved
-  /// month dropped and the year bounds re-derived; a query alone keeps the
-  /// store and refilters what it holds (T3).
+  /// filter, the categories, the query, the locale, the appearance. Those
+  /// that feed the resolvers set [_storeStale] first, and only then is every
+  /// resolved month dropped and the year bounds re-derived; a query alone
+  /// keeps the store and refilters what it holds (T3).
   ///
   /// [duringBuild] is a call from [didChangeDependencies]: the rebuild is
   /// still immediate, but year mode's shown year is resolved after the frame
@@ -228,13 +319,32 @@ mixin _OverviewData on _OverviewLoading {
       _storeStale = false;
       _factRevisions = (PublicHolidays.revision, FastingCalendar.revision);
       _eventsById = {for (final event in events) event.id: event};
+      // The scans and the years read the narrowed list, taken again only
+      // when something `allows` reads under this filter moved
+      // ([_narrowedInputs]) — a new list rebuilds everything keyed on its
+      // identity; Missed only is no event axis. The day and the ledger also
+      // mark the store stale when they move ([_refreshToday], [_ledgerMoved]).
+      final ledger = NoteMoneyLedgerService.instanceOrNull?.revision;
+      final inputs = (
+        events,
+        _filter.overviewStored,
+        _filter.hideEnded ? _today : null,
+        _filter.moneyOnly ? ledger : null,
+        _filter.hiddenCategoryIds.isEmpty ? null : CalendarCategories.revision,
+      );
+      if (inputs != _narrowedInputs) {
+        _narrowedInputs = inputs;
+        _narrowed = _filter.apply(events, todayUtc: _today);
+      }
+      final narrowed = _narrowed;
+      _narrowedLedger = ledger;
       // The year scroll lays every year out at once, so there an open-ended
       // series ends the span next year rather than at the calendar's
       // ceiling (D28); the list, the month pages and the range picker keep
       // every year an event can fire in.
       final spans = EventAgenda.yearSpansOf(
-        events,
-        categoryIds: _categoryIds,
+        narrowed,
+        categoryIds: _heldList ?? const {},
         todayYear: _today.year,
         earliestYear: CalendarBounds.earliest.year,
         latestYear: CalendarBounds.latest.year,
@@ -242,6 +352,7 @@ mixin _OverviewData on _OverviewLoading {
       );
       _years = spans.full;
       _scrollYears = spans.ceiled;
+      _placeUnplacedLinked();
       if (_yearFromPeriod) {
         _yearFromPeriod = false;
         _year = _firstYearOf(_period);
@@ -299,14 +410,15 @@ mixin _OverviewData on _OverviewLoading {
     }
   }
 
-  /// The allowlist narrows the expansion itself and changes rarely, so it
-  /// stays an input of the scan; the query is applied after it (T3).
+  /// Scans the events the filter left ([_narrowed]); a list held for the
+  /// catalogue narrows the expansion itself, as the allowlist always did.
+  /// The query is applied after both (T3).
   List<EventOccurrence> _scan(DateTime start, DateTime end) {
     return EventAgenda.occurrencesInRange(
-      events: _events!,
+      events: _narrowed,
       from: start,
       to: end,
-      categoryIds: _categoryIds,
+      categoryIds: _heldList ?? const {},
     );
   }
 
@@ -438,9 +550,7 @@ mixin _OverviewData on _OverviewLoading {
             },
             groupByDay: true,
             withMonths: false,
-            keptCountOf: _options.missedOnly
-                ? (_) => 0
-                : bucket.keptCountForDay,
+            keptCountOf: _filter.missedOnly ? (_) => 0 : bucket.keptCountForDay,
           );
         } else {
           _takePicked(
@@ -478,13 +588,17 @@ mixin _OverviewData on _OverviewLoading {
   void _foldNav() {
     final l10n = _l10n;
     _totalsCaption = l10n == null ? '' : _totalsLabel(l10n);
-    _activeView = _viewService?.matching(
-      _shownPeriod,
-      _options,
-      _categoryIds,
-      today: _today,
-      weekStart: _appearance.weekStart,
-    );
+    final shown = _shownList;
+    _activeView = shown == null
+        ? null
+        : _viewService?.matching(
+            _shownPeriod,
+            _options,
+            shown,
+            otherAxes: _filter,
+            today: _today,
+            weekStart: _appearance.weekStart,
+          );
     _canStepBack = _steppedPeriod(-1) != null;
     _canStepForward = _steppedPeriod(1) != null;
   }
@@ -502,7 +616,7 @@ mixin _OverviewData on _OverviewLoading {
       if (entry.missed) missed++;
     }
     _pickedMissed = missed;
-    _pickedKept = _options.missedOnly ? 0 : entries.length - missed;
+    _pickedKept = _filter.missedOnly ? 0 : entries.length - missed;
   }
 
   /// The picked day as the day panel lists it (D32): scanned on its own and
@@ -649,7 +763,7 @@ mixin _OverviewData on _OverviewLoading {
     }
 
     int keptCountOf(DateTime day) {
-      if (_options.missedOnly) return 0;
+      if (_filter.missedOnly) return 0;
       if (day == cutDay) return cut.where((entry) => !entry.missed).length;
       return bucketOf(day).keptCountForDay(day);
     }
@@ -721,8 +835,8 @@ mixin _OverviewData on _OverviewLoading {
   /// fast already running as the period opens is listed on its first marked
   /// day. Missed only hides them (D9): a holiday cannot be missed.
   List<OverviewDayFact> _factsOf(List<DateTime> months, DateRange span) {
-    final holidays = _options.showHolidays && !_options.missedOnly;
-    final fasting = _options.showFasting && !_options.missedOnly;
+    final holidays = _options.showHolidays && !_filter.missedOnly;
+    final fasting = _options.showFasting && !_filter.missedOnly;
     if (!holidays && !fasting) return const [];
     final facts = <OverviewDayFact>[];
     for (final month in months) {
@@ -747,7 +861,7 @@ mixin _OverviewData on _OverviewLoading {
 
   /// Whether a day-fact layer is live: Missed only hides both (D9).
   bool get _layersShown =>
-      !_options.missedOnly && (_options.showHolidays || _options.showFasting);
+      !_filter.missedOnly && (_options.showHolidays || _options.showFasting);
 
   /// Month mode's facts for [month], the month its own period (§4.6): a fast
   /// already running as it opens is listed on its first marked day.

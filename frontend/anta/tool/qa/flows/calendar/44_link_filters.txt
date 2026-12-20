@@ -1,0 +1,100 @@
+# A filter link end to end (docs/calendar-linked-views-roadmap.md §8.2,
+# §4.4, §10.7): the Calendar and the Overview linked on both parts, as a
+# new link offers them; Tracked set on the Calendar's Filters sheet shows on
+# the Overview's list, whose Filters sheet has no Also show group and the
+# Calendar's axes; Reset there clears the Calendar; Tracked set on the
+# Overview narrows the Calendar's day panel.
+# - Only show → Tracked keeps the seed's tracked events, Lifting and the
+#   Standup, and drops the daily Morning walk. Today always holds a Lifting
+#   session and a walk, so the day panel and the list are read on today's
+#   two rows: Lifting present, the walk absent. The walk at 7:00 sits beside
+#   Lifting at 18:00, inside the list's cache extent, so its absence means
+#   gone, not far away.
+# - Neither page filters in the seed, so saving the link asks no Start with.
+# - The list lands on today in the seed's This year; `scroll-to` still
+#   brings Lifting's row up before it is read.
+# - The filter button's badge stays out of its node (the count would
+#   replace the tooltip as what is spoken), so the button's state is shot,
+#   never expected; the list's rows are the proof.
+# - The Filters sheet is modal: the list and the day panel leave the tree
+#   while it is up, so their rows are read after `filter-apply --gone`.
+tap id:calendar-more
+wait id:calendar-settings-open
+tap id:calendar-settings-open
+wait id:settings-bar-calendar
+scroll-to id:calendar-settings-linked-views-open --max 14
+tap id:calendar-settings-linked-views-open
+wait id:settings-bar-linked-views
+tap id:linked-views-add
+wait id:link-sheet-save
+tap id:link-sheet-page-calendar
+tap id:link-sheet-page-overview
+expect --absent id:link-sheet-start-with-calendar --absent id:link-sheet-start-with-overview
+tap id:link-sheet-save
+wait id:link-sheet-save --gone
+wait id:linked-views-link-calendar-overview
+text id:linked-views-link-calendar-overview --match 'Calendar and Overview\s+Filters · Period'
+key back
+wait id:settings-bar-calendar
+key back
+wait id:calendar-add-event
+tap id:calendar-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-tracked
+tap id:filter-list-done
+wait id:filter-apply
+tap id:filter-apply
+wait id:filter-apply --gone
+wait id:event-row-qa-cal-lift
+expect id:event-row-qa-cal-lift --absent id:event-row-qa-cal-walk
+tap id:calendar-view-menu
+wait id:calendar-overview-open
+expect "Linked · Filters · Period"
+tap id:calendar-overview-open --settle 700
+wait id:overview-nav-title
+tap id:overview-view-list
+wait id:overview-list
+scroll-to id:overview-row-qa-cal-lift-{{day}} --in id:overview-list --max 20
+expect id:overview-row-qa-cal-lift-{{day}} --absent id:overview-row-qa-cal-walk-{{day}}
+shot 44_overview_filtered
+tap id:overview-filter-open
+wait id:filter-apply
+expect id:filter-categories id:filter-priority id:filter-repeat id:filter-time id:filter-only-show id:filter-reset --absent id:filter-holidays --absent id:filter-fasting --absent id:filter-money --absent id:filter-panel-all
+shot 44_overview_filter_sheet
+tap id:filter-reset
+tap id:filter-apply
+wait id:filter-apply --gone
+scroll-to id:overview-row-qa-cal-lift-{{day}} --in id:overview-list --max 20
+expect id:overview-row-qa-cal-lift-{{day}} id:overview-row-qa-cal-walk-{{day}}
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:overview-nav-title --gone
+wait id:event-row-qa-cal-walk
+expect id:event-row-qa-cal-lift id:event-row-qa-cal-walk
+shot 44_calendar_cleared
+tap id:calendar-view-menu
+wait id:calendar-overview-open
+tap id:calendar-overview-open --settle 700
+wait id:overview-list
+tap id:overview-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-tracked
+tap id:filter-list-done
+wait id:filter-apply
+tap id:filter-apply
+wait id:filter-apply --gone
+scroll-to id:overview-row-qa-cal-lift-{{day}} --in id:overview-list --max 20
+expect id:overview-row-qa-cal-lift-{{day}} --absent id:overview-row-qa-cal-walk-{{day}}
+tap id:calendar-view-menu
+wait id:calendar-view-calendar
+tap id:calendar-view-calendar
+wait id:overview-nav-title --gone
+wait id:event-row-qa-cal-lift
+expect id:event-row-qa-cal-lift --absent id:event-row-qa-cal-walk
+shot 44_calendar_from_overview
+errors

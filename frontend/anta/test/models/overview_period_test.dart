@@ -109,6 +109,77 @@ void main() {
     });
   });
 
+  group('naturalSpan', () {
+    test('a week, a month and a year are whole units, never loose', () {
+      expect(
+        OverviewWeekPeriod(
+          DateTime.utc(2026, 10, 5),
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: DateTime.utc(2026, 10, 5),
+          last: DateTime.utc(2026, 10, 11),
+          loose: false,
+        ),
+      );
+      expect(
+        const OverviewMonthPeriod(
+          2024,
+          2,
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: DateTime.utc(2024, 2, 1),
+          last: DateTime.utc(2024, 2, 29),
+          loose: false,
+        ),
+      );
+      expect(
+        const OverviewYearPeriod(
+          2024,
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: DateTime.utc(2024, 1, 1),
+          last: DateTime.utc(2024, 12, 31),
+          loose: false,
+        ),
+      );
+    });
+
+    test('a week over the calendar\'s first day keeps its natural bounds, '
+        'where resolve clamps them (D21 reads the kind from the shape)', () {
+      final week = OverviewWeekPeriod(DateTime.utc(1899, 12, 25));
+      expect(week.naturalSpan(today: today, yearBounds: bounds), (
+        first: DateTime.utc(1899, 12, 25),
+        last: DateTime.utc(1899, 12, 31),
+        loose: false,
+      ));
+      expect(
+        week.resolve(today: today, yearBounds: bounds).start,
+        CalendarBounds.earliest,
+      );
+    });
+
+    test('a rolling or custom span is loose, over the days it resolves '
+        'to', () {
+      expect(
+        const OverviewRollingPeriod(
+          OverviewRollingPreset.last90Days,
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (first: DateTime.utc(2026, 7, 14), last: today, loose: true),
+      );
+      expect(
+        OverviewCustomPeriod(
+          DateTime.utc(1850, 1, 1),
+          DateTime.utc(2026, 1, 16),
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: CalendarBounds.earliest,
+          last: DateTime.utc(2026, 1, 16),
+          loose: true,
+        ),
+      );
+    });
+  });
+
   group('the Period menu', () {
     test('menuValue names the year, the preset or the span', () {
       expect(const OverviewYearPeriod(2026).menuValue(en), '2026');
@@ -447,6 +518,36 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('reachable clamps a day into the span the steps reach: the years\' '
+        'first January 1 to their last December 31', () {
+      DateTime reach(DateTime day, [({int first, int last}) years = bounds]) =>
+          OverviewPeriod.reachable(day, years);
+
+      expect(reach(DateTime.utc(2012, 6, 15)), DateTime.utc(2019, 1, 1));
+      expect(reach(DateTime.utc(2041, 6, 15)), DateTime.utc(2030, 12, 31));
+      expect(reach(DateTime.utc(2026, 6, 15)), DateTime.utc(2026, 6, 15));
+      expect(reach(DateTime.utc(2019, 1, 1)), DateTime.utc(2019, 1, 1));
+      expect(reach(DateTime.utc(2030, 12, 31)), DateTime.utc(2030, 12, 31));
+      const wide = (first: 1800, last: 2200);
+      expect(reach(DateTime.utc(1850, 1, 1), wide), CalendarBounds.earliest);
+      expect(reach(DateTime.utc(2150, 1, 1), wide), CalendarBounds.latest);
+    });
+
+    test('a unit holding a reachable day always steps back toward the '
+        'years, and never past them', () {
+      final first = OverviewPeriod.reachable(DateTime.utc(2012, 6, 15), bounds);
+      final last = OverviewPeriod.reachable(DateTime.utc(2041, 6, 15), bounds);
+      final january = OverviewPeriod.thisMonth(today: first);
+      final december = OverviewPeriod.thisMonth(today: last);
+
+      expect(step(january, 1), const OverviewMonthPeriod(2019, 2));
+      expect(step(january, -1), isNull);
+      expect(step(december, -1), const OverviewMonthPeriod(2030, 11));
+      expect(step(december, 1), isNull);
+      expect(step(OverviewYearPeriod(first.year), 1), isNotNull);
+      expect(step(OverviewYearPeriod(last.year), -1), isNotNull);
     });
   });
 
@@ -831,19 +932,23 @@ void main() {
       expect(OverviewRows.fromName('perWeek'), OverviewRows.everyOccurrence);
     });
 
-    test('defaults are oldest first, every occurrence, missed off', () {
+    test('defaults are oldest first, every occurrence', () {
       expect(OverviewListOptions.defaults, const OverviewListOptions());
       expect(OverviewListOptions.defaults.order, OverviewOrder.oldestFirst);
       expect(OverviewListOptions.defaults.rows, OverviewRows.everyOccurrence);
-      expect(OverviewListOptions.defaults.missedOnly, isFalse);
     });
 
     test('copyWith changes one field and compares by value', () {
-      final next = OverviewListOptions.defaults.copyWith(missedOnly: true);
-      expect(next.missedOnly, isTrue);
+      final next = OverviewListOptions.defaults.copyWith(
+        rows: OverviewRows.perEvent,
+      );
+      expect(next.rows, OverviewRows.perEvent);
       expect(next.order, OverviewOrder.oldestFirst);
       expect(next, isNot(OverviewListOptions.defaults));
-      expect(next.copyWith(missedOnly: false), OverviewListOptions.defaults);
+      expect(
+        next.copyWith(rows: OverviewRows.everyOccurrence),
+        OverviewListOptions.defaults,
+      );
     });
   });
 }

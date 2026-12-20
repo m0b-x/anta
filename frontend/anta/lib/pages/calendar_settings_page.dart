@@ -254,6 +254,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
         _fastingEntry(colorScheme, l10n),
         _alertsEntry(context, colorScheme, l10n),
         _reportEntry(colorScheme, l10n),
+        _linkedViewsEntry(colorScheme, l10n),
       ],
     );
   }
@@ -693,6 +694,37 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
         onTap: () {
           _onHapticFeedback();
           AppNavigator.toCalendarReportSettings(context);
+        },
+      ),
+    );
+  }
+
+  /// The row into Linked views (§10.2 of
+  /// `docs/calendar-linked-views-roadmap.md`): the page's description, as
+  /// the Report cards row reads, since nothing here reads the links.
+  SettingsEntry _linkedViewsEntry(
+    ColorScheme colorScheme,
+    AppLocalizations l10n,
+  ) {
+    return SettingsEntry(
+      title: l10n.linkedViewsTitle,
+      description: l10n.linkedViewsDescription,
+      // The parts' names and the word itself, so a search for what a link
+      // shares finds the way here.
+      keywords: [
+        l10n.linkPartFilters,
+        l10n.linkPartPeriod,
+        l10n.linkedViewsSection,
+      ],
+      identifier: SemanticsIds.calendarSettingsLinkedViewsOpen,
+      builder: (context, title, description) => ListTile(
+        leading: Icon(Icons.link_rounded, color: colorScheme.primary),
+        title: title,
+        subtitle: description,
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () {
+          _onHapticFeedback();
+          AppNavigator.toCalendarLinkedViews(context);
         },
       ),
     );

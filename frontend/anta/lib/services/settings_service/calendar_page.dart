@@ -14,6 +14,7 @@ const List<String> _calendarPageKeys = [
   SettingsKeys.shareEventLook,
   SettingsKeys.shareMarkMine,
   SettingsKeys.shareAlerts,
+  SettingsKeys.calendarViewLinks,
 ];
 
 /// What the calendar page was left showing — the agenda's filters, the panel
@@ -221,6 +222,7 @@ mixin _CalendarPageSettings on _CalendarAppearanceSettings {
       FastingSchedule fastingSchedule,
       AlertSettings alerts,
       ShareLook share,
+      CalendarViewLinks links,
     })
   >
   getCalendarPageSettings() async {
@@ -252,6 +254,7 @@ mixin _CalendarPageSettings on _CalendarAppearanceSettings {
       ),
       alerts: _publishAlertDefaults(_decodeAlertSettings(values)),
       share: _decodeShareLook(values),
+      links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
     );
   }
 

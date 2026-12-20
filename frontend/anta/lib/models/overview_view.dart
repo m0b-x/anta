@@ -1,13 +1,15 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 
+import '../utils/category_allowlist.dart';
 import 'calendar_appearance.dart';
+import 'calendar_grid_filters.dart';
 import 'overview_list_options.dart';
 import 'overview_period.dart';
 
 /// A named overview list the user saved to get back in one tap — the period,
-/// the list options and the categories allowlist (D17c · A; never the query,
-/// never the mode).
+/// the list options, the categories allowlist and the filter's other axes
+/// (D17c · A; never the query, never the mode).
 ///
 /// Persisted in `overview_views` (**v41**) as the one JSON blob [toJson]
 /// produces. The period is spelled out here rather than through
@@ -22,12 +24,20 @@ class OverviewView extends Equatable {
 
   final OverviewPeriod period;
 
-  /// Order, Rows, Missed only and the holidays and fasting layers: a view is
-  /// a look, so it remembers the layers as it remembers Order.
+  /// Order, Rows and the holidays and fasting layers: a view is a look, so
+  /// it remembers the layers as it remembers Order.
   final OverviewListOptions options;
 
   /// The overview's allowlist: empty means every category.
   final Set<String> categoryIds;
+
+  /// The filter's axes beside the categories — priorities, type, timing,
+  /// the six switches and Missed only ([axesOf]); the categories stay
+  /// [categoryIds], the list an older build reads (D29 of
+  /// `docs/calendar-linked-views-roadmap.md`). Read through [axesOf]
+  /// wherever it is stored or compared, so a view never keeps a category or
+  /// a layer here.
+  final CalendarGridFilters otherAxes;
 
   /// Display position: appended on create, rewritten dense by
   /// `OverviewViewService.reorder`.
@@ -51,9 +61,17 @@ class OverviewView extends Equatable {
     required this.period,
     this.options = OverviewListOptions.defaults,
     this.categoryIds = const {},
+    this.otherAxes = CalendarGridFilters.none,
     this.sortOrder = 0,
     this.rollsWithToday,
   });
+
+  /// What a view keeps of [filter] beside its category list: the axes of
+  /// [CalendarGridFilters.savedViewAxes] and Missed only, which a view has
+  /// always kept under its own key (D34) — the one place the Overview's
+  /// Missed only outlives the session.
+  static CalendarGridFilters axesOf(CalendarGridFilters filter) =>
+      filter.savedViewAxes.copyWith(missedOnly: filter.missedOnly);
 
   /// A new [period] drops [rollsWithToday]: re-pointing a view at the list
   /// shown is the one moment the stored kind may be decided afresh.
@@ -63,6 +81,7 @@ class OverviewView extends Equatable {
     OverviewPeriod? period,
     OverviewListOptions? options,
     Set<String>? categoryIds,
+    CalendarGridFilters? otherAxes,
     int? sortOrder,
   }) {
     return OverviewView(
@@ -71,6 +90,7 @@ class OverviewView extends Equatable {
       period: period ?? this.period,
       options: options ?? this.options,
       categoryIds: categoryIds ?? this.categoryIds,
+      otherAxes: otherAxes ?? this.otherAxes,
       sortOrder: sortOrder ?? this.sortOrder,
       rollsWithToday: period == null ? rollsWithToday : null,
     );
@@ -100,22 +120,35 @@ class OverviewView extends Equatable {
     };
   }
 
-  /// Whether the overview showing [period], [options] and [categoryIds] on
-  /// [today] is this view's list, the view's period read through [periodOn].
+  /// Whether the overview showing [period], [options], [categoryIds] and
+  /// [otherAxes] on [today] is this view's list, the view's period read
+  /// through [periodOn].
   bool matches(
     OverviewPeriod period,
     OverviewListOptions options,
     Set<String> categoryIds, {
+    CalendarGridFilters otherAxes = CalendarGridFilters.none,
     required DateTime today,
     required CalendarWeekStart weekStart,
   }) {
     return periodOn(today: today, weekStart: weekStart) == period &&
         this.options.order == options.order &&
         this.options.rows == options.rows &&
-        this.options.missedOnly == options.missedOnly &&
         this.options.showHolidays == options.showHolidays &&
         this.options.showFasting == options.showFasting &&
-        setEquals(this.categoryIds, categoryIds);
+        axesOf(this.otherAxes) == axesOf(otherAxes) &&
+        _showSame(this.categoryIds, categoryIds);
+  }
+
+  /// Whether two lists show the same categories: by what each hides
+  /// ([CategoryAllowlist.hiddenOf]) while the catalogue is known, so an id
+  /// no category holds any more, or another spelling of the same list,
+  /// changes nothing; by the raw sets while it is not.
+  static bool _showSame(Set<String> a, Set<String> b) {
+    final hiddenA = CategoryAllowlist.hiddenOf(a);
+    final hiddenB = CategoryAllowlist.hiddenOf(b);
+    if (hiddenA == null || hiddenB == null) return setEquals(a, b);
+    return setEquals(hiddenA, hiddenB);
   }
 
   static const String _period = 'period';
@@ -139,6 +172,7 @@ class OverviewView extends Equatable {
   static const String _holidays = 'holidays';
   static const String _fasting = 'fasting';
   static const String _categories = 'categories';
+  static const String _filters = 'filters';
 
   /// The stored blob: what is listed, not who the view is — the id, the name
   /// and the position are the row's own columns. The categories are sorted
@@ -147,6 +181,11 @@ class OverviewView extends Equatable {
   /// calendar as the Period menu's presets do; any other one — paged to —
   /// keeps its dates. A period this view was decoded with keeps the kind it
   /// was stored under ([rollsWithToday]), whatever day it is written on.
+  /// [otherAxes] ride one optional key in [CalendarGridFilters.encode]'s
+  /// grammar, absent when none, so a view without them writes the blob it
+  /// always did; an older build that rewrites the view drops the key (D29).
+  /// Missed only keeps the key it had before it joined the filter, never
+  /// inside that one (D34).
   Map<String, Object?> toJson({required DateTime today}) => {
     _period: switch (period) {
       OverviewWeekPeriod()
@@ -182,10 +221,12 @@ class OverviewView extends Equatable {
     },
     _order: options.order.name,
     _rows: options.rows.name,
-    _missedOnly: options.missedOnly,
+    _missedOnly: otherAxes.missedOnly,
     _holidays: options.showHolidays,
     _fasting: options.showFasting,
     _categories: categoryIds.toList()..sort(),
+    if (otherAxes.savedViewAxes.encode() case final axes when axes.isNotEmpty)
+      _filters: axes,
   };
 
   /// Reads [toJson]'s output forward-compatibly: "this week", "this month"
@@ -195,7 +236,8 @@ class OverviewView extends Equatable {
   /// is this year too; an absent or unknown option is its default; an
   /// unknown key is ignored. Never throws, so one bad blob cannot hide the
   /// other views. A view saved before the layers existed reads as their
-  /// defaults: holidays on, fasting off.
+  /// defaults: holidays on, fasting off; one without the other axes' key, or
+  /// with anything but a string under it, has none.
   static OverviewView fromJson(
     Object? json, {
     required String id,
@@ -209,6 +251,7 @@ class OverviewView extends Equatable {
     final holidays = map[_holidays];
     final fasting = map[_fasting];
     final categories = map[_categories];
+    final axes = map[_filters];
     return OverviewView(
       id: id,
       name: name,
@@ -216,7 +259,6 @@ class OverviewView extends Equatable {
       options: OverviewListOptions(
         order: OverviewOrder.fromName(_string(map[_order])),
         rows: OverviewRows.fromName(_string(map[_rows])),
-        missedOnly: missedOnly is bool && missedOnly,
         showHolidays: holidays is bool
             ? holidays
             : OverviewListOptions.defaults.showHolidays,
@@ -229,6 +271,11 @@ class OverviewView extends Equatable {
           for (final id in categories)
             if (id is String && id.isNotEmpty) id,
       },
+      otherAxes:
+          (axes is String
+                  ? CalendarGridFilters.decode(axes).savedViewAxes
+                  : CalendarGridFilters.none)
+              .copyWith(missedOnly: missedOnly is bool && missedOnly),
       sortOrder: sortOrder,
       rollsWithToday: _rollsWithToday(map[_period]),
     );
@@ -324,6 +371,7 @@ class OverviewView extends Equatable {
     period,
     options,
     categoryIds,
+    otherAxes,
     sortOrder,
   ];
 }

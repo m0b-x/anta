@@ -1,9 +1,11 @@
 # The overview's list (docs/calendar-overview-list-roadmap.md §3.2–§3.6,
 # slice 3b): List through its mode chip, the Period menu from the nav's
 # title (§3.13) and Custom range… on the Dates sheet's grid, the landing on
-# today, the pinned month label, the options sheet (Newest first, One per
-# event, Missed only) and back to its defaults, its Categories row into the
-# picker and closed unchanged, a row tap into its detail sheet and back onto
+# today, the pinned month label, List options from the ⋮ (Newest first, One
+# per event) and Missed only from the Filters sheet (S4b of
+# docs/calendar-linked-views-roadmap.md), both back to their defaults, the
+# Filters sheet's Categories row into the picker and closed unchanged, a row
+# tap into its detail sheet and back onto
 # the list, the search through the chip row's button, Calendar through the
 # view menu. Leaves the overview on Year and This year, as the seed has it.
 # - Today is always a Lifting day in this seed, and its first rows are the
@@ -28,8 +30,9 @@
 #   disabled (the year bounds end).
 # - The list lands on today, so the checkup at today − 40 is reached with a
 #   `scroll-to … --up` before it is expected.
-# - The options sheet is modal: the list leaves the semantics tree while it
-#   is up, so the per-event row is expected after the sheet closes.
+# - The options and Filters sheets are modal: the list leaves the semantics
+#   tree while one is up, so the per-event row is expected after the Filters
+#   sheet applies. Missed only is the Only show list's Missed row, a toggle.
 # - The scrubber (slice 5): a native swipe — a real touch, which is what the
 #   lane must win from the list — from the lane's middle up past the list's
 #   top, which scrubs to the very top: Last 90 days' first row, the checkup
@@ -90,6 +93,8 @@ shot 23_overview_list_home
 scroll-to id:overview-row-qa-cal-lift-{{day-28}} --up --in id:overview-list --max 20
 expect "{{year}}"
 shot 23_overview_list_pinned
+tap id:calendar-more
+wait id:overview-options-open
 tap id:overview-options-open
 wait id:overview-options-close
 tap id:overview-order
@@ -100,12 +105,23 @@ tap id:overview-rows
 wait id:overview-rows-per-event
 tap id:overview-rows-per-event
 wait id:overview-rows-per-event --gone
-tap id:overview-missed-only
 shot 23_overview_options
 tap id:overview-options-close
 wait id:overview-options-close --gone
+tap id:overview-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-missed
+tap id:filter-list-done
+wait id:filter-apply
+shot 23_overview_filter_missed
+tap id:filter-apply
+wait id:filter-apply --gone
 expect id:overview-event-qa-cal-lift
 shot 23_overview_list_per_event_missed
+tap id:calendar-more
+wait id:overview-options-open
 tap id:overview-options-open
 wait id:overview-options-close
 tap id:overview-order
@@ -116,18 +132,23 @@ tap id:overview-rows
 wait id:overview-rows-every
 tap id:overview-rows-every
 wait id:overview-rows-every --gone
-tap id:overview-missed-only
 tap id:overview-options-close
 wait id:overview-options-close --gone
-tap id:overview-options-open
-wait id:overview-categories
-tap id:overview-categories
+tap id:overview-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-missed
+tap id:filter-list-done
+wait id:filter-apply
+tap id:filter-categories
 wait id:category-pick-close
-shot 23_overview_options_categories
+shot 23_overview_filter_categories
 tap id:category-pick-close
 wait id:category-pick-close --gone
-tap id:overview-options-close
-wait id:overview-options-close --gone
+wait id:filter-apply
+tap id:filter-apply
+wait id:filter-apply --gone
 expect id:overview-scrubber
 swipe up --from 1208,1800 --dist 1000 --ms 800 --via native
 expect id:overview-row-qa-cal-checkup-{{day-40}}
@@ -144,19 +165,27 @@ expect id:overview-list id:overview-row-qa-cal-lift-{{day}}
 tap id:overview-row-presence-qa-cal-lift-{{day}}
 expect id:overview-row-qa-cal-lift-{{day}} --absent id:event-detail-close
 shot 23_overview_list_marked
-tap id:overview-options-open
-wait id:overview-options-close
-tap id:overview-missed-only
-tap id:overview-options-close
-wait id:overview-options-close --gone
+tap id:overview-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-missed
+tap id:filter-list-done
+wait id:filter-apply
+tap id:filter-apply
+wait id:filter-apply --gone
 expect id:overview-list id:overview-row-qa-cal-lift-{{day}}
 tap id:overview-row-presence-qa-cal-lift-{{day}}
 expect id:overview-list --absent id:overview-row-qa-cal-lift-{{day}} --absent id:event-detail-close
-tap id:overview-options-open
-wait id:overview-options-close
-tap id:overview-missed-only
-tap id:overview-options-close
-wait id:overview-options-close --gone
+tap id:overview-filter-open
+wait id:filter-apply
+tap id:filter-only-show
+wait id:filter-list-done
+tap id:filter-list-missed
+tap id:filter-list-done
+wait id:filter-apply
+tap id:filter-apply
+wait id:filter-apply --gone
 tap id:overview-search-open
 wait id:overview-search
 type "Lifting"

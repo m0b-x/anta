@@ -42,7 +42,65 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
     partnerLook: () => _partnerLook,
   );
 
-  Set<String> _categoryIds = const {};
+  /// What the page narrows by — the narrowing axes alone
+  /// ([CalendarGridFilters.narrowingAxes]), Missed only among them (D34):
+  /// never a layer or the panel switch. Stored as
+  /// [CalendarGridFilters.overviewStored], so Missed only lasts the session
+  /// (D28) — except in the Calendar's filter group, where it is the
+  /// Calendar's row's and kept as the Calendar keeps it. Its hidden set is
+  /// empty while [_heldList] stands in for it.
+  CalendarGridFilters _filter = CalendarGridFilters.none;
+
+  /// An allowlist handed to the page before any category was known, which
+  /// no denylist can say yet ([CategoryAllowlist.hiddenOf]): the scan
+  /// narrows by it as the page always did, nothing is stored, and it is
+  /// converted once the catalogue arrives ([_take]). Null otherwise.
+  Set<String>? _heldList;
+
+  /// Whether [_heldList] is the old list (`calendar_overview_categories`)
+  /// the first read found, rather than a pick held in the same window — a
+  /// saved view, a digest's look, the options row. The old list converts
+  /// only while the new row is absent, so a return that finds a row drops
+  /// it unconverted ([_resumeUncovered]); a pick still wins over the row.
+  bool _heldListIsOld = false;
+
+  /// The filter's categories as a list — [_heldList], or the list that
+  /// shows what the hidden set shows ([CategoryAllowlist.ofHidden]) — for
+  /// every reader that still speaks lists: the options sheet, the saved
+  /// views, the Report, the tiles' colour and the search's labels. Derived
+  /// with the labels ([_refreshCategoryLabels]), when the filter or the
+  /// catalogue moves.
+  ///
+  /// Null while no category is known and the hidden set holds anything
+  /// (never while a list is held): no list can say what it shows then, so
+  /// no saved view is in use, the Filter button and the saved views wait, and
+  /// the tiles wear the accent.
+  Set<String>? _shownList = const {};
+
+  /// The tail of this page's own filter writes, and a count of its own
+  /// filter changes. A return reads the stored row back — another calendar
+  /// page can have written it while this one was covered (a second
+  /// Overview; a linked page's pick) — and a store is several statements
+  /// long: the read waits for the tail, so it never finds a row this page is
+  /// still writing, and a filter changed from the moment the return starts
+  /// stands, since the row read is then the older one.
+  Future<void> _filterWrites = Future<void>.value();
+  int _filterChanges = 0;
+
+  /// The filter whose store failed (§4.4), with whether it was the old
+  /// list's conversion: shown and owed until the next filter set replaces
+  /// it, or the next return pays it before it reads the row, which it does
+  /// not take while anything is still owed — like the Report's owed list,
+  /// it wins over a row written meanwhile. Set only when the write threw,
+  /// so a write still in flight is never paid twice; the settings' edit
+  /// finds the row in the stored links, so a filter owed across a link edit
+  /// lands in the row of the group the page is in then. Null when nothing
+  /// is owed.
+  ({CalendarGridFilters filter, bool convertsOldList})? _owedFilter;
+
+  /// Counts the page's filter writes, so a write that failed sets
+  /// [_owedFilter] only while no later one has been queued.
+  int _filterWritesQueued = 0;
   AgendaDayListMode _mode = AgendaDayListMode.year;
 
   /// Whether the shown month was opened from a year tile (the overview
@@ -147,8 +205,28 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
 
   List<CalendarEvent>? _events;
 
-  /// The loaded events by id: the query's post-filter asks the matcher about
-  /// an entry's event.
+  /// [_events] narrowed by [_filter] when the store was last built — what
+  /// the store scans and the years span. Narrowed at most once per store,
+  /// never per month; with no filter it is [_events] itself.
+  List<CalendarEvent> _narrowed = const [];
+
+  /// What [_narrowed] was taken under: the events by identity, the filter,
+  /// and of everything else only what [CalendarGridFilters.allows] reads
+  /// under the filter's axes — the day under Hide ended, the ledger's
+  /// revision under Money only, the catalogue's under a hidden set (it
+  /// decides by `CalendarCategories.drawnIdOf`). While they hold, a new
+  /// store keeps the list, and so whatever is keyed on its identity
+  /// (`EventWindowIndex.of`) survives a presence bump, a facts revision or
+  /// an appearance change.
+  (List<CalendarEvent>, CalendarGridFilters, DateTime?, int?, int?)?
+  _narrowedInputs;
+
+  /// The money ledger's revision [_narrowed] was taken under, which Money
+  /// only reads: a move of it marks the store stale at the next catch-up.
+  int? _narrowedLedger;
+
+  /// The loaded events by id, every one of them: the query's post-filter
+  /// asks the matcher about an entry's event.
   Map<String, CalendarEvent> _eventsById = const {};
 
   /// What of the last adopted state the store was resolved from. A state
@@ -268,7 +346,7 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// resolved as a bucket and is counted from its entries.
   final Map<int, Map<String, int>> _markedKept = {};
 
-  /// Every day with an occurrence in the allowlist per month key, a bit per
+  /// Every day with an occurrence the filter shows per month key, a bit per
   /// day, hidden missed ones included (D32): under the hidden display such a
   /// day lists nothing in the bucket, yet it is still a day to pick and
   /// mark. Folded as [_resolve] scans, so it lives as long as [_store].
@@ -338,6 +416,24 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   bool _covered = false;
   CalendarPageState? _pendingState;
 
+  /// This page's side of the date its period links share
+  /// (`docs/calendar-linked-views-roadmap.md` §4.3), on the page's clock:
+  /// made in `initState`, where the widget is.
+  late final LinkedDateFollower _linkedDate;
+
+  /// Set while the page jumps the year scroll onto a date it adopted: the
+  /// top year the jump reports is the adoption's, never a user's move.
+  bool _linkedArrival = false;
+
+  /// The year Year mode's Today is landing on: the home is shown as an
+  /// arrival (D22), and so are the years the landing passes on its way.
+  int? _linkedHomeYear;
+
+  /// A date adopted before the first store gave the events' years, with the
+  /// list's period it was placed on: placed again once they are known
+  /// (`_placeUnplacedLinked`).
+  ({DateTime day, OverviewPeriod period})? _unplacedLinkedDay;
+
   void _click() {
     if (_hapticFeedback) HapticFeedback.selectionClick();
   }
@@ -356,6 +452,9 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   void _foldNav();
   void _scheduleYearRun();
   void _onYearScrolled(int year);
+  void _showLinked({bool arrival = false});
+  void _takeLinkedMode();
+  void _arriveLinked();
 }
 
 /// One month's day facts as the month grid draws them: a bit per day,

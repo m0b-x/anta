@@ -35,6 +35,7 @@ import 'package:anta/pages/calendar_appearance_page.dart';
 import 'package:anta/pages/calendar_categories_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/pages/calendar_guide_page.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/pages/calendar_overview_page.dart';
 import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
@@ -1893,6 +1894,7 @@ const _restorable = <NavDestinationKind, Type>{
   NavDestinationKind.appGuide: GuideBookPage,
   NavDestinationKind.syncGuide: GuideBookPage,
   NavDestinationKind.autocompleteSettings: AutocompleteSettingsPage,
+  NavDestinationKind.linkedViews: CalendarLinkedViewsPage,
 };
 
 class _RecordingObserver extends NavigatorObserver {

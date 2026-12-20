@@ -60,9 +60,9 @@
 # 3. `look --all`, tap the notification by its `#N`, then, on the agent
 #    (`--via agent`): `wait id:overview-list`, `expect id:overview-nav-title
 #    id:overview-row-qa-alert-birthday-{{day+2}}` (through `qa steps`, which
-#    resolves the placeholder), `tap id:overview-options-open`, `wait
-#    id:overview-options-close`, `expect id:overview-categories "Birthday"`,
-#    `shot 04_digest_overview`, `tap id:overview-options-close`, `errors`.
+#    resolves the placeholder), `tap id:overview-filter-open`, `wait
+#    id:filter-apply`, `expect id:filter-categories "Birthday"`, `shot
+#    04_digest_overview`, `tap id:filter-close`, `errors`.
 tap id:calendar-more
 wait id:calendar-alerts-open
 tap id:calendar-alerts-open

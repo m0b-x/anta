@@ -153,6 +153,45 @@ class CalendarGridFilters extends Equatable {
   /// `FilterPresetService`, so what is stored and what is compared agree.
   CalendarGridFilters get lens => copyWith(panelShowsAll: false);
 
+  /// These filters with only the eleven axes that narrow events: the three
+  /// layers on and [panelShowsAll] off. What a page other than the Calendar
+  /// takes from this filter or gives it (D17 of
+  /// `docs/calendar-linked-views-roadmap.md`) — the layers and the panel
+  /// switch are the Calendar's own.
+  CalendarGridFilters get narrowingAxes => copyWith(
+    showHolidays: true,
+    showFasting: true,
+    showMoney: true,
+    panelShowsAll: false,
+  );
+
+  /// These filters narrowing by [other]'s eleven axes, the layers and the
+  /// panel switch kept: how the Calendar takes another page's filter when a
+  /// link joins them (§4.6), since those four are the Calendar's own.
+  CalendarGridFilters withNarrowingAxesOf(CalendarGridFilters other) =>
+      other.copyWith(
+        showHolidays: showHolidays,
+        showFasting: showFasting,
+        showMoney: showMoney,
+        panelShowsAll: panelShowsAll,
+      );
+
+  /// How many of [narrowingAxes] are active — the Overview's badge, which
+  /// has no layer of the grid's to count when one is off.
+  int get narrowingCount => narrowingAxes.activeCount;
+
+  /// What the Overview stores of its own filter: [narrowingAxes] without
+  /// [missedOnly], which the Overview never keeps across a restart while it
+  /// owns its filter (D28).
+  CalendarGridFilters get overviewStored =>
+      narrowingAxes.copyWith(missedOnly: false);
+
+  /// What a saved Overview view keeps beside its category list:
+  /// [overviewStored] without [hiddenCategoryIds], which the view stores as
+  /// the list it shows (D29).
+  CalendarGridFilters get savedViewAxes =>
+      overviewStored.copyWith(hiddenCategoryIds: const {});
+
   /// True when an axis needs the *day* to decide, so `eventsForDay` cannot
   /// trust the pre-filtered list wholesale and has to ask per day. Read by
   /// `CalendarBloc`, which keeps the per-day loop free while this is false.

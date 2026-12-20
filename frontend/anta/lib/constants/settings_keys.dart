@@ -264,10 +264,21 @@ class SettingsKeys {
   /// forward-compatible fallback to `list`.
   static const String calendarDayListMode = 'calendar_day_list_mode';
 
-  /// Category-id allowlist of the calendar overview page, as a sorted CSV.
-  /// Empty = every category.
+  /// The calendar overview's category-id allowlist from before its filter
+  /// row ([calendarOverviewFilters]), as a sorted CSV; empty = every
+  /// category. Read only while that row is absent, for the one conversion
+  /// into it; never written or deleted (§5.3 of
+  /// `docs/calendar-linked-views-roadmap.md`).
   static const String calendarOverviewCategories =
       'calendar_overview_categories';
+
+  /// The calendar overview page's own filter, in `CalendarGridFilters.encode`'s
+  /// grammar: the narrowing axes alone, never Missed only (D28 of
+  /// `docs/calendar-linked-views-roadmap.md`), and the literal `{}` once
+  /// cleared, so the row is never empty once written. Replaces
+  /// [calendarOverviewCategories], which is read once for the conversion
+  /// while this is absent and never written again.
+  static const String calendarOverviewFilters = 'calendar_overview_filters';
 
   /// Which presentation the calendar overview page was left in
   /// (`AgendaDayListMode` name). Parsed with a forward-compatible fallback to
@@ -313,8 +324,8 @@ class SettingsKeys {
   /// today.
   static const String checksScale = 'calendar_checks_scale';
 
-  /// The calendar report's category allowlist, stored as the overview's
-  /// ([calendarOverviewCategories]): a sorted CSV, empty = every category.
+  /// The calendar report's category allowlist: a sorted CSV, empty = every
+  /// category.
   static const String reportCategoryIds = 'calendar_report_categories';
 
   /// The calendar report's cards, in `ReportCards.encode`'s grammar: every
@@ -322,6 +333,12 @@ class SettingsKeys {
   /// off card prefixed with `-` (`goals,insights,-dueSoon,totals,…`).
   /// Absent — the default — is the page's own order with every card on (W).
   static const String reportCards = 'calendar_report_cards';
+
+  /// The links between the calendar's pages, in `CalendarViewLinks.encode`'s
+  /// grammar: one JSON list, a link an object naming its two pages and the
+  /// parts they share. Absent — the default — is no link; the key is
+  /// deleted rather than stored as an empty list.
+  static const String calendarViewLinks = 'calendar_view_links';
 
   /// Whether day-panel / agenda event rows mention the repeat pattern
   /// ("Daily", "Every 2 weeks", …) in their subtitle.

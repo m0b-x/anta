@@ -22,4 +22,12 @@ abstract final class CalendarBounds {
 
   /// Last navigable day.
   static final DateTime latest = DateTime.utc(2100, 12, 31);
+
+  /// [day] itself inside the domain, otherwise the end of it [day] lies
+  /// past.
+  static DateTime clamp(DateTime day) {
+    if (day.isBefore(earliest)) return earliest;
+    if (day.isAfter(latest)) return latest;
+    return day;
+  }
 }

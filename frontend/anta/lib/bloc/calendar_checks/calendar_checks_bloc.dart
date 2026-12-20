@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../constants/calendar_categories.dart';
 import '../../constants/calendar_check_metrics.dart';
 import '../../constants/calendar_checks.dart';
+import '../../constants/calendar_links.dart';
 import '../../constants/category_kinds.dart';
 import '../../constants/category_profiles.dart';
 import '../../constants/public_holidays.dart';
@@ -15,6 +16,7 @@ import '../../models/calendar_appearance.dart';
 import '../../models/calendar_check.dart';
 import '../../models/calendar_check_report.dart';
 import '../../models/calendar_event.dart';
+import '../../models/calendar_view_page.dart';
 import '../../services/alert_scheduler.dart';
 import '../../services/calendar_check_report_service.dart';
 import '../../services/calendar_check_service.dart';
@@ -80,6 +82,10 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
        _sliceClock = sliceClock ?? _stopwatch(),
        _reconcileAllAlerts =
            allAlertsReconciler ?? AlertScheduler.reconcileAllQuietly,
+       _linkedDate = LinkedDateFollower(
+         CalendarViewPage.checks,
+         clock: clock ?? DateTime.now,
+       ),
        super(const ChecksLoading()) {
     // Listened to at once: a seed that fails before the page opens would
     // otherwise surface as an uncaught error.
@@ -105,6 +111,13 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   final AllAlertsReconciler _reconcileAllAlerts;
   late final StreamSubscription<CalendarPageState> _calendarSubscription;
   late final StreamSubscription<void> _storeSubscription;
+
+  /// The Checks page's side of a linked period
+  /// (`docs/calendar-linked-views-roadmap.md` §4.3), told here rather than
+  /// by the page: only the bloc knows whether a timeframe it shows is a
+  /// step, a scale, Today, midnight, a clamp or an adoption. Built with the
+  /// bloc, so it records the links' epoch the page opened under.
+  final LinkedDateFollower _linkedDate;
 
   static Future<void> _endOfFrame() => SchedulerBinding.instance.endOfFrame;
 
@@ -181,7 +194,11 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// What the page asks when it is back in front — the app resumed while it
   /// is the top route, or a route above it popped: a new day moves the
   /// timeframe holding today and asks the rest too.
-  void askAgain() {
+  ///
+  /// [revealed] is the Checks page's own: it is in front again and adopts a
+  /// date moved on a linked page, once the ask has read the links. A check's
+  /// page and the editor never pass it — they ask for the list under them.
+  void askAgain({bool revealed = false}) {
     // A page's resume or pop can land after its route closed the bloc.
     if (isClosed) return;
     final today = _dayOf(_clock());
@@ -190,6 +207,7 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     } else {
       add(const ChecksResumed());
     }
+    if (revealed) add(const ChecksRevealed());
   }
 
   static Stream<ChecksEvent> _oneAtATime(
@@ -219,8 +237,15 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         if (shown == null || _calendar == null || shown.scale == scale) {
           return;
         }
-        final day = shown.end.isAfter(_today) ? _today : shown.end;
+        // A change of scale is no move (§4.3): a linked page shows the unit
+        // holding the group's date, and tells it as an arrival.
+        final day = CalendarLinks.sharesPeriod(CalendarViewPage.checks)
+            ? _showable(_linkedDate.date ?? _today)
+            : shown.end.isAfter(_today)
+            ? _today
+            : shown.end;
         _timeframe = CheckTimeframe.holding(scale, day, weekStart: _weekStart);
+        _showLinked(arrival: true);
         _unstored = scale;
         await _fold(emit);
       case ChecksStepped(:final direction):
@@ -230,18 +255,33 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         if (shown == null || _calendar == null || shown.holdsToday(_today)) {
           return;
         }
-        _timeframe = CheckTimeframe.holding(
+        // This page's home is an arrival.
+        final home = _timeframe = CheckTimeframe.holding(
           shown.scale,
           _today,
           weekStart: _weekStart,
         );
+        _showLinked(arrival: true);
         await _fold(emit);
+        // The group goes home (D22) once the home has landed: a fold that
+        // put the old timeframe back has told nothing.
+        if (_timeframe == home) _linkedDate.wentHome();
       case ChecksDayChanged(:final today):
         _moveTo(_dayOf(today));
         await _refresh();
         await _fold(emit);
       case ChecksResumed():
         await _resume(emit);
+      case ChecksRevealed():
+        final shown = _timeframe;
+        if (!_settingsLoaded || shown == null || _calendar == null) return;
+        _arrive();
+        final arrived = _timeframe;
+        if (arrived == shown) return;
+        await _fold(emit);
+        // A fold that put the old timeframe back has not shown the adoption:
+        // the next reveal owes it.
+        if (_timeframe != arrived) _linkedDate.arrivalFailed();
       case ChecksReadDue(:final generation):
         await _continueReads(generation, emit);
       // Each write is awaited before `?.`: a null [done] would skip its
@@ -388,12 +428,16 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
       _appearance = loaded.appearance;
       _hapticFeedback = loaded.hapticFeedback;
       scale = loaded.scale;
+      CalendarLinks.configure(loaded.links);
     } catch (e, st) {
       // An unreadable store opens the page on the week rather than leaving
       // it on Loading for good.
       debugPrint('[CalendarChecksBloc] settings read failed: $e\n$st');
     }
     _timeframe = CheckTimeframe.holding(scale, _today, weekStart: _weekStart);
+    // The opening's one arrival, before the band is titled: the default
+    // moves nobody, and an adopted timeframe is never stored.
+    _arrive();
     // Titled before the store is waited for, so the band names its
     // timeframe while the checks load.
     emit(ChecksLoading(timeframe: _timeframe));
@@ -434,34 +478,101 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         ? !shown.canStepBack(_today)
         : shown.holdsToday(_today);
     if (refused) return;
-    _timeframe = shown.stepped(direction.sign);
+    final moved = _timeframe = shown.stepped(direction.sign);
     await _fold(emit);
+    // Told once the fold has run: one that put the old timeframe back has
+    // told nothing, so the group never follows a timeframe this page does
+    // not show.
+    if (_timeframe == moved) _showLinked();
+  }
+
+  /// Arrives on the shared date and does what it answers: the timeframe of
+  /// the scale shown holding a date moved elsewhere, clamped to what Checks
+  /// can show (D24), the one holding today when the group went home, else
+  /// nothing; then tells the follower what the page shows, as an arrival.
+  void _arrive() {
+    final shown = _timeframe;
+    if (shown == null) return;
+    switch (_linkedDate.arrive()) {
+      case LinkedDateAdopt(:final day):
+        _timeframe = CheckTimeframe.holding(
+          shown.scale,
+          _showable(day),
+          weekStart: _weekStart,
+        );
+      case LinkedDateGoHome():
+        _timeframe = CheckTimeframe.holding(
+          shown.scale,
+          _today,
+          weekStart: _weekStart,
+        );
+      case LinkedDateStay():
+        break;
+    }
+    _showLinked(arrival: true);
+  }
+
+  /// [day], or the nearest day Checks can show (D24): never past today and
+  /// never before the history floor, the two ends [_step] refuses to pass.
+  /// What it places is an arrival, so the clamp is never written back.
+  DateTime _showable(DateTime day) {
+    if (day.isAfter(_today)) return _today;
+    final floor = CalendarCheckPeriods.historyFloor(_today);
+    return day.isBefore(floor) ? floor : day;
+  }
+
+  /// Tells the follower what [_timeframe] shows — always a week, a month or
+  /// a year, so never loose. [arrival] for what the user did not move the
+  /// page to.
+  void _showLinked({bool arrival = false}) {
+    final shown = _timeframe;
+    if (shown == null) return;
+    _linkedDate.shows(shown.start, shown.end, arrival: arrival);
   }
 
   /// The day moved under an open page: the timeframe that held the old
-  /// today follows it; one paged away stays where it is.
+  /// today follows it; one paged away stays where it is. A roll is an
+  /// arrival: it moves no shared date, which follows the clock by itself
+  /// while it is none. While the group holds a date — read after the day
+  /// moved, which settles one whose day has come — a linked page shows the
+  /// timeframe holding it instead, a date still ahead of today following
+  /// today, rather than roll off it.
   void _moveTo(DateTime today) {
     if (today == _today) return;
     final before = _today;
     _today = today;
     final shown = _timeframe;
-    if (shown != null && shown.holdsToday(before)) {
+    final date = _linkedDate.date;
+    if (shown != null && date != null) {
+      _timeframe = CheckTimeframe.holding(
+        shown.scale,
+        _showable(date),
+        weekStart: _weekStart,
+      );
+    } else if (shown != null && shown.holdsToday(before)) {
       _timeframe = CheckTimeframe.holding(
         shown.scale,
         today,
         weekStart: _weekStart,
       );
     }
+    _showLinked(arrival: true);
   }
 
   /// Re-reads the appearance, whose week start may have moved in the
   /// settings while the page was covered or the app away, and the haptic
-  /// switch. The scale is the page's own and is not re-read.
+  /// switch. The scale is the page's own and is not re-read. The links are
+  /// configured again from the row just read — the row is the truth, and
+  /// the page never relies on its writer having republished it — and what
+  /// the page then shows, a week re-derived included, is an arrival.
   Future<void> _reread() async {
     final settings = _settings;
     if (!_settingsLoaded || settings == null) return;
     try {
       final loaded = await settings.getCalendarChecksSettings();
+      // The links first: the week below is placed under them, so a restore
+      // that changes both reads the new links' date.
+      CalendarLinks.configure(loaded.links);
       if (loaded.appearance.weekStart != _appearance.weekStart) {
         _followWeekStart(loaded.appearance.weekStart.weekday);
       }
@@ -470,16 +581,20 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
     } catch (e, st) {
       debugPrint('[CalendarChecksBloc] settings re-read failed: $e\n$st');
     }
+    _showLinked(arrival: true);
   }
 
   /// A week timeframe on a week start just changed: the one that held today
   /// becomes the week holding today, any other the week holding its middle
-  /// day — the one most of its days fall in. A month or a year has no week
-  /// start.
+  /// day — the one most of its days fall in. A page that shares a period
+  /// takes the week holding the group's date instead, which the middle day
+  /// may not be. A month or a year has no week start.
   void _followWeekStart(int weekStart) {
     final shown = _timeframe;
     if (shown == null || shown.scale != CheckScale.week) return;
-    final day = shown.holdsToday(_today)
+    final day = CalendarLinks.sharesPeriod(CalendarViewPage.checks)
+        ? _showable(_linkedDate.date ?? _today)
+        : shown.holdsToday(_today)
         ? _today
         : CalendarCheckPeriods(
             TargetPeriod.week,
@@ -605,6 +720,9 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         key.today == _today &&
         key.weekStart == _appearance.weekStart) {
       _timeframe = last.timeframe;
+      // Back on its old timeframe, which is all the shared date learns of a
+      // fold that did not land.
+      _showLinked(arrival: true);
       // A list whose streaks were still being read is read again by the
       // next event that folds.
       _lastKey = last.streaksPending ? null : key;

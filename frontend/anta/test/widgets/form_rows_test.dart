@@ -2060,6 +2060,27 @@ void main() {
       expect(received, isTrue);
     });
 
+    testWidgets("a disabled check row's semanticsHint lands on its one node", (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          const FormCheckRow(
+            glyph: Icons.checklist_rounded,
+            label: 'Tracked',
+            checked: false,
+            identifier: 'filter-list-tracked',
+            semanticsHint: 'Pick two pages.',
+            onChanged: null,
+          ),
+        ),
+      );
+      final data = dataOf(tester, 'filter-list-tracked');
+      expect(data.label, contains('Tracked'));
+      expect(data.hint, 'Pick two pages.');
+      expect(data.flagsCollection.isChecked, CheckedState.isFalse);
+    });
+
     testWidgets('a check row is 48, 62 or 56 tall by shape', (tester) async {
       await tester.pumpWidget(
         host(

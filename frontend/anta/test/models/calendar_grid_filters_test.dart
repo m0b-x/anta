@@ -604,4 +604,142 @@ void main() {
       expect(next.hiddenCategoryIds, {'gym'});
     });
   });
+
+  group('what another page takes of the filter', () {
+    const everyField = CalendarGridFilters(
+      hiddenCategoryIds: {'gym'},
+      priorities: {1},
+      eventType: AgendaEventType.recurring,
+      timing: CalendarEventTiming.timed,
+      trackedOnly: true,
+      linkedNotesOnly: true,
+      moneyOnly: true,
+      withDescriptionOnly: true,
+      countedOnly: true,
+      missedOnly: true,
+      hideEnded: true,
+      showHolidays: false,
+      showFasting: false,
+      showMoney: false,
+      panelShowsAll: true,
+    );
+    const narrowing = CalendarGridFilters(
+      hiddenCategoryIds: {'gym'},
+      priorities: {1},
+      eventType: AgendaEventType.recurring,
+      timing: CalendarEventTiming.timed,
+      trackedOnly: true,
+      linkedNotesOnly: true,
+      moneyOnly: true,
+      withDescriptionOnly: true,
+      countedOnly: true,
+      missedOnly: true,
+      hideEnded: true,
+    );
+
+    test('the narrowing axes turn the layers on and the panel switch off', () {
+      expect(everyField.narrowingAxes, narrowing);
+    });
+
+    test('the narrowing count leaves out a layer that is off', () {
+      expect(everyField.narrowingCount, 11);
+      expect(everyField.activeCount, CalendarGridFilters.axisCount);
+      expect(const CalendarGridFilters(showHolidays: false).narrowingCount, 0);
+    });
+
+    test('the narrowing count is one per narrowing axis, Missed only '
+        'included, and never a layer or the panel switch', () {
+      const alone = {
+        'hidden': CalendarGridFilters(hiddenCategoryIds: {'gym', 'run'}),
+        'priorities': CalendarGridFilters(priorities: {1, 2}),
+        'eventType': CalendarGridFilters(eventType: AgendaEventType.oneTime),
+        'timing': CalendarGridFilters(timing: CalendarEventTiming.allDay),
+        'tracked': CalendarGridFilters(trackedOnly: true),
+        'linked': CalendarGridFilters(linkedNotesOnly: true),
+        'money': CalendarGridFilters(moneyOnly: true),
+        'description': CalendarGridFilters(withDescriptionOnly: true),
+        'counted': CalendarGridFilters(countedOnly: true),
+        'missed': CalendarGridFilters(missedOnly: true),
+        'ended': CalendarGridFilters(hideEnded: true),
+      };
+      for (final MapEntry(:key, :value) in alone.entries) {
+        expect(value.narrowingCount, 1, reason: key);
+      }
+      expect(alone, hasLength(11));
+      expect(narrowing.narrowingCount, 11);
+      for (final layer in const [
+        CalendarGridFilters(showHolidays: false),
+        CalendarGridFilters(showFasting: false),
+        CalendarGridFilters(showMoney: false),
+        CalendarGridFilters(panelShowsAll: true),
+        CalendarGridFilters(
+          showHolidays: false,
+          showFasting: false,
+          showMoney: false,
+          panelShowsAll: true,
+        ),
+      ]) {
+        expect(layer.narrowingCount, 0, reason: '$layer');
+      }
+    });
+
+    test('the Overview stores the narrowing axes without Missed only', () {
+      expect(everyField.overviewStored, narrowing.copyWith(missedOnly: false));
+    });
+
+    test('a saved view keeps the stored form without the categories', () {
+      expect(
+        everyField.savedViewAxes,
+        narrowing.copyWith(missedOnly: false, hiddenCategoryIds: const {}),
+      );
+      expect(everyField.savedViewAxes.narrowingCount, 9);
+    });
+
+    test('the Calendar takes the eleven narrowing axes of another filter '
+        'and keeps its layers and panel switch', () {
+      const calendar = CalendarGridFilters(
+        hiddenCategoryIds: {'c0'},
+        priorities: {5},
+        showHolidays: false,
+        showFasting: false,
+        showMoney: false,
+        panelShowsAll: true,
+      );
+      expect(
+        calendar.withNarrowingAxesOf(everyField.copyWith(showHolidays: true)),
+        everyField.copyWith(showHolidays: false),
+      );
+      expect(
+        calendar.withNarrowingAxesOf(CalendarGridFilters.none),
+        const CalendarGridFilters(
+          showHolidays: false,
+          showFasting: false,
+          showMoney: false,
+          panelShowsAll: true,
+        ),
+      );
+      expect(
+        CalendarGridFilters.none.withNarrowingAxesOf(everyField),
+        narrowing,
+      );
+    });
+
+    test('the narrowing axes and the Calendar taking them name the same '
+        'fields', () {
+      expect(
+        everyField.withNarrowingAxesOf(everyField.narrowingAxes),
+        everyField,
+      );
+      expect(
+        CalendarGridFilters.none.withNarrowingAxesOf(everyField).narrowingAxes,
+        everyField.narrowingAxes,
+      );
+    });
+
+    test('the filter off is the filter off in every form', () {
+      expect(CalendarGridFilters.none.narrowingAxes, CalendarGridFilters.none);
+      expect(CalendarGridFilters.none.overviewStored, CalendarGridFilters.none);
+      expect(CalendarGridFilters.none.savedViewAxes, CalendarGridFilters.none);
+    });
+  });
 }

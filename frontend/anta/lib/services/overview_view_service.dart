@@ -10,6 +10,7 @@ import '../database/daos/overview_view_dao.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/calendar_appearance.dart';
+import '../models/calendar_grid_filters.dart';
 import '../models/overview_list_options.dart';
 import '../models/overview_period.dart';
 import '../models/overview_view.dart';
@@ -208,6 +209,7 @@ class OverviewViewService {
     OverviewPeriod period,
     OverviewListOptions options,
     Set<String> categoryIds, {
+    CalendarGridFilters otherAxes = CalendarGridFilters.none,
     required DateTime today,
     required CalendarWeekStart weekStart,
   }) {
@@ -216,6 +218,7 @@ class OverviewViewService {
         period,
         options,
         categoryIds,
+        otherAxes: otherAxes,
         today: today,
         weekStart: weekStart,
       )) {
@@ -234,6 +237,7 @@ class OverviewViewService {
     required OverviewPeriod period,
     required OverviewListOptions options,
     required Set<String> categoryIds,
+    CalendarGridFilters otherAxes = CalendarGridFilters.none,
   }) {
     return _serialize(() async {
       if (isFull) return null;
@@ -244,6 +248,7 @@ class OverviewViewService {
         period: period,
         options: options,
         categoryIds: categoryIds,
+        otherAxes: OverviewView.axesOf(otherAxes),
         sortOrder: await _dao.nextSortOrder(),
       );
       await _dao.upsertView(_toCompanion(view));

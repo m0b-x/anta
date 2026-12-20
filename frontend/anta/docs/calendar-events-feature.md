@@ -8262,3 +8262,42 @@ No schema step, no backup or sync field; one settings key
 (`date_picker_wheel_sets_date`). The anatomy is in
 `.claude/skills/calendar-events/references/subsystems.md` (§ Grid filters
 and presets; § Recurrence, dates, times; § Event editor and sub-sheets).
+
+## Addendum (2026-12-19 → 20): linked views — pages that share filters, the period or both
+
+The Calendar, the Overview, the Report and Checks each held a filter and
+a period of their own. Asked for a setting "where we could set several
+links between calendars" (issue #10), a link now joins two of the four
+pages and shares their Filters, their Period or both; the pages that
+links connect form a group, one kind of group per part.
+
+- **Making one.** Calendar settings → Linked views lists the links and
+  adds one through a sheet: two pages, what they share and — only when
+  the pages to be joined show different filters — whose filters the
+  group starts with. Checks shares the period only. A linked page's
+  title menu says who shares with it and leads to the page; no bar
+  carries a mark.
+- **The period.** One date per group, in memory: a page reports where
+  its user moved it, and the others show their own unit holding that
+  date when they are next in front — a month on the Calendar is its
+  year on the Overview. Today on one page sends the group home. Nothing
+  of it is stored; a restart starts at today.
+- **The filter.** A group's filter is its owner's stored one: the
+  Calendar's when the Calendar is a member, else the Overview's. Only
+  the narrowing axes are shared; Holidays, Fasting, Money and the
+  panel's All events stay the Calendar's own. The Report takes the
+  group's categories and still counts every priority and timing.
+- **The Overview, linked or not.** It filters on every axis the grid
+  does, through the same Filters sheet without its Also show group,
+  opened from a Filter button on its bar. Categories and Missed only
+  left the options sheet, which is now List options in the ⋮. An older
+  category list is converted once, and a saved view made before
+  applies to the same rows.
+- **Storage.** No schema step and no backup version: the links are one
+  JSON list under the settings key `calendar_view_links`, the
+  Overview's filter is `calendar_overview_filters`, and
+  `calendar_overview_categories` is read once and never rewritten.
+- **Records.** `docs/calendar-linked-views-roadmap.md` (D1–D34; §4 the
+  spec, with every case as a table in §4.8; §5 the must-not-change
+  list; §10 the look). The rules a change must keep are in
+  `.claude/skills/calendar-events/SKILL.md` § Linked views.

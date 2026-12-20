@@ -6,25 +6,42 @@ mixin _OverviewNavigation on _OverviewListScroll {
   /// Whether the wall clock has moved [_today] to another day. Across New
   /// Year, This year moves on with it — the period and the year it opens
   /// year mode on — except in year mode, whose scroll holds the year shown.
+  ///
+  /// A period the clock rolled is where the page arrives, not where the
+  /// user moved it: the linked date hears it as an arrival, or a step back
+  /// onto the unit it last heard of would pass for no change. While the
+  /// group holds a date — read after the day moved, which settles one whose
+  /// day has come — the list keeps its period rather than roll off it; the
+  /// home still rolls.
   bool _refreshToday() {
-    final today = EventAgenda.dateOnly(DateTime.now());
+    final today = EventAgenda.dateOnly(widget._clock());
     if (today == _today) return false;
     final before = _today;
     _today = today;
     _home = _home.followingToday(before: before, today: today);
-    if (_mode != AgendaDayListMode.year) {
+    if (_mode != AgendaDayListMode.year && _linkedDate.date == null) {
       final period = _period.followingToday(before: before, today: today);
       if (period != _period) {
         _period = period;
         _year = _firstYearOf(period);
       }
     }
+    _showLinked(arrival: true);
     return true;
   }
 
   void _selectMode(AgendaDayListMode mode) {
     if (mode == _mode) return;
     setState(() {
+      // A Today landing still in flight ends here, where it was going: left
+      // set, a later scroll onto its year would pass for an arrival, and the
+      // list would keep a year the landing was passing.
+      if (_linkedHomeYear != null) {
+        _linkedHomeYear = null;
+        if (CalendarLinks.sharesPeriod(CalendarViewPage.overview)) {
+          _period = _home;
+        }
+      }
       _mode = mode;
       _cameFromYear = false;
       _selectedDay = null;
@@ -37,6 +54,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
             ? _month
             : DateTime.utc(_year, _today.year == _year ? _today.month : 1, 1);
       }
+      _takeLinkedMode();
       // A switch into Year lands on the year, resolved before its frame.
       if (mode == AgendaDayListMode.year) _resolveYear(_year);
       _recompute();
@@ -44,6 +62,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
     // A switch into the list opens it, so it lands as an open does.
     if (mode == AgendaDayListMode.list) _land();
     if (mode == AgendaDayListMode.year) _yearScroll.jumpToYear(_year);
+    _showLinked(arrival: true);
     unawaited(_persistMode(mode));
   }
 
@@ -77,11 +96,22 @@ mixin _OverviewNavigation on _OverviewListScroll {
   void _onYearScrolled(int year) {
     // A scroll still fading out under another mode reports nothing to it.
     if (!mounted || _mode != AgendaDayListMode.year || year == _year) return;
+    // The title is the shared date (D11): a scroll that changes it reports,
+    // except on the way home; a landing a finger took over ends the way.
+    final home = _linkedHomeYear;
+    final homing =
+        home != null && (year == home || _yearScroll.landingYear == home);
+    // A linked Today lands every mode home (D22): the list on its own home,
+    // as a Today pressed on another page leaves it.
+    final listHome =
+        year == home && CalendarLinks.sharesPeriod(CalendarViewPage.overview);
     setState(() {
       _year = year;
-      _period = OverviewYearPeriod(year);
+      _period = listHome ? _home : OverviewYearPeriod(year);
       _recompute();
     });
+    if (!homing || year == home) _linkedHomeYear = null;
+    _showLinked(arrival: _linkedArrival || homing);
   }
 
   /// Scrolls [year]'s header to the top while the scroll is laid out, its
@@ -113,23 +143,29 @@ mixin _OverviewNavigation on _OverviewListScroll {
       _selectedDay = null;
       _recompute();
     });
+    _showLinked();
   }
 
-  void _goToMonth(DateTime month) {
+  /// [home] is the Today slot's landing, shown as an arrival (D22); on a
+  /// linked page it lands the list on its home too.
+  void _goToMonth(DateTime month, {bool home = false}) {
     final order = AgendaMonthStore.monthOrder(month);
     if (order < AgendaMonthStore.monthOrder(_firstMonth) ||
         order > AgendaMonthStore.monthOrder(_lastMonth) ||
         order == AgendaMonthStore.monthOrder(_month)) {
       return;
     }
+    final listHome =
+        home && CalendarLinks.sharesPeriod(CalendarViewPage.overview);
     setState(() {
       _month = month;
       _year = month.year.clamp(_years.first, _years.last);
-      _period = OverviewYearPeriod(_year);
+      _period = listHome ? _home : OverviewYearPeriod(_year);
       _selectedDay = null;
       _recompute();
     });
     _scrollMonthToTop();
+    _showLinked(arrival: home);
   }
 
   void _toggleSelectedDay(DateTime day) {
@@ -139,6 +175,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
       _selectedDay = _selectedDay == day ? null : day;
       _recompute();
     });
+    if (_selectedDay == day) _linkedDate.picked(day);
     _scrollMonthToTop();
   }
 

@@ -337,6 +337,11 @@ class FormCheckRow extends FormDividedRow {
   /// and the hairline indents to it.
   final Widget? handle;
 
+  /// Why a disabled row cannot be ticked, read after its words on its one
+  /// node: a caption elsewhere on the sheet says it to the eye, and a dimmed
+  /// row gives a screen reader's user no reason. Null on an enabled row.
+  final String? semanticsHint;
+
   const FormCheckRow({
     super.key,
     this.leading,
@@ -350,6 +355,7 @@ class FormCheckRow extends FormDividedRow {
     this.identifier,
     this.trailingButton,
     this.handle,
+    this.semanticsHint,
   });
 
   @override
@@ -462,6 +468,10 @@ class FormCheckRow extends FormDividedRow {
       ),
     );
     Widget well = InkWell(onTap: enabled ? toggle : null, child: row);
+    if (semanticsHint case final hint?) {
+      // Inside the merge below, so the hint lands on the row's one node.
+      well = Semantics(hint: hint, child: well);
+    }
     if (exclusive) {
       // The checkbox announces its own state; the radio shape has to say it
       // here, as `Radio` does — checked, in a mutually exclusive group.
