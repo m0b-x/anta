@@ -21,6 +21,7 @@ const List<String> _calendarOverviewKeys = [
   SettingsKeys.shareEventLook,
   SettingsKeys.shareMarkMine,
   SettingsKeys.calendarViewLinks,
+  SettingsKeys.calendarGridFilters,
 ];
 
 const List<String> _calendarReportKeys = [
@@ -170,12 +171,21 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// `legacyCategoryIds`, is then still to be converted; an empty or
   /// unreadable row is no filter. The old list is read for that conversion
   /// alone and never written (§5.3 of `docs/calendar-linked-views-roadmap.md`).
+  ///
+  /// While the stored links put the Overview in the Calendar's filter group
+  /// (`followsCalendar`), the group's filter is the Calendar's row (§4.4):
+  /// `filters` is then its narrowing axes, Missed only among them (D28), and
+  /// neither the Overview's own row nor the old list is read — so no
+  /// conversion can run there. Decided here, from the links of the same
+  /// row set, so the page never pairs one statement's filter with another's
+  /// links.
   Future<
     ({
       CalendarAppearance appearance,
       MarkdownColorPalette palette,
       Set<String> legacyCategoryIds,
       CalendarGridFilters? filters,
+      bool followsCalendar,
       AgendaDayListMode mode,
       OverviewPeriod period,
       OverviewListOptions listOptions,
@@ -192,16 +202,29 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     final values = await _db.userSettingsDao.getValuesFor(
       _calendarOverviewKeys,
     );
+    final links = CalendarViewLinks.decode(
+      values[SettingsKeys.calendarViewLinks],
+    );
+    final followsCalendar =
+        links.filterOwnerOf(CalendarViewPage.overview) ==
+        CalendarViewPage.calendar;
     return (
       appearance: _decodeCalendarAppearance(values),
       palette: _decodeColorPalette(values[SettingsKeys.markdownCustomColors]),
-      legacyCategoryIds: UpcomingAgendaFilters.decodeCategories(
-        values[SettingsKeys.calendarOverviewCategories] ?? '',
-      ),
-      filters: switch (values[SettingsKeys.calendarOverviewFilters]) {
-        null => null,
-        final raw => CalendarGridFilters.decode(raw).overviewStored,
-      },
+      legacyCategoryIds: followsCalendar
+          ? const <String>{}
+          : UpcomingAgendaFilters.decodeCategories(
+              values[SettingsKeys.calendarOverviewCategories] ?? '',
+            ),
+      filters: followsCalendar
+          ? CalendarGridFilters.decode(
+              values[SettingsKeys.calendarGridFilters],
+            ).narrowingAxes
+          : switch (values[SettingsKeys.calendarOverviewFilters]) {
+              null => null,
+              final raw => CalendarGridFilters.decode(raw).overviewStored,
+            },
+      followsCalendar: followsCalendar,
       mode: AgendaDayListMode.fromName(
         values[SettingsKeys.calendarOverviewMode] ??
             SettingsKeys.defaultCalendarOverviewMode,
@@ -252,7 +275,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
         values[SettingsKeys.calendarFastingSchedule],
         values[SettingsKeys.calendarFastingWeekdays],
       ),
-      links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
+      links: links,
     );
   }
 
@@ -357,8 +380,9 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     );
   }
 
-  /// The tail of the filter group edits — [setFilterGroupReportCategories]
-  /// and the link edits of [setCalendarViewLinks] — so each one reads the
+  /// The tail of the filter group edits — [setFilterGroupReportCategories],
+  /// [setFilterGroupOverviewFilters] and the link edits of
+  /// [setCalendarViewLinks] — so each one reads the
   /// rows the previous one wrote. The tail swallows an edit's error: the
   /// edit's own future carries it to its caller, and the next edit must
   /// still run. Null until the first edit, never a completed future in the
@@ -416,6 +440,43 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
             : written.overviewStored,
         legacyCategoryIds: stored.legacyCategoryIds,
       );
+    });
+    _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
+    return edit;
+  }
+
+  /// Writes the Overview's [filters] into the Calendar's stored filter while
+  /// the stored links put the two in one filter group (§4.4): its eleven
+  /// narrowing axes, Missed only among them (D28), over the row as it stands
+  /// — the layers and the panel switch, the Calendar's own, kept — through
+  /// the Calendar's own setter. Answers the Calendar's filter as written,
+  /// for the caller to dispatch to the app-wide bloc, or null when the
+  /// stored links no longer join the two and nothing was written.
+  ///
+  /// Read-edit-write on the filter group's chain, the owner read with the
+  /// row ([setFilterGroupReportCategories]' reason): a filter the Overview
+  /// still owes after a link edit under a cover never lands on the row of a
+  /// group it has left.
+  Future<CalendarGridFilters?> setFilterGroupOverviewFilters(
+    CalendarGridFilters filters,
+  ) {
+    final edit = (_filterGroupEdits ?? Future<void>.value()).then((_) async {
+      final values = await _db.userSettingsDao.getValuesFor(const [
+        SettingsKeys.calendarViewLinks,
+        SettingsKeys.calendarGridFilters,
+      ]);
+      final links = CalendarViewLinks.decode(
+        values[SettingsKeys.calendarViewLinks],
+      );
+      if (links.filterOwnerOf(CalendarViewPage.overview) !=
+          CalendarViewPage.calendar) {
+        return null;
+      }
+      final written = CalendarGridFilters.decode(
+        values[SettingsKeys.calendarGridFilters],
+      ).withNarrowingAxesOf(filters.narrowingAxes);
+      await setCalendarGridFilters(written);
+      return written;
     });
     _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
     return edit;

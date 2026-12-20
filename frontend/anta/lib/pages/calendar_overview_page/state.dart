@@ -46,7 +46,9 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// ([CalendarGridFilters.narrowingAxes]), Missed only among them (D34):
   /// never a layer or the panel switch. Stored as
   /// [CalendarGridFilters.overviewStored], so Missed only lasts the session
-  /// (D28). Its hidden set is empty while [_heldList] stands in for it.
+  /// (D28) — except in the Calendar's filter group, where it is the
+  /// Calendar's row's and kept as the Calendar keeps it. Its hidden set is
+  /// empty while [_heldList] stands in for it.
   CalendarGridFilters _filter = CalendarGridFilters.none;
 
   /// An allowlist handed to the page before any category was known, which
@@ -84,6 +86,15 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// stands, since the row read is then the older one.
   Future<void> _filterWrites = Future<void>.value();
   int _filterChanges = 0;
+
+  /// The filter last given to the Calendar's row while the page is in its
+  /// filter group, until that write has landed (§4.4): a write that failed
+  /// leaves it here, shown and owed, and the next return pays it before it
+  /// reads the row, which it does not take while anything is still owed.
+  /// The settings' edit finds the group in the stored links, so a filter
+  /// owed across a link edit that took the page out of the group is dropped
+  /// there, never written into the row it left. Null when nothing is owed.
+  CalendarGridFilters? _owedFilter;
   AgendaDayListMode _mode = AgendaDayListMode.year;
 
   /// Whether the shown month was opened from a year tile (the overview

@@ -1145,7 +1145,14 @@ void main() {
           filters: true,
         ),
       ]);
-      await tester.runAsync(() => storeLegacyCategories('mobility'));
+      // The group's filter is the Calendar's row (S5c), so its hidden set is
+      // what the switch speaks for.
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarGridFilters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+        ),
+      );
       await pumpPage(tester);
 
       await open(tester, SemanticsIds.calendarViewMenu);
@@ -1153,7 +1160,9 @@ void main() {
       final look = tester
           .widget<CalendarReportPage>(find.byType(CalendarReportPage))
           .look;
-      expect(look?.categoryIds, {'mobility'});
+      final expected = CategoryAllowlist.forReportOfHidden(const {'gym'});
+      expect(expected, allOf(isNotEmpty, isNot(contains('gym'))));
+      expect(look?.categoryIds, expected);
     });
 
     testWidgets('D26: unlinked by their period — a filters-only link, a '

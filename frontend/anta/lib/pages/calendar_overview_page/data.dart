@@ -23,7 +23,8 @@ mixin _OverviewData on _OverviewLoading {
   /// week under a new week start ([_followWeekStart]). The filter is read
   /// back: another calendar page can write its row while this one is
   /// covered — a second Overview, a linked page's pick (§4.8 of
-  /// `docs/calendar-linked-views-roadmap.md`) — and the money ledger it
+  /// `docs/calendar-linked-views-roadmap.md`), the Calendar itself while
+  /// the two share a filter — and the money ledger it
   /// narrows by under Money only can move meanwhile. The catalogue is
   /// followed here too: one published while the page was covered moves no
   /// bloc state this page takes, and the return does not lean on the
@@ -36,10 +37,18 @@ mixin _OverviewData on _OverviewLoading {
     // the older row the read finds.
     final filterChanges = _filterChanges;
     await _filterWrites;
+    // A filter still owed to the Calendar's row is paid before the read, as
+    // the Report pays its list (§4.4); the edit drops it when a link edit
+    // under the cover took the page out of the group.
+    if (_owedFilter case final owed? when mounted) {
+      _persistToCalendar(owed);
+      await _filterWrites;
+    }
     final settings = await SettingsService.getInstance();
     final loaded = await settings.getCalendarOverviewSettings(today: _today);
     if (!mounted || _covered) return;
     if (_refreshToday()) _storeStale = true;
+    var filterTaken = false;
     final lookChanged = _takeShareLook(loaded.share);
     if (_settingsLoaded) {
       _hapticFeedback = loaded.hapticFeedback;
@@ -73,8 +82,19 @@ mixin _OverviewData on _OverviewLoading {
       // A held list converted here is the page's own change, so the row
       // read before it is not taken.
       if (_followCatalogue()) _storeStale = true;
-      if (filterChanges == _filterChanges) {
-        if (loaded.filters case final stored?) _takeStored(stored);
+      // Outside the Calendar's group nothing is owed to its row any more;
+      // inside it, a filter still owed is what the page shows, and the row
+      // it failed to reach is not taken over it.
+      if (!loaded.followsCalendar) _owedFilter = null;
+      if (filterChanges == _filterChanges && _owedFilter == null) {
+        // Missed only alone narrows the rows the store holds and marks
+        // nothing stale, yet still asks for a rebuild.
+        if (loaded.filters case final stored?) {
+          filterTaken = _takeStored(
+            stored,
+            followsCalendar: loaded.followsCalendar,
+          );
+        }
       }
       if (_ledgerMoved) _storeStale = true;
       if (_factRevisions !=
@@ -85,7 +105,7 @@ mixin _OverviewData on _OverviewLoading {
     // A page pushed from inside a row's trip returns to the trip: what was
     // parked waits for its end.
     final pending = _sheetGuard.isOpen ? null : _pendingState;
-    var changed = _storeStale;
+    var changed = _storeStale || filterTaken;
     if (pending != null) {
       _pendingState = null;
       _take(pending);

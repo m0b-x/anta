@@ -1,0 +1,678 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/bloc/import_export/import_export_bloc.dart';
+import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_links.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/database/database.dart';
+import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/models/agenda_day_list_mode.dart';
+import 'package:anta/models/calendar_category.dart';
+import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/models/calendar_view_page.dart';
+import 'package:anta/models/overview_list_options.dart';
+import 'package:anta/models/overview_period.dart';
+import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/report_look.dart';
+import 'package:anta/pages/calendar_report_page.dart';
+import 'package:anta/repositories/folder_repository.dart';
+import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/alert_keep_notice.dart';
+import 'package:anta/services/app_navigator.dart';
+import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/folder_storage_service.dart';
+import 'package:anta/services/import_export_service.dart';
+import 'package:anta/services/note_money_ledger_service.dart';
+import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/services/overview_view_service.dart';
+import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/category_allowlist.dart';
+import 'package:anta/utils/event_agenda.dart';
+
+import '../database/support/db_test_support.dart';
+import 'support/overview_robot.dart';
+
+/// The Overview in the Calendar's filter group
+/// (`docs/calendar-linked-views-roadmap.md` §4.4): it shows the narrowing
+/// axes of the Calendar's stored filter, Missed only among them, and every
+/// way it sets its filter writes them into that row and hands the merged
+/// filter to the app-wide bloc. Cases that §4.8 names carry its words.
+///
+/// A write on the settings' filter group chain (a link edit, a Report's
+/// pick) is made in the test's own zone, never under `runAsync`: the
+/// chain's tail would then belong to the real zone, and the page's next
+/// edit, queued behind it, would never run under `FakeAsync`.
+void main() {
+  late CalendarBloc bloc;
+  late ImportExportBloc importExport;
+  late AppDatabase db;
+  late StatementCounter counter;
+  late SettingsService settings;
+
+  setUpAll(() => SharedPreferences.setMockInitialValues({}));
+
+  final today = EventAgenda.dateOnly(DateTime.now());
+  final year = today.year;
+
+  const options = OverviewListOptions(showHolidays: false);
+  const calendar = CalendarViewPage.calendar;
+  const overview = CalendarViewPage.overview;
+  const report = CalendarViewPage.report;
+
+  final legDay = CalendarEvent(
+    id: 'e1',
+    title: 'Leg day',
+    categoryId: 'gym',
+    startDate: DateTime.utc(year, 3, 8),
+    endDate: DateTime.utc(year, 3, 10),
+    rule: const DailyRecurrence(),
+  );
+
+  final stretch = CalendarEvent(
+    id: 'e2',
+    title: 'Stretch class',
+    categoryId: 'mobility',
+    startDate: DateTime.utc(year, 3, 9),
+    rule: const OneTimeRecurrence(),
+  );
+
+  List<CalendarCategory> builtIns() => [
+    for (final (index, seed) in CalendarCategories.builtInSeeds.indexed)
+      CalendarCategory(
+        id: seed.id,
+        name: seed.kind.name,
+        colorValue: seed.colorValue,
+        iconKey: seed.iconKey,
+        sortOrder: index,
+        isBuiltIn: true,
+      ),
+  ];
+
+  Set<String> hidingAllBut(String id) => {
+    for (final seed in CalendarCategories.builtInSeeds)
+      if (seed.id != id) seed.id,
+  };
+
+  CalendarViewLinks filterLinks(List<(CalendarViewPage, CalendarViewPage)> l) =>
+      CalendarViewLinks.of([
+        for (final (a, b) in l) CalendarViewLink(a, b, filters: true),
+      ]);
+
+  final linked = filterLinks([(calendar, overview)]);
+
+  /// The Calendar's own filter: its layers and panel switch, which no write
+  /// of the Overview may change, beside a hidden Gym.
+  const gridHidingGym = CalendarGridFilters(
+    hiddenCategoryIds: {'gym'},
+    showHolidays: false,
+    showMoney: false,
+    panelShowsAll: true,
+  );
+
+  setUp(() async {
+    DatabaseLifecycle.notifyDatabaseSwitching();
+    SettingsService.reset();
+    CalendarLinks.resetConfiguration();
+    NoteMoneyLedgerService.reset();
+    counter = StatementCounter();
+    db = await openTestDatabase(interceptor: counter);
+    settings = SettingsService.forTesting(db);
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarOverviewShowHolidays,
+      'false',
+    );
+    OverviewViewService.reset();
+    await OverviewViewService.forTesting(db);
+    final notes = NoteRepository(database: db);
+    importExport = ImportExportBloc(
+      service: ImportExportService(
+        noteStorage: NoteStorageService(repository: notes),
+        folderStorage: FolderStorageService(
+          repository: FolderRepository(database: db),
+        ),
+        noteRepository: notes,
+      ),
+    );
+    CalendarCategories.updateCache(builtIns());
+    bloc = CalendarBloc(service: Completer<CalendarEventService>().future);
+    // ignore: invalid_use_of_visible_for_testing_member
+    bloc.emit(
+      CalendarPageLoaded(
+        allEvents: [legDay, stretch],
+        focusedDay: today,
+        selectedDay: today,
+      ),
+    );
+  });
+
+  tearDown(() async {
+    await bloc.close();
+    await importExport.close();
+    AlertKeepNotice.instance.clearForTesting();
+    AppNavigator.pendingOverviewLook.value = null;
+    CalendarCategories.updateCache(const []);
+    CalendarLinks.resetConfiguration();
+    NoteMoneyLedgerService.reset();
+    SettingsService.reset();
+    OverviewViewService.reset();
+    await db.close();
+  });
+
+  Future<void> storeLinks(CalendarViewLinks links) => db.userSettingsDao
+      .setValue(SettingsKeys.calendarViewLinks, links.encode());
+
+  Future<OverviewRobot> openList(WidgetTester tester) async {
+    final robot = OverviewRobot(tester);
+    await robot.open(
+      bloc: bloc,
+      importExport: importExport,
+      mode: AgendaDayListMode.list,
+      period: OverviewYearPeriod(year),
+      options: options,
+      surface: const Size(412, 915),
+    );
+    await robot.finishResolving();
+    return robot;
+  }
+
+  /// The app closed and opened again on the same database.
+  Future<OverviewRobot> restart(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    CalendarLinks.resetConfiguration();
+    return openList(tester);
+  }
+
+  Future<CalendarGridFilters> gridRow(WidgetTester tester) async =>
+      (await tester.runAsync(settings.getCalendarGridFilters))!;
+
+  Future<String?> ownRow(WidgetTester tester) => tester.runAsync<String?>(
+    () => db.userSettingsDao.getValue(SettingsKeys.calendarOverviewFilters),
+  );
+
+  Future<String> seedView(
+    String name, {
+    Set<String> categoryIds = const {},
+    CalendarGridFilters otherAxes = CalendarGridFilters.none,
+  }) async {
+    final service = await OverviewViewService.getInstance();
+    final view = await service.create(
+      name: name,
+      period: OverviewYearPeriod(year),
+      options: options,
+      categoryIds: categoryIds,
+      otherAxes: otherAxes,
+    );
+    return view!.id;
+  }
+
+  /// The Filters sheet's Reset filters, then Apply.
+  Future<void> resetFilters(WidgetTester tester, OverviewRobot robot) async {
+    await robot.openFilter();
+    final reset = find.bySemanticsIdentifier(SemanticsIds.filterReset);
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await robot.applyFilter();
+  }
+
+  Future<ReportLook?> lookHandedToReport(WidgetTester tester) async {
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.calendarViewMenu));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.bySemanticsIdentifier(SemanticsIds.calendarReportOpen),
+    );
+    await tester.pumpAndSettle();
+    return tester
+        .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+        .look;
+  }
+
+  group('the read', () {
+    testWidgets("opens on the Calendar's narrowing axes, Missed only among "
+        "them; neither its own row nor the old list is read or written", (
+      tester,
+    ) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(
+        gridHidingGym.copyWith(missedOnly: true),
+      );
+      await settings.setCalendarOverviewFilters(
+        const CalendarGridFilters(hiddenCategoryIds: {'mobility'}),
+      );
+      await db.userSettingsDao.setValue(
+        SettingsKeys.calendarOverviewCategories,
+        'mobility',
+      );
+      final own = await db.userSettingsDao.getValue(
+        SettingsKeys.calendarOverviewFilters,
+      );
+
+      final robot = await openList(tester);
+
+      expect(
+        await robot.shownFilter(),
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}, missedOnly: true),
+      );
+      expect(robot.filterBadge, '2');
+      expect(await ownRow(tester), own);
+      expect(
+        await tester.runAsync(
+          () => db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewCategories,
+          ),
+        ),
+        'mobility',
+      );
+    });
+
+    testWidgets('an old list beside no row of its own is not converted in '
+        "the Calendar's group", (tester) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(gridHidingGym);
+      await db.userSettingsDao.setValue(
+        SettingsKeys.calendarOverviewCategories,
+        'mobility',
+      );
+
+      final robot = await openList(tester);
+
+      expect(robot.shows('Leg day'), isFalse);
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(await ownRow(tester), isNull);
+    });
+
+    testWidgets('Hide ended on a linked Overview: ended events leave the '
+        "year's list too", (tester) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(
+        const CalendarGridFilters(hideEnded: true),
+      );
+      final ended = CalendarEvent(
+        id: 'e3',
+        title: 'Old course',
+        categoryId: 'other',
+        startDate: DateTime.utc(year - 1, 5, 1),
+        endDate: DateTime.utc(year - 1, 5, 3),
+        rule: const DailyRecurrence(),
+      );
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(
+        CalendarPageLoaded(
+          allEvents: [stretch, ended],
+          focusedDay: today,
+          selectedDay: today,
+          membershipRevision: 1,
+        ),
+      );
+      final robot = OverviewRobot(tester);
+      await robot.open(
+        bloc: bloc,
+        importExport: importExport,
+        mode: AgendaDayListMode.list,
+        period: OverviewYearPeriod(year - 1),
+        options: options,
+        surface: const Size(412, 915),
+      );
+      await robot.finishResolving();
+
+      expect(robot.shows('Old course'), isFalse);
+    });
+
+    testWidgets('an Overview linked on Period only does not follow the '
+        "Calendar's filter, and writes its own row", (tester) async {
+      await storeLinks(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, overview, period: true),
+        ]),
+      );
+      await settings.setCalendarGridFilters(gridHidingGym);
+
+      final robot = await openList(tester);
+      expect(robot.shows('Leg day'), isTrue);
+
+      await robot.pickCategories({'gym'});
+
+      expect(await gridRow(tester), gridHidingGym);
+      expect(
+        await ownRow(tester),
+        CalendarGridFilters(hiddenCategoryIds: hidingAllBut('gym')).encode(),
+      );
+    });
+  });
+
+  group('the write', () {
+    testWidgets("the Filters sheet's pick lands on the Calendar's row, its "
+        'layers and panel switch kept, and reaches the app-wide bloc', (
+      tester,
+    ) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(gridHidingGym);
+      final robot = await openList(tester);
+
+      await robot.pickCategories({'gym'});
+
+      final expected = gridHidingGym.copyWith(
+        hiddenCategoryIds: hidingAllBut('gym'),
+      );
+      expect(robot.shows('Leg day'), isTrue);
+      expect(robot.shows('Stretch class'), isFalse);
+      expect(await gridRow(tester), expected);
+      expect(await ownRow(tester), isNull);
+      // A Calendar revealed over this page renders the bloc's filters.
+      expect((bloc.state as CalendarPageLoaded).filters, expected);
+    });
+
+    testWidgets("Missed only travels to the Calendar's row and is kept "
+        'across a restart there (D28)', (tester) async {
+      await storeLinks(linked);
+      var robot = await openList(tester);
+
+      await robot.setMissedOnly(true);
+      expect((await gridRow(tester)).missedOnly, isTrue);
+      expect(await ownRow(tester), isNull);
+
+      robot = await restart(tester);
+      expect(robot.filterBadge, '1');
+      expect((await robot.shownFilter()).missedOnly, isTrue);
+    });
+
+    testWidgets("a saved view applied changes the group's filter (D30)", (
+      tester,
+    ) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(gridHidingGym);
+      final view = await seedView(
+        'Gym one-offs',
+        categoryIds: const {'mobility'},
+        otherAxes: const CalendarGridFilters(missedOnly: true),
+      );
+      final robot = await openList(tester);
+
+      await robot.applyView(view);
+      await tester.pumpAndSettle();
+
+      final expected = gridHidingGym.copyWith(
+        hiddenCategoryIds: hidingAllBut('mobility'),
+        missedOnly: true,
+      );
+      expect(await gridRow(tester), expected);
+      expect((bloc.state as CalendarPageLoaded).filters, expected);
+      expect(robot.viewsSelected, isTrue);
+    });
+
+    testWidgets("a digest's look changes the group's filter (D30)", (
+      tester,
+    ) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(
+        gridHidingGym.copyWith(missedOnly: true, hideEnded: true),
+      );
+      final robot = await openList(tester);
+
+      AppNavigator.pendingOverviewLook.value = (
+        start: DateTime.utc(year, 3, 1),
+        end: DateTime.utc(year, 3, 31),
+        categoryIds: const {'gym'},
+      );
+      await tester.pumpAndSettle();
+
+      expect(robot.shows('Leg day'), isTrue);
+      expect(
+        await gridRow(tester),
+        gridHidingGym.copyWith(hiddenCategoryIds: hidingAllBut('gym')),
+      );
+    });
+
+    testWidgets("Reset clears the group's narrowing axes and keeps the "
+        "Calendar's layers", (tester) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(
+        gridHidingGym.copyWith(missedOnly: true),
+      );
+      final robot = await openList(tester);
+
+      await resetFilters(tester, robot);
+
+      expect(
+        await gridRow(tester),
+        gridHidingGym.copyWith(hiddenCategoryIds: const {}),
+      );
+      expect(robot.filterBadge, isNull);
+    });
+
+    testWidgets('a write that fails stays shown and owed, and the next '
+        'return pays it before it reads the row', (tester) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(gridHidingGym);
+      final robot = await openList(tester);
+      var broken = true;
+      counter.onStatement = (statement, args) =>
+          broken &&
+              !CapturedStatement(statement, args).isSelect &&
+              args.contains(SettingsKeys.calendarGridFilters)
+          ? Future<void>.error(StateError('store'))
+          : null;
+
+      await robot.pickCategories({'mobility'});
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(robot.shows('Leg day'), isFalse);
+      expect(await gridRow(tester), gridHidingGym);
+
+      // Still failing: the return keeps the pick over the row it read.
+      await robot.cover();
+      await robot.uncover();
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(await gridRow(tester), gridHidingGym);
+
+      broken = false;
+      await robot.cover();
+      await robot.uncover();
+      final expected = gridHidingGym.copyWith(
+        hiddenCategoryIds: hidingAllBut('mobility'),
+      );
+      expect(await gridRow(tester), expected);
+      expect((bloc.state as CalendarPageLoaded).filters, expected);
+      expect(robot.shows('Stretch class'), isTrue);
+    });
+
+    testWidgets('a filter owed across a link edit that took the page out of '
+        "the group never lands on the Calendar's row; the page shows what "
+        'the edit stored', (tester) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(gridHidingGym);
+      final robot = await openList(tester);
+      var broken = true;
+      counter.onStatement = (statement, args) =>
+          broken &&
+              !CapturedStatement(statement, args).isSelect &&
+              args.contains(SettingsKeys.calendarGridFilters)
+          ? Future<void>.error(StateError('store'))
+          : null;
+      await robot.pickCategories({'gym'});
+      expect(robot.shows('Leg day'), isTrue);
+
+      await robot.cover();
+      broken = false;
+      await settings.setCalendarViewLinks(CalendarViewLinks.none);
+      await robot.uncover();
+
+      expect(await gridRow(tester), gridHidingGym);
+      expect(robot.shows('Leg day'), isFalse);
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(
+        await ownRow(tester),
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+      );
+    });
+  });
+
+  group('the Calendar side', () {
+    testWidgets('A filter row is written while its page is covered: a filter '
+        'set on the Calendar shows on the Overview revealed, opened '
+        'afterwards and after a restart', (tester) async {
+      await storeLinks(linked);
+      var robot = await openList(tester);
+      expect(robot.shows('Leg day'), isTrue);
+
+      // The Calendar's funnel writes its row while it covers the Overview.
+      await robot.cover();
+      await tester.runAsync(
+        () => settings.setCalendarGridFilters(
+          gridHidingGym.copyWith(missedOnly: true),
+        ),
+      );
+      await robot.uncover();
+      expect(
+        await robot.shownFilter(),
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}, missedOnly: true),
+      );
+
+      robot = await restart(tester);
+      expect(robot.filterBadge, '2');
+      expect(
+        await robot.shownFilter(),
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}, missedOnly: true),
+      );
+    });
+
+    testWidgets('a return that finds only Missed only changed on the '
+        "Calendar's row takes it", (tester) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(gridHidingGym);
+      final robot = await openList(tester);
+      expect(robot.shows('Stretch class'), isTrue);
+
+      await robot.cover();
+      await tester.runAsync(
+        () => settings.setCalendarGridFilters(
+          gridHidingGym.copyWith(missedOnly: true),
+        ),
+      );
+      await robot.uncover();
+
+      expect(robot.filterBadge, '2');
+      expect(robot.shows('Stretch class'), isFalse);
+    });
+
+    testWidgets("the badge, a saved view's match and the switch to the "
+        "Report read the group's filter", (tester) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(
+        gridHidingGym.copyWith(hiddenCategoryIds: hidingAllBut('gym')),
+      );
+      await seedView('Gym', categoryIds: const {'gym'});
+      final robot = await openList(tester);
+
+      expect(robot.filterBadge, '1');
+      expect(robot.viewsSelected, isTrue);
+      final look = await lookHandedToReport(tester);
+      expect(look?.categoryIds, {'gym'});
+    });
+  });
+
+  group('leaving and joining', () {
+    testWidgets('The Overview leaves the Calendar\'s group while the Calendar '
+        'shows Missed only: an Overview open under the edit keeps Missed '
+        'only until the app restarts; one opened later starts without it', (
+      tester,
+    ) async {
+      await storeLinks(linked);
+      await settings.setCalendarGridFilters(
+        gridHidingGym.copyWith(missedOnly: true),
+      );
+      var robot = await openList(tester);
+      expect((await robot.shownFilter()).missedOnly, isTrue);
+
+      await robot.cover();
+      await settings.setCalendarViewLinks(CalendarViewLinks.none);
+      await robot.uncover();
+
+      expect(
+        await robot.shownFilter(),
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}, missedOnly: true),
+      );
+
+      robot = await restart(tester);
+      expect(
+        await robot.shownFilter(),
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+      );
+    });
+
+    testWidgets("Start with the Overview's filters while the Calendar shows "
+        'Missed only: the group starts without it', (tester) async {
+      await settings.setCalendarGridFilters(
+        const CalendarGridFilters(missedOnly: true),
+      );
+      await settings.setCalendarOverviewFilters(
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+      );
+      final robot = await openList(tester);
+
+      await robot.cover();
+      await settings.setCalendarViewLinks(linked, startWith: overview);
+      await robot.uncover();
+
+      expect(
+        await robot.shownFilter(),
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+      );
+      expect((await gridRow(tester)).missedOnly, isFalse);
+    });
+
+    testWidgets('The Calendar leaves a group of three (Overview ⇄ Report '
+        'stays): the Overview shows what it showed', (tester) async {
+      await storeLinks(filterLinks([(calendar, overview), (overview, report)]));
+      await settings.setCalendarGridFilters(gridHidingGym);
+      final robot = await openList(tester);
+      expect(robot.shows('Leg day'), isFalse);
+
+      await robot.cover();
+      await settings.setCalendarViewLinks(filterLinks([(overview, report)]));
+      await robot.uncover();
+
+      expect(robot.shows('Leg day'), isFalse);
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(robot.filterBadge, '1');
+    });
+  });
+
+  testWidgets("Calendar ⇄ Overview ⇄ Report: the Overview's pick reaches the "
+      "Report's derived list, and the Report's pick reaches the Overview", (
+    tester,
+  ) async {
+    await storeLinks(filterLinks([(calendar, overview), (overview, report)]));
+    await settings.setCalendarGridFilters(gridHidingGym);
+    final robot = await openList(tester);
+
+    await robot.pickCategories({'gym'});
+    final group = (await tester.runAsync(
+      () => settings.getCalendarReportSettings(today: today),
+    ))!.filterGroup!;
+    expect(group.owner, calendar);
+    expect(
+      CategoryAllowlist.forReportOfHidden(group.filters!.hiddenCategoryIds),
+      {'gym'},
+    );
+
+    await robot.cover();
+    await settings.setFilterGroupReportCategories({'mobility'});
+    await robot.uncover();
+
+    expect(robot.shows('Leg day'), isFalse);
+    expect(robot.shows('Stretch class'), isTrue);
+    expect(
+      await gridRow(tester),
+      gridHidingGym.copyWith(hiddenCategoryIds: hidingAllBut('mobility')),
+    );
+  });
+}

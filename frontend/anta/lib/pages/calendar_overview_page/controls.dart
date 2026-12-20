@@ -368,7 +368,9 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// only among them (D34), with [held] standing in for the hidden set while
   /// no category is known. The row is stored without Missed only (D28) when
   /// what it keeps changed, or always with [storeAlways] — never while a
-  /// list is held. A change of what the scan narrows by marks the store
+  /// list is held; in the Calendar's filter group the Calendar's row takes
+  /// the axes, Missed only included, so a change of Missed only alone is
+  /// stored there too. A change of what the scan narrows by marks the store
   /// stale; Missed only alone narrows the rows the store already holds.
   /// Answers whether the filter changed.
   bool _setFilter(
@@ -389,23 +391,46 @@ mixin _OverviewControls on _OverviewLinkedDate {
     if (narrows) _filterMoved();
     // The month grid's marks hide both layers under Missed only (D9).
     if (missedMoved) _monthMarks.clear();
-    if (held == null && (narrows || storeAlways)) {
-      _persistFilter(next.overviewStored);
+    final followsCalendar = _followsCalendar;
+    if (held == null &&
+        (narrows || storeAlways || (followsCalendar && missedMoved))) {
+      if (followsCalendar) {
+        _persistToCalendar(next);
+      } else {
+        _persistFilter(next.overviewStored);
+      }
     }
     return narrows || missedMoved;
   }
 
+  /// Whether the links put the page in the Calendar's filter group, whose
+  /// filter is the Calendar's row (§4.2). Read from [CalendarLinks], which
+  /// every settings read of the page configures before it takes a filter;
+  /// the write itself asks the stored links again.
+  bool get _followsCalendar =>
+      CalendarLinks.filterOwnerOf(CalendarViewPage.overview) ==
+      CalendarViewPage.calendar;
+
   /// Takes the filter a settings read found stored — a row another calendar
   /// page wrote while this one was covered included, a second Overview or a
   /// linked page's pick (§4.8 of `docs/calendar-linked-views-roadmap.md`) —
-  /// unless a list is held for the catalogue, which no read drops. The row
-  /// keeps no Missed only (D28), so the page's own stands. Answers whether
-  /// it changed.
-  bool _takeStored(CalendarGridFilters stored) {
-    final next = stored.narrowingAxes.copyWith(missedOnly: _filter.missedOnly);
+  /// unless a list is held for the catalogue, which no read drops. The
+  /// Overview's own row keeps no Missed only (D28), so the page's own
+  /// stands; the Calendar's, read while [followsCalendar], keeps it, and its
+  /// Missed only is taken with the rest. Answers whether it changed.
+  bool _takeStored(
+    CalendarGridFilters stored, {
+    required bool followsCalendar,
+  }) {
+    final next = followsCalendar
+        ? stored.narrowingAxes
+        : stored.narrowingAxes.copyWith(missedOnly: _filter.missedOnly);
     if (_heldList != null || next == _filter) return false;
+    final narrows = next.overviewStored != _filter.overviewStored;
+    final missedMoved = next.missedOnly != _filter.missedOnly;
     _filter = next;
-    _filterMoved();
+    if (narrows) _filterMoved();
+    if (missedMoved) _monthMarks.clear();
     return true;
   }
 
@@ -429,6 +454,30 @@ mixin _OverviewControls on _OverviewLinkedDate {
       (_) {},
       onError: (Object e, StackTrace st) {
         debugPrint('[CalendarOverviewPage] filter not stored: $e\n$st');
+      },
+    );
+  }
+
+  /// Gives [filter] to the Calendar's row, on the same tail as
+  /// [_persistFilter], through the settings' read-edit-write
+  /// ([SettingsService.setFilterGroupOverviewFilters]) — never the page's
+  /// copy of the row — then hands the filter as written to the app-wide
+  /// bloc, so a Calendar under this page is already right when revealed.
+  /// Owed ([_owedFilter]) until it lands; a write the stored links no longer
+  /// call for settles it too.
+  void _persistToCalendar(CalendarGridFilters filter) {
+    final bloc = context.read<CalendarBloc>();
+    _owedFilter = filter;
+    final write = _filterWrites.then((_) async {
+      final settings = await SettingsService.getInstance();
+      final written = await settings.setFilterGroupOverviewFilters(filter);
+      if (identical(_owedFilter, filter)) _owedFilter = null;
+      if (written != null) bloc.add(ChangeCalendarFilters(filters: written));
+    });
+    _filterWrites = write.then<void>(
+      (_) {},
+      onError: (Object e, StackTrace st) {
+        debugPrint('[CalendarOverviewPage] filter owed to the group: $e\n$st');
       },
     );
   }

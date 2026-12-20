@@ -524,6 +524,136 @@ void main() {
       });
     });
 
+    group("the Overview in the Calendar's group (S5c)", () {
+      const missedGrid = CalendarGridFilters(
+        hiddenCategoryIds: {'gym', 'p0'},
+        priorities: {1},
+        missedOnly: true,
+        showHolidays: false,
+        panelShowsAll: true,
+      );
+
+      test("its statement reads the Calendar's narrowing axes, Missed only "
+          'among them, and neither of its own rows', () async {
+        await storeRows(grid: missedGrid, legacy: 'other');
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarViewLinks,
+          filterLink(calendar, overview).encode(),
+        );
+
+        final read = await settings.getCalendarOverviewSettings();
+
+        expect(read.followsCalendar, isTrue);
+        expect(read.filters, missedGrid.narrowingAxes);
+        expect(read.filters!.missedOnly, isTrue);
+        expect(read.legacyCategoryIds, isEmpty);
+      });
+
+      test('an Overview linked on Period only, or in a group without the '
+          'Calendar, reads its own row', () async {
+        await storeRows(grid: missedGrid);
+        for (final links in [
+          CalendarViewLinks.of([
+            CalendarViewLink(calendar, overview, period: true),
+          ]),
+          filterLink(overview, report),
+        ]) {
+          await db.userSettingsDao.setValue(
+            SettingsKeys.calendarViewLinks,
+            links.encode(),
+          );
+          final read = await settings.getCalendarOverviewSettings();
+          expect(read.followsCalendar, isFalse);
+          expect(read.filters, overviewRow.overviewStored);
+        }
+      });
+
+      test("a write lands its narrowing axes, Missed only included, on the "
+          "Calendar's row, keeps the Calendar's layers and panel switch, and "
+          "leaves the Overview's rows alone", () async {
+        await storeRows(grid: missedGrid, legacy: 'other');
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarViewLinks,
+          filterLink(calendar, overview).encode(),
+        );
+        final before = await filterRows();
+        statements.reset();
+
+        final written = await settings.setFilterGroupOverviewFilters(
+          const CalendarGridFilters(
+            hiddenCategoryIds: {'c0'},
+            hideEnded: true,
+            // The Overview has no layer of its own: these never land.
+            showFasting: false,
+            panelShowsAll: false,
+          ),
+        );
+
+        const expected = CalendarGridFilters(
+          hiddenCategoryIds: {'c0'},
+          hideEnded: true,
+          showHolidays: false,
+          panelShowsAll: true,
+        );
+        expect(written, expected);
+        expect(await settings.getCalendarGridFilters(), expected);
+        expect(writesOf(SettingsKeys.calendarOverviewFilters), isEmpty);
+        expect(writesOf(SettingsKeys.calendarOverviewCategories), isEmpty);
+        final after = await filterRows();
+        expect(
+          after[SettingsKeys.calendarOverviewFilters],
+          before[SettingsKeys.calendarOverviewFilters],
+        );
+      });
+
+      test('a write the stored links no longer call for writes nothing and '
+          'answers null', () async {
+        await storeRows(grid: missedGrid);
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarViewLinks,
+          filterLink(overview, report).encode(),
+        );
+        final before = await filterRows();
+        statements.reset();
+
+        final written = await settings.setFilterGroupOverviewFilters(
+          const CalendarGridFilters(hiddenCategoryIds: {'c0'}),
+        );
+
+        expect(written, isNull);
+        expect(await filterRows(), before);
+        expect(statements.captured.where((s) => !s.isSelect), isEmpty);
+      });
+
+      test('a write and a link edit that removes the link, issued back to '
+          'back: the edit plans over the row the write landed', () async {
+        await storeRows(grid: missedGrid);
+        await settings.setCalendarViewLinks(
+          filterLink(calendar, overview),
+          startWith: calendar,
+        );
+        const picked = CalendarGridFilters(hiddenCategoryIds: {'c0'});
+
+        final write = settings.setFilterGroupOverviewFilters(picked);
+        final edit = settings.setCalendarViewLinks(CalendarViewLinks.none);
+        await write;
+        final plan = await edit;
+
+        expect(plan!.overview, picked);
+        expect((await settings.getCalendarOverviewSettings()).filters, picked);
+        expect(
+          await settings.setFilterGroupOverviewFilters(
+            const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+          ),
+          isNull,
+          reason: 'a filter still owed after the edit never reaches the row',
+        );
+        expect((await settings.getCalendarGridFilters()).hiddenCategoryIds, {
+          'c0',
+        });
+      });
+    });
+
     test('calendar_overview_categories is never written', () async {
       await storeRows(overviewRow: null, legacy: 'other,gym');
       statements.reset();

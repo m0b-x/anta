@@ -40,9 +40,10 @@ mixin _OverviewLoading on _OverviewControls {
     _palette = loaded.palette;
     // A stored row, `{}` included, is the filter. While it is absent the old
     // list is converted, once (D9); an empty one is no filter and writes
-    // nothing.
+    // nothing. In the Calendar's filter group the row is the Calendar's,
+    // never absent.
     if (loaded.filters case final stored?) {
-      _takeStored(stored);
+      _takeStored(stored, followsCalendar: loaded.followsCalendar);
     } else {
       final legacy = loaded.legacyCategoryIds;
       _takeList(
