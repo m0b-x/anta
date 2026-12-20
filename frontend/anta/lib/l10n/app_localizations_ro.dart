@@ -15131,4 +15131,119 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get reportDetailEmptyNameless => 'Nimic în această perioadă.';
+
+  @override
+  String get linkedViewsTitle => 'Vizualizări legate';
+
+  @override
+  String get linkedViewsDescription =>
+      'Filtre sau perioadă comune pentru paginile calendarului';
+
+  @override
+  String get linkedViewsSection => 'Legături';
+
+  @override
+  String get linkedViewsIntro =>
+      'Paginile legate au în comun filtrele, perioada sau ambele. O schimbare pe o pagină se vede și pe cealaltă.';
+
+  @override
+  String linkPair(String first, String second) {
+    return '$first și $second';
+  }
+
+  @override
+  String get linkPartFilters => 'Filtre';
+
+  @override
+  String get linkPartPeriod => 'Perioadă';
+
+  @override
+  String get linkPartsBoth => 'Filtre · Perioadă';
+
+  @override
+  String get linkPartFiltersInline => 'filtre';
+
+  @override
+  String get linkPartPeriodInline => 'perioadă';
+
+  @override
+  String get linkPartsBothInline => 'filtre și perioadă';
+
+  @override
+  String get linkedViewsAdd => 'Adaugă o legătură';
+
+  @override
+  String get linkedViewsAllLinked => 'Toate perechile de pagini sunt legate.';
+
+  @override
+  String get linkSheetNew => 'Legătură nouă';
+
+  @override
+  String get linkSheetEdit => 'Editează legătura';
+
+  @override
+  String get linkSheetPages => 'Pagini';
+
+  @override
+  String get linkSheetPickTwo => 'Alege două pagini.';
+
+  @override
+  String get linkSheetPickOne => 'Mai alege o pagină.';
+
+  @override
+  String get linkSheetPickPart => 'Bifează Filtre sau Perioadă.';
+
+  @override
+  String linkSheetAlreadyLinked(String page, String pages) {
+    return 'Deja legate cu $page: $pages.';
+  }
+
+  @override
+  String linkSheetLinkedWithAll(String pages) {
+    return 'Deja legate cu toate paginile: $pages.';
+  }
+
+  @override
+  String get linkSheetTwoPages => 'O legătură unește două pagini.';
+
+  @override
+  String get linkSheetShare => 'În comun';
+
+  @override
+  String get linkSheetBothWays =>
+      'O schimbare pe o pagină se vede și pe cealaltă.';
+
+  @override
+  String get linkSheetChecksPeriodOnly =>
+      'Verificări are în comun doar perioada.';
+
+  @override
+  String get linkSheetNoOtherPage => 'Nicio altă pagină nu se alătură.';
+
+  @override
+  String linkSheetAlsoJoins(String pages) {
+    return 'Leagă și $pages.';
+  }
+
+  @override
+  String linkSheetJoinedPage(String page, String parts) {
+    return '$page ($parts)';
+  }
+
+  @override
+  String get linkSheetStartWith => 'Preia filtrele de la';
+
+  @override
+  String get linkSheetNoFilters => 'Fără filtre';
+
+  @override
+  String get linkSheetRemove => 'Elimină legătura';
+
+  @override
+  String get linkRemoveConfirmTitle => 'Elimini această legătură?';
+
+  @override
+  String linkRemoveConfirmBody(String pair) {
+    return '$pair nu mai sunt legate. Fiecare pagină păstrează ce arată acum.';
+  }
 }

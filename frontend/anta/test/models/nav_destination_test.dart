@@ -353,6 +353,7 @@ void main() {
           'calendarChecks',
           'chart',
           'charts',
+          'linkedViews',
         ]);
       },
     );

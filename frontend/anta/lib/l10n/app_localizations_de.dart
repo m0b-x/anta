@@ -14784,4 +14784,119 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get reportDetailEmptyNameless => 'In diesem Zeitraum nichts.';
+
+  @override
+  String get linkedViewsTitle => 'Verknüpfte Ansichten';
+
+  @override
+  String get linkedViewsDescription =>
+      'Gemeinsame Filter oder Zeitraum für Kalenderseiten';
+
+  @override
+  String get linkedViewsSection => 'Verknüpfungen';
+
+  @override
+  String get linkedViewsIntro =>
+      'Verknüpfte Seiten haben dieselben Filter, denselben Zeitraum oder beides. Eine Änderung auf einer Seite zeigt sich auf der anderen.';
+
+  @override
+  String linkPair(String first, String second) {
+    return '$first und $second';
+  }
+
+  @override
+  String get linkPartFilters => 'Filter';
+
+  @override
+  String get linkPartPeriod => 'Zeitraum';
+
+  @override
+  String get linkPartsBoth => 'Filter · Zeitraum';
+
+  @override
+  String get linkPartFiltersInline => 'Filter';
+
+  @override
+  String get linkPartPeriodInline => 'Zeitraum';
+
+  @override
+  String get linkPartsBothInline => 'Filter und Zeitraum';
+
+  @override
+  String get linkedViewsAdd => 'Verknüpfung hinzufügen';
+
+  @override
+  String get linkedViewsAllLinked => 'Alle Seitenpaare sind verknüpft.';
+
+  @override
+  String get linkSheetNew => 'Neue Verknüpfung';
+
+  @override
+  String get linkSheetEdit => 'Verknüpfung bearbeiten';
+
+  @override
+  String get linkSheetPages => 'Seiten';
+
+  @override
+  String get linkSheetPickTwo => 'Wähle zwei Seiten.';
+
+  @override
+  String get linkSheetPickOne => 'Wähle noch eine Seite.';
+
+  @override
+  String get linkSheetPickPart => 'Wähle Filter oder Zeitraum.';
+
+  @override
+  String linkSheetAlreadyLinked(String page, String pages) {
+    return 'Schon mit $page verknüpft: $pages.';
+  }
+
+  @override
+  String linkSheetLinkedWithAll(String pages) {
+    return 'Schon mit allen Seiten verknüpft: $pages.';
+  }
+
+  @override
+  String get linkSheetTwoPages => 'Eine Verknüpfung verbindet zwei Seiten.';
+
+  @override
+  String get linkSheetShare => 'Gemeinsam';
+
+  @override
+  String get linkSheetBothWays =>
+      'Eine Änderung auf einer Seite zeigt sich auf der anderen.';
+
+  @override
+  String get linkSheetChecksPeriodOnly =>
+      'Checks hat nur den Zeitraum gemeinsam.';
+
+  @override
+  String get linkSheetNoOtherPage => 'Keine weitere Seite kommt dazu.';
+
+  @override
+  String linkSheetAlsoJoins(String pages) {
+    return 'Verbindet auch $pages.';
+  }
+
+  @override
+  String linkSheetJoinedPage(String page, String parts) {
+    return '$page ($parts)';
+  }
+
+  @override
+  String get linkSheetStartWith => 'Filter übernehmen von';
+
+  @override
+  String get linkSheetNoFilters => 'Keine Filter';
+
+  @override
+  String get linkSheetRemove => 'Verknüpfung entfernen';
+
+  @override
+  String get linkRemoveConfirmTitle => 'Diese Verknüpfung entfernen?';
+
+  @override
+  String linkRemoveConfirmBody(String pair) {
+    return '$pair sind nicht mehr verknüpft. Jede Seite behält, was sie gerade zeigt.';
+  }
 }

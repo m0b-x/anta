@@ -13,6 +13,7 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/fasting_schedule.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/pages/calendar_report_settings_page.dart';
 import 'package:anta/pages/calendar_settings_page.dart';
 import 'package:anta/pages/fasting_settings_page.dart';
@@ -28,7 +29,8 @@ import 'support/page_route_recorder.dart';
 /// traditions on, on one line, or "Off", it opens Fasting settings stamped,
 /// and it reads the traditions back when that page pops — the fasting rows
 /// themselves are `fasting_settings_page_test.dart`'s. The Report cards row
-/// beside it (W) has its cases at the end: its words, its id, its push.
+/// beside it (W) and the Linked views row after that have their cases at the
+/// end: their words, their ids, their pushes.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -311,6 +313,83 @@ void main() {
 
       expect(reportRow(), findsOneWidget);
       expect(row(), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  group('the Linked views row (§10.2)', () {
+    Finder linkedRow() => find.bySemanticsIdentifier(
+      SemanticsIds.calendarSettingsLinkedViewsOpen,
+    );
+    Finder reportRow() =>
+        find.bySemanticsIdentifier(SemanticsIds.calendarSettingsReportOpen);
+
+    testWidgets('sits right after Report cards, titled and described', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+
+      expect(linkedRow(), findsOneWidget);
+      // The next row down: its top is the Report row's bottom and a hairline.
+      expect(
+        tester.getTopLeft(linkedRow()).dy,
+        moreOrLessEquals(tester.getBottomLeft(reportRow()).dy, epsilon: 1.5),
+      );
+      for (final text in const [
+        'Linked views',
+        'Shared filters or period for calendar pages',
+      ]) {
+        expect(
+          find.descendant(of: linkedRow(), matching: find.text(text)),
+          findsOneWidget,
+          reason: text,
+        );
+      }
+      expect(
+        find.descendant(
+          of: linkedRow(),
+          matching: find.byIcon(Icons.link_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('opens Linked views, stamped', (tester) async {
+      final observer = PageRouteRecorder();
+      await pumpPage(tester, observers: [observer]);
+      observer.pushed.clear();
+
+      await tester.ensureVisible(linkedRow());
+      await tester.pump();
+      await tester.tap(linkedRow());
+      await settle(tester);
+
+      expect(
+        observer.pushed.single.settings.arguments,
+        const NavDestination(NavDestinationKind.linkedViews),
+      );
+      expect(find.byType(CalendarLinkedViewsPage), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('the page\'s search finds the row by a part\'s name', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      final field = find.descendant(
+        of: find.bySemanticsIdentifier(SemanticsIds.settingsSearch),
+        matching: find.byType(TextField),
+      );
+
+      await tester.enterText(field, 'Period');
+      await tester.pump();
+
+      expect(linkedRow(), findsOneWidget);
+      expect(reportRow(), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });

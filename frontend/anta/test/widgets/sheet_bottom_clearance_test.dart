@@ -53,6 +53,8 @@ import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/widgets/calendar_check_period_sheet.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_filter_sheet.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/widgets/calendar_link_sheet.dart';
 import 'package:anta/services/category_service.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/models/category_profile.dart';
@@ -1242,6 +1244,43 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.digestSheetClose));
     await tester.pumpAndSettle();
     expect(find.byType(DigestEditorSheet), findsNothing);
+  });
+
+  Future<CalendarLinkSheetResult?> openLinkSheet(BuildContext context) =>
+      CalendarLinkSheet.show(
+        context,
+        links: CalendarViewLinks.none,
+        filters: (
+          grid: const CalendarGridFilters(),
+          overview: const CalendarGridFilters(),
+          overviewLegacy: const <String>{},
+          report: const <String>{},
+        ),
+        categoriesReady: () async {},
+      );
+
+  testWidgets('the link sheet clears the navigation bar', (tester) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openLinkSheet);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+  });
+
+  testWidgets('the link sheet keeps its header when the keyboard is taller '
+      'than the sheet', (tester) async {
+    sizeSurfaceWithTallKeyboard(tester);
+    await openFrom(tester, openLinkSheet);
+
+    final box = tester.getSize(find.byType(CalendarLinkSheet));
+    expect(box.height, surface.height * 0.92);
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.linkSheetSave),
+      findsOneWidget,
+    );
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.linkSheetClose));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarLinkSheet), findsNothing);
   });
 
   Future<CalendarCheckEditorResult?> openCheckEditor(BuildContext context) =>

@@ -21322,6 +21322,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing in this period.'**
   String get reportDetailEmptyNameless;
+
+  /// Title of the settings page that lists the links between the calendar's pages, and of its row on Calendar settings
+  ///
+  /// In en, this message translates to:
+  /// **'Linked views'**
+  String get linkedViewsTitle;
+
+  /// Calendar settings: the second line of the row that opens Linked views
+  ///
+  /// In en, this message translates to:
+  /// **'Shared filters or period for calendar pages'**
+  String get linkedViewsDescription;
+
+  /// Linked views page: the header of the one section, which lists the links
+  ///
+  /// In en, this message translates to:
+  /// **'Links'**
+  String get linkedViewsSection;
+
+  /// Linked views page: the line above the links saying what a link does
+  ///
+  /// In en, this message translates to:
+  /// **'Linked pages share their filters, their period or both. A change on either page shows on the other.'**
+  String get linkedViewsIntro;
+
+  /// The name of a link between two calendar pages, or the last two pages of a list
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {second}'**
+  String linkPair(String first, String second);
+
+  /// Linked views page: a link row's second line when the two pages share only their filters
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get linkPartFilters;
+
+  /// Linked views page: a link row's second line when the two pages share only their period
+  ///
+  /// In en, this message translates to:
+  /// **'Period'**
+  String get linkPartPeriod;
+
+  /// Linked views page: a link row's second line when the two pages share both
+  ///
+  /// In en, this message translates to:
+  /// **'Filters · Period'**
+  String get linkPartsBoth;
+
+  /// Link sheet: what a page shares, inside a sentence — Also joins Report (filters)
+  ///
+  /// In en, this message translates to:
+  /// **'filters'**
+  String get linkPartFiltersInline;
+
+  /// Link sheet: what a page shares, inside a sentence — Also joins Checks (period)
+  ///
+  /// In en, this message translates to:
+  /// **'period'**
+  String get linkPartPeriodInline;
+
+  /// Link sheet: what a page shares, inside a sentence, when it is both parts
+  ///
+  /// In en, this message translates to:
+  /// **'filters and period'**
+  String get linkPartsBothInline;
+
+  /// Linked views page: the row that opens the sheet for a new link
+  ///
+  /// In en, this message translates to:
+  /// **'Add link'**
+  String get linkedViewsAdd;
+
+  /// Linked views page: why Add link is disabled once every pair of pages has a link
+  ///
+  /// In en, this message translates to:
+  /// **'Every pair of pages is linked.'**
+  String get linkedViewsAllLinked;
+
+  /// Title of the link sheet when it makes a new link
+  ///
+  /// In en, this message translates to:
+  /// **'New link'**
+  String get linkSheetNew;
+
+  /// Title of the link sheet when it edits a link
+  ///
+  /// In en, this message translates to:
+  /// **'Edit link'**
+  String get linkSheetEdit;
+
+  /// Link sheet: the label over the four pages to pick two of
+  ///
+  /// In en, this message translates to:
+  /// **'Pages'**
+  String get linkSheetPages;
+
+  /// Link sheet: the caption under the pages while none is ticked, and what Save waits for
+  ///
+  /// In en, this message translates to:
+  /// **'Pick two pages.'**
+  String get linkSheetPickTwo;
+
+  /// Link sheet: the caption under the pages while one is ticked, and what Save waits for
+  ///
+  /// In en, this message translates to:
+  /// **'Pick one more page.'**
+  String get linkSheetPickOne;
+
+  /// Link sheet: the caption under the parts while none is ticked, and what Save waits for
+  ///
+  /// In en, this message translates to:
+  /// **'Tick Filters or Period.'**
+  String get linkSheetPickPart;
+
+  /// Link sheet: the caption under the pages when the ticked page is already linked with the disabled ones
+  ///
+  /// In en, this message translates to:
+  /// **'Linked with {page} already: {pages}.'**
+  String linkSheetAlreadyLinked(String page, String pages);
+
+  /// Link sheet: the caption under the pages when a page is disabled because it is linked with every other page
+  ///
+  /// In en, this message translates to:
+  /// **'Linked with every page already: {pages}.'**
+  String linkSheetLinkedWithAll(String pages);
+
+  /// Link sheet: the caption under the pages once two are ticked
+  ///
+  /// In en, this message translates to:
+  /// **'A link joins two pages.'**
+  String get linkSheetTwoPages;
+
+  /// Link sheet: the label over Filters and Period, what the two pages have in common (not cloud sharing)
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get linkSheetShare;
+
+  /// Link sheet: the caption under the parts while fewer than two pages are picked
+  ///
+  /// In en, this message translates to:
+  /// **'A change on either page shows on the other.'**
+  String get linkSheetBothWays;
+
+  /// Link sheet: why Filters is disabled while Checks is one of the two pages
+  ///
+  /// In en, this message translates to:
+  /// **'Checks shares the period only.'**
+  String get linkSheetChecksPeriodOnly;
+
+  /// Link sheet: the caption under the parts when the link joins no page beyond its two
+  ///
+  /// In en, this message translates to:
+  /// **'No other page joins.'**
+  String get linkSheetNoOtherPage;
+
+  /// Link sheet: the pages the link joins through another link, each with what it shares
+  ///
+  /// In en, this message translates to:
+  /// **'Also joins {pages}.'**
+  String linkSheetAlsoJoins(String pages);
+
+  /// Link sheet: one page in the Also joins list with what it shares
+  ///
+  /// In en, this message translates to:
+  /// **'{page} ({parts})'**
+  String linkSheetJoinedPage(String page, String parts);
+
+  /// Link sheet: the label over the pages whose filters the joined pages start with, shown when they differ
+  ///
+  /// In en, this message translates to:
+  /// **'Start with the filters of'**
+  String get linkSheetStartWith;
+
+  /// Link sheet: a Start with row's second line when that side narrows nothing
+  ///
+  /// In en, this message translates to:
+  /// **'No filters'**
+  String get linkSheetNoFilters;
+
+  /// Link sheet: the row that removes the link being edited
+  ///
+  /// In en, this message translates to:
+  /// **'Remove link'**
+  String get linkSheetRemove;
+
+  /// Title of the dialog that confirms removing a link
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this link?'**
+  String get linkRemoveConfirmTitle;
+
+  /// Body of the dialog that confirms removing a link
+  ///
+  /// In en, this message translates to:
+  /// **'{pair} stop sharing. Each page keeps what it shows now.'**
+  String linkRemoveConfirmBody(String pair);
 }
 
 class _AppLocalizationsDelegate

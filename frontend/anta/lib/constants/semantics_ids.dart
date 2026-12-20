@@ -261,6 +261,9 @@ abstract final class SemanticsIds {
   /// The Report cards settings page's bar title.
   static const String settingsBarReportCards = 'settings-bar-report-cards';
 
+  /// The Linked views settings page's bar title.
+  static const String settingsBarLinkedViews = 'settings-bar-linked-views';
+
   /// Markdown shortcuts' bar title.
   static const String settingsBarMarkdown = 'settings-bar-markdown';
 
@@ -859,6 +862,41 @@ abstract final class SemanticsIds {
 
   /// The Report cards page's reset to the default order, every card on.
   static const String reportCardsReset = 'report-cards-reset';
+
+  /// Calendar settings' row that opens Linked views
+  /// (`docs/calendar-linked-views-roadmap.md` §10.2).
+  static const String calendarSettingsLinkedViewsOpen =
+      'calendar-settings-linked-views-open';
+
+  /// Linked views' Add link, and a link's row by its two `CalendarViewPage`
+  /// names in enum order: `linked-views-link-calendar-overview`, …
+  static const String linkedViewsAdd = 'linked-views-add';
+  static String linkedViewsLink(String pair) => 'linked-views-link-$pair';
+
+  /// The link sheet's ✕, Save and scrolling body — a container, so a flow's
+  /// `scroll-to … --in id:link-sheet-body` swipes the rows, not the header.
+  static const String linkSheetClose = 'link-sheet-close';
+  static const String linkSheetSave = 'link-sheet-save';
+  static const String linkSheetBody = 'link-sheet-body';
+
+  /// A new link's page row by its `CalendarViewPage` name
+  /// (`link-sheet-page-report`), the caption under the four, and the read
+  /// row that names an edited link's pair in their place.
+  static String linkSheetPage(String page) => 'link-sheet-page-$page';
+  static const String linkSheetPagesCaption = 'link-sheet-pages-caption';
+  static const String linkSheetPair = 'link-sheet-pair';
+
+  /// The two parts, the caption under them, and a Start-with row by the
+  /// page that names its side — the first of its pages in enum order.
+  static const String linkSheetShareFilters = 'link-sheet-share-filters';
+  static const String linkSheetSharePeriod = 'link-sheet-share-period';
+  static const String linkSheetShareCaption = 'link-sheet-share-caption';
+  static String linkSheetStartWith(String page) =>
+      'link-sheet-start-with-$page';
+
+  /// An edited link's Remove link and its confirm's button.
+  static const String linkSheetRemove = 'link-sheet-remove';
+  static const String linkSheetRemoveConfirm = 'link-sheet-remove-confirm';
 
   /// Calendar settings' rows that had no id (D13): the holiday set's
   /// row, the filter chips switch, the description-limit slider and

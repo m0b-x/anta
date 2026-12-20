@@ -14687,4 +14687,117 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reportDetailEmptyNameless => 'Nothing in this period.';
+
+  @override
+  String get linkedViewsTitle => 'Linked views';
+
+  @override
+  String get linkedViewsDescription =>
+      'Shared filters or period for calendar pages';
+
+  @override
+  String get linkedViewsSection => 'Links';
+
+  @override
+  String get linkedViewsIntro =>
+      'Linked pages share their filters, their period or both. A change on either page shows on the other.';
+
+  @override
+  String linkPair(String first, String second) {
+    return '$first and $second';
+  }
+
+  @override
+  String get linkPartFilters => 'Filters';
+
+  @override
+  String get linkPartPeriod => 'Period';
+
+  @override
+  String get linkPartsBoth => 'Filters · Period';
+
+  @override
+  String get linkPartFiltersInline => 'filters';
+
+  @override
+  String get linkPartPeriodInline => 'period';
+
+  @override
+  String get linkPartsBothInline => 'filters and period';
+
+  @override
+  String get linkedViewsAdd => 'Add link';
+
+  @override
+  String get linkedViewsAllLinked => 'Every pair of pages is linked.';
+
+  @override
+  String get linkSheetNew => 'New link';
+
+  @override
+  String get linkSheetEdit => 'Edit link';
+
+  @override
+  String get linkSheetPages => 'Pages';
+
+  @override
+  String get linkSheetPickTwo => 'Pick two pages.';
+
+  @override
+  String get linkSheetPickOne => 'Pick one more page.';
+
+  @override
+  String get linkSheetPickPart => 'Tick Filters or Period.';
+
+  @override
+  String linkSheetAlreadyLinked(String page, String pages) {
+    return 'Linked with $page already: $pages.';
+  }
+
+  @override
+  String linkSheetLinkedWithAll(String pages) {
+    return 'Linked with every page already: $pages.';
+  }
+
+  @override
+  String get linkSheetTwoPages => 'A link joins two pages.';
+
+  @override
+  String get linkSheetShare => 'Share';
+
+  @override
+  String get linkSheetBothWays => 'A change on either page shows on the other.';
+
+  @override
+  String get linkSheetChecksPeriodOnly => 'Checks shares the period only.';
+
+  @override
+  String get linkSheetNoOtherPage => 'No other page joins.';
+
+  @override
+  String linkSheetAlsoJoins(String pages) {
+    return 'Also joins $pages.';
+  }
+
+  @override
+  String linkSheetJoinedPage(String page, String parts) {
+    return '$page ($parts)';
+  }
+
+  @override
+  String get linkSheetStartWith => 'Start with the filters of';
+
+  @override
+  String get linkSheetNoFilters => 'No filters';
+
+  @override
+  String get linkSheetRemove => 'Remove link';
+
+  @override
+  String get linkRemoveConfirmTitle => 'Remove this link?';
+
+  @override
+  String linkRemoveConfirmBody(String pair) {
+    return '$pair stop sharing. Each page keeps what it shows now.';
+  }
 }
