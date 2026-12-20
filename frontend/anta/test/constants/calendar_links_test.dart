@@ -282,6 +282,14 @@ void main() {
       expect(CalendarLinks.dateOf(calendar), isNull);
       expect(CalendarLinks.stampOf(calendar), 0);
       expect(CalendarLinks.epoch, epoch);
+
+      // What the page did unlinked lived in its follower alone, and Today
+      // cleared it: a period link made now starts from nobody's date
+      // (§4.3, rule 3), not from the day tapped before Today.
+      CalendarLinks.configure(calendarAndOverview);
+      expect(page.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(calendar), isNull);
+      expect(CalendarLinks.stampOf(calendar), 0);
     });
 
     test('A page with no period link reports nothing and adopts nothing: a '
@@ -297,6 +305,17 @@ void main() {
 
       expect(CalendarLinks.dateOf(calendar), isNull);
       expect(follow(overview).arrive(), const LinkedDateStay());
+
+      // The move was remembered, not told: a period link made now starts
+      // from the month the page was moved to (§4.3, rule 3).
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, overview, filters: true, period: true),
+        ]),
+      );
+      expect(page.arrive(), const LinkedDateStay());
+      expect(CalendarLinks.dateOf(calendar), day(2027, 3, 19));
+      expect(follow(overview).arrive(), LinkedDateAdopt(day(2027, 3, 19)));
     });
 
     test('A fresh page opens, nobody moved the date: its own stored '

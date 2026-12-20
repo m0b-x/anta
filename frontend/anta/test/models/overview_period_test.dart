@@ -109,6 +109,77 @@ void main() {
     });
   });
 
+  group('naturalSpan', () {
+    test('a week, a month and a year are whole units, never loose', () {
+      expect(
+        OverviewWeekPeriod(
+          DateTime.utc(2026, 10, 5),
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: DateTime.utc(2026, 10, 5),
+          last: DateTime.utc(2026, 10, 11),
+          loose: false,
+        ),
+      );
+      expect(
+        const OverviewMonthPeriod(
+          2024,
+          2,
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: DateTime.utc(2024, 2, 1),
+          last: DateTime.utc(2024, 2, 29),
+          loose: false,
+        ),
+      );
+      expect(
+        const OverviewYearPeriod(
+          2024,
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: DateTime.utc(2024, 1, 1),
+          last: DateTime.utc(2024, 12, 31),
+          loose: false,
+        ),
+      );
+    });
+
+    test('a week over the calendar\'s first day keeps its natural bounds, '
+        'where resolve clamps them (D21 reads the kind from the shape)', () {
+      final week = OverviewWeekPeriod(DateTime.utc(1899, 12, 25));
+      expect(week.naturalSpan(today: today, yearBounds: bounds), (
+        first: DateTime.utc(1899, 12, 25),
+        last: DateTime.utc(1899, 12, 31),
+        loose: false,
+      ));
+      expect(
+        week.resolve(today: today, yearBounds: bounds).start,
+        CalendarBounds.earliest,
+      );
+    });
+
+    test('a rolling or custom span is loose, over the days it resolves '
+        'to', () {
+      expect(
+        const OverviewRollingPeriod(
+          OverviewRollingPreset.last90Days,
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (first: DateTime.utc(2026, 7, 14), last: today, loose: true),
+      );
+      expect(
+        OverviewCustomPeriod(
+          DateTime.utc(1850, 1, 1),
+          DateTime.utc(2026, 1, 16),
+        ).naturalSpan(today: today, yearBounds: bounds),
+        (
+          first: CalendarBounds.earliest,
+          last: DateTime.utc(2026, 1, 16),
+          loose: true,
+        ),
+      );
+    });
+  });
+
   group('the Period menu', () {
     test('menuValue names the year, the preset or the span', () {
       expect(const OverviewYearPeriod(2026).menuValue(en), '2026');

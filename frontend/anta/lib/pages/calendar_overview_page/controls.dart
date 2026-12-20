@@ -249,11 +249,13 @@ mixin _OverviewControls on _OverviewLinkedDate {
   }
 
   /// The ⋮ menu's List options. It speaks no list, so unlike the Filter
-  /// button it never waits for the catalogue. It does wait while the Filters
-  /// sheet holds [_sheetGuard] on its way up ([_openFilter]), or it would
-  /// open under that sheet.
+  /// button it never waits for the catalogue. It does wait for the first
+  /// settings read — a switch flipped before it would store the defaults'
+  /// other three options over the stored ones — and while the Filters sheet
+  /// holds [_sheetGuard] on its way up ([_openFilter]), or it would open
+  /// under that sheet.
   void _openOptions() {
-    if (_sheetGuard.isOpen) return;
+    if (!_settingsLoaded || _sheetGuard.isOpen) return;
     _blur();
     unawaited(
       OverviewOptionsSheet.show(
@@ -324,7 +326,12 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// sheet under this one. What the bloc emitted meanwhile was parked
   /// ([_onStateChanged]) and is adopted at the end, as after a row's trip.
   Future<void> _openFilter() async {
-    if (_shownList == null || _heldList != null || _pickerOpen) return;
+    if (!_settingsLoaded ||
+        _shownList == null ||
+        _heldList != null ||
+        _pickerOpen) {
+      return;
+    }
     _pickerOpen = true;
     final CalendarGridFilters? picked;
     try {
@@ -405,10 +412,9 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// only included, so a change of Missed only alone is stored there too.
   /// [oldList] with no list held is the old list converted, which only ever
   /// writes the Overview's own row. Only a stored change counts in
-  /// [_filterChanges], which
-  /// makes a return leave alone the row another page wrote: while the page
-  /// owns its filter Missed only is not stored, and a toggle of it during the
-  /// return's read must not keep that row out.
+  /// [_filterChanges], which makes a return leave alone the row another page
+  /// wrote: while the page owns its filter Missed only is not stored, and a
+  /// toggle of it during the return's read must not keep that row out.
   ///
   /// Answers whether what the scan narrows by changed, which marks the store
   /// stale and asks for [_rebuild]. Missed only alone narrows the rows the
@@ -539,7 +545,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// the Filters sheet holds [_sheetGuard] on its way up ([_openFilter]).
   Future<void> _openViews() async {
     final shown = _shownList;
-    if (shown == null || _sheetGuard.isOpen) return;
+    if (shown == null || !_settingsLoaded || _sheetGuard.isOpen) return;
     _blur();
     // A page left open across midnight would save and update through
     // yesterday's clock — This year stored as last year's number, since the
@@ -570,9 +576,8 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// Applies [view] as the picks it holds would (D17c · A): the list on its
   /// period — which becomes the nav's home — with its options and its
   /// filter (its list's hidden set and its other axes, Missed only included:
-  /// the whole filter),
-  /// each persisted as its own pick persists, a custom span clearing the
-  /// period key per D4. The query stays as typed.
+  /// the whole filter), each persisted as its own pick persists, a custom
+  /// span clearing the period key per D4. The query stays as typed.
   void _applyView(OverviewView view) {
     if (!mounted) return;
     _listLook(

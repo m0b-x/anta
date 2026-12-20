@@ -45,10 +45,13 @@ mixin _OverviewChrome on _OverviewData {
             ),
           ),
         ),
-        // Its categories wait for the catalogue ([_shownList]), and so does a
-        // list still held for it: the sheet would know no category, and its
-        // answer would be stored over a list it never showed (§4.5).
-        onPressed: _shownList == null || held != null ? null : _openFilter,
+        // It waits for the first settings read, whose answer is the filter
+        // the sheet starts from, and for the catalogue ([_shownList]), and so
+        // does a list still held for it: the sheet would know no category,
+        // and its answer would be stored over a list it never showed (§4.5).
+        onPressed: !_settingsLoaded || _shownList == null || held != null
+            ? null
+            : _openFilter,
       ),
     );
   }
@@ -66,7 +69,12 @@ mixin _OverviewChrome on _OverviewData {
         isSelected: active != null,
         iconSize: AppBarMetrics.glyphSize,
         icon: const Icon(Icons.bookmarks_outlined),
-        onPressed: service == null || _shownList == null ? null : _openViews,
+        // It waits for the first settings read as the Filter button does: a
+        // view saved before it would hold the defaults, and one applied would
+        // be overwritten in memory by the read that lands after it.
+        onPressed: service == null || !_settingsLoaded || _shownList == null
+            ? null
+            : _openViews,
       ),
     );
   }

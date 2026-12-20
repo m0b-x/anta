@@ -255,15 +255,17 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
         if (shown == null || _calendar == null || shown.holdsToday(_today)) {
           return;
         }
-        // The group goes home (D22); this page's home is then an arrival.
-        _linkedDate.wentHome();
-        _timeframe = CheckTimeframe.holding(
+        // This page's home is an arrival.
+        final home = _timeframe = CheckTimeframe.holding(
           shown.scale,
           _today,
           weekStart: _weekStart,
         );
         _showLinked(arrival: true);
         await _fold(emit);
+        // The group goes home (D22) once the home has landed: a fold that
+        // put the old timeframe back has told nothing.
+        if (_timeframe == home) _linkedDate.wentHome();
       case ChecksDayChanged(:final today):
         _moveTo(_dayOf(today));
         await _refresh();

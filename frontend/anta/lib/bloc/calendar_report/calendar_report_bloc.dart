@@ -238,14 +238,16 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       case ReportStepped(:final direction):
         await _step(direction, emit);
       case ReportHomePressed():
-        if (_home == null || _period == _home) return;
-        // The group goes home (D22), and this page's home is an arrival: a
-        // home that is a unit not holding today, told as a step, would move
-        // the group's date into it.
-        _linkedDate.wentHome();
-        _period = _home;
+        final home = _home;
+        if (home == null || _period == home) return;
+        // This page's home is an arrival: a home that is a unit not holding
+        // today, told as a step, would move the group's date into it.
+        _period = home;
         _showLinked(arrival: true);
         await _fold(emit);
+        // The group goes home (D22) once the home has landed: a fold that
+        // put the old period back has told nothing.
+        if (_period == home) _linkedDate.wentHome();
       case ReportCategoriesPicked(:final categoryIds):
         _categoryIds = categoryIds;
         _oweToGroup(categoryIds);
@@ -384,30 +386,16 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         : period;
   }
 
-  /// Tells the follower what [_period] shows: a week, month or year by its
-  /// natural bounds — never `resolve`'s clamped ones, since D21 reads the
-  /// unit's kind from its shape — and a rolling or custom span as loose,
-  /// which reports nothing (D8). [arrival] for what the user did not move
-  /// the page to.
+  /// Tells the follower what [_period] shows ([OverviewPeriod.naturalSpan]):
+  /// a loose span reports nothing (D8). [arrival] for what the user did not
+  /// move the page to.
   void _showLinked({bool arrival = false}) {
-    final period = _period;
-    if (period == null) return;
-    final (first, last) = switch (period) {
-      OverviewWeekPeriod(:final start, :final end) => (start, end),
-      OverviewMonthPeriod(:final first, :final last) => (first, last),
-      OverviewYearPeriod(:final year) => (
-        DateTime.utc(year, 1, 1),
-        DateTime.utc(year, 12, 31),
-      ),
-      OverviewRollingPeriod() || OverviewCustomPeriod() => () {
-        final span = period.resolve(today: _today, yearBounds: _years);
-        return (span.start, span.end);
-      }(),
-    };
+    final span = _period?.naturalSpan(today: _today, yearBounds: _years);
+    if (span == null) return;
     _linkedDate.shows(
-      first,
-      last,
-      loose: period is OverviewRollingPeriod || period is OverviewCustomPeriod,
+      span.first,
+      span.last,
+      loose: span.loose,
       arrival: arrival,
     );
   }

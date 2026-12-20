@@ -510,6 +510,31 @@ void main() {
       expect(shared(), inYear(today, year - 2));
     });
 
+    testWidgets('A scroll of the Overview\'s years passes today\'s year: the '
+        'date goes home on the way and takes today\'s place in the year the '
+        'scroll lands on (D33)', (tester) async {
+      final robot = await open(tester, mode: AgendaDayListMode.year);
+      await robot.next();
+      expect(robot.navTitle, '${year + 1}');
+      expect(shared(), inYear(today, year + 1));
+      final extent = robot.yearSectionExtent;
+
+      // Back toward the older years, half a section at a time.
+      final gesture = await robot.holdYears();
+      await gesture.moveBy(Offset(0, extent / 2));
+      await tester.pump();
+      expect(robot.navTitle, '$year');
+      expect(shared(), isNull);
+
+      await gesture.moveBy(Offset(0, extent));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(robot.navTitle, '${year - 1}');
+      expect(shared(), inYear(today, year - 1));
+    });
+
     testWidgets('Year: a date arriving lands the scroll on its year, and the '
         'jump it takes is not reported', (tester) async {
       final robot = await open(tester, mode: AgendaDayListMode.year);

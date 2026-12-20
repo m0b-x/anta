@@ -1157,6 +1157,58 @@ void main() {
       expect(find.byType(OverviewOptionsSheet), findsNothing);
     });
 
+    testWidgets('until the first settings read lands, Filter and Saved views '
+        'are disabled and List options opens nothing; once it lands all '
+        'three open', (tester) async {
+      await seedView('Everything');
+      // The opening's one-statement read of the page's settings waits here.
+      final release = Completer<void>();
+      var holding = true;
+      counter.onStatement = (statement, args) {
+        if (!holding ||
+            !statement.trimLeft().toUpperCase().startsWith('SELECT') ||
+            !args.contains(SettingsKeys.calendarOverviewFilters)) {
+          return null;
+        }
+        holding = false;
+        return release.future;
+      };
+      final robot = OverviewRobot(tester);
+      await robot.open(
+        bloc: bloc,
+        importExport: importExport,
+        mode: AgendaDayListMode.list,
+        period: OverviewYearPeriod(year),
+        options: options,
+        surface: const Size(412, 915),
+      );
+      expect(holding, isFalse, reason: 'the opening is reading');
+
+      expect(robot.filterEnabled, isFalse);
+      expect(robot.viewsEnabled, isFalse);
+      // A spinner turns while the read waits, so nothing here settles.
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.calendarMore));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.overviewOptionsOpen),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(OverviewOptionsSheet), findsNothing);
+
+      release.complete();
+      await tester.pumpAndSettle();
+
+      expect(robot.filterEnabled, isTrue);
+      expect(robot.viewsEnabled, isTrue);
+      await robot.openFilter();
+      expect(robot.filterOpen, isTrue);
+      await robot.closeFilter();
+      await robot.openOptions();
+      expect(find.byType(OverviewOptionsSheet), findsOneWidget);
+    });
+
     testWidgets('List options opens under Missed only with the layer rows '
         'dimmed, and live in Year mode', (tester) async {
       final robot = await openList(tester);

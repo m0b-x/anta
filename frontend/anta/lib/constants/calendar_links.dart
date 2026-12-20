@@ -47,8 +47,8 @@ abstract final class CalendarLinks {
   static int _lastStamp = 0;
 
   /// What the pages last read from their settings, or what
-  /// `setCalendarViewLinks` last wrote: the list a link mark and the link
-  /// sheet describe.
+  /// `setCalendarViewLinks` last wrote: the list the title's menu and the
+  /// link sheet describe.
   static CalendarViewLinks get links => _links;
 
   /// Moves whenever the links change or are reset, and only then: what a

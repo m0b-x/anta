@@ -34,31 +34,15 @@ mixin _OverviewLinkedDate on _OverviewNavigation {
           arrival: arrival,
         );
       case AgendaDayListMode.list:
-        // A unit by its natural bounds, never clipped to CalendarBounds: D21
-        // reads its kind from its shape.
-        final (first, last) = switch (_period) {
-          OverviewWeekPeriod(:final start, :final end) => (start, end),
-          OverviewMonthPeriod(:final first, :final last) => (first, last),
-          OverviewYearPeriod(:final year) => (
-            DateTime.utc(year, 1, 1),
-            DateTime.utc(year, 12, 31),
-          ),
-          OverviewRollingPeriod() || OverviewCustomPeriod() => () {
-            final span = _period.resolve(today: _today, yearBounds: _years);
-            return (span.start, span.end);
-          }(),
-        };
+        final span = _period.naturalSpan(today: _today, yearBounds: _years);
         _linkedDate.shows(
-          first,
-          last,
-          loose: _isLoose(_period),
+          span.first,
+          span.last,
+          loose: span.loose,
           arrival: arrival,
         );
     }
   }
-
-  static bool _isLoose(OverviewPeriod period) =>
-      period is OverviewRollingPeriod || period is OverviewCustomPeriod;
 
   /// A change of mode is not a move (§4.3): on a page that shares a period
   /// Year or Month entered shows the unit holding the group's date, today's

@@ -66,7 +66,7 @@ mixin _CalendarLinkedDate on _CalendarNotices {
       return;
     }
     _linkedFormat = state.format;
-    _linkedSelection = _linkedDayOf(state.selectedDay);
+    _linkedSelection = EventAgenda.dateOnly(state.selectedDay);
     _focusLinked(state, day);
   }
 
@@ -138,7 +138,7 @@ mixin _CalendarLinkedDate on _CalendarNotices {
         (_linkedWeekStart != null && _linkedWeekStart != weekStart);
     _linkedFormat = state.format;
     _linkedWeekStart = weekStart;
-    final selected = _linkedDayOf(state.selectedDay);
+    final selected = EventAgenda.dateOnly(state.selectedDay);
     final selectionMoved = selected != _linkedSelection;
     _linkedSelection = selected;
     final shown = _gridUnitOf(state.focusedDay, state.format, weekStart);
@@ -156,10 +156,7 @@ mixin _CalendarLinkedDate on _CalendarNotices {
     _linkedDate.shows(shown.first, shown.last, arrival: home);
   }
 
-  static DateTime _linkedToday() => _linkedDayOf(DateTime.now());
-
-  static DateTime _linkedDayOf(DateTime day) =>
-      DateTime.utc(day.year, day.month, day.day);
+  static DateTime _linkedToday() => EventAgenda.dateOnly(DateTime.now());
 
   static bool _linkedHolds(
     ({DateTime first, DateTime last}) unit,

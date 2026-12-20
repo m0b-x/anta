@@ -359,6 +359,37 @@ void main() {
       expect(CalendarLinks.dateOf(checks), day(2026, 11, 26));
       expect(other.arrive(), LinkedDateAdopt(day(2026, 11, 26)));
     });
+
+    test('a fold that fails after Today tells nothing: the group\'s date and '
+        'stamp stay, and the next Today that lands sends the group '
+        'home', () async {
+      await settings.setCalendarViewLinks(calendarAndChecks);
+      final other = grid();
+      final service = _FailingService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      await step(bloc, -1);
+      expect(other.arrive(), LinkedDateAdopt(day(2026, 11, 26)));
+      final stamp = CalendarLinks.stampOf(checks);
+
+      service.failWith = StateError('fold');
+      bloc.add(const ChecksHomePressed());
+      await pumpEventQueue();
+      expect(shown(bloc), week(day(2026, 11, 23)));
+      expect(CalendarLinks.dateOf(checks), day(2026, 11, 26));
+      expect(CalendarLinks.stampOf(checks), stamp);
+      expect(other.arrive(), const LinkedDateStay());
+
+      service.failWith = null;
+      bloc.add(const ChecksHomePressed());
+      await pumpEventQueue();
+
+      expect(shown(bloc), thisWeek);
+      expect(CalendarLinks.dateOf(checks), isNull);
+      expect(CalendarLinks.stampOf(checks), isNot(stamp));
+      expect(other.arrive(), const LinkedDateGoHome());
+    });
   });
 
   group(

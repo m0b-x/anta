@@ -112,8 +112,10 @@ part 'calendar_overview_page/row_extent_probe.dart';
 /// grid's narrowing axes, its categories a denylist, so a category made later
 /// shows (D9 of `docs/calendar-linked-views-roadmap.md`) — the presentation,
 /// a preset period and the list's order and rows are persisted; a custom
-/// span, Missed only and the search are not, so the page never opens on a
-/// narrowing nobody remembers asking for.
+/// span and the search are not, nor is Missed only on the page's own row
+/// (D28), so the page never opens on a narrowing nobody remembers asking
+/// for. In the Calendar's filter group Missed only rides the Calendar's row,
+/// which stores it.
 class CalendarOverviewPage extends StatefulWidget {
   /// Handed every store the page resolves into, so a budget test can ask
   /// which months it holds.

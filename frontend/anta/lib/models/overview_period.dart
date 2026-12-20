@@ -85,11 +85,37 @@ sealed class OverviewPeriod extends Equatable {
       },
       OverviewCustomPeriod(:final start, :final end) => (start, end),
     };
-    final first = _clamp(start);
-    final last = _clamp(end);
+    final first = CalendarBounds.clamp(start);
+    final last = CalendarBounds.clamp(end);
     // A start past the end collapses onto the end rather than inverting the
     // span: a reader iterating start..end then lists one day, never none.
     return (start: last.isBefore(first) ? last : first, end: last);
+  }
+
+  /// What a linked page tells the shared date this period shows
+  /// (`LinkedDateFollower.shows`): a week, month or year by its natural
+  /// bounds — never [resolve]'s clamped ones, since D21 reads a unit's kind
+  /// from its shape — and a rolling or custom span by the days it resolves
+  /// to, [loose] since no date can hold it (D8).
+  ({DateTime first, DateTime last, bool loose}) naturalSpan({
+    required DateTime today,
+    required AgendaYearBounds yearBounds,
+  }) {
+    switch (this) {
+      case OverviewWeekPeriod(:final start, :final end):
+        return (first: start, last: end, loose: false);
+      case OverviewMonthPeriod(:final first, :final last):
+        return (first: first, last: last, loose: false);
+      case OverviewYearPeriod(:final year):
+        return (
+          first: DateTime.utc(year, 1, 1),
+          last: DateTime.utc(year, 12, 31),
+          loose: false,
+        );
+      case OverviewRollingPeriod() || OverviewCustomPeriod():
+        final span = resolve(today: today, yearBounds: yearBounds);
+        return (first: span.start, last: span.end, loose: true);
+    }
   }
 
   /// The neighbouring period one step back (`direction < 0`) or forward, or
@@ -173,8 +199,6 @@ sealed class OverviewPeriod extends Equatable {
     return day.isAfter(high) ? high : day;
   }
 
-  static DateTime _clamp(DateTime day) => CalendarBounds.clamp(day);
-
   /// How the nav title's Period menu and a saved view's caption name the
   /// period: a week's span and a custom one in the Dates sheet's grammar, a
   /// month as Month mode's nav names it, the year's number, or the preset's
@@ -184,8 +208,8 @@ sealed class OverviewPeriod extends Equatable {
     // last day names only the days the list can show.
     OverviewWeekPeriod(:final start, :final end) => dateSpanLabel(
       l10n,
-      _clamp(start),
-      _clamp(end),
+      CalendarBounds.clamp(start),
+      CalendarBounds.clamp(end),
     ),
     OverviewMonthPeriod(:final year, :final month) => DateFormat.yMMMM(
       l10n.localeName,

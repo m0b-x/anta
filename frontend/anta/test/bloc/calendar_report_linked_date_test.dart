@@ -684,6 +684,38 @@ void main() {
       expect(CalendarLinks.dateOf(report), DateTime.utc(2027, 3, 30));
     });
 
+    test('a fold that fails after Today tells nothing: the group\'s date and '
+        'stamp stay, and the next Today that lands sends the group '
+        'home', () async {
+      await settings.setCalendarViewLinks(calendarAndReport);
+      final other = grid();
+      final service = _FailingReportService();
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      bloc.add(const ReportStepped(1));
+      await pumpEventQueue();
+      expect(other.arrive(), LinkedDateAdopt(DateTime.utc(2026, 11, 30)));
+      final stamp = CalendarLinks.stampOf(report);
+
+      service.failWith = StateError('fold');
+      bloc.add(const ReportHomePressed());
+      await pumpEventQueue();
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 11));
+      expect(CalendarLinks.dateOf(report), DateTime.utc(2026, 11, 30));
+      expect(CalendarLinks.stampOf(report), stamp);
+      expect(other.arrive(), const LinkedDateStay());
+
+      service.failWith = null;
+      bloc.add(const ReportHomePressed());
+      await pumpEventQueue();
+
+      expect(ready(bloc).period, const OverviewMonthPeriod(2026, 10));
+      expect(CalendarLinks.dateOf(report), isNull);
+      expect(CalendarLinks.stampOf(report), isNot(stamp));
+      expect(other.arrive(), const LinkedDateGoHome());
+    });
+
     test('revealed before the calendar has loaded, nothing is asked: the '
         'adoption is still there for the next reveal', () async {
       await settings.setCalendarViewLinks(calendarAndReport);

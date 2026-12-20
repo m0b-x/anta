@@ -46,6 +46,20 @@ const List<String> _filterGroupKeys = [
   SettingsKeys.calendarOverviewCategories,
 ];
 
+/// The Overview's own filter row as it stores it; null only while the row
+/// is absent, when the old list is still to be converted.
+CalendarGridFilters? _decodeOverviewFilters(Map<String, String> values) =>
+    switch (values[SettingsKeys.calendarOverviewFilters]) {
+      null => null,
+      final raw => CalendarGridFilters.decode(raw).overviewStored,
+    };
+
+/// The Overview's old allowlist, read for its one conversion alone.
+Set<String> _decodeOverviewLegacyCategories(Map<String, String> values) =>
+    UpcomingAgendaFilters.decodeCategories(
+      values[SettingsKeys.calendarOverviewCategories] ?? '',
+    );
+
 /// The filter group the Report counts by under [links], or null while no
 /// filter link joins it. The owner's row decodes as the owner's own read
 /// does it: the Calendar's whole, the Overview's as it stores it.
@@ -58,11 +72,17 @@ ReportFilterGroup? _decodeReportFilterGroup(
   return _filterGroupOf(links.filterOwnerOf(report), values);
 }
 
-/// The rows a link edit plans over ([CalendarLinkEdit.plan]): the links,
-/// every row a filter group's filter can be in, and the Report's own list.
-const List<String> _calendarLinkKeys = [
+/// The rows an edit of a filter group's filter reads: the links, which name
+/// the group's owner, and every row its filter can be in.
+const List<String> _filterGroupEditKeys = [
   SettingsKeys.calendarViewLinks,
   ..._filterGroupKeys,
+];
+
+/// The rows a link edit plans over ([CalendarLinkEdit.plan]): a filter
+/// group edit's, and the Report's own list.
+const List<String> _calendarLinkKeys = [
+  ..._filterGroupEditKeys,
   SettingsKeys.reportCategoryIds,
 ];
 
@@ -73,13 +93,8 @@ const List<String> _calendarLinkKeys = [
   links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
   filters: (
     grid: CalendarGridFilters.decode(values[SettingsKeys.calendarGridFilters]),
-    overview: switch (values[SettingsKeys.calendarOverviewFilters]) {
-      null => null,
-      final raw => CalendarGridFilters.decode(raw).overviewStored,
-    },
-    overviewLegacy: UpcomingAgendaFilters.decodeCategories(
-      values[SettingsKeys.calendarOverviewCategories] ?? '',
-    ),
+    overview: _decodeOverviewFilters(values),
+    overviewLegacy: _decodeOverviewLegacyCategories(values),
     report: UpcomingAgendaFilters.decodeCategories(
       values[SettingsKeys.reportCategoryIds] ?? '',
     ),
@@ -101,13 +116,8 @@ ReportFilterGroup _filterGroupOf(
   }
   return (
     owner: owner,
-    filters: switch (values[SettingsKeys.calendarOverviewFilters]) {
-      null => null,
-      final raw => CalendarGridFilters.decode(raw).overviewStored,
-    },
-    legacyCategoryIds: UpcomingAgendaFilters.decodeCategories(
-      values[SettingsKeys.calendarOverviewCategories] ?? '',
-    ),
+    filters: _decodeOverviewFilters(values),
+    legacyCategoryIds: _decodeOverviewLegacyCategories(values),
   );
 }
 
@@ -213,17 +223,12 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       palette: _decodeColorPalette(values[SettingsKeys.markdownCustomColors]),
       legacyCategoryIds: followsCalendar
           ? const <String>{}
-          : UpcomingAgendaFilters.decodeCategories(
-              values[SettingsKeys.calendarOverviewCategories] ?? '',
-            ),
+          : _decodeOverviewLegacyCategories(values),
       filters: followsCalendar
           ? CalendarGridFilters.decode(
               values[SettingsKeys.calendarGridFilters],
             ).narrowingAxes
-          : switch (values[SettingsKeys.calendarOverviewFilters]) {
-              null => null,
-              final raw => CalendarGridFilters.decode(raw).overviewStored,
-            },
+          : _decodeOverviewFilters(values),
       followsCalendar: followsCalendar,
       mode: AgendaDayListMode.fromName(
         values[SettingsKeys.calendarOverviewMode] ??
@@ -427,10 +432,9 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     Set<String> categoryIds,
   ) {
     return _runFilterGroupEdit(() async {
-      final values = await _db.userSettingsDao.getValuesFor(const [
-        SettingsKeys.calendarViewLinks,
-        ..._filterGroupKeys,
-      ]);
+      final values = await _db.userSettingsDao.getValuesFor(
+        _filterGroupEditKeys,
+      );
       final stored = _decodeReportFilterGroup(
         values,
         CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),

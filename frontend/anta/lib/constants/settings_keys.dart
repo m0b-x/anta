@@ -264,8 +264,11 @@ class SettingsKeys {
   /// forward-compatible fallback to `list`.
   static const String calendarDayListMode = 'calendar_day_list_mode';
 
-  /// Category-id allowlist of the calendar overview page, as a sorted CSV.
-  /// Empty = every category.
+  /// The calendar overview's category-id allowlist from before its filter
+  /// row ([calendarOverviewFilters]), as a sorted CSV; empty = every
+  /// category. Read only while that row is absent, for the one conversion
+  /// into it; never written or deleted (§5.3 of
+  /// `docs/calendar-linked-views-roadmap.md`).
   static const String calendarOverviewCategories =
       'calendar_overview_categories';
 
@@ -321,8 +324,8 @@ class SettingsKeys {
   /// today.
   static const String checksScale = 'calendar_checks_scale';
 
-  /// The calendar report's category allowlist, stored as the overview's
-  /// ([calendarOverviewCategories]): a sorted CSV, empty = every category.
+  /// The calendar report's category allowlist: a sorted CSV, empty = every
+  /// category.
   static const String reportCategoryIds = 'calendar_report_categories';
 
   /// The calendar report's cards, in `ReportCards.encode`'s grammar: every
