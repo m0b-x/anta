@@ -249,8 +249,11 @@ mixin _OverviewControls on _OverviewLinkedDate {
   }
 
   /// The ⋮ menu's List options. It speaks no list, so unlike the Filter
-  /// button it never waits for the catalogue.
+  /// button it never waits for the catalogue. It does wait while the Filters
+  /// sheet holds [_sheetGuard] on its way up ([_openFilter]), or it would
+  /// open under that sheet.
   void _openOptions() {
+    if (_sheetGuard.isOpen) return;
     _blur();
     unawaited(
       OverviewOptionsSheet.show(
@@ -311,30 +314,58 @@ mixin _OverviewControls on _OverviewLinkedDate {
 
   /// The Calendar's Filters sheet in the Overview's scope (D6, D27): the
   /// narrowing axes, Missed only among them, and no Also show. Its answer
-  /// sets the whole filter through [_setFilter], as a saved view does; a
-  /// list held for the catalogue stays while the answer hides no category,
-  /// since the sheet could list none to hide.
+  /// sets the whole filter through [_setFilter], as a saved view does. It
+  /// waits while a list is held for the catalogue, as its button does
+  /// (§4.5).
+  ///
+  /// [_sheetGuard] is held from the tap, across the saved filters' bounded
+  /// wait before the route as well, as the Calendar holds its own: Saved
+  /// views, List options or a row tapped in that wait would otherwise open a
+  /// sheet under this one. What the bloc emitted meanwhile was parked
+  /// ([_onStateChanged]) and is adopted at the end, as after a row's trip.
   Future<void> _openFilter() async {
-    if (_shownList == null || _pickerOpen) return;
+    if (_shownList == null || _heldList != null || _pickerOpen) return;
     _pickerOpen = true;
     final CalendarGridFilters? picked;
     try {
       _blur();
-      picked = await CalendarFilterSheet.show(
-        context,
-        filters: _filter,
-        scope: CalendarFilterScope.overview,
-        partnerLook: _partnerLook,
+      picked = await _sheetGuard.run<CalendarGridFilters?>(
+        () => CalendarFilterSheet.show(
+          context,
+          filters: _filter,
+          scope: CalendarFilterScope.overview,
+          partnerLook: _partnerLook,
+        ),
       );
     } finally {
       _pickerOpen = false;
     }
-    if (picked == null || !mounted) return;
-    final held = _heldList;
-    final changed = held != null && picked.hiddenCategoryIds.isEmpty
-        ? _takeList(held, otherAxes: picked)
-        : _setFilter(picked);
-    if (changed) _rebuild();
+    if (!mounted) return;
+    final settled = !_covered && !_sheetGuard.isOpen;
+    final pending = settled ? _pendingState : null;
+    if (pending != null) {
+      _pendingState = null;
+      _adopt(pending);
+    }
+    if (picked != null) {
+      final missedOnly = _filter.missedOnly;
+      if (_setFilter(picked)) {
+        _rebuild();
+      } else if (_filter.missedOnly != missedOnly) {
+        _missedOnlyMoved();
+      }
+    }
+    if (settled) _arriveLinked();
+  }
+
+  /// Missed only alone narrows the rows the store already holds: the cheap
+  /// recompute, the list kept on its row, as the options sheet's switch ran
+  /// it before the filter took it over. The year tiles and the narrowed list
+  /// do not read it.
+  void _missedOnlyMoved() {
+    final anchor = _anchorOfList();
+    setState(_recompute);
+    if (anchor != null) _aimList(anchor);
   }
 
   /// How an allowlist reaches the filter — a saved view applied, a digest's
@@ -370,9 +401,15 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// what it keeps changed, or always with [storeAlways] — never while a
   /// list is held; in the Calendar's filter group the Calendar's row takes
   /// the axes, Missed only included, so a change of Missed only alone is
-  /// stored there too. A change of what the scan narrows by marks the store
-  /// stale; Missed only alone narrows the rows the store already holds.
-  /// Answers whether the filter changed.
+  /// stored there too. Only a stored change counts in [_filterChanges], which
+  /// makes a return leave alone the row another page wrote: while the page
+  /// owns its filter Missed only is not stored, and a toggle of it during the
+  /// return's read must not keep that row out.
+  ///
+  /// Answers whether what the scan narrows by changed, which marks the store
+  /// stale and asks for [_rebuild]. Missed only alone narrows the rows the
+  /// store already holds, so the caller that can toggle it alone recomputes
+  /// ([_missedOnlyMoved]).
   bool _setFilter(
     CalendarGridFilters filter, {
     Set<String>? held,
@@ -384,23 +421,23 @@ mixin _OverviewControls on _OverviewLinkedDate {
         next.overviewStored != _filter.overviewStored ||
         !setEquals(held, _heldList);
     final missedMoved = next.missedOnly != _filter.missedOnly;
+    final followsCalendar = _followsCalendar;
+    final storedMoved = narrows || (followsCalendar && missedMoved);
     _heldList = held;
     _heldListIsOld = held != null && oldList;
     _filter = next;
-    if (narrows || missedMoved) _filterChanges++;
+    if (storedMoved) _filterChanges++;
     if (narrows) _filterMoved();
     // The month grid's marks hide both layers under Missed only (D9).
     if (missedMoved) _monthMarks.clear();
-    final followsCalendar = _followsCalendar;
-    if (held == null &&
-        (narrows || storeAlways || (followsCalendar && missedMoved))) {
+    if (held == null && (storedMoved || storeAlways)) {
       if (followsCalendar) {
         _persistToCalendar(next);
       } else {
         _persistFilter(next.overviewStored);
       }
     }
-    return narrows || missedMoved;
+    return narrows;
   }
 
   /// Whether the links put the page in the Calendar's filter group, whose
@@ -484,10 +521,11 @@ mixin _OverviewControls on _OverviewLinkedDate {
 
   /// The saved views sheet over the list as shown — year mode's year is the
   /// period there, as the Period menu reads it. Rebuilt on return so the bar
-  /// button follows a save, a rename or a delete made inside.
+  /// button follows a save, a rename or a delete made inside. It waits while
+  /// the Filters sheet holds [_sheetGuard] on its way up ([_openFilter]).
   Future<void> _openViews() async {
     final shown = _shownList;
-    if (shown == null) return;
+    if (shown == null || _sheetGuard.isOpen) return;
     _blur();
     // A page left open across midnight would save and update through
     // yesterday's clock — This year stored as last year's number, since the

@@ -2596,9 +2596,9 @@ void main() {
 
         expect(chip(tester, 0).selected, isFalse);
         expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
-        // It is the base now, and a draft that narrows nothing updates
-        // nothing and saves nothing.
-        expect(updateRow(tester).label, 'Update "No money"');
+        // It is no base, and a draft that narrows nothing updates nothing and
+        // saves nothing.
+        expect(updateRow(tester).label, 'Update saved filter');
         expect(updateRow(tester).onTap, isNull);
         expect(saveRow(tester).onTap, isNull);
         expect(resetRow(tester).onTap, isNull);
@@ -2606,6 +2606,116 @@ void main() {
         await tap(tester, id(SemanticsIds.filterApply));
 
         expect(applied.value, start);
+      });
+
+      testWidgets('over a draft that narrows, the chip of a saved filter that '
+          'narrows nothing clears the narrowing and leaves no base', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(
+          name: 'No money',
+          filters: const CalendarGridFilters(showMoney: false),
+        );
+        final applied = await open(
+          tester,
+          layers.copyWith(trackedOnly: true),
+          scope: overview,
+        );
+
+        await tap(tester, id(SemanticsIds.filterSavedChip(0)));
+
+        expect(chip(tester, 0).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(row(tester, SemanticsIds.filterOnlyShow).value, 'Everything');
+        expect(updateRow(tester).label, 'Update saved filter');
+
+        // A narrowing edit after it still has no base to write into: the
+        // saved filter that only sets layers is never given narrowing.
+        await tap(tester, id(SemanticsIds.filterPriority));
+        await tap(tester, id(SemanticsIds.filterListRow('priority-1')));
+        await tap(tester, id(SemanticsIds.filterListDone));
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+        expect(applied.value, layers.copyWith(priorities: {1}));
+        expect(
+          service.presets.single.filters,
+          const CalendarGridFilters(showMoney: false),
+        );
+      });
+
+      testWidgets('over a draft that narrows, the list row of a saved filter '
+          'that narrows nothing clears the narrowing and leaves no base', (
+        tester,
+      ) async {
+        seed(3);
+        final noMoney = await service.create(
+          name: 'No money',
+          filters: const CalendarGridFilters(showMoney: false),
+        );
+        final applied = await open(
+          tester,
+          layers.copyWith(trackedOnly: true),
+          scope: overview,
+        );
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(tester, id(SemanticsIds.filterPresetRow(noMoney!.id)));
+
+        expect(chip(tester, 0).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(row(tester, SemanticsIds.filterOnlyShow).value, 'Everything');
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+        expect(applied.value, layers);
+      });
+
+      testWidgets('in the list, beside a draft that narrows nothing, a saved '
+          'filter that narrows nothing is not in use and "No filter" is', (
+        tester,
+      ) async {
+        seed(3);
+        final noMoney = await service.create(
+          name: 'No money',
+          filters: const CalendarGridFilters(showMoney: false),
+        );
+        // The draft's own layers equal the preset's: only the narrowing is
+        // compared, and neither narrows.
+        await open(
+          tester,
+          const CalendarGridFilters(showMoney: false),
+          scope: overview,
+        );
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+
+        FormCheckRow checkRow(String rowId) => tester.widget<FormCheckRow>(
+          find.ancestor(of: id(rowId), matching: find.byType(FormCheckRow)),
+        );
+        expect(
+          checkRow(SemanticsIds.filterPresetRow(noMoney!.id)).checked,
+          isFalse,
+        );
+        expect(checkRow(SemanticsIds.filterPresetNone).checked, isTrue);
+      });
+
+      testWidgets('Update waits with a narrowing draft and no base', (
+        tester,
+      ) async {
+        seed(3);
+        await service.create(name: 'Top', filters: priorityOne);
+        await open(tester, layers.copyWith(trackedOnly: true), scope: overview);
+
+        // The draft narrows and differs from every saved filter, but none
+        // stands as the base: there is nothing to update.
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+        expect(saveRow(tester).onTap, isNotNull);
       });
 
       testWidgets('a chip gives the draft its narrowing axes and leaves the '

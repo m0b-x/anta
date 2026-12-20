@@ -4,10 +4,13 @@ import 'calendar_grid_filters.dart';
 /// which of a [CalendarGridFilters]' fields they may touch.
 ///
 /// The Overview has its own switches for the day layers, so in [overview] the
-/// sheet draws no Also show and every rule here keeps the layers and the
-/// panel switch as the draft brought them (D6 and §10.7 of
-/// `docs/calendar-linked-views-roadmap.md`): a scope never changes an axis it
-/// does not draw. [calendar] is the sheet as it always was, rule for rule.
+/// sheet draws no Also show, and what it hands back — [applied] and
+/// [cleared] — keeps the layers and the panel switch as the draft brought
+/// them (D6 and §10.7 of `docs/calendar-linked-views-roadmap.md`): a scope
+/// never changes an axis it does not draw on the page. What a saved filter
+/// holds is another matter: [stored] writes Also show at its defaults,
+/// [updated] keeps the base's, and [compared] leaves the layers out. [calendar]
+/// is the sheet as it always was, rule for rule.
 enum CalendarFilterScope {
   calendar,
   overview;

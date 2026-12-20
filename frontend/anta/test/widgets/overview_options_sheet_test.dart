@@ -8,6 +8,7 @@ import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/widgets/form_rows.dart';
 
+import '../goldens/support/golden_fonts.dart';
 import 'support/layout_errors.dart';
 import 'support/overview_options_robot.dart';
 
@@ -143,13 +144,19 @@ void main() {
     expect(robot.alsoShowLabelAboveLayers, isTrue);
   });
 
-  // §10.7 gives 334 dp from the designer's real-font render; the suite's
-  // font draws the same rows 366 dp tall, which is what this pins.
-  testWidgets('List options keeps one height at en 1.0', (tester) async {
+  // §10.7's figure, from the designer's real-font render and measured before
+  // the system's bottom inset: real glyphs (the test font's draw the rows 32
+  // dp taller) and no inset, so the sheet's content alone counts.
+  testWidgets('List options is 334 dp at en 1.0 with no system inset', (
+    tester,
+  ) async {
+    await tester.runAsync(loadGoldenFonts);
+    tester.view.padding = FakeViewPadding.zero;
+    tester.view.viewPadding = FakeViewPadding.zero;
     final robot = OverviewOptionsRobot(tester);
     await robot.show(onChanged: writes.add, surface: const Size(360, 780));
 
-    expect(robot.sheetRect.height, moreOrLessEquals(366, epsilon: 0.5));
+    expect(robot.sheetRect.height, moreOrLessEquals(334, epsilon: 1));
   });
 
   testWidgets('German at 200 % on a 360 × 780 phone: no overflow, every label '

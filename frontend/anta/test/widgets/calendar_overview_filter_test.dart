@@ -30,6 +30,7 @@ import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/alert_keep_notice.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/filter_preset_service.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_money_ledger_service.dart';
@@ -37,6 +38,9 @@ import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/overview_view_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/event_agenda.dart';
+import 'package:anta/widgets/calendar_filter_sheet.dart';
+import 'package:anta/widgets/overview_options_sheet.dart';
+import 'package:anta/widgets/overview_view_sheet.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
@@ -869,6 +873,16 @@ void main() {
       expect(await lookHandedToReport(tester), isNull);
     });
 
+    testWidgets('List options, which holds no category, opens meanwhile', (
+      tester,
+    ) async {
+      final robot = await openUnknown(tester);
+
+      await robot.openOptions();
+
+      expect(robot.options.isOpen, isTrue);
+    });
+
     testWidgets('once the catalogue arrives the buttons are live and a view '
         'that matches is in use', (tester) async {
       final robot = await openUnknown(tester);
@@ -1016,30 +1030,135 @@ void main() {
       expect(robot.viewsSelected, isFalse);
     });
 
-    testWidgets('an old list still held: the sheet, which knows no category '
-        'yet, returns its other axes and the held list stays until the '
-        'catalogue converts it', (tester) async {
+    testWidgets('an old list still held: the Filter button waits; once the '
+        'catalogue converts it the button is live, the sheet opens on the '
+        'converted set, and the row is the conversion', (tester) async {
       CalendarCategories.updateCache(const []);
       await storeLegacy('mobility');
       final robot = await openList(tester);
-      expect(robot.filterEnabled, isTrue);
-
-      await robot.setMissedOnly(true);
-      expect(robot.filterBadge, '2');
+      expect(robot.filterEnabled, isFalse);
+      expect(robot.filterBadge, '1');
       expect(await row(tester), isNull);
 
       CalendarCategories.updateCache(builtIns());
       emit([legDay, stretch, oldCourse], membershipRevision: 1);
       await tester.pumpAndSettle();
 
-      expect(
-        await row(tester),
-        CalendarGridFilters(
-          hiddenCategoryIds: hidingAllBut('mobility'),
-        ).encode(),
+      final converted = CalendarGridFilters(
+        hiddenCategoryIds: hidingAllBut('mobility'),
       );
+      expect(robot.filterEnabled, isTrue);
+      expect(await row(tester), converted.encode());
+      expect(await robot.shownFilter(), converted);
+      expect(await row(tester), converted.encode());
+    });
+
+    testWidgets('a Missed only toggled while a return reads the settings is '
+        'no change of the stored filter: the row written elsewhere is taken', (
+      tester,
+    ) async {
+      const oneOffs = CalendarGridFilters(eventType: AgendaEventType.oneTime);
+      final robot = await openList(tester);
+      await robot.cover();
+      await storeRowLater(tester, oneOffs);
+      // The return's one-statement read of the page's settings waits here.
+      final release = Completer<void>();
+      var holding = true;
+      counter.onStatement = (statement, args) {
+        if (!holding ||
+            !statement.trimLeft().toUpperCase().startsWith('SELECT') ||
+            !args.contains(SettingsKeys.calendarOverviewFilters)) {
+          return null;
+        }
+        holding = false;
+        return release.future;
+      };
+      await robot.uncover();
+      expect(holding, isFalse, reason: 'the return is reading');
+
+      await robot.setMissedOnly(true);
+      release.complete();
+      await tester.pumpAndSettle();
+
+      expect(await robot.shownFilter(), oneOffs.copyWith(missedOnly: true));
       expect(robot.filterBadge, '2');
-      expect((await robot.shownFilter()).missedOnly, isTrue);
+    });
+
+    testWidgets('while the Filters sheet waits for its saved filters, Saved '
+        'views and List options open nothing under it', (tester) async {
+      CalendarFilterSheet.presetService = () =>
+          Completer<FilterPresetService>().future;
+      addTearDown(
+        () =>
+            CalendarFilterSheet.presetService = FilterPresetService.getInstance,
+      );
+      final robot = await openList(tester);
+
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.overviewFilterOpen),
+      );
+      await tester.pump();
+      expect(robot.filterOpen, isFalse, reason: 'it waits for the presets');
+
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.overviewViewsOpen),
+      );
+      await tester.pump();
+      expect(find.byType(OverviewViewSheet), findsNothing);
+
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.calendarMore));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.overviewOptionsOpen),
+      );
+      await tester.pump();
+      expect(find.byType(OverviewOptionsSheet), findsNothing);
+
+      // Past the wait the Filters sheet opens, alone.
+      await tester.pumpAndSettle();
+      expect(robot.filterOpen, isTrue);
+      expect(find.byType(OverviewViewSheet), findsNothing);
+      expect(find.byType(OverviewOptionsSheet), findsNothing);
+    });
+
+    testWidgets('List options opens under Missed only with the layer rows '
+        'dimmed, and live in Year mode', (tester) async {
+      final robot = await openList(tester);
+      await robot.setMissedOnly(true);
+
+      await robot.openOptions();
+      expect(robot.options.enabled(SemanticsIds.overviewShowHolidays), isFalse);
+      await robot.options.close();
+
+      await robot.selectMode(AgendaDayListMode.year);
+      await robot.openOptions();
+      expect(robot.options.enabled(SemanticsIds.overviewShowHolidays), isTrue);
+    });
+
+    testWidgets("a Missed only some other writer put into the Overview's own "
+        'row is dropped on read, at the opening and on a return', (
+      tester,
+    ) async {
+      const oneOffs = CalendarGridFilters(eventType: AgendaEventType.oneTime);
+      await storeRow(oneOffs.copyWith(missedOnly: true).encode());
+      final robot = await openList(tester);
+
+      expect(robot.filterBadge, '1');
+      expect(await robot.shownFilter(), oneOffs);
+
+      await robot.cover();
+      await storeRowLater(
+        tester,
+        const CalendarGridFilters(trackedOnly: true, missedOnly: true),
+      );
+      await robot.uncover();
+
+      expect(robot.filterBadge, '1');
+      expect(
+        await robot.shownFilter(),
+        const CalendarGridFilters(trackedOnly: true),
+      );
     });
 
     testWidgets('a return keeps Missed only while it takes the row written '
@@ -1059,12 +1178,19 @@ void main() {
     testWidgets('Missed only is off on a cold start', (tester) async {
       var robot = await openList(tester);
       await robot.setMissedOnly(true);
-      expect(robot.filterBadge, '1');
+      // A narrowing pick after it writes the row while Missed only is on, so
+      // the row would carry it back were it stored.
+      await robot.pickCategories({'gym'});
+      expect(robot.filterBadge, '2');
+      expect(
+        await row(tester),
+        CalendarGridFilters(hiddenCategoryIds: hidingAllBut('gym')).encode(),
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       robot = await openList(tester);
 
-      expect(robot.filterBadge, isNull);
+      expect(robot.filterBadge, '1');
       expect((await robot.shownFilter()).missedOnly, isFalse);
     });
 

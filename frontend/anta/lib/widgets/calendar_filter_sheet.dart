@@ -38,9 +38,9 @@ import 'overlay_snackbar.dart';
 /// A two-level summary in the editor's grouped-row language (the 2026-09-27
 /// redesign, `docs/calendar-filters-redesign-roadmap.md`): a *set* is a
 /// picker row that reads its value back and opens a check-list sub-sheet, a
-/// three-way choice is a menu row, a boolean is a switch row. Twelve rows,
-/// so the top level never scrolls on a phone and every row says what it is
-/// set to.
+/// three-way choice is a menu row, a boolean is a switch row. Twelve rows —
+/// eight in the Overview's scope, which builds no Also show — so the top
+/// level never scrolls on a phone and every row says what it is set to.
 ///
 /// Edits a **local draft** and returns it on Apply (or `null` when dismissed),
 /// mirroring `AgendaFiltersSheet`: a live-applying sheet would re-filter the
@@ -89,7 +89,7 @@ class CalendarFilterSheet extends StatefulWidget {
     this.scope = CalendarFilterScope.calendar,
     this.partnerLook = const PartnerLook(),
     this.presets,
-  });
+  }) : assert(!sandbox || scope == CalendarFilterScope.calendar);
 
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
   /// height, the route's own drag.
@@ -100,6 +100,7 @@ class CalendarFilterSheet extends StatefulWidget {
     CalendarFilterScope scope = CalendarFilterScope.calendar,
     PartnerLook partnerLook = const PartnerLook(),
   }) async {
+    assert(!sandbox || scope == CalendarFilterScope.calendar);
     // Nothing in a sandbox reads the presets, so the service is never opened.
     // A bounded wait: the page's sheet guard is held across it, and a load
     // that stalls must cost the chips their first frame, not the sheet.
@@ -467,14 +468,24 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// and Apply still confirms. A selected chip leaves the draft alone — it
   /// is that preset already — and only becomes the base, so the chip tapped
   /// last is what Update names, as a pick in the list would be.
+  ///
+  /// On the Overview a preset that narrows nothing clears the draft's
+  /// narrowing and leaves no base, as the same pick from the list does:
+  /// Update would otherwise name it and, after a narrowing edit, write
+  /// narrowing into a saved filter that only sets the Calendar's layers.
   void _pickChip(CalendarFilterPreset preset) {
     if (_isDraft(preset)) {
       setState(() => _chooseBase(preset.id));
       return;
     }
+    final scope = widget.scope;
     setState(() {
-      _draft = widget.scope.applied(preset.filters, _draft);
-      _chooseBase(preset.id);
+      _draft = scope.applied(preset.filters, _draft);
+      _chooseBase(
+        scope == CalendarFilterScope.calendar || scope.narrows(preset.filters)
+            ? preset.id
+            : null,
+      );
     });
   }
 
@@ -900,10 +911,12 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                     FormRowGroup(
                       children: [
                         if (chips.isNotEmpty) _savedChips(chips),
-                        // The row names the lens the draft matches and opens
-                        // the list. Under it, the two ways to keep a change,
-                        // labelled rather than an icon and dimmed rather than
-                        // hidden, so nothing below moves as the draft does.
+                        // The row names the saved filter the draft matches —
+                        // by lens, in the Overview's scope by narrowing axes —
+                        // and opens the list. Under it, the two ways to keep
+                        // a change, labelled rather than an icon and dimmed
+                        // rather than hidden, so nothing below moves as the
+                        // draft does.
                         // Update's label carries a name, so it holds one
                         // line; Save as new's words never change, so its
                         // height cannot either. This row's value is a name

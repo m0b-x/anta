@@ -73,8 +73,8 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   ///
   /// Null while no category is known and the hidden set holds anything
   /// (never while a list is held): no list can say what it shows then, so
-  /// no saved view is in use, the options and the saved views wait, and the
-  /// tiles wear the accent.
+  /// no saved view is in use, the Filter button and the saved views wait, and
+  /// the tiles wear the accent.
   Set<String>? _shownList = const {};
 
   /// The tail of this page's own filter writes, and a count of its own

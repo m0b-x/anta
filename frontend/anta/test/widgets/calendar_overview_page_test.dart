@@ -2278,7 +2278,7 @@ void main() {
         });
       });
 
-      testWidgets('the tune button reads selected for restrictions alone', (
+      testWidgets('the Filter button reads selected for restrictions alone', (
         tester,
       ) async {
         final (robot, _) = await openRowing(tester);

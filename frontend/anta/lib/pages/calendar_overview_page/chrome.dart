@@ -45,8 +45,10 @@ mixin _OverviewChrome on _OverviewData {
             ),
           ),
         ),
-        // Its categories wait for the catalogue ([_shownList]).
-        onPressed: _shownList == null ? null : _openFilter,
+        // Its categories wait for the catalogue ([_shownList]), and so does a
+        // list still held for it: the sheet would know no category, and its
+        // answer would be stored over a list it never showed (§4.5).
+        onPressed: _shownList == null || held != null ? null : _openFilter,
       ),
     );
   }

@@ -392,7 +392,7 @@ class _CalendarViewState extends _CalendarViewBase
                   // The badge rides the glyph, inside the button's 48 dp
                   // box: around the button Material puts a labelled badge
                   // 4 dp above its child, which a 48 dp bar's toolbar clip
-                  // cuts off (the overview's tune button is built alike).
+                  // cuts off (the overview's Filter button is built alike).
                   // Its count stays out of the button's merged node: a
                   // label there would replace the tooltip as what Android
                   // 9+ announces, and the button would be read as a bare

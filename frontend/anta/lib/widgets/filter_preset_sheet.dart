@@ -96,15 +96,6 @@ class FilterPresetSheet extends StatefulWidget {
     );
   }
 
-  /// What picking [preset] makes of [current]: the preset's lens over the
-  /// panel preference as it stands, so applying a saved filter narrows the
-  /// grid and leaves the day panel alone. The Filters sheet's chips fill
-  /// their draft through it, so a chip and a pick here never disagree.
-  static CalendarGridFilters applied(
-    CalendarFilterPreset preset,
-    CalendarGridFilters current,
-  ) => CalendarFilterScope.calendar.applied(preset.filters, current);
-
   @override
   State<FilterPresetSheet> createState() => _FilterPresetSheetState();
 }

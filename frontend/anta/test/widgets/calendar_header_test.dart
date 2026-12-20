@@ -24,6 +24,7 @@ import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/pages/calendar_linked_views_page.dart';
+import 'package:anta/pages/calendar_overview_page.dart';
 import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
@@ -383,7 +384,7 @@ void main() {
   });
 
   testWidgets('the filter badge rides the glyph inside the 48 dp bar, as the '
-      'overview\'s tune badge does, and stays out of the button\'s spoken '
+      'overview\'s filter badge does, and stays out of the button\'s spoken '
       'name (§2.9 item 17)', (tester) async {
     final semantics = tester.ensureSemantics();
     await pumpCalendar(tester, size: const Size(412, 915), pushed: true);
@@ -434,6 +435,24 @@ void main() {
       inBar(find.byIcon(Icons.bookmarks_outlined)),
     );
     expect(glyph.right, lessThanOrEqualTo(savedFilters.left));
+  });
+
+  // O of `docs/calendar-linked-views-roadmap.md` §10.6: the funnel at the
+  // same x on both bars, read off the Calendar's own bar.
+  testWidgets("at 360 dp the Overview's Filter button sits where the "
+      "Calendar's does", (tester) async {
+    await pumpCalendar(tester, size: const Size(360, 780), pushed: true);
+    await deliver(tester);
+    final calendarFilter = tester.getRect(id(SemanticsIds.calendarFilterOpen));
+
+    await open(tester, SemanticsIds.calendarViewMenu);
+    await tester.tap(id(SemanticsIds.calendarOverviewOpen));
+    await deliver(tester);
+
+    expect(find.byType(CalendarOverviewPage), findsOneWidget);
+    final overviewFilter = tester.getRect(id(SemanticsIds.overviewFilterOpen));
+    expect(overviewFilter.left, calendarFilter.left);
+    expect(overviewFilter.width, calendarFilter.width);
   });
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/database/database.dart';
+import 'package:anta/models/calendar_filter_scope.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/upcoming_agenda_filters.dart';
 import 'package:anta/services/filter_preset_service.dart';
@@ -101,6 +102,100 @@ void main() {
       expect(
         service.matching(tracked.copyWith(panelShowsAll: false))?.name,
         'Training',
+      );
+    });
+  });
+
+  /// `matchingIn` (T of `docs/calendar-linked-views-roadmap.md`): the
+  /// Calendar's answer is `matching`'s; the Overview compares the narrowing
+  /// axes alone and never answers for a filter that narrows nothing.
+  group('matchingIn', () {
+    const noMoney = CalendarGridFilters(showMoney: false);
+
+    test('in the calendar scope it answers as matching does', () async {
+      await service.create(name: 'No money', filters: noMoney);
+      await service.create(name: 'Training', filters: tracked);
+
+      for (final filters in [
+        tracked,
+        tracked.copyWith(panelShowsAll: false),
+        tracked.copyWith(showFasting: true),
+        noMoney,
+        CalendarGridFilters.none,
+      ]) {
+        expect(
+          service.matchingIn(CalendarFilterScope.calendar, filters),
+          service.matching(filters),
+          reason: filters.encode(),
+        );
+      }
+      // A preset that narrows nothing is still a lens there.
+      expect(
+        service.matchingIn(CalendarFilterScope.calendar, noMoney)?.name,
+        'No money',
+      );
+      // And a layer is part of the lens.
+      expect(
+        service.matchingIn(
+          CalendarFilterScope.calendar,
+          tracked.copyWith(showFasting: true),
+        ),
+        isNull,
+      );
+    });
+
+    test('in the overview scope it matches on the narrowing axes', () async {
+      await service.create(name: 'Training', filters: tracked);
+
+      // The layers and the panel switch differ: the same narrowing.
+      expect(
+        service
+            .matchingIn(
+              CalendarFilterScope.overview,
+              tracked.copyWith(
+                showFasting: true,
+                showHolidays: false,
+                showMoney: false,
+                panelShowsAll: false,
+              ),
+            )
+            ?.name,
+        'Training',
+      );
+      expect(
+        service.matchingIn(
+          CalendarFilterScope.overview,
+          tracked.copyWith(trackedOnly: false),
+        ),
+        isNull,
+      );
+    });
+
+    test('in the overview scope a filter that narrows nothing matches '
+        'nothing, beside a preset that narrows nothing', () async {
+      await service.create(name: 'No money', filters: noMoney);
+
+      expect(service.matchingIn(CalendarFilterScope.overview, noMoney), isNull);
+      expect(
+        service.matchingIn(
+          CalendarFilterScope.overview,
+          CalendarGridFilters.none,
+        ),
+        isNull,
+      );
+    });
+
+    test('in the overview scope the first preset with the same narrowing '
+        'answers', () async {
+      await service.create(
+        name: 'First',
+        filters: tracked.copyWith(showHolidays: false),
+      );
+      await service.create(name: 'Second', filters: tracked);
+
+      expect(
+        service.matchingIn(CalendarFilterScope.overview, tracked)?.name,
+        'First',
       );
     });
   });
