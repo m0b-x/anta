@@ -13,6 +13,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_report.dart';
 import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/overview_period.dart';
@@ -25,6 +26,18 @@ import 'package:anta/utils/category_allowlist.dart';
 
 import '../database/support/db_test_support.dart';
 
+/// The real service, made to throw on demand: a fold that does not land.
+class _FailingReportService extends CalendarReportService {
+  Object? failWith;
+
+  @override
+  CalendarReport report(ReportRequest request) {
+    final failure = failWith;
+    if (failure != null) throw failure;
+    return super.report(request);
+  }
+}
+
 /// The Report in a filter group (`docs/calendar-linked-views-roadmap.md`
 /// §4.2, §4.4, D3, D30): its list is derived from the group owner's hidden
 /// set, and a pick — a look's categories included — writes the owner's row.
@@ -33,6 +46,10 @@ void main() {
   late AppDatabase db;
   late SettingsService settings;
   late CalendarBloc calendar;
+
+  /// While true, a write of either filter row throws: the group's write
+  /// fails, every other key still lands.
+  var storeBroken = false;
 
   // A Friday.
   final now = DateTime(2026, 10, 30, 10);
@@ -111,7 +128,16 @@ void main() {
     SettingsService.reset();
     CalendarLinks.resetConfiguration();
     publish();
-    db = await openTestDatabase();
+    storeBroken = false;
+    final store = StatementCounter()
+      ..onStatement = (statement, args) =>
+          storeBroken &&
+              !CapturedStatement(statement, args).isSelect &&
+              (args.contains(SettingsKeys.calendarGridFilters) ||
+                  args.contains(SettingsKeys.calendarOverviewFilters))
+          ? Future<void>.error(StateError('store'))
+          : null;
+    db = await openTestDatabase(interceptor: store);
     settings = SettingsService.forTesting(db);
     calendar = CalendarBloc(service: Completer<CalendarEventService>().future);
   });
@@ -125,22 +151,25 @@ void main() {
     await db.close();
   });
 
-  CalendarReportBloc build() => CalendarReportBloc(
-    service: CalendarReportService(),
-    calendar: calendar,
-    settings: settings,
-    clock: () => now,
-    // No binding here: a fold waits on nothing but the event queue.
-    nextFrame: () async {},
-  );
+  CalendarReportBloc build([CalendarReportService? service]) =>
+      CalendarReportBloc(
+        service: service ?? CalendarReportService(),
+        calendar: calendar,
+        settings: settings,
+        clock: () => now,
+        // No binding here: a fold waits on nothing but the event queue.
+        nextFrame: () async {},
+      );
 
-  /// Opens [bloc] over the loaded calendar and waits for its first report.
+  /// Opens [bloc] over the loaded calendar — [over] when given — and waits
+  /// for its first report.
   Future<void> open(
     CalendarReportBloc bloc, {
     ReportOpened opened = const ReportOpened(),
+    CalendarPageLoaded? over,
   }) async {
     // ignore: invalid_use_of_visible_for_testing_member
-    calendar.emit(loaded());
+    calendar.emit(over ?? loaded());
     bloc.add(opened);
     await pumpEventQueue();
     expect(bloc.state, isA<ReportReady>());
@@ -552,5 +581,233 @@ void main() {
       await storedOverview(),
       const CalendarGridFilters(hiddenCategoryIds: {'c0'}),
     );
+  });
+
+  test("A look whose list names only categories that no longer exist, on a "
+      "linked Report: the owner's hidden set takes every category of mine, "
+      'the Report counts none', () async {
+    await storeLinks(calendarAndReport);
+    await settings.setCalendarGridFilters(
+      const CalendarGridFilters(hiddenCategoryIds: {'p0'}),
+    );
+    final bloc = build();
+    addTearDown(bloc.close);
+
+    await open(
+      bloc,
+      opened: const ReportOpened(look: (period: null, categoryIds: {'gone'})),
+    );
+
+    expect(
+      await storedGrid(),
+      const CalendarGridFilters(
+        hiddenCategoryIds: {'p0', 'other', 'gym', 'c0', 'c-old'},
+      ),
+    );
+    expect(ready(bloc).categoryIds, {none});
+    expect(counted(bloc), isEmpty);
+  });
+
+  group('the opening in a filter group', () {
+    test('while no category is known the Report counts by its own stored '
+        "list, and the catalogue's arrival derives the group's", () async {
+      await storeLinks(calendarAndReport);
+      await settings.setCalendarGridFilters(
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+      );
+      await settings.setCalendarReportCategories({'c0'});
+      CalendarCategories.updateCache(const []);
+      final bloc = build();
+      addTearDown(bloc.close);
+
+      await open(bloc);
+      expect(ready(bloc).categoryIds, {'c0'});
+
+      publish();
+      // ignore: invalid_use_of_visible_for_testing_member
+      calendar.emit(loaded(membershipRevision: 1));
+      await pumpEventQueue();
+
+      expect(ready(bloc).categoryIds, {'other', 'c0', 'c-old'});
+      expect(counted(bloc), {'c0', 'c-old'});
+    });
+
+    test('sharing filters and a period with the Calendar, a date the '
+        "group's list cannot reach: the nearest unit inside that list's "
+        'years', () async {
+      await settings.setCalendarViewLinks(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendarPage, report, filters: true, period: true),
+        ]),
+      );
+      await settings.setCalendarGridFilters(
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+      );
+      // Gym reaches back to 2024; what the group shows starts in 2025.
+      final bounded = CalendarPageLoaded(
+        allEvents: [
+          CalendarEvent(
+            id: 'gym-2024',
+            title: 'gym-2024',
+            categoryId: 'gym',
+            startDate: DateTime.utc(2024, 3, 10),
+            rule: const OneTimeRecurrence(),
+          ),
+          CalendarEvent(
+            id: 'run-2025',
+            title: 'run-2025',
+            categoryId: 'c0',
+            startDate: DateTime.utc(2025, 3, 10),
+            rule: const OneTimeRecurrence(),
+          ),
+        ],
+        focusedDay: DateTime.utc(2026, 10, 30),
+        selectedDay: DateTime.utc(2026, 10, 30),
+      );
+      LinkedDateFollower(calendarPage, clock: () => now)
+        ..arrive()
+        ..shows(
+          DateTime.utc(2026, 10, 1),
+          DateTime.utc(2026, 10, 31),
+          arrival: true,
+        )
+        ..shows(DateTime.utc(2024, 6, 1), DateTime.utc(2024, 6, 30));
+      final bloc = build();
+      addTearDown(bloc.close);
+
+      await open(bloc, over: bounded);
+
+      expect(ready(bloc).categoryIds, {'other', 'c0', 'c-old'});
+      expect(ready(bloc).period, const OverviewMonthPeriod(2025, 1));
+    });
+  });
+
+  group('a list owed to the group', () {
+    const grid = CalendarGridFilters(hiddenCategoryIds: {'gym'});
+    const derived = {'other', 'c0', 'c-old'};
+
+    Future<CalendarReportBloc> openOn(CalendarReportService service) async {
+      await storeLinks(calendarAndReport);
+      await settings.setCalendarGridFilters(grid);
+      final bloc = build(service);
+      addTearDown(bloc.close);
+      await open(bloc);
+      expect(ready(bloc).categoryIds, derived);
+      return bloc;
+    }
+
+    /// A calendar state the report folds again under.
+    Future<void> refold(int membershipRevision) async {
+      // ignore: invalid_use_of_visible_for_testing_member
+      calendar.emit(loaded(membershipRevision: membershipRevision));
+      await pumpEventQueue();
+    }
+
+    test('A pick on a Report in a filter group whose fold fails: the '
+        "owner's row keeps the pick, the page is back on the old list, the "
+        'next fold that lands shows the pick', () async {
+      final service = _FailingReportService();
+      final bloc = await openOn(service);
+
+      service.failWith = StateError('fold');
+      await settle(bloc, const ReportCategoriesPicked({'gym'}));
+
+      const written = CalendarGridFilters(hiddenCategoryIds: derived);
+      expect(await storedGrid(), written);
+      expect(ready(bloc).categoryIds, derived);
+
+      service.failWith = null;
+      await refold(1);
+
+      expect(ready(bloc).categoryIds, {'gym'});
+      expect(counted(bloc), {'gym'});
+      expect(await storedGrid(), written);
+    });
+
+    test('a store that throws: the list stays shown and owed, a derive in '
+        'between does not replace it, and it is written at the next fold '
+        'once the store works', () async {
+      final bloc = await openOn(CalendarReportService());
+
+      storeBroken = true;
+      await settle(bloc, const ReportCategoriesPicked({'gym'}));
+      expect(ready(bloc).categoryIds, {'gym'});
+      expect(await storedGrid(), grid);
+
+      // A catalogue change derives again, and the store still throws.
+      publish(extra: [category('c1')]);
+      await refold(1);
+      expect(ready(bloc).categoryIds, {'gym'});
+      expect(await storedGrid(), grid);
+
+      storeBroken = false;
+      await refold(2);
+
+      expect(
+        await storedGrid(),
+        const CalendarGridFilters(
+          hiddenCategoryIds: {'other', 'c0', 'c1', 'c-old'},
+        ),
+      );
+      expect(ready(bloc).categoryIds, {'gym'});
+      expect(counted(bloc), {'gym'});
+    });
+
+    test('a store that throws and a fold that fails: the pick is gone — a '
+        "later fold writes nothing and shows the group's list", () async {
+      final service = _FailingReportService();
+      final bloc = await openOn(service);
+
+      storeBroken = true;
+      service.failWith = StateError('fold');
+      await settle(bloc, const ReportCategoriesPicked({'gym'}));
+      expect(ready(bloc).categoryIds, derived);
+
+      storeBroken = false;
+      service.failWith = null;
+      await refold(1);
+
+      expect(await storedGrid(), grid);
+      expect(ready(bloc).categoryIds, derived);
+      expect(counted(bloc), {'c0', 'c-old'});
+    });
+
+    test(
+      'a filter link removed while a list is owed: the owed list is '
+      'dropped, the list on screen stays, nothing is written later',
+      () async {
+        final bloc = await openOn(CalendarReportService());
+
+        storeBroken = true;
+        await settle(bloc, const ReportCategoriesPicked({'gym'}));
+        expect(ready(bloc).categoryIds, {'gym'});
+
+        await db.userSettingsDao.deleteValue(SettingsKeys.calendarViewLinks);
+        storeBroken = false;
+        await reveal(bloc);
+        await refold(1);
+
+        expect(ready(bloc).categoryIds, {'gym'});
+        expect(await storedGrid(), grid);
+      },
+    );
+
+    test('A Report closed before a list it owed could be written leaves the '
+        "owner's row as it was", () async {
+      await storeLinks(calendarAndReport);
+      await settings.setCalendarGridFilters(grid);
+      CalendarCategories.updateCache(const []);
+      final bloc = build();
+      await open(bloc);
+
+      await settle(bloc, const ReportCategoriesPicked({'c0'}));
+      expect(ready(bloc).categoryIds, {'c0'});
+      await bloc.close();
+
+      publish();
+      await refold(1);
+
+      expect(await storedGrid(), grid);
+    });
   });
 }

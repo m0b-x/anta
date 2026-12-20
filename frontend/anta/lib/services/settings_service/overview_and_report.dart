@@ -330,7 +330,8 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   }
 
   /// The tail of the filter group edits, so each one reads the row the
-  /// previous one wrote.
+  /// previous one wrote. The tail swallows an edit's error: the edit's own
+  /// future carries it to its caller, and the next edit must still run.
   Future<void> _filterGroupEdits = Future<void>.value();
 
   /// Writes the Report's [categoryIds] into the stored filter of the group

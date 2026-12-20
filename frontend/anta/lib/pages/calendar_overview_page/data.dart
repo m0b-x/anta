@@ -61,6 +61,15 @@ mixin _OverviewData on _OverviewLoading {
         schedule: loaded.fastingSchedule,
       );
       CalendarLinks.configure(loaded.links);
+      // The old list converts only while its new row is absent (§4.5): a row
+      // written under the cover — a linked Report's pick — is the filter, so
+      // the old list goes unconverted and the row is taken below. Not a
+      // change of the page's own: the count stays.
+      if (_heldListIsOld && loaded.filters != null) {
+        _heldList = null;
+        _heldListIsOld = false;
+        _filterMoved();
+      }
       // A held list converted here is the page's own change, so the row
       // read before it is not taken.
       if (_followCatalogue()) _storeStale = true;
@@ -172,7 +181,9 @@ mixin _OverviewData on _OverviewLoading {
   /// caller asks here.
   bool _followCatalogue() {
     if (!_refreshCategoryLabels()) return false;
-    if (_heldList case final held?) _takeList(held);
+    if (_heldList case final held?) {
+      _takeList(held, oldList: _heldListIsOld);
+    }
     return true;
   }
 

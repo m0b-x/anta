@@ -423,10 +423,13 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       _currencySymbol = loaded.currencySymbol;
       _currencySuffix = loaded.currencySuffix;
       _period = _home = loaded.period;
-      // In a filter group the list is the group's, derived at the fold; the
-      // report's own stored list is not read then.
+      // In a filter group the list is the group's, derived here and not only
+      // at the fold: the opening's adoption below is clamped to the years
+      // counted under the list. The report's own stored list stands in only
+      // while none can be derived — no category is known yet.
       _filterGroup = loaded.filterGroup;
-      if (_filterGroup == null) _categoryIds = loaded.categoryIds;
+      _categoryIds = loaded.categoryIds;
+      _deriveCategories();
       _cards = loaded.cards;
       CalendarLinks.configure(loaded.links);
     } catch (e, st) {
@@ -570,9 +573,12 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       _currencySuffix = loaded.currencySuffix;
       CalendarLinks.configure(loaded.links);
       // The owner's row as it stands, a write made under a cover included;
-      // a link removed leaves the list shown as it is (D19).
+      // a link removed leaves the list shown as it is (D19). Derived at
+      // once, so a placement the return makes before its fold is clamped
+      // under the row just read.
       _filterGroup = loaded.filterGroup;
       if (_filterGroup == null) _owed = null;
+      _deriveCategories();
     } catch (e, st) {
       debugPrint('[CalendarReportBloc] settings re-read failed: $e\n$st');
     }
@@ -798,6 +804,11 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         _period = shown.period;
         _home = shown.home;
         _categoryIds = shown.categoryIds;
+        // A list still owed was not written and is no longer shown: nothing
+        // holds it, and a later fold must not write and show a pick the page
+        // has undone. With nothing shown yet the first fold is tried again
+        // and keeps it.
+        _owed = null;
         _compare = shown.compare;
         _compareView = shown.compareView;
         // Back on its old period, which is all the shared date learns of a

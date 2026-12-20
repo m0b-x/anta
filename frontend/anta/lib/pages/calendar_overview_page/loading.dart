@@ -49,6 +49,7 @@ mixin _OverviewLoading on _OverviewControls {
         legacy,
         otherAxes: CalendarGridFilters.none,
         storeAlways: legacy.isNotEmpty,
+        oldList: true,
       );
     }
     _mode = loaded.mode;

@@ -54,6 +54,13 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// converted once the catalogue arrives ([_take]). Null otherwise.
   Set<String>? _heldList;
 
+  /// Whether [_heldList] is the old list (`calendar_overview_categories`)
+  /// the first read found, rather than a pick held in the same window — a
+  /// saved view, a digest's look, the options row. The old list converts
+  /// only while the new row is absent, so a return that finds a row drops
+  /// it unconverted ([_resumeUncovered]); a pick still wins over the row.
+  bool _heldListIsOld = false;
+
   /// The filter's categories as a list — [_heldList], or the list that
   /// shows what the hidden set shows ([CategoryAllowlist.ofHidden]) — for
   /// every reader that still speaks lists: the options sheet, the saved

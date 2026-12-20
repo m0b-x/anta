@@ -15,6 +15,7 @@ import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/recurrence_rule.dart';
@@ -351,6 +352,37 @@ void main() {
       await robot.uncover();
       expect(filterRowWrites(), 1);
       expect(await row(tester), converted);
+    });
+
+    testWidgets("The Overview's row is written by a linked page while it still "
+        'holds its old list: the row wins', (tester) async {
+      CalendarCategories.updateCache(const []);
+      await storeLegacy('mobility');
+      final robot = await openList(tester);
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(robot.shows('Leg day'), isFalse);
+
+      await robot.cover();
+      CalendarCategories.updateCache(builtIns());
+      await tester.runAsync(
+        () => settings.setFilterGroupReportCategories(
+          CalendarViewPage.overview,
+          const {'gym'},
+        ),
+      );
+      final written = await row(tester);
+      final writes = filterRowWrites();
+      await robot.uncover();
+
+      expect(robot.shows('Leg day'), isTrue);
+      expect(robot.shows('Stretch class'), isFalse);
+      expect(
+        written,
+        CalendarGridFilters(hiddenCategoryIds: hidingAllBut('gym')).encode(),
+      );
+      expect(await row(tester), written);
+      expect(filterRowWrites(), writes);
+      expect(await legacy(tester), 'mobility');
     });
 
     testWidgets('an empty old list and no row: nothing is written', (
@@ -813,7 +845,7 @@ void main() {
     }
 
     testWidgets('nothing is in use, both buttons wait, the switch hands the '
-        'Report its period with no categories', (tester) async {
+        'Report no look', (tester) async {
       final robot = await openUnknown(tester);
 
       expect(robot.shows('Leg day'), isFalse);
@@ -822,10 +854,7 @@ void main() {
       expect(robot.optionsEnabled, isFalse);
       expect(robot.viewsEnabled, isFalse);
       expect(robot.viewsSelected, isFalse);
-      final look = await lookHandedToReport(tester);
-      expect(look, isNotNull);
-      expect(look!.period, isNotNull);
-      expect(look.categoryIds, isNull);
+      expect(await lookHandedToReport(tester), isNull);
     });
 
     testWidgets('once the catalogue arrives the buttons are live and a view '

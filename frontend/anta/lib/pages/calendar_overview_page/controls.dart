@@ -225,16 +225,21 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// [CategoryAllowlist.forReportOfHidden] the hidden set, never a list
   /// that speaks of a partner's part, which the Report would read as every
   /// category of mine. No list when the two share a filter, since the
-  /// Report counts its group's (D26), nor while no category is known and
-  /// the hidden set holds anything; a look with neither part is no look,
-  /// and the Report then opens on its own.
+  /// Report counts its group's (D26). Outside a filter group, while no
+  /// category is known and the hidden set holds anything, the Overview
+  /// cannot say its list, and the switch hands no look at all: a period
+  /// alone would open the Report on it under a list the Overview does not
+  /// show. A look with neither part is no look either, and the Report then
+  /// opens on its own.
   ReportLook? get _reportLook {
     const overview = CalendarViewPage.overview;
     const report = CalendarViewPage.report;
-    final categoryIds = CalendarLinks.sameFilterGroup(overview, report)
+    final sharesFilter = CalendarLinks.sameFilterGroup(overview, report);
+    final categoryIds = sharesFilter
         ? null
         : _heldList ??
               CategoryAllowlist.forReportOfHidden(_filter.hiddenCategoryIds);
+    if (!sharesFilter && categoryIds == null) return null;
     final period = CalendarLinks.samePeriodGroup(overview, report)
         ? null
         : _mode == AgendaDayListMode.month
@@ -329,10 +334,13 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// converts it once the catalogue arrives — never a frame of unfiltered
   /// rows, never a denylist made from an empty catalogue. Answers whether
   /// what the page narrows by changed, which marks the store stale.
+  /// [oldList] marks a list held as the old list of the first read
+  /// ([_heldListIsOld]); any other list clears the mark.
   bool _takeList(
     Set<String> list, {
     CalendarGridFilters? otherAxes,
     bool storeAlways = false,
+    bool oldList = false,
   }) {
     final hidden = CategoryAllowlist.hiddenOf(list);
     final held = hidden == null ? list : null;
@@ -341,6 +349,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
     );
     final changed = next != _filter || !setEquals(held, _heldList);
     _heldList = held;
+    _heldListIsOld = held != null && oldList;
     _filter = next;
     if (changed) {
       _filterChanges++;

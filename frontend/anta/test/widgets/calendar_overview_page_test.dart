@@ -1084,6 +1084,33 @@ void main() {
       expect(look.period, OverviewMonthPeriod(today.year, today.month));
     });
 
+    testWidgets('D26: sharing both a filter and a period with the Report, the '
+        'switch hands it no look', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.report,
+          period: true,
+          filters: true,
+        ),
+      ]);
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewFilters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+        ),
+      );
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look, isNull);
+    });
+
     testWidgets('outside a filter group — the Overview linked to the Calendar '
         'alone — the switch hands its list', (tester) async {
       await storeLinks(tester, [
