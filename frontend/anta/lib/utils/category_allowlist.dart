@@ -349,6 +349,22 @@ abstract final class CategoryAllowlist {
     };
   }
 
+  /// Whether the denylists [a] and [b] show the same categories here: equal
+  /// once every id no known category holds is dropped — a deleted
+  /// category's, a partner's hidden on this phone — since hiding those
+  /// hides nothing. How a link edit tells whether two pages it joins show
+  /// one filter (§4.6 of `docs/calendar-linked-views-roadmap.md`).
+  ///
+  /// While no category is known, true when the raw sets are equal and null
+  /// otherwise: which of their ids hide anything cannot be told then.
+  static bool? sameShown(Set<String> a, Set<String> b) {
+    final known = _known;
+    if (known.isEmpty) {
+      return a.length == b.length && a.containsAll(b) ? true : null;
+    }
+    return known.every((c) => a.contains(c.id) == b.contains(c.id));
+  }
+
   /// The list that admits what the denylist [hidden] shows — [hiddenOf]'s
   /// inverse over the known categories, for the surfaces that still store a
   /// list (a saved view, the Report). Each group is its entry where none of

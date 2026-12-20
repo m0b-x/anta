@@ -57,6 +57,34 @@ ReportFilterGroup? _decodeReportFilterGroup(
   return _filterGroupOf(links.filterOwnerOf(report), values);
 }
 
+/// The rows a link edit plans over ([CalendarLinkEdit.plan]): the links,
+/// every row a filter group's filter can be in, and the Report's own list.
+const List<String> _calendarLinkKeys = [
+  SettingsKeys.calendarViewLinks,
+  ..._filterGroupKeys,
+  SettingsKeys.reportCategoryIds,
+];
+
+/// [_calendarLinkKeys] decoded as each page's own read decodes its row.
+({CalendarViewLinks links, CalendarLinkFilters filters}) _decodeLinkSettings(
+  Map<String, String> values,
+) => (
+  links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
+  filters: (
+    grid: CalendarGridFilters.decode(values[SettingsKeys.calendarGridFilters]),
+    overview: switch (values[SettingsKeys.calendarOverviewFilters]) {
+      null => null,
+      final raw => CalendarGridFilters.decode(raw).overviewStored,
+    },
+    overviewLegacy: UpcomingAgendaFilters.decodeCategories(
+      values[SettingsKeys.calendarOverviewCategories] ?? '',
+    ),
+    report: UpcomingAgendaFilters.decodeCategories(
+      values[SettingsKeys.reportCategoryIds] ?? '',
+    ),
+  ),
+);
+
 ReportFilterGroup _filterGroupOf(
   CalendarViewPage owner,
   Map<String, String> values,
@@ -329,9 +357,11 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     );
   }
 
-  /// The tail of the filter group edits, so each one reads the row the
-  /// previous one wrote. The tail swallows an edit's error: the edit's own
-  /// future carries it to its caller, and the next edit must still run.
+  /// The tail of the filter group edits — [setFilterGroupReportCategories]
+  /// and the link edits of [setCalendarViewLinks] — so each one reads the
+  /// rows the previous one wrote. The tail swallows an edit's error: the
+  /// edit's own future carries it to its caller, and the next edit must
+  /// still run.
   Future<void> _filterGroupEdits = Future<void>.value();
 
   /// Writes the Report's [categoryIds] into the stored filter of the group
@@ -420,29 +450,72 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     await _db.userSettingsDao.setValue(SettingsKeys.checksScale, scale.name);
   }
 
-  /// The links between the calendar's pages, on their own. The pages read
-  /// the key in their own settings statements; this is for callers outside
-  /// them, and shares [CalendarViewLinks.decode] with those reads.
-  Future<CalendarViewLinks> getCalendarViewLinks() async {
-    return CalendarViewLinks.decode(
-      await _db.userSettingsDao.getValue(SettingsKeys.calendarViewLinks),
-    );
-  }
+  /// The links between the calendar's pages and every stored filter a link
+  /// edit plans over, in one statement, each decoded as its page's own read
+  /// decodes it. For a caller outside the pages' statements — the link
+  /// sheet asks [CalendarLinkEdit.plan] whether to offer Start with — so it
+  /// configures no [CalendarLinks], which only the pages and the writer do.
+  Future<({CalendarViewLinks links, CalendarLinkFilters filters})>
+  getCalendarLinkSettings() async => _decodeLinkSettings(
+    await _db.userSettingsDao.getValuesFor(_calendarLinkKeys),
+  );
 
-  /// Stores [links], or deletes the key when there are none, so "never
-  /// linked" and "every link removed" leave the same absence; then
-  /// republishes them to [CalendarLinks], so a page revealed after the edit
-  /// already follows them, before it reads its settings again.
-  Future<void> setCalendarViewLinks(CalendarViewLinks links) async {
-    if (links.isEmpty) {
-      await _db.userSettingsDao.deleteValue(SettingsKeys.calendarViewLinks);
-    } else {
-      await _db.userSettingsDao.setValue(
-        SettingsKeys.calendarViewLinks,
-        links.encode(),
-      );
-    }
-    CalendarLinks.configure(links);
+  /// Stores [links] as a link edit that changes what no page shows (D19),
+  /// except through the side [startWith] names where the pages joined differ
+  /// (D10; the preset where it is null): the links, and every filter row
+  /// [CalendarLinkEdit.plan] changes, are read and written in one
+  /// transaction, on the chain [setFilterGroupReportCategories] runs on, so
+  /// neither interleaves with the other. The key is deleted when there are
+  /// no links, so "never linked" and "every link removed" leave the same
+  /// absence; each filter row is written in its own setter's grammar.
+  ///
+  /// Once the transaction has committed the links are republished to
+  /// [CalendarLinks], so a page revealed after the edit already follows
+  /// them before it reads its settings again; a write that throws leaves
+  /// the rows and the facade as they were and reaches the caller.
+  ///
+  /// Answers the plan stored; a changed `grid` is the caller's to dispatch
+  /// to the app-wide calendar bloc. Null when it could not be planned — a
+  /// conversion it needs has no answer while no category is known — and
+  /// nothing was stored.
+  Future<CalendarLinkPlan?> setCalendarViewLinks(
+    CalendarViewLinks links, {
+    CalendarViewPage? startWith,
+  }) {
+    final edit = _filterGroupEdits.then((_) async {
+      final plan = await _db.transaction(() async {
+        final stored = _decodeLinkSettings(
+          await _db.userSettingsDao.getValuesFor(_calendarLinkKeys),
+        );
+        final plan = CalendarLinkEdit.plan(
+          before: stored.links,
+          after: links,
+          stored: stored.filters,
+          startWith: startWith,
+        );
+        if (plan == null) return null;
+        if (links.isEmpty) {
+          await _db.userSettingsDao.deleteValue(SettingsKeys.calendarViewLinks);
+        } else {
+          await _db.userSettingsDao.setValue(
+            SettingsKeys.calendarViewLinks,
+            links.encode(),
+          );
+        }
+        if (plan.grid case final grid?) await setCalendarGridFilters(grid);
+        if (plan.overview case final overview?) {
+          await setCalendarOverviewFilters(overview);
+        }
+        if (plan.report case final report?) {
+          await setCalendarReportCategories(report);
+        }
+        return plan;
+      });
+      if (plan != null) CalendarLinks.configure(links);
+      return plan;
+    });
+    _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
+    return edit;
   }
 
   Future<void> setCalendarReportCategories(Set<String> ids) async {

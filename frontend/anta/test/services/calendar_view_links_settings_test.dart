@@ -1,18 +1,24 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
+import 'package:anta/models/calendar_category.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/category_allowlist.dart';
 
 import '../database/support/db_test_support.dart';
 
 /// The links' one settings row (`docs/calendar-linked-views-roadmap.md`
 /// §4.1): stored as one JSON list, deleted when empty, republished to the
-/// facade by the writer and cleared with it by `SettingsService.reset`.
+/// facade by the writer and cleared with it by `SettingsService.reset`; and
+/// the link edit (§4.6), which stores the links with every filter row its
+/// plan changes in one transaction, on the filter group's chain.
 void main() {
   late AppDatabase db;
   late SettingsService settings;
@@ -26,20 +32,73 @@ void main() {
     ),
   ]);
 
+  late StatementCounter statements;
+
+  /// While true, a write of the Overview's filter row throws: a link edit's
+  /// transaction fails after it has written the links row.
+  var overviewRowBroken = false;
+
+  CalendarCategory category(
+    String id, {
+    bool fromPartner = false,
+    bool isHidden = false,
+    bool isBuiltIn = false,
+  }) => CalendarCategory(
+    id: id,
+    name: id,
+    colorValue: 0xFF1E88E5,
+    iconKey: 'event',
+    sortOrder: 0,
+    isBuiltIn: isBuiltIn,
+    isHidden: isHidden,
+    fromPartner: fromPartner,
+  );
+
+  /// Mine: Other and Gym (built-ins), c0, and the archived c-old; the
+  /// partner's p0.
+  void publish() {
+    CalendarCategories.updateCache([
+      category('other', isBuiltIn: true),
+      category('gym', isBuiltIn: true),
+      category('c0'),
+      category('c-old', isHidden: true),
+      category('p0', fromPartner: true),
+    ]);
+    CalendarCategories.updatePartnerHidden(const {});
+  }
+
+  void unpublish() {
+    CalendarCategories.updatePartnerHidden(const {});
+    CalendarCategories.updateCache(const []);
+  }
+
   setUp(() async {
     CalendarLinks.resetConfiguration();
-    db = await openTestDatabase();
+    publish();
+    overviewRowBroken = false;
+    statements = StatementCounter()
+      ..onStatement = (statement, args) =>
+          overviewRowBroken &&
+              !CapturedStatement(statement, args).isSelect &&
+              args.contains(SettingsKeys.calendarOverviewFilters)
+          ? Future<void>.error(StateError('store'))
+          : null;
+    db = await openTestDatabase(interceptor: statements);
     settings = SettingsService.forTesting(db);
   });
 
   tearDown(() async {
     SettingsService.reset();
     DatabaseLifecycle.notifyDatabaseSwitching();
+    unpublish();
     await db.close();
   });
 
+  Future<CalendarViewLinks> storedLinks() async =>
+      (await settings.getCalendarLinkSettings()).links;
+
   test('a fresh install has no links', () async {
-    expect(await settings.getCalendarViewLinks(), CalendarViewLinks.none);
+    expect(await storedLinks(), CalendarViewLinks.none);
   });
 
   test('the links round-trip through one JSON list', () async {
@@ -49,7 +108,7 @@ void main() {
       await db.userSettingsDao.getValue(SettingsKeys.calendarViewLinks),
       links.encode(),
     );
-    expect(await settings.getCalendarViewLinks(), links);
+    expect(await storedLinks(), links);
   });
 
   test('no links deletes the key', () async {
@@ -65,20 +124,39 @@ void main() {
   test('a junk row reads as no links', () async {
     await db.userSettingsDao.setValue(SettingsKeys.calendarViewLinks, '{');
 
-    expect(await settings.getCalendarViewLinks(), CalendarViewLinks.none);
+    expect(await storedLinks(), CalendarViewLinks.none);
   });
 
-  test('the getter reads the row and leaves the facade alone', () async {
-    await db.userSettingsDao.setValue(
-      SettingsKeys.calendarViewLinks,
-      links.encode(),
+  test('the getter reads all five rows in one statement and leaves the '
+      'facade alone', () async {
+    const grid = CalendarGridFilters(
+      hiddenCategoryIds: {'gym'},
+      missedOnly: true,
+      showMoney: false,
     );
+    await db.userSettingsDao.setValues({
+      SettingsKeys.calendarViewLinks: links.encode(),
+      SettingsKeys.calendarGridFilters: grid.encode(),
+      SettingsKeys.calendarOverviewFilters: grid.encode(),
+      SettingsKeys.calendarOverviewCategories: 'c0,gym',
+      SettingsKeys.reportCategoryIds: 'other,c-old',
+    });
     final epoch = CalendarLinks.epoch;
+    statements.reset();
 
-    expect(await settings.getCalendarViewLinks(), links);
+    final read = await settings.getCalendarLinkSettings();
 
+    expect(statements.count, 1);
+    expect(read.links, links);
+    expect(read.filters.grid, grid);
+    expect(read.filters.overview, grid.overviewStored);
+    expect(read.filters.overviewLegacy, {'c0', 'gym'});
+    expect(read.filters.report, {'other', 'c-old'});
     expect(CalendarLinks.links, CalendarViewLinks.none);
     expect(CalendarLinks.epoch, epoch);
+
+    await db.userSettingsDao.deleteValue(SettingsKeys.calendarOverviewFilters);
+    expect((await settings.getCalendarLinkSettings()).filters.overview, isNull);
   });
 
   test('the Report\'s statement reads the links and leaves the facade '
@@ -159,5 +237,283 @@ void main() {
     expect(CalendarLinks.links, CalendarViewLinks.none);
     expect(CalendarLinks.dateOf(CalendarViewPage.overview), isNull);
     expect(CalendarLinks.sharesPeriod(CalendarViewPage.calendar), false);
+  });
+
+  group('the link edit', () {
+    const calendar = CalendarViewPage.calendar;
+    const overview = CalendarViewPage.overview;
+    const report = CalendarViewPage.report;
+    const filterKeys = [
+      SettingsKeys.calendarGridFilters,
+      SettingsKeys.calendarOverviewFilters,
+      SettingsKeys.calendarOverviewCategories,
+      SettingsKeys.reportCategoryIds,
+    ];
+    const mineIds = ['other', 'gym', 'c0', 'c-old'];
+
+    const grid = CalendarGridFilters(
+      hiddenCategoryIds: {'gym', 'p0'},
+      priorities: {1},
+      showHolidays: false,
+      panelShowsAll: true,
+    );
+    const overviewRow = CalendarGridFilters(
+      hiddenCategoryIds: {'c0'},
+      timing: CalendarEventTiming.timed,
+    );
+
+    CalendarViewLinks filterLink(
+      CalendarViewPage a,
+      CalendarViewPage b, {
+      bool period = false,
+    }) => CalendarViewLinks.of([
+      CalendarViewLink(a, b, filters: true, period: period),
+    ]);
+
+    Future<void> storeRows({
+      CalendarGridFilters grid = grid,
+      CalendarGridFilters? overviewRow = overviewRow,
+      String? legacy,
+      String report = 'other,c-old',
+    }) async {
+      await settings.setCalendarGridFilters(grid);
+      if (overviewRow != null) {
+        await settings.setCalendarOverviewFilters(overviewRow);
+      }
+      if (legacy != null) {
+        await db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewCategories,
+          legacy,
+        );
+      }
+      await db.userSettingsDao.setValue(SettingsKeys.reportCategoryIds, report);
+    }
+
+    Future<Map<String, String>> filterRows() =>
+        db.userSettingsDao.getValuesFor(filterKeys);
+
+    List<CapturedStatement> writesOf(String key) => [
+      for (final s in statements.captured)
+        if (!s.isSelect && s.args.contains(key)) s,
+    ];
+
+    /// The categories of mine [list] ticks, in catalogue order: a string, so
+    /// the records [shows] answers compare by value.
+    String ticksMine(Set<String> list) => [
+      for (final id in mineIds)
+        if (list.isEmpty || list.contains(id)) id,
+    ].join(',');
+
+    /// What each page shows from the rows as stored, by §4.6's rule: the
+    /// Calendar its filter, the Overview its narrowing axes without Missed
+    /// only, the Report the categories of mine its list ticks.
+    Future<
+      ({
+        CalendarGridFilters calendar,
+        CalendarGridFilters overview,
+        String report,
+      })
+    >
+    shows() async {
+      final read = await settings.getCalendarLinkSettings();
+      final links = read.links;
+      final rows = read.filters;
+      final overviewShows = links.filterGroupOf(overview).contains(calendar)
+          ? rows.grid.narrowingAxes
+          : rows.overview ??
+                CalendarGridFilters(
+                  hiddenCategoryIds: CategoryAllowlist.hiddenOf(
+                    rows.overviewLegacy,
+                  )!,
+                );
+      final group = links.filterGroupOf(report);
+      final reportList = group.length == 1
+          ? rows.report
+          : CategoryAllowlist.forReportOfHidden(
+              group.contains(calendar)
+                  ? rows.grid.hiddenCategoryIds
+                  : overviewShows.hiddenCategoryIds,
+            )!;
+      return (
+        calendar: rows.grid,
+        overview: overviewShows.copyWith(missedOnly: false),
+        report: ticksMine(reportList),
+      );
+    }
+
+    test('a period link stores the links alone and touches no filter '
+        'row', () async {
+      await storeRows();
+      final before = await filterRows();
+      statements.reset();
+
+      final period = CalendarViewLinks.of([
+        CalendarViewLink(calendar, overview, period: true),
+      ]);
+      final plan = await settings.setCalendarViewLinks(period);
+
+      expect(plan, isNotNull);
+      expect((plan!.grid, plan.overview, plan.report), (null, null, null));
+      expect(await storedLinks(), period);
+      expect(await filterRows(), before);
+      for (final key in filterKeys) {
+        expect(writesOf(key), isEmpty, reason: key);
+      }
+      expect(CalendarLinks.links, period);
+    });
+
+    test("a filter link whose sides differ stores the links and the owner's "
+        'row together and answers the plan', () async {
+      await storeRows();
+
+      final linked = filterLink(calendar, overview);
+      final plan = await settings.setCalendarViewLinks(
+        linked,
+        startWith: overview,
+      );
+
+      expect(plan!.startWith, overview);
+      expect(
+        [for (final side in plan.sides) side.pages],
+        [
+          [calendar],
+          [overview],
+        ],
+      );
+      final stored = grid.withNarrowingAxesOf(overviewRow);
+      expect(plan.grid, stored);
+      expect(await settings.getCalendarGridFilters(), stored);
+      expect(await storedLinks(), linked);
+      expect(CalendarLinks.links, linked);
+    });
+
+    test('a link made, edited and removed changes what no page shows, '
+        'except by the Start-with pick', () async {
+      await storeRows();
+      final unlinked = await shows();
+
+      await settings.setCalendarViewLinks(
+        filterLink(calendar, report),
+        startWith: calendar,
+      );
+      final linked = await shows();
+      expect(linked.calendar, unlinked.calendar);
+      expect(linked.overview, unlinked.overview);
+      expect(linked.report, 'other,c0,c-old');
+
+      await settings.setCalendarViewLinks(
+        filterLink(calendar, report, period: true),
+      );
+      expect(await shows(), linked);
+
+      await settings.setCalendarViewLinks(CalendarViewLinks.none);
+      expect(await shows(), linked);
+      expect(
+        await db.userSettingsDao.getValue(SettingsKeys.reportCategoryIds),
+        isNot('other,c-old'),
+      );
+
+      await settings.setCalendarViewLinks(
+        filterLink(calendar, overview),
+        startWith: overview,
+      );
+      await settings.setCalendarViewLinks(CalendarViewLinks.none);
+      final back = await shows();
+      expect(back.overview, unlinked.overview);
+      expect(back.calendar.narrowingAxes, overviewRow);
+      expect(back.calendar.showHolidays, isFalse);
+      expect(back.calendar.panelShowsAll, isTrue);
+    });
+
+    test('a null plan stores nothing and leaves the facade as it '
+        'was', () async {
+      unpublish();
+      await storeRows(overviewRow: null);
+      final before = await filterRows();
+      final epoch = CalendarLinks.epoch;
+
+      final plan = await settings.setCalendarViewLinks(
+        filterLink(calendar, report),
+      );
+
+      expect(plan, isNull);
+      expect(await storedLinks(), CalendarViewLinks.none);
+      expect(await filterRows(), before);
+      expect(CalendarLinks.links, CalendarViewLinks.none);
+      expect(CalendarLinks.epoch, epoch);
+    });
+
+    test('a write that fails inside the transaction leaves every row and the '
+        'facade as they were, and the next edit still runs', () async {
+      await storeRows(overviewRow: null);
+      final linked = filterLink(calendar, overview);
+      await settings.setCalendarViewLinks(linked);
+      final before = await filterRows();
+      final epoch = CalendarLinks.epoch;
+
+      overviewRowBroken = true;
+      await expectLater(
+        settings.setCalendarViewLinks(CalendarViewLinks.none),
+        throwsA(isA<StateError>()),
+      );
+      expect(writesOf(SettingsKeys.calendarViewLinks), isNotEmpty);
+      expect(await storedLinks(), linked);
+      expect(await filterRows(), before);
+      expect(CalendarLinks.links, linked);
+      expect(CalendarLinks.epoch, epoch);
+
+      overviewRowBroken = false;
+      final plan = await settings.setCalendarViewLinks(CalendarViewLinks.none);
+      expect(plan!.overview, grid.overviewStored);
+      expect(await storedLinks(), CalendarViewLinks.none);
+      expect(
+        (await settings.getCalendarLinkSettings()).filters.overview,
+        grid.overviewStored,
+      );
+      expect(CalendarLinks.links, CalendarViewLinks.none);
+    });
+
+    test('an edit and a Report pick issued back to back land in the order '
+        'issued', () async {
+      await storeRows(
+        grid: const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+        report: 'other',
+      );
+
+      final edit = settings.setCalendarViewLinks(
+        filterLink(calendar, report),
+        startWith: report,
+      );
+      final pick = settings.setFilterGroupReportCategories(calendar, {'gym'});
+      final plan = await edit;
+      await pick;
+
+      expect(plan!.grid!.hiddenCategoryIds, {'gym', 'c0', 'c-old'});
+      expect((await settings.getCalendarGridFilters()).hiddenCategoryIds, {
+        'other',
+        'c0',
+        'c-old',
+      });
+    });
+
+    test('calendar_overview_categories is never written', () async {
+      await storeRows(overviewRow: null, legacy: 'other,gym');
+      statements.reset();
+
+      await settings.setCalendarViewLinks(filterLink(overview, report));
+      await settings.setCalendarViewLinks(
+        filterLink(calendar, overview),
+        startWith: calendar,
+      );
+      await settings.setCalendarViewLinks(CalendarViewLinks.none);
+
+      expect(writesOf(SettingsKeys.calendarOverviewCategories), isEmpty);
+      expect(
+        await db.userSettingsDao.getValue(
+          SettingsKeys.calendarOverviewCategories,
+        ),
+        'other,gym',
+      );
+    });
   });
 }

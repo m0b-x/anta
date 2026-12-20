@@ -659,6 +659,35 @@ void main() {
       expect(everyField.savedViewAxes.narrowingCount, 9);
     });
 
+    test('the Calendar takes the eleven narrowing axes of another filter '
+        'and keeps its layers and panel switch', () {
+      const calendar = CalendarGridFilters(
+        hiddenCategoryIds: {'c0'},
+        priorities: {5},
+        showHolidays: false,
+        showFasting: false,
+        showMoney: false,
+        panelShowsAll: true,
+      );
+      expect(
+        calendar.withNarrowingAxesOf(everyField.copyWith(showHolidays: true)),
+        everyField.copyWith(showHolidays: false),
+      );
+      expect(
+        calendar.withNarrowingAxesOf(CalendarGridFilters.none),
+        const CalendarGridFilters(
+          showHolidays: false,
+          showFasting: false,
+          showMoney: false,
+          panelShowsAll: true,
+        ),
+      );
+      expect(
+        CalendarGridFilters.none.withNarrowingAxesOf(everyField),
+        narrowing,
+      );
+    });
+
     test('the filter off is the filter off in every form', () {
       expect(CalendarGridFilters.none.narrowingAxes, CalendarGridFilters.none);
       expect(CalendarGridFilters.none.overviewStored, CalendarGridFilters.none);

@@ -919,6 +919,31 @@ void main() {
       expect(CategoryAllowlist.hiddenWithReport({'gym'}, const {}), isNull);
     });
 
+    test('two denylists show the same when they differ only by ids no '
+        'known category holds', () {
+      expect(CategoryAllowlist.sameShown({'gym'}, {'gym'}), isTrue);
+      expect(CategoryAllowlist.sameShown({'gym', 'gone'}, {'gym'}), isTrue);
+      expect(CategoryAllowlist.sameShown(const {}, {'gone', 'p2'}), isTrue);
+      expect(CategoryAllowlist.sameShown({'gym'}, {'c0'}), isFalse);
+      expect(CategoryAllowlist.sameShown({'c-old'}, const {}), isFalse);
+      expect(CategoryAllowlist.sameShown({'p0'}, const {}), isFalse);
+    });
+
+    test("a partner's category hidden on this phone hides nothing", () {
+      expect(CategoryAllowlist.sameShown({'c0', 'p2'}, {'c0'}), isTrue);
+      CalendarCategories.updatePartnerHidden(const {});
+      expect(CategoryAllowlist.sameShown({'c0', 'p2'}, {'c0'}), isFalse);
+    });
+
+    test('with no category known only equal sets are the same', () {
+      CalendarCategories.updatePartnerHidden(const {});
+      CalendarCategories.updateCache(const []);
+      expect(CategoryAllowlist.sameShown(const {}, const {}), isTrue);
+      expect(CategoryAllowlist.sameShown({'gym', 'c0'}, {'c0', 'gym'}), isTrue);
+      expect(CategoryAllowlist.sameShown({'gym'}, {'gym', 'gone'}), isNull);
+      expect(CategoryAllowlist.sameShown({'gym'}, const {}), isNull);
+    });
+
     test(
       'An event of mine on an id no category holds: a linked Report leaves '
       'it out while anything of mine is hidden, counts it when nothing is',

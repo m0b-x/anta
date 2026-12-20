@@ -165,6 +165,17 @@ class CalendarGridFilters extends Equatable {
     panelShowsAll: false,
   );
 
+  /// These filters narrowing by [other]'s eleven axes, the layers and the
+  /// panel switch kept: how the Calendar takes another page's filter when a
+  /// link joins them (§4.6), since those four are the Calendar's own.
+  CalendarGridFilters withNarrowingAxesOf(CalendarGridFilters other) =>
+      other.copyWith(
+        showHolidays: showHolidays,
+        showFasting: showFasting,
+        showMoney: showMoney,
+        panelShowsAll: panelShowsAll,
+      );
+
   /// How many of [narrowingAxes] are active — the Overview's badge, which
   /// has no layer of the grid's to count when one is off.
   int get narrowingCount => narrowingAxes.activeCount;
