@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +15,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_filter_scope.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/calendar_view_page.dart';
@@ -37,6 +39,8 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/utils/event_agenda.dart';
 
 import '../database/support/db_test_support.dart';
+import '../goldens/support/golden_fonts.dart';
+import 'support/layout_errors.dart';
 import 'support/overview_robot.dart';
 
 /// The Overview narrowing by the Calendar's filter model
@@ -325,7 +329,7 @@ void main() {
 
       expect(robot.shows('Stretch class'), isTrue);
       expect(robot.shows('Leg day'), isFalse);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
       expect(await row(tester), isNull);
       expect(filterRowWrites(), 0);
 
@@ -336,7 +340,7 @@ void main() {
 
       expect(robot.shows('Stretch class'), isTrue);
       expect(robot.shows('Leg day'), isFalse);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
       final converted = CalendarGridFilters(
         hiddenCategoryIds: hidingAllBut('mobility'),
       ).encode();
@@ -400,7 +404,7 @@ void main() {
 
       expect(robot.shows('Leg day'), isTrue);
       expect(robot.shows('Stretch class'), isTrue);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
       expect(await row(tester), isNull);
     });
 
@@ -414,7 +418,7 @@ void main() {
 
       expect(robot.shows('Leg day'), isTrue);
       expect(robot.shows('Stretch class'), isTrue);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
       expect(await row(tester), '{}');
       expect(await legacy(tester), 'mobility');
     });
@@ -472,7 +476,7 @@ void main() {
 
     expect(robot.shows('Leg day'), isFalse);
     expect(robot.shows('Stretch class'), isTrue);
-    expect(robot.optionsBadge, '1');
+    expect(robot.filterBadge, '1');
   });
 
   group('Hide ended from the stored row', () {
@@ -569,7 +573,7 @@ void main() {
       expect(robot.shows('Leg day'), isFalse);
       expect(robot.shows('Stretch class'), isTrue);
       expect(robot.viewsSelected, isTrue);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
       expect(await row(tester), oneOffs.encode());
 
       // The same categories under another axis: no view is this list.
@@ -588,7 +592,7 @@ void main() {
       expect(robot.shows('Leg day'), isTrue);
       expect(robot.shows('Stretch class'), isTrue);
       expect(robot.viewsSelected, isTrue);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
       expect(await row(tester), '{}');
     });
   });
@@ -617,7 +621,7 @@ void main() {
     );
   });
 
-  testWidgets("the options sheet's categories replace the hidden set alone: "
+  testWidgets("the Filters sheet's categories replace the hidden set alone: "
       'the other axes stay', (tester) async {
     await storeRow(
       const CalendarGridFilters(eventType: AgendaEventType.oneTime).encode(),
@@ -646,13 +650,13 @@ void main() {
       ).encode(),
     );
     final robot = await openList(tester);
-    expect(robot.optionsBadge, '3');
+    expect(robot.filterBadge, '3');
 
     await robot.cover();
     await storeRowLater(tester, CalendarGridFilters.none);
     await robot.uncover();
-    expect(robot.optionsBadge, isNull);
-    expect(robot.optionsSelected, isFalse);
+    expect(robot.filterBadge, isNull);
+    expect(robot.filterSelected, isFalse);
   });
 
   testWidgets('A hidden set whose ids no category holds here: the badge '
@@ -663,7 +667,7 @@ void main() {
 
     final robot = await openList(tester);
 
-    expect(robot.optionsBadge, '1');
+    expect(robot.filterBadge, '1');
     expect(robot.shows('Leg day'), isTrue);
     expect(robot.shows('Stretch class'), isTrue);
   });
@@ -746,7 +750,7 @@ void main() {
       expect(filterRowWrites(), 1);
       expect(robot.shows('Stretch class'), isTrue);
       expect(robot.shows('Leg day'), isFalse);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
     });
   });
 
@@ -858,8 +862,8 @@ void main() {
 
       expect(robot.shows('Leg day'), isFalse);
       expect(robot.shows('Stretch class'), isTrue);
-      expect(robot.optionsBadge, '1');
-      expect(robot.optionsEnabled, isFalse);
+      expect(robot.filterBadge, '1');
+      expect(robot.filterEnabled, isFalse);
       expect(robot.viewsEnabled, isFalse);
       expect(robot.viewsSelected, isFalse);
       expect(await lookHandedToReport(tester), isNull);
@@ -873,11 +877,251 @@ void main() {
       emit([legDay, stretch, oldCourse], membershipRevision: 1);
       await tester.pumpAndSettle();
 
-      expect(robot.optionsEnabled, isTrue);
+      expect(robot.filterEnabled, isTrue);
       expect(robot.viewsEnabled, isTrue);
       expect(robot.viewsSelected, isTrue);
       expect(robot.shows('Leg day'), isFalse);
       expect(robot.shows('Stretch class'), isTrue);
     });
+  });
+
+  /// S4b of `docs/calendar-linked-views-roadmap.md`: the Calendar's Filters
+  /// sheet on the Overview's bar (§10.7, O), the list options behind the ⋮
+  /// (P), Missed only an axis of the filter (D34).
+  group("the Filter button and the Calendar's Filters sheet", () {
+    testWidgets('the bar reads Saved views, Filter, ⋮; the Saved views glyph '
+        'is the same in every state', (tester) async {
+      final view = await seedView('Everything');
+      final robot = await openList(tester);
+
+      expect(
+        robot.barButtonLeft(SemanticsIds.overviewViewsOpen),
+        lessThan(robot.barButtonLeft(SemanticsIds.overviewFilterOpen)),
+      );
+      expect(
+        robot.barButtonLeft(SemanticsIds.overviewFilterOpen),
+        lessThan(robot.barButtonLeft(SemanticsIds.calendarMore)),
+      );
+      expect(find.byTooltip('Filter overview'), findsOneWidget);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.overviewOptionsOpen),
+        findsNothing,
+        reason: 'the list options live behind the ⋮',
+      );
+
+      IconData viewsGlyph() => tester
+          .widget<Icon>(
+            find.descendant(
+              of: find.bySemanticsIdentifier(SemanticsIds.overviewViewsOpen),
+              matching: find.byType(Icon),
+            ),
+          )
+          .icon!;
+      expect(viewsGlyph(), Icons.bookmarks_outlined);
+      await robot.applyView(view);
+      await tester.pumpAndSettle();
+      expect(robot.viewsSelected, isTrue);
+      expect(viewsGlyph(), Icons.bookmarks_outlined);
+    });
+
+    testWidgets("the ⋮ menu opens on List options, then the Calendar's "
+        'entries', (tester) async {
+      final robot = await openList(tester);
+      await robot.openMore();
+
+      expect(robot.moreMenuIds.first, SemanticsIds.overviewOptionsOpen);
+      expect(find.byType(PopupMenuDivider), findsWidgets);
+    });
+
+    for (final (name, filter) in const [
+      ('priorities', CalendarGridFilters(priorities: {1})),
+      ('event type', CalendarGridFilters(eventType: AgendaEventType.oneTime)),
+      ('timing', CalendarGridFilters(timing: CalendarEventTiming.timed)),
+      ('tracked', CalendarGridFilters(trackedOnly: true)),
+      ('linked notes', CalendarGridFilters(linkedNotesOnly: true)),
+      ('money', CalendarGridFilters(moneyOnly: true)),
+      ('with a description', CalendarGridFilters(withDescriptionOnly: true)),
+      ('counted', CalendarGridFilters(countedOnly: true)),
+      ('hide ended', CalendarGridFilters(hideEnded: true)),
+    ]) {
+      testWidgets('the badge counts the $name axis and the funnel fills', (
+        tester,
+      ) async {
+        await storeRow(filter.encode());
+        final robot = await openList(tester);
+
+        expect(robot.filterBadge, '1');
+        expect(robot.filterSelected, isTrue);
+        expect(robot.filterGlyph, Icons.filter_alt_rounded);
+      });
+    }
+
+    testWidgets("the sheet opens in the Overview's scope on the page's "
+        'filter, and its ✕ changes nothing', (tester) async {
+      const oneOffs = CalendarGridFilters(eventType: AgendaEventType.oneTime);
+      await storeRow(oneOffs.encode());
+      final robot = await openList(tester);
+
+      await robot.openFilter();
+      expect(robot.filterSheet.scope, CalendarFilterScope.overview);
+      expect(robot.filterSheet.initialFilters, oneOffs);
+      await robot.setFilterMissed(true);
+      await robot.closeFilter();
+
+      expect(robot.filterOpen, isFalse);
+      expect(robot.filterBadge, '1');
+      expect(await row(tester), oneOffs.encode());
+    });
+
+    testWidgets('Missed only applied from the sheet badges the button, writes '
+        'no row of its own (D28) and stops a view matching; a stored axis '
+        'beside it is written without it', (tester) async {
+      await seedView('Everything');
+      final robot = await openList(tester);
+      expect(robot.viewsSelected, isTrue);
+      final before = await row(tester);
+
+      await robot.setMissedOnly(true);
+
+      expect(robot.filterBadge, '1');
+      expect(robot.viewsSelected, isFalse);
+      expect((await robot.shownFilter()).missedOnly, isTrue);
+      expect(await row(tester), before);
+
+      await robot.pickCategories({'gym'});
+      expect(robot.filterBadge, '2');
+      expect(
+        await row(tester),
+        CalendarGridFilters(hiddenCategoryIds: hidingAllBut('gym')).encode(),
+      );
+    });
+
+    testWidgets('a view saved with Missed only applies it, is in use while it '
+        'holds, and leaves the stored row without it', (tester) async {
+      final missed = await seedView(
+        'Missed',
+        otherAxes: const CalendarGridFilters(missedOnly: true),
+      );
+      final robot = await openList(tester);
+      final before = await row(tester);
+
+      await robot.applyView(missed);
+      await tester.pumpAndSettle();
+      expect(robot.filterBadge, '1');
+      expect(robot.viewsSelected, isTrue);
+      expect(await row(tester), before);
+
+      await robot.setMissedOnly(false);
+      expect(robot.filterBadge, isNull);
+      expect(robot.viewsSelected, isFalse);
+    });
+
+    testWidgets('an old list still held: the sheet, which knows no category '
+        'yet, returns its other axes and the held list stays until the '
+        'catalogue converts it', (tester) async {
+      CalendarCategories.updateCache(const []);
+      await storeLegacy('mobility');
+      final robot = await openList(tester);
+      expect(robot.filterEnabled, isTrue);
+
+      await robot.setMissedOnly(true);
+      expect(robot.filterBadge, '2');
+      expect(await row(tester), isNull);
+
+      CalendarCategories.updateCache(builtIns());
+      emit([legDay, stretch, oldCourse], membershipRevision: 1);
+      await tester.pumpAndSettle();
+
+      expect(
+        await row(tester),
+        CalendarGridFilters(
+          hiddenCategoryIds: hidingAllBut('mobility'),
+        ).encode(),
+      );
+      expect(robot.filterBadge, '2');
+      expect((await robot.shownFilter()).missedOnly, isTrue);
+    });
+
+    testWidgets('a return keeps Missed only while it takes the row written '
+        'elsewhere', (tester) async {
+      const oneOffs = CalendarGridFilters(eventType: AgendaEventType.oneTime);
+      final robot = await openList(tester);
+      await robot.setMissedOnly(true);
+
+      await robot.cover();
+      await storeRowLater(tester, oneOffs);
+      await robot.uncover();
+
+      expect(robot.filterBadge, '2');
+      expect(await robot.shownFilter(), oneOffs.copyWith(missedOnly: true));
+    });
+
+    testWidgets('Missed only is off on a cold start', (tester) async {
+      var robot = await openList(tester);
+      await robot.setMissedOnly(true);
+      expect(robot.filterBadge, '1');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      robot = await openList(tester);
+
+      expect(robot.filterBadge, isNull);
+      expect((await robot.shownFilter()).missedOnly, isFalse);
+    });
+
+    testWidgets("a digest's look clears Missed only", (tester) async {
+      final robot = await openList(tester);
+      await robot.setMissedOnly(true);
+
+      AppNavigator.pendingOverviewLook.value = (
+        start: DateTime.utc(year, 3, 1),
+        end: DateTime.utc(year, 3, 31),
+        categoryIds: const {'gym'},
+      );
+      await tester.pumpAndSettle();
+
+      expect((await robot.shownFilter()).missedOnly, isFalse);
+      expect(robot.filterBadge, '1', reason: 'the categories alone');
+    });
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('the title stays whole beside the three buttons at 360 × '
+          '780, ${locale.languageCode}, text ×2.0', (tester) async {
+        // Real glyphs: the test font's square ones are far wider than a
+        // phone's Roboto, and would ellipsize any title at this scale.
+        await tester.runAsync(loadGoldenFonts);
+        final robot = OverviewRobot(tester);
+        final errors = await layoutErrorsDuring(() async {
+          await robot.open(
+            bloc: bloc,
+            importExport: importExport,
+            mode: AgendaDayListMode.list,
+            period: OverviewYearPeriod(year),
+            options: options,
+            locale: locale,
+            textScale: 2.0,
+            surface: const Size(360, 780),
+          );
+          await robot.finishResolving();
+        });
+        expect(errors, isEmpty);
+
+        final title = find.bySemanticsIdentifier(SemanticsIds.calendarViewMenu);
+        final paragraphs = find.descendant(
+          of: title,
+          matching: find.byType(RichText),
+        );
+        expect(paragraphs, findsWidgets);
+        for (final element in paragraphs.evaluate()) {
+          final paragraph = element.renderObject! as RenderParagraph;
+          expect(paragraph.didExceedMaxLines, isFalse);
+        }
+        expect(
+          tester.getRect(title).right,
+          lessThanOrEqualTo(
+            robot.barButtonLeft(SemanticsIds.overviewViewsOpen),
+          ),
+        );
+      });
+    }
   });
 }

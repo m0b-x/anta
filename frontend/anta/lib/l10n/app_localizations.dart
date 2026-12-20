@@ -433,6 +433,12 @@ abstract class AppLocalizations {
   /// **'Filter calendar'**
   String get filterCalendar;
 
+  /// Tooltip of the overview page's filter button, which opens the calendar's Filters sheet for the overview
+  ///
+  /// In en, this message translates to:
+  /// **'Filter overview'**
+  String get filterOverview;
+
   /// Tooltip for the button that jumps the calendar back to today
   ///
   /// In en, this message translates to:
@@ -10229,12 +10235,6 @@ abstract class AppLocalizations {
   /// **'Switch view'**
   String get calendarViewMenuTooltip;
 
-  /// Label of the overview page's row choosing which event categories it shows
-  ///
-  /// In en, this message translates to:
-  /// **'Categories'**
-  String get overviewCategories;
-
   /// Label of the overview list's row choosing the span of days it lists, and the title of the picker choosing a custom span
   ///
   /// In en, this message translates to:
@@ -10295,7 +10295,7 @@ abstract class AppLocalizations {
   /// **'{label} {count}'**
   String overviewCategoryTotal(String label, int count);
 
-  /// Tooltip of the overview list's options button and the title of the sheet it opens
+  /// The overview's ⋮ menu entry for its list options (order, rows, holidays, fasting) and the title of the sheet it opens
   ///
   /// In en, this message translates to:
   /// **'List options'**
@@ -10336,12 +10336,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'One per event'**
   String get overviewRowsPerEvent;
-
-  /// Switch in the overview list options keeping only the occurrences marked missed
-  ///
-  /// In en, this message translates to:
-  /// **'Missed only'**
-  String get overviewMissedOnly;
 
   /// Title of the overview's saved views sheet and tooltip of its app-bar button; a view is a saved period, list options and categories
   ///

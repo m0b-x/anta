@@ -42,10 +42,11 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
     partnerLook: () => _partnerLook,
   );
 
-  /// What the page narrows by — the narrowing axes alone, in the form it
-  /// stores ([CalendarGridFilters.overviewStored]): never a layer, the panel
-  /// switch or Missed only, which stays [OverviewListOptions.missedOnly].
-  /// Its hidden set is empty while [_heldList] stands in for it.
+  /// What the page narrows by — the narrowing axes alone
+  /// ([CalendarGridFilters.narrowingAxes]), Missed only among them (D34):
+  /// never a layer or the panel switch. Stored as
+  /// [CalendarGridFilters.overviewStored], so Missed only lasts the session
+  /// (D28). Its hidden set is empty while [_heldList] stands in for it.
   CalendarGridFilters _filter = CalendarGridFilters.none;
 
   /// An allowlist handed to the page before any category was known, which

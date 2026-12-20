@@ -291,12 +291,12 @@ mixin _OverviewData on _OverviewLoading {
       // The scans and the years read the narrowed list, taken again only
       // when something `allows` reads under this filter moved
       // ([_narrowedInputs]) — a new list rebuilds everything keyed on its
-      // identity. The day and the ledger also mark the store stale when
-      // they move ([_refreshToday], [_ledgerMoved]).
+      // identity; Missed only is no event axis. The day and the ledger also
+      // mark the store stale when they move ([_refreshToday], [_ledgerMoved]).
       final ledger = NoteMoneyLedgerService.instanceOrNull?.revision;
       final inputs = (
         events,
-        _filter,
+        _filter.overviewStored,
         _filter.hideEnded ? _today : null,
         _filter.moneyOnly ? ledger : null,
         _filter.hiddenCategoryIds.isEmpty ? null : CalendarCategories.revision,
@@ -519,9 +519,7 @@ mixin _OverviewData on _OverviewLoading {
             },
             groupByDay: true,
             withMonths: false,
-            keptCountOf: _options.missedOnly
-                ? (_) => 0
-                : bucket.keptCountForDay,
+            keptCountOf: _filter.missedOnly ? (_) => 0 : bucket.keptCountForDay,
           );
         } else {
           _takePicked(
@@ -566,7 +564,7 @@ mixin _OverviewData on _OverviewLoading {
             _shownPeriod,
             _options,
             shown,
-            otherAxes: _filter.savedViewAxes,
+            otherAxes: _filter,
             today: _today,
             weekStart: _appearance.weekStart,
           );
@@ -587,7 +585,7 @@ mixin _OverviewData on _OverviewLoading {
       if (entry.missed) missed++;
     }
     _pickedMissed = missed;
-    _pickedKept = _options.missedOnly ? 0 : entries.length - missed;
+    _pickedKept = _filter.missedOnly ? 0 : entries.length - missed;
   }
 
   /// The picked day as the day panel lists it (D32): scanned on its own and
@@ -734,7 +732,7 @@ mixin _OverviewData on _OverviewLoading {
     }
 
     int keptCountOf(DateTime day) {
-      if (_options.missedOnly) return 0;
+      if (_filter.missedOnly) return 0;
       if (day == cutDay) return cut.where((entry) => !entry.missed).length;
       return bucketOf(day).keptCountForDay(day);
     }
@@ -806,8 +804,8 @@ mixin _OverviewData on _OverviewLoading {
   /// fast already running as the period opens is listed on its first marked
   /// day. Missed only hides them (D9): a holiday cannot be missed.
   List<OverviewDayFact> _factsOf(List<DateTime> months, DateRange span) {
-    final holidays = _options.showHolidays && !_options.missedOnly;
-    final fasting = _options.showFasting && !_options.missedOnly;
+    final holidays = _options.showHolidays && !_filter.missedOnly;
+    final fasting = _options.showFasting && !_filter.missedOnly;
     if (!holidays && !fasting) return const [];
     final facts = <OverviewDayFact>[];
     for (final month in months) {
@@ -832,7 +830,7 @@ mixin _OverviewData on _OverviewLoading {
 
   /// Whether a day-fact layer is live: Missed only hides both (D9).
   bool get _layersShown =>
-      !_options.missedOnly && (_options.showHolidays || _options.showFasting);
+      !_filter.missedOnly && (_options.showHolidays || _options.showFasting);
 
   /// Month mode's facts for [month], the month its own period (§4.6): a fast
   /// already running as it opens is listed on its first marked day.

@@ -537,6 +537,52 @@ void main() {
       expect(divider, lessThan(guide));
       expect(guide, lessThan(settings));
       expect(find.byIcon(Icons.check_rounded), findsNothing);
+      expect(find.text('List options'), findsNothing);
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.overviewOptionsOpen),
+        findsNothing,
+      );
+    });
+
+    testWidgets('with onListOptions, List options comes first above its own '
+        'divider, and the rest is unchanged (P)', (tester) async {
+      var opened = 0;
+      await tester.pumpWidget(
+        host(
+          title: const Text('Overview'),
+          actions: [
+            CalendarOverflowMenu(
+              onListOptions: () => opened++,
+              onAlerts: () {},
+              onCategories: () {},
+              onExport: () {},
+              onGuide: () {},
+              onSettings: () {},
+            ),
+          ],
+        ),
+      );
+      await open(tester, more);
+
+      final options = find.bySemanticsIdentifier(
+        SemanticsIds.overviewOptionsOpen,
+      );
+      final dividers = find.byType(PopupMenuDivider);
+      expect(dividers, findsNWidgets(2));
+      expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
+      final optionsTop = tester.getTopLeft(find.text('List options')).dy;
+      final firstDivider = tester.getTopLeft(dividers.first).dy;
+      final alerts = tester.getTopLeft(find.text('Alerts')).dy;
+      expect(optionsTop, lessThan(firstDivider));
+      expect(firstDivider, lessThan(alerts));
+      expect(
+        tester.getTopLeft(find.text('Export events (.ics)')).dy,
+        lessThan(tester.getTopLeft(dividers.last).dy),
+      );
+
+      await tester.tap(options);
+      await tester.pumpAndSettle();
+      expect(opened, 1);
     });
 
     testWidgets('each row calls its own callback', (tester) async {

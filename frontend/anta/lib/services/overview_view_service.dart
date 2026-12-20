@@ -248,7 +248,7 @@ class OverviewViewService {
         period: period,
         options: options,
         categoryIds: categoryIds,
-        otherAxes: otherAxes.savedViewAxes,
+        otherAxes: OverviewView.axesOf(otherAxes),
         sortOrder: await _dao.nextSortOrder(),
       );
       await _dao.upsertView(_toCompanion(view));

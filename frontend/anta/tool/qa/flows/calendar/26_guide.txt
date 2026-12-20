@@ -59,7 +59,7 @@ tap id:calendar-view-menu
 wait id:calendar-overview-open
 tap id:calendar-overview-open
 wait id:try-screen-view-overview
-expect id:try-overview-mode-year id:try-overview-mode-month id:try-overview-mode-list id:try-screen-overview-options id:try-screen-overview-views id:try-screen-more
+expect id:try-overview-mode-year id:try-overview-mode-month id:try-overview-mode-list id:try-screen-overview-views id:try-screen-overview-filter id:try-screen-more
 shot 26_guide_screen_overview
 tap id:calendar-view-menu
 wait id:calendar-report-open

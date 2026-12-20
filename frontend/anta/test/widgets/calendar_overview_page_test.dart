@@ -1194,8 +1194,8 @@ void main() {
       expect(tester.getSize(bar).height, AppBarMetrics.toolbarHeight);
       expect(appBar.iconTheme?.size, AppBarMetrics.glyphSize);
       for (final icon in const [
-        Icons.tune_rounded,
         Icons.bookmarks_outlined,
+        Icons.filter_alt_outlined,
         Icons.more_vert,
       ]) {
         expect(
@@ -2274,14 +2274,14 @@ void main() {
       ) async {
         final (robot, _) = await openRowing(tester);
         expect(robot.presenceButton(rowingJanuary), findsOneWidget);
-        expect(robot.optionsSelected, isFalse);
+        expect(robot.filterSelected, isFalse);
         await robot.selectMode(AgendaDayListMode.month);
-        expect(robot.optionsSelected, isFalse);
+        expect(robot.filterSelected, isFalse);
         await robot.selectMode(AgendaDayListMode.list);
 
         await robot.setMissedOnly(true);
 
-        expect(robot.optionsSelected, isTrue);
+        expect(robot.filterSelected, isTrue);
       });
 
       testWidgets('a mark\'s forget re-resolves its month alone, and the year '
@@ -3705,8 +3705,8 @@ void main() {
 
         expect(robot.searchText, isEmpty);
         expect(robot.shows('Stretch class'), isTrue);
+        expect((await robot.shownFilter()).missedOnly, isFalse);
         await robot.openOptions();
-        expect(robot.options.missedOnly, isFalse);
         expect(robot.options.order, OverviewOrder.newestFirst);
         expect(robot.options.rows, OverviewRows.everyOccurrence);
         await robot.options.close();
@@ -3914,8 +3914,10 @@ void main() {
         );
       });
 
-      testWidgets('the bookmarks button sits between the tune button and the '
-          '⋮, live and unselected with nothing saved', (tester) async {
+      testWidgets('the bookmarks button leads the bar, before the Filter '
+          'button, live and unselected with nothing saved (S4b, O)', (
+        tester,
+      ) async {
         final robot = OverviewRobot(tester);
         await openList(robot);
 
@@ -3923,8 +3925,8 @@ void main() {
         expect(robot.viewsEnabled, isTrue);
         expect(robot.viewsSelected, isFalse);
         expect(
-          robot.barButtonLeft(SemanticsIds.overviewOptionsOpen),
-          lessThan(robot.barButtonLeft(SemanticsIds.overviewViewsOpen)),
+          robot.barButtonLeft(SemanticsIds.overviewViewsOpen),
+          lessThan(robot.barButtonLeft(SemanticsIds.overviewFilterOpen)),
         );
       });
 
@@ -4633,12 +4635,12 @@ void main() {
       expect(history.stack, restorable);
     });
 
-    testWidgets('the options sheet\'s categories row reads back All, two '
+    testWidgets('the Filters sheet\'s categories row reads back All, two '
         'names, then "+N more" (D22)', (tester) async {
       final robot = OverviewRobot(tester);
       await openList(robot);
       expect(
-        find.bySemanticsIdentifier(SemanticsIds.overviewCategories),
+        find.bySemanticsIdentifier(SemanticsIds.filterCategories),
         findsNothing,
         reason: 'not on the page',
       );
@@ -4665,19 +4667,18 @@ void main() {
       );
     });
 
-    testWidgets('the tune badge counts the categories allowlist in every '
-        'mode, and a pick over the sheet applies at once (D22)', (
-      tester,
-    ) async {
+    testWidgets('the filter badge counts the hidden categories in every '
+        'mode, and the Filters sheet applies them (D22)', (tester) async {
       final settings = await SettingsService.getInstance();
       final robot = OverviewRobot(tester);
       await openList(robot);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
 
-      await robot.openOptions();
-      await robot.options.pickCategories({'mobility'});
-      expect(robot.options.isOpen, isTrue, reason: 'the sheet stays up');
-      await robot.options.close();
+      await robot.openFilter();
+      await robot.pickFilterCategories({'mobility'});
+      expect(robot.filterOpen, isTrue, reason: 'a draft until Apply');
+      expect(robot.shows('Leg day'), isTrue);
+      await robot.applyFilter();
 
       expect(robot.shows('Leg day'), isFalse);
       expect(robot.shows('Stretch class'), isTrue);
@@ -4694,14 +4695,16 @@ void main() {
       );
       for (final mode in AgendaDayListMode.values) {
         await robot.selectMode(mode);
-        expect(robot.optionsBadge, '1', reason: mode.name);
-        expect(robot.optionsSelected, isTrue, reason: mode.name);
+        expect(robot.filterBadge, '1', reason: mode.name);
+        expect(robot.filterSelected, isTrue, reason: mode.name);
       }
 
-      // Missed only is inert in Year mode (D33), so it is set from the list.
       await robot.selectMode(AgendaDayListMode.list);
       await robot.setMissedOnly(true);
-      expect(robot.optionsBadge, '2');
+      expect(robot.filterBadge, '2');
+      // Year mode's tiles ignore Missed only, so the badge leaves it out.
+      await robot.selectMode(AgendaDayListMode.year);
+      expect(robot.filterBadge, '1');
     });
 
     /// R18 (H1 fix pass), since D9 of `docs/calendar-linked-views-roadmap.md`
@@ -4733,7 +4736,7 @@ void main() {
         await storeLegacyCategories(CategoryAllowlist.mineEntry);
         final robot = OverviewRobot(tester);
         await openList(robot);
-        expect(robot.optionsBadge, isNull);
+        expect(robot.filterBadge, isNull);
         expect(robot.shows('Leg day'), isTrue);
         expect(
           await db.userSettingsDao.getValue(
@@ -4747,8 +4750,8 @@ void main() {
         emitEvents([...loaded().allEvents, shift]);
         await tester.pumpAndSettle();
         expect(robot.shows('Night shift'), isTrue);
-        expect(robot.optionsBadge, isNull);
-        expect(robot.optionsSelected, isFalse);
+        expect(robot.filterBadge, isNull);
+        expect(robot.filterSelected, isFalse);
       });
 
       testWidgets("converted while a partner's category is listed, theirs is "
@@ -4760,8 +4763,8 @@ void main() {
         await openList(robot);
         expect(robot.shows('Night shift'), isFalse);
         expect(robot.shows('Leg day'), isTrue);
-        expect(robot.optionsBadge, '1');
-        expect(robot.optionsSelected, isTrue);
+        expect(robot.filterBadge, '1');
+        expect(robot.filterSelected, isTrue);
         expect(
           await db.userSettingsDao.getValue(
             SettingsKeys.calendarOverviewFilters,
@@ -4785,26 +4788,23 @@ void main() {
         textScale: textScale,
         surface: const Size(412, 915),
       );
-      await robot.openOptions();
-      await robot.options.pickCategories({'mobility'});
-      await robot.options.close();
-      expect(robot.optionsBadge, '1');
+      await robot.pickCategories({'mobility'});
+      expect(robot.filterBadge, '1');
 
-      final pill = robot.optionsBadgeRect;
+      final pill = robot.filterBadgeRect;
       final bar = tester.getRect(find.byType(AppBar));
       expect(pill.top, greaterThanOrEqualTo(bar.top));
       expect(pill.bottom, lessThanOrEqualTo(bar.bottom));
-      expect(robot.optionsSemanticsLabel, isNot('1'));
+      expect(robot.filterSemanticsLabel, isNot('1'));
       semantics.dispose();
     }
 
-    testWidgets('the tune badge stays inside the 48 dp bar', (tester) async {
+    testWidgets('the filter badge stays inside the 48 dp bar', (tester) async {
       await badgeInsideBar(tester, 1.0);
     });
 
-    testWidgets('the tune badge stays inside the 48 dp bar at text scale 2.0', (
-      tester,
-    ) async {
+    testWidgets('the filter badge stays inside the 48 dp bar at text scale '
+        '2.0', (tester) async {
       await badgeInsideBar(tester, 2.0);
     });
 
@@ -4912,7 +4912,7 @@ void main() {
     });
 
     testWidgets('Missed only narrows the list and month mode\'s rows, badges '
-        'the tune button, and is not kept', (tester) async {
+        'the Filter button, and is not kept', (tester) async {
       addTearDown(EventPresence.resetCache);
       markSecondRowingMissed();
       emitEvents([rowing, mobilityOnce]);
@@ -4920,11 +4920,11 @@ void main() {
       // A phone again: slice 3b's picked-day row fits where the old section
       // header overflowed by 25 px at this width.
       await openList(robot, surface: const Size(412, 915));
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
 
       await robot.setMissedOnly(true);
 
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
       expect(robot.countOf('Rowing'), 1);
       expect(robot.shows('Stretch class'), isFalse);
       expect(robot.shows(dayLabel(january)), isFalse);
@@ -4936,30 +4936,31 @@ void main() {
 
       final settings = await SettingsService.getInstance();
       expect(
-        (await settings.getCalendarOverviewSettings()).listOptions.missedOnly,
+        (await settings.getCalendarOverviewSettings()).filters?.missedOnly ??
+            false,
         isFalse,
       );
 
       await robot.setMissedOnly(false);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
       // At a phone's height the month's last rows are past the viewport, so
       // the month nav's count says all three are back.
       expect(find.text('Rowing'), findsWidgets);
       expect(robot.navCount, count(2, missed: 1));
     });
 
-    testWidgets('the tune badge counts Missed only in list and month mode, '
+    testWidgets('the filter badge counts Missed only in list and month mode, '
         'never over year mode\'s tiles (review 10)', (tester) async {
       final robot = OverviewRobot(tester);
       await openList(robot, surface: const Size(412, 915));
       await robot.setMissedOnly(true);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
 
       await robot.selectMode(AgendaDayListMode.year);
-      expect(robot.optionsBadge, isNull);
+      expect(robot.filterBadge, isNull);
 
       await robot.selectMode(AgendaDayListMode.month);
-      expect(robot.optionsBadge, '1');
+      expect(robot.filterBadge, '1');
     });
 
     testWidgets('outside list mode the options sheet\'s Order and Rows are '
@@ -4970,15 +4971,11 @@ void main() {
       await robot.openOptions();
       expect(robot.options.enabled(SemanticsIds.overviewOrder), isFalse);
       expect(robot.options.enabled(SemanticsIds.overviewRows), isFalse);
-      // The page opens in Year mode, whose tiles Missed only does not
-      // change (D33); Month mode keeps it live.
-      expect(robot.options.enabled(SemanticsIds.overviewMissedOnly), isFalse);
       await robot.options.close();
 
       await robot.selectMode(AgendaDayListMode.month);
       await robot.openOptions();
       expect(robot.options.enabled(SemanticsIds.overviewOrder), isFalse);
-      expect(robot.options.enabled(SemanticsIds.overviewMissedOnly), isTrue);
       await robot.options.close();
 
       await robot.selectMode(AgendaDayListMode.list);

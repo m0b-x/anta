@@ -259,6 +259,10 @@
   "@filterCalendar": {
     "description": "Tooltip for the calendar filter button"
   },
+  "filterOverview": "Filter overview",
+  "@filterOverview": {
+    "description": "Tooltip of the overview page's filter button, which opens the calendar's Filters sheet for the overview"
+  },
   "goToToday": "Go to today",
   "@goToToday": {
     "description": "Tooltip for the button that jumps the calendar back to today"
@@ -7786,10 +7790,6 @@
   "@calendarViewMenuTooltip": {
     "description": "Tooltip of the calendar's and the overview's app-bar title, which opens the menu switching between the two pages and between the grid's month, two-week and week views"
   },
-  "overviewCategories": "Categories",
-  "@overviewCategories": {
-    "description": "Label of the overview page's row choosing which event categories it shows"
-  },
   "overviewPeriod": "Period",
   "@overviewPeriod": {
     "description": "Label of the overview list's row choosing the span of days it lists, and the title of the picker choosing a custom span"
@@ -7839,7 +7839,7 @@
   },
   "overviewListOptions": "List options",
   "@overviewListOptions": {
-    "description": "Tooltip of the overview list's options button and the title of the sheet it opens"
+    "description": "The overview's ⋮ menu entry for its list options (order, rows, holidays, fasting) and the title of the sheet it opens"
   },
   "overviewOrder": "Order",
   "@overviewOrder": {
@@ -7864,10 +7864,6 @@
   "overviewRowsPerEvent": "One per event",
   "@overviewRowsPerEvent": {
     "description": "Overview list rows: one row standing for all of an event's occurrences in the period"
-  },
-  "overviewMissedOnly": "Missed only",
-  "@overviewMissedOnly": {
-    "description": "Switch in the overview list options keeping only the occurrences marked missed"
   },
   "overviewViewsTitle": "Saved views",
   "@overviewViewsTitle": {

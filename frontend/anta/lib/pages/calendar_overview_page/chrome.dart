@@ -5,28 +5,27 @@ part of '../calendar_overview_page.dart';
 /// keyboard's travel the row folds over.
 const double _chipRowHeight = FormMetrics.bodyTop + FormMetrics.chipTapTarget;
 
-/// The bar and what sits under it: the options and views buttons, the mode
+/// The bar and what sits under it: the views and filter buttons, the mode
 /// chips, the Search row and Back's ladder, the totals and the list's
 /// period band.
 mixin _OverviewChrome on _OverviewData {
-  /// Badged by the restrictions alone — Missed only and each narrowing axis
-  /// of the filter, the categories once however many are hidden — as the
-  /// calendar's filter button is: Order and Rows re-present the same
-  /// entries, and a badge means something is hidden.
-  Widget _buildOptionsButton(AppLocalizations l10n) {
+  /// The Calendar's filter button, at the same x on both bars (S4b's O of
+  /// `docs/calendar-linked-views-roadmap.md`): badged by the narrowing axes
+  /// alone, the categories once however many are hidden.
+  Widget _buildFilterButton(AppLocalizations l10n) {
     // Missed only narrows the list and month mode's rows; year mode's tiles
-    // ignore it, so there it hides nothing (review 10). The filter narrows
+    // ignore it, so there it hides nothing (review 10). The rest narrows
     // every mode, the tiles included, and so does a list held for the
     // catalogue, which stands in for the hidden set.
     final held = _heldList;
     final restrictions =
-        (_options.missedOnly && _mode != AgendaDayListMode.year ? 1 : 0) +
-        _filter.narrowingCount +
+        _filter.narrowingCount -
+        (_filter.missedOnly && _mode == AgendaDayListMode.year ? 1 : 0) +
         (held == null || CategoryAllowlist.filtersNothing(held) ? 0 : 1);
     return AutomationId(
-      identifier: SemanticsIds.overviewOptionsOpen,
+      identifier: SemanticsIds.overviewFilterOpen,
       child: IconButton(
-        tooltip: l10n.overviewListOptions,
+        tooltip: l10n.filterOverview,
         isSelected: restrictions > 0,
         iconSize: AppBarMetrics.glyphSize,
         // The badge rides the glyph, inside the button's 48 dp box: around
@@ -39,12 +38,15 @@ mixin _OverviewChrome on _OverviewData {
           child: Badge.count(
             count: restrictions,
             isLabelVisible: restrictions > 0,
-            child: const Icon(Icons.tune_rounded),
+            child: Icon(
+              restrictions > 0
+                  ? Icons.filter_alt_rounded
+                  : Icons.filter_alt_outlined,
+            ),
           ),
         ),
-        // Its Categories row speaks lists, which wait for the catalogue
-        // ([_shownList]).
-        onPressed: _shownList == null ? null : _openOptions,
+        // Its categories wait for the catalogue ([_shownList]).
+        onPressed: _shownList == null ? null : _openFilter,
       ),
     );
   }

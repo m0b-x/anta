@@ -24,19 +24,19 @@ class OverviewView extends Equatable {
 
   final OverviewPeriod period;
 
-  /// Order, Rows, Missed only and the holidays and fasting layers: a view is
-  /// a look, so it remembers the layers as it remembers Order.
+  /// Order, Rows and the holidays and fasting layers: a view is a look, so
+  /// it remembers the layers as it remembers Order.
   final OverviewListOptions options;
 
   /// The overview's allowlist: empty means every category.
   final Set<String> categoryIds;
 
-  /// The filter's axes beside the categories — priorities, type, timing and
-  /// the six switches ([CalendarGridFilters.savedViewAxes]); the categories
-  /// stay [categoryIds], the list an older build reads (D29 of
-  /// `docs/calendar-linked-views-roadmap.md`). Read through that getter
-  /// wherever it is stored or compared, so a view never keeps a category,
-  /// Missed only or a layer here.
+  /// The filter's axes beside the categories — priorities, type, timing,
+  /// the six switches and Missed only ([axesOf]); the categories stay
+  /// [categoryIds], the list an older build reads (D29 of
+  /// `docs/calendar-linked-views-roadmap.md`). Read through [axesOf]
+  /// wherever it is stored or compared, so a view never keeps a category or
+  /// a layer here.
   final CalendarGridFilters otherAxes;
 
   /// Display position: appended on create, rewritten dense by
@@ -65,6 +65,13 @@ class OverviewView extends Equatable {
     this.sortOrder = 0,
     this.rollsWithToday,
   });
+
+  /// What a view keeps of [filter] beside its category list: the axes of
+  /// [CalendarGridFilters.savedViewAxes] and Missed only, which a view has
+  /// always kept under its own key (D34) — the one place the Overview's
+  /// Missed only outlives the session.
+  static CalendarGridFilters axesOf(CalendarGridFilters filter) =>
+      filter.savedViewAxes.copyWith(missedOnly: filter.missedOnly);
 
   /// A new [period] drops [rollsWithToday]: re-pointing a view at the list
   /// shown is the one moment the stored kind may be decided afresh.
@@ -127,10 +134,9 @@ class OverviewView extends Equatable {
     return periodOn(today: today, weekStart: weekStart) == period &&
         this.options.order == options.order &&
         this.options.rows == options.rows &&
-        this.options.missedOnly == options.missedOnly &&
         this.options.showHolidays == options.showHolidays &&
         this.options.showFasting == options.showFasting &&
-        this.otherAxes.savedViewAxes == otherAxes.savedViewAxes &&
+        axesOf(this.otherAxes) == axesOf(otherAxes) &&
         _showSame(this.categoryIds, categoryIds);
   }
 
@@ -178,6 +184,8 @@ class OverviewView extends Equatable {
   /// [otherAxes] ride one optional key in [CalendarGridFilters.encode]'s
   /// grammar, absent when none, so a view without them writes the blob it
   /// always did; an older build that rewrites the view drops the key (D29).
+  /// Missed only keeps the key it had before it joined the filter, never
+  /// inside that one (D34).
   Map<String, Object?> toJson({required DateTime today}) => {
     _period: switch (period) {
       OverviewWeekPeriod()
@@ -213,7 +221,7 @@ class OverviewView extends Equatable {
     },
     _order: options.order.name,
     _rows: options.rows.name,
-    _missedOnly: options.missedOnly,
+    _missedOnly: otherAxes.missedOnly,
     _holidays: options.showHolidays,
     _fasting: options.showFasting,
     _categories: categoryIds.toList()..sort(),
@@ -251,7 +259,6 @@ class OverviewView extends Equatable {
       options: OverviewListOptions(
         order: OverviewOrder.fromName(_string(map[_order])),
         rows: OverviewRows.fromName(_string(map[_rows])),
-        missedOnly: missedOnly is bool && missedOnly,
         showHolidays: holidays is bool
             ? holidays
             : OverviewListOptions.defaults.showHolidays,
@@ -264,9 +271,11 @@ class OverviewView extends Equatable {
           for (final id in categories)
             if (id is String && id.isNotEmpty) id,
       },
-      otherAxes: axes is String
-          ? CalendarGridFilters.decode(axes).savedViewAxes
-          : CalendarGridFilters.none,
+      otherAxes:
+          (axes is String
+                  ? CalendarGridFilters.decode(axes).savedViewAxes
+                  : CalendarGridFilters.none)
+              .copyWith(missedOnly: missedOnly is bool && missedOnly),
       sortOrder: sortOrder,
       rollsWithToday: _rollsWithToday(map[_period]),
     );

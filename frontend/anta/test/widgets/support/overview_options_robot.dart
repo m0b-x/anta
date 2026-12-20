@@ -8,17 +8,14 @@ import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/overview_list_options.dart';
-import 'package:anta/models/partner_look.dart';
-import 'package:anta/widgets/category_picker_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/overview_options_sheet.dart';
 
 /// Drives the overview list's options sheet — [OverviewOptionsSheet] — for
 /// the suites: they say what the user does and read what the sheet shows.
 ///
-/// The finders are the sheet's ids: the ✕, the Categories row and the
-/// picker it opens, the Order and Rows menu rows and their items, the Missed
-/// only switch, and the Holidays and Fasting switches under "Also show".
+/// The finders are the sheet's ids: the ✕, the Order and Rows menu rows and
+/// their items, and the Holidays and Fasting switches under "Also show".
 class OverviewOptionsRobot {
   const OverviewOptionsRobot(this.tester);
 
@@ -58,16 +55,14 @@ class OverviewOptionsRobot {
     await tester.pumpAndSettle();
   }
 
-  /// Opens the sheet the way the overview's tune button does — through
+  /// Opens the sheet the way the overview's ⋮ entry does — through
   /// `show`, from a button on a page. Every change goes out through
   /// [onChanged]; there is nothing to return.
   Future<void> show({
     OverviewListOptions initial = OverviewListOptions.defaults,
     AgendaDayListMode mode = AgendaDayListMode.list,
     required ValueChanged<OverviewListOptions> onChanged,
-    Set<String> categoryIds = const {},
-    ValueChanged<Set<String>>? onCategoriesChanged,
-    PartnerLook partnerLook = const PartnerLook(),
+    bool missedOnly = false,
     Locale locale = const Locale('en'),
     Size surface = defaultSurface,
     double? textScale,
@@ -96,9 +91,7 @@ class OverviewOptionsRobot {
                 initial: initial,
                 mode: mode,
                 onChanged: onChanged,
-                categoryIds: categoryIds,
-                onCategoriesChanged: onCategoriesChanged ?? (_) {},
-                partnerLook: partnerLook,
+                missedOnly: missedOnly,
               ),
               child: const Text(_openLabel),
             ),
@@ -136,9 +129,6 @@ class OverviewOptionsRobot {
     await _tap(find.bySemanticsIdentifier(_rowsItemId(rows)));
   }
 
-  Future<void> toggleMissedOnly() =>
-      _tap(_byId(SemanticsIds.overviewMissedOnly));
-
   /// Taps a row that may be disabled; a disabled one opens nothing.
   Future<void> tapRow(String id) async {
     await tester.tap(_byId(id), warnIfMissed: false);
@@ -156,92 +146,6 @@ class OverviewOptionsRobot {
 
   String get rowsLabel =>
       _menuRow<OverviewRows>(SemanticsIds.overviewRows).value;
-
-  /// What the Categories row reads back.
-  String get categoriesValue => tester
-      .widget<FormPickerRow>(
-        find.descendant(
-          of: _sheet,
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is FormPickerRow &&
-                widget.identifier == SemanticsIds.overviewCategories,
-          ),
-        ),
-      )
-      .value!;
-
-  /// The Categories value as drawn: its line limit and whether it was cut.
-  RenderParagraph get categoriesValueParagraph =>
-      tester.renderObject<RenderParagraph>(
-        find.descendant(
-          of: _byId(SemanticsIds.overviewCategories),
-          matching: find.text(categoriesValue),
-        ),
-      );
-
-  Finder get _picker => find.byType(CategoryPickerSheet);
-
-  /// Whether the category picker is up over the sheet.
-  bool get pickerOpen => _picker.evaluate().isNotEmpty;
-
-  /// Opens the multi picker from the Categories row and leaves it up.
-  Future<void> openCategories() => _tap(_byId(SemanticsIds.overviewCategories));
-
-  Finder _inPicker(String id) =>
-      find.descendant(of: _picker, matching: find.bySemanticsIdentifier(id));
-
-  /// Ticks or unticks the picker's row of category [id].
-  Future<void> togglePickerRow(String id) async {
-    final row = _inPicker(SemanticsIds.categoryPickRow(id));
-    await tester.ensureVisible(row);
-    await _tap(row);
-  }
-
-  /// The picker's Select all / Select none.
-  Future<void> pickerSelectAll() =>
-      _tap(_inPicker(SemanticsIds.categoryPickSelectAll));
-
-  Future<void> pickerSelectNone() =>
-      _tap(_inPicker(SemanticsIds.categoryPickSelectNone));
-
-  Future<void> pickerDone() => _tap(_inPicker(SemanticsIds.categoryPickDone));
-
-  Future<void> pickerClose() => _tap(_inPicker(SemanticsIds.categoryPickClose));
-
-  /// Whether the open picker lists the row of category [id].
-  bool pickerLists(String id) =>
-      _inPicker(SemanticsIds.categoryPickRow(id)).evaluate().isNotEmpty;
-
-  /// Whether the open picker's row of category [id] is ticked.
-  bool pickerRowTicked(String id) => tester
-      .widget<FormCheckRow>(
-        find.ancestor(
-          of: _inPicker(SemanticsIds.categoryPickRow(id)),
-          matching: find.byType(FormCheckRow),
-        ),
-      )
-      .checked;
-
-  /// Whether the open picker carries a section labelled [text] — the
-  /// partner's group's "From {name}", drawn uppercase.
-  bool pickerHasSection(String text) => find
-      .descendant(of: _picker, matching: find.text(text.toUpperCase()))
-      .evaluate()
-      .isNotEmpty;
-
-  /// Narrows the allowlist to [ids] through the multi picker: none first,
-  /// then each id ticked, then Done.
-  Future<void> pickCategories(Set<String> ids) async {
-    await openCategories();
-    await pickerSelectNone();
-    for (final id in ids) {
-      await togglePickerRow(id);
-    }
-    await pickerDone();
-  }
-
-  bool get missedOnly => _switchRow(SemanticsIds.overviewMissedOnly).value;
 
   // --- Also show: the day facts ----------------------------------------------
 
@@ -281,7 +185,7 @@ class OverviewOptionsRobot {
     return tester.getRect(label).bottom <=
             tester.getRect(_byId(SemanticsIds.overviewShowHolidays)).top &&
         tester.getRect(label).top >=
-            tester.getRect(_byId(SemanticsIds.overviewMissedOnly)).bottom;
+            tester.getRect(_byId(SemanticsIds.overviewRows)).bottom;
   }
 
   /// Scrolls the control carrying [id] into view.

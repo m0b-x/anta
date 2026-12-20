@@ -1311,7 +1311,7 @@ void main() {
       await expectNothingSaved();
     });
 
-    testWidgets('the Overview\'s bar: its options and saved views drawn '
+    testWidgets('the Overview\'s bar: its saved views and filter drawn '
         'disabled, the ⋮ live, no formats in the title menu', (tester) async {
       final robot = await open(tester, CalendarGuideTopic.screen);
       await showOverview(robot);
@@ -1320,7 +1320,7 @@ void main() {
       );
       expect(bar.backgroundColor, AppTheme.light().colorScheme.pageGround);
       expect(bar.format, isNull);
-      for (final name in const ['overview-options', 'overview-views']) {
+      for (final name in const ['overview-views', 'overview-filter']) {
         expect(
           tester
               .widget<IconButton>(
@@ -4836,8 +4836,8 @@ void main() {
             screenControl('overview', control),
         ],
         [
-          screenControl(slug, 'overview-options'),
           screenControl(slug, 'overview-views'),
+          screenControl(slug, 'overview-filter'),
           screenControl('overview', 'search'),
           screenControl('overview', 'today'),
         ],

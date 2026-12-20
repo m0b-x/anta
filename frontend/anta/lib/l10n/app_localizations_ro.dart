@@ -191,6 +191,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get filterCalendar => 'Filtrează calendarul';
 
   @override
+  String get filterOverview => 'Filtrează sumarul';
+
+  @override
   String get goToToday => 'Mergi la azi';
 
   @override
@@ -6404,9 +6407,6 @@ class AppLocalizationsRo extends AppLocalizations {
   String get calendarViewMenuTooltip => 'Schimbă vizualizarea';
 
   @override
-  String get overviewCategories => 'Categorii';
-
-  @override
   String get overviewPeriod => 'Perioadă';
 
   @override
@@ -6460,9 +6460,6 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String get overviewRowsPerEvent => 'Unul pe eveniment';
-
-  @override
-  String get overviewMissedOnly => 'Doar ratate';
 
   @override
   String get overviewViewsTitle => 'Vizualizări salvate';

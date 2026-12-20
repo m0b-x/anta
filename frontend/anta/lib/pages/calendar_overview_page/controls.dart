@@ -1,8 +1,7 @@
 part of '../calendar_overview_page.dart';
 
 /// What narrows the page and where each choice is kept: the search, the
-/// period and its steps, the list options, the categories and the saved
-/// views.
+/// period and its steps, the list options, the filter and the saved views.
 mixin _OverviewControls on _OverviewLinkedDate {
   /// Typing waits out the debounce; clearing applies at once, as the clear
   /// button promises.
@@ -249,9 +248,9 @@ mixin _OverviewControls on _OverviewLinkedDate {
     return (period: period, categoryIds: categoryIds);
   }
 
+  /// The ⋮ menu's List options. It speaks no list, so unlike the Filter
+  /// button it never waits for the catalogue.
   void _openOptions() {
-    final shown = _shownList;
-    if (shown == null) return;
     _blur();
     unawaited(
       OverviewOptionsSheet.show(
@@ -259,18 +258,15 @@ mixin _OverviewControls on _OverviewLinkedDate {
         initial: _options,
         mode: _mode,
         onChanged: _setOptions,
-        categoryIds: shown,
-        onCategoriesChanged: _onCategoriesChanged,
-        partnerLook: _partnerLook,
+        missedOnly: _filter.missedOnly,
       ),
     );
   }
 
   /// The options sheet's live writes. Order and Rows re-present the list and
-  /// land it anew (D7); Missed only and the two day-fact layers narrow or
-  /// widen the rows shown and keep the list on its row — a fact re-presents
-  /// nothing (layers record §4.8). Order, Rows and the layers are kept for
-  /// the next visit; Missed only is not.
+  /// land it anew (D7); the two day-fact layers widen or narrow the rows
+  /// shown and keep the list on its row — a fact re-presents nothing (layers
+  /// record §4.8). All four are kept for the next visit.
   void _setOptions(OverviewListOptions next) {
     if (!mounted) return;
     final previous = _options;
@@ -296,14 +292,13 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// Drops what was folded under [previous]'s layers once [next] holds
   /// others — every way the options change, a switch or a saved view, so no
   /// mode draws marks of the switches before. The month grid's marks read
-  /// both layers and Missed only (D9). The year tiles read Holidays alone,
-  /// and go stale as under a new query whatever the mode shown, or a later
-  /// switch to Year would draw tiles folded before the flip.
+  /// both layers (D9), and Missed only, which [_setFilter] answers for. The
+  /// year tiles read Holidays alone, and go stale as under a new query
+  /// whatever the mode shown, or a later switch to Year would draw tiles
+  /// folded before the flip.
   void _layersMoved(OverviewListOptions previous, OverviewListOptions next) {
     final holidaysMoved = next.showHolidays != previous.showHolidays;
-    if (holidaysMoved ||
-        next.showFasting != previous.showFasting ||
-        next.missedOnly != previous.missedOnly) {
+    if (holidaysMoved || next.showFasting != previous.showFasting) {
       _monthMarks.clear();
     }
     if (holidaysMoved) _staleTilesKeepingNear();
@@ -314,28 +309,46 @@ mixin _OverviewControls on _OverviewLinkedDate {
     await settings.setCalendarOverviewListOptions(options);
   }
 
-  /// The options sheet's Categories row (D22 · A): a new allowlist, already
-  /// collapsed to empty when it covers every offered category. It replaces
-  /// the filter's hidden set alone; the other axes stay.
-  void _onCategoriesChanged(Set<String> next) {
-    if (!mounted) return;
-    if (_takeList(next)) _rebuild();
+  /// The Calendar's Filters sheet in the Overview's scope (D6, D27): the
+  /// narrowing axes, Missed only among them, and no Also show. Its answer
+  /// sets the whole filter through [_setFilter], as a saved view does; a
+  /// list held for the catalogue stays while the answer hides no category,
+  /// since the sheet could list none to hide.
+  Future<void> _openFilter() async {
+    if (_shownList == null || _pickerOpen) return;
+    _pickerOpen = true;
+    final CalendarGridFilters? picked;
+    try {
+      _blur();
+      picked = await CalendarFilterSheet.show(
+        context,
+        filters: _filter,
+        scope: CalendarFilterScope.overview,
+        partnerLook: _partnerLook,
+      );
+    } finally {
+      _pickerOpen = false;
+    }
+    if (picked == null || !mounted) return;
+    final held = _heldList;
+    final changed = held != null && picked.hiddenCategoryIds.isEmpty
+        ? _takeList(held, otherAxes: picked)
+        : _setFilter(picked);
+    if (changed) _rebuild();
   }
 
-  /// The one way an allowlist reaches the filter — the options sheet's
-  /// answer, a saved view applied, a digest's look served, the old list read
-  /// after the upgrade. Its hidden set is [CategoryAllowlist.hiddenOf] the
-  /// list at this moment's catalogue (D9: converted once, so a category made
-  /// later shows), beside [otherAxes] — the filter's own when null — and the
-  /// filter is stored when it changed, or always with [storeAlways].
+  /// How an allowlist reaches the filter — a saved view applied, a digest's
+  /// look served, the old list read after the upgrade. Its hidden set is
+  /// [CategoryAllowlist.hiddenOf] the list at this moment's catalogue (D9:
+  /// converted once, so a category made later shows), beside [otherAxes] —
+  /// the filter's own when null — and set through [_setFilter].
   ///
   /// While no category is known the list is held instead ([_heldList]): the
   /// scan narrows by it as it always did, nothing is stored, and [_take]
   /// converts it once the catalogue arrives — never a frame of unfiltered
-  /// rows, never a denylist made from an empty catalogue. Answers whether
-  /// what the page narrows by changed, which marks the store stale.
-  /// [oldList] marks a list held as the old list of the first read
-  /// ([_heldListIsOld]); any other list clears the mark.
+  /// rows, never a denylist made from an empty catalogue. [oldList] marks a
+  /// list held as the old list of the first read ([_heldListIsOld]); any
+  /// other list clears the mark.
   bool _takeList(
     Set<String> list, {
     CalendarGridFilters? otherAxes,
@@ -343,30 +356,55 @@ mixin _OverviewControls on _OverviewLinkedDate {
     bool oldList = false,
   }) {
     final hidden = CategoryAllowlist.hiddenOf(list);
-    final held = hidden == null ? list : null;
-    final next = (otherAxes ?? _filter).overviewStored.copyWith(
-      hiddenCategoryIds: hidden ?? const {},
+    return _setFilter(
+      (otherAxes ?? _filter).copyWith(hiddenCategoryIds: hidden ?? const {}),
+      held: hidden == null ? list : null,
+      storeAlways: storeAlways,
+      oldList: oldList,
     );
-    final changed = next != _filter || !setEquals(held, _heldList);
+  }
+
+  /// The one way the page's filter is set: [filter]'s narrowing axes, Missed
+  /// only among them (D34), with [held] standing in for the hidden set while
+  /// no category is known. The row is stored without Missed only (D28) when
+  /// what it keeps changed, or always with [storeAlways] — never while a
+  /// list is held. A change of what the scan narrows by marks the store
+  /// stale; Missed only alone narrows the rows the store already holds.
+  /// Answers whether the filter changed.
+  bool _setFilter(
+    CalendarGridFilters filter, {
+    Set<String>? held,
+    bool storeAlways = false,
+    bool oldList = false,
+  }) {
+    final next = filter.narrowingAxes;
+    final narrows =
+        next.overviewStored != _filter.overviewStored ||
+        !setEquals(held, _heldList);
+    final missedMoved = next.missedOnly != _filter.missedOnly;
     _heldList = held;
     _heldListIsOld = held != null && oldList;
     _filter = next;
-    if (changed) {
-      _filterChanges++;
-      _filterMoved();
+    if (narrows || missedMoved) _filterChanges++;
+    if (narrows) _filterMoved();
+    // The month grid's marks hide both layers under Missed only (D9).
+    if (missedMoved) _monthMarks.clear();
+    if (held == null && (narrows || storeAlways)) {
+      _persistFilter(next.overviewStored);
     }
-    if (hidden != null && (changed || storeAlways)) _persistFilter(next);
-    return changed;
+    return narrows || missedMoved;
   }
 
   /// Takes the filter a settings read found stored — a row another calendar
   /// page wrote while this one was covered included, a second Overview or a
   /// linked page's pick (§4.8 of `docs/calendar-linked-views-roadmap.md`) —
-  /// unless a list is held for the catalogue, which no read drops. Answers
-  /// whether it changed.
+  /// unless a list is held for the catalogue, which no read drops. The row
+  /// keeps no Missed only (D28), so the page's own stands. Answers whether
+  /// it changed.
   bool _takeStored(CalendarGridFilters stored) {
-    if (_heldList != null || stored == _filter) return false;
-    _filter = stored;
+    final next = stored.narrowingAxes.copyWith(missedOnly: _filter.missedOnly);
+    if (_heldList != null || next == _filter) return false;
+    _filter = next;
     _filterMoved();
     return true;
   }
@@ -418,7 +456,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
         period: _shownPeriod,
         options: _options,
         categoryIds: shown,
-        otherAxes: _filter.savedViewAxes,
+        otherAxes: OverviewView.axesOf(_filter),
       ),
       today: _today,
       weekStart: _appearance.weekStart,
@@ -430,7 +468,8 @@ mixin _OverviewControls on _OverviewLinkedDate {
 
   /// Applies [view] as the picks it holds would (D17c · A): the list on its
   /// period — which becomes the nav's home — with its options and its
-  /// filter (its list's hidden set and its other axes, the whole filter),
+  /// filter (its list's hidden set and its other axes, Missed only included:
+  /// the whole filter),
   /// each persisted as its own pick persists, a custom span clearing the
   /// period key per D4. The query stays as typed.
   void _applyView(OverviewView view) {
@@ -478,8 +517,9 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// With [options] it is a view, applied as its picks would be: the options
   /// taken, and the period persisted too, a custom span clearing its key per
   /// D4. Without, it is a look: it lands on exactly what the digest counted,
-  /// so a typed query and Missed only — both session-only — are dropped, while
-  /// Order and Rows stay the user's and the period key is left alone.
+  /// so a typed query and every other axis, Missed only among them, are
+  /// dropped, while Order and Rows stay the user's and the period key is left
+  /// alone.
   void _listLook({
     required OverviewPeriod period,
     required Set<String> categoryIds,
@@ -487,7 +527,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
     OverviewListOptions? options,
   }) {
     final isView = options != null;
-    final next = options ?? _options.copyWith(missedOnly: false);
+    final next = options ?? _options;
     final queryDropped =
         !isView && (_query.isNotEmpty || _searchController.text.isNotEmpty);
     if (queryDropped) {

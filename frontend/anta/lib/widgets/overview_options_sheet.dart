@@ -1,58 +1,43 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
-import '../constants/calendar_categories.dart';
 import '../constants/fasting_calendar.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/agenda_day_list_mode.dart';
 import '../models/overview_list_options.dart';
-import '../models/partner_look.dart';
 import '../utils/calendar_filter_summary.dart';
-import '../utils/category_allowlist.dart';
-import 'category_picker_sheet.dart';
 import 'form_rows.dart';
 
-/// The overview list's options behind the bar's tune button: the categories,
-/// the order, the rows and Missed only, then the day facts shown beside the
-/// events — holidays and fasting (`docs/calendar-overview-layers-roadmap.md`
-/// §4.8) — a live-apply sub-sheet of the UI language.
+/// The overview list's options behind the ⋮ menu's List options: the order
+/// and the rows, then the day facts shown beside the events — holidays and
+/// fasting (`docs/calendar-overview-layers-roadmap.md` §4.8) — a live-apply
+/// sub-sheet of the UI language. What narrows the list is the page's Filters
+/// sheet (D27 of `docs/calendar-linked-views-roadmap.md`).
 ///
-/// Every control writes at once through [onChanged] (the categories through
-/// [onCategoriesChanged]), and the page persists
+/// Every control writes at once through [onChanged], and the page persists
 /// what it keeps, so dismissing the sheet by ✕, the barrier or a drag keeps
 /// what was set: there is no draft to confirm. Order and Rows shape the list
 /// alone, so they stay in place but inert while the page shows another
-/// presentation; Missed only narrows month mode's rows too and stays live
-/// there, inert in Year mode, whose tiles it does not change.
+/// presentation.
 class OverviewOptionsSheet extends StatefulWidget {
   final OverviewListOptions initial;
   final AgendaDayListMode mode;
   final ValueChanged<OverviewListOptions> onChanged;
 
-  /// The page's categories allowlist; empty means every category (D22 · A).
-  final Set<String> categoryIds;
-
-  /// Called with a picked allowlist that differs from the one shown, already
-  /// collapsed to empty when it covers every offered category.
-  final ValueChanged<Set<String>> onCategoriesChanged;
-
-  /// The page's look for a partner's events, handed to the category
-  /// picker's "From {name}" group so its avatars match the list's rows.
-  final PartnerLook partnerLook;
+  /// The page's Missed only, an axis of its filter: it hides both layers
+  /// outside Year mode, so their rows dim while it holds.
+  final bool missedOnly;
 
   const OverviewOptionsSheet({
     super.key,
     required this.initial,
     required this.mode,
     required this.onChanged,
-    required this.categoryIds,
-    required this.onCategoriesChanged,
-    this.partnerLook = const PartnerLook(),
+    this.missedOnly = false,
   });
 
   static Future<void> show(
@@ -60,9 +45,7 @@ class OverviewOptionsSheet extends StatefulWidget {
     required OverviewListOptions initial,
     required AgendaDayListMode mode,
     required ValueChanged<OverviewListOptions> onChanged,
-    required Set<String> categoryIds,
-    required ValueChanged<Set<String>> onCategoriesChanged,
-    PartnerLook partnerLook = const PartnerLook(),
+    bool missedOnly = false,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<void>(
@@ -76,23 +59,16 @@ class OverviewOptionsSheet extends StatefulWidget {
           top: Radius.circular(FormMetrics.sheetRadius),
         ),
       ),
-      // The Categories value may take a second line on the picker's answer,
-      // which resizes the sheet while the picker's route is still leaving.
-      builder: (context) => FormSheetSemanticsRefresh(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight:
-                MediaQuery.sizeOf(context).height *
-                FormMetrics.sheetHeightFactor,
-          ),
-          child: OverviewOptionsSheet(
-            initial: initial,
-            mode: mode,
-            onChanged: onChanged,
-            categoryIds: categoryIds,
-            onCategoriesChanged: onCategoriesChanged,
-            partnerLook: partnerLook,
-          ),
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight:
+              MediaQuery.sizeOf(context).height * FormMetrics.sheetHeightFactor,
+        ),
+        child: OverviewOptionsSheet(
+          initial: initial,
+          mode: mode,
+          onChanged: onChanged,
+          missedOnly: missedOnly,
         ),
       ),
     );
@@ -104,15 +80,12 @@ class OverviewOptionsSheet extends StatefulWidget {
 
 class _OverviewOptionsSheetState extends State<OverviewOptionsSheet> {
   late OverviewListOptions _options;
-  late Set<String> _categoryIds;
-  bool _pickerOpen = false;
   final FormHeaderHairline _hairline = FormHeaderHairline();
 
   @override
   void initState() {
     super.initState();
     _options = widget.initial;
-    _categoryIds = widget.categoryIds;
   }
 
   @override
@@ -125,65 +98,6 @@ class _OverviewOptionsSheetState extends State<OverviewOptionsSheet> {
     if (next == _options) return;
     setState(() => _options = next);
     widget.onChanged(next);
-  }
-
-  /// "All" for the empty allowlist, else the chosen categories read back in
-  /// catalog order — two names, then "+N more", on the value's two lines —
-  /// or "No categories" when nothing chosen still lists. Counted over the
-  /// offered catalog, a partner's shown ones included — the overview's rows
-  /// draw a partner's events — as the agenda's row is.
-  String _categoriesValue(AppLocalizations l10n) {
-    if (CategoryAllowlist.filtersNothing(_categoryIds)) {
-      return l10n.calendarFilterCategoriesAll;
-    }
-    final names = [
-      for (final category in CategoryAllowlist.tickedListed(_categoryIds))
-        CalendarCategories.labelOf(category, l10n),
-    ];
-    if (names.isEmpty) {
-      // No category known yet names nothing, and claims nothing either.
-      return CategoryAllowlist.tickedCount(_categoryIds) == 0
-          ? l10n.calendarFilterNoCategories
-          : l10n.calendarCategories;
-    }
-    return CalendarFilterSummary.namesReadBack(names, l10n);
-  }
-
-  /// The multi picker over the allowlist. An empty allowlist means every
-  /// category, so it opens with every offered row ticked, and a result that
-  /// covers every offered row collapses back to empty rather than freezing
-  /// today's catalog into a list that silently excludes categories created
-  /// later.
-  ///
-  /// A partner's shown categories are on offer in their own group (share
-  /// surfaces §6.10), so a whole group is stored as the group
-  /// ([CategoryAllowlist.fromPicker], D29): "only mine" stays true of a
-  /// category made later. The store reads the catalogue after the picker
-  /// returns: a category created inside it is offered now, and an answer
-  /// that leaves it un-ticked must not collapse to "all".
-  Future<void> _pickCategories() async {
-    if (_pickerOpen) return;
-    _pickerOpen = true;
-    try {
-      final opening = CategoryAllowlist.opening(_categoryIds);
-      final picked = await CategoryPickerSheet.pickMulti(
-        context,
-        selected: opening.ticked,
-        partner: CalendarCategories.partnerShown,
-        partnerLook: widget.partnerLook,
-      );
-      if (picked == null || !mounted) return;
-      final next = CategoryAllowlist.fromPicker(
-        _categoryIds,
-        picked,
-        opening: opening,
-      );
-      if (setEquals(next, _categoryIds)) return;
-      setState(() => _categoryIds = next);
-      widget.onCategoriesChanged(next);
-    } finally {
-      _pickerOpen = false;
-    }
   }
 
   static String _orderLabel(AppLocalizations l10n, OverviewOrder order) {
@@ -205,7 +119,7 @@ class _OverviewOptionsSheetState extends State<OverviewOptionsSheet> {
     final l10n = AppLocalizations.of(context)!;
     final listMode = widget.mode == AgendaDayListMode.list;
     final layersMuted =
-        _options.missedOnly && widget.mode != AgendaDayListMode.year;
+        widget.missedOnly && widget.mode != AgendaDayListMode.year;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body (`sheet_bottom_clearance_test.dart`).
     final clearance = math.max(
@@ -242,13 +156,6 @@ class _OverviewOptionsSheetState extends State<OverviewOptionsSheet> {
                 children: [
                   FormRowGroup(
                     children: [
-                      FormPickerRow(
-                        glyph: Icons.category_rounded,
-                        label: l10n.overviewCategories,
-                        value: _categoriesValue(l10n),
-                        identifier: SemanticsIds.overviewCategories,
-                        onTap: _pickCategories,
-                      ),
                       FormMenuRow<OverviewOrder>(
                         glyph: Icons.swap_vert_rounded,
                         label: l10n.overviewOrder,
@@ -297,16 +204,6 @@ class _OverviewOptionsSheetState extends State<OverviewOptionsSheet> {
                         onSelected: listMode
                             ? (rows) => _apply(_options.copyWith(rows: rows))
                             : null,
-                      ),
-                      FormSwitchRow(
-                        glyph: Icons.do_not_disturb_on_outlined,
-                        label: l10n.overviewMissedOnly,
-                        value: _options.missedOnly,
-                        identifier: SemanticsIds.overviewMissedOnly,
-                        onChanged: widget.mode == AgendaDayListMode.year
-                            ? null
-                            : (value) =>
-                                  _apply(_options.copyWith(missedOnly: value)),
                       ),
                     ],
                   ),

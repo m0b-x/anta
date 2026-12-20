@@ -798,9 +798,9 @@ abstract final class SemanticsIds {
   /// controls the cards add are `try-*`.
   ///
   /// The screen stage's (D86): `try-screen-saved-filters` and
-  /// `try-screen-filter` on the Calendar's bar, `try-screen-overview-options`
-  /// and `try-screen-overview-views` on the Overview's — each disabled, never
-  /// hidden — and `try-screen-more`, the ⋮ of every view; the Overview's
+  /// `try-screen-filter` on the Calendar's bar, `try-screen-overview-views`
+  /// and `try-screen-overview-filter` on the Overview's — each disabled,
+  /// never hidden — and `try-screen-more`, the ⋮ of every view; the Overview's
   /// body keeps the `try-overview-*` ids of the card it was.
   static String calendarGuideTryControl(String slug, String control) =>
       'try-$slug-$control';
@@ -1469,8 +1469,10 @@ abstract final class SemanticsIds {
 
   /// The calendar overview (`docs/calendar-overview-list-roadmap.md` §3.10):
   /// the mode chips (§3.11) and the search button ending their row, the
-  /// summoned search row, the list options sheet and its rows (the
-  /// categories row among them since §3.13), the nav — its title opens the
+  /// summoned search row, the bar's Filter button (the Calendar's Filters
+  /// sheet in the Overview's scope since S4b of
+  /// `docs/calendar-linked-views-roadmap.md`), the ⋮ menu's List options and
+  /// the sheet's rows, the nav — its title opens the
   /// period menu, whose items are `overview-period-*` — the list, the
   /// scrubber, and one id per row — a title repeats down a list of
   /// occurrences, so a flow taps a row by event and day, or by event alone
@@ -1479,6 +1481,7 @@ abstract final class SemanticsIds {
   static const String overviewViewMonth = 'overview-view-month';
   static const String overviewViewList = 'overview-view-list';
   static const String overviewSearchOpen = 'overview-search-open';
+  static const String overviewFilterOpen = 'overview-filter-open';
   static const String overviewOptionsOpen = 'overview-options-open';
   static const String overviewOptionsClose = 'overview-options-close';
   static const String overviewOrder = 'overview-order';
@@ -1487,9 +1490,7 @@ abstract final class SemanticsIds {
   static const String overviewRows = 'overview-rows';
   static const String overviewRowsEvery = 'overview-rows-every';
   static const String overviewRowsPerEvent = 'overview-rows-per-event';
-  static const String overviewMissedOnly = 'overview-missed-only';
   static const String overviewSearch = 'overview-search';
-  static const String overviewCategories = 'overview-categories';
   static const String overviewPeriodThisWeek = 'overview-period-this-week';
   static const String overviewPeriodThisMonth = 'overview-period-this-month';
   static const String overviewPeriodThisYear = 'overview-period-this-year';

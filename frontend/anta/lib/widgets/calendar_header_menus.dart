@@ -291,6 +291,7 @@ class CalendarOverflowMenu extends StatelessWidget {
     required this.onExport,
     required this.onGuide,
     required this.onSettings,
+    this.onListOptions,
     this.identifier = SemanticsIds.calendarMore,
   });
 
@@ -310,8 +311,15 @@ class CalendarOverflowMenu extends StatelessWidget {
 
   final VoidCallback onSettings;
 
+  /// The Overview's List options, its first entry over a divider (S4b's P of
+  /// `docs/calendar-linked-views-roadmap.md`): a fourth bar action would cut
+  /// the title. Null — every other page — leaves the menu as it was.
+  final VoidCallback? onListOptions;
+
   void _select(_OverflowAction action) {
     switch (action) {
+      case _OverflowAction.listOptions:
+        onListOptions?.call();
       case _OverflowAction.alerts:
         onAlerts();
       case _OverflowAction.categories:
@@ -337,6 +345,18 @@ class CalendarOverflowMenu extends StatelessWidget {
         onOpened: _dropFocus,
         onSelected: _select,
         itemBuilder: (_) => [
+          if (onListOptions != null) ...[
+            PopupMenuItem<_OverflowAction>(
+              value: _OverflowAction.listOptions,
+              height: AppTheme.menuItemHeight,
+              child: FormMenuItemRow(
+                identifier: SemanticsIds.overviewOptionsOpen,
+                icon: Icons.tune_rounded,
+                label: l10n.overviewListOptions,
+              ),
+            ),
+            const PopupMenuDivider(height: AppTheme.menuDividerHeight),
+          ],
           PopupMenuItem<_OverflowAction>(
             value: _OverflowAction.alerts,
             height: AppTheme.menuItemHeight,
@@ -391,7 +411,14 @@ class CalendarOverflowMenu extends StatelessWidget {
   }
 }
 
-enum _OverflowAction { alerts, categories, export, guide, settings }
+enum _OverflowAction {
+  listOptions,
+  alerts,
+  categories,
+  export,
+  guide,
+  settings,
+}
 
 /// [AppTheme.menuWidth] as the floor, as in every menu of the app, but sized
 /// to the labels up to [AppTheme.menuMaxWidth]: the German export row does

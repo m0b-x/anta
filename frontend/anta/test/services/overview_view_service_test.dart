@@ -28,20 +28,24 @@ void main() {
   const perEvent = OverviewListOptions(
     order: OverviewOrder.newestFirst,
     rows: OverviewRows.perEvent,
-    missedOnly: true,
   );
+
+  /// Missed only, an axis of the filter since D34, kept under its own key.
+  const missed = CalendarGridFilters(missedOnly: true);
 
   Future<String> save(
     String name, {
     OverviewPeriod? period,
     OverviewListOptions options = perEvent,
     Set<String> categoryIds = const {'gym'},
+    CalendarGridFilters otherAxes = missed,
   }) async {
     final view = await service.create(
       name: name,
       period: period ?? q1,
       options: options,
       categoryIds: categoryIds,
+      otherAxes: otherAxes,
     );
     return view!.id;
   }
@@ -51,11 +55,13 @@ void main() {
   OverviewView? match(
     OverviewPeriod period,
     OverviewListOptions options,
-    Set<String> categoryIds,
-  ) => service.matching(
+    Set<String> categoryIds, {
+    CalendarGridFilters otherAxes = missed,
+  }) => service.matching(
     period,
     options,
     categoryIds,
+    otherAxes: otherAxes,
     today: DateTime(2026, 10, 14),
     weekStart: CalendarWeekStart.monday,
   );
@@ -85,6 +91,7 @@ void main() {
     expect(view.period, q1);
     expect(view.options, perEvent);
     expect(view.categoryIds, {'gym'});
+    expect(view.otherAxes, missed);
   });
 
   test('names are trimmed and views append in save order', () async {
@@ -109,7 +116,10 @@ void main() {
       await save('Q1 gym');
 
       expect(match(const OverviewYearPeriod(2026), perEvent, {'gym'}), isNull);
-      expect(match(q1, perEvent.copyWith(missedOnly: false), {'gym'}), isNull);
+      expect(
+        match(q1, perEvent, {'gym'}, otherAxes: CalendarGridFilters.none),
+        isNull,
+      );
       expect(
         match(q1, perEvent.copyWith(rows: OverviewRows.everyOccurrence), {
           'gym',
@@ -143,7 +153,7 @@ void main() {
       );
 
       await service.reload();
-      expect(service.views.single.otherAxes, axes);
+      expect(service.views.single.otherAxes, axes.copyWith(missedOnly: true));
     });
 
     test('update carries them', () async {
@@ -166,7 +176,10 @@ void main() {
       expect(matchAxes(axes)?.name, 'Q1 gym');
       expect(matchAxes(CalendarGridFilters.none), isNull);
       expect(matchAxes(axes.copyWith(hideEnded: false)), isNull);
-      expect(match(q1, perEvent, {'gym'}), isNull);
+      expect(
+        match(q1, perEvent, {'gym'}, otherAxes: CalendarGridFilters.none),
+        isNull,
+      );
     });
   });
 

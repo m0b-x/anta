@@ -84,7 +84,7 @@ mixin _OverviewQueries on _OverviewState {
   /// the heat-map of my days, whose tiles count none of theirs.
   void _tally(Map<String, int> totals, Iterable<AgendaDayListEntry> entries) {
     final inYear = _mode == AgendaDayListMode.year;
-    final missed = _options.missedOnly && !inYear;
+    final missed = _filter.missedOnly && !inYear;
     for (final entry in entries) {
       if (entry.missed != missed) continue;
       if (inYear && entry.fromPartner) continue;
@@ -168,7 +168,7 @@ mixin _OverviewQueries on _OverviewState {
   /// A day's entries as the rows list them: only the missed ones under
   /// Missed only.
   List<AgendaDayListEntry> _listed(List<AgendaDayListEntry> entries) {
-    if (!_options.missedOnly) return entries;
+    if (!_filter.missedOnly) return entries;
     return [
       for (final entry in entries)
         if (entry.missed) entry,

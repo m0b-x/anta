@@ -189,6 +189,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterCalendar => 'Filter calendar';
 
   @override
+  String get filterOverview => 'Filter overview';
+
+  @override
   String get goToToday => 'Go to today';
 
   @override
@@ -6268,9 +6271,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarViewMenuTooltip => 'Switch view';
 
   @override
-  String get overviewCategories => 'Categories';
-
-  @override
   String get overviewPeriod => 'Period';
 
   @override
@@ -6324,9 +6324,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get overviewRowsPerEvent => 'One per event';
-
-  @override
-  String get overviewMissedOnly => 'Missed only';
 
   @override
   String get overviewViewsTitle => 'Saved views';

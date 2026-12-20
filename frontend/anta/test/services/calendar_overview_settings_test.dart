@@ -183,12 +183,11 @@ void main() {
     );
   });
 
-  test('the list options round-trip, Missed only never persists', () async {
+  test('the list options round-trip', () async {
     await settings.setCalendarOverviewListOptions(
       const OverviewListOptions(
         order: OverviewOrder.newestFirst,
         rows: OverviewRows.perEvent,
-        missedOnly: true,
       ),
     );
 

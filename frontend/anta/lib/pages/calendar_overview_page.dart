@@ -31,6 +31,7 @@ import '../models/agenda_day_list_mode.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart';
+import '../models/calendar_filter_scope.dart';
 import '../models/calendar_grid_filters.dart';
 import '../models/date_range.dart';
 import '../models/day_bar.dart';
@@ -68,6 +69,7 @@ import '../widgets/agenda_year_grid.dart';
 import '../widgets/agenda_year_scroll.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/calendar_date_picker_sheet.dart';
+import '../widgets/calendar_filter_sheet.dart';
 import '../widgets/calendar_header_menus.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
@@ -309,9 +311,10 @@ class _CalendarOverviewPageState extends _OverviewState
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       actions: [
-        _buildOptionsButton(l10n),
         _buildViewsButton(l10n),
+        _buildFilterButton(l10n),
         CalendarOverflowMenu(
+          onListOptions: _openOptions,
           onAlerts: () => AppNavigator.toAlertsFromCalendar(context),
           onCategories: () => AppNavigator.toCalendarCategories(context),
           onExport: (_events?.isNotEmpty ?? false) ? _exportEvents : null,

@@ -14,6 +14,9 @@
 #   period's top, so the holiday's row is reached with a `scroll-to` before
 #   it is expected. On 31 December ► is disabled (the year bounds end), as
 #   in 23_overview_list.
+# - List options is the ⋮ menu's first entry since S4b of
+#   docs/calendar-linked-views-roadmap.md, so each opening taps calendar-more
+#   first.
 # - The options sheet is modal: the list leaves the semantics tree while it
 #   is up, so the holiday's row is waited on after the sheet has closed — a
 #   flip keeps the list on its row (§4.8), so the row goes and comes back in
@@ -38,6 +41,8 @@ tap id:overview-nav-next
 scroll-to id:overview-fact-holiday-{{day+20}} --in id:overview-list --max 40
 expect "Club anniversary" id:overview-fact-holiday-{{day+20}}
 shot 35_overview_layers_holiday
+tap id:calendar-more
+wait id:overview-options-open
 tap id:overview-options-open
 wait id:overview-options-close
 expect id:overview-show-holidays id:overview-show-fasting
@@ -46,12 +51,16 @@ tap id:overview-show-holidays
 tap id:overview-options-close
 wait id:overview-options-close --gone
 wait id:overview-fact-holiday-{{day+20}} --gone
+tap id:calendar-more
+wait id:overview-options-open
 tap id:overview-options-open
 wait id:overview-options-close
 tap id:overview-show-holidays
 tap id:overview-options-close
 wait id:overview-options-close --gone
 wait id:overview-fact-holiday-{{day+20}}
+tap id:calendar-more
+wait id:overview-options-open
 tap id:overview-options-open
 wait id:overview-options-close
 tap id:overview-show-fasting

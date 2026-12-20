@@ -861,19 +861,23 @@ void main() {
       expect(OverviewRows.fromName('perWeek'), OverviewRows.everyOccurrence);
     });
 
-    test('defaults are oldest first, every occurrence, missed off', () {
+    test('defaults are oldest first, every occurrence', () {
       expect(OverviewListOptions.defaults, const OverviewListOptions());
       expect(OverviewListOptions.defaults.order, OverviewOrder.oldestFirst);
       expect(OverviewListOptions.defaults.rows, OverviewRows.everyOccurrence);
-      expect(OverviewListOptions.defaults.missedOnly, isFalse);
     });
 
     test('copyWith changes one field and compares by value', () {
-      final next = OverviewListOptions.defaults.copyWith(missedOnly: true);
-      expect(next.missedOnly, isTrue);
+      final next = OverviewListOptions.defaults.copyWith(
+        rows: OverviewRows.perEvent,
+      );
+      expect(next.rows, OverviewRows.perEvent);
       expect(next.order, OverviewOrder.oldestFirst);
       expect(next, isNot(OverviewListOptions.defaults));
-      expect(next.copyWith(missedOnly: false), OverviewListOptions.defaults);
+      expect(
+        next.copyWith(rows: OverviewRows.everyOccurrence),
+        OverviewListOptions.defaults,
+      );
     });
   });
 }

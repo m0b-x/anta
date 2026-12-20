@@ -329,7 +329,7 @@ class _OverviewViewSheetState extends State<OverviewViewSheet> {
         period: current.period,
         options: current.options,
         categoryIds: current.categoryIds,
-        otherAxes: current.otherAxes.savedViewAxes,
+        otherAxes: OverviewView.axesOf(current.otherAxes),
       ),
     );
     if (!mounted) return;
