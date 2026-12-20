@@ -218,7 +218,36 @@ mixin _OverviewControls on _OverviewLinkedDate {
     AgendaDayListMode.list => _period,
   };
 
+  /// What the switch to the Report hands it, for the visit (D35): Month
+  /// mode's month, not its year (D36.8), unless the two share a period
+  /// through a link, which the Report then follows on its own scale (D26);
+  /// and the Report's own list — a held list as it stands, otherwise
+  /// [CategoryAllowlist.forReportOfHidden] the hidden set, never a list
+  /// that speaks of a partner's part, which the Report would read as every
+  /// category of mine. No look at all while no category is known and the
+  /// hidden set holds anything: the Report then opens on its own.
+  ReportLook? get _reportLook {
+    final categoryIds =
+        _heldList ??
+        CategoryAllowlist.forReportOfHidden(_filter.hiddenCategoryIds);
+    if (categoryIds == null) return null;
+    return (
+      period:
+          CalendarLinks.samePeriodGroup(
+            CalendarViewPage.overview,
+            CalendarViewPage.report,
+          )
+          ? null
+          : _mode == AgendaDayListMode.month
+          ? OverviewMonthPeriod(_month.year, _month.month)
+          : _shownPeriod,
+      categoryIds: categoryIds,
+    );
+  }
+
   void _openOptions() {
+    final shown = _shownList;
+    if (shown == null) return;
     _blur();
     unawaited(
       OverviewOptionsSheet.show(
@@ -226,7 +255,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
         initial: _options,
         mode: _mode,
         onChanged: _setOptions,
-        categoryIds: _shownList,
+        categoryIds: shown,
         onCategoriesChanged: _onCategoriesChanged,
         partnerLook: _partnerLook,
       ),
@@ -322,10 +351,11 @@ mixin _OverviewControls on _OverviewLinkedDate {
     return changed;
   }
 
-  /// Takes the filter a settings read found stored — a row a sync or a
-  /// restore wrote meanwhile included (§4.8 of
-  /// `docs/calendar-linked-views-roadmap.md`) — unless a list is held for
-  /// the catalogue, which no read drops. Answers whether it changed.
+  /// Takes the filter a settings read found stored — a row another calendar
+  /// page wrote while this one was covered included, a second Overview or a
+  /// linked page's pick (§4.8 of `docs/calendar-linked-views-roadmap.md`) —
+  /// unless a list is held for the catalogue, which no read drops. Answers
+  /// whether it changed.
   bool _takeStored(CalendarGridFilters stored) {
     if (_heldList != null || stored == _filter) return false;
     _filter = stored;
@@ -361,6 +391,8 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// period there, as the Period menu reads it. Rebuilt on return so the bar
   /// button follows a save, a rename or a delete made inside.
   Future<void> _openViews() async {
+    final shown = _shownList;
+    if (shown == null) return;
     _blur();
     // A page left open across midnight would save and update through
     // yesterday's clock — This year stored as last year's number, since the
@@ -377,7 +409,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
         name: '',
         period: _shownPeriod,
         options: _options,
-        categoryIds: _shownList,
+        categoryIds: shown,
         otherAxes: _filter.savedViewAxes,
       ),
       today: _today,

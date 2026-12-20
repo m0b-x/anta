@@ -39,6 +39,7 @@ import '../models/overview_list_options.dart';
 import '../models/overview_period.dart';
 import '../models/overview_view.dart';
 import '../models/partner_look.dart';
+import '../models/report_look.dart';
 import '../models/share_settings.dart';
 import '../services/agenda_search_text.dart';
 import '../services/alert_keep_notice.dart';
@@ -279,24 +280,9 @@ class _CalendarOverviewPageState extends _OverviewState
       title: CalendarViewMenu(
         page: CalendarViewPage.overview,
         onPageSelected: (page) => switch (page) {
-          // The report opens on what this page shows, for the visit (D35):
-          // Month mode hands its month, not its year (D36.8). A period the
-          // two share through a link is not handed: the report shows the
-          // shared date on its own scale (D26).
           CalendarViewPage.report => AppNavigator.switchToCalendarReport(
             context,
-            look: (
-              period:
-                  CalendarLinks.samePeriodGroup(
-                    CalendarViewPage.overview,
-                    CalendarViewPage.report,
-                  )
-                  ? null
-                  : _mode == AgendaDayListMode.month
-                  ? OverviewMonthPeriod(_month.year, _month.month)
-                  : _shownPeriod,
-              categoryIds: _shownList,
-            ),
+            look: _reportLook,
           ),
           CalendarViewPage.checks => AppNavigator.switchToCalendarChecks(
             context,

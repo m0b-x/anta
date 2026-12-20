@@ -523,9 +523,10 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
   /// the settings while the page was covered or the app away, with the
   /// palette, the haptic switch and the report's cards, which the settings
   /// move too. The cards need no fold: the next Ready carries them. The
-  /// links are configured again — a sync or a restore can change them under
-  /// a page that was never covered — and what the page then shows, This
-  /// week re-derived included, is an arrival.
+  /// links are configured again from the row just read — the row is the
+  /// truth, and the page never relies on its writer having republished it —
+  /// and what the page then shows, This week re-derived included, is an
+  /// arrival.
   Future<void> _reread() async {
     final settings = _settings;
     if (!_settingsLoaded || settings == null) return;

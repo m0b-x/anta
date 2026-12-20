@@ -24,7 +24,9 @@ mixin _OverviewQueries on _OverviewState {
     _shownList =
         _heldList ?? CategoryAllowlist.ofHidden(_filter.hiddenCategoryIds);
     _categoryLabels = {
-      for (final category in CalendarCategories.visiblePlus(_shownList))
+      for (final category in CalendarCategories.visiblePlus(
+        _shownList ?? const {},
+      ))
         category.id: CalendarCategories.labelOf(category, l10n),
       for (final category in partner)
         category.id: CalendarCategories.labelOf(category, l10n),

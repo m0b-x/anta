@@ -1012,6 +1012,43 @@ void main() {
       });
     });
 
+    testWidgets("Every category of mine hidden while a partner's is shown: "
+        'the switch hands a Report that counts nothing', (tester) async {
+      CalendarCategories.updateCache([
+        ...CalendarCategories.all,
+        const CalendarCategory(
+          id: 'p-night',
+          name: 'Night shift',
+          colorValue: 0xFF8E24AA,
+          iconKey: 'work',
+          sortOrder: 0,
+          isBuiltIn: false,
+          fromPartner: true,
+        ),
+      ]);
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewFilters,
+          CalendarGridFilters(
+            hiddenCategoryIds: {
+              for (final seed in CalendarCategories.builtInSeeds) seed.id,
+            },
+          ).encode(),
+        ),
+      );
+      await pumpPage(tester);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look?.categoryIds, {CategoryAllowlist.noCategory});
+      expect(CategoryAllowlist.forReport(look!.categoryIds), {
+        CategoryAllowlist.noCategory,
+      });
+    });
+
     testWidgets('D26: unlinked by their period — a filters-only link, a '
         'period link elsewhere — the Overview hands its month as '
         'today', (tester) async {
@@ -4563,12 +4600,8 @@ void main() {
     /// R18 (H1 fix pass), since D9 of `docs/calendar-linked-views-roadmap.md`
     /// at the first read's conversion: an old "all of mine" filters nothing
     /// while no category of the partner's is listed, and hides theirs while
-    /// one is.
-    testWidgets('R18: the badge counts all of mine only while a partner\'s '
-        'category is listed', (tester) async {
-      await storeLegacyCategories(CategoryAllowlist.mineEntry);
-      final mine = CalendarCategories.all;
-      addTearDown(() => CalendarCategories.updateCache(mine));
+    /// one is — the conversion speaks of the categories known then.
+    group('R18: an old "all of mine"', () {
       const night = CalendarCategory(
         id: 'p-night',
         name: 'Night shift',
@@ -4578,27 +4611,57 @@ void main() {
         isBuiltIn: false,
         fromPartner: true,
       );
-
-      // The pair ended: nothing of theirs is listed.
-      var robot = OverviewRobot(tester);
-      await openList(robot);
-      expect(robot.optionsBadge, isNull);
-      expect(robot.shows('Leg day'), isTrue);
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(
-        await db.userSettingsDao.getValue(SettingsKeys.calendarOverviewFilters),
-        '{}',
+      final shift = CalendarEvent(
+        id: 'p1',
+        title: 'Night shift',
+        categoryId: night.id,
+        // Today, where the list lands.
+        startDate: today,
+        rule: const OneTimeRecurrence(),
+        fromPartner: true,
       );
 
-      // Converted while paired: one of theirs is listed, and is hidden.
-      await db.userSettingsDao.deleteValue(
-        SettingsKeys.calendarOverviewFilters,
-      );
-      CalendarCategories.updateCache([...mine, night]);
-      robot = OverviewRobot(tester);
-      await openList(robot);
-      expect(robot.optionsBadge, '1');
-      expect(robot.optionsSelected, isTrue);
+      testWidgets('converted while unpaired stores {}, and a partner\'s '
+          'category that arrives later shows with no badge', (tester) async {
+        await storeLegacyCategories(CategoryAllowlist.mineEntry);
+        final robot = OverviewRobot(tester);
+        await openList(robot);
+        expect(robot.optionsBadge, isNull);
+        expect(robot.shows('Leg day'), isTrue);
+        expect(
+          await db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewFilters,
+          ),
+          '{}',
+        );
+
+        // Paired later: their category and its events arrive.
+        CalendarCategories.updateCache([...CalendarCategories.all, night]);
+        emitEvents([...loaded().allEvents, shift]);
+        await tester.pumpAndSettle();
+        expect(robot.shows('Night shift'), isTrue);
+        expect(robot.optionsBadge, isNull);
+        expect(robot.optionsSelected, isFalse);
+      });
+
+      testWidgets("converted while a partner's category is listed, theirs is "
+          'hidden and the badge reads 1', (tester) async {
+        CalendarCategories.updateCache([...CalendarCategories.all, night]);
+        emitEvents([...loaded().allEvents, shift]);
+        await storeLegacyCategories(CategoryAllowlist.mineEntry);
+        final robot = OverviewRobot(tester);
+        await openList(robot);
+        expect(robot.shows('Night shift'), isFalse);
+        expect(robot.shows('Leg day'), isTrue);
+        expect(robot.optionsBadge, '1');
+        expect(robot.optionsSelected, isTrue);
+        expect(
+          await db.userSettingsDao.getValue(
+            SettingsKeys.calendarOverviewFilters,
+          ),
+          CalendarGridFilters(hiddenCategoryIds: {night.id}).encode(),
+        );
+      });
     });
 
     /// The badge rides the glyph, not the button: around the button Material

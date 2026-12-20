@@ -312,7 +312,7 @@ void main() {
     expect(robot.navTitle, '${year - 1}');
 
     await robot.cover();
-    // Through the DAO, as a sync or a restore writes it: nothing republishes.
+    // Through the DAO, past the service's setter: nothing republishes.
     await tester.runAsync(
       () => db.userSettingsDao.setValue(
         SettingsKeys.calendarViewLinks,

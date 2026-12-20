@@ -221,11 +221,9 @@ void main() {
     /// is no store at all: the list stays the list it was, byte for byte.
     test('an untouched Done keeps the list it was', () {
       CalendarCategories.updatePartnerHidden({'p1'});
-      expect(
-        CategoryAllowlist.fromPicker({'p1'}, {'p1'}),
-        {'p1'},
-        reason: 'a hidden one of theirs alone: no row ticked, none touched',
-      );
+      expect(CategoryAllowlist.fromPicker({'p1'}, {'p1'}), {
+        'p1',
+      }, reason: 'a hidden one of theirs alone: no row ticked, none touched');
       expect(
         CategoryAllowlist.fromPicker(
           {'other', 'gym', 'c0', 'c1'},
@@ -236,11 +234,9 @@ void main() {
             'every id of mine, listed by hand, stays that list until a '
             'pick changes it',
       );
-      expect(
-        CategoryAllowlist.fromPicker({'deleted'}, {'deleted'}),
-        {'deleted'},
-        reason: 'an id no category holds is dropped by a pick, not by a look',
-      );
+      expect(CategoryAllowlist.fromPicker({'deleted'}, {'deleted'}), {
+        'deleted',
+      }, reason: 'an id no category holds is dropped by a pick, not by a look');
       expect(
         CategoryAllowlist.fromPicker(
           {mine, 'p1'},
@@ -318,11 +314,11 @@ void main() {
           isEmpty,
         );
         expect(pickedFrom(previous, (opened) => opened), previous);
-        expect(
-          pickedFrom(previous, (opened) => {...opened, 'c1'}),
-          {'c0', 'c1', 'deleted'},
-          reason: 'a pick that ticks something is stored as it came',
-        );
+        expect(pickedFrom(previous, (opened) => {...opened, 'c1'}), {
+          'c0',
+          'c1',
+          'deleted',
+        }, reason: 'a pick that ticks something is stored as it came');
       });
 
       test('a category of theirs left out and then hidden stays out while '
@@ -335,16 +331,16 @@ void main() {
           'c1',
           'p1',
         });
-        expect(
-          pickedFrom({'c0', theirs}, (opened) => {...opened, 'c1'}),
-          {'c0', 'c1', theirs},
-          reason: 'their group held whole: the hidden one rides in the entry',
-        );
-        expect(
-          pickedFrom({'c0', 'p0', 'p1'}, (opened) => opened),
-          {'c0', 'p0', 'p1'},
-          reason: 'no row of theirs changed: their part is what it was',
-        );
+        expect(pickedFrom({'c0', theirs}, (opened) => {...opened, 'c1'}), {
+          'c0',
+          'c1',
+          theirs,
+        }, reason: 'their group held whole: the hidden one rides in the entry');
+        expect(pickedFrom({'c0', 'p0', 'p1'}, (opened) => opened), {
+          'c0',
+          'p0',
+          'p1',
+        }, reason: 'no row of theirs changed: their part is what it was');
         expect(
           pickedFrom({'c0', 'p0'}, (opened) => {...opened, 'p1'}),
           {'c0', theirs},
@@ -357,11 +353,12 @@ void main() {
           {'c0', theirs},
           reason: 'every row of theirs on offer ticked by hand is their group',
         );
-        expect(
-          pickedFrom(const {}, (opened) => {...opened}..remove('c1')),
-          {'other', 'gym', 'c0', theirs},
-          reason: 'an empty list held all of theirs',
-        );
+        expect(pickedFrom(const {}, (opened) => {...opened}..remove('c1')), {
+          'other',
+          'gym',
+          'c0',
+          theirs,
+        }, reason: 'an empty list held all of theirs');
       });
 
       /// The second look at the fix: with one of theirs hidden, "Select
@@ -423,11 +420,9 @@ void main() {
           isEmpty,
           reason: 'a surface that lists none of theirs',
         );
-        expect(
-          pickedFrom({mine}, (opened) => opened),
-          {mine},
-          reason: 'my group, chosen as mine alone, is not a pick: it stays',
-        );
+        expect(pickedFrom({mine}, (opened) => opened), {
+          mine,
+        }, reason: 'my group, chosen as mine alone, is not a pick: it stays');
       });
 
       test('my group with an archived category left out is not turned into '
@@ -726,7 +721,7 @@ void main() {
     test('the denylist of the list of every subset is that subset', () {
       for (final hidden in subsetsOf(known)) {
         expect(
-          CategoryAllowlist.hiddenOf(CategoryAllowlist.ofHidden(hidden)),
+          CategoryAllowlist.hiddenOf(CategoryAllowlist.ofHidden(hidden)!),
           hidden,
           reason: '$hidden',
         );
@@ -750,7 +745,7 @@ void main() {
 
     test('ofHidden admits what the denylist shows', () {
       for (final hidden in subsetsOf(known)) {
-        final list = CategoryAllowlist.ofHidden(hidden);
+        final list = CategoryAllowlist.ofHidden(hidden)!;
         for (final entry in allEvents) {
           expect(
             CategoryAllowlist.admits(entry.event, list),
@@ -792,7 +787,7 @@ void main() {
     test('an account that never paired writes no entry', () {
       seedKnown(partner: false);
       for (final hidden in subsetsOf(mineIds)) {
-        final list = CategoryAllowlist.ofHidden(hidden);
+        final list = CategoryAllowlist.ofHidden(hidden)!;
         expect(list.any(CategoryAllowlist.isEntry), isFalse, reason: '$hidden');
         expect(CategoryAllowlist.hiddenOf(list), hidden, reason: '$hidden');
       }
@@ -801,7 +796,7 @@ void main() {
     test(
       'everything hidden is the list of no category, kept by the report',
       () {
-        final list = CategoryAllowlist.ofHidden(known.toSet());
+        final list = CategoryAllowlist.ofHidden(known.toSet())!;
         expect(list, {none});
         expect(CategoryAllowlist.isEntry(none), isFalse);
         expect(CategoryAllowlist.hiddenOf(list), known.toSet());
@@ -821,7 +816,39 @@ void main() {
       expect(CategoryAllowlist.hiddenOf(const {}), isEmpty);
       expect(CategoryAllowlist.hiddenOf({'c0'}), isNull);
       expect(CategoryAllowlist.hiddenOf({mine}), isNull);
-      expect(CategoryAllowlist.ofHidden({'c0'}), isEmpty);
+      expect(CategoryAllowlist.ofHidden(const {}), isEmpty);
+      expect(CategoryAllowlist.ofHidden({'c0'}), isNull);
+      expect(CategoryAllowlist.forReportOfHidden(const {}), isEmpty);
+      expect(CategoryAllowlist.forReportOfHidden({'c0'}), isNull);
+    });
+
+    test("the Report's list under a denylist admits exactly my events whose "
+        'category is not hidden', () {
+      for (final hidden in subsetsOf(known)) {
+        final list = CategoryAllowlist.forReportOfHidden(hidden)!;
+        expect(list.any(CategoryAllowlist.isEntry), isFalse, reason: '$hidden');
+        expect(CategoryAllowlist.forReport(list), list, reason: '$hidden');
+        for (final id in mineIds) {
+          expect(
+            CategoryAllowlist.admits(event(id), list),
+            !hidden.contains(id),
+            reason: '$hidden, $id',
+          );
+        }
+      }
+    });
+
+    test("the Report's list: a partner's ids alone hide nothing of mine, "
+        'every category of mine hidden counts nothing', () {
+      expect(CategoryAllowlist.forReportOfHidden({'p0', 'p1'}), isEmpty);
+      expect(CategoryAllowlist.forReportOfHidden({'p2', 'gone'}), isEmpty);
+      expect(CategoryAllowlist.forReportOfHidden(mineIds.toSet()), {none});
+      expect(CategoryAllowlist.forReportOfHidden({...mineIds, 'p0'}), {none});
+      expect(CategoryAllowlist.forReportOfHidden({'gym', 'p1'}), {
+        'other',
+        'c0',
+        'c-old',
+      });
     });
 
     test('the accepted difference (§4.8): an event of mine on an id no '
@@ -835,7 +862,7 @@ void main() {
       expect(CategoryAllowlist.admits(orphan, list), isTrue);
       expect(grid.allows(orphan, todayUtc: today), isFalse);
 
-      final hidesOther = CategoryAllowlist.ofHidden({'other'});
+      final hidesOther = CategoryAllowlist.ofHidden({'other'})!;
       expect(CategoryAllowlist.admits(orphan, hidesOther), isFalse);
       expect(
         const CalendarGridFilters(
@@ -844,7 +871,7 @@ void main() {
         isTrue,
       );
       expect(
-        CategoryAllowlist.admits(orphan, CategoryAllowlist.ofHidden({'gym'})),
+        CategoryAllowlist.admits(orphan, CategoryAllowlist.ofHidden({'gym'})!),
         isFalse,
       );
     });

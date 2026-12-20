@@ -357,8 +357,15 @@ abstract final class CategoryAllowlist {
   /// written only while a category of theirs is known, so an account that
   /// never paired writes the plain list it always did; a list that would
   /// tick nothing is [noCategory].
-  static Set<String> ofHidden(Set<String> hidden) {
+  ///
+  /// Null while no category is known and [hidden] holds anything — [hiddenOf]'s
+  /// rule, mirrored: over an empty catalogue every denylist would read as
+  /// "every category", and a list stored or handed on from that would show
+  /// what the denylist hides.
+  static Set<String>? ofHidden(Set<String> hidden) {
+    if (hidden.isEmpty) return const <String>{};
     final known = _known;
+    if (known.isEmpty) return null;
     if (!known.any((c) => hidden.contains(c.id))) return const <String>{};
     final mine = [
       for (final c in known)
@@ -374,5 +381,32 @@ abstract final class CategoryAllowlist {
       if (CalendarCategories.partner.isNotEmpty) ...part(theirs, partnerEntry),
     };
     return list.isEmpty ? const {noCategory} : list;
+  }
+
+  /// The Report's allowlist under the denylist [hidden]: the Report never
+  /// counts a partner's event (D15), so its list is my part alone — `{}`
+  /// while no category of mine is hidden, [noCategory] when every one is,
+  /// otherwise my ids that are not hidden, an archived one included (the
+  /// grid shows it until it is hidden). Never an entry, never a partner's
+  /// id: [ofHidden]'s list with every category of mine hidden and one of
+  /// theirs shown is their part alone, which [forReport] reads as every
+  /// category of mine.
+  ///
+  /// Null while no category is known and [hidden] holds anything, as
+  /// [ofHidden].
+  static Set<String>? forReportOfHidden(Set<String> hidden) {
+    if (hidden.isEmpty) return const <String>{};
+    final known = _known;
+    if (known.isEmpty) return null;
+    final mine = [
+      for (final c in known)
+        if (!c.fromPartner) c.id,
+    ];
+    if (!mine.any(hidden.contains)) return const <String>{};
+    final shown = {
+      for (final id in mine)
+        if (!hidden.contains(id)) id,
+    };
+    return shown.isEmpty ? const {noCategory} : shown;
   }
 }

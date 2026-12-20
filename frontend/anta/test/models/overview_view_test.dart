@@ -602,22 +602,6 @@ void main() {
       }
     });
 
-    test('An older build renames a saved view: it loses the other axes and '
-        'keeps its categories', () {
-      final json = withAxes.toJson(today: today)..remove('filters');
-      final renamed = OverviewView.fromJson(
-        jsonDecode(jsonEncode(json)),
-        id: 'x',
-        name: 'Gym, renamed',
-        today: today,
-        weekStart: CalendarWeekStart.monday,
-      );
-      expect(renamed.otherAxes, CalendarGridFilters.none);
-      expect(renamed.categoryIds, {'gym'});
-      expect(renamed.options, plain.options);
-      expect(renamed.period, plain.period);
-    });
-
     bool matches(
       OverviewView view,
       Set<String> categoryIds, {
@@ -640,6 +624,37 @@ void main() {
       );
       expect(matches(plain, {'gym'}), isTrue);
       expect(matches(plain, {'gym'}, otherAxes: axes), isFalse);
+    });
+
+    test('An older build renames a saved view: it loses the other axes and '
+        'keeps its categories', () {
+      // The keys a build from before the other axes knew: it rewrites a
+      // view through them alone.
+      const olderKeys = {
+        'period',
+        'order',
+        'rows',
+        'missedOnly',
+        'holidays',
+        'fasting',
+        'categories',
+      };
+      final json = withAxes.toJson(today: today)
+        ..removeWhere((key, _) => !olderKeys.contains(key));
+      final renamed = OverviewView.fromJson(
+        jsonDecode(jsonEncode(json)),
+        id: 'x',
+        name: 'Gym, renamed',
+        today: today,
+        weekStart: CalendarWeekStart.monday,
+      );
+      expect(renamed.otherAxes, CalendarGridFilters.none);
+      expect(renamed.categoryIds, {'gym'});
+      expect(renamed.options, plain.options);
+      expect(renamed.period, plain.period);
+      // The list it was saved over, its axes still on, is no longer it.
+      expect(matches(renamed, {'gym'}, otherAxes: axes), isFalse);
+      expect(matches(renamed, {'gym'}), isTrue);
     });
 
     test('Missed only, a layer and the categories in the axes passed are '

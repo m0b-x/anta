@@ -108,8 +108,11 @@ mixin _OverviewRowActions on _OverviewYears {
 
   /// A category's colour only while no other category's rows can show.
   Color _tileColor(ColorScheme colorScheme) {
-    if (CategoryAllowlist.soleTicked(_shownList) case final category?) {
-      return category.color;
+    final shown = _shownList;
+    if (shown != null) {
+      if (CategoryAllowlist.soleTicked(shown) case final category?) {
+        return category.color;
+      }
     }
     return _appearance.accentOr(colorScheme.primary);
   }

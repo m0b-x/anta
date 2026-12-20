@@ -60,14 +60,20 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// views, the Report, the tiles' colour and the search's labels. Derived
   /// with the labels ([_refreshCategoryLabels]), when the filter or the
   /// catalogue moves.
-  Set<String> _shownList = const {};
+  ///
+  /// Null while no category is known and the hidden set holds anything
+  /// (never while a list is held): no list can say what it shows then, so
+  /// no saved view is in use, the options and the saved views wait, and the
+  /// tiles wear the accent.
+  Set<String>? _shownList = const {};
 
   /// The tail of this page's own filter writes, and a count of its own
-  /// filter changes. A return reads the stored row back — a sync or a
-  /// restore can have written it — and a store is several statements long:
-  /// the read waits for the tail, so it never finds a row this page is still
-  /// writing, and a filter changed while the read was out stands, since the
-  /// row read is then the older one.
+  /// filter changes. A return reads the stored row back — another calendar
+  /// page can have written it while this one was covered (a second
+  /// Overview; a linked page's pick) — and a store is several statements
+  /// long: the read waits for the tail, so it never finds a row this page is
+  /// still writing, and a filter changed from the moment the return starts
+  /// stands, since the row read is then the older one.
   Future<void> _filterWrites = Future<void>.value();
   int _filterChanges = 0;
   AgendaDayListMode _mode = AgendaDayListMode.year;
@@ -175,9 +181,20 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   List<CalendarEvent>? _events;
 
   /// [_events] narrowed by [_filter] when the store was last built — what
-  /// the store scans and the years span. Narrowed once per store, never per
-  /// month; with no filter it is [_events] itself.
+  /// the store scans and the years span. Narrowed at most once per store,
+  /// never per month; with no filter it is [_events] itself.
   List<CalendarEvent> _narrowed = const [];
+
+  /// What [_narrowed] was taken under: the events by identity, the filter,
+  /// and of everything else only what [CalendarGridFilters.allows] reads
+  /// under the filter's axes — the day under Hide ended, the ledger's
+  /// revision under Money only, the catalogue's under a hidden set (it
+  /// decides by `CalendarCategories.drawnIdOf`). While they hold, a new
+  /// store keeps the list, and so whatever is keyed on its identity
+  /// (`EventWindowIndex.of`) survives a presence bump, a facts revision or
+  /// an appearance change.
+  (List<CalendarEvent>, CalendarGridFilters, DateTime?, int?, int?)?
+  _narrowedInputs;
 
   /// The money ledger's revision [_narrowed] was taken under, which Money
   /// only reads: a move of it marks the store stale at the next catch-up.

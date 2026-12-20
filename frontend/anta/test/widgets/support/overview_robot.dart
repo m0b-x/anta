@@ -871,12 +871,14 @@ class OverviewRobot {
     await options.close();
   }
 
+  IconButton get _optionsIconButton => tester.widget(
+    find.descendant(of: _optionsButton, matching: find.byType(IconButton)),
+  );
+
   /// Whether the tune button reads selected — a restriction only.
-  bool get optionsSelected => tester
-      .widget<IconButton>(
-        find.descendant(of: _optionsButton, matching: find.byType(IconButton)),
-      )
-      .isSelected!;
+  bool get optionsSelected => _optionsIconButton.isSelected!;
+
+  bool get optionsEnabled => _optionsIconButton.onPressed != null;
 
   /// The badge rides the glyph inside the button, so it is a descendant.
   Finder get _optionsBadgeFinder =>

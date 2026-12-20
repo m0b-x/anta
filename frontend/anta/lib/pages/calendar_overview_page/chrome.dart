@@ -42,7 +42,9 @@ mixin _OverviewChrome on _OverviewData {
             child: const Icon(Icons.tune_rounded),
           ),
         ),
-        onPressed: _openOptions,
+        // Its Categories row speaks lists, which wait for the catalogue
+        // ([_shownList]).
+        onPressed: _shownList == null ? null : _openOptions,
       ),
     );
   }
@@ -60,7 +62,7 @@ mixin _OverviewChrome on _OverviewData {
         isSelected: active != null,
         iconSize: AppBarMetrics.glyphSize,
         icon: const Icon(Icons.bookmarks_outlined),
-        onPressed: service == null ? null : _openViews,
+        onPressed: service == null || _shownList == null ? null : _openViews,
       ),
     );
   }

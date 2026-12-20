@@ -445,7 +445,7 @@ void main() {
     final month = DateTime.utc(today.year, today.month + 1, 1);
 
     await cover(tester);
-    // Through the DAO, as a sync or a restore writes it: nothing republishes.
+    // Through the DAO, past the service's setter: nothing republishes.
     await tester.runAsync(
       () => testDb.userSettingsDao.setValue(
         SettingsKeys.calendarViewLinks,

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -17,7 +18,9 @@ import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/models/report_look.dart';
 import 'package:anta/models/upcoming_agenda_filters.dart';
+import 'package:anta/pages/calendar_report_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/alert_keep_notice.dart';
@@ -44,12 +47,16 @@ void main() {
   late CalendarBloc bloc;
   late ImportExportBloc importExport;
   late AppDatabase db;
+  late StatementCounter counter;
   late SettingsService settings;
 
   setUpAll(() => SharedPreferences.setMockInitialValues({}));
 
   final today = EventAgenda.dateOnly(DateTime.now());
   final year = today.year;
+
+  /// The list's options as [openList] stores them: the holidays off.
+  const options = OverviewListOptions(showHolidays: false);
 
   /// Three days of a gym series that ends on March 10.
   final legDay = CalendarEvent(
@@ -99,8 +106,13 @@ void main() {
   };
 
   /// [membershipRevision] tells a state apart from one with equal events,
-  /// which the bloc would drop as unchanged.
-  void emit(List<CalendarEvent> events, {int membershipRevision = 0}) {
+  /// which the bloc would drop as unchanged; [occurrenceRevision] too, and
+  /// moves nothing the store reads.
+  void emit(
+    List<CalendarEvent> events, {
+    int membershipRevision = 0,
+    int occurrenceRevision = 0,
+  }) {
     // ignore: invalid_use_of_visible_for_testing_member
     bloc.emit(
       CalendarPageLoaded(
@@ -108,6 +120,7 @@ void main() {
         focusedDay: today,
         selectedDay: today,
         membershipRevision: membershipRevision,
+        occurrenceRevision: occurrenceRevision,
       ),
     );
   }
@@ -116,7 +129,8 @@ void main() {
     DatabaseLifecycle.notifyDatabaseSwitching();
     SettingsService.reset();
     NoteMoneyLedgerService.reset();
-    db = await openTestDatabase();
+    counter = StatementCounter();
+    db = await openTestDatabase(interceptor: counter);
     settings = SettingsService.forTesting(db);
     await db.userSettingsDao.setValue(
       SettingsKeys.calendarOverviewShowHolidays,
@@ -162,7 +176,7 @@ void main() {
       importExport: importExport,
       mode: AgendaDayListMode.list,
       period: OverviewYearPeriod(year),
-      options: const OverviewListOptions(showHolidays: false),
+      options: options,
       surface: const Size(412, 915),
       clock: clock,
     );
@@ -176,12 +190,73 @@ void main() {
   Future<void> storeRow(String raw) =>
       db.userSettingsDao.setValue(SettingsKeys.calendarOverviewFilters, raw);
 
-  /// A row written while the page is open, as a sync or a restore would.
+  /// A row written while the page is covered, as another calendar page
+  /// would write it — a second Overview, a linked page's pick.
   Future<void> storeRowLater(WidgetTester tester, CalendarGridFilters f) =>
       tester.runAsync(() => settings.setCalendarOverviewFilters(f));
 
   Future<String?> row(WidgetTester tester) => tester.runAsync<String?>(
     () => db.userSettingsDao.getValue(SettingsKeys.calendarOverviewFilters),
+  );
+
+  bool writesFilterRow(String statement, List<Object?> args) =>
+      !statement.trimLeft().toUpperCase().startsWith('SELECT') &&
+      args.contains(SettingsKeys.calendarOverviewFilters);
+
+  /// How many times the filter row was written since the test began, by the
+  /// page or by the test.
+  int filterRowWrites() =>
+      counter.captured.where((c) => writesFilterRow(c.sql, c.args)).length;
+
+  /// Switches to the Report through the view menu and answers the look the
+  /// switch handed it.
+  Future<ReportLook?> lookHandedToReport(WidgetTester tester) async {
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.calendarViewMenu));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.bySemanticsIdentifier(SemanticsIds.calendarReportOpen),
+    );
+    await tester.pumpAndSettle();
+    return tester
+        .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+        .look;
+  }
+
+  /// A saved view of this year's list as [openList] shows it.
+  Future<String> seedView(
+    String name, {
+    Set<String> categoryIds = const {},
+    CalendarGridFilters otherAxes = CalendarGridFilters.none,
+  }) async {
+    final service = await OverviewViewService.getInstance();
+    final view = await service.create(
+      name: name,
+      period: OverviewYearPeriod(year),
+      options: options,
+      categoryIds: categoryIds,
+      otherAxes: otherAxes,
+    );
+    return view!.id;
+  }
+
+  /// A category of the partner's, shown here unless the test hides it.
+  const night = CalendarCategory(
+    id: 'p-night',
+    name: 'Night shift',
+    colorValue: 0xFF8E24AA,
+    iconKey: 'work',
+    sortOrder: 0,
+    isBuiltIn: false,
+    fromPartner: true,
+  );
+
+  final shift = CalendarEvent(
+    id: 'p1',
+    title: 'Night shift',
+    categoryId: 'p-night',
+    startDate: DateTime.utc(year, 3, 9),
+    rule: const OneTimeRecurrence(),
+    fromPartner: true,
   );
 
   Future<String?> legacy(WidgetTester tester) => tester.runAsync<String?>(
@@ -250,6 +325,7 @@ void main() {
       expect(robot.shows('Leg day'), isFalse);
       expect(robot.optionsBadge, '1');
       expect(await row(tester), isNull);
+      expect(filterRowWrites(), 0);
 
       // The bloc's next state is where the page notices the catalogue.
       CalendarCategories.updateCache(builtIns());
@@ -259,13 +335,22 @@ void main() {
       expect(robot.shows('Stretch class'), isTrue);
       expect(robot.shows('Leg day'), isFalse);
       expect(robot.optionsBadge, '1');
-      expect(
-        await row(tester),
-        CalendarGridFilters(
-          hiddenCategoryIds: hidingAllBut('mobility'),
-        ).encode(),
-      );
+      final converted = CalendarGridFilters(
+        hiddenCategoryIds: hidingAllBut('mobility'),
+      ).encode();
+      expect(await row(tester), converted);
       expect(await legacy(tester), 'mobility');
+      expect(filterRowWrites(), 1);
+
+      // Once: a later state, a catalogue published again and a return
+      // write nothing more.
+      CalendarCategories.updateCache(builtIns());
+      emit([legDay, stretch, oldCourse], membershipRevision: 2);
+      await tester.pumpAndSettle();
+      await robot.cover();
+      await robot.uncover();
+      expect(filterRowWrites(), 1);
+      expect(await row(tester), converted);
     });
 
     testWidgets('an empty old list and no row: nothing is written', (
@@ -295,27 +380,44 @@ void main() {
     });
   });
 
-  testWidgets('A category is archived: its rows stay shown until it is '
-      'hidden', (tester) async {
-    CalendarCategories.updateCache(builtIns(archived: {'mobility'}));
-    await storeRow('{}');
+  group('A category is archived', () {
+    testWidgets('its rows stay shown while another category is hidden, and '
+        "the Report's list holds it", (tester) async {
+      CalendarCategories.updateCache(builtIns(archived: {'mobility'}));
+      await storeRow(
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+      );
 
-    final robot = await openList(tester);
-    expect(robot.shows('Stretch class'), isTrue);
+      final robot = await openList(tester);
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(robot.shows('Leg day'), isFalse);
 
-    await robot.cover();
-    await storeRowLater(
-      tester,
-      const CalendarGridFilters(hiddenCategoryIds: {'mobility'}),
-    );
-    await robot.uncover();
+      final look = await lookHandedToReport(tester);
+      expect(look?.categoryIds, contains('mobility'));
+      expect(look?.categoryIds, isNot(contains('gym')));
+    });
 
-    expect(robot.shows('Stretch class'), isFalse);
-    expect(robot.shows('Leg day'), isTrue);
+    testWidgets('its rows go once it is hidden', (tester) async {
+      CalendarCategories.updateCache(builtIns(archived: {'mobility'}));
+      await storeRow('{}');
+
+      final robot = await openList(tester);
+      expect(robot.shows('Stretch class'), isTrue);
+
+      await robot.cover();
+      await storeRowLater(
+        tester,
+        const CalendarGridFilters(hiddenCategoryIds: {'mobility'}),
+      );
+      await robot.uncover();
+
+      expect(robot.shows('Stretch class'), isFalse);
+      expect(robot.shows('Leg day'), isTrue);
+    });
   });
 
-  testWidgets('A settings row arrives by sync or restore: the row changed '
-      'under a covered Overview is what the page shows on return', (
+  testWidgets('A filter row is written while its page is covered: the row '
+      'changed under a covered Overview is what the page shows on return', (
     tester,
   ) async {
     final robot = await openList(tester);
@@ -414,25 +516,12 @@ void main() {
   });
 
   group('saved views', () {
-    const options = OverviewListOptions(showHolidays: false);
     const oneOffs = CalendarGridFilters(eventType: AgendaEventType.oneTime);
-
-    Future<String> seedView(String name, CalendarGridFilters otherAxes) async {
-      final service = await OverviewViewService.getInstance();
-      final view = await service.create(
-        name: name,
-        period: OverviewYearPeriod(year),
-        options: options,
-        categoryIds: const {},
-        otherAxes: otherAxes,
-      );
-      return view!.id;
-    }
 
     testWidgets('a view with other axes applies them and is in use only '
         'while they match; a view with none clears them', (tester) async {
-      final narrow = await seedView('One-offs', oneOffs);
-      final plain = await seedView('Everything', CalendarGridFilters.none);
+      final narrow = await seedView('One-offs', otherAxes: oneOffs);
+      final plain = await seedView('Everything');
       final robot = await openList(tester);
 
       await robot.applyView(narrow);
@@ -524,5 +613,231 @@ void main() {
     await robot.uncover();
     expect(robot.optionsBadge, isNull);
     expect(robot.optionsSelected, isFalse);
+  });
+
+  testWidgets('A hidden set whose ids no category holds here: the badge '
+      'counts it, nothing is hidden', (tester) async {
+    await storeRow(
+      const CalendarGridFilters(hiddenCategoryIds: {'p-gone'}).encode(),
+    );
+
+    final robot = await openList(tester);
+
+    expect(robot.optionsBadge, '1');
+    expect(robot.shows('Leg day'), isTrue);
+    expect(robot.shows('Stretch class'), isTrue);
+  });
+
+  testWidgets("An old list converted while a partner's category is hidden on "
+      'this phone: it is not hidden, and shows once the phone shows it', (
+    tester,
+  ) async {
+    CalendarCategories.updateCache([...builtIns(), night]);
+    CalendarCategories.updatePartnerHidden({night.id});
+    addTearDown(() => CalendarCategories.updatePartnerHidden(const {}));
+    await storeLegacy('gym');
+
+    final robot = await openList(tester);
+    expect(
+      await row(tester),
+      CalendarGridFilters(hiddenCategoryIds: hidingAllBut('gym')).encode(),
+    );
+
+    // Shown here again: the event service hands its events back.
+    CalendarCategories.updatePartnerHidden(const {});
+    emit([legDay, stretch, oldCourse, shift], membershipRevision: 1);
+    await tester.pumpAndSettle();
+
+    expect(robot.shows('Night shift'), isTrue);
+    expect(robot.shows('Leg day'), isTrue);
+    expect(robot.shows('Stretch class'), isFalse);
+  });
+
+  group('the return', () {
+    testWidgets('a filter changed while a return still waits for an earlier '
+        'write of the page stands, and is what the row holds afterwards', (
+      tester,
+    ) async {
+      final robot = await openList(tester);
+      final release = Completer<void>();
+      var holding = true;
+      counter.onStatement = (statement, args) {
+        if (!holding || !writesFilterRow(statement, args)) return null;
+        holding = false;
+        return release.future;
+      };
+
+      await robot.pickCategories({'gym', 'mobility'});
+      await robot.cover();
+      await robot.uncover();
+      // The return waits behind the held write; the filter changes meanwhile.
+      await robot.pickCategories({'mobility'});
+      release.complete();
+      await tester.pumpAndSettle();
+
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(robot.shows('Leg day'), isFalse);
+      expect(
+        await row(tester),
+        CalendarGridFilters(
+          hiddenCategoryIds: hidingAllBut('mobility'),
+        ).encode(),
+      );
+    });
+
+    testWidgets('the catalogue is published while the page is covered and no '
+        'state arrives: the held list is converted, written and what narrows '
+        'the rows', (tester) async {
+      CalendarCategories.updateCache(const []);
+      await storeLegacy('mobility');
+      final robot = await openList(tester);
+      expect(await row(tester), isNull);
+
+      await robot.cover();
+      CalendarCategories.updateCache(builtIns());
+      await robot.uncover();
+
+      expect(
+        await row(tester),
+        CalendarGridFilters(
+          hiddenCategoryIds: hidingAllBut('mobility'),
+        ).encode(),
+      );
+      expect(filterRowWrites(), 1);
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(robot.shows('Leg day'), isFalse);
+      expect(robot.optionsBadge, '1');
+    });
+  });
+
+  testWidgets('a held list is converted when the catalogue arrives with a '
+      'dependency change and no bloc state', (tester) async {
+    CalendarCategories.updateCache(const []);
+    await storeLegacy('mobility');
+    final robot = await openList(tester);
+    expect(await row(tester), isNull);
+
+    CalendarCategories.updateCache(builtIns());
+    await robot.switchLocale(
+      const Locale('de'),
+      bloc: bloc,
+      importExport: importExport,
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      await row(tester),
+      CalendarGridFilters(hiddenCategoryIds: hidingAllBut('mobility')).encode(),
+    );
+    expect(robot.shows('Stretch class'), isTrue);
+    expect(robot.shows('Leg day'), isFalse);
+  });
+
+  testWidgets("the search's category labels follow a new locale", (
+    tester,
+  ) async {
+    final robot = await openList(tester);
+    await robot.switchLocale(
+      const Locale('de'),
+      bloc: bloc,
+      importExport: importExport,
+    );
+    await tester.pumpAndSettle();
+
+    // Gym is "Training" in German, a word no row holds.
+    await robot.typeQuery('Training');
+
+    expect(robot.shows('Leg day'), isTrue);
+    expect(robot.shows('Stretch class'), isFalse);
+  });
+
+  testWidgets('Money only with the page in front: a ledger move is taken '
+      'with the next bloc state, though nothing else it reads moved', (
+    tester,
+  ) async {
+    final groceries = CalendarEvent(
+      id: 'm1',
+      title: 'Pay groceries',
+      categoryId: 'other',
+      startDate: DateTime.utc(year, 3, 9),
+      rule: const OneTimeRecurrence(),
+      noteId: 'n1',
+    );
+    final rent = CalendarEvent(
+      id: 'm2',
+      title: 'Pay rent',
+      categoryId: 'other',
+      startDate: DateTime.utc(year, 3, 9),
+      rule: const OneTimeRecurrence(),
+      noteId: 'n2',
+    );
+    NoteMoneyLedgerService.seedForTesting({
+      'n1': (balance: -4200, net: -4200, title: 'Shop', fromPartner: false),
+    });
+    final events = [stretch, groceries, rent];
+    emit(events);
+    await storeRow(const CalendarGridFilters(moneyOnly: true).encode());
+    final robot = await openList(tester);
+    // Under a live query an occurrence revision is a state the page takes
+    // with its list and its revisions unmoved: it keeps the store.
+    await robot.typeQuery('pay');
+    expect(robot.shows('Pay groceries'), isTrue);
+    expect(robot.shows('Pay rent'), isFalse);
+
+    NoteMoneyLedgerService.seedForTesting({
+      'n1': (balance: -4200, net: -4200, title: 'Shop', fromPartner: false),
+      'n2': (balance: -90000, net: -90000, title: 'Flat', fromPartner: false),
+    });
+    emit(events, occurrenceRevision: 1);
+    await tester.pumpAndSettle();
+
+    expect(robot.shows('Pay groceries'), isTrue);
+    expect(robot.shows('Pay rent'), isTrue);
+  });
+
+  group('No category is known yet and the stored filter hides some', () {
+    /// Every built-in but Gym, as a list.
+    final allButGym = {
+      for (final seed in CalendarCategories.builtInSeeds)
+        if (seed.id != 'gym') seed.id,
+    };
+
+    Future<OverviewRobot> openUnknown(WidgetTester tester) async {
+      CalendarCategories.updateCache(const []);
+      await storeRow(
+        const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+      );
+      await seedView('Everything');
+      await seedView('No gym', categoryIds: allButGym);
+      return openList(tester);
+    }
+
+    testWidgets('nothing is in use, both buttons wait, the switch hands the '
+        'Report no look', (tester) async {
+      final robot = await openUnknown(tester);
+
+      expect(robot.shows('Leg day'), isFalse);
+      expect(robot.shows('Stretch class'), isTrue);
+      expect(robot.optionsBadge, '1');
+      expect(robot.optionsEnabled, isFalse);
+      expect(robot.viewsEnabled, isFalse);
+      expect(robot.viewsSelected, isFalse);
+      expect(await lookHandedToReport(tester), isNull);
+    });
+
+    testWidgets('once the catalogue arrives the buttons are live and a view '
+        'that matches is in use', (tester) async {
+      final robot = await openUnknown(tester);
+
+      CalendarCategories.updateCache(builtIns());
+      emit([legDay, stretch, oldCourse], membershipRevision: 1);
+      await tester.pumpAndSettle();
+
+      expect(robot.optionsEnabled, isTrue);
+      expect(robot.viewsEnabled, isTrue);
+      expect(robot.viewsSelected, isTrue);
+      expect(robot.shows('Leg day'), isFalse);
+      expect(robot.shows('Stretch class'), isTrue);
+    });
   });
 }

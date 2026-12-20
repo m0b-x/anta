@@ -560,9 +560,9 @@ class CalendarChecksBloc extends Bloc<ChecksEvent, ChecksState> {
   /// Re-reads the appearance, whose week start may have moved in the
   /// settings while the page was covered or the app away, and the haptic
   /// switch. The scale is the page's own and is not re-read. The links are
-  /// configured again — a sync or a restore can change them under a page
-  /// that was never covered — and what the page then shows, a week
-  /// re-derived included, is an arrival.
+  /// configured again from the row just read — the row is the truth, and
+  /// the page never relies on its writer having republished it — and what
+  /// the page then shows, a week re-derived included, is an arrival.
   Future<void> _reread() async {
     final settings = _settings;
     if (!_settingsLoaded || settings == null) return;

@@ -21,15 +21,21 @@ mixin _OverviewData on _OverviewLoading {
   /// and a month drilled into from a year tile is not persisted, so reading
   /// the mode back would throw the user out of it. The one exception is This
   /// week under a new week start ([_followWeekStart]). The filter is read
-  /// back: a sync or a restore can write its row while the page is covered
-  /// (§4.8 of `docs/calendar-linked-views-roadmap.md`), and the money ledger
-  /// it narrows by under Money only can move meanwhile.
+  /// back: another calendar page can write its row while this one is
+  /// covered — a second Overview, a linked page's pick (§4.8 of
+  /// `docs/calendar-linked-views-roadmap.md`) — and the money ledger it
+  /// narrows by under Money only can move meanwhile. The catalogue is
+  /// followed here too: one published while the page was covered moves no
+  /// bloc state this page takes, and the return does not lean on the
+  /// dependency change its route's status happens to give today.
   Future<void> _resumeUncovered() async {
     // The row is read behind this page's own writes of it — a sheet that
     // applies and closes in one turn starts both — and is taken only if the
-    // page has not changed its filter while the read was out.
-    await _filterWrites;
+    // page has not changed its filter since the return began: counted
+    // before the wait, so a change made during it is never taken back by
+    // the older row the read finds.
     final filterChanges = _filterChanges;
+    await _filterWrites;
     final settings = await SettingsService.getInstance();
     final loaded = await settings.getCalendarOverviewSettings(today: _today);
     if (!mounted || _covered) return;
@@ -55,6 +61,9 @@ mixin _OverviewData on _OverviewLoading {
         schedule: loaded.fastingSchedule,
       );
       CalendarLinks.configure(loaded.links);
+      // A held list converted here is the page's own change, so the row
+      // read before it is not taken.
+      if (_followCatalogue()) _storeStale = true;
       if (filterChanges == _filterChanges) {
         if (loaded.filters case final stored?) _takeStored(stored);
       }
@@ -268,11 +277,25 @@ mixin _OverviewData on _OverviewLoading {
       _storeStale = false;
       _factRevisions = (PublicHolidays.revision, FastingCalendar.revision);
       _eventsById = {for (final event in events) event.id: event};
-      // Narrowed here, once per store: the scans and the years read it, and
-      // whatever it read beyond the events — the day under Hide ended, the
-      // ledger under Money only — marks the store stale when it moves.
-      final narrowed = _narrowed = _filter.apply(events, todayUtc: _today);
-      _narrowedLedger = NoteMoneyLedgerService.instanceOrNull?.revision;
+      // The scans and the years read the narrowed list, taken again only
+      // when something `allows` reads under this filter moved
+      // ([_narrowedInputs]) — a new list rebuilds everything keyed on its
+      // identity. The day and the ledger also mark the store stale when
+      // they move ([_refreshToday], [_ledgerMoved]).
+      final ledger = NoteMoneyLedgerService.instanceOrNull?.revision;
+      final inputs = (
+        events,
+        _filter,
+        _filter.hideEnded ? _today : null,
+        _filter.moneyOnly ? ledger : null,
+        _filter.hiddenCategoryIds.isEmpty ? null : CalendarCategories.revision,
+      );
+      if (inputs != _narrowedInputs) {
+        _narrowedInputs = inputs;
+        _narrowed = _filter.apply(events, todayUtc: _today);
+      }
+      final narrowed = _narrowed;
+      _narrowedLedger = ledger;
       // The year scroll lays every year out at once, so there an open-ended
       // series ends the span next year rather than at the calendar's
       // ceiling (D28); the list, the month pages and the range picker keep
@@ -525,14 +548,17 @@ mixin _OverviewData on _OverviewLoading {
   void _foldNav() {
     final l10n = _l10n;
     _totalsCaption = l10n == null ? '' : _totalsLabel(l10n);
-    _activeView = _viewService?.matching(
-      _shownPeriod,
-      _options,
-      _shownList,
-      otherAxes: _filter.savedViewAxes,
-      today: _today,
-      weekStart: _appearance.weekStart,
-    );
+    final shown = _shownList;
+    _activeView = shown == null
+        ? null
+        : _viewService?.matching(
+            _shownPeriod,
+            _options,
+            shown,
+            otherAxes: _filter.savedViewAxes,
+            today: _today,
+            weekStart: _appearance.weekStart,
+          );
     _canStepBack = _steppedPeriod(-1) != null;
     _canStepForward = _steppedPeriod(1) != null;
   }
