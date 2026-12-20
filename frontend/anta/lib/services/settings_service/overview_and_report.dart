@@ -445,21 +445,29 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     return edit;
   }
 
-  /// Writes the Overview's [filters] into the Calendar's stored filter while
-  /// the stored links put the two in one filter group (§4.4): its eleven
-  /// narrowing axes, Missed only among them (D28), over the row as it stands
-  /// — the layers and the panel switch, the Calendar's own, kept — through
-  /// the Calendar's own setter. Answers the Calendar's filter as written,
-  /// for the caller to dispatch to the app-wide bloc, or null when the
-  /// stored links no longer join the two and nothing was written.
+  /// Stores the Overview's [filters] in the row that holds its filter
+  /// (§4.4): while the stored links put it in the Calendar's filter group,
+  /// the Calendar's — the eleven narrowing axes, Missed only among them
+  /// (D28), over the row as it stands, its layers and panel switch kept,
+  /// through the Calendar's own setter — otherwise its own, as
+  /// [setCalendarOverviewFilters] keeps it. Answers whose row that is and
+  /// the row after the edit: the Calendar's as written, for the caller to
+  /// dispatch to the app-wide bloc, or the Overview's as stored.
+  ///
+  /// [ownRowOnly] is the old list's conversion (§4.5), which only ever
+  /// writes the Overview's own row: in the Calendar's group nothing is
+  /// written, and the answer is the Calendar's row as it stands, for the
+  /// page to take in the list's place.
   ///
   /// Read-edit-write on the filter group's chain, the owner read with the
   /// row ([setFilterGroupReportCategories]' reason): a filter the Overview
-  /// still owes after a link edit under a cover never lands on the row of a
-  /// group it has left.
-  Future<CalendarGridFilters?> setFilterGroupOverviewFilters(
-    CalendarGridFilters filters,
-  ) {
+  /// still owes after a link edit under a cover lands on the row of the
+  /// group it is in then, never on one it has left.
+  Future<({CalendarViewPage owner, CalendarGridFilters filters})>
+  setFilterGroupOverviewFilters(
+    CalendarGridFilters filters, {
+    bool ownRowOnly = false,
+  }) {
     final edit = (_filterGroupEdits ?? Future<void>.value()).then((_) async {
       final values = await _db.userSettingsDao.getValuesFor(const [
         SettingsKeys.calendarViewLinks,
@@ -470,13 +478,19 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       );
       if (links.filterOwnerOf(CalendarViewPage.overview) !=
           CalendarViewPage.calendar) {
-        return null;
+        await setCalendarOverviewFilters(filters);
+        return (
+          owner: CalendarViewPage.overview,
+          filters: filters.overviewStored,
+        );
       }
-      final written = CalendarGridFilters.decode(
+      final grid = CalendarGridFilters.decode(
         values[SettingsKeys.calendarGridFilters],
-      ).withNarrowingAxesOf(filters.narrowingAxes);
+      );
+      if (ownRowOnly) return (owner: CalendarViewPage.calendar, filters: grid);
+      final written = grid.withNarrowingAxesOf(filters.narrowingAxes);
       await setCalendarGridFilters(written);
-      return written;
+      return (owner: CalendarViewPage.calendar, filters: written);
     });
     _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
     return edit;

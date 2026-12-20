@@ -87,14 +87,20 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   Future<void> _filterWrites = Future<void>.value();
   int _filterChanges = 0;
 
-  /// The filter last given to the Calendar's row while the page is in its
-  /// filter group, until that write has landed (§4.4): a write that failed
-  /// leaves it here, shown and owed, and the next return pays it before it
-  /// reads the row, which it does not take while anything is still owed.
-  /// The settings' edit finds the group in the stored links, so a filter
-  /// owed across a link edit that took the page out of the group is dropped
-  /// there, never written into the row it left. Null when nothing is owed.
-  CalendarGridFilters? _owedFilter;
+  /// The filter whose store failed (§4.4), with whether it was the old
+  /// list's conversion: shown and owed until the next filter set replaces
+  /// it, or the next return pays it before it reads the row, which it does
+  /// not take while anything is still owed — like the Report's owed list,
+  /// it wins over a row written meanwhile. Set only when the write threw,
+  /// so a write still in flight is never paid twice; the settings' edit
+  /// finds the row in the stored links, so a filter owed across a link edit
+  /// lands in the row of the group the page is in then. Null when nothing
+  /// is owed.
+  ({CalendarGridFilters filter, bool convertsOldList})? _owedFilter;
+
+  /// Counts the page's filter writes, so a write that failed sets
+  /// [_owedFilter] only while no later one has been queued.
+  int _filterWritesQueued = 0;
   AgendaDayListMode _mode = AgendaDayListMode.year;
 
   /// Whether the shown month was opened from a year tile (the overview

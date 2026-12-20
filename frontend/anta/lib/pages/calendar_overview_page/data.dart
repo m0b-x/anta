@@ -37,11 +37,12 @@ mixin _OverviewData on _OverviewLoading {
     // the older row the read finds.
     final filterChanges = _filterChanges;
     await _filterWrites;
-    // A filter still owed to the Calendar's row is paid before the read, as
-    // the Report pays its list (§4.4); the edit drops it when a link edit
-    // under the cover took the page out of the group.
+    // A filter still owed is paid before the read, as the Report pays its
+    // list (§4.4), into the row the stored links name now: one a link edit
+    // under the cover took out of the Calendar's group lands on its own row,
+    // and the page keeps showing it (D19).
     if (_owedFilter case final owed? when mounted) {
-      _persistToCalendar(owed);
+      _persistFilter(owed.filter, convertsOldList: owed.convertsOldList);
       await _filterWrites;
     }
     final settings = await SettingsService.getInstance();
@@ -82,10 +83,8 @@ mixin _OverviewData on _OverviewLoading {
       // A held list converted here is the page's own change, so the row
       // read before it is not taken.
       if (_followCatalogue()) _storeStale = true;
-      // Outside the Calendar's group nothing is owed to its row any more;
-      // inside it, a filter still owed is what the page shows, and the row
-      // it failed to reach is not taken over it.
-      if (!loaded.followsCalendar) _owedFilter = null;
+      // A filter still owed is what the page shows, and the row it failed
+      // to reach is not taken over it.
       if (filterChanges == _filterChanges && _owedFilter == null) {
         // Missed only alone narrows the rows the store holds and marks
         // nothing stale, yet still asks for a rebuild.
@@ -199,10 +198,22 @@ mixin _OverviewData on _OverviewLoading {
   /// converted and stored ([_takeList]); while no category is known yet it
   /// stays held. The move is noticed once, by whoever asks first, so every
   /// caller asks here.
+  ///
+  /// An old list is never converted in the Calendar's filter group (§4.4):
+  /// links made under a cover can reach the facade before the return's read
+  /// does, and the list is then dropped unstored — not a change of the
+  /// page's own, so the return takes the Calendar's row. The link edit's
+  /// plan read the stored list for what the page showed (§4.6).
   bool _followCatalogue() {
     if (!_refreshCategoryLabels()) return false;
     if (_heldList case final held?) {
-      _takeList(held, oldList: _heldListIsOld);
+      if (_heldListIsOld && _followsCalendar) {
+        _heldList = null;
+        _heldListIsOld = false;
+        _filterMoved();
+      } else {
+        _takeList(held, oldList: _heldListIsOld);
+      }
     }
     return true;
   }

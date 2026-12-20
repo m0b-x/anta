@@ -397,11 +397,15 @@ mixin _OverviewControls on _OverviewLinkedDate {
 
   /// The one way the page's filter is set: [filter]'s narrowing axes, Missed
   /// only among them (D34), with [held] standing in for the hidden set while
-  /// no category is known. The row is stored without Missed only (D28) when
-  /// what it keeps changed, or always with [storeAlways] — never while a
-  /// list is held; in the Calendar's filter group the Calendar's row takes
-  /// the axes, Missed only included, so a change of Missed only alone is
-  /// stored there too. Only a stored change counts in [_filterChanges], which
+  /// no category is known. The filter is stored when what its row keeps
+  /// changed, or always with [storeAlways] — never while a list is held —
+  /// and the settings' edit picks the row from the stored links
+  /// ([_persistFilter]): the Overview's own keeps no Missed only (D28); in
+  /// the Calendar's filter group the Calendar's row takes the axes, Missed
+  /// only included, so a change of Missed only alone is stored there too.
+  /// [oldList] with no list held is the old list converted, which only ever
+  /// writes the Overview's own row. Only a stored change counts in
+  /// [_filterChanges], which
   /// makes a return leave alone the row another page wrote: while the page
   /// owns its filter Missed only is not stored, and a toggle of it during the
   /// return's read must not keep that row out.
@@ -431,19 +435,17 @@ mixin _OverviewControls on _OverviewLinkedDate {
     // The month grid's marks hide both layers under Missed only (D9).
     if (missedMoved) _monthMarks.clear();
     if (held == null && (storedMoved || storeAlways)) {
-      if (followsCalendar) {
-        _persistToCalendar(next);
-      } else {
-        _persistFilter(next.overviewStored);
-      }
+      _persistFilter(next, convertsOldList: oldList);
     }
     return narrows;
   }
 
   /// Whether the links put the page in the Calendar's filter group, whose
   /// filter is the Calendar's row (§4.2). Read from [CalendarLinks], which
-  /// every settings read of the page configures before it takes a filter;
-  /// the write itself asks the stored links again.
+  /// every settings read of the page configures before it takes a filter,
+  /// for what the page holds in memory — whether Missed only counts as
+  /// stored, whether a held old list is dropped; the row a write lands in
+  /// is the stored links' to say ([_persistFilter]).
   bool get _followsCalendar =>
       CalendarLinks.filterOwnerOf(CalendarViewPage.overview) ==
       CalendarViewPage.calendar;
@@ -481,40 +483,52 @@ mixin _OverviewControls on _OverviewLinkedDate {
 
   /// Stores [filter] behind the page's earlier filter writes
   /// ([_filterWrites]), so they land in the order they were made and a
-  /// return can wait for the last of them.
-  void _persistFilter(CalendarGridFilters filter) {
-    final write = _filterWrites.then((_) async {
-      final settings = await SettingsService.getInstance();
-      await settings.setCalendarOverviewFilters(filter);
-    });
-    _filterWrites = write.then<void>(
-      (_) {},
-      onError: (Object e, StackTrace st) {
-        debugPrint('[CalendarOverviewPage] filter not stored: $e\n$st');
-      },
-    );
-  }
-
-  /// Gives [filter] to the Calendar's row, on the same tail as
-  /// [_persistFilter], through the settings' read-edit-write
-  /// ([SettingsService.setFilterGroupOverviewFilters]) — never the page's
-  /// copy of the row — then hands the filter as written to the app-wide
-  /// bloc, so a Calendar under this page is already right when revealed.
-  /// Owed ([_owedFilter]) until it lands; a write the stored links no longer
-  /// call for settles it too.
-  void _persistToCalendar(CalendarGridFilters filter) {
+  /// return can wait for the last of them, through the settings' one edit
+  /// ([SettingsService.setFilterGroupOverviewFilters]), which reads the
+  /// stored links for the row — never the facade, whose links can be a link
+  /// edit behind, and never the page's copy of the row. A write that landed
+  /// on the Calendar's row hands the filter as written to the app-wide
+  /// bloc, so a Calendar under this page is already right when revealed;
+  /// one that threw is owed ([_owedFilter]) and dispatches nothing.
+  ///
+  /// [convertsOldList] writes only the Overview's own row (§4.4): met by
+  /// the Calendar's group, the converted list is dropped unstored and the
+  /// page takes the Calendar's row, unless its filter changed since.
+  void _persistFilter(
+    CalendarGridFilters filter, {
+    bool convertsOldList = false,
+  }) {
     final bloc = context.read<CalendarBloc>();
-    _owedFilter = filter;
+    final changes = _filterChanges;
+    final queued = ++_filterWritesQueued;
+    _owedFilter = null;
     final write = _filterWrites.then((_) async {
-      final settings = await SettingsService.getInstance();
-      final written = await settings.setFilterGroupOverviewFilters(filter);
-      if (identical(_owedFilter, filter)) _owedFilter = null;
-      if (written != null) bloc.add(ChangeCalendarFilters(filters: written));
+      try {
+        final settings = await SettingsService.getInstance();
+        final answer = await settings.setFilterGroupOverviewFilters(
+          filter,
+          ownRowOnly: convertsOldList,
+        );
+        if (answer.owner != CalendarViewPage.calendar) return;
+        if (!convertsOldList) {
+          bloc.add(ChangeCalendarFilters(filters: answer.filters));
+        } else if (mounted &&
+            changes == _filterChanges &&
+            _takeStored(answer.filters, followsCalendar: true) &&
+            !_covered) {
+          _rebuild();
+        }
+      } catch (_) {
+        if (queued == _filterWritesQueued) {
+          _owedFilter = (filter: filter, convertsOldList: convertsOldList);
+        }
+        rethrow;
+      }
     });
     _filterWrites = write.then<void>(
       (_) {},
       onError: (Object e, StackTrace st) {
-        debugPrint('[CalendarOverviewPage] filter owed to the group: $e\n$st');
+        debugPrint('[CalendarOverviewPage] filter owed: $e\n$st');
       },
     );
   }

@@ -595,7 +595,7 @@ void main() {
           showHolidays: false,
           panelShowsAll: true,
         );
-        expect(written, expected);
+        expect(written, (owner: calendar, filters: expected));
         expect(await settings.getCalendarGridFilters(), expected);
         expect(writesOf(SettingsKeys.calendarOverviewFilters), isEmpty);
         expect(writesOf(SettingsKeys.calendarOverviewCategories), isEmpty);
@@ -606,21 +606,67 @@ void main() {
         );
       });
 
-      test('a write the stored links no longer call for writes nothing and '
-          'answers null', () async {
-        await storeRows(grid: missedGrid);
+      test('outside the Calendar\'s group a write lands on the Overview\'s '
+          'own row, as its own setter stores it, and the Calendar\'s row is '
+          'left alone', () async {
+        for (final links in [
+          CalendarViewLinks.none,
+          filterLink(overview, report),
+          // The facade can say "group" while the stored links say this.
+          CalendarViewLinks.of([
+            CalendarViewLink(calendar, overview, period: true),
+          ]),
+        ]) {
+          await storeRows(grid: missedGrid, legacy: 'other');
+          await db.userSettingsDao.setValue(
+            SettingsKeys.calendarViewLinks,
+            links.encode(),
+          );
+          final before = await filterRows();
+          statements.reset();
+
+          final written = await settings.setFilterGroupOverviewFilters(
+            const CalendarGridFilters(
+              hiddenCategoryIds: {'c0'},
+              missedOnly: true,
+              showFasting: false,
+            ),
+          );
+
+          const stored = CalendarGridFilters(hiddenCategoryIds: {'c0'});
+          expect(written, (owner: overview, filters: stored));
+          expect(
+            await db.userSettingsDao.getValue(
+              SettingsKeys.calendarOverviewFilters,
+            ),
+            stored.encode(),
+          );
+          final after = await filterRows();
+          expect(
+            after[SettingsKeys.calendarGridFilters],
+            before[SettingsKeys.calendarGridFilters],
+          );
+          expect(writesOf(SettingsKeys.calendarGridFilters), isEmpty);
+          expect(writesOf(SettingsKeys.calendarOverviewCategories), isEmpty);
+        }
+      });
+
+      test("the old list's conversion writes nothing in the Calendar's "
+          "group and answers the Calendar's row as it stands", () async {
+        await storeRows(grid: missedGrid, overviewRow: null, legacy: 'other');
         await db.userSettingsDao.setValue(
           SettingsKeys.calendarViewLinks,
-          filterLink(overview, report).encode(),
+          filterLink(calendar, overview).encode(),
         );
         final before = await filterRows();
         statements.reset();
 
         final written = await settings.setFilterGroupOverviewFilters(
           const CalendarGridFilters(hiddenCategoryIds: {'c0'}),
+          ownRowOnly: true,
         );
 
-        expect(written, isNull);
+        expect(written, (owner: calendar, filters: missedGrid));
         expect(await filterRows(), before);
         expect(statements.captured.where((s) => !s.isSelect), isEmpty);
       });
@@ -642,15 +688,21 @@ void main() {
         expect(plan!.overview, picked);
         expect((await settings.getCalendarOverviewSettings()).filters, picked);
         expect(
-          await settings.setFilterGroupOverviewFilters(
+          (await settings.setFilterGroupOverviewFilters(
             const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
-          ),
-          isNull,
-          reason: 'a filter still owed after the edit never reaches the row',
+          )).owner,
+          overview,
+          reason:
+              "a filter still owed after the edit lands on the Overview's "
+              'own row, never on the Calendar\'s',
         );
         expect((await settings.getCalendarGridFilters()).hiddenCategoryIds, {
           'c0',
         });
+        expect(
+          (await settings.getCalendarOverviewSettings()).filters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
+        );
       });
     });
 
