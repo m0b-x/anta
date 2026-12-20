@@ -273,8 +273,10 @@ class _ReportViewState extends State<_ReportView>
     _askAgain();
   }
 
-  /// Back in front ([CalendarReportBloc.askAgain]).
-  void _askAgain() => context.read<CalendarReportBloc>().askAgain();
+  /// Back in front ([CalendarReportBloc.askAgain]), this page itself, so it
+  /// also adopts a date moved on a linked page.
+  void _askAgain() =>
+      context.read<CalendarReportBloc>().askAgain(revealed: true);
 
   void _blur() => FocusManager.instance.primaryFocus?.unfocus();
 

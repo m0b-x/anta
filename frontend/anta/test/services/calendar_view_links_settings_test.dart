@@ -81,6 +81,26 @@ void main() {
     expect(CalendarLinks.epoch, epoch);
   });
 
+  test('the Report\'s statement reads the links and leaves the facade '
+      'alone', () async {
+    final today = DateTime.utc(2026, 12, 19);
+    expect(
+      (await settings.getCalendarReportSettings(today: today)).links,
+      CalendarViewLinks.none,
+    );
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarViewLinks,
+      links.encode(),
+    );
+    final epoch = CalendarLinks.epoch;
+
+    expect(
+      (await settings.getCalendarReportSettings(today: today)).links,
+      links,
+    );
+    expect(CalendarLinks.epoch, epoch);
+  });
+
   test('No link stored: SettingsService.reset leaves the epoch alone', () {
     final epoch = CalendarLinks.epoch;
 

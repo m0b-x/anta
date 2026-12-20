@@ -5,4 +5,8 @@ import 'overview_period.dart';
 /// visit, never persisted and never a notifier — the report is pushed with
 /// it as a constructor argument. A model, so the report's bloc never imports
 /// the navigator (D36.10).
-typedef ReportLook = ({OverviewPeriod period, Set<String> categoryIds});
+///
+/// No period when the two pages share one through a link
+/// (`docs/calendar-linked-views-roadmap.md` D26): the report then keeps its
+/// own and follows the shared date on its own scale.
+typedef ReportLook = ({OverviewPeriod? period, Set<String> categoryIds});

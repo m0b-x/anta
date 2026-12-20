@@ -146,6 +146,66 @@ void main() {
     });
   });
 
+  group('samePeriodGroup (D26)', () {
+    test('a direct period link joins the two', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(overview, report, period: true),
+        ]),
+      );
+
+      expect(CalendarLinks.samePeriodGroup(overview, report), true);
+      expect(CalendarLinks.samePeriodGroup(report, overview), true);
+      expect(CalendarLinks.samePeriodGroup(overview, calendar), false);
+    });
+
+    test('a chain joins them: Overview ⇄ Calendar and Calendar ⇄ Report', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(overview, calendar, period: true),
+          CalendarViewLink(calendar, report, period: true),
+        ]),
+      );
+
+      expect(CalendarLinks.samePeriodGroup(overview, report), true);
+      expect(CalendarLinks.samePeriodGroup(overview, checks), false);
+    });
+
+    test('a filters-only link shares no period', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(overview, report, filters: true),
+        ]),
+      );
+
+      expect(CalendarLinks.samePeriodGroup(overview, report), false);
+    });
+
+    test('two groups are not one', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, overview, period: true),
+          CalendarViewLink(report, checks, period: true),
+        ]),
+      );
+
+      expect(CalendarLinks.samePeriodGroup(overview, report), false);
+      expect(CalendarLinks.samePeriodGroup(report, checks), true);
+    });
+
+    test('No link stored: no two pages share, nor a page with itself', () {
+      expect(CalendarLinks.samePeriodGroup(overview, report), false);
+      expect(CalendarLinks.samePeriodGroup(report, report), false);
+    });
+
+    test('the same page shares with itself only while it is linked', () {
+      CalendarLinks.configure(calendarAndOverview);
+
+      expect(CalendarLinks.samePeriodGroup(overview, overview), true);
+      expect(CalendarLinks.samePeriodGroup(report, report), false);
+    });
+  });
+
   group('§4.8', () {
     test('No link stored: every page is as today; the facade is never '
         'moved', () {

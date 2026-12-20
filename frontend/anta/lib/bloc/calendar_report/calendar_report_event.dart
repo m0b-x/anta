@@ -15,7 +15,9 @@ sealed class ReportEvent extends Equatable {
 
 /// The page has opened: read what the report remembers, then fold once the
 /// calendar has loaded. [look] is the overview's period and allowlist when
-/// its view menu opened the report (D35), and wins over the stored ones.
+/// its view menu opened the report (D35), and wins over the stored ones and
+/// over a date moved on a linked page; a look with no period leaves the
+/// period to the report and the link.
 final class ReportOpened extends ReportEvent {
   final ReportLook? look;
 
@@ -82,7 +84,9 @@ final class ReportCategoriesPicked extends ReportEvent {
 /// for the page already open or just pushed: its period becomes the period
 /// and the home, its categories the allowlist. Served as the overview serves
 /// a digest's look — the allowlist persists as a pick would, the period is a
-/// look and writes nothing, so a period the user kept survives the tap.
+/// look and writes nothing, so a period the user kept survives the tap. The
+/// look's period is a move on a linked page (D25); a look with none leaves
+/// the period and the home as they stand.
 final class ReportLookArrived extends ReportEvent {
   final ReportLook look;
 
@@ -131,4 +135,13 @@ final class ReportDayChanged extends ReportEvent {
 /// service's memo answers when nothing it reads has moved.
 final class ReportResumed extends ReportEvent {
   const ReportResumed();
+}
+
+/// The report page itself is in front again — its own resume or a route
+/// above it popped — after its settings were asked again: the moment it
+/// adopts a date moved on a linked page (`docs/calendar-linked-views-roadmap.md`
+/// §4.3). A detail page asking for the report under it never sends this,
+/// since it reads the report it was opened over.
+final class ReportRevealed extends ReportEvent {
+  const ReportRevealed();
 }

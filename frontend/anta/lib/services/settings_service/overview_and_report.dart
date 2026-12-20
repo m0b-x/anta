@@ -31,6 +31,7 @@ const List<String> _calendarReportKeys = [
   SettingsKeys.markdownCustomColors,
   SettingsKeys.moneyCurrencySymbol,
   SettingsKeys.moneyCurrencySuffix,
+  SettingsKeys.calendarViewLinks,
 ];
 
 const List<String> _calendarChecksKeys = [
@@ -209,8 +210,11 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// picker draws its grid in — with the palette a row's detail sheet
   /// renders the description in, the haptic switch a presence mark obeys and
   /// the ledger's global currency, which the report's amounts are written in
-  /// (a note's own currency is not the report's: its sums cross notes).
-  /// [today] (date-only) is what a stored `thisWeek` or `thisMonth` means.
+  /// (a note's own currency is not the report's: its sums cross notes), and
+  /// the links between the calendar's pages, which the report configures
+  /// [CalendarLinks] from, since it can be the first calendar surface of a
+  /// process. [today] (date-only) is what a stored `thisWeek` or `thisMonth`
+  /// means.
   Future<
     ({
       OverviewPeriod period,
@@ -221,6 +225,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       bool hapticFeedback,
       String currencySymbol,
       bool currencySuffix,
+      CalendarViewLinks links,
     })
   >
   getCalendarReportSettings({required DateTime today}) async {
@@ -249,6 +254,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
         values[SettingsKeys.moneyCurrencySuffix],
         SettingsKeys.defaultMoneyCurrencySuffix,
       ),
+      links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
     );
   }
 

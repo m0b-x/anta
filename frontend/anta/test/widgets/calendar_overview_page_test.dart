@@ -35,6 +35,7 @@ import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/day_cell_tint.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/fasting_schedule.dart';
@@ -937,6 +938,72 @@ void main() {
         find.byType(CalendarReportPage),
       );
       expect(page.look?.period, OverviewMonthPeriod(month.year, month.month));
+    });
+
+    /// Stores [links] as the settings hold them, read by the page as it
+    /// opens.
+    Future<void> storeLinks(
+      WidgetTester tester,
+      List<CalendarViewLink> links,
+    ) => tester.runAsync(
+      () => db.userSettingsDao.setValue(
+        SettingsKeys.calendarViewLinks,
+        CalendarViewLinks.of(links).encode(),
+      ),
+    );
+
+    testWidgets('D26: the Overview hands the report no period when one '
+        'period group holds both, a chain included; the categories are '
+        'still handed', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.calendar,
+          period: true,
+        ),
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.report,
+          period: true,
+        ),
+      ]);
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look, isNotNull);
+      expect(look!.period, isNull);
+      expect(look.categoryIds, isEmpty);
+    });
+
+    testWidgets('D26: unlinked by their period — a filters-only link, a '
+        'period link elsewhere — the Overview hands its month as '
+        'today', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.report,
+          filters: true,
+        ),
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.report,
+          period: true,
+        ),
+      ]);
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final page = tester.widget<CalendarReportPage>(
+        find.byType(CalendarReportPage),
+      );
+      expect(page.look?.period, OverviewMonthPeriod(today.year, today.month));
     });
 
     testWidgets('the bar is AppBarMetrics on the page ground: 48 dp, 22 px '

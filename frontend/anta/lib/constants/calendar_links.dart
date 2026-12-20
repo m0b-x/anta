@@ -94,6 +94,15 @@ abstract final class CalendarLinks {
   static bool sharesPeriod(CalendarViewPage page) =>
       _sharesPeriod.contains(page);
 
+  /// Whether one period group holds both [a] and [b], a chain of links
+  /// included: the Overview's switch then hands the Report no period, since
+  /// the two already share the date and the Report shows it on its own
+  /// scale (D26).
+  static bool samePeriodGroup(CalendarViewPage a, CalendarViewPage b) {
+    final group = _periodGroup[a];
+    return group != null && group == _periodGroup[b];
+  }
+
   /// The date [page]'s period group shares, date-only UTC; null means
   /// today and follows the clock — the date nobody moved, or one a Today or
   /// a step onto today's unit sent home — and is all a page with no period

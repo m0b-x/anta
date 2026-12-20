@@ -4,12 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../constants/calendar_bounds.dart';
+import '../../constants/calendar_links.dart';
 import '../../constants/category_profiles.dart';
 import '../../database/database_lifecycle.dart';
 import '../../models/agenda_day_list.dart';
 import '../../models/calendar_appearance.dart';
 import '../../models/calendar_event.dart';
 import '../../models/calendar_report.dart';
+import '../../models/calendar_view_page.dart';
 import '../../models/date_range.dart';
 import '../../models/overview_period.dart';
 import '../../models/overview_view.dart';
@@ -63,6 +66,10 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
        _viewsSeed = views,
        _clock = clock ?? DateTime.now,
        _nextFrame = nextFrame ?? _endOfFrame,
+       _linkedDate = LinkedDateFollower(
+         CalendarViewPage.report,
+         clock: clock ?? DateTime.now,
+       ),
        super(const ReportLoading()) {
     // Listened to at once: a seed that fails before the first pick would
     // otherwise surface as an uncaught error.
@@ -80,6 +87,13 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
   final DateTime Function() _clock;
   final Future<void> Function() _nextFrame;
   late final StreamSubscription<CalendarPageState> _calendarSubscription;
+
+  /// The report's side of a linked period
+  /// (`docs/calendar-linked-views-roadmap.md` §4.3), told here rather than
+  /// by the page: only the bloc knows whether a period it shows is a step,
+  /// a pick, Today, a look, midnight or an adoption. Built with the bloc, so
+  /// it records the links' epoch the page opened under.
+  final LinkedDateFollower _linkedDate;
 
   static Future<void> _endOfFrame() => SchedulerBinding.instance.endOfFrame;
 
@@ -162,7 +176,11 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
   /// the report asks again for what changes with no calendar event (D32).
   /// One function for the report page and its detail pages, since a detail
   /// covers the report and the report underneath then asks nothing.
-  void askAgain() {
+  ///
+  /// [revealed] is the report page's own: it is in front again and adopts a
+  /// date moved on a linked page, once the ask has read the links. A detail
+  /// page never passes it — it reads the report it was opened over.
+  void askAgain({bool revealed = false}) {
     // A page's resume or pop can land after the report's route closed it.
     if (isClosed) return;
     final today = _dayOf(_clock());
@@ -172,6 +190,7 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
     } else {
       add(const ReportResumed());
     }
+    if (revealed) add(const ReportRevealed());
   }
 
   static Stream<ReportEvent> _oneAtATime(
@@ -193,6 +212,7 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         final picked = _clamped(period);
         final kept = _keptOf(picked);
         _period = _home = picked;
+        _showLinked();
         if (await _fold(emit)) {
           await _persist((s) => s.setCalendarReportPeriod(kept, today: _today));
         }
@@ -200,7 +220,12 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         await _step(direction, emit);
       case ReportHomePressed():
         if (_home == null || _period == _home) return;
+        // The group goes home (D22), and this page's home is an arrival: a
+        // home that is a unit not holding today, told as a step, would move
+        // the group's date into it.
+        _linkedDate.wentHome();
         _period = _home;
+        _showLinked(arrival: true);
         await _fold(emit);
       case ReportCategoriesPicked(:final categoryIds):
         _categoryIds = categoryIds;
@@ -210,7 +235,15 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       case ReportLookArrived(:final look):
         final categoryIds = CategoryAllowlist.forReport(look.categoryIds);
         final categoriesChanged = !setEquals(categoryIds, _categoryIds);
-        _period = _home = _clamped(_reportable(look.period));
+        final period = look.period;
+        if (period == null) {
+          _arrive();
+        } else {
+          _period = _home = _clamped(_reportable(period));
+          // The look wins over a date moved elsewhere, and is a move (D25).
+          _linkedDate.arrive();
+          _showLinked();
+        }
         _categoryIds = categoryIds;
         if (await _fold(emit) && categoriesChanged) {
           await _persist((s) => s.setCalendarReportCategories(categoryIds));
@@ -231,7 +264,84 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         await _fold(emit);
       case ReportResumed():
         await _resume(emit);
+      case ReportRevealed():
+        if (!_settingsLoaded) return;
+        final before = _period;
+        _arrive();
+        if (_period != before) await _fold(emit);
     }
+  }
+
+  /// Arrives on the shared date and does what it answers: the unit holding
+  /// a date moved elsewhere, home when the group went home, else nothing;
+  /// then tells the follower what the page shows, as an arrival.
+  void _arrive() {
+    switch (_linkedDate.arrive()) {
+      case LinkedDateAdopt(:final day):
+        _period = _periodHolding(day);
+      case LinkedDateGoHome():
+        _period = _home;
+      case LinkedDateStay():
+        break;
+    }
+    _showLinked(arrival: true);
+  }
+
+  /// The period that shows [date] adopted from a linked page, as a step
+  /// would land: the kind of the period shown when it is a unit, else of the
+  /// home, else the month, holding the date clamped to [CalendarBounds]
+  /// (D24). The home itself when it is that span, so the menu checks its row
+  /// and Today disables. Never persisted, and the home stays.
+  OverviewPeriod _periodHolding(DateTime date) {
+    final day = CalendarBounds.clamp(date);
+    final kind = switch (_period) {
+      OverviewWeekPeriod() ||
+      OverviewMonthPeriod() ||
+      OverviewYearPeriod() => _period,
+      _ => _home,
+    };
+    final period = switch (kind) {
+      OverviewWeekPeriod() => OverviewPeriod.thisWeek(
+        today: day,
+        weekStart: _appearance.weekStart,
+      ),
+      OverviewYearPeriod() => OverviewYearPeriod(day.year),
+      _ => OverviewPeriod.thisMonth(today: day),
+    };
+    final home = _home;
+    if (home == null) return period;
+    final span = period.resolve(today: _today, yearBounds: _years);
+    return span == home.resolve(today: _today, yearBounds: _years)
+        ? home
+        : period;
+  }
+
+  /// Tells the follower what [_period] shows: a week, month or year by its
+  /// natural bounds — never `resolve`'s clamped ones, since D21 reads the
+  /// unit's kind from its shape — and a rolling or custom span as loose,
+  /// which reports nothing (D8). [arrival] for what the user did not move
+  /// the page to.
+  void _showLinked({bool arrival = false}) {
+    final period = _period;
+    if (period == null) return;
+    final (first, last) = switch (period) {
+      OverviewWeekPeriod(:final start, :final end) => (start, end),
+      OverviewMonthPeriod(:final first, :final last) => (first, last),
+      OverviewYearPeriod(:final year) => (
+        DateTime.utc(year, 1, 1),
+        DateTime.utc(year, 12, 31),
+      ),
+      OverviewRollingPeriod() || OverviewCustomPeriod() => () {
+        final span = period.resolve(today: _today, yearBounds: _years);
+        return (span.start, span.end);
+      }(),
+    };
+    _linkedDate.shows(
+      first,
+      last,
+      loose: period is OverviewRollingPeriod || period is OverviewCustomPeriod,
+      arrival: arrival,
+    );
   }
 
   Future<void> _open(ReportLook? look, Emitter<ReportState> emit) async {
@@ -246,25 +356,40 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       _period = _home = loaded.period;
       _categoryIds = loaded.categoryIds;
       _cards = loaded.cards;
+      CalendarLinks.configure(loaded.links);
     } catch (e, st) {
       // An unreadable store opens the report on its defaults rather than
       // leaving the page on Loading for good.
       debugPrint('[CalendarReportBloc] settings read failed: $e\n$st');
       _period = _home = OverviewPeriod.thisMonth(today: _today);
     }
+    final lookPeriod = look?.period;
     if (look != null) {
-      final period = _clamped(_reportable(look.period));
-      _period = _home = period;
+      if (lookPeriod != null) {
+        final period = _clamped(_reportable(lookPeriod));
+        _period = _home = period;
+        // A look is for this visit; only a kept kind of period outlives it.
+        if (period.encode(today: _today) != null) {
+          await _persist(
+            (s) => s.setCalendarReportPeriod(period, today: _today),
+          );
+        }
+      }
       // The report's door: a list handed from the overview or a digest's tap
       // keeps only the part the report can hold.
       final categoryIds = _categoryIds = CategoryAllowlist.forReport(
         look.categoryIds,
       );
-      // A look is for this visit; only a kept kind of period outlives it.
-      if (period.encode(today: _today) != null) {
-        await _persist((s) => s.setCalendarReportPeriod(period, today: _today));
-      }
       await _persist((s) => s.setCalendarReportCategories(categoryIds));
+    }
+    // The opening's one arrival. A look's period wins over a date moved
+    // elsewhere and is itself a move (D25); otherwise the report takes what
+    // the shared date asks, its stored default moving nobody.
+    if (lookPeriod != null) {
+      _linkedDate.arrive();
+      _showLinked();
+    } else {
+      _arrive();
     }
     _settingsLoaded = true;
     final current = _calendarBloc.state;
@@ -324,23 +449,29 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
     _period = span == home.resolve(today: _today, yearBounds: years)
         ? home
         : stepped;
+    _showLinked();
     await _fold(emit);
   }
 
   /// The day moved under an open page: This week, This month and This year
-  /// move on with it, as on the overview.
+  /// move on with it, as on the overview. A roll is an arrival: it moves no
+  /// shared date, which follows the clock by itself while it is none.
   void _moveTo(DateTime today) {
     if (today == _today) return;
     final before = _today;
     _today = today;
     _home = _home?.followingToday(before: before, today: today);
     _period = _period?.followingToday(before: before, today: today);
+    _showLinked(arrival: true);
   }
 
   /// Re-reads the calendar's appearance, whose week start may have moved in
   /// the settings while the page was covered or the app away, with the
   /// palette, the haptic switch and the report's cards, which the settings
-  /// move too. The cards need no fold: the next Ready carries them.
+  /// move too. The cards need no fold: the next Ready carries them. The
+  /// links are configured again — a sync or a restore can change them under
+  /// a page that was never covered — and what the page then shows, This
+  /// week re-derived included, is an arrival.
   Future<void> _reread() async {
     final settings = _settings;
     if (!_settingsLoaded || settings == null) return;
@@ -355,9 +486,11 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       _hapticFeedback = loaded.hapticFeedback;
       _currencySymbol = loaded.currencySymbol;
       _currencySuffix = loaded.currencySuffix;
+      CalendarLinks.configure(loaded.links);
     } catch (e, st) {
       debugPrint('[CalendarReportBloc] settings re-read failed: $e\n$st');
     }
+    _showLinked(arrival: true);
   }
 
   Future<void> _resume(Emitter<ReportState> emit) async {
@@ -512,6 +645,9 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         _categoryIds = shown.categoryIds;
         _compare = shown.compare;
         _compareView = shown.compareView;
+        // Back on its old period, which is all the shared date learns of a
+        // fold that did not land.
+        _showLinked(arrival: true);
         // The pick is undone, the owner's cards are not: a list re-read
         // before this fold still re-arranges the report that comes back.
         emit(_lastReady = shown.withCards(_cards));
