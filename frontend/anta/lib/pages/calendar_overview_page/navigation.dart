@@ -11,7 +11,7 @@ mixin _OverviewNavigation on _OverviewListScroll {
   /// user moved it: the linked date hears it as an arrival, or a step back
   /// onto the unit it last heard of would pass for no change.
   bool _refreshToday() {
-    final today = EventAgenda.dateOnly(DateTime.now());
+    final today = EventAgenda.dateOnly(widget._clock());
     if (today == _today) return false;
     final before = _today;
     _today = today;
@@ -30,6 +30,15 @@ mixin _OverviewNavigation on _OverviewListScroll {
   void _selectMode(AgendaDayListMode mode) {
     if (mode == _mode) return;
     setState(() {
+      // A Today landing still in flight ends here, where it was going: left
+      // set, a later scroll onto its year would pass for an arrival, and the
+      // list would keep a year the landing was passing.
+      if (_linkedHomeYear != null) {
+        _linkedHomeYear = null;
+        if (CalendarLinks.sharesPeriod(CalendarViewPage.overview)) {
+          _period = _home;
+        }
+      }
       _mode = mode;
       _cameFromYear = false;
       _selectedDay = null;
@@ -84,16 +93,20 @@ mixin _OverviewNavigation on _OverviewListScroll {
   void _onYearScrolled(int year) {
     // A scroll still fading out under another mode reports nothing to it.
     if (!mounted || _mode != AgendaDayListMode.year || year == _year) return;
-    setState(() {
-      _year = year;
-      _period = OverviewYearPeriod(year);
-      _recompute();
-    });
     // The title is the shared date (D11): a scroll that changes it reports,
     // except on the way home; a landing a finger took over ends the way.
     final home = _linkedHomeYear;
     final homing =
         home != null && (year == home || _yearScroll.landingYear == home);
+    // A linked Today lands every mode home (D22): the list on its own home,
+    // as a Today pressed on another page leaves it.
+    final listHome =
+        year == home && CalendarLinks.sharesPeriod(CalendarViewPage.overview);
+    setState(() {
+      _year = year;
+      _period = listHome ? _home : OverviewYearPeriod(year);
+      _recompute();
+    });
     if (!homing || year == home) _linkedHomeYear = null;
     _showLinked(arrival: _linkedArrival || homing);
   }
@@ -130,7 +143,8 @@ mixin _OverviewNavigation on _OverviewListScroll {
     _showLinked();
   }
 
-  /// [home] is the Today slot's landing, shown as an arrival (D22).
+  /// [home] is the Today slot's landing, shown as an arrival (D22); on a
+  /// linked page it lands the list on its home too.
   void _goToMonth(DateTime month, {bool home = false}) {
     final order = AgendaMonthStore.monthOrder(month);
     if (order < AgendaMonthStore.monthOrder(_firstMonth) ||
@@ -138,10 +152,12 @@ mixin _OverviewNavigation on _OverviewListScroll {
         order == AgendaMonthStore.monthOrder(_month)) {
       return;
     }
+    final listHome =
+        home && CalendarLinks.sharesPeriod(CalendarViewPage.overview);
     setState(() {
       _month = month;
       _year = month.year.clamp(_years.first, _years.last);
-      _period = OverviewYearPeriod(_year);
+      _period = listHome ? _home : OverviewYearPeriod(_year);
       _selectedDay = null;
       _recompute();
     });

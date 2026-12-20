@@ -339,10 +339,9 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   CalendarPageState? _pendingState;
 
   /// This page's side of the date its period links share
-  /// (`docs/calendar-linked-views-roadmap.md` §4.3).
-  final LinkedDateFollower _linkedDate = LinkedDateFollower(
-    CalendarViewPage.overview,
-  );
+  /// (`docs/calendar-linked-views-roadmap.md` §4.3), on the page's clock:
+  /// made in `initState`, where the widget is.
+  late final LinkedDateFollower _linkedDate;
 
   /// Set while the page jumps the year scroll onto a date it adopted: the
   /// top year the jump reports is the adoption's, never a user's move.
@@ -372,6 +371,7 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   void _onYearScrolled(int year);
   void _showLinked({bool arrival = false});
   void _takeLinkedMode();
+  void _arriveLinked();
 }
 
 /// One month's day facts as the month grid draws them: a bit per day,

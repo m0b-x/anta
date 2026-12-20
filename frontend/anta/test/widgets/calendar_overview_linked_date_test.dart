@@ -13,6 +13,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
+import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_view_links.dart';
@@ -30,6 +31,7 @@ import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/overview_view_service.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/date_span_label.dart';
 import 'package:anta/utils/event_agenda.dart';
 import 'package:anta/widgets/agenda_period_nav.dart';
 
@@ -141,6 +143,7 @@ void main() {
     WidgetTester tester, {
     required AgendaDayListMode mode,
     OverviewPeriod? period,
+    DateTime Function() clock = DateTime.now,
   }) async {
     final robot = OverviewRobot(tester);
     await robot.open(
@@ -148,6 +151,7 @@ void main() {
       importExport: importExport,
       mode: mode,
       period: period,
+      clock: clock,
     );
     await tester.pumpAndSettle();
     return robot;
@@ -175,17 +179,88 @@ void main() {
   testWidgets('No link stored: nothing is reported and nothing adopted', (
     tester,
   ) async {
+    final epoch = CalendarLinks.epoch;
     final robot = await open(tester, mode: AgendaDayListMode.year);
 
     await robot.next();
     expect(robot.navTitle, '${year + 1}');
+    await robot.cover();
+    await robot.uncover();
+    expect(robot.currentMode, AgendaDayListMode.year);
+    expect(robot.navTitle, '${year + 1}');
+
+    // Month opens on the year shown, as it always has.
     await robot.selectMode(AgendaDayListMode.month);
+    expect(navMonth(tester), DateTime.utc(year + 1, 1, 1));
     await robot.next();
+    await robot.cover();
+    await robot.uncover();
+    expect(robot.currentMode, AgendaDayListMode.month);
+    expect(navMonth(tester), DateTime.utc(year + 1, 2, 1));
+
+    await robot.selectMode(AgendaDayListMode.list);
+    expect(robot.periodValue, OverviewYearPeriod(year + 1).menuValue(en));
+    await robot.cover();
+    await robot.uncover();
+    expect(robot.periodValue, OverviewYearPeriod(year + 1).menuValue(en));
 
     expect(CalendarLinks.sharesPeriod(overview), isFalse);
-    expect(stamp(), 0);
+    expect(CalendarLinks.epoch, epoch);
     expect(shared(), isNull);
   });
+
+  testWidgets('a page outside every period group adopts nothing: a date the '
+      'Report and Checks share moves, and the Overview stays', (tester) async {
+    await tester.runAsync(
+      () => settings.setCalendarViewLinks(
+        CalendarViewLinks.of([
+          CalendarViewLink(
+            CalendarViewPage.report,
+            CalendarViewPage.checks,
+            period: true,
+          ),
+        ]),
+      ),
+    );
+    final reportSide = LinkedDateFollower(CalendarViewPage.report);
+    final robot = await open(tester, mode: AgendaDayListMode.year);
+
+    await robot.cover();
+    final date = DateTime.utc(year - 1, 5, 20);
+    reportSide.picked(date);
+    final moved = CalendarLinks.stampOf(CalendarViewPage.report);
+    await robot.uncover();
+
+    expect(CalendarLinks.sharesPeriod(overview), isFalse);
+    expect(robot.navTitle, '$year');
+    await robot.selectMode(AgendaDayListMode.list);
+    expect(robot.periodValue, OverviewYearPeriod(year).menuValue(en));
+
+    // Nor does a step of its own reach the others' date.
+    await robot.previous();
+    expect(CalendarLinks.dateOf(CalendarViewPage.report), date);
+    expect(CalendarLinks.stampOf(CalendarViewPage.report), moved);
+    expect(shared(), isNull);
+  });
+
+  for (final through in [AgendaDayListMode.year, AgendaDayListMode.month]) {
+    testWidgets('No link stored: ${through.name}\'s Today leaves the list on '
+        'this year, as before', (tester) async {
+      final robot = await open(
+        tester,
+        mode: AgendaDayListMode.list,
+        period: last90Days,
+      );
+      await robot.selectMode(through);
+      await robot.previous();
+
+      await robot.today();
+      await robot.selectMode(AgendaDayListMode.list);
+
+      expect(robot.periodValue, OverviewYearPeriod(year).menuValue(en));
+      expect(robot.canJumpToToday, isTrue);
+    });
+  }
 
   testWidgets('No link stored: a list on Last 12 months opens Year on the '
       'span\'s first year, as before', (tester) async {
@@ -899,6 +974,250 @@ void main() {
       expect(robot.navTitle, '${year - 1}');
       expect(shared(), isNull);
       expect(stamp(), 0);
+    });
+
+    group('a mode change rewrites no period', () {
+      testWidgets('a home off today, landed by a Today on another page, is '
+          'still the list\'s after a look at Year', (tester) async {
+        final viewId = await tester.runAsync(() async {
+          final service = await OverviewViewService.getInstance();
+          final view = await service.create(
+            name: 'March',
+            period: OverviewMonthPeriod(year - 1, 3),
+            options: OverviewListOptions.defaults,
+            categoryIds: const {},
+          );
+          return view!.id;
+        });
+        final robot = await open(
+          tester,
+          mode: AgendaDayListMode.list,
+          period: OverviewPeriod.thisMonth(today: today),
+        );
+        await robot.applyView(viewId!);
+        await robot.cover();
+        calendarSide.wentHome();
+        await robot.uncover();
+        final march = OverviewMonthPeriod(year - 1, 3).menuValue(en);
+        expect(robot.periodValue, march);
+        final atRest = stamp();
+
+        await robot.selectMode(AgendaDayListMode.year);
+        expect(robot.navTitle, '$year');
+        await robot.selectMode(AgendaDayListMode.list);
+
+        expect(robot.periodValue, march);
+        expect(robot.canJumpToToday, isFalse);
+        expect(shared(), isNull);
+        expect(stamp(), atRest);
+      });
+
+      testWidgets('a loose home landed by a Today on another page is still '
+          'the list\'s after a look at Year and Month', (tester) async {
+        final robot = await open(
+          tester,
+          mode: AgendaDayListMode.list,
+          period: last90Days,
+        );
+        await robot.cover();
+        calendarSide.picked(DateTime.utc(year - 1, 5, 20));
+        await robot.uncover();
+        await robot.cover();
+        calendarSide.wentHome();
+        await robot.uncover();
+        expect(robot.periodValue, last90Days.menuValue(en));
+        final atRest = stamp();
+
+        await robot.selectMode(AgendaDayListMode.year);
+        await robot.selectMode(AgendaDayListMode.list);
+        expect(robot.periodValue, last90Days.menuValue(en));
+        await robot.selectMode(AgendaDayListMode.month);
+        await robot.selectMode(AgendaDayListMode.list);
+
+        expect(robot.periodValue, last90Days.menuValue(en));
+        expect(robot.canJumpToToday, isFalse);
+        expect(stamp(), atRest);
+      });
+    });
+
+    for (final through in [AgendaDayListMode.year, AgendaDayListMode.month]) {
+      testWidgets('${through.name}: the page\'s own Today lands the list on '
+          'its home, as a Today on another page does (D22)', (tester) async {
+        final robot = await open(
+          tester,
+          mode: AgendaDayListMode.list,
+          period: last90Days,
+        );
+        await robot.selectMode(through);
+        await robot.previous();
+        expect(shared(), isNotNull);
+
+        await robot.today();
+        expect(shared(), isNull);
+        await robot.selectMode(AgendaDayListMode.list);
+
+        expect(robot.periodValue, last90Days.menuValue(en));
+        expect(robot.canJumpToToday, isFalse);
+      });
+    }
+
+    testWidgets('Year: a mode change while Today is still landing ends the '
+        'landing, the list on its home', (tester) async {
+      final robot = await open(
+        tester,
+        mode: AgendaDayListMode.list,
+        period: last90Days,
+      );
+      await robot.selectMode(AgendaDayListMode.year);
+      await robot.previous();
+      await robot.previous();
+      expect(robot.navTitle, '${year - 2}');
+
+      await robot.today(settle: false);
+      await robot.selectMode(AgendaDayListMode.list);
+
+      expect(robot.periodValue, last90Days.menuValue(en));
+      expect(robot.canJumpToToday, isFalse);
+      expect(shared(), isNull);
+    });
+
+    testWidgets('A date arrives under a cover with the events that reach it: '
+        'the page shows its year, clamped only to the scroll the catch-up '
+        'gives (D24)', (tester) async {
+      final robot = await open(tester, mode: AgendaDayListMode.year);
+      expect(robot.canGoNext, isTrue);
+
+      await robot.cover();
+      final date = DateTime.utc(year + 5, 6, 1);
+      // ignore: invalid_use_of_visible_for_testing_member
+      bloc.emit(
+        CalendarPageLoaded(
+          allEvents: [
+            gymDaily,
+            oldCheckup,
+            CalendarEvent(
+              id: 'e5',
+              title: 'Far trip',
+              categoryId: 'other',
+              startDate: date,
+              rule: const OneTimeRecurrence(),
+            ),
+          ],
+          focusedDay: today,
+          selectedDay: today,
+        ),
+      );
+      calendarSide.picked(date);
+      final moved = stamp();
+      await robot.uncover();
+
+      expect(robot.navTitle, '${year + 5}');
+      expect(shared(), date);
+      expect(stamp(), moved);
+    });
+
+    testWidgets('A week start changed under a cover with the list on This '
+        'week: the week re-read is no move, and the next step reports from '
+        'it', (tester) async {
+      OverviewWeekPeriod weekOf(CalendarWeekStart weekStart) =>
+          OverviewPeriod.thisWeek(today: today, weekStart: weekStart)
+              as OverviewWeekPeriod;
+      final robot = await open(
+        tester,
+        mode: AgendaDayListMode.list,
+        period: weekOf(CalendarWeekStart.monday),
+      );
+      final atRest = stamp();
+
+      await robot.cover();
+      await tester.runAsync(
+        () => settings.setCalendarWeekStart(CalendarWeekStart.sunday),
+      );
+      await robot.uncover();
+
+      final sundays = weekOf(CalendarWeekStart.sunday);
+      expect(robot.navTitle, dateSpanLabel(en, sundays.start, sundays.end));
+      expect(stamp(), atRest);
+      expect(shared(), isNull);
+
+      await robot.next();
+      expect(shared(), DateTime.utc(today.year, today.month, today.day + 7));
+      expect(stamp(), isNot(atRest));
+    });
+
+    group('on the page\'s clock', () {
+      late DateTime now;
+      DateTime clock() => now;
+
+      /// The app back in the foreground, as the day is read again.
+      Future<void> resume(WidgetTester tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Midnight passes: This month rolls as now and moves no '
+          'date, and a step back onto the month shown before the roll is '
+          'reported', (tester) async {
+        now = DateTime(year, 12, 31, 23, 59);
+        final lastDay = DateTime.utc(year, 12, 31);
+        await tester.runAsync(
+          () => settings.setCalendarOverviewPeriod(
+            OverviewPeriod.thisMonth(today: lastDay),
+            today: lastDay,
+          ),
+        );
+        final robot = await open(
+          tester,
+          mode: AgendaDayListMode.list,
+          clock: clock,
+        );
+        expect(robot.periodValue, OverviewMonthPeriod(year, 12).menuValue(en));
+        final atRest = stamp();
+
+        now = DateTime(year + 1, 1, 1, 0, 1);
+        await resume(tester);
+
+        expect(
+          robot.periodValue,
+          OverviewMonthPeriod(year + 1, 1).menuValue(en),
+        );
+        expect(robot.canJumpToToday, isFalse);
+        expect(stamp(), atRest);
+        expect(shared(), isNull);
+
+        await robot.previous();
+        expect(shared(), DateTime.utc(year, 12, 1));
+      });
+
+      testWidgets('The day of a stored date arrives: the date is none from '
+          'then on, its stamp unmoved', (tester) async {
+        now = DateTime(year, 12, 31, 23, 59);
+        final date = DateTime.utc(year + 1, 1, 1);
+        LinkedDateFollower(
+          CalendarViewPage.calendar,
+          clock: clock,
+        ).picked(date);
+        final moved = stamp();
+        final robot = await open(
+          tester,
+          mode: AgendaDayListMode.month,
+          clock: clock,
+        );
+        expect(navMonth(tester), date);
+
+        now = DateTime(year + 1, 1, 1, 0, 1);
+        await resume(tester);
+        await robot.selectMode(AgendaDayListMode.year);
+
+        expect(robot.navTitle, '${year + 1}');
+        expect(shared(), isNull);
+        expect(stamp(), moved);
+      });
     });
   });
 }

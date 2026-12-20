@@ -71,11 +71,14 @@ mixin _OverviewData on _OverviewLoading {
       _scheduleYearRun();
     }
     if (raw != null) _land();
-    // The links' own page republishes them at once, so the arrival taken as
-    // the cover left already ran under them. A row a sync or a restore
-    // changed is first met by the read above: the page arrives again under
-    // it (§4.3), after the rebuild so that its landing is the one that
-    // stays.
+    // The reveal's one arrival (§4.3), after the catch-up: an adoption then
+    // clamps to the year scroll the parked state gives (D24), and lands last.
+    // What the catch-up re-read — This week under a new week start, a year
+    // clamped to a new span — is told first, as an arrival: nobody moved it.
+    // While a row's trip holds the parked state, the arrival waits for the
+    // trip's end with it ([_openDetail]).
+    if (_sheetGuard.isOpen) return;
+    _showLinked(arrival: true);
     _arriveLinked();
   }
 

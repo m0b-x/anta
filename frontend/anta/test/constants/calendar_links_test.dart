@@ -926,6 +926,61 @@ void main() {
         }
         expect(CalendarLinks.stampOf(calendar), 0);
       });
+
+      final calendarAndChecks = CalendarViewLinks.of([
+        CalendarViewLink(calendar, checks, period: true),
+      ]);
+
+      test('a page moved before any link and then shown on another scale '
+          'still says where it stands once linked', () {
+        final checksPage = follow(checks)..arrive();
+        month(checksPage, 2026, 12, arrival: true);
+        month(checksPage, 2026, 3);
+        // The scale changed: the week holding where the user stood.
+        checksPage.shows(day(2026, 3, 23), day(2026, 3, 29), arrival: true);
+
+        CalendarLinks.configure(calendarAndChecks);
+
+        expect(checksPage.arrive(), const LinkedDateStay());
+        // Today is a Saturday, and so is the day it takes in that week.
+        expect(CalendarLinks.dateOf(checks), day(2026, 3, 28));
+      });
+
+      test('an opening default shown on another scale has nothing to say '
+          'once linked, a default off today included', () {
+        final checksPage = follow(checks)..arrive();
+        month(checksPage, 2026, 12, arrival: true);
+        checksPage.shows(day(2026, 12, 14), day(2026, 12, 20), arrival: true);
+        // A stored year that is not this one, then its January.
+        final overviewPage = follow(overview)..arrive();
+        year(overviewPage, 2025, arrival: true);
+        month(overviewPage, 2025, 1, arrival: true);
+
+        CalendarLinks.configure(
+          calendarAndChecks.withLink(
+            CalendarViewLink(overview, checks, period: true),
+          ),
+        );
+
+        expect(checksPage.arrive(), const LinkedDateStay());
+        expect(overviewPage.arrive(), const LinkedDateStay());
+        expect(CalendarLinks.stampOf(checks), 0);
+      });
+
+      test('Today pressed before any link ends the move, whatever scale the '
+          'page is shown on afterwards', () {
+        final checksPage = follow(checks)..arrive();
+        month(checksPage, 2026, 12, arrival: true);
+        month(checksPage, 2026, 3);
+        checksPage.wentHome();
+        month(checksPage, 2026, 12, arrival: true);
+        checksPage.shows(day(2026, 12, 14), day(2026, 12, 20), arrival: true);
+
+        CalendarLinks.configure(calendarAndChecks);
+
+        expect(checksPage.arrive(), const LinkedDateStay());
+        expect(CalendarLinks.stampOf(checks), 0);
+      });
     });
 
     test('a span that ends before it starts asserts and records nothing', () {
@@ -957,6 +1012,60 @@ void main() {
       year(overviewPage, 2025);
 
       expect(CalendarLinks.dateOf(calendar), day(2025, 12, 19));
+    });
+
+    group('a move stays a move until the group puts the page there', () {
+      final withChecks = calendarAndOverview.withLink(
+        CalendarViewLink(overview, checks, period: true),
+      );
+
+      test('a home adopted on the unit the page already shows is no move '
+          'to say under new links', () {
+        // A saved view on March: a move, and the Overview's home from then.
+        final overviewPage = follow(overview)..arrive();
+        month(overviewPage, 2026, 3);
+        final grid = follow(calendar)
+          ..arrive()
+          ..wentHome();
+        expect(overviewPage.arrive(), const LinkedDateGoHome());
+        month(overviewPage, 2026, 3, arrival: true);
+
+        CalendarLinks.configure(withChecks);
+        final stamp = CalendarLinks.stampOf(overview);
+
+        expect(overviewPage.arrive(), const LinkedDateStay());
+        expect(CalendarLinks.dateOf(overview), isNull);
+        expect(CalendarLinks.stampOf(overview), stamp);
+        expect(grid.arrive(), const LinkedDateStay());
+      });
+
+      test('a moved unit re-told as an arrival, nothing adopted between, is '
+          'still said under new links', () {
+        final overviewPage = follow(overview)..arrive();
+        month(overviewPage, 2026, 3);
+        // A re-read or a mode change telling the same month again.
+        month(overviewPage, 2026, 3, arrival: true);
+
+        CalendarLinks.configure(withChecks);
+
+        expect(overviewPage.arrive(), const LinkedDateStay());
+        expect(CalendarLinks.dateOf(overview), day(2026, 3, 19));
+      });
+
+      test('the page\'s own Today on a home it already shows is no move to '
+          'say under new links', () {
+        final overviewPage = follow(overview)..arrive();
+        month(overviewPage, 2026, 3);
+        overviewPage.wentHome();
+        month(overviewPage, 2026, 3, arrival: true);
+
+        CalendarLinks.configure(withChecks);
+        final stamp = CalendarLinks.stampOf(overview);
+
+        expect(overviewPage.arrive(), const LinkedDateStay());
+        expect(CalendarLinks.dateOf(overview), isNull);
+        expect(CalendarLinks.stampOf(overview), stamp);
+      });
     });
   });
 }

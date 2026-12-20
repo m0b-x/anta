@@ -61,21 +61,19 @@ mixin _OverviewLinkedDate on _OverviewNavigation {
       period is OverviewRollingPeriod || period is OverviewCustomPeriod;
 
   /// A change of mode is not a move (§4.3): on a page that shares a period
-  /// the mode entered shows the unit holding the group's date, today's when
-  /// it is none. The list's period is nobody's to rewrite from Year or
-  /// Month — a week looked away from is the same week on return — and a
-  /// loose span stays (D8). A page that shares no period changes mode as it
-  /// always has. Inside the mode change's own `setState`, before its
+  /// Year or Month entered shows the unit holding the group's date, today's
+  /// when it is none. Entering the list places nothing: the list's period
+  /// is nobody's to rewrite from a mode change — a week looked away from is
+  /// the same week on return, a home off today included, and a loose span
+  /// stays (D8) — since an adoption and the page's own navigation in Year
+  /// or Month already set it. A page that shares no period changes mode as
+  /// it always has. Inside the mode change's own `setState`, before its
   /// recompute.
   @override
   void _takeLinkedMode() {
     if (!CalendarLinks.sharesPeriod(CalendarViewPage.overview)) return;
-    final day = CalendarBounds.clamp(_linkedDate.date ?? _today);
-    if (_mode == AgendaDayListMode.list) {
-      _placeList(_periodHolding(day, keepLoose: true));
-    } else {
-      _placeUnit(day);
-    }
+    if (_mode == AgendaDayListMode.list) return;
+    _placeUnit(CalendarBounds.clamp(_linkedDate.date ?? _today));
   }
 
   /// Year and Month's Today slot: the group goes home (D22), and this page's
@@ -93,9 +91,11 @@ mixin _OverviewLinkedDate on _OverviewNavigation {
     }
   }
 
-  /// The arrival of a page revealed by a pop, or one whose settings read
-  /// has just configured the links. Before the settings are in, the
-  /// opening's own arrival ([_arriveOpening]) is still to come.
+  /// The arrival of a page revealed by a pop, once its catch-up has run, or
+  /// at the end of the row's trip the reveal came back into. Before the
+  /// settings are in, the opening's own arrival ([_arriveOpening]) is still
+  /// to come.
+  @override
   void _arriveLinked() {
     if (!_settingsLoaded) return;
     switch (_linkedDate.arrive()) {
@@ -139,16 +139,35 @@ mixin _OverviewLinkedDate on _OverviewNavigation {
     if (!moved) return;
     switch (_mode) {
       case AgendaDayListMode.year:
-        _linkedArrival = true;
-        try {
-          _yearScroll.jumpToYear(_year);
-        } finally {
-          _linkedArrival = false;
-        }
+        _jumpToLinkedYear(_year);
       case AgendaDayListMode.month:
         _scrollMonthToTop();
       case AgendaDayListMode.list:
         _land();
+    }
+  }
+
+  /// Jumps the year scroll onto an adopted [year], its report silenced. The
+  /// scroll clamps to the span it last laid out, so a year the catch-up's
+  /// events have just brought in waits for the layout that carries it —
+  /// clamped now, the page would sit on its old last year (D24 clamps only
+  /// what the page cannot show).
+  void _jumpToLinkedYear(int year, {bool laidOut = false}) {
+    if (!laidOut &&
+        (year < _yearScroll.firstYear || year > _yearScroll.lastYear)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _mode != AgendaDayListMode.year || _year != year) {
+          return;
+        }
+        _jumpToLinkedYear(year, laidOut: true);
+      });
+      return;
+    }
+    _linkedArrival = true;
+    try {
+      _yearScroll.jumpToYear(year);
+    } finally {
+      _linkedArrival = false;
     }
   }
 
@@ -176,18 +195,17 @@ mixin _OverviewLinkedDate on _OverviewNavigation {
   }
 
   /// [_period]'s own kind holding [day]: the week, the month or the year. A
-  /// loose span gives way to the year unless [keepLoose].
-  OverviewPeriod _periodHolding(DateTime day, {bool keepLoose = false}) =>
-      switch (_period) {
-        OverviewWeekPeriod() => OverviewPeriod.thisWeek(
-          today: day,
-          weekStart: _appearance.weekStart,
-        ),
-        OverviewMonthPeriod() => OverviewPeriod.thisMonth(today: day),
-        OverviewYearPeriod() => OverviewYearPeriod(day.year),
-        OverviewRollingPeriod() || OverviewCustomPeriod() =>
-          keepLoose ? _period : OverviewYearPeriod(day.year),
-      };
+  /// loose span gives way to the year (D8).
+  OverviewPeriod _periodHolding(DateTime day) => switch (_period) {
+    OverviewWeekPeriod() => OverviewPeriod.thisWeek(
+      today: day,
+      weekStart: _appearance.weekStart,
+    ),
+    OverviewMonthPeriod() => OverviewPeriod.thisMonth(today: day),
+    OverviewYearPeriod() => OverviewYearPeriod(day.year),
+    OverviewRollingPeriod() ||
+    OverviewCustomPeriod() => OverviewYearPeriod(day.year),
+  };
 
   /// Puts Year's year or Month's month on [day], the fields alone and the
   /// list's period untouched; whether it moved. Year clamps to the scroll's

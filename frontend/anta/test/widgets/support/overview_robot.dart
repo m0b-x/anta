@@ -193,7 +193,8 @@ class OverviewRobot {
   /// and [surface] stand in for a phone's accessibility setting and size;
   /// [onStore] is handed every month store the page resolves into;
   /// [markdownBar] is for the cases that go on from a row's detail sheet into
-  /// the event editor, which reads that bloc as it mounts.
+  /// the event editor, which reads that bloc as it mounts; [clock] is the
+  /// page's, for the cases that pass midnight.
   Future<void> open({
     required CalendarBloc bloc,
     required ImportExportBloc importExport,
@@ -205,6 +206,7 @@ class OverviewRobot {
     Size? surface,
     ValueChanged<AgendaMonthStore>? onStore,
     MarkdownBarBloc? markdownBar,
+    DateTime Function() clock = DateTime.now,
   }) async {
     _setSurface(surface);
     await _persist(mode: mode, period: period, options: options);
@@ -215,7 +217,7 @@ class OverviewRobot {
         locale: locale,
         textScale: textScale,
         markdownBar: markdownBar,
-        home: CalendarOverviewPage.forTesting(onStore: onStore),
+        home: CalendarOverviewPage.forTesting(onStore: onStore, clock: clock),
       ),
     );
     await _pumpUntilLoaded();

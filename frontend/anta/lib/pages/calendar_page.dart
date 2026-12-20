@@ -624,6 +624,7 @@ class _CalendarViewState extends _CalendarViewBase
                           showRecurrenceLabels:
                               _appearance.showRecurrenceLabels,
                           missedDisplay: _appearance.missedDisplay,
+                          onDayPicked: _linkedDate.picked,
                           onSuppressHoliday: (day) =>
                               _removeHoliday(context, day),
                           onToggleMissed: (event, day, missed) =>
@@ -728,13 +729,14 @@ class _CalendarViewState extends _CalendarViewBase
         ),
         BlocListener<CalendarBloc, CalendarPageState>(
           // What the grid shows, for the period its links share: a new
-          // month or week, a new format, or the first loaded state an
-          // arrival was waiting for.
+          // month or week, a new format, a new selected day, or the first
+          // loaded state an arrival was waiting for.
           listenWhen: (previous, current) =>
               current is CalendarPageLoaded &&
               (_pendingArrival != null ||
                   previous is! CalendarPageLoaded ||
                   previous.focusedDay != current.focusedDay ||
+                  previous.selectedDay != current.selectedDay ||
                   previous.format != current.format),
           listener: (context, state) =>
               _followUnit(state as CalendarPageLoaded),

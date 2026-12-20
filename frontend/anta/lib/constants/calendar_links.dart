@@ -228,7 +228,12 @@ final class LinkedDateFollower {
   ({DateTime first, DateTime last, bool loose})? _shown;
 
   /// Whether the user moved the page to [_shown], rather than it arriving
-  /// there: only a move is said again under new links.
+  /// there: only a move is said again under new links. An adoption and a
+  /// Today clear it, since the page then stands where the group put it, even
+  /// when that is the unit it already shows — whose re-telling [shows]
+  /// ignores. While the page shares no period only a Today clears it: with
+  /// no group to place the page, another scale, format or mode shows where
+  /// the user stands, so a link made afterwards still starts from there.
   bool _shownMoved = false;
 
   /// The group's date, date-only UTC, for a page placing its unit after a
@@ -251,7 +256,9 @@ final class LinkedDateFollower {
   /// first arrival under new links while nobody has moved the date (§4.3,
   /// rule 3): the page puts back the date it carried over the edit, or else
   /// the unit the user had moved it to, so a link made while a page sits on
-  /// another month starts from that page.
+  /// another month starts from that page. An adoption or a home answered
+  /// here ends that unit's being a move: the page is about to stand where
+  /// the group put it, and a home shown as an arrival moves nobody.
   LinkedDateArrival arrive() {
     final newLinks = CalendarLinks.epoch != _seenEpoch;
     _seenEpoch = CalendarLinks.epoch;
@@ -265,6 +272,7 @@ final class LinkedDateFollower {
     }
     if (stamp == _seenStamp) return const LinkedDateStay();
     _seenStamp = stamp;
+    _shownMoved = false;
     final date = _carried = CalendarLinks.dateOf(page);
     return date == null ? const LinkedDateGoHome() : LinkedDateAdopt(date);
   }
@@ -298,13 +306,16 @@ final class LinkedDateFollower {
     final shown = (first: from, last: to, loose: loose);
     if (shown == _shown) return;
     _shown = shown;
-    _shownMoved = !arrival;
     if (!CalendarLinks.sharesPeriod(page)) {
+      // With no group to place it, a change of scale, format or mode starts
+      // from where the user stands, so an arrival here never ends a move.
+      if (!arrival) _shownMoved = true;
       final carried = _carried;
       final keeps = carried != null && !loose && _holds(shown, carried);
       if (!arrival && !keeps) _carried = null;
       return;
     }
+    _shownMoved = !arrival;
     final today = _today();
     CalendarLinks._settle(page, today);
     if (!arrival) _report(shown, today);
@@ -335,9 +346,12 @@ final class LinkedDateFollower {
   ///
   /// The page then shows its home as an arrival — `shows(home, arrival:
   /// true)`, or `loose: true` — never as a step: a home that is a unit not
-  /// holding today, shown as a step, would move the date into it.
+  /// holding today, shown as a step, would move the date into it. What the
+  /// page showed stops being a move here, so a home it already showed is
+  /// never said again under new links.
   void wentHome() {
     _carried = null;
+    _shownMoved = false;
     if (!CalendarLinks.sharesPeriod(page)) return;
     _seenStamp = CalendarLinks._move(page, null, always: true);
   }

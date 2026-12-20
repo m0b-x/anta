@@ -99,6 +99,12 @@ class CalendarBottomPanel extends StatefulWidget {
   /// Owned by the page for the same staleness reason as [colorPalette].
   final PartnerLook partnerLook;
 
+  /// Told an agenda row's day before the selection is dispatched: a tapped
+  /// row is a tapped day, which a page sharing its period makes the date
+  /// (D21) — and a tap on the day already selected changes no bloc state,
+  /// so the page could not hear it from the bloc.
+  final ValueChanged<DateTime>? onDayPicked;
+
   const CalendarBottomPanel({
     super.key,
     required this.loaded,
@@ -114,6 +120,7 @@ class CalendarBottomPanel extends StatefulWidget {
     required this.colorPalette,
     this.showRecurrenceLabels = true,
     this.missedDisplay = CalendarMissedDisplay.faded,
+    this.onDayPicked,
   });
 
   @override
@@ -479,13 +486,16 @@ class _CalendarBottomPanelState extends State<CalendarBottomPanel> {
           // Tagged so the anchor sync can tell this apart from a grid tap: it
           // moves the selection (the grid and the day panel follow) but never
           // the agenda's own window.
-          onDaySelected: (day) => bloc.add(
-            SelectCalendarDay(
-              day: day,
-              focusedDay: day,
-              source: CalendarSelectionSource.agendaRow,
-            ),
-          ),
+          onDaySelected: (day) {
+            widget.onDayPicked?.call(day);
+            bloc.add(
+              SelectCalendarDay(
+                day: day,
+                focusedDay: day,
+                source: CalendarSelectionSource.agendaRow,
+              ),
+            );
+          },
           onEditEvent: widget.onEditEvent,
           onOpenNote: widget.onOpenNote,
           colorPalette: widget.colorPalette,

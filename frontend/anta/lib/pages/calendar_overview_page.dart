@@ -124,13 +124,21 @@ class CalendarOverviewPage extends StatefulWidget {
   @visibleForTesting
   static void resetDebugListedEntryVisits() => _debugListedEntryVisits = 0;
 
-  const CalendarOverviewPage({super.key}) : _onStore = null;
+  /// The page's clock seam, so a test can pass midnight: "today" here and
+  /// for its linked date.
+  final DateTime Function() _clock;
+
+  const CalendarOverviewPage({super.key})
+    : _onStore = null,
+      _clock = DateTime.now;
 
   @visibleForTesting
   const CalendarOverviewPage.forTesting({
     super.key,
     ValueChanged<AgendaMonthStore>? onStore,
-  }) : _onStore = onStore;
+    DateTime Function() clock = DateTime.now,
+  }) : _onStore = onStore,
+       _clock = clock;
 
   @override
   State<CalendarOverviewPage> createState() => _CalendarOverviewPageState();
@@ -153,7 +161,11 @@ class _CalendarOverviewPageState extends _OverviewState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _today = EventAgenda.dateOnly(DateTime.now());
+    _linkedDate = LinkedDateFollower(
+      CalendarViewPage.overview,
+      clock: widget._clock,
+    );
+    _today = EventAgenda.dateOnly(widget._clock());
     _year = _today.year;
     _years = _scrollYears = (first: _year, last: _year);
     _month = AgendaMonthStore.monthOf(_today);
@@ -248,11 +260,6 @@ class _CalendarOverviewPageState extends _OverviewState
     _covered = false;
     if (_mode == AgendaDayListMode.list && _listResolving) _scheduleListRun();
     _scheduleYearRun();
-    // Home is today's: the day is refreshed before a group that went home
-    // is followed there. The read below finds it refreshed and still
-    // rebuilds, through the flag.
-    if (_refreshToday()) _storeStale = true;
-    _arriveLinked();
     unawaited(_resumeUncovered());
   }
 

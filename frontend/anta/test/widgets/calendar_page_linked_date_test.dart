@@ -13,11 +13,14 @@ import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/fasting_calendar.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_panel_mode.dart';
+import 'package:anta/models/calendar_selection_source.dart';
 import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/models/fasting_appearance.dart';
@@ -31,6 +34,7 @@ import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
+import 'package:anta/widgets/upcoming_agenda_view.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -307,10 +311,13 @@ void main() {
 
   final covering = find.text('covering');
 
-  Future<void> cover(WidgetTester tester) async {
+  /// Pushes a page over the Calendar; under [name] the cover passes for
+  /// another calendar, the one an occurrence request is then for.
+  Future<void> cover(WidgetTester tester, {String? name}) async {
     unawaited(
       Navigator.of(tester.element(find.byType(CalendarPage))).push(
         MaterialPageRoute<void>(
+          settings: RouteSettings(name: name),
           builder: (_) => const Scaffold(body: Text('covering')),
         ),
       ),
@@ -327,6 +334,43 @@ void main() {
     expect(settingsRead(), isTrue, reason: "the page's read on its return");
   }
 
+  /// The bloc selecting and focusing [day] on its own, as a created or
+  /// restored event does with its start day: no call of the page's.
+  Future<void> selectFromBloc(
+    WidgetTester tester,
+    DateTime day, {
+    DateTime? focus,
+  }) async {
+    await tester.runAsync(() async {
+      final moved = bloc.stream
+          .firstWhere(
+            (s) =>
+                s is CalendarPageLoaded &&
+                s.selectedDay == day &&
+                s.focusedDay == (focus ?? day),
+          )
+          .timeout(const Duration(seconds: 10));
+      bloc.add(
+        SelectCalendarDay(
+          day: day,
+          focusedDay: focus ?? day,
+          source: CalendarSelectionSource.navigation,
+        ),
+      );
+      await moved;
+    });
+  }
+
+  /// An Upcoming row's tap, through the agenda's own callback, which the
+  /// panel hands on as it does a row's.
+  Future<void> upcomingRow(WidgetTester tester, DateTime day) async {
+    tester
+        .widget<UpcomingAgendaView>(find.byType(UpcomingAgendaView))
+        .onDaySelected(day);
+    await waitFor(tester, () => loaded().selectedDay == day);
+    expect(loaded().selectedDay, day);
+  }
+
   /// A day of this month other than today, so a tap on it is a real pick.
   final otherDay = DateTime.utc(
     today.year,
@@ -337,15 +381,83 @@ void main() {
   testWidgets('No link stored: nothing is reported and nothing adopted', (
     tester,
   ) async {
+    final epoch = CalendarLinks.epoch;
     await openCalendar(tester);
 
     await next(tester);
     await tapDay(tester, DateTime.utc(today.year, today.month + 1, 12));
+    final focus = focused();
+    final selected = loaded().selectedDay;
+    await cover(tester);
+    LinkedDateFollower(
+      CalendarViewPage.overview,
+    ).picked(DateTime.utc(today.year - 1, 5, 20));
+    await uncover(tester);
+    expect(focused(), focus, reason: 'nothing adopted');
+    expect(loaded().selectedDay, selected);
     await goToToday(tester);
 
+    expect(CalendarLinks.epoch, epoch, reason: 'the facade is never moved');
     expect(CalendarLinks.sharesPeriod(calendar), isFalse);
     expect(stamp(), 0);
     expect(shared(), isNull);
+  });
+
+  testWidgets('a page outside every period group adopts nothing and moves no '
+      "group's date", (tester) async {
+    const report = CalendarViewPage.report;
+    await tester.runAsync(
+      () => settings.setCalendarViewLinks(
+        CalendarViewLinks.of([
+          CalendarViewLink(report, CalendarViewPage.checks, period: true),
+        ]),
+      ),
+    );
+    final reportSide = LinkedDateFollower(report);
+    reportSide.picked(DateTime.utc(today.year - 1, 5, 20));
+    final epoch = CalendarLinks.epoch;
+
+    await openCalendar(tester);
+    expect(focusedMonth(), monthOf(today), reason: 'nothing adopted');
+    await next(tester);
+    await tapDay(tester, DateTime.utc(today.year, today.month + 1, 12));
+    final focus = focused();
+    final selected = loaded().selectedDay;
+
+    await cover(tester);
+    final date = DateTime.utc(today.year - 2, 3, 3);
+    reportSide.picked(date);
+    final moved = CalendarLinks.stampOf(report);
+    await uncover(tester);
+
+    expect(focused(), focus, reason: 'nothing adopted');
+    expect(loaded().selectedDay, selected);
+    expect(CalendarLinks.sharesPeriod(calendar), isFalse);
+    expect(CalendarLinks.stampOf(report), moved);
+    expect(CalendarLinks.dateOf(report), date);
+    expect(CalendarLinks.epoch, epoch);
+  });
+
+  testWidgets('The links row changes while the page is covered: it arrives '
+      'again after its own read', (tester) async {
+    await openCalendar(tester);
+    await next(tester);
+    final month = DateTime.utc(today.year, today.month + 1, 1);
+
+    await cover(tester);
+    // Through the DAO, as a sync or a restore writes it: nothing republishes.
+    await tester.runAsync(
+      () => testDb.userSettingsDao.setValue(
+        SettingsKeys.calendarViewLinks,
+        linked.encode(),
+      ),
+    );
+    expect(CalendarLinks.sharesPeriod(calendar), isFalse);
+    await uncover(tester);
+
+    expect(CalendarLinks.sharesPeriod(calendar), isTrue);
+    expect(focusedMonth(), month);
+    expect(shared(), inMonth(today, month));
   });
 
   testWidgets('No link stored: a change of format leaves the grid where the '
@@ -553,6 +665,23 @@ void main() {
       expect(stamp(), moved);
     });
 
+    testWidgets('the two-weeks format reports the pair of weeks the grid '
+        "pages by: a step keeps the date's place in it (D21)", (tester) async {
+      await openCalendar(tester);
+      await changeFormat(tester, CalendarFormat.twoWeeks);
+      await waitFor(
+        tester,
+        () => grid(tester).calendarFormat == CalendarFormat.twoWeeks,
+      );
+      expect(shared(), isNull, reason: 'a change of format is no move');
+
+      await next(tester);
+
+      final date = DateTime.utc(today.year, today.month, today.day + 14);
+      expect(shared(), date);
+      expect(overviewSide.arrive(), LinkedDateAdopt(date));
+    });
+
     testWidgets('A link is made while a page sits on another month: the page '
         'revealed first says where it stands', (tester) async {
       await tester.runAsync(
@@ -729,6 +858,132 @@ void main() {
       );
       expect(grid(tester).calendarFormat, CalendarFormat.month);
       expect(stamp(), moved, reason: 'the grid coming back moves nothing');
+    });
+
+    testWidgets('An Upcoming row tapped is a tapped day (D21): in the month '
+        'shown that day is the date; in another month that day, not the '
+        "date's old place there", (tester) async {
+      await tester.runAsync(
+        () => settings.setCalendarPanelMode(CalendarPanelMode.upcoming),
+      );
+      await openCalendar(tester);
+      await waitFor(
+        tester,
+        () => find.byType(UpcomingAgendaView).evaluate().isNotEmpty,
+      );
+
+      await upcomingRow(tester, otherDay);
+      expect(shared(), otherDay);
+
+      final later = DateTime.utc(today.year, today.month + 1, 12);
+      await upcomingRow(tester, later);
+      expect(focusedMonth(), monthOf(later));
+      expect(shared(), later);
+
+      // A row on the day already selected changes no state in the bloc:
+      // only the panel's call says it.
+      overviewSide.picked(DateTime.utc(later.year, later.month, 20));
+      await upcomingRow(tester, later);
+      expect(shared(), later);
+    });
+
+    testWidgets('An event created on another month while a page covers the '
+        'Calendar: nothing moves under the cover; on the way back the date is '
+        "the event's day", (tester) async {
+      await openCalendar(tester);
+      final before = stamp();
+
+      await cover(tester);
+      final start = DateTime.utc(today.year, today.month + 2, 5);
+      await selectFromBloc(tester, start);
+      expect(stamp(), before, reason: 'nothing is said under a cover');
+      expect(shared(), isNull);
+
+      await uncover(tester);
+      expect(shared(), start);
+      expect(focusedMonth(), monthOf(start));
+      expect(loaded().selectedDay, start);
+      expect(overviewSide.arrive(), LinkedDateAdopt(start));
+    });
+
+    testWidgets('An event created under a cover while another page moved the '
+        'date: on the way back the Calendar adopts that date, and a later emit '
+        'of the same selection picks nothing (D23)', (tester) async {
+      await openCalendar(tester);
+
+      await cover(tester);
+      final start = DateTime.utc(today.year, today.month + 2, 5);
+      await selectFromBloc(tester, start);
+      final date = DateTime.utc(start.year, start.month, 20);
+      overviewSide.picked(date);
+      final moved = stamp();
+      await uncover(tester);
+
+      expect(shared(), date);
+      expect(stamp(), moved, reason: 'adopting is never a report');
+      expect(focusedMonth(), monthOf(date));
+      expect(loaded().selectedDay, start);
+
+      await selectFromBloc(tester, start, focus: date);
+      expect(shared(), date);
+      expect(stamp(), moved);
+    });
+
+    testWidgets('A fresh page on a place kept from earlier in the session says '
+        'where it stands: the day selected there', (tester) async {
+      final kept = DateTime.utc(today.year, today.month + 2, 5);
+      await selectFromBloc(tester, kept);
+
+      await openCalendar(tester);
+
+      expect(focusedMonth(), monthOf(kept));
+      expect(loaded().selectedDay, kept);
+      expect(shared(), kept);
+      expect(overviewSide.arrive(), LinkedDateAdopt(kept));
+    });
+
+    testWidgets("A fresh page on today's month with today selected: its "
+        'opening default moves nobody', (tester) async {
+      await selectFromBloc(
+        tester,
+        DateTime.utc(today.year, today.month + 2, 5),
+      );
+      await selectFromBloc(tester, today);
+
+      await openCalendar(tester);
+
+      expect(focusedMonth(), monthOf(today));
+      expect(stamp(), 0);
+      expect(shared(), isNull);
+    });
+
+    testWidgets('An occurrence request left standing for another calendar '
+        'costs no adoption: the date is adopted on the next arrival', (
+      tester,
+    ) async {
+      await openCalendar(tester);
+
+      await cover(tester, name: AppNavigator.occurrenceCalendarRouteName);
+      final date = DateTime.utc(today.year - 1, 5, 20);
+      overviewSide.picked(date);
+      final moved = stamp();
+      AppNavigator.pendingCalendarOccurrence.value = (
+        day: DateTime.utc(today.year, today.month, today.day + 3),
+        eventId: null,
+      );
+      await uncover(tester);
+      expect(AppNavigator.pendingCalendarOccurrence.value, isNotNull);
+      expect(focusedMonth(), monthOf(today), reason: 'the request still waits');
+
+      // The calendar the request was for served it.
+      AppNavigator.pendingCalendarOccurrence.value = null;
+      await cover(tester);
+      await uncover(tester);
+      await waitFor(tester, () => focusedMonth() == monthOf(date));
+
+      expect(focusedMonth(), monthOf(date));
+      expect(shared(), date);
+      expect(stamp(), moved);
     });
 
     group('before the bloc has loaded', () {

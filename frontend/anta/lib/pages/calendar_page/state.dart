@@ -217,12 +217,21 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   /// from a move.
   CalendarFormat? _linkedFormat;
 
+  /// The first day of the week the follower last saw the grid's weeks
+  /// counted from: a week counted anew is placed again, never a move.
+  CalendarWeekStart? _linkedWeekStart;
+
+  /// The selected day the follower was last told of, or shown past by an
+  /// adoption: a selection the bloc made on its own (a created or restored
+  /// event's day) is told once, and one older than an adopted date is never
+  /// told over it (D23). Null until the page first stands somewhere.
+  DateTime? _linkedSelection;
+
   /// What an arrival answered before the bloc had loaded, served by the
   /// first loaded state.
   LinkedDateArrival? _pendingArrival;
 
   /// Defined by `_CalendarLinkedDate`; the settings read, an earlier mixin,
-  /// calls both once it has configured the links and taken the appearance.
+  /// calls it once it has configured the links and taken the appearance.
   void _arriveLinked();
-  void _linkedWeekStartChanged();
 }

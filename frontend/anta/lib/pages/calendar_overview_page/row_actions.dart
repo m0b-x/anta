@@ -46,13 +46,17 @@ mixin _OverviewRowActions on _OverviewYears {
     }
   }
 
+  /// A reveal during the trip left its linked arrival to the trip's end,
+  /// after what was parked is adopted ([_resumeUncovered]).
   Future<void> _openDetail(CalendarEvent event, DateTime day) async {
     await _sheets.openDetail(context, event, day);
     if (!mounted || _covered || _sheetGuard.isOpen) return;
     final pending = _pendingState;
-    if (pending == null) return;
-    _pendingState = null;
-    _adopt(pending);
+    if (pending != null) {
+      _pendingState = null;
+      _adopt(pending);
+    }
+    _arriveLinked();
   }
 
   /// The rows of the list and of month mode, one geometry per kind (T4, T8):
