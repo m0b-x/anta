@@ -1,12 +1,12 @@
 # Linked calendar views — design record (2026-12-19)
 
-**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`, its review's fixes `afd1954c`) and S2 on the four pages — the Calendar and the Overview (`2f376548`, their review's fixes `6f2bc3c3`), the Report (`856b5cb9`) and Checks (`2065ddae`; the two's review's fixes `6c2f71dd`) — S4a (`1c2b3732`, its review's fixes `df2946b3`), S5a (`a056eb9a`, its review's fixes `882a9a31`) and S5b (`25b98d82`, its review's fixes `e905a773`). The look of S3, S6 and S4b is specified (§10); the owner's answers to A–V are pending, and everything left waits for them: S3 and S6, S4b, S5c, then S7.**
+**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`, its review's fixes `afd1954c`) and S2 on the four pages — the Calendar and the Overview (`2f376548`, their review's fixes `6f2bc3c3`), the Report (`856b5cb9`) and Checks (`2065ddae`; the two's review's fixes `6c2f71dd`) — S4a (`1c2b3732`, its review's fixes `df2946b3`), S5a (`a056eb9a`, its review's fixes `882a9a31`) and S5b (`25b98d82`, its review's fixes `e905a773`). The look of S3, S6 and S4b is specified (§10) and answered by the owner on 2026-12-20: no link mark on any bar (A — S6 is the title menu's rows alone), the Saved views glyph as it is (Q), the other twenty letters as proposed. Left: S3 and S6, S4b, S5c, then S7.**
 
 Asked for by the owner on 2026-12-19: a calendar setting "where we could set several links between calendars" — "sync the calendar filters, period or only filters or period between overview and calendar, or analytics" — because "sometimes I also like to set a filter in the calendar, then I'd like to go to overview and see them in a year".
 
 D1–D12 are the owner's answers of that day to twelve lettered questions. D13–D33 were taken by the lead for the cases those leave open; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 groups and owners, §4.3 the shared date, §4.4 the shared filter, §4.5 the Overview's own filter, §4.6 editing links, §4.7 the surfaces, §4.8 every case) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 The look (§10.1 pass A's decisions, §10.2 the page, §10.3 the link sheet, §10.4 the mark, §10.5 words and ids, §10.6 pass B's decisions, §10.7 the Overview's bar, List options and Filters sheet).
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 groups and owners, §4.3 the shared date, §4.4 the shared filter, §4.5 the Overview's own filter, §4.6 editing links, §4.7 the surfaces, §4.8 every case) · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 The look (§10.1 pass A's decisions, §10.2 the page, §10.3 the link sheet, §10.4 the title's menu, §10.5 words and ids, §10.6 pass B's decisions, §10.7 the Overview's bar, List options and Filters sheet).
 
 ## 1. How to run this
 
@@ -30,7 +30,7 @@ The Calendar, the Overview, the Report and Checks each hold a filter and a perio
 | D4 | **A linked period is the same date, each page on its own scale**: the Calendar on March 2027 puts the Overview on 2027 and the Report and Checks on their own week, month or year holding it. (owner) | The same span on every page |
 | D5 | **Checks shares the period only.** (owner) | Categories hiding checks that count none of them; Checks left out |
 | D6 | **The Overview has the Calendar's Filters sheet as its own, linked or not.** (owner) | Only while linked |
-| D7 | **A quiet link mark on a linked page**; its tap says who shares and leads to the links. (owner) | A mark with "pause this link"; nothing on the page |
+| D7 | **No mark on a linked page's bar**: another icon would crowd the calendar (owner, 2026-12-20, on seeing the mock). The title's own menu says who shares and leads to the links (§10.4). | A quiet link mark on the page, his answer of 2026-12-19; a mark with "pause this link" |
 | D8 | **A span no date can hold (Last 90 days, Last 12 months, All time, a custom span) stays on its page until the date moves on another page**; then the unit holding the new date replaces it. (owner) | The link waiting until the user leaves the span; the span travelling |
 | D9 | **The Overview takes the Calendar's rule for categories, always**: a category made later shows until it is hidden. Applying a saved view shows exactly its categories at that moment. (owner) | The allowlist kept while unlinked |
 | D10 | **The link sheet asks whose filters to start with** when the pages differ. (owner) | Always the first page; asking only when both are filtered |
@@ -54,7 +54,7 @@ The Calendar, the Overview, the Report and Checks each hold a filter and a perio
 | D28 | Missed only on the Overview is still not kept across a restart while the Overview owns its filter; it is kept when the Calendar owns it, as the Calendar keeps it today. Year mode's tiles ignore it as now. | Keeping it always |
 | D29 | A saved Overview view keeps `categories` as the shown list and gains one optional key for the other axes; no payload version. An older build that rewrites a view drops the key, as with the layers' keys. | A versioned payload, read-only on older builds |
 | D30 | A saved view or a digest's look applied on a linked Overview changes the group's filter: the filter is one. | A look that stays the Overview's own |
-| D31 | One mark, the same glyph on the four pages, beside what is shared. A page with no link draws none and is pixel-identical to today. | A mark per shared part with its own wording |
+| D31 | A page's bar is pixel-identical to today's, linked or not, on the four pages; a link shows only inside the title's menu, and only while the page is linked. | One mark, the same glyph on the four pages, beside what is shared (the lead's, before D7 was answered again); a mark per shared part with its own wording |
 | D32 | Untouched: every figure of the Report and Checks, a check's own categories, the Upcoming panel's filters, the day list sheet, the guide, exports. | — |
 | D33 | **The date being today and the group being at rest are one state** (taken after S1's review, which read D8 and D21 the other way): a step onto the unit holding today, or a tap on today, makes the date none, and every page then shows its own home, a loose one included — so the Calendar on the current month always gives the other pages what they show with no link. | A page showing its unit holding today while its home is another span: after one excursion the Overview would sit on the year, off its Last 90 days, until Today is pressed — a state nothing on screen explains |
 
@@ -133,7 +133,7 @@ A link edit is one settings write that also keeps D19 and D10: `setCalendarViewL
 
 - **Linked views page** (settings kit, `CalendarReportSettingsPage`'s precedent): a caption saying what a link does; one row per link ("Calendar ⇄ Overview", caption "Filters · Period"); Add link, disabled with a caption once the six pairs exist.
 - **Link sheet** (a form sheet on `FormSheetFrame`, a draft with the dirty-leave guard, Save in the header): the two pages (read-only when editing); Share: Filters (disabled with a caption when a page is Checks) and Period; a caption naming who else the link joins (D16); Start with the filters of (D10), present only when saving would join sides that differ, preset to the side that filters; Remove link when editing. Save needs two pages and one part.
-- **The link mark** (D7, D31) on the four pages, opening who shares and the way to Linked views.
+- **The title's menu on a linked page** (D7, D31), on the four pages: who shares, and the way to Linked views. Nothing on the bar.
 - **The Overview's bar**: where the filter button goes and where Order, Rows, Holidays and Fasting live once Categories and Missed only have left the options sheet. Four bar actions clip the title at 360 dp and scale 2.0.
 - New ids in `SemanticsIds` for every control a flow targets; every word through the three ARBs.
 
@@ -260,7 +260,7 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 | S5a | The filter link on the Report: owners, the merged write, the Report's derived list, D26's categories half. Needs no control, so it does not wait for S3 or S4b | §4.2, §4.4, §4.8 | implementer, reviewer |
 | S5b | The link edit's plan: the pure planner, the one settings write that keeps D19 and D10, the sheet's one settings read. Needs no control either | §4.2, §4.4, §4.6, §4.8 | implementer, reviewer |
 | S5c | The filter link on the Overview in the Calendar's group. After S4b: Missed only has to live in the filter first | §4.4, §4.8 | implementer, reviewer |
-| S6 | The link mark on the four pages | §4.7 | designer (with S3's run), implementer, reviewer, design-reviewer |
+| S6 | The title menu's linked rows on the four pages (§10.4); no mark | §4.7 | designer (with S3's run), implementer, reviewer, design-reviewer |
 | S7 | Device pass (the calendar suite and new linked-views flows), the feature doc's addendum, the skill's rule lines and references, the pull request | §8 | qa-runner, docs-writer |
 
 **Sessions** (planned with the owner, 2026-12-19): five. Four is the floor, by folding the fifth into the fourth; S4a is never paired, since it changes how the Overview narrows its events and that page, its saved views and the digest taps are where a regression is likeliest.
@@ -268,7 +268,7 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 | Session | Slices | At its end |
 | --- | --- | --- |
 | 1 | S1, S2, then both designer passes, one after the other (S3 with S6; S4b) | Period links work under tests; both passes' lettered defaults are with the owner, so no later session waits on him |
-| 2 | S3, S6 | Linked views page, the link sheet and the mark; period links work on a phone |
+| 2 | S3, S6 | Linked views page, the link sheet and the title menu's linked rows; period links work on a phone |
 | 3 | S4a | The Overview filters on every axis as data; saved views and the looks converted |
 | 4 | S4b, S5 (S5a and S5b ran ahead, with session 3: neither has a look to wait for) | The Overview's Filters sheet and bar; filter links work |
 | 5 | S7 | Device pass, the reviews answered, docs, the pull request |
@@ -298,15 +298,15 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 
 ## 10. The look
 
-Specified by the `designer` on 2026-12-19 from real-font renders (light and dark, en / de / ro, scale 1.0 / 1.3 / 2.0), before the build. The lettered rows are its defaults, the owner's to overturn in one line each; **his answers are pending** — A reads D31 differently and Q changes an unlinked Overview, so both need his yes. Every value is an existing `FormMetrics` / `RowMetrics` name unless it is called new; tolerance ±1 dp.
+Specified by the `designer` on 2026-12-19 from real-font renders (light and dark, en / de / ro, scale 1.0 / 1.3 / 2.0), before the build. The lettered rows are its defaults, the owner's to overturn in one line each. **He answered on 2026-12-20**: "I don't like another icon, I would feel as if the calendar UI is too clumped up, let's keep it minimalist, no icon" — so A's mark is not drawn and Q's fill is not taken; the other twenty stand. Every value is an existing `FormMetrics` / `RowMetrics` name unless it is called new; tolerance ±1 dp.
 
 ### 10.1 Decisions of the look, pass A (S3, S6)
 
 | # | Decision | Not taken |
 | --- | --- | --- |
-| A | The mark sits inside the page title, after the name and before the ▾, on all four pages. | Beside each shared control, D31's wording: two places per page, a new 48 dp target inside template-measured navs, three different navs on the Overview |
-| B | The mark is `Icons.link_rounded`, 18 dp, `onSurfaceVariant`. | `primary`, which reads as "a filter is on" |
-| C | The mark's tap is the title's own menu: a page sharing a part carries a caption, and a Linked views row ends the pages. | A separate 48 dp button with a sheet of its own |
+| A | **No mark**: the four bars are the same linked or not. (owner, 2026-12-20) | The mark inside the page title, after the name and before the ▾, the designer's default; beside each shared control: two places per page, a new 48 dp target inside template-measured navs |
+| B | Falls with A: no glyph is drawn on a bar. | `Icons.link_rounded`, 18 dp, `onSurfaceVariant` |
+| C | The title's own menu says it: a page sharing a part carries a caption, and a Linked views row ends the pages. It stands without the mark (the lead's reading of "no icon", the owner's to overturn): the menu is drawn only on a tap, and it is the one place a linked page explains a filter or a period that moved by itself. | Nothing on a linked page at all; a separate 48 dp button with a sheet of its own |
 | D | The menu's Linked views row exists only while the page is linked. | Always there: it would change today's menu |
 | E | A link is named with words, "Calendar and Overview". | A ⇄ between the names: a text arrow risks Android's fallback fonts |
 | F | The two pages are picked as four check rows; a row that cannot be picked is disabled and the caption under the group says why. | Two menu rows "Link … with …": four taps, the reasons hidden in menus |
@@ -347,13 +347,12 @@ Specified by the `designer` on 2026-12-19 from real-font renders (light and dark
   9. Only when editing: `SizedBox(groupGap)`, then `FormRowGroup(trailingGap: false, [FormActionRow(glyph: link_off_rounded, label: linkSheetRemove, destructive: true, identifier: linkSheetRemove)])`. Its tap blurs, then `AppDialogs.confirm(title: linkRemoveConfirmTitle, content: linkRemoveConfirmBody(pair), confirmText: l10n.remove, isDestructive: true, icon: link_off_rounded, confirmIdentifier: linkSheetRemoveConfirm)`; a yes pops the sheet with a removed result.
 - Fit: every state fits unscrolled at en 1.0 (body 647.6 dp). At de 2.0 the header stacks (body 588.6 dp) and the body scrolls, Save staying in the header. Check rows 48 dp, Start-with rows 62 dp.
 
-### 10.4 The link mark (S6)
+### 10.4 The title's menu on a linked page (S6)
 
-- `CalendarViewMenu`'s title row, while linked: `Flexible(Text)`, `SizedBox(width: CalendarViewMenu.linkMarkGap)` (new, 4), `Icon(Icons.link_rounded, size: CalendarViewMenu.linkMarkSize, color: onSurfaceVariant)` (new, 18), then the ▾. Only the name ellipsizes. The two statics sit beside `glyphSize` and `titlePadding`. The title is 22 dp wider at every scale: 58 dp of chrome against 36.
+- No mark (A): `CalendarViewMenu`'s title row is today's tree and today's semantics, linked or not — no glyph, no new static, no `value`. Only the open menu differs.
 - Input: a new optional `links` parameter (the linked pages and their parts). Null or empty builds today's tree; the guide never passes it.
-- Semantics: as today, plus `value: calendarViewLinked` while linked. The label stays the page's name, so the route name does not change; the icon has no node.
 - The menu: a page sharing a part with this one, through its filter or its period group, gets `caption: calendarViewLinkedCaption(parts)`; the current page's row gets none. After the pages come a `PopupMenuDivider(AppTheme.menuDividerHeight)` and `_LinkedViewsChoice` — `FormMenuItemRow(identifier: calendarViewLinkedViews, icon: link_rounded, label: linkedViewsTitle)` — which opens Linked views. On the Calendar the order is pages, Linked views, the formats group. Caption rows grow per `FormMetrics.menuCaptionRowVerticalPadding`.
-- Room at 360 dp: the marked title is whole at every scale in en, de and ro on the Calendar (three actions), the Report and Checks (two), and the Overview with three actions (25 dp spare at de 2.0). The Overview's title needs the name's width + 58 dp from x = 8, so its bar holds at most three 48 dp actions.
+- Room: the title is as wide as today on every page. The Overview's bar still holds three actions, for §10.6's reason.
 
 ### 10.5 Words and ids of pass A
 
@@ -394,22 +393,21 @@ Reused: `save`, `cancel`, `remove`, the four page names. A string that names a p
 | `linkSheetRemove` | Remove link | Verknüpfung entfernen | Elimină legătura |
 | `linkRemoveConfirmTitle` | Remove this link? | Diese Verknüpfung entfernen? | Elimini această legătură? |
 | `linkRemoveConfirmBody(pair)` | {pair} stop sharing. Each page keeps what it shows now. | {pair} sind nicht mehr verknüpft. Jede Seite behält, was sie gerade zeigt. | {pair} nu mai sunt legate. Fiecare pagină păstrează ce arată acum. |
-| `calendarViewLinked` | Linked | Verknüpft | Legată |
 | `calendarViewLinkedCaption(parts)` | Linked · {parts} | Verknüpft · {parts} | Legată · {parts} |
 
 `SemanticsIds`, new: `calendarSettingsLinkedViewsOpen` (`calendar-settings-linked-views-open`), `settingsBarLinkedViews` (`settings-bar-linked-views`), `linkedViewsAdd` (`linked-views-add`), `linkedViewsLink(pair)` (`linked-views-link-<a>-<b>`, enum order), `linkSheetClose`, `linkSheetSave`, `linkSheetBody`, `linkSheetPage(page)` (`link-sheet-page-<page>`), `linkSheetPair`, `linkSheetPagesCaption`, `linkSheetShareFilters`, `linkSheetSharePeriod`, `linkSheetShareCaption`, `linkSheetStartWith(page)` (`link-sheet-start-with-<owner page of the side>`), `linkSheetRemove`, `linkSheetRemoveConfirm`, `calendarViewLinkedViews` (`calendar-view-linked-views`).
 
-For the `design-reviewer` after the build: each of the four bars linked and unlinked over en / de / ro × 1.0 / 1.3 / 2.0, light and dark, the unlinked ones pixel-identical to the committed goldens; the page in its three states; every sheet state at de 2.0 dark, with the three the designer did not draw (one page ticked with an already-linked page disabled, the Remove confirm, the Calendar's menu with the formats group under the Linked views row); the sheet's clearance with 3-button navigation. Device-only: ro diacritics and "·" in Roboto on the phone.
+For the `design-reviewer` after the build: each of the four bars on a linked page pixel-identical to the committed goldens; the title's menu open on a linked page over en / de / ro × 1.0 / 1.3 / 2.0, light and dark; the page in its three states; every sheet state at de 2.0 dark, with the three the designer did not draw (one page ticked with an already-linked page disabled, the Remove confirm, the Calendar's menu with the formats group under the Linked views row); the sheet's clearance with 3-button navigation. Device-only: ro diacritics and "·" in Roboto on the phone.
 
 ### 10.6 Decisions of the look, pass B (S4b)
 
-Lettered on from pass A's, so one letter names one decision. The designer also found that moving the mark out of the title would gain no fourth bar action — unmarked, four actions already cut the title at en 2.0, de 1.3 and de 2.0 — and that `Icons.link_rounded` is `CalendarFilterSummary.linkedNoteIcon` as well, the "Linked note" trait's glyph in the Filters sheet and the chips: B is put to the owner with that said.
+Lettered on from pass A's, so one letter names one decision. The designer also found that four bar actions cut even an unmarked title at en 2.0, de 1.3 and de 2.0 — P's reason, which stands without the mark — and that `Icons.link_rounded` is `CalendarFilterSummary.linkedNoteIcon` as well, the "Linked note" trait's glyph in the Filters sheet and the chips: it now leads only the Linked views rows (L, the settings entry, the menu's row) and is on no bar.
 
 | # | Decision | Not taken |
 | --- | --- | --- |
 | O | The Overview's bar is [Saved views] [Filter] [⋮], the Calendar's order and slots, so the funnel sits at the same x on both pages. | [Filter] [Saved views] [⋮], today's slot for Saved views |
 | P | List options becomes the first entry of the Overview's ⋮ menu, a divider under it, and stays the sheet behind `overview-options-open`. | A fourth bar action: the title is cut. A tune button on the chip row: it wraps at de 2.0 and the guide's card shares the row. Saved views inside ⋮: it would lose its state |
-| Q | The Saved views glyph fills while a view is shown: `isSelected` draws nothing on a bar button, so that state was never visible. It changes an unlinked Overview beyond §5.1 and needs the owner's yes. | Leaving it invisible |
+| Q | **The Saved views glyph stays as it is**, a shown view not visible on it: the fill changed an unlinked Overview and needed the owner's yes, and his answer of 2026-12-20 was to keep the bars as they are. | Filling the glyph while a view is shown (`isSelected` draws nothing on a bar button) |
 | R | In Year mode the Filters sheet says nothing about Missed only and keeps it enabled; only the badge leaves it out. On a linked page it may be set for the Calendar. | Disabling it in Year mode, as today's switch is; a caption saying the tiles ignore it |
 | S | The filter badge is the Calendar's, with no text-scale clamp. | Clamping both at `AppBarMetrics.actionMaxTextScale`: it changes the Calendar's pixels and belongs app-wide |
 | T | A saved filter that narrows nothing stays enabled on the Overview, is never drawn selected, and narrows nothing when picked. | Drawing it disabled in scope |
@@ -418,10 +416,10 @@ Lettered on from pass A's, so one letter names one decision. The designer also f
 
 ### 10.7 The Overview's bar, List options and the scoped Filters sheet (S4b)
 
-- Bar actions: today [tune] [bookmarks] [⋮], now [Saved views] [Filter] [⋮]. At 360 dp three actions start at x = 216; the marked title ends at 190.9 at de 2.0, whole at every scale in en, de and ro, linked or not.
+- Bar actions: today [tune] [bookmarks] [⋮], now [Saved views] [Filter] [⋮]. At 360 dp three actions start at x = 216; the title — 22 dp narrower than the marked one the designer measured to end at 190.9 at de 2.0 — is whole at every scale in en, de and ro.
 - Filter button, the Calendar's: `IconButton(iconSize: AppBarMetrics.glyphSize, isSelected: n > 0, icon: ExcludeSemantics(Badge.count(count: n, isLabelVisible: n > 0, child: Icon(n > 0 ? filter_alt_rounded : filter_alt_outlined))))`, tooltip `filterOverview`, inside `AutomationId(SemanticsIds.overviewFilterOpen)`. It opens `CalendarFilterSheet.show(..., scope: CalendarFilterScope.overview)`. Spoken by its tooltip; the count stays out of the node, as on the Calendar.
 - n is the count of active narrowing axes — the hidden set, priorities, eventType, timing and the seven traits, one each — as a getter `CalendarGridFilters.narrowingCount` (no field: `encode` / `decode` untouched), Missed only subtracted in Year mode in `chrome.dart`. Never `activeCount`, which counts the layer axes.
-- Saved views button: `bookmarks_rounded` while `_activeView != null`, else `bookmarks_outlined`, by swapping `icon:` itself (no `selectedIcon`); `isSelected` kept for semantics; id and tooltip as they are.
+- Saved views button: as today — glyph, `isSelected`, id and tooltip (Q); only its slot moves (O).
 - `CalendarOverflowMenu` gains an optional `VoidCallback? onListOptions`. Non-null: `FormMenuItemRow(icon: tune_rounded, label: l10n.overviewListOptions, identifier: SemanticsIds.overviewOptionsOpen)` first, then `PopupMenuDivider(height: AppTheme.menuDividerHeight)`. Null: today's menu. Only the Overview passes it.
 - List options sheet: Group [Order, Rows] · `FormSectionLabel(calendarFilterSectionAlsoShow)` · Group `trailingGap: false` [Holidays, Fasting]; 334 dp at en 1.0, 488 at de 2.0, 356 at ro 1.3. Still a live-apply sub-sheet with ✕ and an empty trailing slot, titled "List options". `categoryIds`, `onCategoriesChanged` and `partnerLook` leave it; a `bool missedOnly`, the filter's value, keeps today's dimming (`layersMuted = missedOnly && mode != year`). Order and Rows stay inert outside List mode.
 - Filters sheet: `CalendarFilterScope { calendar, overview }`, default `calendar`. `overview` omits the Also show label and its group (Holidays, Fasting, Money, All events in the day panel) and draws nothing else differently; the gap closes itself, the Events group's trailing gap being the one Also show had above Reset. 665 dp at en 1.0 — no scroll in the 717.6 clamp — 721 at ro 1.3, 1073 at de 2.0.
@@ -429,4 +427,4 @@ Lettered on from pass A's, so one letter names one decision. The designer also f
 - Retired with their controls, in the same slice: the ids `overview-categories` and `overview-missed-only` and their flow steps. A flow that taps `overview-options-open` taps `calendar-more` first.
 - Words: one new key, `filterOverview` — "Filter overview" / "Übersicht filtern" / "Filtrează sumarul". Id: `overviewFilterOpen` (`overview-filter-open`).
 
-For the `design-reviewer` after the build: the bar over en / de / ro × 1.0 / 1.3 / 2.0, linked and unlinked, light and dark (the title whole, the actions from x = 216, a shown view's glyph filled); the Overview's ⋮ open and the Calendar's unchanged; List options in List and Year mode with Missed only on and off; the scoped sheet at en 1.0 (665 ±1 dp, unscrolled) and de 2.0, a chip matched on narrowing axes only, Update and Save as new in both states; the Calendar's sheet and `show(sandbox: true)` pixel-identical; the badge in Year mode with Missed only alone — none, the funnel outlined.
+For the `design-reviewer` after the build: the bar over en / de / ro × 1.0 / 1.3 / 2.0, light and dark (the title whole, the actions from x = 216, the Saved views glyph as today); the Overview's ⋮ open and the Calendar's unchanged; List options in List and Year mode with Missed only on and off; the scoped sheet at en 1.0 (665 ±1 dp, unscrolled) and de 2.0, a chip matched on narrowing axes only, Update and Save as new in both states; the Calendar's sheet and `show(sandbox: true)` pixel-identical; the badge in Year mode with Missed only alone — none, the funnel outlined.
