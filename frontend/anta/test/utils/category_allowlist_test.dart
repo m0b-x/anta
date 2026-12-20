@@ -875,5 +875,80 @@ void main() {
         isFalse,
       );
     });
+
+    test("a Report's list written into a denylist shows the same categories "
+        "of mine and leaves the partner's part as it stood", () {
+      final reportLists = {
+        for (final list in lists) CategoryAllowlist.forReport(list),
+        {none},
+        {'c0', 'gone'},
+        {...mineIds},
+      };
+      for (final hidden in subsetsOf([...known, 'p2', 'gone'])) {
+        for (final list in reportLists) {
+          final written = CategoryAllowlist.hiddenWithReport(hidden, list)!;
+          final derived = CategoryAllowlist.forReportOfHidden(written)!;
+          for (final id in mineIds) {
+            expect(
+              CategoryAllowlist.admits(event(id), derived),
+              CategoryAllowlist.admits(event(id), list),
+              reason: '$hidden, $list, $id',
+            );
+          }
+          expect(
+            written.where((id) => !mineIds.contains(id)).toSet(),
+            hidden.where((id) => !mineIds.contains(id)).toSet(),
+            reason: '$hidden, $list',
+          );
+        }
+      }
+      expect(CategoryAllowlist.hiddenWithReport({'gym', 'p0'}, const {}), {
+        'p0',
+      });
+      expect(CategoryAllowlist.hiddenWithReport({'p1'}, {none}), {
+        ...mineIds,
+        'p1',
+      });
+    });
+
+    test('a list written with no category known claims nothing', () {
+      CalendarCategories.updatePartnerHidden(const {});
+      CalendarCategories.updateCache(const []);
+      expect(CategoryAllowlist.hiddenWithReport(const {}, const {}), isEmpty);
+      expect(CategoryAllowlist.hiddenWithReport(const {}, {'c0'}), isNull);
+      expect(CategoryAllowlist.hiddenWithReport({'gym'}, const {}), isNull);
+    });
+
+    test(
+      'An event of mine on an id no category holds: a linked Report leaves '
+      'it out while anything of mine is hidden, counts it when nothing is',
+      () {
+        final orphan = event('gone');
+        final hidesGym = CategoryAllowlist.hiddenWithReport(const {}, {
+          'other',
+          'c0',
+          'c-old',
+        })!;
+        expect(hidesGym, {'gym'});
+        expect(
+          CategoryAllowlist.admits(
+            orphan,
+            CategoryAllowlist.forReportOfHidden(hidesGym)!,
+          ),
+          isFalse,
+        );
+        final hidesNone = CategoryAllowlist.hiddenWithReport({
+          'gym',
+        }, const {})!;
+        expect(hidesNone, isEmpty);
+        expect(
+          CategoryAllowlist.admits(
+            orphan,
+            CategoryAllowlist.forReportOfHidden(hidesNone)!,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

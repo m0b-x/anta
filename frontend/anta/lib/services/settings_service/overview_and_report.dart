@@ -33,7 +33,54 @@ const List<String> _calendarReportKeys = [
   SettingsKeys.moneyCurrencySymbol,
   SettingsKeys.moneyCurrencySuffix,
   SettingsKeys.calendarViewLinks,
+  ..._filterGroupKeys,
 ];
+
+/// The rows a filter group's stored filter can be in (§4.2 of
+/// `docs/calendar-linked-views-roadmap.md`): the Calendar's, the Overview's,
+/// and the Overview's old allowlist, its filter while its row is absent.
+const List<String> _filterGroupKeys = [
+  SettingsKeys.calendarGridFilters,
+  SettingsKeys.calendarOverviewFilters,
+  SettingsKeys.calendarOverviewCategories,
+];
+
+/// The filter group the Report counts by under [links], or null while no
+/// filter link joins it. The owner's row decodes as the owner's own read
+/// does it: the Calendar's whole, the Overview's as it stores it.
+ReportFilterGroup? _decodeReportFilterGroup(
+  Map<String, String> values,
+  CalendarViewLinks links,
+) {
+  const report = CalendarViewPage.report;
+  if (links.filterGroupOf(report).length < 2) return null;
+  return _filterGroupOf(links.filterOwnerOf(report), values);
+}
+
+ReportFilterGroup _filterGroupOf(
+  CalendarViewPage owner,
+  Map<String, String> values,
+) {
+  if (owner == CalendarViewPage.calendar) {
+    return (
+      owner: owner,
+      filters: CalendarGridFilters.decode(
+        values[SettingsKeys.calendarGridFilters],
+      ),
+      legacyCategoryIds: const <String>{},
+    );
+  }
+  return (
+    owner: owner,
+    filters: switch (values[SettingsKeys.calendarOverviewFilters]) {
+      null => null,
+      final raw => CalendarGridFilters.decode(raw).overviewStored,
+    },
+    legacyCategoryIds: UpcomingAgendaFilters.decodeCategories(
+      values[SettingsKeys.calendarOverviewCategories] ?? '',
+    ),
+  );
+}
 
 const List<String> _calendarChecksKeys = [
   ..._calendarAppearanceKeys,
@@ -231,7 +278,9 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// the links between the calendar's pages, which the report configures
   /// [CalendarLinks] from, since it can be the first calendar surface of a
   /// process. [today] (date-only) is what a stored `thisWeek` or `thisMonth`
-  /// means.
+  /// means. `filterGroup` is the group the links put the Report in and its
+  /// owner's stored filter, read from the same row as the links; null while
+  /// no filter link joins the Report, which then counts by `categoryIds`.
   Future<
     ({
       OverviewPeriod period,
@@ -243,11 +292,15 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
       String currencySymbol,
       bool currencySuffix,
       CalendarViewLinks links,
+      ReportFilterGroup? filterGroup,
     })
   >
   getCalendarReportSettings({required DateTime today}) async {
     final values = await _db.userSettingsDao.getValuesFor(_calendarReportKeys);
     final appearance = _decodeCalendarAppearance(values);
+    final links = CalendarViewLinks.decode(
+      values[SettingsKeys.calendarViewLinks],
+    );
     return (
       period: _decodeReportPeriod(
         values[SettingsKeys.reportPeriod],
@@ -271,8 +324,54 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
         values[SettingsKeys.moneyCurrencySuffix],
         SettingsKeys.defaultMoneyCurrencySuffix,
       ),
-      links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
+      links: links,
+      filterGroup: _decodeReportFilterGroup(values, links),
     );
+  }
+
+  /// The tail of the filter group edits, so each one reads the row the
+  /// previous one wrote.
+  Future<void> _filterGroupEdits = Future<void>.value();
+
+  /// Writes the Report's [categoryIds] into the stored filter of the group
+  /// [owner] keeps — my part of its hidden set replaced
+  /// ([CategoryAllowlist.hiddenWithReport]), every other axis, the layers
+  /// and the partner's part as they stood; over the Overview's old list
+  /// converted while its row is absent — through the owner's own setter.
+  /// Answers the filter written, or null when nothing could be (no category
+  /// is known yet).
+  ///
+  /// The row is read here rather than taken from a page's copy, and the
+  /// edits run one after another, so two pages cannot interleave a read and
+  /// a write ([setCalendarSettingsSectionCollapsed]'s precedent).
+  Future<CalendarGridFilters?> setFilterGroupReportCategories(
+    CalendarViewPage owner,
+    Set<String> categoryIds,
+  ) {
+    final edit = _filterGroupEdits.then((_) async {
+      final stored = _filterGroupOf(
+        owner,
+        await _db.userSettingsDao.getValuesFor(_filterGroupKeys),
+      );
+      final filters = stored.filters;
+      final hidden =
+          filters?.hiddenCategoryIds ??
+          CategoryAllowlist.hiddenOf(stored.legacyCategoryIds);
+      if (hidden == null) return null;
+      final next = CategoryAllowlist.hiddenWithReport(hidden, categoryIds);
+      if (next == null) return null;
+      final written = (filters ?? const CalendarGridFilters()).copyWith(
+        hiddenCategoryIds: next,
+      );
+      if (owner == CalendarViewPage.calendar) {
+        await setCalendarGridFilters(written);
+        return written;
+      }
+      await setCalendarOverviewFilters(written);
+      return written.overviewStored;
+    });
+    _filterGroupEdits = edit.then<void>((_) {}, onError: (_) {});
+    return edit;
   }
 
   /// Stores [period] as [OverviewPeriod.encode] spells it, or clears the key

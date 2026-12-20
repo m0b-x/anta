@@ -11,6 +11,7 @@ import '../../database/database_lifecycle.dart';
 import '../../models/agenda_day_list.dart';
 import '../../models/calendar_appearance.dart';
 import '../../models/calendar_event.dart';
+import '../../models/calendar_grid_filters.dart';
 import '../../models/calendar_report.dart';
 import '../../models/calendar_view_page.dart';
 import '../../models/date_range.dart';
@@ -18,6 +19,7 @@ import '../../models/overview_period.dart';
 import '../../models/overview_view.dart';
 import '../../models/report_breakdown.dart';
 import '../../models/report_cards.dart';
+import '../../models/report_filter_group.dart';
 import '../../models/report_look.dart';
 import '../../models/report_period_choice.dart';
 import '../../services/calendar_report_service.dart';
@@ -108,6 +110,18 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
   /// placed on: placed again once the years are known ([_placeUnplaced]).
   ({DateTime day, OverviewPeriod period})? _unplaced;
   Set<String> _categoryIds = const {};
+
+  /// The filter group the links put the report in, with its owner's stored
+  /// filter as last read or written; null while no filter link joins it,
+  /// and the report counts by its own list. In a group the list is derived
+  /// from the owner's hidden set ([_deriveCategories]).
+  ReportFilterGroup? _filterGroup;
+
+  /// A list shown in a filter group that the owner's filter does not hold
+  /// yet — a pick's or a look's, until the write lands, which it cannot
+  /// before any category is known (a digest's tap as the process's first
+  /// calendar surface). No derive replaces it meanwhile ([_payOwed]).
+  Set<String>? _owed;
   ReportCards _cards = ReportCards.defaults;
   CalendarAppearance _appearance = const CalendarAppearance();
   MarkdownColorPalette _palette = MarkdownColorPalette.presets;
@@ -235,16 +249,23 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         await _fold(emit);
       case ReportCategoriesPicked(:final categoryIds):
         _categoryIds = categoryIds;
+        _oweToGroup(categoryIds);
         if (await _fold(emit)) {
           await _persist((s) => s.setCalendarReportCategories(categoryIds));
         }
       case ReportLookArrived(:final look):
-        final categoryIds = CategoryAllowlist.forReport(look.categoryIds);
+        // A look with no list leaves the one shown: the stored one, or in a
+        // filter group the derived one.
+        final looksAt = look.categoryIds;
+        final categoryIds = looksAt == null
+            ? _categoryIds
+            : CategoryAllowlist.forReport(looksAt);
         final categoriesChanged = !setEquals(categoryIds, _categoryIds);
         final period = look.period;
         // The look's list first: the years an adoption is clamped to are
-        // counted under it.
+        // counted under it. In a filter group it is a pick (D30).
         _categoryIds = categoryIds;
+        if (looksAt != null) _oweToGroup(categoryIds);
         // An arrival first, so the follower knows the unit the page then
         // stands on; a look's period, which wins over it, is a move (D25)
         // from there — otherwise a look onto the unit the page last told
@@ -402,7 +423,10 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       _currencySymbol = loaded.currencySymbol;
       _currencySuffix = loaded.currencySuffix;
       _period = _home = loaded.period;
-      _categoryIds = loaded.categoryIds;
+      // In a filter group the list is the group's, derived at the fold; the
+      // report's own stored list is not read then.
+      _filterGroup = loaded.filterGroup;
+      if (_filterGroup == null) _categoryIds = loaded.categoryIds;
       _cards = loaded.cards;
       CalendarLinks.configure(loaded.links);
     } catch (e, st) {
@@ -424,11 +448,14 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
         }
       }
       // The report's door: a list handed from the overview or a digest's tap
-      // keeps only the part the report can hold.
-      final categoryIds = _categoryIds = CategoryAllowlist.forReport(
-        look.categoryIds,
-      );
-      await _persist((s) => s.setCalendarReportCategories(categoryIds));
+      // keeps only the part the report can hold. In a filter group it is a
+      // pick (D30); a look with no list leaves the one there is.
+      final looksAt = look.categoryIds;
+      if (looksAt != null) {
+        final categoryIds = _categoryIds = CategoryAllowlist.forReport(looksAt);
+        await _persist((s) => s.setCalendarReportCategories(categoryIds));
+        _oweToGroup(categoryIds);
+      }
     }
     final current = _calendarBloc.state;
     if (current is CalendarPageLoaded) _calendar ??= current;
@@ -542,6 +569,10 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
       _currencySymbol = loaded.currencySymbol;
       _currencySuffix = loaded.currencySuffix;
       CalendarLinks.configure(loaded.links);
+      // The owner's row as it stands, a write made under a cover included;
+      // a link removed leaves the list shown as it is (D19).
+      _filterGroup = loaded.filterGroup;
+      if (_filterGroup == null) _owed = null;
     } catch (e, st) {
       debugPrint('[CalendarReportBloc] settings re-read failed: $e\n$st');
     }
@@ -554,6 +585,7 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
     // Awaited only after a switch: a first service still resolving must not
     // hold the resume; the first fold after it lands reads it.
     if (_followDatabaseSwitch()) await _viewsReady;
+    if (_owed != null) await _payOwed();
     final request = _request();
     if (request == null) {
       _recard(emit);
@@ -594,6 +626,70 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
     } catch (e, st) {
       debugPrint('[CalendarReportBloc] settings write failed: $e\n$st');
     }
+  }
+
+  /// Holds [categoryIds] — a pick's or a look's — for the owner's filter
+  /// while the report is in a filter group: the next fold writes it
+  /// ([_payOwed]) before it derives.
+  void _oweToGroup(Set<String> categoryIds) {
+    if (_filterGroup != null) _owed = categoryIds;
+  }
+
+  /// Writes [_owed] into the filter group's stored filter, through the
+  /// settings' serialised edit, and holds the filter written, so the next
+  /// derive answers the list. When the Calendar owns the group the written
+  /// filter goes to the app-wide bloc too, so the grid is right before any
+  /// page reads its settings again. While no category is known the edit
+  /// writes nothing and the list stays owed; a store that fails keeps it
+  /// owed and shown, as [_persist] keeps a pick.
+  ///
+  /// Awaited in the handler like every other write: events are handled one
+  /// at a time, so a [_reread] never lands between the edit's read and its
+  /// write.
+  Future<void> _payOwed() async {
+    final owed = _owed;
+    final group = _filterGroup;
+    final settings = _settings;
+    if (owed == null || group == null || settings == null) return;
+    final CalendarGridFilters? written;
+    try {
+      written = await settings.setFilterGroupReportCategories(
+        group.owner,
+        owed,
+      );
+    } catch (e, st) {
+      debugPrint('[CalendarReportBloc] filter group write failed: $e\n$st');
+      return;
+    }
+    if (written == null) return;
+    _owed = null;
+    _filterGroup = (
+      owner: group.owner,
+      filters: written,
+      legacyCategoryIds: group.legacyCategoryIds,
+    );
+    if (group.owner == CalendarViewPage.calendar) {
+      _calendarBloc.add(ChangeCalendarFilters(filters: written));
+    }
+  }
+
+  /// The report's list in a filter group: [CategoryAllowlist.forReportOfHidden]
+  /// the owner's hidden set (§4.4 of `docs/calendar-linked-views-roadmap.md`),
+  /// taken where a fold's request is built, so every read — open, return,
+  /// resume — and a catalogue change derive it again. An equal list keeps
+  /// the instance held: the years' memo and the fold key compare it. The
+  /// list held stays while one is owed, and while none can be derived — no
+  /// category is known yet.
+  void _deriveCategories() {
+    final group = _filterGroup;
+    if (group == null || _owed != null) return;
+    final hidden =
+        group.filters?.hiddenCategoryIds ??
+        CategoryAllowlist.hiddenOf(group.legacyCategoryIds);
+    if (hidden == null) return;
+    final derived = CategoryAllowlist.forReportOfHidden(hidden);
+    if (derived == null || setEquals(derived, _categoryIds)) return;
+    _categoryIds = derived;
   }
 
   /// What a pick of [picked] stores: a relative row (Last / Next week or
@@ -647,6 +743,10 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
   /// fold with a new home, and Today must follow it (D36.7). An equal state
   /// is dropped by emit.
   Future<bool> _fold(Emitter<ReportState> emit) async {
+    // Awaited only while a list is owed: with none — every fold of a report
+    // no filter link joins — the request is built in the caller's turn, as
+    // it was before there were links.
+    if (_owed != null) await _payOwed();
     final request = _request();
     if (request == null) return true;
     final last = _lastReport;
@@ -741,6 +841,7 @@ class CalendarReportBloc extends Bloc<ReportEvent, ReportState> {
     final calendar = _calendar;
     final period = _period;
     if (!_settingsLoaded || calendar == null || period == null) return null;
+    _deriveCategories();
     final years = _yearsFor(calendar);
     final (:span, :previousSpan) = CalendarReportService.spansOf(
       period,

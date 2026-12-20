@@ -206,6 +206,66 @@ void main() {
     });
   });
 
+  group('sameFilterGroup and the owner (§4.2, D26)', () {
+    test('a direct filter link: the Overview owns a group without the '
+        'Calendar', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(overview, report, filters: true),
+        ]),
+      );
+
+      expect(CalendarLinks.sharesFilters(report), true);
+      expect(CalendarLinks.sharesFilters(calendar), false);
+      expect(CalendarLinks.sameFilterGroup(overview, report), true);
+      expect(CalendarLinks.sameFilterGroup(report, overview), true);
+      expect(CalendarLinks.filterOwnerOf(report), overview);
+      expect(CalendarLinks.filterOwnerOf(calendar), isNull);
+    });
+
+    test('the chain Calendar ⇄ Overview ⇄ Report: the owner is the '
+        'Calendar', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, overview, filters: true),
+          CalendarViewLink(overview, report, filters: true),
+        ]),
+      );
+
+      expect(CalendarLinks.sameFilterGroup(calendar, report), true);
+      expect(CalendarLinks.filterOwnerOf(report), calendar);
+      expect(CalendarLinks.filterOwnerOf(overview), calendar);
+    });
+
+    test('a period-only link shares no filter, and No link stored shares '
+        'none', () {
+      expect(CalendarLinks.sameFilterGroup(overview, report), false);
+      expect(CalendarLinks.sameFilterGroup(report, report), false);
+
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(overview, report, period: true),
+        ]),
+      );
+
+      expect(CalendarLinks.sharesFilters(report), false);
+      expect(CalendarLinks.sameFilterGroup(overview, report), false);
+      expect(CalendarLinks.filterOwnerOf(report), isNull);
+    });
+
+    test('a reset drops the filter groups', () {
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(calendar, report, filters: true),
+        ]),
+      );
+      CalendarLinks.resetConfiguration();
+
+      expect(CalendarLinks.sharesFilters(report), false);
+      expect(CalendarLinks.filterOwnerOf(report), isNull);
+    });
+  });
+
   group('§4.8', () {
     test('No link stored: every page is as today; the facade is never '
         'moved', () {

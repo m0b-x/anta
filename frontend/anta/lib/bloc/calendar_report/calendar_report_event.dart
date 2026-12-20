@@ -17,7 +17,8 @@ sealed class ReportEvent extends Equatable {
 /// calendar has loaded. [look] is the overview's period and allowlist when
 /// its view menu opened the report (D35), and wins over the stored ones and
 /// over a date moved on a linked page; a look with no period leaves the
-/// period to the report and the link.
+/// period to the report and the link, one with no categories the list —
+/// its stored one, or its filter group's.
 final class ReportOpened extends ReportEvent {
   final ReportLook? look;
 
@@ -86,7 +87,8 @@ final class ReportCategoriesPicked extends ReportEvent {
 /// a digest's look — the allowlist persists as a pick would, the period is a
 /// look and writes nothing, so a period the user kept survives the tap. The
 /// look's period is a move on a linked page (D25); a look with none leaves
-/// the period and the home as they stand.
+/// the period and the home as they stand, and one with no categories the
+/// list. In a filter group the categories are a pick (D30).
 final class ReportLookArrived extends ReportEvent {
   final ReportLook look;
 

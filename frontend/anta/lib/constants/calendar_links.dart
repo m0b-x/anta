@@ -35,6 +35,10 @@ abstract final class CalendarLinks {
   /// [CalendarViewPage] order — the key its date is kept under.
   static Map<CalendarViewPage, CalendarViewPage> _periodGroup = const {};
 
+  /// Each filter-linked page's group owner ([CalendarViewLinks.filterOwnerOf]):
+  /// a group has one owner, so it also names the group.
+  static Map<CalendarViewPage, CalendarViewPage> _filterOwner = const {};
+
   static final Map<CalendarViewPage, ({DateTime? date, int stamp})> _dates = {};
 
   /// Never reset, the epoch's moves included: a stamp names one move for
@@ -68,6 +72,11 @@ abstract final class CalendarLinks {
     }
     _periodGroup = Map.unmodifiable(groups);
     _sharesPeriod = Set.unmodifiable(groups.keys);
+    _filterOwner = Map.unmodifiable({
+      for (final page in CalendarViewPage.values)
+        if (links.filterGroupOf(page).length > 1)
+          page: links.filterOwnerOf(page),
+    });
     _dates.clear();
     _epoch++;
   }
@@ -86,6 +95,7 @@ abstract final class CalendarLinks {
     _links = CalendarViewLinks.none;
     _periodGroup = const {};
     _sharesPeriod = const {};
+    _filterOwner = const {};
     _dates.clear();
     _epoch++;
   }
@@ -102,6 +112,22 @@ abstract final class CalendarLinks {
     final group = _periodGroup[a];
     return group != null && group == _periodGroup[b];
   }
+
+  /// Whether a filter link joins [page] to another page.
+  static bool sharesFilters(CalendarViewPage page) =>
+      _filterOwner.containsKey(page);
+
+  /// The page whose stored filter is [page]'s group's (§4.2): the Calendar
+  /// when it is in the group, otherwise the Overview; null while no filter
+  /// link joins [page].
+  static CalendarViewPage? filterOwnerOf(CalendarViewPage page) =>
+      _filterOwner[page];
+
+  /// Whether one filter group holds both [a] and [b], a chain of links
+  /// included: the Overview's switch then hands the Report no categories,
+  /// since the Report already counts the group's (D26).
+  static bool sameFilterGroup(CalendarViewPage a, CalendarViewPage b) =>
+      sharesFilters(a) && filterOwnerOf(a) == filterOwnerOf(b);
 
   /// The date [page]'s period group shares, date-only UTC; null means
   /// today and follows the clock — the date nobody moved, or one a Today or

@@ -1044,9 +1044,64 @@ void main() {
           .widget<CalendarReportPage>(find.byType(CalendarReportPage))
           .look;
       expect(look?.categoryIds, {CategoryAllowlist.noCategory});
-      expect(CategoryAllowlist.forReport(look!.categoryIds), {
+      expect(CategoryAllowlist.forReport(look!.categoryIds!), {
         CategoryAllowlist.noCategory,
       });
+    });
+
+    testWidgets('D26: inside a filter group the switch hands the Report no '
+        'categories, a chain included; the period is still handed', (
+      tester,
+    ) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.overview,
+          filters: true,
+        ),
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.report,
+          filters: true,
+        ),
+      ]);
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarOverviewFilters,
+          const CalendarGridFilters(hiddenCategoryIds: {'gym'}).encode(),
+        ),
+      );
+      await pumpPage(tester);
+      await OverviewRobot(tester).selectMode(AgendaDayListMode.month);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look, isNotNull);
+      expect(look!.categoryIds, isNull);
+      expect(look.period, OverviewMonthPeriod(today.year, today.month));
+    });
+
+    testWidgets('outside a filter group — the Overview linked to the Calendar '
+        'alone — the switch hands its list', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.overview,
+          filters: true,
+        ),
+      ]);
+      await tester.runAsync(() => storeLegacyCategories('mobility'));
+      await pumpPage(tester);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      await open(tester, SemanticsIds.calendarReportOpen);
+      final look = tester
+          .widget<CalendarReportPage>(find.byType(CalendarReportPage))
+          .look;
+      expect(look?.categoryIds, {'mobility'});
     });
 
     testWidgets('D26: unlinked by their period — a filters-only link, a '

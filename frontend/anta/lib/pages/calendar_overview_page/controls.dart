@@ -224,25 +224,24 @@ mixin _OverviewControls on _OverviewLinkedDate {
   /// and the Report's own list — a held list as it stands, otherwise
   /// [CategoryAllowlist.forReportOfHidden] the hidden set, never a list
   /// that speaks of a partner's part, which the Report would read as every
-  /// category of mine. No look at all while no category is known and the
-  /// hidden set holds anything: the Report then opens on its own.
+  /// category of mine. No list when the two share a filter, since the
+  /// Report counts its group's (D26), nor while no category is known and
+  /// the hidden set holds anything; a look with neither part is no look,
+  /// and the Report then opens on its own.
   ReportLook? get _reportLook {
-    final categoryIds =
-        _heldList ??
-        CategoryAllowlist.forReportOfHidden(_filter.hiddenCategoryIds);
-    if (categoryIds == null) return null;
-    return (
-      period:
-          CalendarLinks.samePeriodGroup(
-            CalendarViewPage.overview,
-            CalendarViewPage.report,
-          )
-          ? null
-          : _mode == AgendaDayListMode.month
-          ? OverviewMonthPeriod(_month.year, _month.month)
-          : _shownPeriod,
-      categoryIds: categoryIds,
-    );
+    const overview = CalendarViewPage.overview;
+    const report = CalendarViewPage.report;
+    final categoryIds = CalendarLinks.sameFilterGroup(overview, report)
+        ? null
+        : _heldList ??
+              CategoryAllowlist.forReportOfHidden(_filter.hiddenCategoryIds);
+    final period = CalendarLinks.samePeriodGroup(overview, report)
+        ? null
+        : _mode == AgendaDayListMode.month
+        ? OverviewMonthPeriod(_month.year, _month.month)
+        : _shownPeriod;
+    if (period == null && categoryIds == null) return null;
+    return (period: period, categoryIds: categoryIds);
   }
 
   void _openOptions() {

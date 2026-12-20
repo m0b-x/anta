@@ -813,7 +813,7 @@ void main() {
     }
 
     testWidgets('nothing is in use, both buttons wait, the switch hands the '
-        'Report no look', (tester) async {
+        'Report its period with no categories', (tester) async {
       final robot = await openUnknown(tester);
 
       expect(robot.shows('Leg day'), isFalse);
@@ -822,7 +822,10 @@ void main() {
       expect(robot.optionsEnabled, isFalse);
       expect(robot.viewsEnabled, isFalse);
       expect(robot.viewsSelected, isFalse);
-      expect(await lookHandedToReport(tester), isNull);
+      final look = await lookHandedToReport(tester);
+      expect(look, isNotNull);
+      expect(look!.period, isNotNull);
+      expect(look.categoryIds, isNull);
     });
 
     testWidgets('once the catalogue arrives the buttons are live and a view '

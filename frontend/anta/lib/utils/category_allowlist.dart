@@ -409,4 +409,35 @@ abstract final class CategoryAllowlist {
     };
     return shown.isEmpty ? const {noCategory} : shown;
   }
+
+  /// The denylist [hidden] with my part replaced by what the Report's [list]
+  /// leaves out — how a Report in a filter group writes its pick into the
+  /// group's stored filter (§4.4 of `docs/calendar-linked-views-roadmap.md`).
+  /// My part is every category of mine, an archived one included, that
+  /// [list] does not tick: none for a list that filters nothing, every one
+  /// for [noCategory]. Every other id of [hidden] — the partner's part, an id
+  /// no category holds — stays as it stood: the Report never lists them.
+  /// [forReportOfHidden] of the answer shows the categories of mine [list]
+  /// shows.
+  ///
+  /// Null while no category is known and either set holds anything: which
+  /// ids of [hidden] are mine, and which [list] ticks, cannot be told then.
+  static Set<String>? hiddenWithReport(Set<String> hidden, Set<String> list) {
+    final known = _known;
+    if (known.isEmpty) {
+      return hidden.isEmpty && list.isEmpty ? const <String>{} : null;
+    }
+    final mine = [
+      for (final c in known)
+        if (!c.fromPartner) c,
+    ];
+    final mineIds = {for (final c in mine) c.id};
+    return {
+      for (final id in hidden)
+        if (!mineIds.contains(id)) id,
+      if (list.isNotEmpty)
+        for (final c in mine)
+          if (!ticks(list, c)) c.id,
+    };
+  }
 }
