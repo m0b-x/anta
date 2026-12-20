@@ -101,6 +101,22 @@ void main() {
     expect(CalendarLinks.epoch, epoch);
   });
 
+  test('the Checks statement reads the links and leaves the facade '
+      'alone', () async {
+    expect(
+      (await settings.getCalendarChecksSettings()).links,
+      CalendarViewLinks.none,
+    );
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarViewLinks,
+      links.encode(),
+    );
+    final epoch = CalendarLinks.epoch;
+
+    expect((await settings.getCalendarChecksSettings()).links, links);
+    expect(CalendarLinks.epoch, epoch);
+  });
+
   test('No link stored: SettingsService.reset leaves the epoch alone', () {
     final epoch = CalendarLinks.epoch;
 

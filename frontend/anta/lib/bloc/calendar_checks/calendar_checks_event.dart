@@ -89,6 +89,15 @@ final class ChecksResumed extends ChecksEvent {
   const ChecksResumed();
 }
 
+/// The Checks page itself is in front again — its own resume or a route
+/// above it popped — after its settings were asked again: the moment it
+/// adopts a date moved on a linked page (`docs/calendar-linked-views-roadmap.md`
+/// §4.3). A check's page or the editor asking for the list under them never
+/// sends this.
+final class ChecksRevealed extends ChecksEvent {
+  const ChecksRevealed();
+}
+
 /// The editor handed [check] back (AM): one with no id is created, any
 /// other is written in place. [done] answers once, with whether the store
 /// took it — `false` for a refusal or a failure, never an error — so the

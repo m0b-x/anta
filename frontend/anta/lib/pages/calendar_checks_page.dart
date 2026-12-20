@@ -355,8 +355,10 @@ class _ChecksViewState extends State<_ChecksView>
     _rowMarks.value++;
   }
 
-  /// Back in front ([CalendarChecksBloc.askAgain]).
-  void _askAgain() => context.read<CalendarChecksBloc>().askAgain();
+  /// Back in front ([CalendarChecksBloc.askAgain]), this page itself, so it
+  /// also adopts a date moved on a linked page.
+  void _askAgain() =>
+      context.read<CalendarChecksBloc>().askAgain(revealed: true);
 
   void _blur() => FocusManager.instance.primaryFocus?.unfocus();
 

@@ -38,6 +38,7 @@ const List<String> _calendarChecksKeys = [
   ..._calendarAppearanceKeys,
   SettingsKeys.checksScale,
   SettingsKeys.hapticFeedback,
+  SettingsKeys.calendarViewLinks,
 ];
 
 /// The Checks page's stored scale; absent, or a name a later version wrote,
@@ -275,9 +276,16 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
 
   /// What the Checks page reads before it lists, in one statement: its
   /// scale, the calendar's appearance — whose week start places a week
-  /// timeframe — and the haptic switch its picks obey.
+  /// timeframe — the haptic switch its picks obey, and the links between the
+  /// calendar's pages, which Checks configures [CalendarLinks] from, since it
+  /// can be the first calendar surface of a process.
   Future<
-    ({CheckScale scale, CalendarAppearance appearance, bool hapticFeedback})
+    ({
+      CheckScale scale,
+      CalendarAppearance appearance,
+      bool hapticFeedback,
+      CalendarViewLinks links,
+    })
   >
   getCalendarChecksSettings() async {
     final values = await _db.userSettingsDao.getValuesFor(_calendarChecksKeys);
@@ -288,6 +296,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
         values[SettingsKeys.hapticFeedback],
         SettingsKeys.defaultHapticFeedback,
       ),
+      links: CalendarViewLinks.decode(values[SettingsKeys.calendarViewLinks]),
     );
   }
 

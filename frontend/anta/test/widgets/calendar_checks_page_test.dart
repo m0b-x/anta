@@ -18,6 +18,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_check_metrics.dart';
 import 'package:anta/constants/calendar_checks.dart';
+import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/report_metrics.dart';
@@ -36,6 +37,7 @@ import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/calendar_check_report.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/pages/calendar_check_detail_page.dart';
@@ -1186,6 +1188,112 @@ void main() {
       expect(page, findsNothing);
       expect(byId(SemanticsIds.checksRow('weekly')), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    group('a linked period (linked views §4.3)', () {
+      /// Links the Calendar and Checks in the stored row the page reads, and
+      /// returns the Calendar's side, arrived; the facade is reset after.
+      Future<LinkedDateFollower> linkCalendar(WidgetTester tester) async {
+        CalendarLinks.resetConfiguration();
+        addTearDown(CalendarLinks.resetConfiguration);
+        await tester.runAsync(
+          () => db.userSettingsDao.setValue(
+            SettingsKeys.calendarViewLinks,
+            CalendarViewLinks.of([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.checks,
+                period: true,
+              ),
+            ]).encode(),
+          ),
+        );
+        return LinkedDateFollower(CalendarViewPage.calendar, clock: () => now);
+      }
+
+      CheckTimeframe shownBy(CalendarChecksBloc checks) =>
+          (checks.state as ChecksReady).timeframe;
+
+      final thisWeek = CheckTimeframe.holding(
+        CheckScale.week,
+        DateTime.utc(2026, 12, 7),
+        weekStart: DateTime.monday,
+      );
+      // September 2026's day 7, a Monday: where a move to September puts the
+      // group's date (D21).
+      final septemberWeek = CheckTimeframe.holding(
+        CheckScale.week,
+        DateTime.utc(2026, 9, 7),
+        weekStart: DateTime.monday,
+      );
+
+      void moveToSeptember(LinkedDateFollower grid) => grid
+        ..arrive()
+        ..shows(
+          DateTime.utc(2026, 12, 1),
+          DateTime.utc(2026, 12, 31),
+          arrival: true,
+        )
+        ..shows(DateTime.utc(2026, 9, 1), DateTime.utc(2026, 9, 30));
+
+      testWidgets('revealed after a move elsewhere: the page\'s own return '
+          'adopts the date', (tester) async {
+        final grid = await linkCalendar(tester);
+        seed([check('weekly')]);
+        await open(tester);
+        final checks = checksOf(tester);
+        expect(shownBy(checks), thisWeek);
+
+        unawaited(
+          AppNavigator.navigatorKey.currentState!.push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('over')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        moveToSeptember(grid);
+        AppNavigator.navigatorKey.currentState!.pop();
+        await settle(tester);
+        await tester.pumpAndSettle();
+
+        expect(shownBy(checks), septemberWeek);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a check\'s page covering the list asks again without '
+          'adopting; the list adopts once it is in front', (tester) async {
+        final grid = await linkCalendar(tester);
+        seed([check('weekly')]);
+        await open(tester);
+        final checks = checksOf(tester);
+        await tester.tap(byId(SemanticsIds.checksRow('weekly')));
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+
+        moveToSeptember(grid);
+        // A route over the check's page pops: that page asks again.
+        unawaited(
+          AppNavigator.navigatorKey.currentState!.push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('over')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        AppNavigator.navigatorKey.currentState!.pop();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarCheckDetailPage), findsOneWidget);
+        expect(shownBy(checks), thisWeek);
+
+        AppNavigator.navigatorKey.currentState!.pop();
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(shownBy(checks), septemberWeek);
+        expect(tester.takeException(), isNull);
+      });
     });
 
     testWidgets('a row that needs its editor is a button that opens the '
