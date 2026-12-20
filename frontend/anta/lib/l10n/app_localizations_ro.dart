@@ -15246,4 +15246,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String linkRemoveConfirmBody(String pair) {
     return '$pair nu mai sunt legate. Fiecare pagină păstrează ce arată acum.';
   }
+
+  @override
+  String calendarViewLinkedCaption(String parts) {
+    return 'Legată · $parts';
+  }
 }

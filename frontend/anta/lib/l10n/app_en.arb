@@ -18202,5 +18202,15 @@
         "example": "Calendar and Overview"
       }
     }
+  },
+  "calendarViewLinkedCaption": "Linked · {parts}",
+  "@calendarViewLinkedCaption": {
+    "description": "Second line of a page's row in the calendar's view menu while that page shares a part with the current one",
+    "placeholders": {
+      "parts": {
+        "type": "String",
+        "example": "Filters · Period"
+      }
+    }
   }
 }

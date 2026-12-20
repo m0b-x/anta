@@ -106,7 +106,8 @@ class CalendarLinkSheet extends StatefulWidget {
     );
   }
 
-  /// A page's name — the view menu's word for it.
+  /// A page's name, the one definition: the view menu's title and rows read
+  /// it too, so a link never names a page otherwise than the menu does.
   static String pageLabel(AppLocalizations l10n, CalendarViewPage page) =>
       switch (page) {
         CalendarViewPage.calendar => l10n.calendar,
@@ -115,7 +116,7 @@ class CalendarLinkSheet extends StatefulWidget {
         CalendarViewPage.checks => l10n.calendarChecks,
       };
 
-  /// A page's glyph — the view menu's.
+  /// A page's glyph, the one definition the view menu's rows read too.
   static IconData pageIcon(CalendarViewPage page) => switch (page) {
     CalendarViewPage.calendar => Icons.calendar_month_rounded,
     CalendarViewPage.overview => Icons.grid_view_rounded,

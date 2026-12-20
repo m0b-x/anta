@@ -13,13 +13,17 @@ import 'package:anta/bloc/import_export/import_export_bloc.dart';
 import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/bloc/import_export/import_export_state.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
+import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
+import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
@@ -237,6 +241,39 @@ void main() {
     await tester.tap(id(SemanticsIds.calendarFormatMonth));
     await deliver(tester);
     expect(format(), CalendarFormat.month);
+  });
+
+  testWidgets('linked, the menu captions the Overview and opens Linked views '
+      '(linked views §10.4)', (tester) async {
+    CalendarLinks.resetConfiguration();
+    addTearDown(CalendarLinks.resetConfiguration);
+    await tester.runAsync(
+      () => testDb.userSettingsDao.setValue(
+        SettingsKeys.calendarViewLinks,
+        CalendarViewLinks.of([
+          CalendarViewLink(
+            CalendarViewPage.calendar,
+            CalendarViewPage.overview,
+            period: true,
+          ),
+        ]).encode(),
+      ),
+    );
+    await pumpCalendar(tester);
+    await deliver(tester);
+
+    await open(tester, SemanticsIds.calendarViewMenu);
+    expect(
+      find.descendant(
+        of: id(SemanticsIds.calendarOverviewOpen),
+        matching: find.text('Linked · Period'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(id(SemanticsIds.calendarViewLinkedViews));
+    await deliver(tester);
+    expect(find.byType(CalendarLinkedViewsPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the menu checks a format the grid took some other way', (

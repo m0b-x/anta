@@ -3894,5 +3894,6 @@
   "linkSheetNoFilters": "Fără filtre",
   "linkSheetRemove": "Elimină legătura",
   "linkRemoveConfirmTitle": "Elimini această legătură?",
-  "linkRemoveConfirmBody": "{pair} nu mai sunt legate. Fiecare pagină păstrează ce arată acum."
+  "linkRemoveConfirmBody": "{pair} nu mai sunt legate. Fiecare pagină păstrează ce arată acum.",
+  "calendarViewLinkedCaption": "Legată · {parts}"
 }

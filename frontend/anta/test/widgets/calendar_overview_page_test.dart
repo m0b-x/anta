@@ -44,6 +44,7 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/overview_list_options.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/recurrence_rule.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/pages/calendar_overview_page.dart';
 import 'package:anta/pages/calendar_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
@@ -989,6 +990,30 @@ void main() {
       expect(look, isNotNull);
       expect(look!.period, isNull);
       expect(look.categoryIds, {'mobility'});
+    });
+
+    testWidgets('linked, the menu captions the Calendar and opens Linked '
+        'views (linked views §10.4)', (tester) async {
+      await storeLinks(tester, [
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.calendar,
+          filters: true,
+        ),
+      ]);
+      await pumpPage(tester);
+
+      await open(tester, SemanticsIds.calendarViewMenu);
+      expect(
+        find.descendant(
+          of: id(SemanticsIds.calendarViewCalendar),
+          matching: find.text('Linked · Filters'),
+        ),
+        findsOneWidget,
+      );
+      await open(tester, SemanticsIds.calendarViewLinkedViews);
+      expect(find.byType(CalendarLinkedViewsPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the switch to the Report hands the list the hidden set '

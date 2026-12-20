@@ -21520,6 +21520,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{pair} stop sharing. Each page keeps what it shows now.'**
   String linkRemoveConfirmBody(String pair);
+
+  /// Second line of a page's row in the calendar's view menu while that page shares a part with the current one
+  ///
+  /// In en, this message translates to:
+  /// **'Linked · {parts}'**
+  String calendarViewLinkedCaption(String parts);
 }
 
 class _AppLocalizationsDelegate

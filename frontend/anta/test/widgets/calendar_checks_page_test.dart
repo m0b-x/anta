@@ -42,6 +42,7 @@ import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/pages/calendar_check_detail_page.dart';
 import 'package:anta/pages/calendar_checks_page.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
@@ -644,6 +645,38 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CalendarChecksPage), findsNothing);
       expect(find.text('stub calendarOverview'), findsOneWidget);
+    });
+
+    testWidgets('linked, the menu captions the Report and opens Linked views '
+        '(linked views §10.4)', (tester) async {
+      CalendarLinks.resetConfiguration();
+      addTearDown(CalendarLinks.resetConfiguration);
+      await tester.runAsync(
+        () => db.userSettingsDao.setValue(
+          SettingsKeys.calendarViewLinks,
+          CalendarViewLinks.of([
+            CalendarViewLink(
+              CalendarViewPage.report,
+              CalendarViewPage.checks,
+              period: true,
+            ),
+          ]).encode(),
+        ),
+      );
+      await open(tester);
+      await tester.tap(byId(SemanticsIds.calendarViewMenu));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: byId(SemanticsIds.calendarReportOpen),
+          matching: find.text('Linked · Period'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(byId(SemanticsIds.calendarViewLinkedViews));
+      await settle(tester);
+      expect(find.byType(CalendarLinkedViewsPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

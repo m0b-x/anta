@@ -640,6 +640,9 @@ abstract final class SemanticsIds {
   static const String calendarFormatTwoWeeks = 'calendar-format-two-weeks';
   static const String calendarFormatWeek = 'calendar-format-week';
 
+  /// The view menu's Linked views row, there only while the page is linked.
+  static const String calendarViewLinkedViews = 'calendar-view-linked-views';
+
   /// The ⋮ menu of the calendar and the overview, and its rows.
   static const String calendarMore = 'calendar-more';
   static const String calendarAlertsOpen = 'calendar-alerts-open';

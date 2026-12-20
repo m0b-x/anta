@@ -13,6 +13,7 @@ import '../bloc/import_export/import_export_state.dart';
 import '../constants/analytics_metrics.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
+import '../constants/calendar_links.dart';
 import '../constants/category_kinds.dart';
 import '../constants/event_alerts.dart';
 import '../constants/report_metrics.dart';
@@ -692,6 +693,8 @@ class _ReportViewState extends State<_ReportView>
       title: CalendarViewMenu(
         page: CalendarViewPage.report,
         onPageSelected: _switchPage,
+        links: () => CalendarLinks.links,
+        onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
       ),
       toolbarHeight: AppBarMetrics.toolbarHeight,
       iconTheme: IconThemeData(

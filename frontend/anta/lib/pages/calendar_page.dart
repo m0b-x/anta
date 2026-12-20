@@ -315,6 +315,8 @@ class _CalendarViewState extends _CalendarViewBase
                 ),
                 _ => AppNavigator.switchToCalendarOverview(context),
               },
+              links: () => CalendarLinks.links,
+              onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
               format: _formatOf(state),
               onFormatSelected: !_isLoaded(state)
                   ? null

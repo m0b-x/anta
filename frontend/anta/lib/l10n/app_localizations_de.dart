@@ -14899,4 +14899,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String linkRemoveConfirmBody(String pair) {
     return '$pair sind nicht mehr verknüpft. Jede Seite behält, was sie gerade zeigt.';
   }
+
+  @override
+  String calendarViewLinkedCaption(String parts) {
+    return 'Verknüpft · $parts';
+  }
 }

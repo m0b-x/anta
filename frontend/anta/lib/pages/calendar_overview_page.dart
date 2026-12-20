@@ -289,6 +289,8 @@ class _CalendarOverviewPageState extends _OverviewState
           ),
           _ => AppNavigator.switchToCalendar(context),
         },
+        links: () => CalendarLinks.links,
+        onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
       ),
       toolbarHeight: AppBarMetrics.toolbarHeight,
       // The leading glyph and the actions take their size and colour from

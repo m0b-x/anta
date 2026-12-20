@@ -15,6 +15,7 @@ import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/calendar_check_metrics.dart';
+import '../constants/calendar_links.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../controllers/calendar_export_controller.dart';
@@ -609,6 +610,8 @@ class _ChecksViewState extends State<_ChecksView>
       title: CalendarViewMenu(
         page: CalendarViewPage.checks,
         onPageSelected: _switchPage,
+        links: () => CalendarLinks.links,
+        onLinkedViews: () => AppNavigator.toCalendarLinkedViews(context),
       ),
       toolbarHeight: AppBarMetrics.toolbarHeight,
       iconTheme: IconThemeData(

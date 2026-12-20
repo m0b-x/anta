@@ -5019,5 +5019,6 @@
   "linkSheetNoFilters": "Keine Filter",
   "linkSheetRemove": "Verknüpfung entfernen",
   "linkRemoveConfirmTitle": "Diese Verknüpfung entfernen?",
-  "linkRemoveConfirmBody": "{pair} sind nicht mehr verknüpft. Jede Seite behält, was sie gerade zeigt."
+  "linkRemoveConfirmBody": "{pair} sind nicht mehr verknüpft. Jede Seite behält, was sie gerade zeigt.",
+  "calendarViewLinkedCaption": "Verknüpft · {parts}"
 }

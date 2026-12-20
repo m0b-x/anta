@@ -10,7 +10,9 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/calendar_view_links.dart';
 import 'package:anta/widgets/calendar_header_menus.dart';
+import 'package:anta/widgets/form_menu_item.dart';
 
 /// The calendar's header menus (`docs/calendar-header-roadmap.md`): the view
 /// menu behind the title and the ⋮ menu, as the calendar and the overview
@@ -790,6 +792,358 @@ void main() {
         await tester.tap(weekRow);
         await tester.pumpAndSettle();
         expect(picked, [CalendarFormat.week]);
+      });
+    }
+  });
+
+  group('linked pages (docs/calendar-linked-views-roadmap.md §10.4)', () {
+    late final linkedViewsRow = find.bySemanticsIdentifier(
+      SemanticsIds.calendarViewLinkedViews,
+    );
+    final items = find.byWidgetPredicate((w) => w is PopupMenuItem);
+
+    Widget linkedTitle({
+      CalendarViewPage page = CalendarViewPage.calendar,
+      CalendarViewLinks Function()? links,
+      VoidCallback? onLinkedViews,
+      ValueChanged<CalendarViewPage>? onPage,
+    }) {
+      final grid = page == CalendarViewPage.calendar;
+      return CalendarViewMenu(
+        page: page,
+        onPageSelected: onPage ?? (_) {},
+        format: grid ? CalendarFormat.month : null,
+        onFormatSelected: grid ? (_) {} : null,
+        links: links,
+        onLinkedViews: onLinkedViews ?? () {},
+      );
+    }
+
+    CalendarViewLinks linksOf(List<CalendarViewLink> links) =>
+        CalendarViewLinks.of(links);
+
+    Finder captionIn(Finder row, String caption) =>
+        find.descendant(of: row, matching: find.text(caption));
+
+    Finder anyCaption() => find.textContaining('Linked ·');
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.tapAt(const Offset(5, 500));
+      await tester.pumpAndSettle();
+    }
+
+    for (final page in CalendarViewPage.values) {
+      testWidgets('no link touching the page draws today\'s menu entry for '
+          'entry (${page.name})', (tester) async {
+        // A link between the two pages this one is not is stored, and
+        // still leaves this page's menu as it was.
+        final others = linksOf([
+          if (page.index < CalendarViewPage.report.index)
+            CalendarViewLink(
+              CalendarViewPage.report,
+              CalendarViewPage.checks,
+              period: true,
+            )
+          else
+            CalendarViewLink(
+              CalendarViewPage.calendar,
+              CalendarViewPage.overview,
+              filters: true,
+            ),
+        ]);
+        await tester.pumpWidget(host(title: linkedTitle(page: page)));
+        await open(tester, title);
+        final today = [
+          for (final element in items.evaluate())
+            (element.widget as PopupMenuItem).child.runtimeType,
+        ];
+        final dividers = find.byType(PopupMenuDivider).evaluate().length;
+        await close(tester);
+
+        await tester.pumpWidget(
+          host(
+            title: linkedTitle(page: page, links: () => others),
+          ),
+        );
+        await open(tester, title);
+        expect([
+          for (final element in items.evaluate())
+            (element.widget as PopupMenuItem).child.runtimeType,
+        ], today);
+        expect(find.byType(PopupMenuDivider), findsNWidgets(dividers));
+        expect(linkedViewsRow, findsNothing);
+        expect(anyCaption(), findsNothing);
+      });
+    }
+
+    testWidgets('a filter link captions the other page with Filters; the '
+        'current page stays plain', (tester) async {
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            page: CalendarViewPage.overview,
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.overview,
+                filters: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(captionIn(calendarRow, 'Linked · Filters'), findsOneWidget);
+      expect(anyCaption(), findsOneWidget);
+      expect(linkedViewsRow, findsOneWidget);
+    });
+
+    testWidgets('a period link captions with Period, both parts with both', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            page: CalendarViewPage.report,
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.report,
+                CalendarViewPage.checks,
+                period: true,
+              ),
+              CalendarViewLink(
+                CalendarViewPage.overview,
+                CalendarViewPage.report,
+                filters: true,
+                period: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(captionIn(checksRow, 'Linked · Period'), findsOneWidget);
+      expect(
+        captionIn(overviewRow, 'Linked · Filters · Period'),
+        findsOneWidget,
+      );
+      // The Overview shares a period with Checks through the Report, so on
+      // the Report it is Checks' row that says Period, and the Calendar,
+      // joined to nobody, is plain.
+      expect(anyCaption(), findsNWidgets(2));
+      expect(captionIn(reportRow, 'Linked'), findsNothing);
+    });
+
+    testWidgets('a chain counts: with Calendar–Overview and Overview–Report '
+        'sharing the period, the Report is captioned on the Calendar', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.overview,
+                period: true,
+              ),
+              CalendarViewLink(
+                CalendarViewPage.overview,
+                CalendarViewPage.report,
+                period: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(captionIn(overviewRow, 'Linked · Period'), findsOneWidget);
+      expect(captionIn(reportRow, 'Linked · Period'), findsOneWidget);
+      expect(
+        anyCaption(),
+        findsNWidgets(2),
+        reason:
+            'Checks and the Calendar '
+            'stay plain',
+      );
+    });
+
+    testWidgets('on the Calendar Linked views sits between the pages and the '
+        'formats, each group behind its divider', (tester) async {
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.checks,
+                period: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(find.byType(PopupMenuDivider), findsNWidgets(2));
+      final row = tester.getRect(linkedViewsRow);
+      expect(row.top, greaterThan(tester.getRect(checksRow).bottom));
+      expect(row.bottom, lessThan(tester.getRect(monthRow).top));
+      expect(
+        find.descendant(
+          of: linkedViewsRow,
+          matching: find.byIcon(Icons.link_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Linked views'), findsOneWidget);
+    });
+
+    testWidgets('Linked views calls its callback, never onPageSelected', (
+      tester,
+    ) async {
+      var opened = 0;
+      final picked = <CalendarViewPage>[];
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            page: CalendarViewPage.checks,
+            onPage: picked.add,
+            onLinkedViews: () => opened++,
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.report,
+                CalendarViewPage.checks,
+                period: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await open(tester, title);
+      await tester.tap(linkedViewsRow);
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(picked, isEmpty);
+      expect(linkedViewsRow, findsNothing, reason: 'the menu closed');
+    });
+
+    testWidgets('the menu reads the links as it opens, with no rebuild of the '
+        'title between two opens', (tester) async {
+      var stored = CalendarViewLinks.none;
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            page: CalendarViewPage.overview,
+            links: () => stored,
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(linkedViewsRow, findsNothing);
+      expect(anyCaption(), findsNothing);
+      await close(tester);
+
+      // What coming back from Linked views does: the stored links change
+      // and nothing rebuilds the bar.
+      stored = linksOf([
+        CalendarViewLink(
+          CalendarViewPage.overview,
+          CalendarViewPage.report,
+          filters: true,
+        ),
+      ]);
+      await open(tester, title);
+      expect(captionIn(reportRow, 'Linked · Filters'), findsOneWidget);
+      expect(linkedViewsRow, findsOneWidget);
+      await close(tester);
+
+      stored = CalendarViewLinks.none;
+      await open(tester, title);
+      expect(linkedViewsRow, findsNothing, reason: 'decision D');
+      expect(anyCaption(), findsNothing);
+    });
+
+    testWidgets('a linked title is the unlinked one: size, label, value, '
+        'hint and no glyph', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(host(title: linkedTitle()));
+      final size = tester.getSize(title);
+      final data = dataOf(tester, title);
+
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.overview,
+                filters: true,
+                period: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      final linked = dataOf(tester, title);
+      expect(tester.getSize(title), size);
+      expect(linked.label, data.label);
+      expect(linked.value, data.value);
+      expect(linked.hint, data.hint);
+      expect(linked.tooltip, data.tooltip);
+      expect(find.byIcon(Icons.link_rounded), findsNothing);
+      handle.dispose();
+    });
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('every page linked fits a 360-wide screen at text scale 2.0 '
+          '(${locale.languageCode})', (tester) async {
+        const screen = Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = screen;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          host(
+            locale: locale,
+            title: linkedTitle(
+              links: () => linksOf([
+                CalendarViewLink(
+                  CalendarViewPage.calendar,
+                  CalendarViewPage.overview,
+                  filters: true,
+                  period: true,
+                ),
+                CalendarViewLink(
+                  CalendarViewPage.calendar,
+                  CalendarViewPage.report,
+                  period: true,
+                ),
+                CalendarViewLink(
+                  CalendarViewPage.calendar,
+                  CalendarViewPage.checks,
+                  period: true,
+                ),
+              ]),
+            ),
+          ),
+        );
+        await open(tester, title);
+        expect(tester.takeException(), isNull);
+        expect(items, findsNWidgets(8));
+        for (final element in items.evaluate()) {
+          final rect = tester.getRect(find.byWidget(element.widget));
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(screen.width));
+        }
+        for (final paragraph in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byType(FormMenuItemRow),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          expect(paragraph.didExceedMaxLines, isFalse);
+        }
       });
     }
   });

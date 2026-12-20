@@ -14800,4 +14800,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String linkRemoveConfirmBody(String pair) {
     return '$pair stop sharing. Each page keeps what it shows now.';
   }
+
+  @override
+  String calendarViewLinkedCaption(String parts) {
+    return 'Linked · $parts';
+  }
 }

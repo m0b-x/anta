@@ -20,6 +20,7 @@ import 'package:anta/bloc/import_export/import_export_event.dart';
 import 'package:anta/constants/alert_constants.dart';
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/category_kinds.dart';
 import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/event_digests.dart';
@@ -43,6 +44,9 @@ import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/models/report_breakdown.dart';
 import 'package:anta/models/report_cards.dart';
 import 'package:anta/models/report_detail.dart';
+import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/models/calendar_view_page.dart';
+import 'package:anta/pages/calendar_linked_views_page.dart';
 import 'package:anta/pages/calendar_report_detail_page.dart';
 import 'package:anta/pages/calendar_report_page.dart';
 import 'package:anta/repositories/folder_repository.dart';
@@ -339,6 +343,49 @@ void main() {
       await tester.tap(robot.byId(SemanticsIds.calendarViewMenu));
       await tester.pumpAndSettle();
       expect(robot.byId(SemanticsIds.calendarReportOpen), findsOneWidget);
+    });
+
+    testWidgets('linked, the menu captions the Overview and opens Linked '
+        'views (linked views §10.4)', (tester) async {
+      CalendarLinks.resetConfiguration();
+      addTearDown(CalendarLinks.resetConfiguration);
+      // Drift answers on real time: the Linked views page reads its links
+      // from the database.
+      Future<void> settle() async {
+        for (var i = 0; i < 14; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+      }
+
+      final robot = await open(tester);
+      // Published as the settings writer publishes a stored link, after the
+      // page opened: a stored row would hold the report's own read of a
+      // linked look under this suite's fake clock.
+      CalendarLinks.configure(
+        CalendarViewLinks.of([
+          CalendarViewLink(
+            CalendarViewPage.overview,
+            CalendarViewPage.report,
+            period: true,
+          ),
+        ]),
+      );
+      await tester.tap(robot.byId(SemanticsIds.calendarViewMenu));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: robot.byId(SemanticsIds.calendarOverviewOpen),
+          matching: find.text('Linked · Period'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(robot.byId(SemanticsIds.calendarViewLinkedViews));
+      await settle();
+      expect(find.byType(CalendarLinkedViewsPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the badge counts the categories while narrowed, and shows '
