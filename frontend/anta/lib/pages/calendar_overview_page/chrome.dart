@@ -9,16 +9,20 @@ const double _chipRowHeight = FormMetrics.bodyTop + FormMetrics.chipTapTarget;
 /// chips, the Search row and Back's ladder, the totals and the list's
 /// period band.
 mixin _OverviewChrome on _OverviewData {
-  /// Badged by the restrictions alone — Missed only and the categories
-  /// allowlist — as the calendar's filter button is: Order and Rows
-  /// re-present the same entries, and a badge means something is hidden.
+  /// Badged by the restrictions alone — Missed only and each narrowing axis
+  /// of the filter, the categories once however many are hidden — as the
+  /// calendar's filter button is: Order and Rows re-present the same
+  /// entries, and a badge means something is hidden.
   Widget _buildOptionsButton(AppLocalizations l10n) {
     // Missed only narrows the list and month mode's rows; year mode's tiles
-    // ignore it, so there it hides nothing (review 10). The allowlist
-    // narrows every mode, the tiles included.
+    // ignore it, so there it hides nothing (review 10). The filter narrows
+    // every mode, the tiles included, and so does a list held for the
+    // catalogue, which stands in for the hidden set.
+    final held = _heldList;
     final restrictions =
         (_options.missedOnly && _mode != AgendaDayListMode.year ? 1 : 0) +
-        (CategoryAllowlist.filtersNothing(_categoryIds) ? 0 : 1);
+        _filter.narrowingCount +
+        (held == null || CategoryAllowlist.filtersNothing(held) ? 0 : 1);
     return AutomationId(
       identifier: SemanticsIds.overviewOptionsOpen,
       child: IconButton(

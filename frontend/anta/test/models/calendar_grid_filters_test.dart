@@ -604,4 +604,65 @@ void main() {
       expect(next.hiddenCategoryIds, {'gym'});
     });
   });
+
+  group('what another page takes of the filter', () {
+    const everyField = CalendarGridFilters(
+      hiddenCategoryIds: {'gym'},
+      priorities: {1},
+      eventType: AgendaEventType.recurring,
+      timing: CalendarEventTiming.timed,
+      trackedOnly: true,
+      linkedNotesOnly: true,
+      moneyOnly: true,
+      withDescriptionOnly: true,
+      countedOnly: true,
+      missedOnly: true,
+      hideEnded: true,
+      showHolidays: false,
+      showFasting: false,
+      showMoney: false,
+      panelShowsAll: true,
+    );
+    const narrowing = CalendarGridFilters(
+      hiddenCategoryIds: {'gym'},
+      priorities: {1},
+      eventType: AgendaEventType.recurring,
+      timing: CalendarEventTiming.timed,
+      trackedOnly: true,
+      linkedNotesOnly: true,
+      moneyOnly: true,
+      withDescriptionOnly: true,
+      countedOnly: true,
+      missedOnly: true,
+      hideEnded: true,
+    );
+
+    test('the narrowing axes turn the layers on and the panel switch off', () {
+      expect(everyField.narrowingAxes, narrowing);
+    });
+
+    test('the narrowing count leaves out a layer that is off', () {
+      expect(everyField.narrowingCount, 11);
+      expect(everyField.activeCount, CalendarGridFilters.axisCount);
+      expect(const CalendarGridFilters(showHolidays: false).narrowingCount, 0);
+    });
+
+    test('the Overview stores the narrowing axes without Missed only', () {
+      expect(everyField.overviewStored, narrowing.copyWith(missedOnly: false));
+    });
+
+    test('a saved view keeps the stored form without the categories', () {
+      expect(
+        everyField.savedViewAxes,
+        narrowing.copyWith(missedOnly: false, hiddenCategoryIds: const {}),
+      );
+      expect(everyField.savedViewAxes.narrowingCount, 9);
+    });
+
+    test('the filter off is the filter off in every form', () {
+      expect(CalendarGridFilters.none.narrowingAxes, CalendarGridFilters.none);
+      expect(CalendarGridFilters.none.overviewStored, CalendarGridFilters.none);
+      expect(CalendarGridFilters.none.savedViewAxes, CalendarGridFilters.none);
+    });
+  });
 }

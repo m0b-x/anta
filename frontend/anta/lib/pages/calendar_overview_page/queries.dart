@@ -4,10 +4,12 @@ part of '../calendar_overview_page.dart';
 /// search, the per-category tallies, what a day lists and which rows a mode
 /// shows.
 mixin _OverviewQueries on _OverviewState {
-  /// Localized category labels for the search, re-resolved when the catalog
-  /// or the locale moves. A partner's shown categories join, a hidden one
-  /// never: hiding bumps no revision, so the shown list's identity is
-  /// compared too.
+  /// [_shownList] and the localized category labels for the search,
+  /// re-derived when the catalog, the filter (which clears
+  /// [_categoryRevision]) or the locale moves. A partner's shown categories
+  /// join, a hidden one never: hiding bumps no revision, so the shown list's
+  /// identity is compared too. Answers whether the catalogue moved, which is
+  /// also when a [_heldList] can be converted.
   bool _refreshCategoryLabels() {
     final l10n = _l10n;
     if (l10n == null) return false;
@@ -19,8 +21,10 @@ mixin _OverviewQueries on _OverviewState {
     }
     _categoryRevision = revision;
     _categoryPartnerShown = partner;
+    _shownList =
+        _heldList ?? CategoryAllowlist.ofHidden(_filter.hiddenCategoryIds);
     _categoryLabels = {
-      for (final category in CalendarCategories.visiblePlus(_categoryIds))
+      for (final category in CalendarCategories.visiblePlus(_shownList))
         category.id: CalendarCategories.labelOf(category, l10n),
       for (final category in partner)
         category.id: CalendarCategories.labelOf(category, l10n),

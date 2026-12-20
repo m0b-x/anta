@@ -269,6 +269,14 @@ class SettingsKeys {
   static const String calendarOverviewCategories =
       'calendar_overview_categories';
 
+  /// The calendar overview page's own filter, in `CalendarGridFilters.encode`'s
+  /// grammar: the narrowing axes alone, never Missed only (D28 of
+  /// `docs/calendar-linked-views-roadmap.md`), and the literal `{}` once
+  /// cleared, so the row is never empty once written. Replaces
+  /// [calendarOverviewCategories], which is read once for the conversion
+  /// while this is absent and never written again.
+  static const String calendarOverviewFilters = 'calendar_overview_filters';
+
   /// Which presentation the calendar overview page was left in
   /// (`AgendaDayListMode` name). Parsed with a forward-compatible fallback to
   /// [defaultCalendarOverviewMode].

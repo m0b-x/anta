@@ -106,8 +106,9 @@ mixin _OverviewRowActions on _OverviewYears {
     );
   }
 
+  /// A category's colour only while no other category's rows can show.
   Color _tileColor(ColorScheme colorScheme) {
-    if (CategoryAllowlist.soleTicked(_categoryIds) case final category?) {
+    if (CategoryAllowlist.soleTicked(_shownList) case final category?) {
       return category.color;
     }
     return _appearance.accentOr(colorScheme.primary);

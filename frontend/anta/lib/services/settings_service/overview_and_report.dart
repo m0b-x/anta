@@ -3,6 +3,7 @@ part of '../settings_service.dart';
 const List<String> _calendarOverviewKeys = [
   ..._calendarAppearanceKeys,
   SettingsKeys.calendarOverviewCategories,
+  SettingsKeys.calendarOverviewFilters,
   SettingsKeys.calendarOverviewMode,
   SettingsKeys.calendarOverviewPeriod,
   SettingsKeys.calendarOverviewOrder,
@@ -90,11 +91,16 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// calendar page ever has; the links between the calendar's pages ride
   /// along for the same reason, for `CalendarLinks`. [today] (date-only,
   /// defaulting to the wall clock's) is what a stored `thisYear` means.
+  /// `filters` is null only while its row is absent — the old allowlist,
+  /// `legacyCategoryIds`, is then still to be converted; an empty or
+  /// unreadable row is no filter. The old list is read for that conversion
+  /// alone and never written (§5.3 of `docs/calendar-linked-views-roadmap.md`).
   Future<
     ({
       CalendarAppearance appearance,
       MarkdownColorPalette palette,
-      Set<String> categoryIds,
+      Set<String> legacyCategoryIds,
+      CalendarGridFilters? filters,
       AgendaDayListMode mode,
       OverviewPeriod period,
       OverviewListOptions listOptions,
@@ -114,9 +120,13 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     return (
       appearance: _decodeCalendarAppearance(values),
       palette: _decodeColorPalette(values[SettingsKeys.markdownCustomColors]),
-      categoryIds: UpcomingAgendaFilters.decodeCategories(
+      legacyCategoryIds: UpcomingAgendaFilters.decodeCategories(
         values[SettingsKeys.calendarOverviewCategories] ?? '',
       ),
+      filters: switch (values[SettingsKeys.calendarOverviewFilters]) {
+        null => null,
+        final raw => CalendarGridFilters.decode(raw).overviewStored,
+      },
       mode: AgendaDayListMode.fromName(
         values[SettingsKeys.calendarOverviewMode] ??
             SettingsKeys.defaultCalendarOverviewMode,
@@ -171,10 +181,16 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     );
   }
 
-  Future<void> setCalendarOverviewCategories(Set<String> ids) async {
+  /// Stores [filters] as the Overview keeps them
+  /// ([CalendarGridFilters.overviewStored]), and the literal `{}` when
+  /// nothing narrows: once written the row is never empty, so no store that
+  /// drops an empty value can turn "cleared" back into "absent" and bring
+  /// the old allowlist back.
+  Future<void> setCalendarOverviewFilters(CalendarGridFilters filters) async {
+    final encoded = filters.overviewStored.encode();
     await _db.userSettingsDao.setValue(
-      SettingsKeys.calendarOverviewCategories,
-      UpcomingAgendaFilters.encodeCategories(ids),
+      SettingsKeys.calendarOverviewFilters,
+      encoded.isEmpty ? '{}' : encoded,
     );
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/utils/category_allowlist.dart';
 
 /// The truth table of D29 (§16.3 of `docs/cloud-share-surfaces-roadmap.md`):
@@ -660,6 +661,192 @@ void main() {
         isTrue,
       );
       expect(CategoryAllowlist.admits(event('c-old'), {mine, theirs}), true);
+    });
+  });
+
+  group('a list and a denylist', () {
+    const none = CategoryAllowlist.noCategory;
+    final today = DateTime.utc(2027, 3, 4);
+
+    /// Mine: Other and Gym (built-ins), c0, and the archived c-old.
+    /// Theirs: p0 and p1 shown, p2 hidden on this phone.
+    void seedKnown({bool partner = true}) {
+      CalendarCategories.updateCache([
+        category('other', isBuiltIn: true),
+        category('gym', isBuiltIn: true),
+        category('c0'),
+        category('c-old', isHidden: true),
+        if (partner) ...[
+          category('p0', fromPartner: true),
+          category('p1', fromPartner: true),
+          category('p2', fromPartner: true),
+        ],
+      ]);
+      CalendarCategories.updatePartnerHidden(partner ? {'p2'} : const {});
+    }
+
+    const mineIds = ['other', 'gym', 'c0', 'c-old'];
+    const known = [...mineIds, 'p0', 'p1'];
+
+    List<Set<String>> subsetsOf(List<String> ids) => [
+      for (var mask = 0; mask < 1 << ids.length; mask++)
+        {
+          for (var i = 0; i < ids.length; i++)
+            if (mask & (1 << i) != 0) ids[i],
+        },
+    ];
+
+    /// What a picker can store.
+    final lists = <Set<String>>[
+      {},
+      {'c0'},
+      {'c0', 'gym'},
+      {mine},
+      {mine, 'p0'},
+      {'c0', theirs},
+      {'c0', 'c-old'},
+      {'gym', 'p1'},
+      {'c0', 'p2'},
+      {mine, theirs},
+    ];
+
+    /// An event of every known category with the category it draws under:
+    /// mine, mine archived, the partner's under a category of theirs, the
+    /// partner's under a built-in of mine, and the partner's drawn as Other.
+    final allEvents = [
+      for (final id in mineIds) (drawn: id, event: event(id)),
+      (drawn: 'p0', event: event('p0', fromPartner: true)),
+      (drawn: 'p1', event: event('p1', fromPartner: true)),
+      (drawn: 'gym', event: event('gym', fromPartner: true)),
+      (drawn: 'other', event: event('p-unshared', fromPartner: true)),
+    ];
+
+    setUp(seedKnown);
+
+    test('the denylist of the list of every subset is that subset', () {
+      for (final hidden in subsetsOf(known)) {
+        expect(
+          CategoryAllowlist.hiddenOf(CategoryAllowlist.ofHidden(hidden)),
+          hidden,
+          reason: '$hidden',
+        );
+      }
+    });
+
+    test('the grid over hiddenOf a list admits what the list admits', () {
+      for (final list in lists) {
+        final hidden = CategoryAllowlist.hiddenOf(list);
+        expect(hidden, isNotNull, reason: '$list');
+        final grid = CalendarGridFilters(hiddenCategoryIds: hidden!);
+        for (final entry in allEvents) {
+          expect(
+            grid.allows(entry.event, todayUtc: today),
+            CategoryAllowlist.admits(entry.event, list),
+            reason: '$list, ${entry.event.id}',
+          );
+        }
+      }
+    });
+
+    test('ofHidden admits what the denylist shows', () {
+      for (final hidden in subsetsOf(known)) {
+        final list = CategoryAllowlist.ofHidden(hidden);
+        for (final entry in allEvents) {
+          expect(
+            CategoryAllowlist.admits(entry.event, list),
+            !hidden.contains(entry.drawn),
+            reason: '$hidden, ${entry.event.id}',
+          );
+        }
+      }
+    });
+
+    test('each group is its entry where none of it is hidden', () {
+      expect(CategoryAllowlist.ofHidden(const {}), isEmpty);
+      expect(CategoryAllowlist.ofHidden({'p2', 'gone'}), isEmpty);
+      expect(CategoryAllowlist.ofHidden({'p0'}), {mine, 'p1'});
+      expect(CategoryAllowlist.ofHidden({'c-old'}), {
+        'other',
+        'gym',
+        'c0',
+        theirs,
+      });
+      expect(CategoryAllowlist.hiddenOf({mine}), {'p0', 'p1'});
+      expect(CategoryAllowlist.hiddenOf({'c0'}), {
+        'other',
+        'gym',
+        'c-old',
+        'p0',
+        'p1',
+      });
+    });
+
+    test('an archived category stays shown until it is hidden', () {
+      expect(CategoryAllowlist.hiddenOf({'c0', 'c-old', theirs}), {
+        'other',
+        'gym',
+      });
+      expect(CategoryAllowlist.ofHidden({'gym'}), contains('c-old'));
+    });
+
+    test('an account that never paired writes no entry', () {
+      seedKnown(partner: false);
+      for (final hidden in subsetsOf(mineIds)) {
+        final list = CategoryAllowlist.ofHidden(hidden);
+        expect(list.any(CategoryAllowlist.isEntry), isFalse, reason: '$hidden');
+        expect(CategoryAllowlist.hiddenOf(list), hidden, reason: '$hidden');
+      }
+    });
+
+    test(
+      'everything hidden is the list of no category, kept by the report',
+      () {
+        final list = CategoryAllowlist.ofHidden(known.toSet());
+        expect(list, {none});
+        expect(CategoryAllowlist.isEntry(none), isFalse);
+        expect(CategoryAllowlist.hiddenOf(list), known.toSet());
+        expect(CategoryAllowlist.forReport(list), {none});
+        for (final entry in allEvents) {
+          expect(CategoryAllowlist.admits(entry.event, list), isFalse);
+        }
+
+        seedKnown(partner: false);
+        expect(CategoryAllowlist.ofHidden(mineIds.toSet()), {none});
+      },
+    );
+
+    test('with no category known nothing is claimed', () {
+      CalendarCategories.updatePartnerHidden(const {});
+      CalendarCategories.updateCache(const []);
+      expect(CategoryAllowlist.hiddenOf(const {}), isEmpty);
+      expect(CategoryAllowlist.hiddenOf({'c0'}), isNull);
+      expect(CategoryAllowlist.hiddenOf({mine}), isNull);
+      expect(CategoryAllowlist.ofHidden({'c0'}), isEmpty);
+    });
+
+    test('the accepted difference (§4.8): an event of mine on an id no '
+        'category holds is decided by its stored id in a list and by Other '
+        'on the grid', () {
+      final orphan = event('gone');
+      final list = {'gone'};
+      final grid = CalendarGridFilters(
+        hiddenCategoryIds: CategoryAllowlist.hiddenOf(list)!,
+      );
+      expect(CategoryAllowlist.admits(orphan, list), isTrue);
+      expect(grid.allows(orphan, todayUtc: today), isFalse);
+
+      final hidesOther = CategoryAllowlist.ofHidden({'other'});
+      expect(CategoryAllowlist.admits(orphan, hidesOther), isFalse);
+      expect(
+        const CalendarGridFilters(
+          hiddenCategoryIds: {'gym'},
+        ).allows(orphan, todayUtc: today),
+        isTrue,
+      );
+      expect(
+        CategoryAllowlist.admits(orphan, CategoryAllowlist.ofHidden({'gym'})),
+        isFalse,
+      );
     });
   });
 }

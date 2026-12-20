@@ -41,6 +41,14 @@ abstract final class CategoryAllowlist {
   /// after the pick included.
   static const String partnerEntry = '*partner';
 
+  /// The list that admits no event: what [ofHidden] writes when every known
+  /// category is hidden, which a list of ids cannot otherwise say — empty
+  /// admits everything. No category can hold an id that starts with `*`, so
+  /// every reader, an older build's included, matches no event by it. Not an
+  /// entry ([isEntry]): [forReport] keeps it, and a report over it counts
+  /// nothing.
+  static const String noCategory = '*none';
+
   static bool isEntry(String id) => id == mineEntry || id == partnerEntry;
 
   /// Whether [event] is on the partner's side of an allowlist: theirs, and
@@ -311,4 +319,60 @@ abstract final class CategoryAllowlist {
   /// counted nothing.
   static Set<String> forDigest(DigestCadence cadence, Set<String> ids) =>
       cadence.isReport ? forReport(ids) : ids;
+
+  /// Every category a list or a denylist can speak of here: all of mine, an
+  /// archived one included, and the partner's shown ones. A partner's
+  /// category hidden on this phone has no events here to show or to hide.
+  static List<CalendarCategory> get _known => [
+    for (final c in CalendarCategories.all)
+      if (!c.fromPartner) c,
+    ...CalendarCategories.partnerShown,
+  ];
+
+  /// The denylist (`CalendarGridFilters.hiddenCategoryIds`) that shows
+  /// exactly what [ids] ticks now — the Calendar's rule taken over at this
+  /// moment (D9 of `docs/calendar-linked-views-roadmap.md`), so a category
+  /// made later shows until it is hidden. Every known category [ids] does
+  /// not tick is hidden, an archived one of mine included: the list never
+  /// admitted its events.
+  ///
+  /// Null while no category is known and [ids] holds anything: nothing is
+  /// claimed then, and a denylist made from an empty catalogue would hide
+  /// nothing and be stored as that.
+  static Set<String>? hiddenOf(Set<String> ids) {
+    if (filtersNothing(ids)) return const <String>{};
+    final known = _known;
+    if (known.isEmpty) return null;
+    return {
+      for (final category in known)
+        if (!ticks(ids, category)) category.id,
+    };
+  }
+
+  /// The list that admits what the denylist [hidden] shows — [hiddenOf]'s
+  /// inverse over the known categories, for the surfaces that still store a
+  /// list (a saved view, the Report). Each group is its entry where none of
+  /// it is hidden, else its ids that are not, an archived one of mine
+  /// included (the grid shows it until it is hidden). The partner's group is
+  /// written only while a category of theirs is known, so an account that
+  /// never paired writes the plain list it always did; a list that would
+  /// tick nothing is [noCategory].
+  static Set<String> ofHidden(Set<String> hidden) {
+    final known = _known;
+    if (!known.any((c) => hidden.contains(c.id))) return const <String>{};
+    final mine = [
+      for (final c in known)
+        if (!c.fromPartner) c.id,
+    ];
+    final theirs = [for (final c in CalendarCategories.partnerShown) c.id];
+    Iterable<String> part(List<String> group, String entry) =>
+        group.any(hidden.contains)
+        ? group.where((id) => !hidden.contains(id))
+        : [entry];
+    final list = {
+      ...part(mine, mineEntry),
+      if (CalendarCategories.partner.isNotEmpty) ...part(theirs, partnerEntry),
+    };
+    return list.isEmpty ? const {noCategory} : list;
+  }
 }

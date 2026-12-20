@@ -161,6 +161,7 @@ class _OverviewViewSheetState extends State<OverviewViewSheet> {
     widget.current.period,
     widget.current.options,
     widget.current.categoryIds,
+    otherAxes: widget.current.otherAxes,
     today: widget.today,
     weekStart: widget.weekStart,
   );
@@ -259,6 +260,7 @@ class _OverviewViewSheetState extends State<OverviewViewSheet> {
       period: current.period,
       options: current.options,
       categoryIds: current.categoryIds,
+      otherAxes: current.otherAxes,
     );
     if (!mounted) return;
     if (saved == null) {
@@ -327,6 +329,7 @@ class _OverviewViewSheetState extends State<OverviewViewSheet> {
         period: current.period,
         options: current.options,
         categoryIds: current.categoryIds,
+        otherAxes: current.otherAxes.savedViewAxes,
       ),
     );
     if (!mounted) return;

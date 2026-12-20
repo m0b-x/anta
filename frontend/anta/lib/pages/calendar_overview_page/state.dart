@@ -42,7 +42,34 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
     partnerLook: () => _partnerLook,
   );
 
-  Set<String> _categoryIds = const {};
+  /// What the page narrows by — the narrowing axes alone, in the form it
+  /// stores ([CalendarGridFilters.overviewStored]): never a layer, the panel
+  /// switch or Missed only, which stays [OverviewListOptions.missedOnly].
+  /// Its hidden set is empty while [_heldList] stands in for it.
+  CalendarGridFilters _filter = CalendarGridFilters.none;
+
+  /// An allowlist handed to the page before any category was known, which
+  /// no denylist can say yet ([CategoryAllowlist.hiddenOf]): the scan
+  /// narrows by it as the page always did, nothing is stored, and it is
+  /// converted once the catalogue arrives ([_take]). Null otherwise.
+  Set<String>? _heldList;
+
+  /// The filter's categories as a list — [_heldList], or the list that
+  /// shows what the hidden set shows ([CategoryAllowlist.ofHidden]) — for
+  /// every reader that still speaks lists: the options sheet, the saved
+  /// views, the Report, the tiles' colour and the search's labels. Derived
+  /// with the labels ([_refreshCategoryLabels]), when the filter or the
+  /// catalogue moves.
+  Set<String> _shownList = const {};
+
+  /// The tail of this page's own filter writes, and a count of its own
+  /// filter changes. A return reads the stored row back — a sync or a
+  /// restore can have written it — and a store is several statements long:
+  /// the read waits for the tail, so it never finds a row this page is still
+  /// writing, and a filter changed while the read was out stands, since the
+  /// row read is then the older one.
+  Future<void> _filterWrites = Future<void>.value();
+  int _filterChanges = 0;
   AgendaDayListMode _mode = AgendaDayListMode.year;
 
   /// Whether the shown month was opened from a year tile (the overview
@@ -147,8 +174,17 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
 
   List<CalendarEvent>? _events;
 
-  /// The loaded events by id: the query's post-filter asks the matcher about
-  /// an entry's event.
+  /// [_events] narrowed by [_filter] when the store was last built — what
+  /// the store scans and the years span. Narrowed once per store, never per
+  /// month; with no filter it is [_events] itself.
+  List<CalendarEvent> _narrowed = const [];
+
+  /// The money ledger's revision [_narrowed] was taken under, which Money
+  /// only reads: a move of it marks the store stale at the next catch-up.
+  int? _narrowedLedger;
+
+  /// The loaded events by id, every one of them: the query's post-filter
+  /// asks the matcher about an entry's event.
   Map<String, CalendarEvent> _eventsById = const {};
 
   /// What of the last adopted state the store was resolved from. A state
@@ -268,7 +304,7 @@ abstract class _OverviewState extends State<CalendarOverviewPage>
   /// resolved as a bucket and is counted from its entries.
   final Map<int, Map<String, int>> _markedKept = {};
 
-  /// Every day with an occurrence in the allowlist per month key, a bit per
+  /// Every day with an occurrence the filter shows per month key, a bit per
   /// day, hidden missed ones included (D32): under the hidden display such a
   /// day lists nothing in the bucket, yet it is still a day to pick and
   /// mark. Folded as [_resolve] scans, so it lives as long as [_store].

@@ -14,6 +14,7 @@ import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/agenda_day_list_mode.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
+import 'package:anta/models/calendar_grid_filters.dart';
 import 'package:anta/models/day_bar.dart';
 import 'package:anta/models/overview_period.dart';
 import 'package:anta/models/recurrence_rule.dart';
@@ -281,11 +282,9 @@ void main() {
     );
   });
 
-  /// The allowlist narrows the overview's scan by the stored category id,
-  /// so a partner's own category the options sheet now offers keeps its
-  /// events listed, and one left out drops them, as one of mine would.
-  testWidgets('an allowlist holding one of a partner\'s own categories lists '
-      'its events and no other category\'s', (tester) async {
+  /// Two of the partner's own categories, each with an event this month
+  /// beside my Leg day, and the list over this month.
+  Future<OverviewRobot> openWithPartnerCategories(WidgetTester tester) async {
     CalendarCategories.updateCache([
       ...CalendarCategories.all,
       for (final (id, name) in const [
@@ -307,9 +306,6 @@ void main() {
       once('p3', 'Ward round', 12, categoryId: 'p-night', fromPartner: true),
       once('p4', 'Reformer', 14, categoryId: 'p-pilates', fromPartner: true),
     ]);
-    final settings = await SettingsService.getInstance();
-    await settings.setCalendarOverviewCategories({'p-night'});
-
     final robot = OverviewRobot(tester);
     await robot.open(
       bloc: bloc,
@@ -319,10 +315,38 @@ void main() {
       surface: const Size(412, 915),
     );
     await robot.finishResolving();
+    return robot;
+  }
+
+  /// An old allowlist holding one of a partner's own categories, converted
+  /// on the first read (D9): every other known category is hidden, so the
+  /// list shows what the allowlist showed.
+  testWidgets('an allowlist holding one of a partner\'s own categories lists '
+      'its events and no other category\'s', (tester) async {
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarOverviewCategories,
+      'p-night',
+    );
+
+    final robot = await openWithPartnerCategories(tester);
 
     expect(robot.shows('Ward round'), isTrue);
     expect(robot.shows('Reformer'), isFalse);
     expect(robot.shows('Leg day'), isFalse);
+  });
+
+  testWidgets("A partner's categories in the hidden set: their rows leave the "
+      'Overview as they leave the grid', (tester) async {
+    await db.userSettingsDao.setValue(
+      SettingsKeys.calendarOverviewFilters,
+      const CalendarGridFilters(hiddenCategoryIds: {'p-night'}).encode(),
+    );
+
+    final robot = await openWithPartnerCategories(tester);
+
+    expect(robot.shows('Ward round'), isFalse);
+    expect(robot.shows('Reformer'), isTrue);
+    expect(robot.shows('Leg day'), isTrue);
   });
 
   testWidgets('Years mode for someone who never paired counts as before', (

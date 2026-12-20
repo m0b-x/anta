@@ -226,7 +226,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
         initial: _options,
         mode: _mode,
         onChanged: _setOptions,
-        categoryIds: _categoryIds,
+        categoryIds: _shownList,
         onCategoriesChanged: _onCategoriesChanged,
         partnerLook: _partnerLook,
       ),
@@ -282,15 +282,79 @@ mixin _OverviewControls on _OverviewLinkedDate {
   }
 
   /// The options sheet's Categories row (D22 · A): a new allowlist, already
-  /// collapsed to empty when it covers every offered category.
+  /// collapsed to empty when it covers every offered category. It replaces
+  /// the filter's hidden set alone; the other axes stay.
   void _onCategoriesChanged(Set<String> next) {
     if (!mounted) return;
-    _categoryIds = next;
+    if (_takeList(next)) _rebuild();
+  }
+
+  /// The one way an allowlist reaches the filter — the options sheet's
+  /// answer, a saved view applied, a digest's look served, the old list read
+  /// after the upgrade. Its hidden set is [CategoryAllowlist.hiddenOf] the
+  /// list at this moment's catalogue (D9: converted once, so a category made
+  /// later shows), beside [otherAxes] — the filter's own when null — and the
+  /// filter is stored when it changed, or always with [storeAlways].
+  ///
+  /// While no category is known the list is held instead ([_heldList]): the
+  /// scan narrows by it as it always did, nothing is stored, and [_take]
+  /// converts it once the catalogue arrives — never a frame of unfiltered
+  /// rows, never a denylist made from an empty catalogue. Answers whether
+  /// what the page narrows by changed, which marks the store stale.
+  bool _takeList(
+    Set<String> list, {
+    CalendarGridFilters? otherAxes,
+    bool storeAlways = false,
+  }) {
+    final hidden = CategoryAllowlist.hiddenOf(list);
+    final held = hidden == null ? list : null;
+    final next = (otherAxes ?? _filter).overviewStored.copyWith(
+      hiddenCategoryIds: hidden ?? const {},
+    );
+    final changed = next != _filter || !setEquals(held, _heldList);
+    _heldList = held;
+    _filter = next;
+    if (changed) {
+      _filterChanges++;
+      _filterMoved();
+    }
+    if (hidden != null && (changed || storeAlways)) _persistFilter(next);
+    return changed;
+  }
+
+  /// Takes the filter a settings read found stored — a row a sync or a
+  /// restore wrote meanwhile included (§4.8 of
+  /// `docs/calendar-linked-views-roadmap.md`) — unless a list is held for
+  /// the catalogue, which no read drops. Answers whether it changed.
+  bool _takeStored(CalendarGridFilters stored) {
+    if (_heldList != null || stored == _filter) return false;
+    _filter = stored;
+    _filterMoved();
+    return true;
+  }
+
+  /// A new filter re-derives [_shownList] and the labels, and the store
+  /// built under the old one goes.
+  void _filterMoved() {
     _categoryRevision = null;
     _refreshCategoryLabels();
     _storeStale = true;
-    _rebuild();
-    unawaited(_persistCategories(next));
+  }
+
+  /// Stores [filter] behind the page's earlier filter writes
+  /// ([_filterWrites]), so they land in the order they were made and a
+  /// return can wait for the last of them.
+  void _persistFilter(CalendarGridFilters filter) {
+    final write = _filterWrites.then((_) async {
+      final settings = await SettingsService.getInstance();
+      await settings.setCalendarOverviewFilters(filter);
+    });
+    _filterWrites = write.then<void>(
+      (_) {},
+      onError: (Object e, StackTrace st) {
+        debugPrint('[CalendarOverviewPage] filter not stored: $e\n$st');
+      },
+    );
   }
 
   /// The saved views sheet over the list as shown — year mode's year is the
@@ -313,7 +377,8 @@ mixin _OverviewControls on _OverviewLinkedDate {
         name: '',
         period: _shownPeriod,
         options: _options,
-        categoryIds: _categoryIds,
+        categoryIds: _shownList,
+        otherAxes: _filter.savedViewAxes,
       ),
       today: _today,
       weekStart: _appearance.weekStart,
@@ -325,23 +390,26 @@ mixin _OverviewControls on _OverviewLinkedDate {
 
   /// Applies [view] as the picks it holds would (D17c · A): the list on its
   /// period — which becomes the nav's home — with its options and its
-  /// allowlist, each persisted as its own pick persists, a custom span
-  /// clearing the period key per D4. The query stays as typed.
+  /// filter (its list's hidden set and its other axes, the whole filter),
+  /// each persisted as its own pick persists, a custom span clearing the
+  /// period key per D4. The query stays as typed.
   void _applyView(OverviewView view) {
     if (!mounted) return;
     _listLook(
       period: view.periodOn(today: _today, weekStart: _appearance.weekStart),
       categoryIds: view.categoryIds,
+      otherAxes: view.otherAxes,
       options: view.options,
     );
   }
 
   /// Serves — and clears — the look a digest's tap published through
   /// `AppNavigator.toCalendarOverviewLook` (D13): the list on its span with
-  /// its allowlist. The allowlist and the mode persist as picks; the span is
-  /// a look and writes nothing, so a period the user kept survives the tap.
+  /// its allowlist's hidden set and no other axis, exactly what the digest
+  /// counted. The filter and the mode persist as picks; the span is a look
+  /// and writes nothing, so a period the user kept survives the tap.
   ///
-  /// Held until the settings are in — their period and allowlist would
+  /// Held until the settings are in — their period and filter would
   /// otherwise land over the look — and served by the one overview the
   /// navigator collapsed onto or pushed.
   void _serveOverviewLook() {
@@ -363,9 +431,9 @@ mixin _OverviewControls on _OverviewLinkedDate {
     );
   }
 
-  /// Turns the page to the list on [period] over [categoryIds] in one
-  /// rebuild and one landing — the shared body of a saved view and a digest's
-  /// look.
+  /// Turns the page to the list on [period] under the filter of
+  /// [categoryIds] and [otherAxes] in one rebuild and one landing — the
+  /// shared body of a saved view and a digest's look.
   ///
   /// With [options] it is a view, applied as its picks would be: the options
   /// taken, and the period persisted too, a custom span clearing its key per
@@ -375,6 +443,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
   void _listLook({
     required OverviewPeriod period,
     required Set<String> categoryIds,
+    CalendarGridFilters otherAxes = CalendarGridFilters.none,
     OverviewListOptions? options,
   }) {
     final isView = options != null;
@@ -386,8 +455,8 @@ mixin _OverviewControls on _OverviewLinkedDate {
       _searchController.clear();
       _setQuery('');
     }
-    final categoriesChanged = !setEquals(categoryIds, _categoryIds);
     final previous = _options;
+    var filterChanged = false;
     setState(() {
       _mode = AgendaDayListMode.list;
       _cameFromYear = false;
@@ -396,19 +465,13 @@ mixin _OverviewControls on _OverviewLinkedDate {
       _selectedDay = null;
       _options = next;
       _layersMoved(previous, next);
-      if (categoriesChanged) {
-        _categoryIds = categoryIds;
-        _categoryRevision = null;
-        _refreshCategoryLabels();
-        _storeStale = true;
-      } else {
-        _recompute();
-      }
+      filterChanged = _takeList(categoryIds, otherAxes: otherAxes);
+      if (!filterChanged) _recompute();
     });
-    // The allowlist is an input of the scan, so a new one rebuilds the store
-    // as a category pick does, and a dropped query refilters as a cleared
-    // field does; the landing below then wins over its anchor.
-    if (categoriesChanged || queryDropped) _rebuild();
+    // The filter narrows what the store scans, so a new one rebuilds the
+    // store as a category pick does, and a dropped query refilters as a
+    // cleared field does; the landing below then wins over its anchor.
+    if (filterChanged || queryDropped) _rebuild();
     _land();
     // A view on a week, a month or a year is a move; a digest's custom span
     // is loose and reports nothing (D25).
@@ -418,12 +481,6 @@ mixin _OverviewControls on _OverviewLinkedDate {
       unawaited(_persistPeriod(period));
       unawaited(_persistOptions(options));
     }
-    if (categoriesChanged) unawaited(_persistCategories(categoryIds));
-  }
-
-  Future<void> _persistCategories(Set<String> categoryIds) async {
-    final settings = await SettingsService.getInstance();
-    await settings.setCalendarOverviewCategories(categoryIds);
   }
 
   static String _periodLabel(

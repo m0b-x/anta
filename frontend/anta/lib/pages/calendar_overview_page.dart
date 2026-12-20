@@ -31,6 +31,7 @@ import '../models/agenda_day_list_mode.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart';
+import '../models/calendar_grid_filters.dart';
 import '../models/date_range.dart';
 import '../models/day_bar.dart';
 import '../models/day_cell_tint.dart';
@@ -44,6 +45,7 @@ import '../services/alert_keep_notice.dart';
 import '../services/app_navigator.dart';
 import '../services/cell_tint_resolver.dart';
 import '../services/day_bars_resolver.dart';
+import '../services/note_money_ledger_service.dart';
 import '../services/overview_view_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
@@ -103,11 +105,12 @@ part 'calendar_overview_page/row_extent_probe.dart';
 /// state is also what guarantees the category and presence facades the rows
 /// read are configured; a row tap opens the occurrence's detail sheet right
 /// over the list (D14 · A), the calendar's own trip through it
-/// ([EventSheetsFlow]), so back closes it onto the row. The category allowlist (empty = all, the
-/// agenda's convention), the presentation, a preset period and the list's
-/// order and rows are persisted; a custom span, Missed only and the search
-/// are not, so the page never opens on a narrowing nobody remembers asking
-/// for.
+/// ([EventSheetsFlow]), so back closes it onto the row. The filter — the
+/// grid's narrowing axes, its categories a denylist, so a category made later
+/// shows (D9 of `docs/calendar-linked-views-roadmap.md`) — the presentation,
+/// a preset period and the list's order and rows are persisted; a custom
+/// span, Missed only and the search are not, so the page never opens on a
+/// narrowing nobody remembers asking for.
 class CalendarOverviewPage extends StatefulWidget {
   /// Handed every store the page resolves into, so a budget test can ask
   /// which months it holds.
@@ -211,7 +214,9 @@ class _CalendarOverviewPageState extends _OverviewState
       _take(context.read<CalendarBloc>().state);
       rebuild = true;
     }
-    if (localeChanged || _refreshCategoryLabels()) {
+    // The labels are the locale's words: a new locale derives them again.
+    if (localeChanged) _categoryRevision = null;
+    if (_followCatalogue()) {
       _storeStale = true;
       rebuild = true;
     }
@@ -290,7 +295,7 @@ class _CalendarOverviewPageState extends _OverviewState
                   : _mode == AgendaDayListMode.month
                   ? OverviewMonthPeriod(_month.year, _month.month)
                   : _shownPeriod,
-              categoryIds: _categoryIds,
+              categoryIds: _shownList,
             ),
           ),
           CalendarViewPage.checks => AppNavigator.switchToCalendarChecks(

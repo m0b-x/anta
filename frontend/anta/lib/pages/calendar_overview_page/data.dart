@@ -17,11 +17,19 @@ mixin _OverviewData on _OverviewLoading {
   /// calendar's settings are one ⋮ away, from here or from a calendar pushed
   /// over this page — the day, and a query typed just before the cover.
   ///
-  /// The allowlist, the mode and the period are left alone. Only this page
-  /// writes them, and a month drilled into from a year tile is not persisted,
-  /// so reading the mode back would throw the user out of it. The one
-  /// exception is This week under a new week start ([_followWeekStart]).
+  /// The mode and the period are left alone. Only this page writes them,
+  /// and a month drilled into from a year tile is not persisted, so reading
+  /// the mode back would throw the user out of it. The one exception is This
+  /// week under a new week start ([_followWeekStart]). The filter is read
+  /// back: a sync or a restore can write its row while the page is covered
+  /// (§4.8 of `docs/calendar-linked-views-roadmap.md`), and the money ledger
+  /// it narrows by under Money only can move meanwhile.
   Future<void> _resumeUncovered() async {
+    // The row is read behind this page's own writes of it — a sheet that
+    // applies and closes in one turn starts both — and is taken only if the
+    // page has not changed its filter while the read was out.
+    await _filterWrites;
+    final filterChanges = _filterChanges;
     final settings = await SettingsService.getInstance();
     final loaded = await settings.getCalendarOverviewSettings(today: _today);
     if (!mounted || _covered) return;
@@ -47,6 +55,10 @@ mixin _OverviewData on _OverviewLoading {
         schedule: loaded.fastingSchedule,
       );
       CalendarLinks.configure(loaded.links);
+      if (filterChanges == _filterChanges) {
+        if (loaded.filters case final stored?) _takeStored(stored);
+      }
+      if (_ledgerMoved) _storeStale = true;
       if (_factRevisions !=
           (PublicHolidays.revision, FastingCalendar.revision)) {
         _storeStale = true;
@@ -140,8 +152,26 @@ mixin _OverviewData on _OverviewLoading {
       _adoptedInputs = inputs;
       if (!_forgetMarked(adopted, inputs)) _storeStale = true;
     }
-    if (_refreshCategoryLabels()) _storeStale = true;
+    if (_followCatalogue()) _storeStale = true;
+    if (_ledgerMoved) _storeStale = true;
   }
+
+  /// Whether the catalogue moved since the labels were last derived
+  /// ([_refreshCategoryLabels]) — which is also when a list held for it is
+  /// converted and stored ([_takeList]); while no category is known yet it
+  /// stays held. The move is noticed once, by whoever asks first, so every
+  /// caller asks here.
+  bool _followCatalogue() {
+    if (!_refreshCategoryLabels()) return false;
+    if (_heldList case final held?) _takeList(held);
+    return true;
+  }
+
+  /// Whether Money only narrows by a ledger that moved since the store was
+  /// built: a note's money changes no event, so no bloc input says so.
+  bool get _ledgerMoved =>
+      _filter.moneyOnly &&
+      _narrowedLedger != NoteMoneyLedgerService.instanceOrNull?.revision;
 
   /// Whether [next] moved from [previous] by nothing but presence bumps the
   /// pending marks account for. Then the marks' months — and only they — are
@@ -196,10 +226,10 @@ mixin _OverviewData on _OverviewLoading {
   /// Resolves what the current presentation shows through the query, then
   /// repaints — and, while the list shows, keeps it on the row it was on.
   /// Every input funnels through here: the events and their revisions, the
-  /// categories, the query, the locale, the appearance. Those that feed the
-  /// resolvers set [_storeStale] first, and only then is every resolved
-  /// month dropped and the year bounds re-derived; a query alone keeps the
-  /// store and refilters what it holds (T3).
+  /// filter, the categories, the query, the locale, the appearance. Those
+  /// that feed the resolvers set [_storeStale] first, and only then is every
+  /// resolved month dropped and the year bounds re-derived; a query alone
+  /// keeps the store and refilters what it holds (T3).
   ///
   /// [duringBuild] is a call from [didChangeDependencies]: the rebuild is
   /// still immediate, but year mode's shown year is resolved after the frame
@@ -238,13 +268,18 @@ mixin _OverviewData on _OverviewLoading {
       _storeStale = false;
       _factRevisions = (PublicHolidays.revision, FastingCalendar.revision);
       _eventsById = {for (final event in events) event.id: event};
+      // Narrowed here, once per store: the scans and the years read it, and
+      // whatever it read beyond the events — the day under Hide ended, the
+      // ledger under Money only — marks the store stale when it moves.
+      final narrowed = _narrowed = _filter.apply(events, todayUtc: _today);
+      _narrowedLedger = NoteMoneyLedgerService.instanceOrNull?.revision;
       // The year scroll lays every year out at once, so there an open-ended
       // series ends the span next year rather than at the calendar's
       // ceiling (D28); the list, the month pages and the range picker keep
       // every year an event can fire in.
       final spans = EventAgenda.yearSpansOf(
-        events,
-        categoryIds: _categoryIds,
+        narrowed,
+        categoryIds: _heldList ?? const {},
         todayYear: _today.year,
         earliestYear: CalendarBounds.earliest.year,
         latestYear: CalendarBounds.latest.year,
@@ -310,14 +345,15 @@ mixin _OverviewData on _OverviewLoading {
     }
   }
 
-  /// The allowlist narrows the expansion itself and changes rarely, so it
-  /// stays an input of the scan; the query is applied after it (T3).
+  /// Scans the events the filter left ([_narrowed]); a list held for the
+  /// catalogue narrows the expansion itself, as the allowlist always did.
+  /// The query is applied after both (T3).
   List<EventOccurrence> _scan(DateTime start, DateTime end) {
     return EventAgenda.occurrencesInRange(
-      events: _events!,
+      events: _narrowed,
       from: start,
       to: end,
-      categoryIds: _categoryIds,
+      categoryIds: _heldList ?? const {},
     );
   }
 
@@ -492,7 +528,8 @@ mixin _OverviewData on _OverviewLoading {
     _activeView = _viewService?.matching(
       _shownPeriod,
       _options,
-      _categoryIds,
+      _shownList,
+      otherAxes: _filter.savedViewAxes,
       today: _today,
       weekStart: _appearance.weekStart,
     );

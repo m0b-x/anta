@@ -38,7 +38,19 @@ mixin _OverviewLoading on _OverviewControls {
     _takeShareLook(loaded.share);
     _appearance = loaded.appearance;
     _palette = loaded.palette;
-    _categoryIds = loaded.categoryIds;
+    // A stored row, `{}` included, is the filter. While it is absent the old
+    // list is converted, once (D9); an empty one is no filter and writes
+    // nothing.
+    if (loaded.filters case final stored?) {
+      _takeStored(stored);
+    } else {
+      final legacy = loaded.legacyCategoryIds;
+      _takeList(
+        legacy,
+        otherAxes: CalendarGridFilters.none,
+        storeAlways: legacy.isNotEmpty,
+      );
+    }
     _mode = loaded.mode;
     _period = _home = loaded.period;
     if (loaded.period case OverviewYearPeriod(:final year)) {
