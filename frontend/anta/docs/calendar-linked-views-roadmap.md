@@ -1,6 +1,6 @@
 # Linked calendar views — design record (2026-12-19)
 
-**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`, its review's fixes `afd1954c`) and S2 on the four pages — the Calendar and the Overview (`2f376548`, their review's fixes `6f2bc3c3`), the Report (`856b5cb9`) and Checks (`2065ddae`; the two's review's fixes `6c2f71dd`) — and S4a (`1c2b3732`). The look of S3, S6 and S4b is specified (§10); the owner's answers to A–V are pending. Next: S4a's review, then the Report's side of S5, which needs none of those answers.**
+**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`, its review's fixes `afd1954c`) and S2 on the four pages — the Calendar and the Overview (`2f376548`, their review's fixes `6f2bc3c3`), the Report (`856b5cb9`) and Checks (`2065ddae`; the two's review's fixes `6c2f71dd`) — and S4a (`1c2b3732`, its review's fixes `df2946b3`). The look of S3, S6 and S4b is specified (§10); the owner's answers to A–V are pending. Next: S5a, the Report's side of the filter link, which needs none of those answers.**
 
 Asked for by the owner on 2026-12-19: a calendar setting "where we could set several links between calendars" — "sync the calendar filters, period or only filters or period between overview and calendar, or analytics" — because "sometimes I also like to set a filter in the calendar, then I'd like to go to overview and see them in a year".
 
@@ -41,7 +41,7 @@ The Calendar, the Overview, the Report and Checks each hold a filter and a perio
 | D15 | A pair is linked once; a link shares at least one part; Filters is not offered with Checks. At most six links, no switch per link. | An on/off switch per link: the two parts already are the switches |
 | D16 | **Links chain**: Calendar ⇄ Overview and Overview ⇄ Report put all three in one group. The link sheet says who else is in it. | Sharing pair by pair, which cannot be both-ways and consistent |
 | D17 | A filter link shares the eleven narrowing axes (§4.4) and never Also show, "All events in the day panel", the search text, Order, Rows, the Overview's mode, the grid's format or a scale. | — |
-| D18 | **One stored filter per group**, kept by its owner page (§4.2); the others read and write that one. | A copy per page kept in step: copies part when one row arrives by sync or restore |
+| D18 | **One stored filter per group**, kept by its owner page (§4.2); the others read and write that one. | A copy per page kept in step: copies part as soon as one write lands without the other — a failed write, a page that wrote from a stale copy |
 | D19 | **Editing the links changes what no page shows**, except through D10's pick: a page that leaves a group keeps the filter it showed. | Each page falling back to what it held before the link |
 | D20 | The shared date lasts for the session: after a restart every page opens on today, as now. | Keeping it: no page keeps a stepped period today |
 | D21 | **A step keeps the date's place**: the same month and day in another year, the same day in another month, the same weekday in another week, clamped; a unit holding today gives today. A tapped day is the date itself. | The unit's first day: a year step would open the Calendar on January |
@@ -102,18 +102,20 @@ The narrowing axes are `hiddenCategoryIds`, `priorities`, `eventType`, `timing`,
 - **Calendar** (always the owner of its group): reads and writes as today. Nothing in its funnel changes.
 - **Overview in the Calendar's group**: reads the narrowing axes of `calendar_grid_filters` in its settings statement, when it opens and in `_resumeUncovered`, and adopts them when they differ from what it shows. It writes them by read-edit-write on the settings' chained future (the fold set's precedent), never from a page's copy, then dispatches `ChangeCalendarFilters` with the merged value on the app-wide bloc, so a Calendar under it is already right when revealed.
 - **Report in a group**: its allowlist is derived from the owner's hidden set each time it reads (open, return, resume, a catalogue change): empty when nothing of mine is hidden, otherwise every category of mine, archived included, that is not hidden, through `CategoryAllowlist.forReport`. A pick on the Report persists its own key as today and also writes the hidden set into the owner's filter, leaving the owner's other axes and the partner's part of the hidden set as they stood.
-- The two conversions live in `CategoryAllowlist`, the one reader of an allowlist. `hiddenOf(ids)`: every known category the list does not tick — mine, an archived one included, and the partner's shown ones — nothing when the list filters nothing, and no answer while no category is known and the list holds anything. `ofHidden(hidden)`: a group's entry where none of the group is hidden, its ids that are not hidden otherwise, the partner's group only while a category of theirs is known, and the one id `noCategory` (`*none`, which no category can hold) when every known category is hidden. Pinned: `hiddenOf(ofHidden(h)) == h` over every subset of the known categories, and both admit the same events of a known category.
+- The two conversions live in `CategoryAllowlist`, the one reader of an allowlist. `hiddenOf(ids)`: every known category the list does not tick — mine, an archived one included, and the partner's shown ones — nothing when the list filters nothing, and no answer while no category is known and the list holds anything. `ofHidden(hidden)`: a group's entry where none of the group is hidden, its ids that are not hidden otherwise, the partner's group only while a category of theirs is known, and the one id `noCategory` (`*none`, which no category can hold) when every known category is hidden; like `hiddenOf` it gives no answer while no category is known and the set holds anything. Pinned: `hiddenOf(ofHidden(h)) == h` over every subset of the known categories, and both admit the same events of a known category. `forReportOfHidden(hidden)` is the Report's list under a hidden set — nothing when no category of mine is hidden, `noCategory` when every one is, my ids that are not hidden otherwise, never a partner's part: `ofHidden` with all of mine hidden and one of theirs shown is their part alone, which `forReport` reads as every category of mine.
 - With the Report in a group whose owner filters on other axes, the Report still counts every priority and timing (D3).
 
 ### 4.5 The Overview's own filter (D6, D9, D27)
 
-- The Overview narrows through `CalendarGridFilters.apply`, the grid's one definition, on the event list, once per store — rebuilt when the events, the filter, the day under Hide ended or the money ledger's revision under Money only move — never inside a scan. Missed only keeps the page's occurrence-level path.
-- Stored under `SettingsKeys.calendarOverviewFilters` (`calendar_overview_filters`): the narrowing axes in `CalendarGridFilters.encode`'s grammar, without Missed only (D28). Read only while the Overview owns its filter. Once written the row is never empty (`{}` when nothing narrows), so a cleared filter never reads as absent and brings the old list back. A return reads the row back behind the page's own writes of it, and a filter the page changed while that read was out stands.
-- **The first read after the upgrade**: while the new key is absent and `calendar_overview_categories` holds a list, the hidden set is `hiddenOf` that list, taken once the catalogue is published and then written to the new key. The old key is left as it is and never read again. Until the catalogue is published the list itself narrows the page — it is held — so no frame shows unfiltered rows and nothing is written from an empty catalogue; a saved view applied or a digest's look served in that window is held the same way. A list that turns out to filter nothing is still written, as `{}`: the conversion happens once.
+- The Overview narrows through `CalendarGridFilters.apply`, the grid's one definition, on the event list, never inside a scan, and keeps the narrowed list while nothing it read has moved: the events, the filter, the day under Hide ended, the money ledger's revision under Money only, the catalogue's under a hidden set. A presence bump or a facts revision then builds a new store over the same list. Missed only keeps the page's occurrence-level path.
+- Stored under `SettingsKeys.calendarOverviewFilters` (`calendar_overview_filters`): the narrowing axes in `CalendarGridFilters.encode`'s grammar, without Missed only (D28). Read only while the Overview owns its filter. Once written the row is never empty (`{}` when nothing narrows), so a cleared filter never reads as absent and brings the old list back. A return reads the row back behind the page's own writes of it, and a filter the page changed since the return began stands. A return also follows the catalogue itself, so a held list is converted then whether or not a state was parked.
+- **The first read after the upgrade**: while the new key is absent and `calendar_overview_categories` holds a list, the hidden set is `hiddenOf` that list, taken once the catalogue is published and then written to the new key. The old key is left as it is and never read again. Until the catalogue is published the list itself narrows the page — it is held — so no frame shows unfiltered rows and nothing is written from an empty catalogue; a saved view applied or a digest's look served in that window is held the same way. A list that turns out to filter nothing is still written, as `{}`: the conversion happens once. An older backup, which holds the old list alone, needs nothing of its own: a restore runs only on the welcome page, onto a fresh database, so the new row is absent and the first read converts the restored list.
 - The filter button opens `CalendarFilterSheet` in an Overview scope: no Also show group. A saved filter gives the Overview its narrowing axes and is matched on them; Update keeps the saved filter's Also show; Save as new stores Also show at its defaults.
 - The badge counts the active narrowing axes, Missed only not in Year mode.
 - Saved views: `categories` written as `ofHidden` of the hidden set, the other axes under one optional key, `filters` (absent means none), `matches` comparing both — the categories by what each list shows, so an id no category holds any more changes nothing. Applying a view sets the whole filter: `hiddenOf` its list at that moment and its other axes. A digest's look sets `hiddenOf` its list and clears the other axes, landing on what the digest counted. Missed only stays in a view's options until its control moves (S4b).
-- A switch to the Report hands `ofHidden` of the hidden set where D26 still hands categories.
+- A switch to the Report hands `forReportOfHidden` of the hidden set where D26 still hands categories, a held list as it stands, and no look at all while neither can be said.
+- While no category is known and the stored filter hides some, no list can say what the page shows: no saved view is in use, the options and the saved views wait (disabled), the tiles wear the accent. The catalogue's arrival derives all of it.
+- Until S4b the options sheet's Categories row is the hidden set's one control. Its pick, like a conversion, rebuilds the set from the categories known at that moment, as the grid's sheet does: an id the catalogue does not hold then is not carried over.
 
 ### 4.6 Editing links
 
@@ -150,7 +152,7 @@ A link edit is one settings write that also keeps D19 and D10, planned by a pure
 | The Overview's list is on a week and the page looks at Year and returns | The same week: a mode change rewrites no period |
 | A date arrives while the Overview shows Year or Month | The list's period takes it too: its own kind holding the date, the year for a loose span, the home when the group went home |
 | An alert's tap opens the Calendar before any page has read the links | The alert's day is the date, whichever of its landing and the settings read comes first |
-| The links row changes while a page is open (a sync, a restore) | The page meets it at its next read — a return, a resume — and arrives again then: it says where it stands, or adopts |
+| The links row changes while a page is open (the Linked views page over it) | The page meets it at its next read — a return, a resume — and arrives again then: it says where it stands, or adopts. The row read is the truth; no page relies on the writer having republished it |
 | A link is made while a page sits on another month | Dates are cleared; the first page revealed that the user had moved says where it stands and the others follow |
 | The links are edited while the Overview sits clamped on its last year | The Overview puts back the date it held, not its clamp (D24) |
 | A link is made while the Calendar has another day of its own month selected | The group starts on that day: a tapped day is where the page stands until the user moves it off |
@@ -177,7 +179,13 @@ A link edit is one settings write that also keeps D19 and D10, planned by a pure
 | A category is archived | It stays shown until hidden, as on the grid; the Report's derived list holds it |
 | A partner's categories in the hidden set | The Overview honours them as the grid does; the Report never counted a partner's and carries that part over untouched |
 | The catalogue is not published at the Overview's first read | The old allowlist is held and converted when the catalogue arrives |
-| A settings row arrives by sync or restore | Pages read the owner's row at the next open or return; no second copy can disagree |
+| No category is known yet and the stored filter hides some | No list is claimed: nothing is in use, the options and the saved views wait, the switch hands the Report no look; the catalogue's arrival puts all of it right |
+| An old list converted while a partner's category is hidden on this phone | It is not hidden, and shows once the phone shows it: a conversion speaks of the categories known then, as a pick on the grid's sheet does (D9). Not taken: carrying ids the catalogue does not hold |
+| An old "all of mine" converted while unpaired | Nothing is hidden; a partner's categories that arrive later show, as a category made later does (D9). Converted while one of theirs is listed, theirs are hidden |
+| A hidden set whose ids no category holds here (the pair ended) | The badge counts it, as the Calendar's does, and nothing is hidden; §9 |
+| Every category of mine hidden while a partner's is shown | The switch hands a Report that counts nothing. Before the hidden set the same state handed the partner's part, which the Report read as every category of mine |
+| A filter changed while a return still waits for an earlier write | The change stands and is what the row ends up holding |
+| A filter row is written while its page is covered (a linked page's pick, a second Overview) | The page reads the owner's row at its next open or return; no second copy can disagree. Nothing else writes one under an open page: settings rows are not synced, and a restore runs only on the welcome page |
 | An older build renames a saved view | The view loses the other axes and keeps its categories (D29) |
 | Hide ended on a linked Overview | Ended events leave the year's list too: the filter is one (D17) |
 
@@ -206,6 +214,7 @@ A link edit is one settings write that also keeps D19 and D10, planned by a pure
 - The Overview's filter: the full sheet, the Calendar's rule for a category made later, Categories and Missed only out of the options sheet.
 - A part two linked pages share is no longer handed over by the Overview → Report switch (D26); `ReportLook`'s two fields become optional for it.
 - The four pages' settings statements read the links key; the Overview's and the Report's read the two filter keys as well.
+- One state of the unlinked switch: with every category of mine hidden and a partner's shown, the Report opens counting nothing, where it counted every category of mine (§4.8).
 
 ## 6. Facts from the tree (re-grep before editing)
 
@@ -232,7 +241,8 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 | S3 | Linked views page and the link sheet, the entry, the ARBs, the ids, their suites. Period links work on a phone from here | §4.7 | designer, implementer, reviewer, design-reviewer |
 | S4a | The Overview's filter as data: the new key and the first read, `apply`, the two conversions, saved views, the looks | §4.4 (conversions), §4.5 | implementer, reviewer |
 | S4b | The Overview's Filters sheet scope, its bar and options sheet, saved filters on the Overview | §4.5, §4.7; subsystems § Grid filters and presets | designer, implementer, reviewer, design-reviewer |
-| S5 | The filter link: owners, the merged write, the Report's derived list, the link edit's plan and the Start-with row, D26's categories half | §4.2, §4.4, §4.6, §4.8 | implementer, reviewer |
+| S5a | The filter link on the Report: owners, the merged write, the Report's derived list, D26's categories half. Needs no control, so it does not wait for S3 or S4b | §4.2, §4.4, §4.8 | implementer, reviewer |
+| S5b | The filter link on the Overview in the Calendar's group, the link edit's plan and the Start-with row. After S3 and S4b: Missed only has to live in the filter first | §4.4, §4.6, §4.8 | implementer, reviewer |
 | S6 | The link mark on the four pages | §4.7 | designer (with S3's run), implementer, reviewer, design-reviewer |
 | S7 | Device pass (the calendar suite and new linked-views flows), the feature doc's addendum, the skill's rule lines and references, the pull request | §8 | qa-runner, docs-writer |
 
@@ -243,7 +253,7 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 | 1 | S1, S2, then both designer passes, one after the other (S3 with S6; S4b) | Period links work under tests; both passes' lettered defaults are with the owner, so no later session waits on him |
 | 2 | S3, S6 | Linked views page, the link sheet and the mark; period links work on a phone |
 | 3 | S4a | The Overview filters on every axis as data; saved views and the looks converted |
-| 4 | S4b, S5 | The Overview's Filters sheet and bar; filter links work |
+| 4 | S4b, S5 (S5a ran ahead, with session 3) | The Overview's Filters sheet and bar; filter links work |
 | 5 | S7 | Device pass, the reviews answered, docs, the pull request |
 
 ## 8. Definition of done
@@ -267,6 +277,7 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 - Checks narrowing by linked categories (D5's second option).
 - The same span on every page (D4), Also show travelling (D12), the date kept across restarts (D20).
 - A payload version for saved views (D29).
+- A hidden set whose ids no category holds here still counts on the filter badge, on the Calendar as before and so on the Overview (§4.8). Counting only ids the catalogue holds would change the Calendar's badge, which §5.1 keeps; if wanted, it is one change to `CalendarGridFilters.activeCount`'s readers on both pages at once.
 
 ## 10. The look
 
