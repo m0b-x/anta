@@ -1,6 +1,6 @@
 # Linked calendar views — design record (2026-12-19)
 
-**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`, its review's fixes `afd1954c`) and S2 on the four pages — the Calendar and the Overview (`2f376548`, their review's fixes `6f2bc3c3`), the Report (`856b5cb9`) and Checks (`2065ddae`; the two's review's fixes `6c2f71dd`) — S4a (`1c2b3732`, its review's fixes `df2946b3`) and S5a (`a056eb9a`). The look of S3, S6 and S4b is specified (§10); the owner's answers to A–V are pending, and S3, S6, S4b and S5b wait for them. Next: S5a's review.**
+**Status: IN PROGRESS — issue #10, branch `feature/10-linked-views`. Built: S1 (`0fb2abcf`, its review's fixes `afd1954c`) and S2 on the four pages — the Calendar and the Overview (`2f376548`, their review's fixes `6f2bc3c3`), the Report (`856b5cb9`) and Checks (`2065ddae`; the two's review's fixes `6c2f71dd`) — S4a (`1c2b3732`, its review's fixes `df2946b3`) and S5a (`a056eb9a`). The look of S3, S6 and S4b is specified (§10); the owner's answers to A–V are pending, and S3, S6, S4b and S5c wait for them. Next: S5a's review, then S5b, the link edit's plan (§4.6), which has no look.**
 
 Asked for by the owner on 2026-12-19: a calendar setting "where we could set several links between calendars" — "sync the calendar filters, period or only filters or period between overview and calendar, or analytics" — because "sometimes I also like to set a filter in the calendar, then I'd like to go to overview and see them in a year".
 
@@ -119,11 +119,14 @@ The narrowing axes are `hiddenCategoryIds`, `priorities`, `eventType`, `timing`,
 
 ### 4.6 Editing links
 
-A link edit is one settings write that also keeps D19 and D10, planned by a pure function of the links before and after, the three stored filters and the Start-with pick:
+A link edit is one settings write that also keeps D19 and D10: `setCalendarViewLinks` reads the links and the stored filters, plans, and writes the links and every filter row the plan changes in one transaction, on the chain a filter group's edits run on (§4.4), so neither interleaves with the other. The plan is a pure function (`CalendarLinkEdit.plan`) of the links before and after, the stored filters — the Calendar's, the Overview's row or its old list, the Report's list — and the Start-with pick. The link sheet calls it too, to know whether to ask.
 
-- A group that splits, or whose owner leaves: every page keeps the filter it showed, written to its own key (the Overview's blob, the Report's list); a new owner's blob takes the group's value.
-- A group that forms or grows from sides whose filters differ: the owner's filter takes the picked side's. A Report side gives its categories only.
-- Sides that already agree need no pick.
+- **What a page showed** under the links before: the Calendar its own filter; the Overview the Calendar's narrowing axes in the Calendar's group, else its own row, or its old list converted while the row is absent; the Report its group's categories (`forReportOfHidden` the owner's hidden set), else its own list.
+- **A side** of a group after the edit is the pages of it that were one group before: they showed one filter. A group of one side — a split, a page left alone, an owner that left — takes what that side showed: the Overview's row is `overviewStored` of the Calendar's filter when the Calendar was its owner, the Report's list is what it derived. A page that already owned what it showed has nothing written.
+- **Sides that agree need no pick** and write nothing. Two sides agree when they show the same: every narrowing axis equal, the hidden sets compared over the categories known now, so an id no category holds asks no question. A Report alone agrees with a side when writing its list into that side's hidden set would change nothing (`hiddenWithReport`), whatever the side's other axes (D3).
+- **Sides that differ**: the owner's filter takes the picked side's. A side holding the Calendar or the Overview gives every narrowing axis, the owner's layers staying; the Overview's own side has no Missed only to give (D28), so the group starts without it. A Report alone gives its categories only: `hiddenWithReport` into the owner's hidden set, the owner's other axes as they stood. Picking the owner's own side writes nothing.
+- **The pick** names a page of a side; none, or a page outside the sides, means the preset: the one side that narrows anything, and when several do the side holding the Calendar, else the Overview's (M).
+- **No plan while a conversion it needs has no answer** — no category is known: nothing is stored. The sheet awaits the category service when it opens, so Save never meets it; an edit that needs no conversion, a period link among them, is planned regardless.
 - A changed `calendar_grid_filters` is dispatched to the app-wide bloc by the settings page.
 
 ### 4.7 The surfaces (structure; the look is the designer's)
@@ -164,6 +167,13 @@ A link edit is one settings write that also keeps D19 and D10, planned by a pure
 | A date arrives under a cover with the events that reach it | The Overview shows the date's year, clamped only to the scroll its catch-up gives |
 | A scroll of the Overview's years passes today's year | The date goes home on the way and takes today's place in the year the scroll lands on (D33). Not taken: reporting only the landing year — the title would show years the date is not in, and a drag has no landing |
 | A link is removed | Dates cleared; each page keeps the filter it showed (D19) and stays where it is |
+| The Report leaves a filter group | Its own list becomes what it derived from the group; a list it kept from before the link is replaced (D19). Not taken: falling back to the list it held before the link |
+| The Calendar leaves a group of three (Overview ⇄ Report stays) | The Overview becomes the owner and its row takes the Calendar's narrowing axes, so the Overview and the Report show what they showed |
+| Two sides whose hidden sets differ only by ids no category holds | They agree: no question is asked and nothing is written |
+| A Report whose list is empty joins a side that filters by priority and hides none of mine | They agree: the Report shares categories only (D3), and the side's filter stands |
+| Start with the Overview's filters while the Calendar shows Missed only | The Calendar's filter takes the Overview's narrowing axes, which hold no Missed only (D28): the group starts without it. Not taken: keeping the Calendar's Missed only under the Overview's axes — a filter neither page showed |
+| Start with the Report's categories | The owner's hidden set takes them for my categories; its other axes, its layers and the partner's part stay |
+| A link edit while no category is known | Nothing is stored unless the edit needs no conversion; the sheet waits for the catalogue before Save |
 | Midnight passes | A date of none follows the clock; "this" periods roll as now, and a roll moves no date |
 | Midnight passes with a date set | A linked page keeps the unit holding the date — Checks follows today while the date is still ahead of it — and its home rolls, so Today is offered; no date moves |
 | A fold that fails after a step or a pick (the Report, Checks) | Nothing is told: the page is back on its old period, the group's date stays, and the next step that lands reports |
@@ -244,7 +254,8 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 | S4a | The Overview's filter as data: the new key and the first read, `apply`, the two conversions, saved views, the looks | §4.4 (conversions), §4.5 | implementer, reviewer |
 | S4b | The Overview's Filters sheet scope, its bar and options sheet, saved filters on the Overview | §4.5, §4.7; subsystems § Grid filters and presets | designer, implementer, reviewer, design-reviewer |
 | S5a | The filter link on the Report: owners, the merged write, the Report's derived list, D26's categories half. Needs no control, so it does not wait for S3 or S4b | §4.2, §4.4, §4.8 | implementer, reviewer |
-| S5b | The filter link on the Overview in the Calendar's group, the link edit's plan and the Start-with row. After S3 and S4b: Missed only has to live in the filter first | §4.4, §4.6, §4.8 | implementer, reviewer |
+| S5b | The link edit's plan: the pure planner, the one settings write that keeps D19 and D10, the sheet's one settings read. Needs no control either | §4.2, §4.4, §4.6, §4.8 | implementer, reviewer |
+| S5c | The filter link on the Overview in the Calendar's group, and the Start-with row wired to the plan. After S3 and S4b: Missed only has to live in the filter first | §4.4, §4.6, §4.8 | implementer, reviewer |
 | S6 | The link mark on the four pages | §4.7 | designer (with S3's run), implementer, reviewer, design-reviewer |
 | S7 | Device pass (the calendar suite and new linked-views flows), the feature doc's addendum, the skill's rule lines and references, the pull request | §8 | qa-runner, docs-writer |
 
@@ -255,7 +266,7 @@ Retired in S4b with their controls: the ids `overview-categories` and `overview-
 | 1 | S1, S2, then both designer passes, one after the other (S3 with S6; S4b) | Period links work under tests; both passes' lettered defaults are with the owner, so no later session waits on him |
 | 2 | S3, S6 | Linked views page, the link sheet and the mark; period links work on a phone |
 | 3 | S4a | The Overview filters on every axis as data; saved views and the looks converted |
-| 4 | S4b, S5 (S5a ran ahead, with session 3) | The Overview's Filters sheet and bar; filter links work |
+| 4 | S4b, S5 (S5a and S5b ran ahead, with session 3: neither has a look to wait for) | The Overview's Filters sheet and bar; filter links work |
 | 5 | S7 | Device pass, the reviews answered, docs, the pull request |
 
 ## 8. Definition of done
