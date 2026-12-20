@@ -14805,4 +14805,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String calendarViewLinkedCaption(String parts) {
     return 'Linked · $parts';
   }
+
+  @override
+  String get linkedViewsSaveFailed => 'Couldn\'t save the links';
 }

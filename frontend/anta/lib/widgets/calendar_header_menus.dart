@@ -9,8 +9,8 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_view_links.dart';
 import '../models/calendar_view_page.dart';
+import '../utils/calendar_page_labels.dart';
 import 'automation_id.dart';
-import 'calendar_link_sheet.dart';
 import 'form_menu_item.dart';
 
 export '../models/calendar_view_page.dart';
@@ -167,7 +167,7 @@ class CalendarViewMenu extends StatelessWidget {
     final period = links.periodGroupOf(page).contains(other);
     if (!filters && !period) return null;
     return l10n.calendarViewLinkedCaption(
-      CalendarLinkSheet.partsLabel(
+      CalendarPageLabels.partsLabel(
         l10n,
         CalendarViewLink(page, other, filters: filters, period: period),
       ),
@@ -189,8 +189,8 @@ class CalendarViewMenu extends StatelessWidget {
           checked: page == option,
           child: FormMenuItemRow(
             identifier: _pageId(option),
-            icon: CalendarLinkSheet.pageIcon(option),
-            label: CalendarLinkSheet.pageLabel(l10n, option),
+            icon: CalendarPageLabels.pageIcon(option),
+            label: CalendarPageLabels.pageLabel(l10n, option),
             caption: caption,
             checked: page == option,
           ),
@@ -256,7 +256,7 @@ class CalendarViewMenu extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      CalendarLinkSheet.pageLabel(l10n, page),
+                      CalendarPageLabels.pageLabel(l10n, page),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

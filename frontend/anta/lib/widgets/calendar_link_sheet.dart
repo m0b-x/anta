@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/row_metrics.dart';
@@ -11,6 +12,7 @@ import '../models/calendar_view_page.dart';
 import '../services/category_service.dart';
 import '../utils/calendar_filter_summary.dart';
 import '../utils/calendar_link_edit.dart';
+import '../utils/calendar_page_labels.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
 import 'form_rows.dart';
@@ -57,9 +59,10 @@ class CalendarLinkSheet extends StatefulWidget {
   /// The link to edit; null makes a new one.
   final CalendarViewLink? initial;
 
-  /// Awaited as the sheet opens, so a plan that converts a category list
-  /// has the catalogue to convert over (§4.6). A seam: a widget test under
-  /// the fake clock hands in one that never opens the database.
+  /// Asked for as the sheet opens, and Save held until it settles, so a
+  /// plan that converts a category list has the catalogue to convert over
+  /// (§4.6). A seam: a widget test under the fake clock hands in one that
+  /// never opens the database.
   final Future<void> Function() categoriesReady;
 
   const CalendarLinkSheet({
@@ -106,52 +109,12 @@ class CalendarLinkSheet extends StatefulWidget {
     );
   }
 
-  /// A page's name, the one definition: the view menu's title and rows read
-  /// it too, so a link never names a page otherwise than the menu does.
-  static String pageLabel(AppLocalizations l10n, CalendarViewPage page) =>
-      switch (page) {
-        CalendarViewPage.calendar => l10n.calendar,
-        CalendarViewPage.overview => l10n.calendarOverview,
-        CalendarViewPage.report => l10n.reportTitle,
-        CalendarViewPage.checks => l10n.calendarChecks,
-      };
-
-  /// A page's glyph, the one definition the view menu's rows read too.
-  static IconData pageIcon(CalendarViewPage page) => switch (page) {
-    CalendarViewPage.calendar => Icons.calendar_month_rounded,
-    CalendarViewPage.overview => Icons.grid_view_rounded,
-    CalendarViewPage.report => Icons.bar_chart_rounded,
-    CalendarViewPage.checks => Icons.fact_check_rounded,
-  };
-
-  /// [pages] named in a line: one alone, the last two joined by `linkPair`
-  /// and any before them by ", " — "Calendar, Overview and Report".
-  static String pageNames(AppLocalizations l10n, List<CalendarViewPage> pages) {
-    final names = [for (final page in pages) pageLabel(l10n, page)];
-    if (names.length < 2) return names.join();
-    final last = l10n.linkPair(names[names.length - 2], names.last);
-    return [...names.take(names.length - 2), last].join(', ');
-  }
-
-  /// What a link shares, as a link row's second line.
-  static String partsLabel(AppLocalizations l10n, CalendarViewLink link) =>
-      link.filters && link.period
-      ? l10n.linkPartsBoth
-      : link.filters
-      ? l10n.linkPartFilters
-      : l10n.linkPartPeriod;
-
   @override
   State<CalendarLinkSheet> createState() => _CalendarLinkSheetState();
 }
 
-/// What the form edits, compared whole for the leave guard.
-typedef _Draft = ({
-  Set<CalendarViewPage> pages,
-  bool filters,
-  bool period,
-  CalendarViewPage? pick,
-});
+/// The pages and the parts as the sheet opened, for the leave guard.
+typedef _Start = ({Set<CalendarViewPage> pages, bool filters, bool period});
 
 class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
   final FormHeaderHairline _hairline = FormHeaderHairline();
@@ -164,17 +127,27 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
   late bool _filters;
   late bool _period;
 
-  /// The page of the side last picked under Start with; none until a pick,
-  /// which leaves the planner's preset (M).
+  /// The page of the side picked under Start with; none until a pick, which
+  /// leaves the planner's preset (M). Cleared by every change of the pages
+  /// or the parts: a pick answers the question those asked, and a new
+  /// question starts on its preset.
   CalendarViewPage? _pick;
 
-  late final _Draft _start;
-  late final Future<void> _ready;
+  late final _Start _start;
+
+  /// Whether the catalogue the sheet asked for at its open has loaded or
+  /// failed to. Save waits for it rather than awaiting it, so nothing can
+  /// open or change between a tap and the pop.
+  bool _settled = false;
 
   /// The draft planned, again after every change and once the catalogue is
   /// in — never in `build`. Null while the draft cannot be saved, shares no
   /// filter, or needs a conversion that has no answer.
   CalendarLinkPlan? _plan;
+
+  /// The side the planner takes for this draft with no pick, the first page
+  /// of it: a pick of that side leaves the draft as clean as no pick.
+  CalendarViewPage? _preset;
 
   bool _leaving = false;
 
@@ -188,13 +161,28 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
     // A new link starts sharing both (G).
     _filters = initial?.filters ?? true;
     _period = initial?.period ?? true;
-    _start = _draft;
-    _plan = _planDraft();
-    // A catalogue that cannot load leaves the plan as it stands: the write
-    // then answers null where it needs one, and the page says so.
-    _ready = widget.categoriesReady().then<void>((_) {
-      if (mounted) setState(() => _plan = _planDraft());
-    }, onError: (Object _) {});
+    _start = (
+      pages: Set.unmodifiable(_pages),
+      filters: _filters,
+      period: _period,
+    );
+    _replan();
+    // A catalogue that cannot load leaves the plan as it stands and still
+    // lets Save through: the write then answers null where it needs one,
+    // and the page says so.
+    widget.categoriesReady().then<void>(
+      (_) {
+        if (mounted) {
+          setState(() {
+            _settled = true;
+            _replan();
+          });
+        }
+      },
+      onError: (Object _) {
+        if (mounted) setState(() => _settled = true);
+      },
+    );
   }
 
   @override
@@ -203,21 +191,11 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
     super.dispose();
   }
 
-  _Draft get _draft => (
-    pages: Set.unmodifiable(_pages),
-    filters: _filters,
-    period: _period,
-    pick: _pick,
-  );
-
-  bool get _isDirty {
-    final draft = _draft;
-    return draft.filters != _start.filters ||
-        draft.period != _start.period ||
-        draft.pick != _start.pick ||
-        draft.pages.length != _start.pages.length ||
-        !draft.pages.containsAll(_start.pages);
-  }
+  bool get _isDirty =>
+      _filters != _start.filters ||
+      _period != _start.period ||
+      !setEquals(_pages, _start.pages) ||
+      _plan?.startWith != _preset;
 
   List<CalendarViewPage> get _ticked => [
     for (final page in CalendarViewPage.values)
@@ -245,23 +223,41 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
     );
   }
 
-  CalendarLinkPlan? _planDraft() {
+  CalendarLinkPlan? _planDraft(CalendarViewPage? startWith) {
     final link = _link;
     if (link == null || !link.filters) return null;
     return CalendarLinkEdit.plan(
       before: widget.links,
       after: widget.links.withLink(link),
       stored: widget.filters,
-      startWith: _pick,
+      startWith: startWith,
     );
+  }
+
+  /// [_plan] and [_preset] for the draft as it stands; a second plan only
+  /// while a pick is held.
+  void _replan() {
+    final preset = _planDraft(null);
+    _preset = preset?.startWith;
+    _plan = _pick == null ? preset : _planDraft(_pick);
   }
 
   List<CalendarLinkSide> get _sides => _plan?.sides ?? const [];
 
+  /// A change of the pages or the parts: Start with comes back on its
+  /// preset, whatever was picked before.
   void _update(VoidCallback change) {
     setState(() {
       change();
-      _plan = _planDraft();
+      _pick = null;
+      _replan();
+    });
+  }
+
+  void _pickSide(CalendarViewPage page) {
+    setState(() {
+      _pick = page;
+      _replan();
     });
   }
 
@@ -281,19 +277,17 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
     }
   }
 
-  /// Never through the guard. Waits for the catalogue the sheet asked for
-  /// at its open, so the write never plans without it; an edit that changed
-  /// nothing hands back `null` (N).
-  Future<void> _onSave() async {
+  /// Never through the guard, and never awaiting: enabled only once the
+  /// catalogue has settled, it takes the link and its plan in the tap's
+  /// turn and pops once. An edit that changed nothing hands back `null` (N).
+  void _onSave() {
     final link = _link;
     if (link == null) return;
-    await _ready;
-    if (!mounted) return;
     if (link == widget.initial) {
       Navigator.of(context).pop();
       return;
     }
-    final plan = _planDraft();
+    final plan = _plan;
     final asks = plan != null && plan.sides.isNotEmpty;
     Navigator.of(
       context,
@@ -309,7 +303,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
       context,
       title: l10n.linkRemoveConfirmTitle,
       content: l10n.linkRemoveConfirmBody(
-        CalendarLinkSheet.pageNames(l10n, [link.first, link.second]),
+        CalendarPageLabels.pageNames(l10n, [link.first, link.second]),
       ),
       confirmText: l10n.remove,
       isDestructive: true,
@@ -350,7 +344,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         return all.isEmpty
             ? l10n.linkSheetPickTwo
             : l10n.linkSheetLinkedWithAll(
-                CalendarLinkSheet.pageNames(l10n, all),
+                CalendarPageLabels.pageNames(l10n, all),
               );
       case 1:
         final ticked = _pages.single;
@@ -362,31 +356,54 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         return linked.isEmpty
             ? l10n.linkSheetPickOne
             : l10n.linkSheetAlreadyLinked(
-                CalendarLinkSheet.pageLabel(l10n, ticked),
-                CalendarLinkSheet.pageNames(l10n, linked),
+                CalendarPageLabels.pageLabel(l10n, ticked),
+                CalendarPageLabels.pageNames(l10n, linked),
               );
       default:
         return l10n.linkSheetTwoPages;
     }
   }
 
-  /// Every pages caption the locale can write, the longest lists included,
-  /// so the slot never changes height with a tick.
+  /// The most pages a pages caption lists. A page linked with every other
+  /// is disabled while nothing is ticked, so it is never the ticked page;
+  /// and the sheet opens for a new link only while a pair is unlinked, whose
+  /// two pages are then linked with fewer than every other.
+  static final int _mostListed = CalendarViewPage.values.length - 2;
+
+  /// Every list of one to [most] pages of [pool], in [pool]'s order.
+  static Iterable<List<CalendarViewPage>> _lists(
+    List<CalendarViewPage> pool,
+    int most,
+  ) sync* {
+    for (var mask = 1; mask < 1 << pool.length; mask++) {
+      final list = [
+        for (var i = 0; i < pool.length; i++)
+          if (mask & (1 << i) != 0) pool[i],
+      ];
+      if (list.length <= most) yield list;
+    }
+  }
+
+  /// Every pages caption a new link can show, and only those, so the slot
+  /// keeps one height through every tick and is no taller than a draft
+  /// needs.
   List<String> _pagesCaptionCandidates(AppLocalizations l10n) {
     const pages = CalendarViewPage.values;
     return [
       l10n.linkSheetPickTwo,
       l10n.linkSheetPickOne,
       l10n.linkSheetTwoPages,
-      l10n.linkSheetLinkedWithAll(CalendarLinkSheet.pageNames(l10n, pages)),
+      for (final list in _lists(pages, _mostListed))
+        l10n.linkSheetLinkedWithAll(CalendarPageLabels.pageNames(l10n, list)),
       for (final page in pages)
-        l10n.linkSheetAlreadyLinked(
-          CalendarLinkSheet.pageLabel(l10n, page),
-          CalendarLinkSheet.pageNames(l10n, [
-            for (final other in pages)
-              if (other != page) other,
-          ]),
-        ),
+        for (final list in _lists([
+          for (final other in pages)
+            if (other != page) other,
+        ], _mostListed))
+          l10n.linkSheetAlreadyLinked(
+            CalendarPageLabels.pageLabel(l10n, page),
+            CalendarPageLabels.pageNames(l10n, list),
+          ),
     ];
   }
 
@@ -398,7 +415,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
   String _shareCaption(AppLocalizations l10n) {
     if (_pages.length < 2) return l10n.linkSheetBothWays;
     final link = _link;
-    if (link == null) return l10n.linkSheetPickPart;
+    if (link == null) return _noPartReason(l10n);
     final after = widget.links.withLink(link);
     final filterGroup = link.filters
         ? after.filterGroupOf(link.first)
@@ -420,7 +437,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
               }
               case final parts?)
             l10n.linkSheetJoinedPage(
-              CalendarLinkSheet.pageLabel(l10n, page),
+              CalendarPageLabels.pageLabel(l10n, page),
               parts,
             ),
     ];
@@ -430,56 +447,86 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
     return _hasChecks ? '${l10n.linkSheetChecksPeriodOnly} $tail' : tail;
   }
 
-  /// The share caption's longest lines: two other pages joined for both
-  /// parts, after the Checks sentence — what the slot is sized to.
+  /// Why two pages share nothing yet. With Checks a side, Filters cannot be
+  /// ticked, so the words name the one part that can be.
+  String _noPartReason(AppLocalizations l10n) =>
+      _hasChecks ? l10n.linkSheetChecksPeriodOnly : l10n.linkSheetPickPart;
+
+  /// Every share caption a draft can show, and only those. With Checks a
+  /// side the link shares no filter, so every page it joins shares the
+  /// period alone; without it, Checks can only join through a period.
   List<String> _shareCaptionCandidates(AppLocalizations l10n) {
     const pages = CalendarViewPage.values;
-    final both = l10n.linkPartsBothInline;
-    final joins = [
-      l10n.linkSheetNoOtherPage,
-      for (var i = 0; i < pages.length; i++)
-        for (var j = i + 1; j < pages.length; j++)
-          l10n.linkSheetAlsoJoins(
-            [
-              l10n.linkSheetJoinedPage(
-                CalendarLinkSheet.pageLabel(l10n, pages[i]),
-                both,
-              ),
-              l10n.linkSheetJoinedPage(
-                CalendarLinkSheet.pageLabel(l10n, pages[j]),
-                both,
-              ),
-            ].join(', '),
-          ),
+    const checks = CalendarViewPage.checks;
+    final period = l10n.linkPartPeriodInline;
+    final anyPart = [
+      l10n.linkPartFiltersInline,
+      period,
+      l10n.linkPartsBothInline,
     ];
-    return [
+    final candidates = <String>{
       l10n.linkSheetBothWays,
       l10n.linkSheetPickPart,
-      for (final join in joins) ...[
-        join,
-        '${l10n.linkSheetChecksPeriodOnly} $join',
-      ],
-    ];
+      l10n.linkSheetChecksPeriodOnly,
+    };
+    for (var i = 0; i < pages.length; i++) {
+      for (var j = i + 1; j < pages.length; j++) {
+        final withChecks = pages[i] == checks || pages[j] == checks;
+        final others = [
+          for (final page in pages)
+            if (page != pages[i] && page != pages[j]) page,
+        ];
+        List<String> partsOf(CalendarViewPage page) =>
+            withChecks || page == checks ? [period] : anyPart;
+        final tails = [
+          l10n.linkSheetNoOtherPage,
+          for (final list in _lists(others, others.length))
+            for (final joined in _joinedLists(l10n, list, partsOf))
+              l10n.linkSheetAlsoJoins(joined.join(', ')),
+        ];
+        for (final tail in tails) {
+          candidates.add(
+            withChecks ? '${l10n.linkSheetChecksPeriodOnly} $tail' : tail,
+          );
+        }
+      }
+    }
+    return candidates.toList();
+  }
+
+  /// Every way [pages] can be named as joined pages, each with one of the
+  /// parts [partsOf] allows it.
+  static List<List<String>> _joinedLists(
+    AppLocalizations l10n,
+    List<CalendarViewPage> pages,
+    List<String> Function(CalendarViewPage) partsOf,
+  ) {
+    var lists = <List<String>>[[]];
+    for (final page in pages) {
+      final label = CalendarPageLabels.pageLabel(l10n, page);
+      lists = [
+        for (final list in lists)
+          for (final parts in partsOf(page))
+            [...list, l10n.linkSheetJoinedPage(label, parts)],
+      ];
+    }
+    return lists;
   }
 
   String? _saveHint(AppLocalizations l10n) => switch (_pages.length) {
     0 => l10n.linkSheetPickTwo,
     1 => l10n.linkSheetPickOne,
-    _ => _hasPart ? null : l10n.linkSheetPickPart,
+    _ => _hasPart ? null : _noPartReason(l10n),
   };
 
   // --- Start with ---------------------------------------------------------
 
-  String _sideCaption(AppLocalizations l10n, CalendarLinkSide side) {
-    final facets = CalendarFilterSummary.facetsOf(
-      side.filters,
-      l10n,
-      named: true,
-    );
-    return facets.isEmpty
-        ? l10n.linkSheetNoFilters
-        : facets.map((facet) => facet.label).join(' · ');
-  }
+  String _sideCaption(AppLocalizations l10n, CalendarLinkSide side) =>
+      CalendarFilterSummary.describe(
+        side.filters,
+        l10n,
+        empty: l10n.linkSheetNoFilters,
+      );
 
   // --- Building -----------------------------------------------------------
 
@@ -516,7 +563,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
               identifier: SemanticsIds.linkSheetPair,
               child: FormReadTitleRow(
                 leading: const FormGlyph(icon: Icons.link_rounded),
-                title: CalendarLinkSheet.pageNames(l10n, [
+                title: CalendarPageLabels.pageNames(l10n, [
                   initial.first,
                   initial.second,
                 ]),
@@ -526,6 +573,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         ),
       ];
     }
+    final caption = _pagesCaption(l10n);
     return [
       FormSectionLabel(text: l10n.linkSheetPages),
       FormRowGroup(
@@ -533,10 +581,13 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         children: [
           for (final page in CalendarViewPage.values)
             FormCheckRow(
-              glyph: CalendarLinkSheet.pageIcon(page),
-              label: CalendarLinkSheet.pageLabel(l10n, page),
+              glyph: CalendarPageLabels.pageIcon(page),
+              label: CalendarPageLabels.pageLabel(l10n, page),
               checked: _pages.contains(page),
               identifier: SemanticsIds.linkSheetPage(page.name),
+              // Every state that disables a row is the one its caption
+              // explains.
+              semanticsHint: _pageDisabled(page) ? caption : null,
               onChanged: _pageDisabled(page)
                   ? null
                   : (on) => _update(() {
@@ -550,7 +601,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         ],
       ),
       _caption(
-        text: _pagesCaption(l10n),
+        text: caption,
         candidates: _pagesCaptionCandidates(l10n),
         identifier: SemanticsIds.linkSheetPagesCaption,
       ),
@@ -570,7 +621,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
         children: [
           for (final side in sides)
             FormCheckRow(
-              label: CalendarLinkSheet.pageNames(l10n, side.pages),
+              label: CalendarPageLabels.pageNames(l10n, side.pages),
               caption: _sideCaption(l10n, side),
               checked: side.pages.contains(taken),
               exclusive: true,
@@ -579,7 +630,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
               ),
               onChanged: (_) {
                 if (side.pages.contains(taken)) return;
-                _update(() => _pick = side.pages.first);
+                _pickSide(side.pages.first);
               },
             ),
         ],
@@ -617,7 +668,7 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
               label: l10n.save,
               identifier: SemanticsIds.linkSheetSave,
               semanticsHint: _saveHint(l10n),
-              onPressed: _canSave ? _onSave : null,
+              onPressed: _canSave && _settled ? _onSave : null,
             ),
           ),
         ],
@@ -647,6 +698,9 @@ class _CalendarLinkSheetState extends State<CalendarLinkSheet> {
                           label: l10n.linkPartFilters,
                           checked: _sharesFilters,
                           identifier: SemanticsIds.linkSheetShareFilters,
+                          semanticsHint: _hasChecks
+                              ? l10n.linkSheetChecksPeriodOnly
+                              : null,
                           onChanged: _hasChecks
                               ? null
                               : (on) => _update(() => _filters = on),

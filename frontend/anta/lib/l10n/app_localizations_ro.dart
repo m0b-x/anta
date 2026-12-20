@@ -15251,4 +15251,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String calendarViewLinkedCaption(String parts) {
     return 'Legată · $parts';
   }
+
+  @override
+  String get linkedViewsSaveFailed => 'Legăturile nu au putut fi salvate';
 }

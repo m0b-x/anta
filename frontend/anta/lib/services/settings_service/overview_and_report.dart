@@ -361,8 +361,11 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// and the link edits of [setCalendarViewLinks] — so each one reads the
   /// rows the previous one wrote. The tail swallows an edit's error: the
   /// edit's own future carries it to its caller, and the next edit must
-  /// still run.
-  Future<void> _filterGroupEdits = Future<void>.value();
+  /// still run. Null until the first edit, never a completed future in the
+  /// initializer: one built in a widget test's `setUp` belongs to the root
+  /// zone, and `then` on it queues the first edit where `FakeAsync` never
+  /// drains (`CategoryService._serialize`).
+  Future<void>? _filterGroupEdits;
 
   /// Writes the Report's [categoryIds] into the stored filter of the group
   /// it is in — my part of its hidden set replaced
@@ -381,7 +384,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   Future<ReportFilterGroup?> setFilterGroupReportCategories(
     Set<String> categoryIds,
   ) {
-    final edit = _filterGroupEdits.then((_) async {
+    final edit = (_filterGroupEdits ?? Future<void>.value()).then((_) async {
       final values = await _db.userSettingsDao.getValuesFor(const [
         SettingsKeys.calendarViewLinks,
         ..._filterGroupKeys,
@@ -468,10 +471,29 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
   /// decodes it. For a caller outside the pages' statements — the link
   /// sheet asks [CalendarLinkEdit.plan] whether to offer Start with — so it
   /// configures no [CalendarLinks], which only the pages and the writer do.
-  Future<({CalendarViewLinks links, CalendarLinkFilters filters})>
-  getCalendarLinkSettings() async => _decodeLinkSettings(
-    await _db.userSettingsDao.getValuesFor(_calendarLinkKeys),
-  );
+  /// With them, the haptic switch Linked views' taps obey.
+  Future<
+    ({
+      CalendarViewLinks links,
+      CalendarLinkFilters filters,
+      bool hapticFeedback,
+    })
+  >
+  getCalendarLinkSettings() async {
+    final values = await _db.userSettingsDao.getValuesFor(const [
+      ..._calendarLinkKeys,
+      SettingsKeys.hapticFeedback,
+    ]);
+    final decoded = _decodeLinkSettings(values);
+    return (
+      links: decoded.links,
+      filters: decoded.filters,
+      hapticFeedback: _decodeBool(
+        values[SettingsKeys.hapticFeedback],
+        SettingsKeys.defaultHapticFeedback,
+      ),
+    );
+  }
 
   /// Stores [links] as a link edit that changes what no page shows (D19),
   /// except through the side [startWith] names where the pages joined differ
@@ -495,7 +517,7 @@ mixin _OverviewAndReportSettings on _CalendarPageSettings {
     CalendarViewLinks links, {
     CalendarViewPage? startWith,
   }) {
-    final edit = _filterGroupEdits.then((_) async {
+    final edit = (_filterGroupEdits ?? Future<void>.value()).then((_) async {
       final plan = await _db.transaction(() async {
         final stored = _decodeLinkSettings(
           await _db.userSettingsDao.getValuesFor(_calendarLinkKeys),

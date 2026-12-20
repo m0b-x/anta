@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart'
+    show QueryExecutor, QueryInterceptor, TransactionExecutor;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +36,41 @@ class _RecordingCalendarBloc extends CalendarBloc {
   @override
   void add(CalendarPageEvent event) {
     if (event is ChangeCalendarFilters) filters.add(event.filters);
+  }
+}
+
+/// The link edit's transaction held at its commit until released, or every
+/// read failed once it has committed — a link edit stored, and the page's
+/// read-back after it refused.
+class _LinkStoreFaults extends QueryInterceptor {
+  bool _armed = false;
+  bool failReads = false;
+  Completer<void>? _hold;
+
+  void failReadsAfterNextCommit() => _armed = true;
+
+  void holdCommits() => _hold = Completer<void>();
+
+  void release() => _hold?.complete();
+
+  @override
+  Future<void> commitTransaction(TransactionExecutor inner) async {
+    await _hold?.future;
+    await super.commitTransaction(inner);
+    if (_armed) {
+      _armed = false;
+      failReads = true;
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (failReads) throw StateError('read-back refused');
+    return super.runSelect(executor, statement, args);
   }
 }
 
@@ -89,6 +126,7 @@ void main() {
     Size surface = const Size(800, 1600),
     Locale locale = const Locale('en'),
     double textScale = 1.0,
+    Brightness brightness = Brightness.light,
   }) async {
     tester.view.physicalSize = surface;
     tester.view.devicePixelRatio = 1.0;
@@ -101,9 +139,11 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           locale: locale,
           // The phone's density, which sets the kit's row heights.
-          theme: AppTheme.light().copyWith(
-            visualDensity: VisualDensity.standard,
-          ),
+          theme:
+              (brightness == Brightness.light
+                      ? AppTheme.light()
+                      : AppTheme.dark())
+                  .copyWith(visualDensity: VisualDensity.standard),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,
@@ -115,6 +155,17 @@ void main() {
       ),
     );
     await settle(tester);
+  }
+
+  /// The database and the settings over it swapped for ones whose
+  /// statements go through [faults].
+  Future<void> useFaults(WidgetTester tester, QueryInterceptor faults) async {
+    await tester.runAsync(() async {
+      await db.close();
+      db = await openTestDatabase(interceptor: faults);
+    });
+    SettingsService.reset();
+    settings = SettingsService.forTesting(db);
   }
 
   Future<void> teardownApp(WidgetTester tester) =>
@@ -310,7 +361,7 @@ void main() {
     await teardownApp(tester);
   });
 
-  testWidgets('a sheet left with nothing writes nothing', (tester) async {
+  testWidgets('Save on an untouched edit writes nothing', (tester) async {
     await store(tester, [CalendarViewLink(_overview, _report, period: true)]);
     await pumpPage(tester);
     await tapAndSettle(tester, linkRow(_overview, _report));
@@ -324,7 +375,92 @@ void main() {
         CalendarViewLink(_overview, _report, period: true),
       ]),
     );
-    expect(find.text(l10n.categoryChangeFailed), findsNothing);
+    expect(find.text(l10n.linkedViewsSaveFailed), findsNothing);
+
+    await teardownApp(tester);
+  });
+
+  testWidgets('✕ on an untouched sheet stores nothing', (tester) async {
+    await store(tester, [CalendarViewLink(_overview, _report, period: true)]);
+    await pumpPage(tester);
+    await tapAndSettle(tester, addRow());
+
+    final robot = LinkSheetRobot(tester);
+    await robot.close();
+    await settle(tester);
+
+    expect(robot.isOpen, isFalse);
+    expect(
+      await stored(tester),
+      CalendarViewLinks.of([
+        CalendarViewLink(_overview, _report, period: true),
+      ]),
+    );
+    expect(find.text(l10n.linkedViewsSaveFailed), findsNothing);
+    expect(calendar.filters, isEmpty);
+
+    await teardownApp(tester);
+  });
+
+  testWidgets('a second tap is ignored while a sheet is opening and while '
+      'its write is in flight', (tester) async {
+    final faults = _LinkStoreFaults();
+    await useFaults(tester, faults);
+    await pumpPage(tester);
+
+    await tester.tap(addRow());
+    await tester.tap(addRow(), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarLinkSheet), findsOneWidget);
+
+    final robot = LinkSheetRobot(tester);
+    await robot.tick(_report);
+    await robot.tick(_checks);
+    faults.holdCommits();
+    await robot.save();
+    await settle(tester, rounds: 4);
+    expect(robot.isOpen, isFalse);
+    await tapAndSettle(tester, addRow());
+    expect(find.byType(CalendarLinkSheet), findsNothing);
+    expect(linkRow(_report, _checks), findsNothing);
+
+    faults.release();
+    await settle(tester);
+    expect(linkRow(_report, _checks), findsOneWidget);
+    await tapAndSettle(tester, addRow());
+    expect(find.byType(CalendarLinkSheet), findsOneWidget);
+
+    await teardownApp(tester);
+  });
+
+  testWidgets('a read-back that throws after a stored write keeps the rows '
+      'on screen and says so', (tester) async {
+    final faults = _LinkStoreFaults();
+    await useFaults(tester, faults);
+    await store(tester, [CalendarViewLink(_overview, _report, period: true)]);
+    await pumpPage(tester);
+    await tapAndSettle(tester, addRow());
+    final robot = LinkSheetRobot(tester);
+    await robot.tick(_report);
+    await robot.tick(_checks);
+
+    faults.failReadsAfterNextCommit();
+    await robot.save();
+    await settle(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(l10n.linkedViewsSaveFailed), findsOneWidget);
+    expect(linkRow(_overview, _report), findsOneWidget);
+    expect(linkRow(_report, _checks), findsNothing);
+    faults.failReads = false;
+    expect(
+      await stored(tester),
+      CalendarViewLinks.of([
+        CalendarViewLink(_overview, _report, period: true),
+        CalendarViewLink(_report, _checks, period: true),
+      ]),
+      reason: 'the write itself was stored',
+    );
 
     await teardownApp(tester);
   });
@@ -379,7 +515,7 @@ void main() {
 
     expect(await stored(tester), CalendarViewLinks.none);
     expect(linkRow(_calendar, _report), findsNothing);
-    expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+    expect(find.text(l10n.linkedViewsSaveFailed), findsOneWidget);
     expect(calendar.filters, isEmpty);
 
     await teardownApp(tester);
@@ -408,4 +544,35 @@ void main() {
       await teardownApp(tester);
     });
   }
+
+  testWidgets('dark: the rows and the held Add link lay out clean', (
+    tester,
+  ) async {
+    await store(tester, everyPair);
+    await pumpPage(tester, brightness: Brightness.dark);
+
+    expect(tester.takeException(), isNull);
+    expect(linkRow(_report, _checks), findsOneWidget);
+    expect(addEnabled(tester), isFalse);
+
+    await teardownApp(tester);
+  });
+
+  testWidgets('412 × 915: the rows lay out clean inside the screen', (
+    tester,
+  ) async {
+    await store(tester, everyPair.take(5).toList());
+    await pumpPage(tester, surface: const Size(412, 915));
+
+    expect(tester.takeException(), isNull);
+    for (final row in [linkRow(_calendar, _overview), addRow()]) {
+      final rect = tester.getRect(row);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(412));
+      expect(rect.bottom, lessThanOrEqualTo(915));
+    }
+    expect(addEnabled(tester), isTrue);
+
+    await teardownApp(tester);
+  });
 }

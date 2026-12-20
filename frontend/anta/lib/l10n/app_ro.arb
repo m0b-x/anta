@@ -3895,5 +3895,6 @@
   "linkSheetRemove": "Elimină legătura",
   "linkRemoveConfirmTitle": "Elimini această legătură?",
   "linkRemoveConfirmBody": "{pair} nu mai sunt legate. Fiecare pagină păstrează ce arată acum.",
-  "calendarViewLinkedCaption": "Legată · {parts}"
+  "calendarViewLinkedCaption": "Legată · {parts}",
+  "linkedViewsSaveFailed": "Legăturile nu au putut fi salvate"
 }

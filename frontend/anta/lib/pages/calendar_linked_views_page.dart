@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/calendar/calendar_bloc.dart';
@@ -10,6 +11,7 @@ import '../models/calendar_link_plan.dart';
 import '../models/calendar_view_links.dart';
 import '../models/calendar_view_page.dart';
 import '../services/settings_service.dart';
+import '../utils/calendar_page_labels.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/settings_search.dart';
 import '../widgets/calendar_link_sheet.dart';
@@ -46,6 +48,7 @@ class _CalendarLinkedViewsPageState extends State<CalendarLinkedViewsPage> {
   bool _isLoading = true;
   CalendarViewLinks _links = CalendarViewLinks.none;
   CalendarLinkFilters? _filters;
+  bool _hapticFeedback = true;
 
   /// Held from a row's tap until the write it leads to has been read back,
   /// so a second tap cannot open a sheet over a stale copy of the links.
@@ -65,8 +68,15 @@ class _CalendarLinkedViewsPageState extends State<CalendarLinkedViewsPage> {
       _settings = settings;
       _links = loaded.links;
       _filters = loaded.filters;
+      _hapticFeedback = loaded.hapticFeedback;
       _isLoading = false;
     });
+  }
+
+  void _onHapticFeedback() {
+    if (_hapticFeedback) {
+      HapticFeedback.lightImpact();
+    }
   }
 
   /// Opens the sheet for [link], or for a new link, and stores its answer.
@@ -75,6 +85,7 @@ class _CalendarLinkedViewsPageState extends State<CalendarLinkedViewsPage> {
     final filters = _filters;
     if (_busy || settings == null || filters == null) return;
     _busy = true;
+    _onHapticFeedback();
     try {
       final result = await CalendarLinkSheet.show(
         context,
@@ -102,14 +113,15 @@ class _CalendarLinkedViewsPageState extends State<CalendarLinkedViewsPage> {
 
   /// One link edit; a changed Calendar filter goes to the app-wide bloc
   /// (§4.6), as the Report's filter-group writes send theirs, so an open
-  /// calendar draws it without reading the setting again.
+  /// calendar draws it without reading the setting again. A read-back that
+  /// throws keeps the rows on screen and says so, as a failed write does.
   Future<void> _store(
     SettingsService settings,
     CalendarViewLinks next,
     CalendarViewPage? startWith,
   ) async {
     final calendar = context.read<CalendarBloc>();
-    final failed = AppLocalizations.of(context)!.categoryChangeFailed;
+    final message = AppLocalizations.of(context)!.linkedViewsSaveFailed;
     CalendarLinkPlan? plan;
     try {
       plan = await settings.setCalendarViewLinks(next, startWith: startWith);
@@ -119,8 +131,14 @@ class _CalendarLinkedViewsPageState extends State<CalendarLinkedViewsPage> {
     if (plan?.grid case final grid?) {
       calendar.add(ChangeCalendarFilters(filters: grid));
     }
-    await _loadSettings();
-    if (plan == null && mounted) CustomSnackbar.showError(context, failed);
+    if (plan != null) _onHapticFeedback();
+    var failed = plan == null;
+    try {
+      await _loadSettings();
+    } catch (_) {
+      failed = true;
+    }
+    if (failed && mounted) CustomSnackbar.showError(context, message);
   }
 
   @override
@@ -171,8 +189,8 @@ class _CalendarLinkedViewsPageState extends State<CalendarLinkedViewsPage> {
     AppLocalizations l10n,
   ) {
     return SettingsEntry(
-      title: CalendarLinkSheet.pageNames(l10n, [link.first, link.second]),
-      description: CalendarLinkSheet.partsLabel(l10n, link),
+      title: CalendarPageLabels.pageNames(l10n, [link.first, link.second]),
+      description: CalendarPageLabels.partsLabel(l10n, link),
       identifier: SemanticsIds.linkedViewsLink(
         '${link.first.name}-${link.second.name}',
       ),

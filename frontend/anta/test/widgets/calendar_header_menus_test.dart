@@ -7,12 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:table_calendar/table_calendar.dart' show CalendarFormat;
 
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/calendar_links.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_view_links.dart';
+import 'package:anta/widgets/calendar_guide_bar.dart';
 import 'package:anta/widgets/calendar_header_menus.dart';
 import 'package:anta/widgets/form_menu_item.dart';
+
+import '../goldens/support/golden_fonts.dart';
 
 /// The calendar's header menus (`docs/calendar-header-roadmap.md`): the view
 /// menu behind the title and the ⋮ menu, as the calendar and the overview
@@ -802,10 +806,14 @@ void main() {
     );
     final items = find.byWidgetPredicate((w) => w is PopupMenuItem);
 
+    setUp(CalendarLinks.resetConfiguration);
+    tearDown(CalendarLinks.resetConfiguration);
+
     Widget linkedTitle({
       CalendarViewPage page = CalendarViewPage.calendar,
       CalendarViewLinks Function()? links,
       VoidCallback? onLinkedViews,
+      bool opensLinkedViews = true,
       ValueChanged<CalendarViewPage>? onPage,
     }) {
       final grid = page == CalendarViewPage.calendar;
@@ -815,9 +823,27 @@ void main() {
         format: grid ? CalendarFormat.month : null,
         onFormatSelected: grid ? (_) {} : null,
         links: links,
-        onLinkedViews: onLinkedViews ?? () {},
+        onLinkedViews: opensLinkedViews ? onLinkedViews ?? () {} : null,
       );
     }
+
+    /// Each row of the open menu as a screen reader and a flow meet it:
+    /// id, label, caption, checked and enabled, in order.
+    List<(String?, String, String?, bool, bool)> menuRows(
+      WidgetTester tester,
+    ) => [
+      for (final row in tester.widgetList<FormMenuItemRow>(
+        find.byType(FormMenuItemRow),
+      ))
+        (row.identifier, row.label, row.caption, row.checked, row.enabled),
+    ];
+
+    FormMenuItemRow rowOf(WidgetTester tester, String id) =>
+        tester.widget<FormMenuItemRow>(
+          find.byWidgetPredicate(
+            (w) => w is FormMenuItemRow && w.identifier == id,
+          ),
+        );
 
     CalendarViewLinks linksOf(List<CalendarViewLink> links) =>
         CalendarViewLinks.of(links);
@@ -853,7 +879,8 @@ void main() {
         ]);
         await tester.pumpWidget(host(title: linkedTitle(page: page)));
         await open(tester, title);
-        final today = [
+        final today = menuRows(tester);
+        final types = [
           for (final element in items.evaluate())
             (element.widget as PopupMenuItem).child.runtimeType,
         ];
@@ -866,10 +893,11 @@ void main() {
           ),
         );
         await open(tester, title);
+        expect(menuRows(tester), today);
         expect([
           for (final element in items.evaluate())
             (element.widget as PopupMenuItem).child.runtimeType,
-        ], today);
+        ], types);
         expect(find.byType(PopupMenuDivider), findsNWidgets(dividers));
         expect(linkedViewsRow, findsNothing);
         expect(anyCaption(), findsNothing);
@@ -931,7 +959,122 @@ void main() {
       // the Report it is Checks' row that says Period, and the Calendar,
       // joined to nobody, is plain.
       expect(anyCaption(), findsNWidgets(2));
-      expect(captionIn(reportRow, 'Linked'), findsNothing);
+      expect(rowOf(tester, SemanticsIds.calendarReportOpen).caption, isNull);
+      expect(rowOf(tester, SemanticsIds.calendarViewCalendar).caption, isNull);
+    });
+
+    testWidgets('a period chain captions Checks: Calendar–Report and '
+        'Report–Checks put Checks in the Calendar\'s period', (tester) async {
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.report,
+                period: true,
+              ),
+              CalendarViewLink(
+                CalendarViewPage.report,
+                CalendarViewPage.checks,
+                period: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(captionIn(checksRow, 'Linked · Period'), findsOneWidget);
+      expect(captionIn(reportRow, 'Linked · Period'), findsOneWidget);
+      expect(rowOf(tester, SemanticsIds.calendarOverviewOpen).caption, isNull);
+    });
+
+    testWidgets('a linked page with no way to Linked views draws its captions '
+        'and no Linked views row', (tester) async {
+      await tester.pumpWidget(
+        host(
+          title: linkedTitle(
+            page: CalendarViewPage.overview,
+            opensLinkedViews: false,
+            links: () => linksOf([
+              CalendarViewLink(
+                CalendarViewPage.calendar,
+                CalendarViewPage.overview,
+                period: true,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(captionIn(calendarRow, 'Linked · Period'), findsOneWidget);
+      expect(linkedViewsRow, findsNothing);
+      expect(find.byType(PopupMenuDivider), findsNothing);
+    });
+
+    for (final page in const [
+      CalendarViewPage.overview,
+      CalendarViewPage.checks,
+    ]) {
+      testWidgets('on ${page.name} the Linked views row ends the menu', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          host(
+            title: linkedTitle(
+              page: page,
+              links: () => linksOf([
+                CalendarViewLink(
+                  CalendarViewPage.overview,
+                  CalendarViewPage.checks,
+                  period: true,
+                ),
+              ]),
+            ),
+          ),
+        );
+        await open(tester, title);
+        expect(menuRows(tester).last.$1, SemanticsIds.calendarViewLinkedViews);
+        final last = tester.getRect(
+          find.byWidget(items.evaluate().last.widget),
+        );
+        expect(last.contains(tester.getCenter(linkedViewsRow)), isTrue);
+      });
+    }
+
+    testWidgets('the guide\'s bar draws no caption and no Linked views row '
+        'while links are stored', (tester) async {
+      final links = linksOf([
+        CalendarViewLink(
+          CalendarViewPage.calendar,
+          CalendarViewPage.overview,
+          filters: true,
+          period: true,
+        ),
+      ]);
+      CalendarLinks.configure(links);
+      expect(CalendarLinks.links, links);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            appBar: GuideCalendarBar(
+              page: CalendarViewPage.calendar,
+              onPageSelected: (_) {},
+              format: CalendarFormat.month,
+              onFormatSelected: (_) {},
+              actions: const [],
+              backgroundColor: Colors.white,
+            ),
+          ),
+        ),
+      );
+      await open(tester, title);
+      expect(overviewRow, findsOneWidget);
+      expect(anyCaption(), findsNothing);
+      expect(linkedViewsRow, findsNothing);
     });
 
     testWidgets('a chain counts: with Calendar–Overview and Overview–Report '
@@ -1097,6 +1240,9 @@ void main() {
     for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
       testWidgets('every page linked fits a 360-wide screen at text scale 2.0 '
           '(${locale.languageCode})', (tester) async {
+        // Real glyphs: the test font's square ones wrap captions a phone's
+        // Roboto keeps on one line, and the menu's height is measured here.
+        await tester.runAsync(loadGoldenFonts);
         const screen = Size(360, 780);
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = screen;
@@ -1136,6 +1282,18 @@ void main() {
           expect(rect.left, greaterThanOrEqualTo(0));
           expect(rect.right, lessThanOrEqualTo(screen.width));
         }
+        // The Calendar's menu is the longest: four captioned pages, Linked
+        // views and the three formats. In German and Romanian at 2.0 it is
+        // taller than the screen and scrolls; its last row ends on screen
+        // once scrolled to.
+        final last = find.byWidget(items.evaluate().last.widget);
+        if (locale.languageCode == 'en') {
+          expect(tester.getRect(last).bottom, lessThanOrEqualTo(screen.height));
+        }
+        await tester.ensureVisible(last);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(last).bottom, lessThanOrEqualTo(screen.height));
+        expect(tester.getRect(last).top, greaterThanOrEqualTo(0));
         for (final paragraph in tester.renderObjectList<RenderParagraph>(
           find.descendant(
             of: find.byType(FormMenuItemRow),

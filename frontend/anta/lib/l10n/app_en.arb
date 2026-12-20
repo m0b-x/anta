@@ -18212,5 +18212,9 @@
         "example": "Filters · Period"
       }
     }
+  },
+  "linkedViewsSaveFailed": "Couldn't save the links",
+  "@linkedViewsSaveFailed": {
+    "description": "Snackbar on the Linked views page when storing or reading back the links fails"
   }
 }

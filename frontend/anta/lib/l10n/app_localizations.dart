@@ -21526,6 +21526,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Linked · {parts}'**
   String calendarViewLinkedCaption(String parts);
+
+  /// Snackbar on the Linked views page when storing or reading back the links fails
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the links'**
+  String get linkedViewsSaveFailed;
 }
 
 class _AppLocalizationsDelegate

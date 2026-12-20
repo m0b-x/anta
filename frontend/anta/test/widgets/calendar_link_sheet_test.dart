@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/form_metrics.dart';
+import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
@@ -13,6 +15,7 @@ import 'package:anta/models/calendar_view_page.dart';
 import 'package:anta/widgets/calendar_link_sheet.dart';
 import 'package:anta/widgets/form_rows.dart' show FormCaptionSlot;
 
+import '../goldens/support/golden_fonts.dart';
 import 'support/link_sheet_robot.dart';
 
 class _Outcome {
@@ -173,10 +176,38 @@ void main() {
       expect(robot.isEnabled(LinkSheetRobot.page(_overview)), isFalse);
       expect(robot.isEnabled(LinkSheetRobot.page(_checks)), isFalse);
       expect(robot.isEnabled(LinkSheetRobot.page(_report)), isTrue);
+      // The ticked page stays enabled, so it can always be unticked.
+      expect(robot.isEnabled(LinkSheetRobot.page(_calendar)), isTrue);
       expect(
         robot.pagesCaption,
         l10n.linkSheetAlreadyLinked('Calendar', 'Overview and Checks'),
       );
+    });
+
+    testWidgets('a disabled page row says why on its own node; an enabled one '
+        'carries no hint', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        links: CalendarViewLinks.of([
+          CalendarViewLink(_calendar, _overview, period: true),
+        ]),
+      );
+      final robot = LinkSheetRobot(tester);
+      String hintOf(CalendarViewPage page) => tester
+          .getSemantics(find.bySemanticsIdentifier(LinkSheetRobot.page(page)))
+          .getSemanticsData()
+          .hint;
+
+      await robot.tick(_calendar);
+      expect(robot.isEnabled(LinkSheetRobot.page(_overview)), isFalse);
+      expect(hintOf(_overview), robot.pagesCaption);
+      expect(hintOf(_report), isEmpty);
+      expect(hintOf(_calendar), isEmpty);
+
+      await robot.tick(_report);
+      expect(hintOf(_checks), l10n.linkSheetTwoPages);
+      handle.dispose();
     });
 
     testWidgets('with nothing ticked, a page linked with all three others is '
@@ -223,8 +254,10 @@ void main() {
       );
     });
 
-    testWidgets('Checks with only Filters wished for has no part: Save held '
-        'with Tick Filters or Period', (tester) async {
+    testWidgets('Checks with only Filters wished for has no part: Save held, '
+        'and both the caption and the hint name the period, never the '
+        'Filters row that cannot be ticked', (tester) async {
+      final handle = tester.ensureSemantics();
       await open(tester);
       final robot = LinkSheetRobot(tester);
       await robot.tap(LinkSheetRobot.period);
@@ -232,8 +265,17 @@ void main() {
       await robot.tick(_checks);
 
       expect(robot.canSave, isFalse);
-      expect(robot.saveHint, l10n.linkSheetPickPart);
-      expect(robot.shareCaption, l10n.linkSheetPickPart);
+      expect(robot.saveHint, l10n.linkSheetChecksPeriodOnly);
+      expect(robot.shareCaption, l10n.linkSheetChecksPeriodOnly);
+      expect(robot.isEnabled(LinkSheetRobot.filters), isFalse);
+      expect(
+        tester
+            .getSemantics(find.bySemanticsIdentifier(LinkSheetRobot.filters))
+            .getSemanticsData()
+            .hint,
+        l10n.linkSheetChecksPeriodOnly,
+      );
+      handle.dispose();
     });
 
     testWidgets('no part ticked: Save held with Tick Filters or Period', (
@@ -282,33 +324,107 @@ void main() {
       );
     });
 
-    testWidgets('the two caption slots keep their heights through every '
-        'state', (tester) async {
-      await open(
-        tester,
-        links: CalendarViewLinks.of([
-          CalendarViewLink(_calendar, _overview, filters: true, period: true),
-        ]),
-        size: const Size(360, 1400),
-      );
-      final robot = LinkSheetRobot(tester);
-      List<double> slots() => [
-        for (final element in find.byType(FormCaptionSlot).evaluate())
-          tester.getSize(find.byWidget(element.widget)).height,
-      ];
-      final start = slots();
-      expect(start, hasLength(2));
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      for (final scale in const [1.0, 2.0]) {
+        testWidgets('${locale.languageCode} at $scale: both caption slots keep '
+            'one height through the longest texts a draft can reach, and are '
+            'no taller than those', (tester) async {
+          // Real glyphs: the test font's square ones wrap where a phone's
+          // Roboto does not, and the share slot is pinned in dp below.
+          await tester.runAsync(loadGoldenFonts);
+          List<double>? first;
+          // The tallest caption each slot has drawn, by its identifier.
+          final drawn = <String, double>{};
+          void check(String state) {
+            final now = [
+              for (final element in find.byType(FormCaptionSlot).evaluate())
+                tester.getSize(find.byWidget(element.widget)).height,
+            ];
+            first ??= now;
+            expect(now, hasLength(2), reason: state);
+            expect(now, first, reason: state);
+            for (final id in const [
+              SemanticsIds.linkSheetPagesCaption,
+              SemanticsIds.linkSheetShareCaption,
+            ]) {
+              final height = tester
+                  .getSize(find.bySemanticsIdentifier(id))
+                  .height;
+              drawn[id] = math.max(drawn[id] ?? 0, height);
+            }
+          }
 
-      await robot.tick(_overview);
-      expect(slots(), start);
-      await robot.tick(_report);
-      expect(slots(), start);
-      await robot.tap(LinkSheetRobot.period);
-      expect(slots(), start);
-      await robot.tick(_report);
-      await robot.tick(_checks);
-      expect(slots(), start);
-    });
+          Future<LinkSheetRobot> openOn(List<CalendarViewLink> links) async {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await open(
+              tester,
+              links: CalendarViewLinks.of(links),
+              locale: locale,
+              textScale: scale,
+              size: const Size(360, 1400),
+            );
+            return LinkSheetRobot(tester);
+          }
+
+          var robot = await openOn(const []);
+          check('Pick two pages');
+          await robot.tick(_overview);
+          check('Pick one more page');
+
+          // Every pair but Report–Checks: the Calendar and the Overview, the
+          // two longest names, are linked with every page — the most a new
+          // link can meet.
+          robot = await openOn([
+            CalendarViewLink(_calendar, _overview, period: true),
+            CalendarViewLink(_calendar, _report, period: true),
+            CalendarViewLink(_calendar, _checks, period: true),
+            CalendarViewLink(_overview, _report, period: true),
+            CalendarViewLink(_overview, _checks, period: true),
+          ]);
+          check('linked with every page: two pages');
+          await robot.tick(_report);
+          check('already linked: two pages');
+          await robot.tick(_checks);
+          check('two pages');
+
+          // Two pages joined, one for both parts, the other for its period.
+          robot = await openOn([
+            CalendarViewLink(_overview, _report, filters: true, period: true),
+            CalendarViewLink(_report, _checks, period: true),
+          ]);
+          await robot.tick(_calendar);
+          await robot.tick(_overview);
+          check('also joins two pages');
+
+          // With Checks a side: two pages joined for the period, after the
+          // Checks sentence; then no part at all.
+          robot = await openOn([
+            CalendarViewLink(_calendar, _report, period: true),
+            CalendarViewLink(_overview, _report, period: true),
+          ]);
+          await robot.tick(_report);
+          await robot.tick(_checks);
+          check('Checks joins two pages');
+          await robot.tap(LinkSheetRobot.period);
+          check('Checks with no part');
+
+          final [pages, share] = first!;
+          expect(pages, drawn[SemanticsIds.linkSheetPagesCaption]);
+          expect(share, drawn[SemanticsIds.linkSheetShareCaption]);
+          // ignore: avoid_print
+          print('slots ${locale.languageCode} $scale: $first');
+          // The longest share caption, Checks joining two pages, takes two
+          // lines on a 360-wide phone: the record's 26 and 116 dp were
+          // sized over a shorter one.
+          if (locale.languageCode == 'en' && scale == 1.0) {
+            expect(share, moreOrLessEquals(44, epsilon: 1));
+          }
+          if (locale.languageCode == 'de' && scale == 2.0) {
+            expect(share, moreOrLessEquals(188, epsilon: 1));
+          }
+        });
+      }
+    }
 
     testWidgets('a page row is 48 dp', (tester) async {
       await open(tester);
@@ -456,6 +572,102 @@ void main() {
         'Overview',
       ]);
     });
+
+    testWidgets('a change of the parts or the pages clears the pick, so Start '
+        'with comes back on its preset', (tester) async {
+      await open(
+        tester,
+        links: CalendarViewLinks.of([
+          CalendarViewLink(_overview, _report, period: true),
+        ]),
+        filters: stored(
+          grid: const CalendarGridFilters(trackedOnly: true),
+          overview: const CalendarGridFilters(moneyOnly: true),
+        ),
+      );
+      final robot = LinkSheetRobot(tester);
+      await robot.tick(_calendar);
+      await robot.tick(_overview);
+
+      await robot.tap(LinkSheetRobot.startWith(_overview));
+      expect(robot.isChecked(LinkSheetRobot.startWith(_overview)), isTrue);
+      await robot.tap(LinkSheetRobot.period);
+      expect(robot.startWithRows, hasLength(2));
+      expect(robot.isChecked(LinkSheetRobot.startWith(_calendar)), isTrue);
+
+      await robot.tap(LinkSheetRobot.startWith(_overview));
+      await robot.tick(_overview);
+      await robot.tick(_overview);
+      expect(robot.isChecked(LinkSheetRobot.startWith(_calendar)), isTrue);
+    });
+
+    testWidgets('a pick undone, and a pick cleared with the pages it asked '
+        'about, leave nothing to discard', (tester) async {
+      await open(
+        tester,
+        filters: stored(
+          grid: const CalendarGridFilters(trackedOnly: true),
+          overview: const CalendarGridFilters(moneyOnly: true),
+        ),
+      );
+      final robot = LinkSheetRobot(tester);
+      await robot.tick(_calendar);
+      await robot.tick(_overview);
+      await robot.tap(LinkSheetRobot.startWith(_overview));
+      await robot.tap(LinkSheetRobot.startWith(_calendar));
+      await robot.tick(_calendar);
+      await robot.tick(_overview);
+      await robot.close();
+      expect(robot.isAskingToDiscard, isFalse);
+      expect(robot.isOpen, isFalse);
+
+      await open(
+        tester,
+        filters: stored(
+          grid: const CalendarGridFilters(trackedOnly: true),
+          overview: const CalendarGridFilters(moneyOnly: true),
+        ),
+      );
+      await robot.tick(_calendar);
+      await robot.tick(_overview);
+      await robot.tap(LinkSheetRobot.startWith(_overview));
+      await robot.tick(_overview);
+      await robot.tick(_calendar);
+      await robot.close();
+      expect(robot.isAskingToDiscard, isFalse);
+      expect(robot.isOpen, isFalse);
+    });
+
+    testWidgets('an edit that turns Filters on between sides that differ asks '
+        'Start with, and hands the pick back', (tester) async {
+      final link = CalendarViewLink(_calendar, _overview, period: true);
+      final outcome = await open(
+        tester,
+        links: CalendarViewLinks.of([link]),
+        initial: link,
+        filters: stored(
+          grid: const CalendarGridFilters(trackedOnly: true),
+          overview: const CalendarGridFilters(moneyOnly: true),
+        ),
+      );
+      final robot = LinkSheetRobot(tester);
+      expect(robot.startWithRows, isEmpty);
+
+      await robot.tap(LinkSheetRobot.filters);
+      expect(robot.startWithRows.map((row) => row.label), [
+        'Calendar',
+        'Overview',
+      ]);
+      await robot.tap(LinkSheetRobot.startWith(_overview));
+      await robot.save();
+
+      final saved = savedFrom(outcome);
+      expect(
+        saved.link,
+        CalendarViewLink(_calendar, _overview, filters: true, period: true),
+      );
+      expect(saved.startWith, _overview);
+    });
   });
 
   group('an edited link', () {
@@ -475,6 +687,26 @@ void main() {
       expect(robot.isChecked(LinkSheetRobot.period), isTrue);
       expect(robot.has('link-sheet-remove'), isTrue);
       expect(robot.canSave, isTrue);
+    });
+
+    testWidgets('an edited Checks link draws Filters disabled and unticked', (
+      tester,
+    ) async {
+      final checksLink = CalendarViewLink(_report, _checks, period: true);
+      await open(
+        tester,
+        links: CalendarViewLinks.of([checksLink]),
+        initial: checksLink,
+      );
+      final robot = LinkSheetRobot(tester);
+
+      expect(robot.isChecked(LinkSheetRobot.filters), isFalse);
+      expect(robot.isEnabled(LinkSheetRobot.filters), isFalse);
+      expect(robot.isChecked(LinkSheetRobot.period), isTrue);
+      expect(
+        robot.shareCaption,
+        '${l10n.linkSheetChecksPeriodOnly} ${l10n.linkSheetNoOtherPage}',
+      );
     });
 
     testWidgets('Save with nothing changed hands back nothing (N)', (
@@ -526,8 +758,13 @@ void main() {
         find.text(l10n.linkRemoveConfirmBody('Calendar and Overview')),
         findsOneWidget,
       );
-      await tester.tap(find.text(l10n.cancel));
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.sheetCancel));
       await tester.pumpAndSettle();
+      expect(robot.isOpen, isTrue);
+      expect(outcome.returned, isFalse);
+
+      await robot.remove(confirm: false);
+      expect(robot.isAskingToRemove, isFalse);
       expect(robot.isOpen, isTrue);
       expect(outcome.returned, isFalse);
 
@@ -597,30 +834,102 @@ void main() {
     });
   });
 
-  testWidgets('Save waits for the catalogue the sheet asked for at its open', (
-    tester,
-  ) async {
-    final catalogue = Completer<void>();
-    var asked = 0;
-    final outcome = await open(
+  group('Save and the catalogue', () {
+    testWidgets('Save is held until the catalogue the sheet asked for at its '
+        'open has loaded, then hands the link back at the tap', (tester) async {
+      final catalogue = Completer<void>();
+      var asked = 0;
+      final outcome = await open(
+        tester,
+        categoriesReady: () {
+          asked++;
+          return catalogue.future;
+        },
+      );
+      final robot = LinkSheetRobot(tester);
+      await robot.tick(_calendar);
+      await robot.tick(_report);
+      expect(robot.canSave, isFalse);
+
+      catalogue.complete();
+      await tester.pumpAndSettle();
+      expect(robot.canSave, isTrue);
+
+      await robot.save();
+      expect(asked, 1);
+      expect(savedFrom(outcome).link.second, _report);
+    });
+
+    testWidgets('a catalogue that fails to load still lets Save through', (
       tester,
-      categoriesReady: () {
-        asked++;
-        return catalogue.future;
-      },
-    );
-    final robot = LinkSheetRobot(tester);
-    await robot.tick(_calendar);
-    await robot.tick(_report);
+    ) async {
+      final outcome = await open(
+        tester,
+        categoriesReady: () => Future<void>.error(StateError('no catalogue')),
+      );
+      final robot = LinkSheetRobot(tester);
+      await robot.tick(_calendar);
+      await robot.tick(_report);
+      expect(robot.canSave, isTrue);
 
-    await robot.save();
-    expect(outcome.returned, isFalse);
-    expect(robot.isOpen, isTrue);
+      await robot.save();
+      expect(savedFrom(outcome).link.second, _report);
+    });
 
-    catalogue.complete();
-    await tester.pumpAndSettle();
-    expect(asked, 1);
-    expect(savedFrom(outcome).link.second, _report);
+    testWidgets('two fast taps on Save pop the sheet once and leave the page '
+        'under it', (tester) async {
+      final outcome = _Outcome();
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => Scaffold(
+                    body: Column(
+                      children: [
+                        const Text('under'),
+                        TextButton(
+                          onPressed: () async {
+                            outcome.result = await CalendarLinkSheet.show(
+                              context,
+                              links: CalendarViewLinks.none,
+                              filters: stored(),
+                              categoriesReady: () async {},
+                            );
+                            outcome.returned = true;
+                          },
+                          child: const Text('open'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('push'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('push'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final robot = LinkSheetRobot(tester);
+      await robot.tick(_calendar);
+      await robot.tick(_report);
+
+      final save = find.bySemanticsIdentifier(SemanticsIds.linkSheetSave);
+      // Both inside one frame, before the leaving route ignores pointers.
+      await tester.tap(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(savedFrom(outcome).link.second, _report);
+      expect(find.text('under'), findsOneWidget);
+    });
   });
 
   for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
