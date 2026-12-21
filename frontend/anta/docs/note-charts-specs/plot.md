@@ -88,7 +88,7 @@ Paint order, bottom to top: gridlines; then each series from the last to the fir
 
 ## 3. Geometry rules (`SeriesPlotGeometry`, built once per data · range · size · option)
 
-**Time.** `x(day) = plotInsetStart + (day − startDay) / (endDay − startDay) × (width − plotInsetStart − plotInsetEnd)`. `endDay` is today; `startDay` is the range's first day (§4.5), or the first value's day for All. A span of zero days puts the one point at the trailing end.
+**Time.** `x(day) = plotInsetStart + (day − startDay) / (endDay − startDay) × (width − plotInsetStart − plotInsetEnd)`. `endDay` is the window's last day — today for a preset, the last value's day under All where that is later (the record's §13, which also holds the look of a value after today); `startDay` is the range's first day (§4.5), or the first value's day for All. A span of zero days puts the one point at the trailing end.
 
 **Values.** `y(v) = plotInsetTop + (hi − v) / (hi − lo) × (plotHeight − plotInsetTop − plotInsetBottom)`, with `lo` and `hi` from the fit:
 
@@ -122,7 +122,7 @@ The first step whose labels all keep `axisLabelMinGap` 8 between them is drawn. 
 | State | The plot draws | Notes |
 | --- | --- | --- |
 | Loading | nothing but a centred `CircularProgressIndicator` (`FormMetrics.rowBusyIndicatorSize` 24, stroke 2) | the box keeps `plotHeight` and its date row; no gridlines, no labels |
-| No value yet · only values after today · no notes | a centred message: title `FormMetrics.labelSize` 15 / 20, weight 500, `onSurface`, two lines at most; one line in the caption style, centred, three lines at most and only the lines the box has left at the text scale (none when no line fits); a stock `TextButton` | the message is the page's (it knows about notes): `SeriesPlot` takes it as a child for its empty box. Words in `pages.md` |
+| No value yet · no notes | a centred message: title `FormMetrics.labelSize` 15 / 20, weight 500, `onSurface`, two lines at most; one line in the caption style, centred, three lines at most and only the lines the box has left at the text scale (none when no line fits); a stock `TextButton` | the message is the page's (it knows about notes): `SeriesPlot` takes it as a child for its empty box. Words in `pages.md` |
 | No value in this range | the title alone ("No values in this range") | readout per L9 |
 | One value | three gridlines around it, its dot as the latest mark at its day | facts read "—" |
 | Two to six values | dots, the hero line where days stand within the series' gap spacing, bridges elsewhere | the average of a lone day is the day's value; a dot can sit off the average line (L29) |
