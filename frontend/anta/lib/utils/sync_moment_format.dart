@@ -58,6 +58,15 @@ String? drawerSyncUpdatingText(AppLocalizations l10n, SyncStatus status) {
   return status.updating ? l10n.drawerSyncUpdatingNoTotal : null;
 }
 
+/// How far the cutover's current phase has come, 0 to 1, for a bar that
+/// fills; null while no total is known, so the bar runs without a promise.
+double? syncUpdatingFraction(SyncStatus status) {
+  if (_updatingProgress(status) case (final done, final total) when total > 0) {
+    return done / total;
+  }
+  return null;
+}
+
 /// The cutover's count of its current phase and that phase's total, while
 /// both are known. The count is held to the total: notes another device
 /// added, or this one saved, after the total was read are synced too. The

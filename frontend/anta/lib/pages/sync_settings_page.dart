@@ -24,6 +24,7 @@ import '../utils/data_notice.dart';
 import '../utils/pairing_error.dart';
 import '../utils/settings_search.dart';
 import '../utils/share_copy.dart';
+import '../utils/sync_moment_format.dart' show syncUpdatingFraction;
 import '../widgets/app_dialogs.dart';
 import '../widgets/form_rows.dart' show FormCaptionSlot;
 import '../widgets/pairing_sheet.dart';
@@ -31,6 +32,7 @@ import '../widgets/settings_search_field.dart';
 import '../widgets/settings_section_list.dart';
 import '../widgets/share_alerts_at_stake.dart';
 import '../widgets/share_events_sheets.dart';
+import '../widgets/sync_activity_bar.dart';
 import '../widgets/sync_settings_sections.dart';
 import '../widgets/sync_space_picker_sheet.dart';
 import '../widgets/unified_app_bars.dart';
@@ -297,24 +299,45 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
               }
             },
             builder: (context, state) {
-              return Column(
+              // The bar lies over the search field's top padding and
+              // reserves no height: nothing below it moves when it shows.
+              return Stack(
                 children: [
-                  Padding(
-                    padding: FormMetrics.settingsSearchPadding,
-                    child: SettingsSearchField(
-                      controller: _searchController,
-                      hint: l10n.searchSettings,
-                      onChanged: (value) =>
-                          setState(() => _query = SettingsQuery.parse(value)),
-                    ),
-                  ),
-                  Expanded(
-                    child: BlocBuilder<PairingBloc, PairingState>(
-                      builder: (context, pairing) => SettingsSectionList(
-                        query: _query,
-                        listIdentifier: SemanticsIds.sharingList,
-                        sections: _buildSections(context, l10n, state, pairing),
+                  Column(
+                    children: [
+                      Padding(
+                        padding: FormMetrics.settingsSearchPadding,
+                        child: SettingsSearchField(
+                          controller: _searchController,
+                          hint: l10n.searchSettings,
+                          onChanged: (value) => setState(
+                            () => _query = SettingsQuery.parse(value),
+                          ),
+                        ),
                       ),
+                      Expanded(
+                        child: BlocBuilder<PairingBloc, PairingState>(
+                          builder: (context, pairing) => SettingsSectionList(
+                            query: _query,
+                            listIdentifier: SemanticsIds.sharingList,
+                            sections: _buildSections(
+                              context,
+                              l10n,
+                              state,
+                              pairing,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SyncActivityBar(
+                      active: _waitsOnCloud(state),
+                      value: _activityFraction(state),
                     ),
                   ),
                 ],
@@ -657,6 +680,24 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
   /// an account change left behind shows idle (final review U-5).
   static bool _stepping(SyncState state) =>
       state.stepInFlight || _syncOf(state).flow.isBusy;
+
+  /// Whether the page waits on the cloud: a sign-in, a step, or a run the
+  /// engine reports. The run is read off the status [state] itself carries,
+  /// never [_lastStatus]: a failure or a sign-in that follows a pulling
+  /// status would otherwise keep the bar running for a run long over.
+  static bool _waitsOnCloud(SyncState state) =>
+      state is SyncSigningIn ||
+      _stepping(state) ||
+      (_carriedStatusOf(state)?.activity ?? SyncActivity.idle) !=
+          SyncActivity.idle;
+
+  /// How far the cutover's phase has come, for the bar; a sign-in or a step
+  /// has no total, so its bar runs without one.
+  static double? _activityFraction(SyncState state) {
+    if (state is SyncSigningIn || _stepping(state)) return null;
+    final status = _carriedStatusOf(state);
+    return status == null ? null : syncUpdatingFraction(status);
+  }
 
   /// Whether the section offers what a signed-in account may do. A failed
   /// sign-out left the user signed in, as the Account row says; a failed

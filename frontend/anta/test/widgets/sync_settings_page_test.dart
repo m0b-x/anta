@@ -9,6 +9,7 @@ import 'package:get_it/get_it.dart';
 import 'package:anta/bloc/pairing/pairing_bloc.dart';
 import 'package:anta/bloc/share/share_bloc.dart';
 import 'package:anta/bloc/sync/sync_bloc.dart';
+import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/cloud_data_region.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -34,7 +35,9 @@ import 'package:anta/utils/auth_error.dart';
 import 'package:anta/utils/data_notice.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/settings_section_list.dart';
+import 'package:anta/widgets/settings_search_field.dart';
 import 'package:anta/widgets/share_events_sheets.dart';
+import 'package:anta/widgets/sync_activity_bar.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
@@ -1783,6 +1786,184 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
       });
+    });
+  });
+
+  // An indeterminate bar never settles: these cases pump by time, never
+  // `pumpAndSettle`, while it runs.
+  group('the activity bar under the app bar', () {
+    const binding = SyncBinding(
+      spaceId: 'space-1',
+      ownerUid: 'uid-a',
+      accountUid: 'uid-a',
+    );
+    const idle = SyncStatus(binding: binding);
+    const pulling = SyncStatus(
+      binding: binding,
+      activity: SyncActivity.pulling,
+    );
+
+    /// Past the bar's least visible time and through its fade, whose ticker
+    /// starts counting on the frame after the one that hid the bar and whose
+    /// controller is done only once past its duration.
+    Future<void> outlast(WidgetTester tester) async {
+      await tester.pump(AppBarMetrics.activityBarMinVisible);
+      await tester.pump();
+      await tester.pump(AppBarMetrics.activityBarFade * 2);
+    }
+
+    Finder indicator() => find.descendant(
+      of: find.byType(SyncActivityBar),
+      matching: find.byType(LinearProgressIndicator),
+    );
+
+    Future<void> show(WidgetTester tester, SyncState state) async {
+      syncBloc!.show(state);
+      await settle(tester, rounds: 2);
+    }
+
+    testWidgets('bound and idle, the bar holds its place with nothing in it', (
+      tester,
+    ) async {
+      await boot(user: userA);
+      await pumpPage(tester);
+      await show(tester, const SyncSignedIn(userA, status: idle));
+      await outlast(tester);
+
+      expect(find.byType(SyncActivityBar), findsOneWidget);
+      expect(indicator(), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final activity in [SyncActivity.pulling, SyncActivity.pushing]) {
+      testWidgets('a run that is ${activity.name} shows the bar, '
+          'indeterminate', (tester) async {
+        await boot(user: userA);
+        await pumpPage(tester);
+        await show(
+          tester,
+          SyncSignedIn(
+            userA,
+            status: SyncStatus(binding: binding, activity: activity),
+          ),
+        );
+
+        expect(indicator(), findsOneWidget);
+        expect(
+          tester.widget<LinearProgressIndicator>(indicator()).value,
+          isNull,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('a step in flight shows the bar, indeterminate', (
+      tester,
+    ) async {
+      await boot(user: userA);
+      await pumpPage(tester);
+      await show(
+        tester,
+        const SyncSignedIn(userA, status: idle, stepInFlight: true),
+      );
+
+      expect(indicator(), findsOneWidget);
+      expect(tester.widget<LinearProgressIndicator>(indicator()).value, isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a sign-in in flight shows the bar', (tester) async {
+      await boot(user: userA);
+      await pumpPage(tester);
+      await show(tester, const SyncSigningIn());
+
+      expect(indicator(), findsOneWidget);
+      expect(tester.widget<LinearProgressIndicator>(indicator()).value, isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a cutover with a known total fills the bar by its phase', (
+      tester,
+    ) async {
+      await boot(user: userA);
+      await pumpPage(tester);
+      await show(
+        tester,
+        const SyncSignedIn(
+          userA,
+          status: SyncStatus(
+            binding: binding,
+            activity: SyncActivity.pulling,
+            updating: true,
+            updatingTotal: 40,
+            downloadedRows: 10,
+          ),
+        ),
+      );
+
+      expect(tester.widget<LinearProgressIndicator>(indicator()).value, 0.25);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a failure after a pulling status ends the bar once its hold '
+        'has passed: the run is read off the state, never the last status', (
+      tester,
+    ) async {
+      await boot(user: userA);
+      await pumpPage(tester);
+      await show(tester, const SyncSignedIn(userA, status: pulling));
+      expect(indicator(), findsOneWidget);
+
+      await show(tester, const SyncFailure(AuthError.offline));
+      expect(indicator(), findsOneWidget);
+      await outlast(tester);
+      expect(indicator(), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('shown or hidden, the search field and the status row keep '
+        'their rects, and a tap on the field lands while it shows', (
+      tester,
+    ) async {
+      await boot(user: userA);
+      await pumpPage(tester);
+      final field = find.byType(SettingsSearchField);
+      final status = find.bySemanticsIdentifier(SemanticsIds.sharingSyncStatus);
+
+      // The same idle state on both sides, the bar held by its least
+      // visible time on the first: only the bar differs.
+      await show(tester, const SyncSignedIn(userA, status: pulling));
+      await show(tester, const SyncSignedIn(userA, status: idle));
+      expect(indicator(), findsOneWidget);
+      final shownField = tester.getRect(field);
+      final shownStatus = tester.getRect(status);
+
+      await outlast(tester);
+      expect(indicator(), findsNothing);
+      expect(tester.getRect(field), shownField);
+      expect(tester.getRect(status), shownStatus);
+
+      await show(tester, const SyncSignedIn(userA, status: pulling));
+      expect(indicator(), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: field, matching: find.byType(TextField)),
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 

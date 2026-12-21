@@ -54,4 +54,15 @@ class AppBarMetrics {
   /// Past it the label outgrows the 48 dp bar and German "Speichern" was cut
   /// at 2.0; the title ellipsizes instead.
   static const double actionMaxTextScale = 1.3;
+
+  /// The progress bar under a bar while the page waits on the cloud: drawn
+  /// over the content's top edge, so it reserves no height of its own.
+  static const double activityBarHeight = 4.0;
+
+  /// The least time that bar stays once shown. An ordinary pull ends in a
+  /// few hundred milliseconds and would otherwise flash.
+  static const Duration activityBarMinVisible = Duration(milliseconds: 600);
+
+  /// The bar's fade in and out.
+  static const Duration activityBarFade = Duration(milliseconds: 200);
 }
