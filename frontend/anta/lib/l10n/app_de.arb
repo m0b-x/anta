@@ -2072,6 +2072,15 @@
   "calendarFilteringSection": "Filterung",
   "calendarShowFilterChips": "Filter-Chips",
   "calendarShowFilterChipsDesc": "Aktive Filter als Zeile über dem Raster anzeigen",
+  "calendarSavedFilterChipRows": "Schnellfilter-Zeilen",
+  "calendarSavedFilterChipRowsDesc": "{count, plural, =0{Keine gespeicherten Filter als Chips oben in den Filtern} =1{Bis zu eine Zeile gespeicherter Filter als Chips oben in den Filtern} other{Bis zu {count} Zeilen gespeicherter Filter als Chips oben in den Filtern}}",
+  "@calendarSavedFilterChipRowsDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "publicHolidayObserved": "{name} (Ersatztag)",
   "@publicHolidayObserved": {
     "placeholders": {

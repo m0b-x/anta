@@ -906,6 +906,10 @@ abstract final class SemanticsIds {
   /// Delete all events.
   static const String calendarHolidayProfile = 'calendar-holiday-profile';
   static const String calendarShowFilterChips = 'calendar-show-filter-chips';
+
+  /// The Filters sheet's quick filter rows slider, under the switch above.
+  static const String calendarSavedFilterChipRows =
+      'calendar-saved-filter-chip-rows';
   static const String calendarDescriptionLimit = 'calendar-description-limit';
   static const String calendarSuggestCategory = 'calendar-suggest-category';
   static const String calendarWheelSetsDate = 'calendar-wheel-sets-date';
@@ -957,6 +961,10 @@ abstract final class SemanticsIds {
   /// The saved-filter chips above the Saved filter row, by slot from 0: a
   /// preset's id would tie a flow to one seed, and its name is the person's.
   static String filterSavedChip(int i) => 'filter-saved-chip-$i';
+
+  /// The "No filter" chip that leads them; outside the slot numbering, so
+  /// the presets' ids did not move when it came.
+  static const String filterSavedChipNone = 'filter-saved-chip-none';
   static const String filterCategories = 'filter-categories';
   static const String filterPriority = 'filter-priority';
   static const String filterRepeat = 'filter-repeat';

@@ -11,6 +11,7 @@ import '../constants/fasting_calendar.dart';
 import '../constants/row_metrics.dart';
 import '../constants/saved_list_name.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/settings_keys.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart';
@@ -76,6 +77,11 @@ class CalendarFilterSheet extends StatefulWidget {
   /// them itself; never read in a sandbox.
   final FilterPresetService? presets;
 
+  /// How many runs of saved-filter chips the sheet draws — the page's
+  /// `CalendarAppearance.savedFilterChipRows`, handed in so the sheet reads
+  /// no setting of its own; 0 draws no chips.
+  final int chipRows;
+
   /// Where the sheet resolves the saved filters; a suite swaps in a load
   /// that fails or never lands.
   @visibleForTesting
@@ -89,6 +95,7 @@ class CalendarFilterSheet extends StatefulWidget {
     this.scope = CalendarFilterScope.calendar,
     this.partnerLook = const PartnerLook(),
     this.presets,
+    this.chipRows = SettingsKeys.defaultCalendarSavedFilterChipRows,
   }) : assert(!sandbox || scope == CalendarFilterScope.calendar);
 
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
@@ -99,6 +106,7 @@ class CalendarFilterSheet extends StatefulWidget {
     bool sandbox = false,
     CalendarFilterScope scope = CalendarFilterScope.calendar,
     PartnerLook partnerLook = const PartnerLook(),
+    int chipRows = SettingsKeys.defaultCalendarSavedFilterChipRows,
   }) async {
     assert(!sandbox || scope == CalendarFilterScope.calendar);
     // Nothing in a sandbox reads the presets, so the service is never opened.
@@ -144,6 +152,7 @@ class CalendarFilterSheet extends StatefulWidget {
             scope: scope,
             partnerLook: partnerLook,
             presets: presets,
+            chipRows: chipRows,
           ),
         ),
       ),
@@ -489,27 +498,32 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     });
   }
 
-  /// The first [FormMetrics.savedFilterChipCount] presets in their saved
-  /// order. A draft matching one further down takes the last slot, so a
-  /// matching draft always shows its chip selected and a preset saved from
-  /// here appears at once.
-  List<CalendarFilterPreset> _chipPresets(CalendarFilterPreset? match) {
+  /// The first [count] presets in their saved order — as many as
+  /// [_chipLayout] fitted into the setting's runs. A draft matching one
+  /// further down takes the last slot, so a matching draft always shows its
+  /// chip selected and a preset saved from here appears at once.
+  List<CalendarFilterPreset> _chipPresets(
+    CalendarFilterPreset? match,
+    int count,
+  ) {
     final all = _presets?.presets ?? const <CalendarFilterPreset>[];
-    final shown = all.take(FormMetrics.savedFilterChipCount).toList();
+    final shown = all.take(count).toList();
     if (match != null && !shown.any((preset) => preset.id == match.id)) {
       shown.last = match;
     }
     return shown;
   }
 
-  /// The chips as one `Wrap` under one width read: the row's own `Wrap`
-  /// hands its one child the run's whole width. Each chip is clamped to an
-  /// equal share of [FormMetrics.savedFilterChipsPerRunMin], and the row
-  /// keeps the height of the most runs it can take whichever preset holds
-  /// the last slot — a later preset matching the draft takes it, and a row
-  /// that went from one run to two would move every row below it by a run
-  /// under the finger.
-  Widget _savedChips(List<CalendarFilterPreset> chips) {
+  /// "No filter", then the saved filters, as one `Wrap` under one width
+  /// read: the row's own `Wrap` hands its one child the run's whole width,
+  /// and how many presets fit is decided from that width, never before it.
+  /// "No filter" is the list's own first row and the Reset row's act, one
+  /// tap where the saved filters are. Each chip is clamped to an equal share
+  /// of [FormMetrics.savedFilterChipsPerRunMin], and the row keeps the height
+  /// [_chipLayout] reserved whichever preset holds the last slot — a later
+  /// preset matching the draft takes it, and a row that went from one run to
+  /// two would move every row below it by a run under the finger.
+  Widget _savedChips(CalendarFilterPreset? match, AppLocalizations l10n) {
     const perRun = FormMetrics.savedFilterChipsPerRunMin;
     return FormChipRow(
       indented: false,
@@ -523,17 +537,29 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                             FormMetrics.chipSpacing * (perRun - 1)) /
                         perRun)
                     .floorToDouble();
-            final (:runs, :runHeight) = _chipRuns(
+            final (:count, :runs, :runHeight) = _chipLayout(
               context,
               constraints.maxWidth,
               clamp,
+              l10n.filterPresetNone,
             );
+            final chips = _chipPresets(match, count);
             return ConstrainedBox(
               constraints: BoxConstraints(minHeight: runs * runHeight),
               child: Wrap(
                 spacing: FormMetrics.chipSpacing,
                 runSpacing: 0,
                 children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: clamp),
+                    child: FormChip(
+                      label: l10n.filterPresetNone,
+                      selected: !widget.scope.narrows(_draft),
+                      singleLine: true,
+                      identifier: SemanticsIds.filterSavedChipNone,
+                      onTap: _reset,
+                    ),
+                  ),
                   for (final (index, preset) in chips.indexed)
                     ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: clamp),
@@ -554,22 +580,31 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     );
   }
 
-  /// What [_chipRuns] last measured, and the inputs it measured with: the
+  /// What [_chipLayout] last measured, and the inputs it measured with: the
   /// sheet rebuilds on every draft edit, the presets list rarely changes.
-  Object? _chipRunsKey;
-  ({int runs, double runHeight})? _chipRunsMemo;
+  Object? _chipLayoutKey;
+  ({int count, int runs, double runHeight})? _chipLayoutMemo;
 
-  /// The runs the chip row needs at most, and the height of one: the first
-  /// chips as they stand and the last slot at the widest preset that can
-  /// take it, each laid out as [FormChip] draws its label (the ground
-  /// `Material`'s `bodyMedium` under the chip's own size and weight) and
-  /// clamped to [clamp].
-  ({int runs, double runHeight}) _chipRuns(
+  /// How many presets the chip row shows after "No filter", the runs it
+  /// reserves and the height of one, each chip laid out as [FormChip] draws
+  /// its label (the ground `Material`'s `bodyMedium` under the chip's own
+  /// size and weight) and clamped to [clamp].
+  ///
+  /// When every preset fits in [CalendarFilterSheet.chipRows] runs, all of
+  /// them show at the runs they take. Otherwise the count is the largest
+  /// whose layout — the presets before the last slot as they stand, the
+  /// last slot as wide as the widest preset that can take it — still fits,
+  /// and the row reserves that layout's runs, so a match moving into the
+  /// last slot never adds a run. Two half-run chips always fit one run, so
+  /// at least one preset shows.
+  ({int count, int runs, double runHeight}) _chipLayout(
     BuildContext context,
     double maxWidth,
     double clamp,
+    String noneLabel,
   ) {
     final all = _presets?.presets ?? const <CalendarFilterPreset>[];
+    final rows = widget.chipRows;
     final style = Theme.of(context).textTheme.bodyMedium!.merge(
       const TextStyle(
         fontSize: FormMetrics.chipFontSize,
@@ -577,17 +612,17 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       ),
     );
     final scaler = MediaQuery.textScalerOf(context);
-    final key = (all, maxWidth, style, scaler);
-    final memo = _chipRunsMemo;
-    if (memo != null && _chipRunsKey == key) return memo;
+    final key = (all, maxWidth, style, scaler, rows, noneLabel);
+    final memo = _chipLayoutMemo;
+    if (memo != null && _chipLayoutKey == key) return memo;
     final painter = TextPainter(
       textDirection: Directionality.of(context),
       textScaler: scaler,
       maxLines: 1,
     );
-    double widthOf(CalendarFilterPreset preset) {
+    double widthOf(String label) {
       painter
-        ..text = TextSpan(text: preset.name, style: style)
+        ..text = TextSpan(text: label, style: style)
         ..layout();
       return math.min(
         clamp,
@@ -595,20 +630,40 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       );
     }
 
-    const slots = FormMetrics.savedFilterChipCount;
-    final widths = [
-      for (final preset in all.take(slots - 1)) widthOf(preset),
-      if (all.length >= slots)
-        all.skip(slots - 1).map(widthOf).reduce(math.max),
-    ];
-    var runs = 1;
-    var used = 0.0;
-    for (final width in widths) {
-      if (used > 0 && used + FormMetrics.chipSpacing + width > maxWidth) {
-        runs++;
-        used = width;
-      } else {
-        used += (used > 0 ? FormMetrics.chipSpacing : 0) + width;
+    int runsOf(Iterable<double> widths) {
+      var runs = 1;
+      var used = 0.0;
+      for (final width in widths) {
+        if (used > 0 && used + FormMetrics.chipSpacing + width > maxWidth) {
+          runs++;
+          used = width;
+        } else {
+          used += (used > 0 ? FormMetrics.chipSpacing : 0) + width;
+        }
+      }
+      return runs;
+    }
+
+    final none = widthOf(noneLabel);
+    final widths = [for (final preset in all) widthOf(preset.name)];
+    var count = widths.length;
+    var runs = runsOf([none, ...widths]);
+    if (runs > rows && widths.isNotEmpty) {
+      // The widest preset from each index on: any of them can take a last
+      // slot there.
+      final widest = List<double>.of(widths);
+      for (var i = widest.length - 2; i >= 0; i--) {
+        widest[i] = math.max(widest[i], widest[i + 1]);
+      }
+      count = 1;
+      runs = runsOf([none, widest.first]);
+      // The runs only grow with the count, so the first that does not fit
+      // ends the walk.
+      for (var k = 2; k < widths.length; k++) {
+        final next = runsOf([none, ...widths.take(k - 1), widest[k - 1]]);
+        if (next > rows) break;
+        count = k;
+        runs = next;
       }
     }
     // A chip is its 32 dp body in a 48 dp target until its label's line is
@@ -618,8 +673,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       math.max(FormMetrics.chipHeight, painter.height),
     );
     painter.dispose();
-    _chipRunsKey = key;
-    return _chipRunsMemo = (runs: runs, runHeight: runHeight);
+    _chipLayoutKey = key;
+    return _chipLayoutMemo = (count: count, runs: runs, runHeight: runHeight);
   }
 
   /// Opens the multi-select picker over the categories currently shown.
@@ -869,7 +924,9 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     final narrows = scope.narrows(_draft);
     final match = _presets?.matchingIn(scope, _draft);
     final savedName = match?.name;
-    final chips = _chipPresets(match);
+    // A lone "No filter" chip would be the Reset row twice.
+    final showChips =
+        widget.chipRows > 0 && (_presets?.presets.isNotEmpty ?? false);
     final base = _resolveBase();
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -910,7 +967,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                     FormSectionLabel(text: l10n.filterPresetsTitle),
                     FormRowGroup(
                       children: [
-                        if (chips.isNotEmpty) _savedChips(chips),
+                        if (showChips) _savedChips(match, l10n),
                         // The row names the saved filter the draft matches —
                         // by lens, in the Overview's scope by narrowing axes —
                         // and opens the list. Under it, the two ways to keep

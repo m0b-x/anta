@@ -3348,6 +3348,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Show a row of active filters above the grid';
 
   @override
+  String get calendarSavedFilterChipRows => 'Quick filter rows';
+
+  @override
+  String calendarSavedFilterChipRowsDesc(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Up to $count rows of saved filters as chips at the top of Filters',
+      one: 'Up to one row of saved filters as chips at the top of Filters',
+      zero: 'No saved filters as chips at the top of Filters',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String publicHolidayObserved(String name) {
     return '$name (observed)';
   }

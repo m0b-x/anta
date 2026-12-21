@@ -3373,6 +3373,23 @@ class AppLocalizationsDe extends AppLocalizations {
       'Aktive Filter als Zeile über dem Raster anzeigen';
 
   @override
+  String get calendarSavedFilterChipRows => 'Schnellfilter-Zeilen';
+
+  @override
+  String calendarSavedFilterChipRowsDesc(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Bis zu $count Zeilen gespeicherter Filter als Chips oben in den Filtern',
+      one:
+          'Bis zu eine Zeile gespeicherter Filter als Chips oben in den Filtern',
+      zero: 'Keine gespeicherten Filter als Chips oben in den Filtern',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String publicHolidayObserved(String name) {
     return '$name (Ersatztag)';
   }

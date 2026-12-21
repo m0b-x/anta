@@ -5707,6 +5707,18 @@ abstract class AppLocalizations {
   /// **'Show a row of active filters above the grid'**
   String get calendarShowFilterChipsDesc;
 
+  /// Slider title in Calendar settings > Filtering: how many rows of saved-filter chips (quick filters) the Filters sheet shows at its top
+  ///
+  /// In en, this message translates to:
+  /// **'Quick filter rows'**
+  String get calendarSavedFilterChipRows;
+
+  /// Slider caption for the quick filter rows setting; count is the number of chip rows, 0 to 4
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No saved filters as chips at the top of Filters} =1{Up to one row of saved filters as chips at the top of Filters} other{Up to {count} rows of saved filters as chips at the top of Filters}}'**
+  String calendarSavedFilterChipRowsDesc(int count);
+
   /// Label for a substitute day off given because a holiday fell on a weekend (UK bank holidays, US federal observance)
   ///
   /// In en, this message translates to:

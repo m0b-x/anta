@@ -8,6 +8,7 @@ import 'package:anta/constants/app_constants.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/fasting_calendar.dart';
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -235,6 +236,7 @@ void main() {
       bool sandbox = false,
       CalendarFilterScope scope = CalendarFilterScope.calendar,
       PartnerLook partnerLook = const PartnerLook(),
+      int chipRows = SettingsKeys.defaultCalendarSavedFilterChipRows,
     }) async {
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1.0;
@@ -247,6 +249,7 @@ void main() {
           sandbox: sandbox,
           scope: scope,
           partnerLook: partnerLook,
+          chipRows: chipRows,
         );
         applied.returned = true;
       });
@@ -1161,9 +1164,45 @@ void main() {
     group('saved-filter chips', () {
       Finder chipId(int i) => id(SemanticsIds.filterSavedChip(i));
 
+      String longName(int i) =>
+          'Preset ${i + 1}: every training session that I missed in the '
+          'last long season';
+
       FormChip chip(WidgetTester tester, int i) => tester.widget<FormChip>(
         find.ancestor(of: chipId(i), matching: find.byType(FormChip)),
       );
+
+      Finder noneId() => id(SemanticsIds.filterSavedChipNone);
+
+      FormChip noneChip(WidgetTester tester) => tester.widget<FormChip>(
+        find.ancestor(of: noneId(), matching: find.byType(FormChip)),
+      );
+
+      /// How many preset chips the row shows, "No filter" not counted.
+      int shownPresets() {
+        var shown = 0;
+        while (chipId(shown).evaluate().isNotEmpty) {
+          shown++;
+        }
+        return shown;
+      }
+
+      /// [count] presets whose names are wider than half the row, so each
+      /// chip is clamped to half a run: "No filter" and one share a run, and
+      /// two presets fill one.
+      Future<List<CalendarGridFilters>> seedLong(int count) async {
+        final filters = [
+          for (var i = 1; i <= count; i++)
+            CalendarGridFilters(
+              priorities: {(i - 1) % 5 + 1},
+              missedOnly: i > 5,
+            ),
+        ];
+        for (var i = 0; i < count; i++) {
+          await service.create(name: longName(i), filters: filters[i]);
+        }
+        return filters;
+      }
 
       /// [count] presets P1, P2… in saved order, each by one priority (the
       /// sixth by Highest and Missed, so it differs from the first).
@@ -1190,6 +1229,8 @@ void main() {
         expect(find.text('SAVED FILTERS'), findsOneWidget);
         expect(id(SemanticsIds.filterSavedFilter), findsOneWidget);
         expect(chipId(0), findsNothing);
+        // A lone "No filter" chip would be the Reset row twice.
+        expect(noneId(), findsNothing);
         expect(find.byType(FormChipRow), findsNothing);
         // The label heads the body, above the Events section.
         expect(
@@ -1198,20 +1239,29 @@ void main() {
         );
       });
 
-      testWidgets('six presets: the first four as chips, in saved order, '
-          'above the row', (tester) async {
+      testWidgets('six short presets: "No filter" first, then all six, in '
+          'saved order, above the row', (tester) async {
         seed(3);
         await seedPresets(6);
         await open(tester, CalendarGridFilters.none);
 
-        for (var i = 0; i < 4; i++) {
+        // They fit the two runs, so every one shows, numbered from 0 past
+        // "No filter".
+        expect(shownPresets(), 6);
+        for (var i = 0; i < 6; i++) {
           expect(chip(tester, i).label, 'P${i + 1}');
           expect(chip(tester, i).selected, isFalse);
           expect(chip(tester, i).singleLine, isTrue);
         }
-        expect(chipId(4), findsNothing);
+        expect(noneChip(tester).label, 'No filter');
+        expect(noneChip(tester).singleLine, isTrue);
         expect(
-          tester.getRect(chipId(3)).bottom,
+          tester.getRect(noneId()).left,
+          lessThan(tester.getRect(chipId(0)).left),
+        );
+        expect(tester.getRect(noneId()).top, tester.getRect(chipId(0)).top);
+        expect(
+          tester.getRect(chipId(5)).bottom,
           lessThanOrEqualTo(
             tester.getRect(id(SemanticsIds.filterSavedFilter)).top,
           ),
@@ -1219,6 +1269,120 @@ void main() {
         // The row is today's: None, Save as new inert on an empty draft.
         expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
         expect(saveRow(tester).onTap, isNull);
+      });
+
+      testWidgets('"No filter" is selected exactly while nothing narrows', (
+        tester,
+      ) async {
+        seed(3);
+        await seedPresets(2);
+        await open(tester, const CalendarGridFilters(panelShowsAll: true));
+
+        // The panel switch filters nothing; on the Calendar a layer that is
+        // off does, as the list's own "No filter" row reads it.
+        expect(noneChip(tester).selected, isTrue);
+
+        await tap(tester, id(SemanticsIds.filterOnlyShow));
+        await tap(tester, id(SemanticsIds.filterListRow('missed')));
+        await tap(tester, id(SemanticsIds.filterListDone));
+
+        expect(noneChip(tester).selected, isFalse);
+      });
+
+      testWidgets('"No filter" clears the draft and leaves no base, as the '
+          'list\'s pick does', (tester) async {
+        seed(3);
+        final filters = await seedPresets(3);
+        final applied = await open(
+          tester,
+          filters[1].copyWith(panelShowsAll: true),
+        );
+        expect(noneChip(tester).selected, isFalse);
+        expect(updateRow(tester).label, 'Update "P2"');
+
+        await tap(tester, noneId());
+
+        expect(find.byType(CalendarFilterSheet), findsOneWidget);
+        expect(noneChip(tester).selected, isTrue);
+        expect(chip(tester, 1).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+        expect(resetRow(tester).onTap, isNull);
+
+        // A tap while selected is harmless.
+        await tap(tester, noneId());
+        expect(noneChip(tester).selected, isTrue);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        expect(applied.value, const CalendarGridFilters(panelShowsAll: true));
+      });
+
+      testWidgets('rows 0: no chip row, the Saved filter row still there', (
+        tester,
+      ) async {
+        seed(3);
+        await seedPresets(3);
+        await open(tester, CalendarGridFilters.none, chipRows: 0);
+
+        expect(find.byType(FormChipRow), findsNothing);
+        expect(noneId(), findsNothing);
+        expect(chipId(0), findsNothing);
+        expect(find.text('SAVED FILTERS'), findsOneWidget);
+        expect(id(SemanticsIds.filterSavedFilter), findsOneWidget);
+      });
+
+      testWidgets('rows 1 with long names: "No filter" and one preset, and a '
+          'later match takes that slot', (tester) async {
+        seed(3);
+        final filters = await seedLong(5);
+        await open(tester, CalendarGridFilters.none, chipRows: 1);
+
+        expect(shownPresets(), 1);
+        expect(chip(tester, 0).label, longName(0));
+        expect(tester.getRect(noneId()).top, tester.getRect(chipId(0)).top);
+
+        await tap(tester, id(SemanticsIds.filterSavedFilter));
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(FilterPresetSheet),
+            matching: find.text(longName(4)),
+          ),
+        );
+
+        expect(filters, hasLength(5));
+        expect(shownPresets(), 1);
+        expect(chip(tester, 0).label, longName(4));
+        expect(chip(tester, 0).selected, isTrue);
+        expect(noneChip(tester).selected, isFalse);
+      });
+
+      testWidgets('rows 4 show more presets than rows 2 for the same list', (
+        tester,
+      ) async {
+        seed(3);
+        await seedLong(10);
+        await open(tester, CalendarGridFilters.none);
+        final atTwo = shownPresets();
+        final twoTops = {
+          tester.getRect(noneId()).top,
+          for (var i = 0; i < atTwo; i++) tester.getRect(chipId(i)).top,
+        };
+        await tap(tester, id(SemanticsIds.filterClose));
+
+        await open(tester, CalendarGridFilters.none, chipRows: 4);
+        final atFour = shownPresets();
+        final fourTops = {
+          tester.getRect(noneId()).top,
+          for (var i = 0; i < atFour; i++) tester.getRect(chipId(i)).top,
+        };
+
+        expect(atFour, greaterThan(atTwo));
+        expect(twoTops, hasLength(2));
+        expect(fourTops, hasLength(4));
+        expect(tester.takeException(), isNull);
       });
 
       testWidgets('a draft matching the second preset selects its chip', (
@@ -1241,15 +1405,18 @@ void main() {
       testWidgets('a draft matching the sixth preset takes the last slot, '
           'selected', (tester) async {
         seed(3);
-        final filters = await seedPresets(6);
+        // Long names, so not all six fit the two runs: "No filter" and the
+        // first beside it, two to the second run.
+        final filters = await seedLong(6);
         await open(tester, filters[5]);
 
+        expect(shownPresets(), 3);
         expect(
-          [for (var i = 0; i < 4; i++) chip(tester, i).label],
-          ['P1', 'P2', 'P3', 'P6'],
+          [for (var i = 0; i < 3; i++) chip(tester, i).label],
+          [longName(0), longName(1), longName(5)],
         );
-        expect(chip(tester, 3).selected, isTrue);
-        expect(chipId(4), findsNothing);
+        expect(chip(tester, 2).selected, isTrue);
+        expect(noneChip(tester).selected, isFalse);
       });
 
       testWidgets('a chip fills the draft over the panel preference and '
@@ -1301,8 +1468,10 @@ void main() {
         await tester.enterText(find.byType(TextField), 'Money');
         await tap(tester, find.text('Save'));
 
-        expect(chip(tester, 3).label, 'Money');
-        expect(chip(tester, 3).selected, isTrue);
+        // Five short ones fit the two runs, so it lands at the end.
+        expect(shownPresets(), 5);
+        expect(chip(tester, 4).label, 'Money');
+        expect(chip(tester, 4).selected, isTrue);
       });
 
       testWidgets('a long name stays on one line, its chip at most half the '
@@ -1326,7 +1495,11 @@ void main() {
             (run.width - FormMetrics.chipSpacing) /
             FormMetrics.savedFilterChipsPerRunMin;
         expect(
-          tester.getSize(find.byType(FormChip).first).width,
+          tester
+              .getSize(
+                find.ancestor(of: chipId(0), matching: find.byType(FormChip)),
+              )
+              .width,
           lessThanOrEqualTo(half + 0.01),
         );
         final text = find.text(long);
@@ -1335,8 +1508,9 @@ void main() {
           tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
           isTrue,
         );
-        // Both chips share the one run.
+        // "No filter" and both chips share the one run.
         expect(tester.getRect(chipId(0)).top, tester.getRect(chipId(1)).top);
+        expect(tester.getRect(noneId()).top, tester.getRect(chipId(0)).top);
       });
 
       testWidgets('a rename in the saved filters, then a dismissal, renames '
@@ -1408,11 +1582,25 @@ void main() {
         tester.view.physicalSize = const Size(360, 780);
         seed(3);
         const long = 'Missed workouts and appointments';
-        const names = ['Ab', 'Bc', 'Cd', 'De', long];
+        // More short names than two runs hold, so the last slot is a short
+        // one's until the long one matches.
+        const names = [
+          'Ab',
+          'Bc',
+          'Cd',
+          'De',
+          'Ef',
+          'Fg',
+          'Gh',
+          'Hi',
+          'Ij',
+          'Jk',
+          long,
+        ];
         for (var i = 0; i < names.length; i++) {
           await service.create(
             name: names[i],
-            filters: CalendarGridFilters(priorities: {i + 1}),
+            filters: CalendarGridFilters(hiddenCategoryIds: {names[i]}),
           );
         }
         await tester.pumpWidget(
@@ -1431,7 +1619,7 @@ void main() {
                 builder: (context) => TextButton(
                   onPressed: () => CalendarFilterSheet.show(
                     context,
-                    filters: const CalendarGridFilters(priorities: {4}),
+                    filters: CalendarGridFilters.none,
                   ),
                   child: const Text('open'),
                 ),
@@ -1441,27 +1629,41 @@ void main() {
         );
         await tap(tester, find.text('open'));
 
+        final shown = shownPresets();
+        expect(shown, inInclusiveRange(1, names.length - 2));
         Set<double> tops() => {
-          for (var i = 0; i < 4; i++) tester.getRect(chipId(i)).top,
+          tester.getRect(noneId()).top,
+          for (var i = 0; i < shown; i++) tester.getRect(chipId(i)).top,
         };
-        expect(chip(tester, 3).label, 'De');
-        expect(tops(), hasLength(1));
+        expect(chip(tester, shown - 1).label, names[shown - 1]);
+        expect(chip(tester, shown - 1).selected, isFalse);
+        expect(tops(), hasLength(2));
         // The row under the chips, not Categories: the row's own value is
         // the preset's name, and a long one wraps there by the row's rule.
         final saved = tester.getRect(id(SemanticsIds.filterSavedFilter)).top;
 
         await tap(tester, id(SemanticsIds.filterSavedFilter));
-        await tap(
-          tester,
-          find.descendant(
-            of: find.byType(FilterPresetSheet),
-            matching: find.text(long),
-          ),
+        final inList = find.descendant(
+          of: find.byType(FilterPresetSheet),
+          matching: find.text(long),
         );
+        // The list builds its rows lazily; the last one is past the fold.
+        await tester.scrollUntilVisible(
+          inList,
+          100,
+          scrollable: find
+              .descendant(
+                of: find.byType(FilterPresetSheet),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        await tap(tester, inList);
 
-        expect(chip(tester, 3).label, long);
-        expect(chip(tester, 3).selected, isTrue);
-        // The case is real: this set of chips takes two runs.
+        expect(shownPresets(), shown);
+        expect(chip(tester, shown - 1).label, long);
+        expect(chip(tester, shown - 1).selected, isTrue);
         expect(tops(), hasLength(2));
         expect(tester.getRect(id(SemanticsIds.filterSavedFilter)).top, saved);
         expect(tester.takeException(), isNull);
@@ -1547,12 +1749,13 @@ void main() {
 
         expect(find.text('SAVED FILTERS'), findsNothing);
         expect(chipId(0), findsNothing);
+        expect(noneId(), findsNothing);
         expect(find.byType(FormChipRow), findsNothing);
         expect(id(SemanticsIds.filterSavedFilter), findsNothing);
       });
 
-      testWidgets('at text scale 2.0 in German on a 360 × 780 phone the four '
-          'chips take two runs and nothing overflows', (tester) async {
+      testWidgets('at text scale 2.0 in German on a 360 × 780 phone the chips '
+          'take two runs and nothing overflows', (tester) async {
         addTearDown(tester.view.reset);
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = const Size(360, 780);
@@ -1600,9 +1803,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.byType(FormChip), findsNWidgets(4));
+        final shown = shownPresets();
+        expect(shown, greaterThanOrEqualTo(1));
+        expect(find.byType(FormChip), findsNWidgets(shown + 1));
         final tops = {
-          for (var i = 0; i < 4; i++) tester.getRect(chipId(i)).top,
+          tester.getRect(noneId()).top,
+          for (var i = 0; i < shown; i++) tester.getRect(chipId(i)).top,
         };
         expect(tops, hasLength(2));
         expect(id(SemanticsIds.filterCategories), findsOneWidget);
@@ -2606,6 +2812,40 @@ void main() {
         await tap(tester, id(SemanticsIds.filterApply));
 
         expect(applied.value, start);
+      });
+
+      testWidgets('"No filter" reads the narrowing axes alone, and its tap '
+          'keeps the layers', (tester) async {
+        seed(3);
+        await service.create(name: 'P1', filters: priorityOne);
+        final applied = await open(
+          tester,
+          layers.copyWith(priorities: {1}),
+          scope: overview,
+        );
+        FormChip none() => tester.widget<FormChip>(
+          find.ancestor(
+            of: id(SemanticsIds.filterSavedChipNone),
+            matching: find.byType(FormChip),
+          ),
+        );
+
+        expect(none().selected, isFalse);
+        expect(chip(tester, 0).selected, isTrue);
+        expect(updateRow(tester).label, 'Update "P1"');
+
+        await tap(tester, id(SemanticsIds.filterSavedChipNone));
+
+        expect(none().selected, isTrue);
+        expect(chip(tester, 0).selected, isFalse);
+        expect(row(tester, SemanticsIds.filterSavedFilter).value, 'None');
+        expect(updateRow(tester).label, 'Update saved filter');
+        expect(updateRow(tester).onTap, isNull);
+
+        await tap(tester, id(SemanticsIds.filterApply));
+
+        // The layers the scope never drew go back as they came.
+        expect(applied.value, layers);
       });
 
       testWidgets('over a draft that narrows, the chip of a saved filter that '

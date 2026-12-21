@@ -1019,6 +1019,15 @@
   "calendarFilteringSection": "Filtrare",
   "calendarShowFilterChips": "Etichete de filtrare",
   "calendarShowFilterChipsDesc": "Afișează filtrele active pe un rând deasupra grilei",
+  "calendarSavedFilterChipRows": "Rânduri de filtre rapide",
+  "calendarSavedFilterChipRowsDesc": "{count, plural, =0{Nicio etichetă de filtru salvat sus în Filtre} =1{Cel mult un rând de etichete cu filtre salvate, sus în Filtre} few{Cel mult {count} rânduri de etichete cu filtre salvate, sus în Filtre} other{Cel mult {count} de rânduri de etichete cu filtre salvate, sus în Filtre}}",
+  "@calendarSavedFilterChipRowsDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "publicHolidayObserved": "{name} (zi compensatorie)",
   "@publicHolidayObserved": {
     "placeholders": {

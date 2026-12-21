@@ -3400,6 +3400,24 @@ class AppLocalizationsRo extends AppLocalizations {
       'Afișează filtrele active pe un rând deasupra grilei';
 
   @override
+  String get calendarSavedFilterChipRows => 'Rânduri de filtre rapide';
+
+  @override
+  String calendarSavedFilterChipRowsDesc(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Cel mult $count de rânduri de etichete cu filtre salvate, sus în Filtre',
+      few:
+          'Cel mult $count rânduri de etichete cu filtre salvate, sus în Filtre',
+      one: 'Cel mult un rând de etichete cu filtre salvate, sus în Filtre',
+      zero: 'Nicio etichetă de filtru salvat sus în Filtre',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String publicHolidayObserved(String name) {
     return '$name (zi compensatorie)';
   }

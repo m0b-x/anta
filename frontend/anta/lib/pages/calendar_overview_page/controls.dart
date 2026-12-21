@@ -342,6 +342,7 @@ mixin _OverviewControls on _OverviewLinkedDate {
           filters: _filter,
           scope: CalendarFilterScope.overview,
           partnerLook: _partnerLook,
+          chipRows: _appearance.savedFilterChipRows,
         ),
       );
     } finally {

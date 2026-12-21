@@ -124,6 +124,7 @@ class _SettingsHubPageState extends State<SettingsHubPage> {
               l10n.holidayProfileTitle,
               l10n.removedHolidays,
               l10n.calendarShowFilterChips,
+              l10n.calendarSavedFilterChipRows,
               l10n.eventTemplates,
               l10n.eventDescriptionLimit,
               l10n.calendarSuggestCategory,
