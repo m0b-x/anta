@@ -45,17 +45,18 @@ flutter test test/qa --plain-name "escaping"             # single case
 flutter test --tags benchmark --run-skipped              # seeded-volume DB timings
 ```
 
-**The whole suite in chunks.** A foreground call is capped at 600 s and `test/widgets/` alone outruns it on the Windows machine: the call ends with exit 124 and no failure printed, which looks like a hang and is the cap. Wherever the single call ends that way, run these seven from `frontend/anta` in Git Bash, one at a time, each as `timeout 590 flutter test --reporter failures-only <chunk>`, and report the seven count lines added up as one figure with the skips:
+**The whole suite in chunks.** A foreground call is capped at 600 s and `test/widgets/` alone outruns it on the Windows machine: the call ends with exit 124 and no failure printed, which looks like a hang and is the cap. Wherever the single call ends that way, run these eight from `frontend/anta` in Git Bash, one at a time, each as `timeout 590 flutter test --reporter failures-only <chunk>`, and report the eight count lines added up as one figure with the skips:
 
 1. `test/services/`
 2. every other directory but widgets, services and support: `$(ls -d test/*/ | grep -v "^test/widgets/$\|^test/services/$\|^test/support/$" | tr '\n' ' ')`
 3. the widget files without the editor page's, first third: `$(ls test/widgets/*_test.dart | grep -v optimized_note_editor_page_test | awk 'NR<=75')`
 4. the same list with `awk 'NR>75 && NR<=150'`
-5. the same list with `awk 'NR>150'`
-6. `test/widgets/optimized_note_editor_page_test.dart --name "^(?!a partner's note, read only)"`
-7. the same file with `--name "a partner's note, read only"`
+5. the same list with `awk 'NR>150 && NR<=210'`
+6. the same list with `awk 'NR>210'`
+7. `test/widgets/optimized_note_editor_page_test.dart --name "^(?!a partner's note, read only)"`
+8. the same file with `--name "a partner's note, read only"`
 
-The cuts are by file count, not by time (229 files in chunks 3–5 on 2026-12-05; on 2026-11-27 the seven took 1, 1.5, 1.5, 1.5, 3.5, 1.5 and 0.5 min): when a chunk nears 590 s, move its cut or split it again. Chunk 2 holds `test/firestore/rules_test.dart`, which wants port 8080 — never while the Firebase emulator suite of a cloud device pass is up. A single red in a chunk is rerun alone, that file only, before it is believed.
+The cuts are by file count, not by time (269 files in chunks 3–6 on 2026-12-21, when the old last third was split in two; 229 on 2026-12-05): when a chunk nears 590 s, move its cut or split it again. Chunk 2 holds `test/firestore/rules_test.dart`, which wants port 8080 — never while the Firebase emulator suite of a cloud device pass is up. A single red in a chunk is rerun alone, that file only, before it is believed.
 
 Tests are welcome (standing permission, 2026-08-16): new services, blocs and sheets ship with focused suites against fakes — `test/bloc/sync_bloc_test.dart` for a bloc, `test/widgets/event_look_sheet_test.dart` for a sheet. Known noise: a `sqlite3` lock crash is transient — rerun before investigating. The "moves the HLC" DAO tests flaked once from a precision bug in `HybridLogicalClock`, fixed 2026-09-22; if one flakes again suspect `hlc.dart`, not the test.
 
