@@ -513,6 +513,89 @@ void main() {
       expect(find.text('−2.5'), findsOneWidget);
     });
 
+    testWidgets('a later day reads its date and value, never an average; at '
+        'rest the latest measured value stays (CL, CI)', (tester) async {
+      phone(tester);
+      final later = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday - 2, chartToday, chartToday + 5],
+          [92.8, 92.5, 88.25],
+          laterFrom: 2,
+        ),
+        name: 'Weight',
+        goal: 90,
+      );
+      final robot = SeriesPlotRobot(tester);
+      await tester.pumpWidget(
+        chartHarness(
+          series: [later],
+          cursor: cursor,
+          startDay: chartToday - 10,
+          endDay: chartToday + 10,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('92.5'), findsOneWidget);
+      expect(find.text('Latest · Dec 13, 2026'), findsOneWidget);
+      expect(find.text('88.25'), findsNothing);
+
+      cursor.value = chartToday + 5;
+      await tester.pump();
+      final date = chartWords().date(chartToday + 5);
+      expect(
+        find.descendant(of: robot.readout, matching: find.text(date)),
+        findsOneWidget,
+      );
+      // The caption block's hidden template always holds the long caption,
+      // for the window's last day: the reading's own starts with its date.
+      expect(
+        find.descendant(
+          of: robot.readout,
+          matching: find.textContaining('$date \u00B7 7-day average'),
+        ),
+        findsNothing,
+      );
+      expect(find.text('88.25'), findsOneWidget);
+
+      cursor.value = chartToday;
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: robot.readout,
+          matching: find.textContaining(
+            '${chartWords().date(chartToday)} \u00B7 7-day average ',
+          ),
+        ),
+        findsOneWidget,
+        reason: 'a measured day keeps its average',
+      );
+    });
+
+    testWidgets(
+      'only later values: nothing at rest, and the cursor reads one',
+      (tester) async {
+        phone(tester);
+        final later = SeriesPlotSeries(
+          data: chartSeriesOf([chartToday + 3], [91.5], laterFrom: 0),
+          name: 'Weight',
+        );
+        await tester.pumpWidget(
+          chartHarness(
+            series: [later],
+            cursor: cursor,
+            startDay: chartToday - 10,
+            endDay: chartToday + 10,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('91.5'), findsNothing);
+
+        cursor.value = chartToday + 3;
+        await tester.pump();
+        expect(find.text('91.5'), findsOneWidget);
+      },
+    );
+
     testWidgets('several series: a cell per series, "—" where a day has none', (
       tester,
     ) async {
@@ -719,6 +802,43 @@ void main() {
         'Chest, 1 month. Latest 108 on Dec 13, 2026. Change +0.75. '
         'Low 107.25. High 108. Average 107.63.',
       );
+    });
+
+    test('later values close their series\' part, after the goal or after '
+        'No values; none says what it said (CM)', () {
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday - 1, chartToday, chartToday + 4],
+          [92.8, 92.5, 91],
+          laterFrom: 2,
+        ),
+        name: 'Weight',
+        goal: 90,
+      );
+      final only = SeriesPlotSeries(
+        data: chartSeriesOf([chartToday + 2], [91], laterFrom: 0),
+        name: 'Chest',
+        slot: 1,
+      );
+      final facts = [
+        s.data.factsFor(ChartRange.m1, today: chartToday),
+        only.data.factsFor(ChartRange.m1, today: chartToday),
+      ];
+      String sentence(List<int> later) => seriesPlotSentence(
+        series: [s, only],
+        facts: facts,
+        words: words,
+        speech: chartSpeech('1 month'),
+        later: later,
+      );
+      expect(
+        sentence(const [1, 1]),
+        'Weight, 1 month. Latest 92.5 on Dec 13, 2026. Change −0.3. '
+        'Low 92.5. High 92.8. Average 92.7. Goal 90, −2.5 to go. '
+        '1 after today. Chest, 1 month. No values. 1 after today.',
+      );
+      expect(sentence(const [0, 0]), sentence(const []));
+      expect(sentence(const []), isNot(contains('after today')));
     });
   });
 

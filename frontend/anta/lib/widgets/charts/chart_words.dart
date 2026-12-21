@@ -90,6 +90,8 @@ SeriesPlotSpeech chartSpeechOf(AppLocalizations l10n, String spoken) {
     facts: l10n.chartSpokenFacts,
     goal: l10n.chartSpokenGoal,
     empty: (name) => l10n.chartSpokenEmpty(name, spoken),
+    // The preview's own words: one count of later values, one phrasing.
+    later: l10n.chartPreviewAfterToday,
   );
 }
 

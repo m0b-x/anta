@@ -6,9 +6,10 @@ import 'package:anta/models/saved_chart.dart';
 
 /// The fold of `docs/note-charts-roadmap.md` §4.5: a day's several values
 /// are ordered by the chart's note order, then by line, then by the order
-/// the reader found them, and folded by the series' own rule (K); nothing
-/// after today is drawn (W); the 7-day average crosses a gap without
-/// inventing days; and each day keeps the note and the line it came from.
+/// the reader found them, and folded by the series' own rule (K); a value
+/// after today is kept past `laterFrom` (CH); the 7-day average crosses a
+/// gap without inventing days; and each day keeps the note and the line it
+/// came from.
 void main() {
   int dayOf(int year, int month, int day) =>
       chartDayOfDate(DateTime.utc(year, month, day));
@@ -185,30 +186,71 @@ void main() {
   group('after today', () {
     final today = dayOf(2026, 12, 13);
 
-    test('a value dated after today is not drawn', () {
+    test('a value dated after today is kept, counted and later (CH)', () {
       final reading = foldOf([
         note('n1', [
           (day: today, value: 80, line: 1),
           (day: today + 1, value: 99, line: 2),
         ]),
       ], today: today);
-      expect(reading.data.days, [today]);
-      expect(reading.data.values, [80]);
+      expect(reading.data.days, [today, today + 1]);
+      expect(reading.data.values, [80, 99]);
+      expect(reading.data.laterFrom, 1);
+      expect(reading.afterToday, 1);
+      expect(reading.sources[1], (noteId: 'n1', line: 2));
     });
 
-    test('a day of only future values leaves no entry', () {
+    test('a day of only later values is the whole series, all later', () {
       final reading = foldOf([
-        note('n1', [(day: today + 30, value: 99, line: 2)]),
+        note('n1', [
+          (day: today + 30, value: 99, line: 2),
+          (day: today + 31, value: 98, line: 3),
+        ]),
       ], today: today);
-      expect(reading.data.days, isEmpty);
-      expect(reading.sources, isEmpty);
+      expect(reading.data.days, [today + 30, today + 31]);
+      expect(reading.data.laterFrom, 0);
+      expect(reading.afterToday, 2);
+      expect(reading.sources, hasLength(2));
     });
 
-    test('today itself is drawn', () {
+    test('with none after today laterFrom is the length', () {
+      final reading = foldOf([
+        note('n1', [
+          (day: today - 1, value: 79, line: 0),
+          (day: today, value: 80, line: 1),
+        ]),
+      ], today: today);
+      expect(reading.data.laterFrom, 2);
+      expect(reading.afterToday, 0);
+    });
+
+    test('today itself is not later', () {
       final reading = foldOf([
         note('n1', [(day: today, value: 80, line: 0)]),
       ], today: today);
       expect(reading.data.days, [today]);
+      expect(reading.data.laterFrom, 1);
+    });
+
+    test('a day up to today folds and averages alike with later values', () {
+      final measured = <ChartReading>[
+        for (var d = 0; d < 10; d++)
+          (day: today - 9 + d, value: 80.0 + d % 3, line: d),
+      ];
+      final alone = foldOf([note('n1', measured)], today: today);
+      final withLater = foldOf([
+        note('n1', [
+          ...measured,
+          (day: today + 1, value: 200, line: 20),
+          (day: today + 3, value: 300, line: 21),
+        ]),
+      ], today: today);
+      expect(withLater.data.laterFrom, alone.data.days.length);
+      for (var i = 0; i < alone.data.days.length; i++) {
+        expect(withLater.data.days[i], alone.data.days[i]);
+        expect(withLater.data.values[i], alone.data.values[i]);
+        expect(withLater.data.average[i], alone.data.average[i]);
+      }
     });
   });
 

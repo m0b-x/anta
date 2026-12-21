@@ -206,14 +206,15 @@ void main() {
       expect(ChartDataService.noteReads, 2, reason: 'each note read once');
     });
 
-    test('a value dated after today is dropped and counted (W)', () async {
+    test('a value dated after today is kept as later and counted', () async {
       final noteId = await seedNote('''
 13.12.2026 92.5kg
 20.12.2026 91.0kg
 ''');
       final data = await build().read(chartOf([noteId]));
 
-      expect(valuesOf(data), [92.5]);
+      expect(valuesOf(data), [92.5, 91.0]);
+      expect(data.series.single.reading.data.laterFrom, 1);
       expect(data.series.single.reading.afterToday, 1);
     });
 

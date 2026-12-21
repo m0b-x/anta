@@ -18,8 +18,13 @@ import 'package:anta/widgets/charts/series_readout.dart';
 final int chartToday = chartDayOfDate(DateTime.utc(2026, 12, 13));
 
 /// [days] and [values] as the plot takes them, with the 7-day average the
-/// data path computes (§4.5).
-ChartSeriesData chartSeriesOf(List<int> days, List<double> values) {
+/// data path computes (§4.5); from [laterFrom] on, the days are dated after
+/// the day they were read on (record §13).
+ChartSeriesData chartSeriesOf(
+  List<int> days,
+  List<double> values, {
+  int? laterFrom,
+}) {
   final average = Float64List(days.length);
   var from = 0;
   var sum = 0.0;
@@ -34,6 +39,7 @@ ChartSeriesData chartSeriesOf(List<int> days, List<double> values) {
     days: Int32List.fromList(days),
     values: Float64List.fromList(values),
     average: average,
+    laterFrom: laterFrom,
   );
 }
 
@@ -133,6 +139,7 @@ SeriesPlotSpeech chartSpeech(String range) => SeriesPlotSpeech(
       'Change $change. Low $low. High $high. Average $average.',
   goal: (goal, distance) => 'Goal $goal, $distance to go.',
   empty: (name) => '$name, $range. No values.',
+  later: (count) => '$count after today',
 );
 
 /// The card the chart page draws the kit in: the readout over the plot on

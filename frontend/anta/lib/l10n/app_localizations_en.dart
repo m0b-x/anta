@@ -4611,9 +4611,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartNoValuesLine => 'Lines with a date and a value show here.';
 
   @override
-  String get chartOnlyFutureLine => 'Every value found is dated after today.';
-
-  @override
   String get chartNoNotesTitle => 'No notes yet';
 
   @override

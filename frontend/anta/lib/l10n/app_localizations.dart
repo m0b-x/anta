@@ -7465,7 +7465,7 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{{count} line without a date} other{{count} lines without a date}}'**
   String chartPreviewNoDate(int count);
 
-  /// Value sheet preview count line: values dated after today, which are not drawn
+  /// Value sheet preview count line: values dated after today, drawn on the chart but not listed here; also said after a series in the chart's spoken sentence, followed by a full stop
   ///
   /// In en, this message translates to:
   /// **'{count, plural, =1{{count} after today} other{{count} after today}}'**
@@ -7738,12 +7738,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Lines with a date and a value show here.'**
   String get chartNoValuesLine;
-
-  /// Chart page: the line under No values yet when every value is dated after today
-  ///
-  /// In en, this message translates to:
-  /// **'Every value found is dated after today.'**
-  String get chartOnlyFutureLine;
 
   /// Chart page: the plot's message when the chart names no note
   ///

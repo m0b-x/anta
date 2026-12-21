@@ -80,6 +80,10 @@ final class _LinePaints {
         ..strokeCap = StrokeCap.butt
         ..strokeWidth = ChartMetrics.bridgeWidth
         ..color = ink.withValues(alpha: ChartMetrics.bridgeAlpha),
+      laterRing = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = ChartMetrics.laterDotStroke
+        ..color = ink,
       dot = Paint()
         ..strokeCap = line.series.square ? StrokeCap.square : StrokeCap.round
         ..strokeWidth = line.series.square
@@ -101,6 +105,7 @@ final class _LinePaints {
   final Paint goal;
   final Paint measured;
   final Paint bridge;
+  final Paint laterRing;
   final Paint dot;
   final Paint hero;
   final Paint halo;
@@ -108,8 +113,9 @@ final class _LinePaints {
 }
 
 /// The plot's layer: gridlines, then each series from the last to the
-/// first — goal, the measured line under the average, bridges, dots, the
-/// hero line, the latest mark (`plot.md` §2).
+/// first — goal, the measured line under the average, bridges and the later
+/// line, dots and the later rings, the hero line, the latest mark
+/// (`plot.md` §2, record §13.2).
 ///
 /// It strokes what [geometry] holds and allocates nothing in [paint]; no
 /// text, `saveLayer`, gradient, blur or clip (§4.7 rules 4 and 6).
@@ -137,8 +143,16 @@ class SeriesPlotPainter extends CustomPainter {
       if (line.goalY != null) canvas.drawPath(line.goal, paints.goal);
       canvas.drawPath(line.measured, paints.measured);
       canvas.drawPath(line.bridges, paints.bridge);
+      if (line.laterVertices.isNotEmpty) {
+        canvas.drawPath(line.later, paints.bridge);
+      }
       if (line.dots.isNotEmpty) {
         canvas.drawRawPoints(ui.PointMode.points, line.dots, paints.dot);
+      }
+      if (line.laterDotCentres.isNotEmpty) {
+        canvas
+          ..drawPath(line.laterDots, _ground)
+          ..drawPath(line.laterDots, paints.laterRing);
       }
       canvas.drawPath(line.hero, paints.hero);
       final latest = line.latest;

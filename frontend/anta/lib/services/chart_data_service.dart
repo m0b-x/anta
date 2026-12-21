@@ -343,13 +343,16 @@ class ChartDataService {
     final reading = result.reading;
     final days = reading.data.days;
     final values = reading.data.values;
-    final oldest = math.max(0, days.length - ChartMetrics.previewRows);
+    // The rows and their count keep to the days up to today (CN); the later
+    // ones are the count line's "after today".
+    final measured = reading.data.laterFrom;
+    final oldest = math.max(0, measured - ChartMetrics.previewRows);
     return ChartPreviewFound(
       readings: List.unmodifiable([
-        for (var i = days.length - 1; i >= oldest; i--)
+        for (var i = measured - 1; i >= oldest; i--)
           ChartPreviewReading(day: _localDay(days[i]), value: values[i]),
       ]),
-      values: days.length,
+      values: measured,
       undated: result.linesWithoutDate,
       afterToday: reading.afterToday,
       skipped: result.linesLeftOut,

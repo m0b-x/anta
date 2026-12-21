@@ -40,23 +40,26 @@ int? chartRangeFirstDay(ChartRange range, int today) => switch (range) {
 
 /// The days the plot draws for [range] on [today] (§12.2): a preset from
 /// [chartRangeFirstDay] to [today]; All from [firstValueDay], but at least
-/// [ChartMetrics.allRangeMinDays] back (BN), to [today]; a custom range its
-/// [span] as it is — which must be given for it, and may end after today.
+/// [ChartMetrics.allRangeMinDays] back (BN), to [today] or to
+/// [lastValueDay] where that lies later (CJ); a custom range its [span] as
+/// it is — which must be given for it, and may end after today.
 ChartSpan chartWindowOf(
   ChartRange range, {
   required int today,
   ChartSpan? span,
   int? firstValueDay,
+  int? lastValueDay,
 }) {
   if (range == ChartRange.custom) {
     if (span == null) throw ArgumentError.notNull('span');
     return span;
   }
+  final first = chartRangeFirstDay(range, today);
   return ChartSpan(
     firstDay:
-        chartRangeFirstDay(range, today) ??
+        first ??
         math.min(firstValueDay ?? today, today - ChartMetrics.allRangeMinDays),
-    lastDay: today,
+    lastDay: first == null ? math.max(today, lastValueDay ?? today) : today,
   );
 }
 
@@ -73,11 +76,25 @@ int? chartFirstValueDay(Iterable<ChartSeriesData> series) {
   return first;
 }
 
+/// The latest day any of [series] has a value on, or null where none has
+/// one: where All ends when it lies after today, and how far ► goes (CJ).
+int? chartLastValueDay(Iterable<ChartSeriesData> series) {
+  int? last;
+  for (final one in series) {
+    final days = one.days;
+    if (days.isNotEmpty && (last == null || days.last > last)) {
+      last = days.last;
+    }
+  }
+  return last;
+}
+
 /// Whether an arrow may move [window], the window [range] shows, one step
 /// later (a positive [direction]) or earlier (CE). Never under All. Later
-/// only while the window ends before [today]; earlier only while it starts
-/// after [firstValueDay] — the earliest value of every series, null where
-/// there is none. Neither past the reader's years ([ChartSpan.stepped]). A
+/// only while the window ends before [today] or before [lastValueDay], the
+/// latest value of every series (CJ); earlier only while it starts after
+/// [firstValueDay] — the earliest value of every series, null where there
+/// is none. Neither past the reader's years ([ChartSpan.stepped]). A
 /// preset's window may step: it becomes a custom one.
 bool chartWindowCanStep(
   int direction, {
@@ -85,10 +102,11 @@ bool chartWindowCanStep(
   required ChartSpan window,
   required int today,
   int? firstValueDay,
+  int? lastValueDay,
 }) {
   if (range == ChartRange.all) return false;
   if (direction > 0) {
-    if (window.lastDay >= today) return false;
+    if (window.lastDay >= math.max(today, lastValueDay ?? today)) return false;
   } else {
     if (firstValueDay == null || window.firstDay <= firstValueDay) {
       return false;
@@ -237,6 +255,13 @@ final class ChartSeriesData {
   /// range and never in paint.
   final Float64List average;
 
+  /// The index of the first day after the day the series was read on;
+  /// [days].length where there is none. The one boundary between what was
+  /// measured and what is only drawn (CH, CI): the facts, the gap spacing,
+  /// the plot and the readout all read it, so none asks for a today of its
+  /// own.
+  final int laterFrom;
+
   /// The days [average] means over, the day itself included.
   static const int averageDays = DateTime.daysPerWeek;
 
@@ -251,11 +276,17 @@ final class ChartSeriesData {
     required Int32List days,
     required Float64List values,
     required Float64List average,
+    int? laterFrom,
   }) : days = days.asUnmodifiableView(),
        values = values.asUnmodifiableView(),
        average = average.asUnmodifiableView(),
+       laterFrom = laterFrom ?? days.length,
        assert(days.length == values.length),
        assert(days.length == average.length),
+       assert(
+         laterFrom == null || laterFrom >= 0 && laterFrom <= days.length,
+         'laterFrom $laterFrom of ${days.length} days',
+       ),
        assert(_isAscending(days), 'the days must be ascending');
 
   /// Whether [days] rises strictly. Only an `assert` calls it: ascending is
@@ -293,11 +324,12 @@ final class ChartSeriesData {
   }
 
   /// The facts of the days [firstDay] to [lastDay], both counted in:
-  /// [factsFor]'s core. A window that ends after today holds nothing after
-  /// it, since a reading holds no day past the one it was folded on (W).
+  /// [factsFor]'s core. They stop before [laterFrom] (CI): a value written
+  /// for a day still to come is drawn, never measured, so a window that
+  /// lies wholly after today has none.
   ChartRangeFacts factsBetween(int firstDay, int lastDay, {num? goal}) {
-    final first = _lowerBound(firstDay);
-    final count = _lowerBound(lastDay + 1) - first;
+    final first = math.min(_lowerBound(firstDay), laterFrom);
+    final count = math.min(_lowerBound(lastDay + 1), laterFrom) - first;
     if (count <= 0) {
       return ChartRangeFacts(firstIndex: first, count: 0);
     }

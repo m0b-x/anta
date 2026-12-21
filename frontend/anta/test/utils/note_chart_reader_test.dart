@@ -855,8 +855,8 @@ date: 01.12.2026
     });
   });
 
-  group('the fold counts what it drops', () {
-    test('a value dated after today is left out and counted (W)', () {
+  group('the fold counts what lies after today', () {
+    test('a value dated after today is kept as later and counted', () {
       final today = dayOf(2026, 12, 13);
       final read = readOne('''
 - 13.12.2026 :92.5kg
@@ -866,7 +866,8 @@ date: 01.12.2026
         fold: ChartFold.last,
         today: today,
       );
-      expect(folded.data.days, [today]);
+      expect(folded.data.days, [today, today + 1]);
+      expect(folded.data.laterFrom, 1);
       expect(folded.afterToday, 1);
     });
   });

@@ -738,6 +738,188 @@ void main() {
     });
   });
 
+  group('values after today (record §13.2)', () {
+    /// [xs] as the geometry's `Float32List`s hold them.
+    Matcher near(List<double> xs) =>
+        orderedEquals([for (final x in xs) closeTo(x, 1e-3)]);
+
+    final measuredDays = [for (var d = 20; d >= 0; d -= 2) chartToday - d];
+    final measuredValues = [
+      for (var i = 0; i < measuredDays.length; i++) 90.0 + i % 3,
+    ];
+    final alone = plain(measuredDays, measuredValues);
+    final withLater = SeriesPlotSeries(
+      data: chartSeriesOf(
+        [...measuredDays, chartToday + 4, chartToday + 9],
+        // Inside the measured values' span, so the axis is the same.
+        [...measuredValues, 91.5, 90.5],
+        laterFrom: measuredDays.length,
+      ),
+    );
+
+    SeriesPlotGeometry around(SeriesPlotSeries s) =>
+        geometryOf([s], startDay: chartToday - 20, endDay: chartToday + 10);
+
+    test('the later line and rings exist only with later values', () {
+      final none = around(alone).lines.single;
+      expect(none.laterVertices, isEmpty);
+      expect(none.laterDotCentres, isEmpty);
+
+      final geometry = around(withLater);
+      final line = geometry.lines.single;
+      expect(
+        xsOf(line.laterDotCentres),
+        near([geometry.xOf(chartToday + 4), geometry.xOf(chartToday + 9)]),
+      );
+      expect(
+        xsOf(line.laterVertices),
+        near([
+          geometry.xOf(chartToday),
+          geometry.xOf(chartToday + 4),
+          geometry.xOf(chartToday + 9),
+        ]),
+      );
+    });
+
+    test('the later line starts on the latest mark, the last measured value, '
+        'and no measured path reaches past today', () {
+      final geometry = around(withLater);
+      final line = geometry.lines.single;
+      final today = geometry.xOf(chartToday);
+      expect(line.latest, Offset(today, geometry.yOf(measuredValues.last)));
+      expect(line.laterVertices[0], closeTo(line.latest!.dx, 1e-3));
+      expect(line.laterVertices[1], closeTo(line.latest!.dy, 1e-3));
+      for (final x in [
+        ...xsOf(line.heroVertices),
+        ...xsOf(line.measuredVertices),
+        ...xsOf(line.dots),
+      ]) {
+        expect(x, lessThanOrEqualTo(today + 1e-3));
+      }
+      expect(line.days, [...measuredDays, chartToday + 4, chartToday + 9]);
+    });
+
+    test('a window with only later values starts the line on its first one, '
+        'with no latest mark', () {
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday - 100, chartToday + 2, chartToday + 6],
+          [90, 92, 91],
+          laterFrom: 1,
+        ),
+      );
+      final geometry = geometryOf(
+        [s],
+        startDay: chartToday - 10,
+        endDay: chartToday + 10,
+      );
+      final line = geometry.lines.single;
+      expect(line.latest, isNull);
+      expect(line.heroVertices, isEmpty);
+      expect(
+        xsOf(line.laterVertices),
+        near([geometry.xOf(chartToday + 2), geometry.xOf(chartToday + 6)]),
+      );
+      expect(line.laterDotCentres.length, 4);
+    });
+
+    test('the measured part draws as it does without later values', () {
+      final a = around(alone).lines.single;
+      final b = around(withLater).lines.single;
+      expect(b.heroVertices, a.heroVertices);
+      expect(b.measuredVertices, a.measuredVertices);
+      expect(b.dots, a.dots);
+      expect(b.bridgeEnds, a.bridgeEnds);
+      expect(b.latest, a.latest);
+    });
+
+    test('the fit counts a later value and never a later average', () {
+      final data = ChartSeriesData(
+        days: Int32List.fromList([chartToday - 1, chartToday, chartToday + 3]),
+        values: Float64List.fromList([90, 91, 100]),
+        average: Float64List.fromList([90, 90.5, 500]),
+        laterFrom: 2,
+      );
+      final fit = SeriesAxisFit.of(
+        [SeriesPlotSeries(data: data)],
+        startDay: chartToday - 10,
+        endDay: chartToday + 10,
+        average: true,
+      );
+      expect(fit.hi, greaterThanOrEqualTo(100));
+      expect(fit.hi, lessThan(500));
+    });
+
+    test('a later day closer than the spacing to a later neighbour has no '
+        'ring', () {
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday, chartToday + 1, chartToday + 2, chartToday + 8],
+          [90, 91, 92, 93],
+          laterFrom: 1,
+        ),
+      );
+      // 48 days on 240.7 dp: about 5 dp a day.
+      final geometry = geometryOf(
+        [s],
+        startDay: chartToday - 40,
+        endDay: chartToday + 8,
+      );
+      final line = geometry.lines.single;
+      expect(
+        geometry.xOf(chartToday + 2) - geometry.xOf(chartToday + 1),
+        lessThan(ChartMetrics.laterDotSpacing),
+      );
+      expect(xsOf(line.laterDotCentres), near([geometry.xOf(chartToday + 8)]));
+    });
+
+    test('the gap spacing is the measured days\' own', () {
+      final measured = [chartToday - 4, chartToday - 2, chartToday];
+      final later = [for (var k = 1; k <= 5; k++) chartToday + 30 * k];
+      final withMany = chartSeriesOf(
+        [...measured, ...later],
+        [for (var i = 0; i < 8; i++) 90.0],
+        laterFrom: measured.length,
+      );
+      expect(
+        seriesGapSpacing(withMany),
+        seriesGapSpacing(chartSeriesOf(measured, [90, 90, 90])),
+      );
+      expect(
+        seriesGapSpacing(
+          chartSeriesOf(
+            [...measured, ...later],
+            [for (var i = 0; i < 8; i++) 90.0],
+          ),
+        ),
+        greaterThan(seriesGapSpacing(withMany)),
+        reason: 'counted, the later days would widen it',
+      );
+    });
+
+    test('ten years of later days keep four vertices a column at most', () {
+      final days = [for (var d = 0; d <= 3650; d++) d];
+      final values = [for (final d in days) 90.0 + (d % 5)];
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(days, values, laterFrom: 1),
+      );
+      final line = geometryOf([s], startDay: 0, endDay: days.last).lines.single;
+      final perColumn = <int, int>{};
+      for (final x in xsOf(line.laterVertices)) {
+        perColumn.update(x.floor(), (n) => n + 1, ifAbsent: () => 1);
+      }
+      expect(perColumn.values.every((n) => n <= 4), isTrue);
+      expect(line.laterVertices.length ~/ 2, lessThanOrEqualTo(4 * 257));
+      expect(line.laterDotCentres, isEmpty);
+    });
+
+    test('the cursor rests on a later day', () {
+      final geometry = around(withLater);
+      expect(geometry.dayNearest(geometry.xOf(chartToday + 9)), chartToday + 9);
+      expect(geometry.dayNearest(geometry.xOf(chartToday + 5)), chartToday + 4);
+    });
+  });
+
   group('the date ladder (§3, L7)', () {
     setUpAll(() async {
       TestWidgetsFlutterBinding.ensureInitialized();

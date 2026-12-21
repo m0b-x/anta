@@ -4642,9 +4642,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartNoValuesLine => 'Zeilen mit Datum und Wert erscheinen hier.';
 
   @override
-  String get chartOnlyFutureLine => 'Alle gefundenen Werte liegen nach heute.';
-
-  @override
   String get chartNoNotesTitle => 'Noch keine Notizen';
 
   @override

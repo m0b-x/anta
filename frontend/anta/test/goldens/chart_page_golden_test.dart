@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
+import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
 
 import '../widgets/support/chart_page_robot.dart';
@@ -16,14 +18,33 @@ import 'support/golden_matrix.dart';
 /// specs' main render (`docs/note-charts-specs/pages.md` §3): the card, the
 /// facts and the first months of Values, on the year's range; and the same
 /// page with four measurements: the facts' table, or a line per series
-/// where the table does not fit.
+/// where the table does not fit; and a window that runs four weeks past
+/// today, with values written ahead in a round and a square slot
+/// (record §13.2).
 void main() {
   late FakeChartBloc chartBloc;
   late FakeChartBloc seriesBloc;
+  late FakeChartBloc laterBloc;
   late FakeChartService service;
   late ChartsBloc charts;
   final chart = weightChart();
   final measurements = measurementsChart();
+  final planned = weightChart(
+    id: 'c3',
+    name: 'Plan',
+    series: const [
+      ChartSeries(name: 'Weight', key: 'kg', goal: 90),
+      ChartSeries(name: 'Waist', key: 'waist', colour: 1),
+    ],
+  );
+
+  /// [measured] with [later] written ahead of today, as (days after today,
+  /// value).
+  ChartSeriesData ahead(ChartSeriesData measured, List<(int, double)> later) =>
+      chartSeriesOf(
+        [...measured.days, for (final (d, _) in later) chartToday + d],
+        [...measured.values, for (final (_, v) in later) v],
+      );
 
   setUpAll(() async {
     await initializeDateFormatting('en');
@@ -34,7 +55,25 @@ void main() {
   setUp(() async {
     chartBloc = FakeChartBloc(readyOf(chart, chartDataOf([weightYear()])));
     seriesBloc = FakeChartBloc(readyOf(measurements, measurementsYear()));
-    service = FakeChartService([chart, measurements]);
+    laterBloc = FakeChartBloc(
+      readyOf(
+        planned,
+        chartDataOf([
+          ahead(weightYear(), const [
+            (3, 92.2),
+            (10, 91.8),
+            (17, 91.5),
+            (24, 91.1),
+          ]),
+          ahead(
+            weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23, skip: 0.45),
+            const [(5, 83.2), (6, 83.1), (20, 82.6)],
+          ),
+        ]),
+        span: ChartSpan(firstDay: chartToday - 27, lastDay: chartToday + 28),
+      ),
+    );
+    service = FakeChartService([chart, measurements, planned]);
     charts = ChartsBloc(service: service, resolve: () => service)
       ..add(const ChartsOpened());
     await pumpEventQueue();
@@ -43,6 +82,7 @@ void main() {
   tearDown(() async {
     await chartBloc.close();
     await seriesBloc.close();
+    await laterBloc.close();
     await charts.close();
     await service.dispose();
   });
@@ -96,6 +136,33 @@ void main() {
 
       expect(errors, isEmpty);
       await expectGolden('chart_page_series', cell);
+    });
+
+    // Values after today: the dashed line from the latest mark, hollow
+    // rings round and square, and Values listing the later days.
+    testWidgets('chart page with values after today, ${cell.label}', (
+      tester,
+    ) async {
+      setGoldenSurface(tester, cell);
+      final errors = await layoutErrorsDuring(() async {
+        await tester.pumpWidget(
+          goldenPushedApp(
+            cell,
+            page: ChartPage.forTesting(
+              chart: planned,
+              chartBloc: laterBloc,
+              chartsBloc: charts,
+              flow: FakeChartSetupFlow(),
+              openNote: (_, _) async => true,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+      });
+
+      expect(errors, isEmpty);
+      await expectGolden('chart_page_later', cell);
     });
   }
 }

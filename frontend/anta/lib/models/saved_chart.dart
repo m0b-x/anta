@@ -47,8 +47,8 @@ enum ChartRange {
 
 /// A window of days a chart draws (§12 CA): [firstDay] to [lastDay], both
 /// counted in, as days from the epoch — the resolution of
-/// `chart_series_data.dart`. It may end after today; the days after today
-/// hold nothing (W).
+/// `chart_series_data.dart`. It may end after today; a value of a day after
+/// today is drawn there, never measured (CH, CI).
 ///
 /// Here beside [ChartRange] rather than beside the data, so the payload can
 /// hold one without the model reaching for the maths that steps it.
