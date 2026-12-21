@@ -7673,6 +7673,12 @@ abstract class AppLocalizations {
   /// **'{name}, {range}. No values.'**
   String chartSpokenEmpty(String name, String range);
 
+  /// Chart plot, spoken: a value whose range holds only values dated after today, drawn but not measured
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{name}, {range}. {count} after today.} other{{name}, {range}. {count} after today.}}'**
+  String chartSpokenOnlyLater(String name, String range, int count);
+
   /// Charts page: tooltip of the disabled add button when the list is full
   ///
   /// In en, this message translates to:

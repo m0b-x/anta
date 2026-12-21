@@ -841,11 +841,12 @@ void main() {
       }
     });
 
-    test('a window wholly after today has no fact', () {
+    test('a window wholly after today has no fact, however many measured '
+        'values come before it', () {
       final data = dataOf(
-        [dayOf(2026, 12, 15), today + 2, today + 3],
-        [90, 91, 92],
-        laterFrom: 1,
+        [dayOf(2026, 12, 1), dayOf(2026, 12, 15), today + 2, today + 3],
+        [88, 90, 91, 92],
+        laterFrom: 2,
       );
       final facts = custom(
         data,
@@ -854,6 +855,11 @@ void main() {
       );
       expect(facts.count, 0);
       expect(facts.latest, isNull);
+      expect(facts.latestDay, isNull);
+      expect(facts.change, isNull);
+      expect(facts.low, isNull);
+      expect(facts.high, isNull);
+      expect(facts.average, isNull);
       expect(facts.goalDistance, isNull);
     });
 

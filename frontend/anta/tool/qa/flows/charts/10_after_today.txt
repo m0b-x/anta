@@ -1,0 +1,53 @@
+# Values after today (record §13, S13): Targets, a note of three weigh-ins
+# up to today and two dated after it, charted through its row's Chart.
+# The value's preview counts the three and says "2 after today"; the new
+# chart opens on 3M, which ends today, so Values holds today's row and not
+# the later ones. All ends on the last value's day: Values lists both
+# later days. From 1M, ► steps past today to the window that holds them.
+# - No seeded chart reads Targets, so the list's rows and the other flows'
+#   charts stay as they were; the new chart is made here, as 05_doors
+#   makes one from No numbers.
+# - Values rows are keyed by the day number: `{{epochday+5}}` and
+#   `{{epochday+12}}` are the later days, `{{epochday}}` today's.
+# - Values lists the newest first, so a later row is at the list's top:
+#   its absence on a preset is not a row beyond the cache extent.
+# - The sentence is read from the range on (02_create says why).
+wait "Body log"
+tap "Body log"
+wait id:create-note
+wait "Targets"
+longpress "Targets"
+wait id:row-action-select
+tap id:note-row-chart --settle 700
+wait id:chart-setup-note-0 --timeout 10
+text id:chart-setup-note-0 --match "Targets"
+tap id:chart-setup-add-value --settle 700
+wait id:chart-value-name
+tap id:chart-value-name
+type "Target"
+tap id:chart-value-key
+type "kg"
+expect "3 values" "2 after today" --timeout 10
+shot 10_preview
+tap id:chart-value-done
+wait id:chart-value-done --gone
+wait id:chart-setup-value-0
+tap id:chart-setup-save --settle 700
+wait id:chart-plot --timeout 15
+expect "3 months. Latest 93 on {{shortdate}}." --absent "after today" --timeout 15
+scroll-to id:chart-value-{{epochday}} --in id:chart-body
+expect id:chart-value-{{epochday}} --absent id:chart-value-{{epochday+5}} --absent id:chart-value-{{epochday+12}}
+tap id:chart-range-all
+expect "All time." "2 after today." --timeout 5
+scroll-to id:chart-value-{{epochday+12}} --in id:chart-body
+expect id:chart-value-{{epochday+12}} id:chart-value-{{epochday+5}} id:chart-value-{{epochday}}
+text id:chart-value-{{epochday+5}} --match '92\.5'
+shot 10_all
+tap id:chart-range-1m
+expect "1 month. Latest 93" --absent "after today" --timeout 5
+tap id:chart-window-next
+expect "2 after today." --timeout 5
+scroll-to id:chart-value-{{epochday+5}} --in id:chart-body
+expect id:chart-value-{{epochday+5}} id:chart-value-{{epochday+12}} --absent id:chart-value-{{epochday}}
+shot 10_stepped
+errors

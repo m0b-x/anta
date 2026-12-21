@@ -69,6 +69,7 @@ final class SeriesPlotSpeech {
     required this.goal,
     required this.empty,
     required this.later,
+    required this.onlyLater,
   });
 
   /// "{name}, {range}. Latest {value} on {date}."
@@ -87,6 +88,10 @@ final class SeriesPlotSpeech {
   /// "{count} after today", without its full stop: the values the window
   /// draws after today, which no fact counts (CM).
   final String Function(int count) later;
+
+  /// "{name}, {range}. {count} after today.": a window that draws only
+  /// later values, which "No values" would deny.
+  final String Function(String name, int count) onlyLater;
 }
 
 /// The plot's spoken sentence: per series the range's latest, its facts with
@@ -111,8 +116,11 @@ String seriesPlotSentence({
     final latestDay = f.latestDay;
     final laterCount = index < later.length ? later[index] : 0;
     if (f.count == 0 || latest == null || latestDay == null) {
-      parts.add(speech.empty(s.name));
-      if (laterCount > 0) parts.add('${speech.later(laterCount)}.');
+      parts.add(
+        laterCount > 0
+            ? speech.onlyLater(s.name, laterCount)
+            : speech.empty(s.name),
+      );
       continue;
     }
     parts.add(

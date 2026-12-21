@@ -123,6 +123,28 @@ void main() {
       expect(reads.last.readings.readings.last.value, 88);
     });
 
+    test('Targets reads three days up to today and two after it, and no '
+        'chart reads it', () {
+      final read = NoteChartReader.readOnce(
+        noteId: 'qa-note-targets',
+        text: contentOf(fixture, 'qa-note-targets'),
+        series: const [ChartSeries(key: 'kg')],
+      ).single;
+      expect(
+        [for (final r in read.readings.readings) r.day],
+        [today - 20, today - 10, today, today + 5, today + 12],
+      );
+      expect(read.readings.readings.last.value, 92);
+      expect(
+        charts.any(
+          (c) => (c.source as NotesChartSource).noteIds.contains(
+            'qa-note-targets',
+          ),
+        ),
+        isFalse,
+      );
+    });
+
     test('No numbers finds nothing by kg', () {
       final read = NoteChartReader.readOnce(
         noteId: 'qa-note-no-numbers',

@@ -77,10 +77,10 @@ final class _ChartView {
   /// nothing was read.
   final int today;
 
-  /// The window drawn — a preset's days to [today], All's from its first
-  /// value to today or a later last value, a custom window as it is — and
-  /// the line's words for it: its
-  /// days, or All's words while All has nothing read to start from.
+  /// The window drawn (a preset's days to [today], All's from its first
+  /// value to today or to a later last value, a custom window as it is) and
+  /// the line's words for it, which are All's while All has nothing read to
+  /// start from.
   final ChartSpan window;
   final String windowLabel;
   final String windowSpoken;
@@ -91,7 +91,7 @@ final class _ChartView {
   final bool canStepForward;
 
   /// Per series, the day the readout names at rest: the window's latest
-  /// value (L51); null while nothing was read.
+  /// measured value (L51, CI); null while nothing was read.
   final List<int?>? restingDays;
 
   final DateFormat dayLabel;

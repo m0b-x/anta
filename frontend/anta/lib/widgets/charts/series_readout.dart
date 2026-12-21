@@ -243,8 +243,12 @@ class _OneSeries extends StatelessWidget {
     final String value;
     if (day != null) {
       value = index == null ? '—' : words.value(data.values[index]);
+    } else if (latest != null) {
+      value = words.value(latest);
     } else {
-      value = latest == null ? '' : words.value(latest);
+      // Only later values: nothing measured to name, said as a fact with no
+      // value is, rather than a blank band over a drawn line.
+      value = _holdsValue(data) ? '—' : '';
     }
     final toGoal = !reading && goal != null && latest != null
         ? words.signed(goal - latest)

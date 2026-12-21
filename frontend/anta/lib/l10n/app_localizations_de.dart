@@ -4578,6 +4578,21 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String chartSpokenOnlyLater(String name, String range, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$name, $range. $countString nach heute.',
+      one: '$name, $range. $countString nach heute.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String chartNewFull(int count) {
     return 'Höchstens $count Diagramme';
   }

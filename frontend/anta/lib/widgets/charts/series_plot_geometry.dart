@@ -328,9 +328,9 @@ final class SeriesPlotLine {
   /// The dashed bridges across the gaps, dashes laid out here.
   final Path bridges;
 
-  /// The values dated after today (CK): one dashed line in the bridge's
-  /// look, with one dash phase along it, from the latest mark's value — or
-  /// the window's first later value where it holds no measured one —
+  /// The values dated after today (CK): one line in the bridge's dashes at
+  /// full ink, with one dash phase along it, from the latest mark's value —
+  /// or the window's first later value where it holds no measured one —
   /// through each later value; dashes, because nothing was measured there.
   final Path later;
 
@@ -345,7 +345,8 @@ final class SeriesPlotLine {
   final Float32List dots;
 
   /// The centres of [laterDots], x and y in turn: a later day closer than
-  /// [ChartMetrics.laterDotSpacing] to a later neighbour has none.
+  /// [ChartMetrics.laterDotSpacing] to a later neighbour has none, but for
+  /// the window's last, which ends the line.
   final Float32List laterDotCentres;
 
   /// The vertices of [hero], [measured] and [later], x and y in turn, and
@@ -757,21 +758,31 @@ final class SeriesPlotGeometry {
         ChartMetrics.bridgeDashGap,
       );
       // A ring needs room for its hole: closer than the spacing to a later
-      // neighbour, the dashed line carries the day.
+      // neighbour, the dashed line carries the day. The last one always has
+      // its ring, since a dash phase that ends in a gap leaves the line's end
+      // unmarked.
       const radius =
           (ChartMetrics.laterDotDiameter - ChartMetrics.laterDotStroke) / 2;
       for (var k = start; k < count; k++) {
-        if (k > start && xs[k] - xs[k - 1] < ChartMetrics.laterDotSpacing) {
+        final last = k == count - 1;
+        if (!last &&
+            k > start &&
+            xs[k] - xs[k - 1] < ChartMetrics.laterDotSpacing) {
           continue;
         }
-        if (k + 1 < count && xs[k + 1] - xs[k] < ChartMetrics.laterDotSpacing) {
+        if (!last && xs[k + 1] - xs[k] < ChartMetrics.laterDotSpacing) {
           continue;
         }
         final centre = Offset(xs[k], ys[k]);
         laterDots.addAll([centre.dx, centre.dy]);
         if (series.square) {
+          // No inset: the stroke's outer edge spans the ring's diameter, as
+          // the circle's does.
           laterDotPath.addRRect(
-            squareMark(centre, radius, ChartMetrics.squareMarkCorner),
+            RRect.fromRectAndRadius(
+              Rect.fromCircle(center: centre, radius: radius),
+              const Radius.circular(ChartMetrics.laterSquareCorner),
+            ),
           );
         } else {
           laterDotPath.addOval(Rect.fromCircle(center: centre, radius: radius));

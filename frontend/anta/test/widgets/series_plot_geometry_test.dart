@@ -910,7 +910,138 @@ void main() {
       }
       expect(perColumn.values.every((n) => n <= 4), isTrue);
       expect(line.laterVertices.length ~/ 2, lessThanOrEqualTo(4 * 257));
-      expect(line.laterDotCentres, isEmpty);
+      expect(
+        xsOf(line.laterDotCentres),
+        near([
+          geometryOf([s], startDay: 0, endDay: days.last).xOf(days.last),
+        ]),
+        reason: 'the last day alone keeps its ring',
+      );
+    });
+
+    test('the later line is dashes, and nothing without later values', () {
+      expect(around(alone).lines.single.later.computeMetrics(), isEmpty);
+      final dashes = around(
+        withLater,
+      ).lines.single.later.computeMetrics().toList();
+      expect(dashes.length, greaterThan(2));
+      for (final dash in dashes.take(dashes.length - 1)) {
+        expect(dash.length, closeTo(ChartMetrics.bridgeDash, 1e-3));
+      }
+    });
+
+    test('a dash turns a vertex unbroken: one phase along the line', () {
+      // A zigzag of later values: each vertex turns the line.
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday, for (var k = 1; k <= 6; k++) chartToday + 3 * k],
+          [90, 96, 90, 96, 90, 96, 90],
+          laterFrom: 1,
+        ),
+      );
+      final line = geometryOf(
+        [s],
+        startDay: chartToday - 20,
+        endDay: chartToday + 18,
+      ).lines.single;
+      final dashes = line.later.computeMetrics().toList();
+      var turned = 0;
+      for (final dash in dashes.take(dashes.length - 1)) {
+        expect(dash.length, closeTo(ChartMetrics.bridgeDash, 1e-3));
+        final start = dash.getTangentForOffset(0)!.angle;
+        final end = dash.getTangentForOffset(dash.length)!.angle;
+        if ((start - end).abs() > 1e-3) turned++;
+      }
+      expect(turned, greaterThan(0), reason: 'some dash spans a vertex');
+    });
+
+    test('a single later value with no measured one in the window is a ring '
+        'and no line', () {
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday - 100, chartToday + 4],
+          [90, 92],
+          laterFrom: 1,
+        ),
+      );
+      final geometry = geometryOf(
+        [s],
+        startDay: chartToday - 10,
+        endDay: chartToday + 10,
+      );
+      final line = geometry.lines.single;
+      expect(line.latest, isNull);
+      expect(line.later.computeMetrics(), isEmpty);
+      expect(xsOf(line.laterDotCentres), near([geometry.xOf(chartToday + 4)]));
+    });
+
+    test('two later values on one x, a segment of no length, lay out and end '
+        'in a ring', () {
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday + 1, chartToday + 2],
+          [91, 91],
+          laterFrom: 0,
+        ),
+      );
+      // No room between the insets: every day stands on one x.
+      final geometry = geometryOf(
+        [s],
+        startDay: chartToday - 10,
+        endDay: chartToday + 10,
+        width: insets,
+      );
+      final line = geometry.lines.single;
+      expect(line.laterVertices, hasLength(4));
+      expect(line.laterVertices[0], line.laterVertices[2]);
+      expect(line.later.computeMetrics(), isEmpty);
+      expect(line.laterDotCentres, hasLength(2));
+    });
+
+    test('the last later value of a dense run has a ring; no other does', () {
+      final s = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [for (var d = 0; d <= 30; d++) chartToday + d],
+          [for (var d = 0; d <= 30; d++) 90.0 + d % 3],
+          laterFrom: 1,
+        ),
+      );
+      // 120 days on 240.7 dp: about 2 dp a day.
+      final geometry = geometryOf(
+        [s],
+        startDay: chartToday - 90,
+        endDay: chartToday + 30,
+      );
+      expect(
+        xsOf(geometry.lines.single.laterDotCentres),
+        near([geometry.xOf(chartToday + 30)]),
+      );
+    });
+
+    test('a square slot\'s ring reads square, its stroke\'s outer edge '
+        'spanning the ring\'s diameter', () {
+      for (final square in [false, true]) {
+        final s = SeriesPlotSeries(
+          data: chartSeriesOf([chartToday + 4], [92], laterFrom: 0),
+          slot: square ? 1 : 0,
+        );
+        final rings = geometryOf(
+          [s],
+          startDay: chartToday - 10,
+          endDay: chartToday + 10,
+        ).lines.single.laterDots;
+        final bounds = rings.getBounds();
+        expect(
+          bounds.width + ChartMetrics.laterDotStroke,
+          closeTo(ChartMetrics.laterDotDiameter, 1e-6),
+          reason: square ? 'square' : 'circle',
+        );
+        expect(bounds.height, bounds.width);
+        // A rounded square's corner leaves its bounds' corner nearly filled,
+        // a circle's at about 29 % of the radius.
+        final corner = bounds.topLeft + const Offset(0.3, 0.3);
+        expect(rings.contains(corner), square);
+      }
     });
 
     test('the cursor rests on a later day', () {

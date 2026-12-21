@@ -5676,6 +5676,22 @@
       }
     }
   },
+  "chartSpokenOnlyLater": "{count, plural, =1{{name}, {range}. {count} after today.} other{{name}, {range}. {count} after today.}}",
+  "@chartSpokenOnlyLater": {
+    "description": "Chart plot, spoken: a value whose range holds only values dated after today, drawn but not measured",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "range": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "chartNewFull": "{count} charts at most",
   "@chartNewFull": {
     "description": "Charts page: tooltip of the disabled add button when the list is full",

@@ -2445,6 +2445,7 @@
   "chartSpokenFacts": "Änderung {change}. Tief {low}. Hoch {high}. Schnitt {average}.",
   "chartSpokenGoal": "Ziel {goal}, noch {distance}.",
   "chartSpokenEmpty": "{name}, {range}. Keine Werte.",
+  "chartSpokenOnlyLater": "{count, plural, =1{{name}, {range}. {count} nach heute.} other{{name}, {range}. {count} nach heute.}}",
   "chartNewFull": "Höchstens {count} Diagramme",
   "chartActions": "Diagrammaktionen",
   "chartReorder": "{name} verschieben",

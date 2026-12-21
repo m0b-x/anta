@@ -23,9 +23,13 @@ class _RecordingCanvas implements Canvas {
   final calls = <Symbol>[];
   final paints = <Paint>[];
 
+  /// Each call's positional arguments, in [calls]' order.
+  final arguments = <List<Object?>>[];
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
     calls.add(invocation.memberName);
+    arguments.add(invocation.positionalArguments);
     paints.addAll(invocation.positionalArguments.whereType<Paint>());
     return null;
   }
@@ -266,7 +270,132 @@ void main() {
     }
   });
 
+  testWidgets('the later line is stroked at full ink with round joins; the '
+      'bridges keep their alpha', (tester) async {
+    phone(tester);
+    final robot = SeriesPlotRobot(tester);
+    await tester.pumpWidget(
+      chartHarness(
+        series: [
+          SeriesPlotSeries(
+            // A daily run, a gap of 25 days, a daily run, then a later day.
+            data: chartSeriesOf(
+              [
+                for (var d = 30; d >= 27; d--) chartToday - d,
+                for (var d = 2; d >= 0; d--) chartToday - d,
+                chartToday + 5,
+              ],
+              [93, 93.2, 93.1, 93, 92.8, 92.6, 92.5, 88.25],
+              laterFrom: 7,
+            ),
+            name: 'Weight',
+          ),
+        ],
+        cursor: cursor,
+        startDay: chartToday - 40,
+        endDay: chartToday + 10,
+      ),
+    );
+    await tester.pump();
+    final plot = plotPainter(robot);
+    final line = plot.geometry.lines.single;
+    expect(line.bridgeEnds, isNotEmpty);
+    final canvas = _RecordingCanvas();
+    plot.paint(canvas, plot.geometry.size);
+    Paint strokeOf(Path path) {
+      final at = canvas.arguments.indexWhere(
+        (arguments) => arguments.isNotEmpty && identical(arguments[0], path),
+      );
+      return canvas.arguments[at][1]! as Paint;
+    }
+
+    final ink = plot.inks.of(0);
+    final later = strokeOf(line.later);
+    expect(later.color, isSameColorAs(ink));
+    expect(later.strokeWidth, ChartMetrics.bridgeWidth);
+    expect(later.strokeCap, StrokeCap.butt);
+    expect(later.strokeJoin, StrokeJoin.round);
+    expect(
+      strokeOf(line.bridges).color,
+      isSameColorAs(ink.withValues(alpha: ChartMetrics.bridgeAlpha)),
+    );
+  });
+
   group('the cursor', () {
+    for (final slot in const [0, 1]) {
+      testWidgets('marks a later day hollow and a measured day filled, slot '
+          '${slot + 1}', (tester) async {
+        phone(tester);
+        final robot = SeriesPlotRobot(tester);
+        await tester.pumpWidget(
+          chartHarness(
+            series: [
+              SeriesPlotSeries(
+                data: chartSeriesOf(
+                  [chartToday - 2, chartToday, chartToday + 5],
+                  [92.8, 92.5, 88.25],
+                  laterFrom: 2,
+                ),
+                name: 'Weight',
+                slot: slot,
+              ),
+            ],
+            cursor: cursor,
+            startDay: chartToday - 10,
+            endDay: chartToday + 10,
+          ),
+        );
+        await tester.pump();
+        final painter =
+            tester.widget<CustomPaint>(cursorLayer(robot)).painter!
+                as SeriesCursorPainter;
+        final ink = painter.inks.of(slot);
+        const outer =
+            ChartMetrics.cursorDotRadius + ChartMetrics.cursorRingWidth;
+        const ringCentre = outer - ChartMetrics.cursorRingWidth / 2;
+
+        // The marks drawn, without the hairline: each one's extent from its
+        // centre, and its paint.
+        List<(double, Paint)> marksOn(int day) {
+          cursor.value = day;
+          final canvas = _RecordingCanvas();
+          painter.paint(canvas, painter.geometry.size);
+          return [
+            for (final arguments in canvas.arguments)
+              if (arguments case [Offset _, final double r, final Paint p])
+                (r, p)
+              else if (arguments case [final RRect r, final Paint p])
+                (r.width / 2, p),
+          ];
+        }
+
+        final later = marksOn(chartToday + 5);
+        expect(later, hasLength(2));
+        final (groundExtent, ground) = later[0];
+        final (ringExtent, ring) = later[1];
+        expect(ground.style, PaintingStyle.fill);
+        expect(ground.color, isSameColorAs(painter.inks.ground));
+        expect(ring.style, PaintingStyle.stroke);
+        expect(ring.strokeWidth, ChartMetrics.cursorRingWidth);
+        expect(ring.color, isSameColorAs(ink));
+        // The ring's outer edge lies on the ground's.
+        expect(
+          ringExtent + ring.strokeWidth / 2,
+          moreOrLessEquals(groundExtent),
+        );
+        if (slot == 0) {
+          expect(groundExtent, outer);
+          expect(ringExtent, ringCentre);
+        }
+
+        final measured = marksOn(chartToday);
+        expect(measured, hasLength(2));
+        final (_, dot) = measured[1];
+        expect(dot.style, PaintingStyle.fill);
+        expect(dot.color, isSameColorAs(ink));
+      });
+    }
+
     testWidgets('a tap and a horizontal drag read the nearest day with a '
         'value; a vertical drag does not', (tester) async {
       phone(tester);
@@ -571,30 +700,148 @@ void main() {
       );
     });
 
-    testWidgets(
-      'only later values: nothing at rest, and the cursor reads one',
-      (tester) async {
-        phone(tester);
-        final later = SeriesPlotSeries(
-          data: chartSeriesOf([chartToday + 3], [91.5], laterFrom: 0),
-          name: 'Weight',
-        );
-        await tester.pumpWidget(
-          chartHarness(
-            series: [later],
-            cursor: cursor,
-            startDay: chartToday - 10,
-            endDay: chartToday + 10,
+    testWidgets('only later values: "—" at rest with a blank caption, and the '
+        'cursor reads one', (tester) async {
+      phone(tester);
+      final later = SeriesPlotSeries(
+        data: chartSeriesOf([chartToday + 3], [91.5], laterFrom: 0),
+        name: 'Weight',
+      );
+      final robot = SeriesPlotRobot(tester);
+      await tester.pumpWidget(
+        chartHarness(
+          series: [later],
+          cursor: cursor,
+          startDay: chartToday - 10,
+          endDay: chartToday + 10,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('91.5'), findsNothing);
+      expect(
+        find.descendant(of: robot.readout, matching: find.text('—')),
+        findsOneWidget,
+      );
+      // The resting caption keeps its room and is not shown.
+      final resting = tester.widget<Visibility>(
+        find.ancestor(
+          of: find.descendant(
+            of: robot.readout,
+            matching: find.textContaining('Latest'),
           ),
-        );
-        await tester.pump();
-        expect(find.text('91.5'), findsNothing);
+          matching: find.byType(Visibility),
+        ),
+      );
+      expect(resting.visible, isFalse);
 
-        cursor.value = chartToday + 3;
-        await tester.pump();
-        expect(find.text('91.5'), findsOneWidget);
-      },
-    );
+      cursor.value = chartToday + 3;
+      await tester.pump();
+      expect(find.text('91.5'), findsOneWidget);
+      expect(find.text('—'), findsNothing);
+    });
+
+    testWidgets('a series with no value at all keeps a blank readout', (
+      tester,
+    ) async {
+      phone(tester);
+      final none = SeriesPlotSeries(
+        data: ChartSeriesData.empty,
+        name: 'Weight',
+      );
+      final robot = SeriesPlotRobot(tester);
+      await tester.pumpWidget(
+        chartHarness(series: [none], cursor: cursor, startDay: chartToday - 10),
+      );
+      await tester.pump();
+      expect(
+        find.descendant(of: robot.readout, matching: find.text('—')),
+        findsNothing,
+      );
+    });
+
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets('the readout keeps its rect at rest, on a measured day and '
+          'on a later one, one series and several, at $scale', (tester) async {
+        phone(tester);
+        final measured = SeriesPlotSeries(
+          data: chartSeriesOf(
+            [chartToday - 2, chartToday, chartToday + 5],
+            [92.8, 92.5, 88.25],
+            laterFrom: 2,
+          ),
+          name: 'Weight',
+          goal: 90,
+        );
+        final onlyLater = SeriesPlotSeries(
+          data: chartSeriesOf([chartToday + 3], [107.5], laterFrom: 0),
+          name: 'Chest',
+          slot: 1,
+        );
+        for (final series in [
+          [measured],
+          [onlyLater],
+          [measured, onlyLater],
+        ]) {
+          cursor.value = null;
+          final robot = SeriesPlotRobot(tester);
+          await tester.pumpWidget(
+            chartHarness(
+              series: series,
+              cursor: cursor,
+              startDay: chartToday - 10,
+              endDay: chartToday + 10,
+              textScale: scale,
+            ),
+          );
+          await tester.pump();
+          final rest = tester.getRect(robot.readout);
+          for (final day in [chartToday, chartToday + 3, chartToday + 5]) {
+            cursor.value = day;
+            await tester.pump();
+            expect(
+              tester.getRect(robot.readout),
+              rest,
+              reason: '${series.length} series, day ${day - chartToday}',
+            );
+          }
+        }
+      });
+    }
+
+    testWidgets('several series at rest: the measured latest beside later '
+        'values, "—" for a series of only later ones (CI)', (tester) async {
+      phone(tester);
+      final measured = SeriesPlotSeries(
+        data: chartSeriesOf(
+          [chartToday - 2, chartToday, chartToday + 5],
+          [92.8, 92.5, 88.25],
+          laterFrom: 2,
+        ),
+        name: 'Weight',
+      );
+      final onlyLater = SeriesPlotSeries(
+        data: chartSeriesOf([chartToday + 3], [107.5], laterFrom: 0),
+        name: 'Chest',
+        slot: 1,
+      );
+      final robot = SeriesPlotRobot(tester);
+      await tester.pumpWidget(
+        chartHarness(
+          series: [measured, onlyLater],
+          cursor: cursor,
+          startDay: chartToday - 10,
+          endDay: chartToday + 10,
+        ),
+      );
+      await tester.pump();
+      Finder inReadout(String text) =>
+          find.descendant(of: robot.readout, matching: find.text(text));
+      expect(inReadout('Latest'), findsOneWidget);
+      expect(inReadout('92.5'), findsOneWidget);
+      expect(inReadout('88.25'), findsNothing);
+      expect(inReadout('107.5'), findsNothing);
+      expect(inReadout('—'), findsOneWidget);
+    });
 
     testWidgets('several series: a cell per series, "—" where a day has none', (
       tester,
@@ -804,8 +1051,8 @@ void main() {
       );
     });
 
-    test('later values close their series\' part, after the goal or after '
-        'No values; none says what it said (CM)', () {
+    test('later values close their series\' part, after the goal, or make '
+        'it of only later values; none says what it said (CM)', () {
       final s = SeriesPlotSeries(
         data: chartSeriesOf(
           [chartToday - 1, chartToday, chartToday + 4],
@@ -835,9 +1082,10 @@ void main() {
         sentence(const [1, 1]),
         'Weight, 1 month. Latest 92.5 on Dec 13, 2026. Change −0.3. '
         'Low 92.5. High 92.8. Average 92.7. Goal 90, −2.5 to go. '
-        '1 after today. Chest, 1 month. No values. 1 after today.',
+        '1 after today. Chest, 1 month. 1 after today.',
       );
       expect(sentence(const [0, 0]), sentence(const []));
+      expect(sentence(const []), contains('Chest, 1 month. No values.'));
       expect(sentence(const []), isNot(contains('after today')));
     });
   });

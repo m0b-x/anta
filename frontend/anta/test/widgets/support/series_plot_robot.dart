@@ -140,6 +140,7 @@ SeriesPlotSpeech chartSpeech(String range) => SeriesPlotSpeech(
   goal: (goal, distance) => 'Goal $goal, $distance to go.',
   empty: (name) => '$name, $range. No values.',
   later: (count) => '$count after today',
+  onlyLater: (name, count) => '$name, $range. $count after today.',
 );
 
 /// The card the chart page draws the kit in: the readout over the plot on

@@ -4628,6 +4628,22 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String chartSpokenOnlyLater(String name, String range, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$name, $range. $countString după azi.',
+      few: '$name, $range. $countString după azi.',
+      one: '$name, $range. $countString după azi.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String chartNewFull(int count) {
     return 'Cel mult $count de grafice';
   }
