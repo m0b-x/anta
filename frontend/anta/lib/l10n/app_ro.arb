@@ -1332,6 +1332,7 @@
   "chartDeleteBody": "„{name}” este eliminat. Notițele tale rămân neschimbate.",
   "chartNoValuesTitle": "Încă nicio valoare",
   "chartNoValuesLine": "Rândurile cu dată și valoare apar aici.",
+  "chartOnlyFutureLine": "Toate valorile găsite au o dată de după azi.",
   "chartNoNotesTitle": "Încă nicio notiță",
   "chartNoNotesLine": "Adaugă notițele acestui grafic.",
   "chartNotesMissingTitle": "Lipsesc notițe",

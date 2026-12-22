@@ -4722,6 +4722,10 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartNoValuesLine => 'Rândurile cu dată și valoare apar aici.';
 
   @override
+  String get chartOnlyFutureLine =>
+      'Toate valorile găsite au o dată de după azi.';
+
+  @override
   String get chartNoNotesTitle => 'Încă nicio notiță';
 
   @override

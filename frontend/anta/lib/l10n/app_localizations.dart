@@ -7769,6 +7769,12 @@ abstract class AppLocalizations {
   /// **'Lines with a date and a value show here.'**
   String get chartNoValuesLine;
 
+  /// Chart page: the line under No values yet when the chart does not draw values after today and every value found is dated after today
+  ///
+  /// In en, this message translates to:
+  /// **'Every value found is dated after today.'**
+  String get chartOnlyFutureLine;
+
   /// Chart page: the plot's message when the chart names no note
   ///
   /// In en, this message translates to:

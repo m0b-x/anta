@@ -5779,6 +5779,10 @@
   "@chartNoValuesLine": {
     "description": "Chart page: the line under No values yet"
   },
+  "chartOnlyFutureLine": "Every value found is dated after today.",
+  "@chartOnlyFutureLine": {
+    "description": "Chart page: the line under No values yet when the chart does not draw values after today and every value found is dated after today"
+  },
   "chartNoNotesTitle": "No notes yet",
   "@chartNoNotesTitle": {
     "description": "Chart page: the plot's message when the chart names no note"

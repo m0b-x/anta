@@ -2,12 +2,14 @@
 # as 10_after_today makes it, then edited three times through its setup's
 # last row. Not drawn: All ends today and Values holds no later day. Like
 # the rest: All's facts reach the last value, so the latest is the later
-# 92 and the sentence says nothing "after today". Dashed again at the end,
-# so a rerun from this point sees the chart as 10_after_today left it.
+# 92 and the sentence says nothing "after today". Dashed again at the end:
+# the way back is a path of its own.
 # - The presets end today in all three (CR), so each choice is read on All.
 # - The later rows are `{{epochday+5}}` and `{{epochday+12}}`, today's
 #   `{{epochday}}`; Values lists the newest first.
-# - The row is the setup's last option: scrolled to before it is tapped.
+# - The row is the setup's last option. A tap brings it on screen itself;
+#   each edit waits for the row first, since a scroll-to sent before the
+#   sheet is up would swipe the page under it.
 wait "Body log"
 tap "Body log"
 wait id:create-note
@@ -26,14 +28,14 @@ expect "3 values" "2 after today" --timeout 10
 tap id:chart-value-done
 wait id:chart-value-done --gone
 wait id:chart-setup-value-0
-scroll-to id:chart-setup-later
+wait id:chart-setup-later
 text id:chart-setup-later --match 'Dashed'
 tap id:chart-setup-save --settle 700
 wait id:chart-plot --timeout 15
 tap id:chart-range-all
 expect "All time." "2 after today." --timeout 5
 tap id:chart-edit --settle 700
-scroll-to id:chart-setup-later
+wait id:chart-setup-later
 tap id:chart-setup-later
 wait id:chart-setup-later-hidden
 tap id:chart-setup-later-hidden
@@ -48,7 +50,7 @@ scroll-to id:chart-value-{{epochday}} --in id:chart-body
 expect id:chart-value-{{epochday}} --absent id:chart-value-{{epochday+5}} --absent id:chart-value-{{epochday+12}}
 shot 11_not_drawn
 tap id:chart-edit --settle 700
-scroll-to id:chart-setup-later
+wait id:chart-setup-later
 tap id:chart-setup-later
 wait id:chart-setup-later-alike
 tap id:chart-setup-later-alike
@@ -64,7 +66,7 @@ shot 11_like_the_rest
 tap id:chart-range-3m
 expect "3 months. Latest 93 on {{shortdate}}." --timeout 5
 tap id:chart-edit --settle 700
-scroll-to id:chart-setup-later
+wait id:chart-setup-later
 tap id:chart-setup-later
 wait id:chart-setup-later-apart
 tap id:chart-setup-later-apart

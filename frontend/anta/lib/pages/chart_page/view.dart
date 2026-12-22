@@ -356,6 +356,9 @@ final class _ChartView {
   /// note left out; nothing at all. A range that only holds no value needs
   /// none: the plot says so itself — so a chart of only later values draws
   /// them under All and says "No values in this range" under a preset (CN).
+  /// A chart that does not draw its later values (CQ) and found nothing
+  /// else says that they are there: "Lines with a date and a value show
+  /// here" would be untrue of a note that holds such lines.
   static _PlotMessage? _messageOf(
     SavedChart chart,
     ChartData data,
@@ -384,9 +387,12 @@ final class _ChartView {
       );
     }
     if (series.any((one) => one.data.days.isNotEmpty)) return null;
+    final onlyLater =
+        chart.later == ChartLater.hidden &&
+        data.series.any((one) => one.reading.afterToday > 0);
     return (
       title: l10n.chartNoValuesTitle,
-      line: l10n.chartNoValuesLine,
+      line: onlyLater ? l10n.chartOnlyFutureLine : l10n.chartNoValuesLine,
       action: l10n.chartEdit,
       retry: false,
     );
