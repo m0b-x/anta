@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12)
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14)
 
 ## 1. How to run this
 
@@ -501,3 +501,61 @@ The owner, on the built branch: "make it an option to display dates after today 
 **The spec** — `ChartLater { apart, alike, hidden }` as `SavedChart.later`. `ChartSeriesReading.fold(later:)` is the only place that branches: `hidden` counts a reading after today and drops it, `alike` leaves `laterFrom` at the length. The plot, the facts, the readout and the page read `laterFrom` as before. `factsFor` under All ends on the later of today and the series' last day — clipped by `laterFrom`, so *Dashed* reads as it did. An edit of the option refolds without a scan (`ChartBloc._readsDiffer`). Words `chartLater`, `chartLaterApart`, `chartLaterAlike`, `chartLaterHidden`; ids `chart-setup-later` and `chart-setup-later-<name>`.
 
 **Must not change** — §13.3 whole. A chart without the field: its payload's bytes, its plot, its facts and its sentence, bit for bit. The preview's rows and counts in all three.
+
+## 14. Buckets and bars (issue #14, 2026-12-22)
+
+**Status: designed, not built.** Branch `feature/14-chart-buckets-bars`, stacked on `feature/12-chart-values-after-today`.
+
+The owner: "improve the chart in any way you can … make the chart engine powerful, use good performant and clean code and use good programming patterns." The engine already keeps §4.7's six rules behind its two blocs, so the lead offered capability; of four (buckets and bars, pinch and pan, a trend and forecast, a clean-up pass) he took buckets and bars. CV is his; CW to DH are the lead's readings.
+
+### 14.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| CV | **A chart can group its values by week or by month, and can draw bars.** Two fields, each free of the other: a line of monthly averages and bars of daily totals are both charts. | — |
+| CW | **The bucket is the chart's, not a series'**: one resolution on x. | Per series (a daily line over weekly bars): two resolutions on one axis and a readout with two dates. |
+| CX | **One fold, over the bucket**: K's fold takes every reading of the week or month as it takes a day's — Total its sum, Average the mean of its readings, Last its last, Highest and Lowest its extremes. | A second fold per series (the day's, then the bucket's): two settings to explain, for "the average of daily totals". |
+| CY | **A week starts where the calendar's does**, read with the notes and carried by the read. | ISO weeks whatever the setting: two kinds of week in one app. |
+| CZ | **A bucket is in the window when any of its days is.** The window is widened to whole buckets once; the plot, the facts, Values, the window's label and the arrows read that window. | Values folded from the window's days only: a chip would fold again (§4.7 rule 3). A label that keeps the days asked for over bars that hold more. |
+| DA | **The bucket that holds today is measured, from its readings up to today**; a bucket that starts after today is a later one (CH). Under *Dashed* a reading after today inside today's bucket is counted and not drawn. | A hollow part stacked on today's bar. |
+| DB | **The 7-day average is a daily chart's**: with a bucket its switch is off and disabled. On daily bars it is a line over them. | An average over n buckets: a second number to choose. |
+| DC | **Bars stand on zero, side by side per bucket** in the chart's order, and a bar chart's axis starts at zero. | Stacked: right for parts of a whole, which nothing says the values are. An axis fitted to the values: a bar's length would lie. |
+| DD | **Never more bars than pixels** (§4.7 rule 2): where a slot is narrower than the look's least width, a series draws at most one column per pixel, at that pixel's highest value. | — |
+| DE | **Stored as definition**: `"bucket"` is `week` or `month`, absent for a day; `"kind"` is `bar`. A payload is written at the lowest version that holds it — `v` 2 with a bucket, else 1 — and read up to 2. A build without them lists a bucketed or a bar chart as made by a newer version and never writes it back (Z). | `v` 2 for every chart: all of them unreadable on a phone not yet updated. The bucket as a view at `v` 1: an older build would draw daily values, and a save there would drop it. |
+| DF | **A value's preview stays daily** (CT's reason). | — |
+| DG | **One window, computed once**: the bloc computes it beside the facts and the state carries it; the page computes none of its own. | Two computations that must agree, as `factsFor` and `chartWindowOf` do today. |
+| DH | **The look is `docs/note-charts-specs/bars.md`** (L58 to L77, the `designer`'s, 2026-12-22), with three readings of the lead's: L62 is not built — no value is below zero (§9's negative number), so the dense form keeps a column's highest; L76 is BB's rule — a bucket's row opens the note its value is credited to, the last reading's but for Highest and Lowest; L77 is overturned — the sentence of a bucketed chart names the bucket after a comma, with no preposition (`chartSpokenLatestBucket`), one key for a week and a month. | L77 as specified: "Latest 1,184 on December 2026", and its like in German and Romanian. |
+
+### 14.2 The spec
+
+**The model** — `ChartBucket { day, week, month }` as `SavedChart.bucket`; `ChartKind.bar`. The payload per DE.
+
+**The fold** — `ChartSeriesReading.fold(bucket:, weekStart:)` groups by `chartBucketStart(day, …)`; `days` holds each bucket's first day, so every binary search, fact and step stays a matter of days. DA in the same loop; `laterFrom` is the first bucket that starts after today. Over a bucket the `average` is the values' own.
+
+**The window** — `chartWindowOf(…, bucket:, weekStart:)` widens to `chartBucketStart(first)` … `chartBucketEnd(last)`, the identity for a day. The bloc computes it (`ChartReady.window`) and reads the facts with `factsBetween` over it; `factsFor` leaves. A whole-month window steps by months and a week-aligned one by its days, as `stepped` does already.
+
+**The kit** — `SeriesPlot(bucket:, weekStart:)`. The kind is read by the geometry's builder and nowhere else: the painter draws what a series' marks hold, and the cursor and the readout take a mark's x and day from the geometry. A slot is one bucket on x, every slot of one width — a month of 28 days as wide as one of 31. A bar chart, and a line over weeks or months, place a mark at its slot's centre, and x then runs from the first slot's start to the last one's end; the date row reads the same x. A daily line is drawn as it is today, bit for bit. Bars per DC and DD, their look in `docs/note-charts-specs/bars.md`.
+
+**The surfaces** — the setup gains "Type" and "Group by"; the average switch per DB; the value sheet's "Several on one day" follows the bucket in its words. The readout and Values name a bucket by its days or its month. The sentence is as it is, over buckets.
+
+### 14.3 Must not change
+
+§5, §11.3, §12.3, §13.3 and §13.6's whole. A daily line chart: its payload's bytes, its goldens, its facts and its sentence, bit for bit. The preview's rows and counts. No chart package. The kit imports nothing of notes.
+
+### 14.4 Slices
+
+| Slice | What | Needs |
+| --- | --- | --- |
+| S14a — the data | the model and the payload (DE), the fold (CX, CY, DA), the window and the bloc (CZ, DG), the service's week start; their suites | — |
+| the look | the `designer`: `bars.md` — the bar, a later bar, the cursor on a bar, the dense form (DD), a line's mark over a bucket, the setup's two rows, a bucket's name in the readout and in Values | CV to DG |
+| S14b — the kit | slots on x, the bar builder, the painter, the cursor, the date row; geometry suites and goldens | S14a, the look |
+| S14c — the surfaces | the setup's rows, the value sheet's words, the readout, Values, the words in three languages, the page's goldens, the QA flow, the references | S14b |
+
+Each slice: one `implementer`, then one `reviewer` on its commit; the `design-reviewer` on S14b and S14c built; `qa pass charts` after S14c. The session leads (Fable 5.2 at `high`).
+
+### 14.5 Deferred
+
+- A Total fact for a series that folds by total: the facts stay Latest, Change, Low, High and Average, over buckets.
+- Stacked bars; a hollow remainder on today's bar (DA); a bucket per series (CW); an average over buckets (DB).
+- A change of the calendar's first day reaches an open chart at its next read.
+- Offered with this and not taken: pinch and pan, a trend with a forecast, the clean-up pass over §9's page and data-path lines.
