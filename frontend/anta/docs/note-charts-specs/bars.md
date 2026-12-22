@@ -37,6 +37,13 @@ L1–L57 are in `plot.md`, `pages.md`, `sheets.md`, `dates.md` and `timeframe.md
 - **L76 is BB's rule.** A bucket's row opens the note its value is credited to (`ChartSeriesReading.sources`): the last reading's, but for Highest and Lowest the reading that holds the extreme.
 - **L77 is overturned.** The sentence of a bucketed chart takes `chartSpokenLatestBucket` in place of `chartSpokenLatest`: the bucket's spoken name after a comma, with no preposition, so one key serves a week and a month in three languages.
 
+**And four from the kit's reviews** (2026-12-22, one `reviewer` and the `design-reviewer` on `eba963a4`; built in `a6bc7128`):
+
+- **Bars before lines (L59, L67).** Where the share gives a bar under `barMinWidth`, the bars are `barMinWidth` wide and the group outgrows its share while `k × barMinWidth + (k − 1) × barInnerGap ≤ slot − barGroupMinGap`; only past that is the chart dense. Two series over a month with a goal each (slot 7.03) fell to 1.96 and turned into lines: a goal must not change a chart's form.
+- **The one-series dense form bridges an empty column (L67).** A column that holds no day takes the lower of its neighbours' heights, and the fill breaks only where the dense lines break (L4): a missing day showed as a hairline or not, by where it landed.
+- **Dense lines fade under the average.** With the average on, the measured 1.5 dp lines take `measuredUnderAlpha`, as a line chart's do.
+- **A zero value draws nothing** (no sliver, no dash when later), and the cursor still reads its bucket. At rest it looks as an empty bucket does: left so.
+
 ## 2. Anatomy
 
 ```
@@ -71,11 +78,11 @@ The box is `plot.md` §2's: `plotHeight` 200 at every scale, the same insets, th
 
 **Slots.** A slot is a bucket's days on x (§14.2 "The kit"). With `n` slots, `slot = (width − plotInsetStart − plotInsetEnd) / n` and slot `i` spans `plotInsetStart + i × slot` to `+ (i + 1) × slot`; its centre is where its bars stand and where a line's mark stands. A day is its own slot on a daily bar chart. The daily line keeps `plot.md` §3's x.
 
-**A bar's width.** With `k` series: `w = min(barMaxWidth, (slot × barGroupShare − (k − 1) × barInnerGap) / k)`. If `w < barMinWidth` the chart draws the dense form. Otherwise `w` is rounded once to whole device pixels and the group, `k × w + (k − 1) × barInnerGap`, is centred on the slot's centre; series `s` stands at `groupLeft + s × (w + barInnerGap)`, its left edge snapped, its right edge `left + w` — so every bar has one width.
+**A bar's width.** With `k` series: `w = min(barMaxWidth, (slot × barGroupShare − (k − 1) × barInnerGap) / k)`. If `w < barMinWidth`, `w` is `barMinWidth` where `k × barMinWidth + (k − 1) × barInnerGap ≤ slot − barGroupMinGap`, and the chart draws the dense form where it is not. `w` is rounded once to whole device pixels and the group, `k × w + (k − 1) × barInnerGap`, is centred on the slot's centre; series `s` stands at `groupLeft + s × (w + barInnerGap)`, its left edge snapped, its right edge `left + w` — so every bar has one width.
 
 **Axis.** `plot.md` §3 with two changes for a bar chart: step 1 takes `vMin = min(0, vMin)` and `vMax = max(0, vMax)`; step 3 pads only a side that is not zero (`lo` stays 0 for values at or above zero, `hi` stays 0 for values at or below). Zero is always a tick. A later value counts in the fit (§13.2); an average does (as on a line). A line over weeks or months fits as a daily line does — never forced to zero.
 
-**Vertices.** Separate bars only exist at `w ≥ barMinWidth`, so a series holds at most `width / (barMinWidth / barGroupShare)` — about 90 bars on a 257 dp plot. The dense form holds at most two vertices a column filled, one a column as a line.
+**Vertices.** Separate bars only exist at `w ≥ barMinWidth` in a slot of at least `barMinWidth + barGroupMinGap`, so a series holds at most `width / 3` bars — about 85 on a 257 dp plot. The dense form holds at most two vertices a column filled, one a column as a line.
 
 **The read bucket.** The finger's x gives the slot `⌊(x − plotInsetStart) / slot⌋`, clamped; the cursor takes the nearest slot that holds a value in any series (a binary search per series over `days`, which hold each bucket's first day) and the notifier holds that bucket's first day (L30). Inside a run of empty slots it jumps at the midpoint, as across a gap.
 
@@ -204,7 +211,8 @@ de: "14.–20. Dez.", "30. Nov. – 6. Dez.", "Dezember 2026"; ro: "14–20 dec.
 | --- | --- | --- |
 | `barGroupShare` | 0.7 | a bucket's bars' share of its slot (L59) |
 | `barMaxWidth` | 24 | the widest bar |
-| `barMinWidth` | 2 | under it, the dense form (DD, L67) |
+| `barMinWidth` | 2 | the narrowest bar; a group that cannot hold them, the dense form (DD, L67) |
+| `barGroupMinGap` | 1 | the least ground between two buckets' bars |
 | `barInnerGap` | 1 | between two bars of one bucket |
 | `barCornerRadius` | 2 | a bar's far corners |
 | `laterBarStroke` | 1.5 | a later bar's dashed outline |
