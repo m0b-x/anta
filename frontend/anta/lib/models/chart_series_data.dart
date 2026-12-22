@@ -92,6 +92,12 @@ ChartSpan chartWindowOf(
 /// [weekStart] (a `DateTime` weekday, [DateTime.monday]–[DateTime.sunday],
 /// the calendar's — §14 CY): what a bucket's value is dated on, so every
 /// search over a series' days stays a matter of days.
+///
+/// The calendar's own week, even where it starts before
+/// [ChartSpan.minDay]: the plot numbers its week slots from it. What is
+/// stored or drawn is clamped by its caller — the fold dates the first
+/// week of the reader's years on [ChartSpan.minDay], and [chartWindowOf]
+/// keeps inside them.
 int chartBucketStart(int day, ChartBucket bucket, {required int weekStart}) {
   switch (bucket) {
     case ChartBucket.day:
@@ -104,7 +110,7 @@ int chartBucketStart(int day, ChartBucket bucket, {required int weekStart}) {
 }
 
 /// The last day of the [bucket] that holds [day]: [chartBucketStart]'s
-/// other end.
+/// other end, as unclamped as it.
 int chartBucketEnd(int day, ChartBucket bucket, {required int weekStart}) {
   switch (bucket) {
     case ChartBucket.day:
@@ -160,8 +166,9 @@ int? chartLastValueDay(Iterable<ChartSeriesData> series) {
 /// only while the window ends before [today] or before [lastValueDay], the
 /// latest value of every series (CJ); earlier only while it starts after
 /// [firstValueDay] — the earliest value of every series, null where there
-/// is none. Neither past the reader's years ([ChartSpan.stepped]). A
-/// preset's window may step: it becomes a custom one.
+/// is none. Neither past the reader's years ([ChartSpan.stepped], under
+/// the chart's [bucket]). A preset's window may step: it becomes a custom
+/// one.
 bool chartWindowCanStep(
   int direction, {
   required ChartRange range,
@@ -169,6 +176,7 @@ bool chartWindowCanStep(
   required int today,
   int? firstValueDay,
   int? lastValueDay,
+  ChartBucket bucket = ChartBucket.day,
 }) {
   if (range == ChartRange.all) return false;
   if (direction > 0) {
@@ -178,7 +186,7 @@ bool chartWindowCanStep(
       return false;
     }
   }
-  return window.stepped(direction) != null;
+  return window.stepped(direction, bucket: bucket) != null;
 }
 
 /// The Timeframe sheet's shortcuts (CF), each a whole period around today.
@@ -259,14 +267,19 @@ extension ChartSpanSteps on ChartSpan {
   /// and earlier for a negative one: by its count of whole months where it
   /// starts on a month's first day and ends on a month's last — a month, a
   /// quarter, a year, whatever February holds — else by its count of days.
-  /// Null where the result would leave the reader's years.
-  ChartSpan? stepped(int direction) {
+  /// Under a [ChartBucket.week] always by its days: a window of whole weeks
+  /// may also be a whole February, and moved as a month it would no longer
+  /// be whole weeks, so ◄ would not undo ►. Null where the result would
+  /// leave the reader's years.
+  ChartSpan? stepped(int direction, {ChartBucket bucket = ChartBucket.day}) {
     assert(direction != 0, 'a step goes somewhere');
     final sign = direction.sign;
     final first = chartDateOfDay(firstDay);
     final last = chartDateOfDay(lastDay);
     final ChartSpan moved;
-    if (first.day == 1 && chartDateOfDay(lastDay + 1).day == 1) {
+    if (bucket != ChartBucket.week &&
+        first.day == 1 &&
+        chartDateOfDay(lastDay + 1).day == 1) {
       final months =
           (last.year - first.year) * DateTime.monthsPerYear +
           last.month -

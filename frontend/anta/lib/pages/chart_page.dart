@@ -328,7 +328,8 @@ class _ChartPageState extends State<ChartPage>
 
   /// An arrow: the window shown, moved by its own length (CE).
   void _step(int direction) {
-    final stepped = _view?.window.stepped(direction);
+    final view = _view;
+    final stepped = view?.window.stepped(direction, bucket: view.chart.bucket);
     if (stepped != null) _showWindow(stepped);
   }
 

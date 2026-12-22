@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -296,18 +298,39 @@ void main() {
 
           ChartDataService.resetInstance();
           var asked = 0;
-          final sunday = await build(
+          final service = build(
             weekStart: () async {
               asked++;
               return DateTime.sunday;
             },
-          ).read(weekly([noteId]));
-          expect(asked, 1, reason: 'once per read');
+          );
+          final sunday = await service.read(weekly([noteId]));
+          expect(asked, 1, reason: 'once per weekly read');
           expect(sunday.weekStart, DateTime.sunday);
           expect(daysOf(sunday), [dayOf(2026, 12, 6), dayOf(2026, 12, 13)]);
           expect(valuesOf(sunday), [3, 4]);
+
+          for (final bucket in [ChartBucket.day, ChartBucket.month]) {
+            final data = await service.read(chartOfTotals(bucket)([noteId]));
+            expect(data.weekStart, DateTime.monday, reason: '$bucket');
+          }
+          expect(asked, 1, reason: 'a daily or monthly read never asks');
         },
       );
+
+      test('two daily reads back to back share one pass, whatever the week '
+          'start source does', () async {
+        final noteId = await seedNote(text);
+        final service = build(weekStart: () => Completer<int>().future);
+        final daily = chartOfTotals(ChartBucket.day)([noteId]);
+        final answers = await Future.wait([
+          service.read(daily),
+          service.read(daily),
+        ]);
+        expect(identical(answers[0], answers[1]), isTrue);
+        expect(ChartDataService.noteReads, 1);
+        expect(valuesOf(answers[0]), [1, 2, 4]);
+      });
 
       test('a week start the settings cannot answer is Monday', () async {
         final noteId = await seedNote(text);

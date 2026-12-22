@@ -138,7 +138,9 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
             chart: _chart,
             range: _range,
             span: _span,
-            previous: previous == null ? null : _readyOf(previous.data),
+            previous: previous == null
+                ? null
+                : _readyOf(previous.data, previous.chart),
           ),
         );
       case ChartFailed():
@@ -236,7 +238,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   }
 
   void _emitReady(Emitter<ChartState> emit, ChartData data) =>
-      emit(_readyOf(data));
+      emit(_readyOf(data, _chart));
 
   /// The read [shown] draws, kept by a refold so the plot is not blanked.
   static ChartReady? _drawnOf(ChartState shown) => switch (shown) {
@@ -245,15 +247,15 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     ChartFailed() => null,
   };
 
-  /// [data] as drawn for the chart and the range held now: the window once
-  /// (§14 DG), over the day and the week the data was folded with, and the
-  /// facts over it.
-  ChartReady _readyOf(ChartData data) {
-    // The series the page draws: a refold's held read may carry one more
-    // than the chart redefined under it.
+  /// [data] as drawn for [chart] — the chart that read it — and the range
+  /// held now: the window once (§14 DG), over the day and the week the data
+  /// was folded with, and the facts over it. A read held under a refold
+  /// keeps its own chart, so a new bucket never widens the old fold.
+  ChartReady _readyOf(ChartData data, SavedChart chart) {
+    // The series the page draws: never more than the chart defines.
     final drawn = [
       for (var at = 0; at < data.series.length; at++)
-        if (at < _chart.series.length) data.series[at].reading.data,
+        if (at < chart.series.length) data.series[at].reading.data,
     ];
     final window = chartWindowOf(
       _range,
@@ -261,11 +263,11 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       span: _span,
       firstValueDay: chartFirstValueDay(drawn),
       lastValueDay: chartLastValueDay(drawn),
-      bucket: _chart.bucket,
+      bucket: chart.bucket,
       weekStart: data.weekStart,
     );
     return ChartReady(
-      chart: _chart,
+      chart: chart,
       range: _range,
       span: _span,
       data: data,
@@ -275,7 +277,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           data.series[at].reading.data.factsBetween(
             window.firstDay,
             window.lastDay,
-            goal: at < _chart.series.length ? _chart.series[at].goal : null,
+            goal: at < chart.series.length ? chart.series[at].goal : null,
           ),
       ]),
       stamp: ++_stamp,

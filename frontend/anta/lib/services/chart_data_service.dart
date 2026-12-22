@@ -253,9 +253,15 @@ class ChartDataService {
   /// chart, or a preview asked again before its read lands. The page and a
   /// setup's preview never share one: the preview reads under its own id
   /// ([_previewId]).
+  ///
+  /// Only a weekly chart asks the settings for the calendar's week start
+  /// (§14 CY); every other chart reads as Monday and registers its pass
+  /// with nothing awaited before it.
   Future<ChartData> read(SavedChart chart) async {
     final today = chartDayOfDate(_clock());
-    final weekStart = await _weekStartOrMonday();
+    final weekStart = chart.bucket == ChartBucket.week
+        ? await _weekStartOrMonday()
+        : DateTime.monday;
     // A format that does not compile is never read as "Any date" (BZ): a
     // decoded chart holding one is already unreadable, and a setup's
     // unsaved one reads nothing until it compiles.
@@ -283,8 +289,9 @@ class ChartDataService {
     return reading.whenComplete(() => _inFlight.remove(key));
   }
 
-  /// The calendar's first day of the week, read once per [read] (§14 CY);
-  /// Monday where the settings cannot answer, so a chart still draws.
+  /// The calendar's first day of the week, read once per weekly [read]
+  /// (§14 CY); Monday where the settings cannot answer, so a chart still
+  /// draws.
   Future<int> _weekStartOrMonday() async {
     try {
       return await _weekStart();

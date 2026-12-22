@@ -942,6 +942,45 @@ void main() {
       expect(data.reads, hasLength(2), reason: 'a name is no part of the read');
       expect(bloc.state.chart.name, 'Body weight');
     });
+
+    test('a read held under a refold keeps the chart that read it, so a '
+        'chip never widens it by the new bucket', () async {
+      data.readings = [
+        (day: dayOf(2026, 11, 10), value: 94),
+        (day: dayOf(2026, 11, 20), value: 93),
+        (day: today, value: 92.5),
+      ];
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final gate = data.gate = Completer<void>();
+
+      bloc.add(ChartRedefined(chartOf().copyWith(bucket: ChartBucket.week)));
+      await pumpEventQueue();
+      bloc.add(const ChartRangeChanged(ChartRange.m1));
+      await pumpEventQueue();
+
+      final loading = bloc.state as ChartLoading;
+      expect(loading.chart.bucket, ChartBucket.week);
+      expect(loading.range, ChartRange.m1);
+      final held = loading.previous!;
+      expect(held.chart.bucket, ChartBucket.day);
+      expect(held.range, ChartRange.m1);
+      expect(held.window, chartWindowOf(ChartRange.m1, today: today));
+      expectFactsOverWindow(held);
+      expect(held.facts.single.count, 2, reason: 'Nov 20 and today');
+
+      gate.complete();
+      await pumpEventQueue();
+      final ready = bloc.state as ChartReady;
+      expect(ready.chart.bucket, ChartBucket.week);
+      // A month back is Friday, Nov 13: its Monday week starts on the 9th.
+      expect(
+        ready.window,
+        ChartSpan(firstDay: dayOf(2026, 11, 9), lastDay: today),
+      );
+      expectFactsOverWindow(ready);
+      expect(ready.facts.single.count, 3);
+    });
   });
 
   group('a database switch under the page', () {

@@ -44,23 +44,25 @@ ChartSeriesData chartSeriesOf(
   );
 }
 
-/// The facts [data] reads as alone on a daily chart over [range] on [today]
-/// — [span] for a custom one — over the window `ChartBloc` computes.
-ChartRangeFacts rangeFactsOf(
-  ChartSeriesData data,
-  ChartRange range, {
-  required int today,
-  ChartSpan? span,
-  num? goal,
-}) {
-  final window = chartWindowOf(
-    range,
-    today: today,
-    span: span,
-    firstValueDay: chartFirstValueDay([data]),
-    lastValueDay: chartLastValueDay([data]),
-  );
-  return data.factsBetween(window.firstDay, window.lastDay, goal: goal);
+/// A series alone on a daily chart.
+extension ChartSeriesRangeFacts on ChartSeriesData {
+  /// Its facts over [range] on [today] — [span] for a custom one — over the
+  /// window `ChartBloc` computes (§14 DG).
+  ChartRangeFacts factsOver(
+    ChartRange range, {
+    required int today,
+    ChartSpan? span,
+    num? goal,
+  }) {
+    final window = chartWindowOf(
+      range,
+      today: today,
+      span: span,
+      firstValueDay: chartFirstValueDay([this]),
+      lastValueDay: chartLastValueDay([this]),
+    );
+    return factsBetween(window.firstDay, window.lastDay, goal: goal);
+  }
 }
 
 /// A seeded walk of one value a day, so a fixture draws the same every run.

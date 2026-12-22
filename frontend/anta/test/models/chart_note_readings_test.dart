@@ -603,6 +603,78 @@ void main() {
         expect(reading.sources, isEmpty);
         expect(reading.afterToday, 1);
       });
+
+      test('a week that starts today holds a later reading of it as '
+          'today\'s, counted and not folded', () {
+        final reading = foldBy(
+          ChartBucket.week,
+          ChartFold.total,
+          from: [
+            note('n1', [
+              (day: today, value: 1, line: 0),
+              (day: today + 2, value: 2, line: 1),
+            ]),
+          ],
+          weekStart: DateTime.wednesday,
+        );
+        expect(reading.data.days, [today]);
+        expect(reading.data.values, [1]);
+        expect(reading.data.laterFrom, 1, reason: 'no later bucket');
+        expect(reading.afterToday, 1);
+        expect(reading.sources, [(noteId: 'n1', line: 0)]);
+      });
+    });
+
+    test('a leap February is one month of 29 days', () {
+      final reading = foldBy(
+        ChartBucket.month,
+        ChartFold.total,
+        from: [
+          note('n1', [
+            (day: dayOf(2024, 2, 1), value: 1, line: 0),
+            (day: dayOf(2024, 2, 29), value: 2, line: 1),
+            (day: dayOf(2024, 3, 1), value: 4, line: 2),
+          ]),
+        ],
+      );
+      expect(reading.data.days, [dayOf(2024, 2, 1), dayOf(2024, 3, 1)]);
+      expect(reading.data.values, [3, 4]);
+      expect(reading.sources.first, (noteId: 'n1', line: 1));
+    });
+
+    test('the reader\'s first week starts on its first day, so its value '
+        'is in the window and its facts', () {
+      for (final weekStart in [
+        DateTime.monday,
+        DateTime.sunday,
+        DateTime.saturday,
+      ]) {
+        final reading = foldBy(
+          ChartBucket.week,
+          ChartFold.last,
+          from: [
+            note('n1', [(day: dayOf(1970, 1, 2), value: 5, line: 0)]),
+          ],
+          weekStart: weekStart,
+        );
+        final reason = 'weekday $weekStart';
+        expect(reading.data.days, [ChartSpan.minDay], reason: reason);
+        final window = chartWindowOf(
+          ChartRange.all,
+          today: today,
+          firstValueDay: chartFirstValueDay([reading.data]),
+          lastValueDay: chartLastValueDay([reading.data]),
+          bucket: ChartBucket.week,
+          weekStart: weekStart,
+        );
+        expect(window.firstDay, ChartSpan.minDay, reason: reason);
+        final facts = reading.data.factsBetween(
+          window.firstDay,
+          window.lastDay,
+        );
+        expect(facts.count, 1, reason: reason);
+        expect(facts.latest, 5, reason: reason);
+      }
     });
 
     test('a day is the fold as it was, whatever the week start', () {

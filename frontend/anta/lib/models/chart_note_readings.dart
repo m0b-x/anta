@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
@@ -92,11 +93,14 @@ final class ChartSeriesReading {
       final note = notes[order];
       for (var seq = 0; seq < note.readings.length; seq++) {
         final reading = note.readings[seq];
-        final start = chartBucketStart(
-          reading.day,
-          bucket,
-          weekStart: weekStart,
-        );
+        final start = bucket == ChartBucket.day
+            ? reading.day
+            // The reader's first week starts on its first day, so its value
+            // lies inside every window that holds the readings.
+            : math.max(
+                chartBucketStart(reading.day, bucket, weekStart: weekStart),
+                ChartSpan.minDay,
+              );
         if (reading.day > today) {
           afterToday++;
           if (later == ChartLater.hidden) continue;

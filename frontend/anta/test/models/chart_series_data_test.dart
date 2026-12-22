@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 
+import '../widgets/support/series_plot_robot.dart' show ChartSeriesRangeFacts;
+
 /// The plot's own kit of `docs/note-charts-roadmap.md` §4.5, which knows
 /// nothing of notes: the day is counted from the civil date and survives a
 /// daylight saving boundary, a range starts the same day months back, and a
@@ -965,10 +967,15 @@ void main() {
         end(DateTime.utc(2026, 12, 29), ChartBucket.week),
         dayOf(2027, 1, 3),
       );
-      // Before the epoch too: Wednesday, Dec 31, 1969.
+      // The calendar's own week, even across the reader's first day: the
+      // plot numbers its slots from it (the fold and the window clamp).
       expect(
-        start(DateTime.utc(1969, 12, 31), ChartBucket.week),
+        start(DateTime.utc(1970, 1, 2), ChartBucket.week),
         dayOf(1969, 12, 29),
+      );
+      expect(
+        end(DateTime.utc(1970, 1, 2), ChartBucket.week),
+        dayOf(1970, 1, 4),
       );
     });
 
@@ -1136,25 +1143,48 @@ void main() {
         back.firstDay,
       );
     });
-  });
-}
 
-/// A series alone on a daily chart: its facts over the window `ChartBloc`
-/// computes for [range] (§14 DG), so the pins above read as they did.
-extension on ChartSeriesData {
-  ChartRangeFacts factsOver(
-    ChartRange range, {
-    required int today,
-    ChartSpan? span,
-    num? goal,
-  }) {
-    final window = chartWindowOf(
-      range,
-      today: today,
-      span: span,
-      firstValueDay: chartFirstValueDay([this]),
-      lastValueDay: chartLastValueDay([this]),
-    );
-    return factsBetween(window.firstDay, window.lastDay, goal: goal);
-  }
+    test('four weeks that are also a whole February step as weeks under a '
+        'week bucket, and as a month otherwise', () {
+      // Sunday, Feb 1, to Saturday, Feb 28, 2026: four Sunday weeks.
+      final february = spanOf(
+        DateTime.utc(2026, 2, 1),
+        DateTime.utc(2026, 2, 28),
+      );
+      final next = february.stepped(1, bucket: ChartBucket.week)!;
+      expect(next, spanOf(DateTime.utc(2026, 3, 1), DateTime.utc(2026, 3, 28)));
+      expect(next.stepped(-1, bucket: ChartBucket.week), february);
+      expect(
+        chartWindowOf(
+          ChartRange.custom,
+          today: today,
+          span: next,
+          bucket: ChartBucket.week,
+          weekStart: DateTime.sunday,
+        ),
+        next,
+        reason: 'still whole weeks, so no wider',
+      );
+      for (final bucket in [ChartBucket.day, ChartBucket.month]) {
+        expect(
+          february.stepped(1, bucket: bucket),
+          spanOf(DateTime.utc(2026, 3, 1), DateTime.utc(2026, 3, 31)),
+          reason: '$bucket',
+        );
+        expect(february.stepped(1, bucket: bucket), february.stepped(1));
+      }
+      expect(
+        chartWindowCanStep(
+          -1,
+          range: ChartRange.custom,
+          window: spanOf(DateTime.utc(1970, 1, 5), DateTime.utc(1970, 1, 11)),
+          today: today,
+          firstValueDay: ChartSpan.minDay,
+          bucket: ChartBucket.week,
+        ),
+        isFalse,
+        reason: 'a week back would leave the reader\'s years',
+      );
+    });
+  });
 }

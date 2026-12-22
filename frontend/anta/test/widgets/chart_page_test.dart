@@ -714,6 +714,29 @@ void main() {
         findsNothing,
       );
     });
+
+    testWidgets('Dashed by month says so too when its only value lies later '
+        'in today\'s month (§14 DA)', (tester) async {
+      final monthly = chart.copyWith(bucket: ChartBucket.month);
+      final lastOfMonth = chartBucketEnd(
+        chartToday,
+        ChartBucket.month,
+        weekStart: DateTime.monday,
+      );
+      expect(lastOfMonth, greaterThan(chartToday));
+      final data = chartDataOf([
+        chartSeriesOf([lastOfMonth], [88]),
+      ], bucket: ChartBucket.month);
+      expect(data.series.single.reading.data.days, isEmpty);
+      expect(data.series.single.reading.afterToday, 1);
+      await open(tester, state: readyOf(monthly, data, range: ChartRange.all));
+
+      expect(find.text('No values yet'), findsOneWidget);
+      expect(
+        find.text('Every value found is dated after today.'),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('a month\'s label is a level-2 heading of its own that speaks '

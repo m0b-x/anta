@@ -258,7 +258,10 @@ ChartReady readyOf(
 }) {
   final shownSpan = span ?? (range == null ? chart.span : null);
   final shown = shownSpan != null ? ChartRange.custom : range ?? chart.range;
-  final series = [for (final one in data.series) one.reading.data];
+  // The series the page draws, as the bloc takes them.
+  final series = [
+    for (final one in data.series.take(chart.series.length)) one.reading.data,
+  ];
   final window = chartWindowOf(
     shown,
     today: data.today,

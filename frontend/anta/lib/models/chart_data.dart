@@ -81,6 +81,7 @@ final class ChartData extends Equatable {
   /// The weekday the calendar's weeks started on when the values were
   /// folded (§14 CY): a weekly chart's window is widened by the same weeks
   /// its values were grouped by, so nothing asks the settings a second time.
+  /// Monday for any other chart, which never asks them at all.
   final int weekStart;
 
   const ChartData({
