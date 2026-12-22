@@ -978,6 +978,28 @@ void main() {
       expect(rects[1].height, 48);
     });
 
+    for (final (label, id, changed, back) in const [
+      ('Type', SemanticsIds.chartSetupKind, 'Bars', 'Line'),
+      ('Group by', SemanticsIds.chartSetupBucket, 'Week', 'Day'),
+    ]) {
+      testWidgets('$label changed marks the form dirty, and changed back '
+          'leaves it clean', (tester) async {
+        final outcome = await open(tester, initial: _stored);
+        await pick(tester, id, changed);
+        await tap(tester, byId(SemanticsIds.chartSetupClose));
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('Keep editing').last);
+        await tester.pumpAndSettle();
+        expect(outcome.returned, isFalse);
+
+        await pick(tester, id, back);
+        await tap(tester, byId(SemanticsIds.chartSetupClose));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(outcome.returned, isTrue);
+        expect(outcome.result, isNull);
+      });
+    }
+
     testWidgets('both menus list their choices in order by id, and the '
         'choices are saved', (tester) async {
       final outcome = await open(tester, initial: _stored);

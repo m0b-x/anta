@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 
 import '../../constants/calendar_check_metrics.dart';
@@ -58,9 +60,10 @@ final class ChartNumbers {
 /// compares its words by identity, lays nothing out again.
 ///
 /// Under a week or a month a mark's day is its bucket's first day, and the
-/// words name the bucket (`bars.md` §9): kept once per language, [bucket],
-/// [today] (an epoch day: a week in its year is written without one) and
-/// [weekStart] (a week's template is the one that crosses into a year).
+/// words name the bucket (`bars.md` §9): one set per language, for the last
+/// [bucket], [today] (an epoch day: a week in its year is written without
+/// one) and [weekStart] (a week's template is the one that crosses into a
+/// year) asked for, and built again when any of them differs.
 SeriesPlotWords chartWordsOf(
   AppLocalizations l10n, {
   ChartBucket bucket = ChartBucket.day,
@@ -68,24 +71,56 @@ SeriesPlotWords chartWordsOf(
   int weekStart = DateTime.monday,
 }) {
   if (bucket == ChartBucket.day) return _words[l10n] ??= _buildWords(l10n);
-  final key = (
-    bucket,
-    bucket == ChartBucket.week ? today ?? 0 : 0,
-    bucket == ChartBucket.week ? weekStart : 0,
-  );
-  final kept = _bucketWords[l10n] ??= {};
-  return kept[key] ??= _buildWords(
+  final key = (bucket, today ?? 0, weekStart);
+  final kept = _bucketWords[l10n];
+  if (kept != null && kept.key == key) return kept.words;
+  final words = _buildWords(
     l10n,
     bucket: bucket,
     today: key.$2,
     weekStart: weekStart,
   );
+  _bucketWords[l10n] = (key: key, words: words);
+  return words;
 }
 
 final Expando<SeriesPlotWords> _words = Expando('chart words');
 
-final Expando<Map<(ChartBucket, int, int), SeriesPlotWords>> _bucketWords =
-    Expando('chart bucket words');
+final Expando<({(ChartBucket, int, int) key, SeriesPlotWords words})>
+_bucketWords = Expando('chart bucket words');
+
+/// The formats a bucket's name is written in, built once per
+/// [AppLocalizations] as the daily words' are: the readout names a bucket on
+/// every cursor move and Values on every row it builds.
+final class _BucketFormats {
+  _BucketFormats(String locale)
+    : day = DateFormat.yMMMd(locale),
+      daySpoken = DateFormat.yMMMMd(locale),
+      month = DateFormat.MMMM(locale),
+      monthYear = DateFormat.yMMMM(locale);
+
+  final DateFormat day;
+  final DateFormat daySpoken;
+  final DateFormat month;
+  final DateFormat monthYear;
+}
+
+_BucketFormats _bucketFormatsOf(AppLocalizations l10n) =>
+    _bucketFormats[l10n] ??= _BucketFormats(l10n.localeName);
+
+final Expando<_BucketFormats> _bucketFormats = Expando('chart bucket formats');
+
+/// The days of the [bucket] that holds [day]: a day left under the cursor
+/// by the chart before an edit still names a whole bucket, and the first
+/// week of the reader's years starts where the fold dates it, on
+/// [ChartSpan.minDay].
+ChartSpan _bucketSpan(int day, ChartBucket bucket, int weekStart) => ChartSpan(
+  firstDay: math.max(
+    chartBucketStart(day, bucket, weekStart: weekStart),
+    ChartSpan.minDay,
+  ),
+  lastDay: chartBucketEnd(day, bucket, weekStart: weekStart),
+);
 
 SeriesPlotWords _buildWords(
   AppLocalizations l10n, {
@@ -123,7 +158,13 @@ SeriesPlotWords _buildWords(
           },
     spokenDate: byDay
         ? null
-        : (day) => chartBucketSpoken(l10n, day, bucket, weekStart: weekStart),
+        : (day) => chartBucketSpoken(
+            l10n,
+            day,
+            bucket,
+            today: today,
+            weekStart: weekStart,
+          ),
     month: (day) => month.format(chartDateOfDay(day)),
     monthDay: (day) => monthDay.format(chartDateOfDay(day)),
     noneInRange: l10n.chartNoneInRange,
@@ -135,54 +176,54 @@ SeriesPlotWords _buildWords(
   );
 }
 
-/// The bucket that starts on [first] (an epoch day) as the readout and a
-/// Values row write it (`bars.md` §9, L73): a week by the checks' span
-/// formatter — "Dec 14 – 20", its year only where [today]'s does not say it
-/// — a month "December 2026". [row] is the form under a year's section:
-/// "Dec 28 – Jan 3", "December".
+/// The bucket that holds [day] (an epoch day) as the readout and a Values
+/// row write it (`bars.md` §9, L73): a week by the checks' span formatter —
+/// "Dec 14 – 20", its year only where [today]'s does not say it — a month
+/// "December 2026". [row] is the form under a year's section: "Dec 28 –
+/// Jan 3", "December".
 String chartBucketName(
   AppLocalizations l10n,
-  int first,
+  int day,
   ChartBucket bucket, {
   required int today,
   required int weekStart,
   bool row = false,
 }) {
-  final start = chartDateOfDay(first);
+  final formats = _bucketFormatsOf(l10n);
+  final span = _bucketSpan(day, bucket, weekStart);
+  final start = chartDateOfDay(span.firstDay);
   return switch (bucket) {
-    ChartBucket.day => DateFormat.yMMMd(l10n.localeName).format(start),
+    ChartBucket.day => formats.day.format(start),
     ChartBucket.week => _checkLabelsOf(l10n).range(
       start,
-      chartDateOfDay(chartBucketEnd(first, bucket, weekStart: weekStart)),
+      chartDateOfDay(span.lastDay),
       today: chartDateOfDay(today),
       row: row,
     ),
-    ChartBucket.month =>
-      (row
-              ? DateFormat.MMMM(l10n.localeName)
-              : DateFormat.yMMMM(l10n.localeName))
-          .format(start),
+    ChartBucket.month => (row ? formats.month : formats.monthYear).format(
+      start,
+    ),
   };
 }
 
-/// The bucket that starts on [first] as a screen reader says it: a week
-/// "from December 14 to December 20", a month "December 2026".
+/// The bucket that holds [day] as a screen reader says it: the window's
+/// spoken form over its days, so it names the year wherever the written
+/// name does — a week "from December 14 to December 20", one of another
+/// year "from December 21, 2025 to December 27, 2025" — and a month
+/// "December 2026".
 String chartBucketSpoken(
   AppLocalizations l10n,
-  int first,
+  int day,
   ChartBucket bucket, {
+  required int today,
   required int weekStart,
-}) {
-  final start = chartDateOfDay(first);
-  return switch (bucket) {
-    ChartBucket.day => DateFormat.yMMMMd(l10n.localeName).format(start),
-    ChartBucket.week => _checkLabelsOf(l10n).rangeSpoken(
-      start,
-      chartDateOfDay(chartBucketEnd(first, bucket, weekStart: weekStart)),
-    ),
-    ChartBucket.month => DateFormat.yMMMM(l10n.localeName).format(start),
-  };
-}
+}) => bucket == ChartBucket.day
+    ? _bucketFormatsOf(l10n).daySpoken.format(chartDateOfDay(day))
+    : chartWindowSpoken(
+        l10n,
+        _bucketSpan(day, bucket, weekStart),
+        today: today,
+      );
 
 /// The widest name a bucket of a window ending on [endDay] can take (L74):
 /// for weeks the one that holds 1 January of the window's last year, both
@@ -208,7 +249,7 @@ String _widestBucketName(
       weekStart: weekStart,
     );
   }
-  final format = DateFormat.yMMMM(l10n.localeName);
+  final format = _bucketFormatsOf(l10n).monthYear;
   var widest = '';
   for (var month = 1; month <= DateTime.monthsPerYear; month++) {
     final name = format.format(DateTime.utc(year, month));

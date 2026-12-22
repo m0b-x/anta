@@ -5704,7 +5704,7 @@
       }
     }
   },
-  "chartSpokenFacts":"Change {change}. Low {low}. High {high}. Average {average}.",
+  "chartSpokenFacts": "Change {change}. Low {low}. High {high}. Average {average}.",
   "@chartSpokenFacts": {
     "description": "Chart plot, spoken: the range's facts",
     "placeholders": {

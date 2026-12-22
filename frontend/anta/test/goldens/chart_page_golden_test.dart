@@ -10,6 +10,7 @@ import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
+import 'package:anta/widgets/charts/series_plot.dart';
 
 import '../widgets/support/chart_page_robot.dart';
 import '../widgets/support/layout_errors.dart';
@@ -58,6 +59,7 @@ void main() {
     kind: ChartKind.bar,
     bucket: ChartBucket.week,
   );
+  final weeklyYear = weekly.copyWith(id: 'c7', range: ChartRange.y1);
 
   /// A plan with nothing measured yet: three weeks a day from the day after
   /// tomorrow, then three days further apart.
@@ -248,6 +250,7 @@ void main() {
   // its bucket, Values by year. Built on the real zone and closed in `tearDown`, as the blocs above.
   late FakeChartBloc monthlyBloc;
   late FakeChartBloc weeklyBloc;
+  late FakeChartBloc weeklyYearBloc;
   setUp(() {
     monthlyBloc = FakeChartBloc(
       readyOf(monthly, chartDataOf([weightYear()], bucket: ChartBucket.month)),
@@ -261,10 +264,20 @@ void main() {
         ], bucket: ChartBucket.week),
       ),
     );
+    weeklyYearBloc = FakeChartBloc(
+      readyOf(
+        weeklyYear,
+        chartDataOf([
+          weightYear(),
+          weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23, skip: 0.45),
+        ], bucket: ChartBucket.week),
+      ),
+    );
   });
   tearDown(() async {
     await monthlyBloc.close();
     await weeklyBloc.close();
+    await weeklyYearBloc.close();
   });
   for (final cell in goldenCells.take(2)) {
     for (final (surface, bucketChart, bloc) in [
@@ -296,4 +309,35 @@ void main() {
       });
     }
   }
+
+  // Two series by week with the New-Year week read, in the hardest cell:
+  // its name whole on the caption's lines, clear of the close button, in a
+  // card as tall as at rest (bars.md §5).
+  final readCell = goldenCells[1];
+  testWidgets('chart page, weekly bars, the New-Year week read, '
+      '${readCell.label}', (tester) async {
+    setGoldenSurface(tester, readCell);
+    final errors = await layoutErrorsDuring(() async {
+      await tester.pumpWidget(
+        goldenPushedApp(
+          readCell,
+          page: ChartPage.forTesting(
+            chart: weeklyYear,
+            chartBloc: weeklyYearBloc,
+            chartsBloc: charts,
+            flow: FakeChartSetupFlow(),
+            openNote: (_, _) async => true,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      tester.widget<SeriesPlot>(find.byType(SeriesPlot)).cursor.value =
+          chartDayOfDate(DateTime.utc(2025, 12, 29));
+      await tester.pump();
+    });
+
+    expect(errors, isEmpty);
+    await expectGolden('chart_page_bars_week_read', readCell);
+  });
 }

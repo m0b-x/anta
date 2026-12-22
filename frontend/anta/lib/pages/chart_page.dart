@@ -433,7 +433,13 @@ class _ChartPageState extends State<ChartPage>
       // Values' index is not sorted a second time for it.
       if (kept._drawsAs(state)) return _view = kept._as(state);
     }
-    return _view = _ChartView.of(state, l10n);
+    final view = _view = _ChartView.of(state, l10n);
+    // A day read on the chart before is no mark of the new fold: cleared
+    // before the readout builds, so no frame names it.
+    if (kept != null && kept.chart.bucket != view.chart.bucket) {
+      _cursor.value = null;
+    }
+    return view;
   }
 
   List<Widget> _actions(AppLocalizations l10n) => [

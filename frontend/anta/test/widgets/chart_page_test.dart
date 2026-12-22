@@ -28,7 +28,8 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/widgets/chart_timeframe_sheet.dart';
-import 'package:anta/widgets/charts/chart_words.dart' show ChartNumbers;
+import 'package:anta/widgets/charts/chart_words.dart'
+    show ChartNumbers, chartBucketName;
 import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -601,6 +602,7 @@ void main() {
       )
         day,
     ];
+    final weekValues = [for (var i = 0; i < weekDays.length; i++) 90.0 + i % 7];
     final weekly = chart.copyWith(
       kind: ChartKind.bar,
       bucket: ChartBucket.week,
@@ -828,6 +830,126 @@ void main() {
         ),
       );
     });
+
+    testWidgets('a day read on the daily chart is let go when the bucket '
+        'changes, before a frame names it', (tester) async {
+      final robot = ChartPageRobot(tester);
+      await open(
+        tester,
+        state: readyOf(
+          chart,
+          chartDataOf([chartSeriesOf(weekDays, weekValues)]),
+        ),
+      );
+      await read(tester, chartDayOfDate(DateTime.utc(2026, 12, 2)));
+      expect(robot.closeReading, findsOneWidget);
+
+      chartBloc.show(readyOf(weekly, weeklyData()));
+      await flush(tester);
+      expect(robot.closeReading, findsNothing);
+      expect(plainText('Latest · Dec 13 – 19'), findsOneWidget);
+      expect(
+        tester.widget<SeriesPlot>(find.byType(SeriesPlot)).cursor.value,
+        isNull,
+      );
+    });
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('${locale.languageCode} at 2.0 on 360: two series by week '
+          'read the New-Year week whole and clear of the close button, and '
+          'the card keeps its rect (bars.md §5)', (tester) async {
+        final two = weightChart(
+          series: const [
+            ChartSeries(name: 'Weight', key: 'kg'),
+            ChartSeries(name: 'Chest', key: 'chest', colour: 1),
+          ],
+        ).copyWith(kind: ChartKind.bar, bucket: ChartBucket.week);
+        final data = chartDataOf(
+          [
+            chartSeriesOf(weekDays, weekValues),
+            chartSeriesOf(weekDays, [for (final v in weekValues) v + 10]),
+          ],
+          bucket: ChartBucket.week,
+          weekStart: DateTime.sunday,
+        );
+        final robot = ChartPageRobot(tester);
+        await open(
+          tester,
+          state: readyOf(two, data),
+          shown: two,
+          locale: locale,
+          scale: 2.0,
+        );
+        final atRest = robot.cardRect;
+
+        await read(tester, newYearWeek);
+        final name = chartBucketName(
+          lookupAppLocalizations(locale),
+          newYearWeek,
+          ChartBucket.week,
+          today: chartToday,
+          weekStart: DateTime.sunday,
+        );
+        final caption = find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: find.text(name),
+        );
+        expect(caption, findsOneWidget);
+        expect(textCuts(tester, caption), isEmpty);
+        expect(
+          tester.getRect(caption).overlaps(tester.getRect(robot.closeReading)),
+          isFalse,
+        );
+        expect(robot.cardRect, atRest);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final locale in const [Locale('de'), Locale('ro')]) {
+      testWidgets('${locale.languageCode} at 2.0: every Values row over '
+          'weeks has one form — one height, its value at one x', (
+        tester,
+      ) async {
+        final robot = ChartPageRobot(tester);
+        await open(
+          tester,
+          state: readyOf(weekly, weeklyData()),
+          locale: locale,
+          scale: 2.0,
+        );
+        final heights = <double>{};
+        final lefts = <double>{};
+        // Moved by its position: at 2.0 a drag would land on the plot.
+        final position = tester.state<ScrollableState>(scrollable()).position;
+        // The newest twelve weeks: two of them cross into a month.
+        for (final day in weekDays.reversed.take(12)) {
+          final row = robot.valueRow(day);
+          while (row.evaluate().isEmpty) {
+            position.jumpTo(position.pixels + 200);
+            await tester.pump();
+          }
+          await tester.ensureVisible(row);
+          await tester.pump();
+          final value = weeklyData().series.single.reading.data;
+          final at = value.days.indexOf(day);
+          heights.add(tester.getSize(row).height);
+          lefts.add(
+            tester
+                .getTopLeft(
+                  find.descendant(
+                    of: row,
+                    matching: find.text(
+                      ChartNumbers(locale.languageCode).value(value.values[at]),
+                    ),
+                  ),
+                )
+                .dx,
+          );
+        }
+        expect(heights, hasLength(1), reason: '$heights');
+        expect(lefts, hasLength(1), reason: '$lefts');
+      });
+    }
   });
 
   group('values after today (record §13)', () {

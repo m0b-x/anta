@@ -2108,6 +2108,23 @@ void main() {
       );
     });
 
+    test('a row of days keeps a bare day number a month\'s label would '
+        'touch, as it did before a week\'s rule (record §14.3)', () {
+      // Ten pixels a day from October 25 and fifty a letter: at the last
+      // rung "Dec" touches "15", and would fit if "15" made way for it.
+      final start = chartDayOfDate(DateTime.utc(2026, 10, 25));
+      final placed = chartDateLabels(
+        startDay: start,
+        endDay: chartDayOfDate(DateTime.utc(2026, 12, 5)),
+        width: 410,
+        xOf: (day) => (day - start) * 10.0,
+        measure: (text) => text.length * 50.0,
+        month: (day) => DateFormat.MMM('en').format(chartDateOfDay(day)),
+        monthDay: (day) => DateFormat.MMMd('en').format(chartDateOfDay(day)),
+      );
+      expect(placed.map((l) => l.text), ['Nov', '15']);
+    });
+
     test('ten years name every second year', () {
       expect(
         labels(

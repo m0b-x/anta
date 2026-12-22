@@ -78,6 +78,7 @@ class SeriesReadout extends StatelessWidget {
           : _SeveralSeries(
               series: series,
               day: day,
+              endDay: endDay,
               words: words,
               padding: padding,
               restingDayOf: _restingDayOf,
@@ -348,7 +349,7 @@ class _OneSeries extends StatelessWidget {
     }
     final captionBlock = LayoutBuilder(
       builder: (context, constraints) {
-        final lines = _lineCount(context, template, caption, constraints);
+        final lines = _captionLines(context, template, caption, constraints);
         return Stack(
           // The full width, so the goal caption stands at the trailing end.
           fit: StackFit.passthrough,
@@ -393,27 +394,27 @@ class _OneSeries extends StatelessWidget {
       ),
     );
   }
+}
 
-  /// The lines [text] takes at the block's width: the reading caption's
-  /// guard, so an unusually long day still keeps the block's height.
-  static int _lineCount(
-    BuildContext context,
-    String text,
-    TextStyle style,
-    BoxConstraints constraints,
-  ) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: DefaultTextStyle.of(context).style.merge(style),
-      ),
-      textScaler: MediaQuery.textScalerOf(context),
-      textDirection: Directionality.of(context),
-    )..layout(maxWidth: constraints.maxWidth);
-    final lines = painter.computeLineMetrics().length;
-    painter.dispose();
-    return math.max(1, lines);
-  }
+/// The lines [text] takes at the block's width: the reading caption's
+/// guard, so an unusually long day still keeps the block's height.
+int _captionLines(
+  BuildContext context,
+  String text,
+  TextStyle style,
+  BoxConstraints constraints,
+) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textScaler: MediaQuery.textScalerOf(context),
+    textDirection: Directionality.of(context),
+  )..layout(maxWidth: constraints.maxWidth);
+  final lines = painter.computeLineMetrics().length;
+  painter.dispose();
+  return math.max(1, lines);
 }
 
 final Expando<double> _widestValues = Expando('chart widest value');
@@ -452,6 +453,7 @@ class _SeveralSeries extends StatelessWidget {
   const _SeveralSeries({
     required this.series,
     required this.day,
+    required this.endDay,
     required this.words,
     required this.padding,
     required this.restingDayOf,
@@ -460,6 +462,7 @@ class _SeveralSeries extends StatelessWidget {
 
   final List<SeriesPlotSeries> series;
   final int? day;
+  final int endDay;
   final SeriesPlotWords words;
   final EdgeInsets padding;
   final int? Function(int at) restingDayOf;
@@ -486,15 +489,38 @@ class _SeveralSeries extends StatelessWidget {
     final day = this.day;
     final lineHeight = scaler.scale(FormMetrics.captionLineHeight);
 
-    final captionLine = SizedBox(
-      height: lineHeight,
-      child: ExcludeSemantics(
-        child: Text(
-          day == null ? words.latest : words.date(day),
-          style: caption,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+    // The glyph flush with the content's edge and the 48 dp box over the
+    // padding, so the cells keep the full width; the box is clamped inside
+    // the readout, where every tap on it lands.
+    const overhang =
+        (FormMetrics.trailingButtonSize - FormMetrics.trailingIconSize) / 2;
+    // The caption as one series' (`bars.md` §5): as many lines as "Latest"
+    // or the widest name a read can show take — a New-Year week at 2.0 —
+    // in both states, and short of the close button's box on every line.
+    final template = words.widestDate?.call(endDay) ?? words.date(endDay);
+    final captionLine = Padding(
+      padding: EdgeInsets.only(
+        right:
+            FormMetrics.trailingButtonSize - math.min(padding.right, overhang),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final lines = math.max(
+            _captionLines(context, template, caption, constraints),
+            _captionLines(context, words.latest, caption, constraints),
+          );
+          return SizedBox(
+            height: lines * lineHeight,
+            child: ExcludeSemantics(
+              child: Text(
+                day == null ? words.latest : words.date(day),
+                style: caption,
+                maxLines: lines,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          );
+        },
       ),
     );
 
@@ -569,11 +595,6 @@ class _SeveralSeries extends StatelessWidget {
       },
     );
 
-    // The glyph flush with the content's edge and the 48 dp box over the
-    // padding, so the cells keep the full width; the box is clamped inside
-    // the readout, where every tap on it lands.
-    const overhang =
-        (FormMetrics.trailingButtonSize - FormMetrics.trailingIconSize) / 2;
     return Stack(
       children: [
         Padding(

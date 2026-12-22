@@ -16,7 +16,7 @@ import 'support/golden_matrix.dart';
 
 /// A chart's setup as bars by month (`docs/note-charts-specs/bars.md` §8,
 /// §13): Type and Group by over the 7-day average, off and disabled in
-/// place, in the hardest cell, scrolled to the options.
+/// place, in the plain cell and the hardest, scrolled to the options.
 void main() {
   final chart = SavedChart(
     id: 'c1',
@@ -30,43 +30,44 @@ void main() {
     createdAt: DateTime.utc(2026, 1, 1),
   );
 
-  final cell = goldenCells[1];
-  testWidgets('chart setup, bars by month, ${cell.label}', (tester) async {
-    setGoldenSurface(tester, cell);
-    final errors = await layoutErrorsDuring(() async {
-      await tester.pumpWidget(
-        goldenApp(
-          cell,
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => ChartSetupSheet.show(
-                  context,
-                  initial: chart,
-                  resolveNotes: (ids) async => [
-                    for (final id in ids)
-                      ChartNoteEntry(id: id, title: 'Weight log'),
-                  ],
-                  pickNote: (_) async => null,
-                  readPreview: (_, _) async => const ChartPreviewFound(),
-                  countDates: (_) async => const {},
-                  calendarAppearance: () async => const CalendarAppearance(),
+  for (final cell in goldenCells.take(2)) {
+    testWidgets('chart setup, bars by month, ${cell.label}', (tester) async {
+      setGoldenSurface(tester, cell);
+      final errors = await layoutErrorsDuring(() async {
+        await tester.pumpWidget(
+          goldenApp(
+            cell,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => ChartSetupSheet.show(
+                    context,
+                    initial: chart,
+                    resolveNotes: (ids) async => [
+                      for (final id in ids)
+                        ChartNoteEntry(id: id, title: 'Weight log'),
+                    ],
+                    pickNote: (_) async => null,
+                    readPreview: (_, _) async => const ChartPreviewFound(),
+                    countDates: (_) async => const {},
+                    calendarAppearance: () async => const CalendarAppearance(),
+                  ),
+                  child: const Text('open'),
                 ),
-                child: const Text('open'),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.bySemanticsIdentifier(SemanticsIds.chartSetupKind),
-      );
-      await tester.pumpAndSettle();
-    });
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.bySemanticsIdentifier(SemanticsIds.chartSetupKind),
+        );
+        await tester.pumpAndSettle();
+      });
 
-    expect(errors, isEmpty);
-    await expectGolden('chart_setup_bars_month', cell);
-  });
+      expect(errors, isEmpty);
+      await expectGolden('chart_setup_bars_month', cell);
+    });
+  }
 }

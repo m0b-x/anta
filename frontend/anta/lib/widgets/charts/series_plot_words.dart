@@ -252,10 +252,10 @@ List<ChartDateLabel> chartDateLabels({
       if (left < lastEnd + ChartMetrics.axisLabelMinGap) {
         fits = false;
         if (!last) break;
-        // A label that names a month takes the place of a bare day number
-        // it would touch, when the label before that leaves it room: "Nov 9
-        // 23 7" named no December.
-        if (bare || !lastBare) continue;
+        // A week's label that names a month takes the place of a bare day
+        // number it would touch, when the label before that leaves it room:
+        // "Nov 9 23 7" named no December. A row of days keeps its rule.
+        if (row != _DateRow.weeks || bare || !lastBare) continue;
         final before = placed.length < 2 ? null : placed[placed.length - 2];
         final beforeEnd = before == null
             ? double.negativeInfinity

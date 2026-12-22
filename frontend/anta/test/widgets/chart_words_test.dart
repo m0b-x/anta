@@ -11,6 +11,7 @@ import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/utils/note_chart_reader.dart';
 import 'package:anta/widgets/charts/chart_words.dart';
+import 'package:anta/widgets/charts/series_plot_words.dart';
 
 /// A chart's numbers as every chart surface writes them (record §4.9): at
 /// most two decimals, no trailing zeros, a true minus, the locale's
@@ -316,6 +317,245 @@ void main() {
           );
         }
       }
+    });
+  });
+
+  group('a bucket\'s words (bars.md §9)', () {
+    setUpAll(initializeDateFormatting);
+
+    const nb = '\u00A0';
+    final today = chartDayOfDate(DateTime.utc(2026, 12, 13));
+    AppLocalizations l10nOf(String locale) =>
+        lookupAppLocalizations(Locale(locale));
+
+    /// [bucket]'s name for the one that holds [date], its no-break spaces
+    /// as spaces.
+    String nameOf(
+      String locale,
+      DateTime date, {
+      ChartBucket bucket = ChartBucket.week,
+      int weekStart = DateTime.monday,
+      bool row = false,
+    }) => chartBucketName(
+      l10nOf(locale),
+      chartDayOfDate(date),
+      bucket,
+      today: today,
+      weekStart: weekStart,
+      row: row,
+    ).replaceAll(nb, ' ');
+
+    String spokenOf(
+      String locale,
+      DateTime date, {
+      ChartBucket bucket = ChartBucket.week,
+      int weekStart = DateTime.monday,
+    }) => chartBucketSpoken(
+      l10nOf(locale),
+      chartDayOfDate(date),
+      bucket,
+      today: today,
+      weekStart: weekStart,
+    ).replaceAll(nb, ' ');
+
+    test('a week within a month, across months, in another year and across '
+        'New Year, written and spoken', () {
+      final cases = {
+        // Monday, December 14 to Sunday, December 20, 2026.
+        DateTime.utc(2026, 12, 16): {
+          'en': ('Dec 14 – 20', 'from December 14 to December 20'),
+          'de': ('14.–20. Dez.', 'vom 14. Dezember bis 20. Dezember'),
+          'ro': ('14–20 dec.', 'de la 14 decembrie până la 20 decembrie'),
+        },
+        DateTime.utc(2026, 12, 2): {
+          'en': ('Nov 30 – Dec 6', 'from November 30 to December 6'),
+          'de': ('30. Nov. – 6. Dez.', 'vom 30. November bis 6. Dezember'),
+          'ro': ('30 nov. – 6 dec.', 'de la 30 noiembrie până la 6 decembrie'),
+        },
+        DateTime.utc(2025, 12, 24): {
+          'en': (
+            'Dec 22 – 28, 2025',
+            'from December 22, 2025 to December 28, 2025',
+          ),
+          'de': (
+            '22.–28. Dez. 2025',
+            'vom 22. Dezember 2025 bis 28. Dezember 2025',
+          ),
+          'ro': (
+            '22–28 dec. 2025',
+            'de la 22 decembrie 2025 până la 28 decembrie 2025',
+          ),
+        },
+        DateTime.utc(2026, 1, 2): {
+          'en': (
+            'Dec 29, 2025 – Jan 4, 2026',
+            'from December 29, 2025 to January 4, 2026',
+          ),
+          'de': (
+            '29. Dez. 2025 – 4. Jan. 2026',
+            'vom 29. Dezember 2025 bis 4. Januar 2026',
+          ),
+          'ro': (
+            '29 dec. 2025 – 4 ian. 2026',
+            'de la 29 decembrie 2025 până la 4 ianuarie 2026',
+          ),
+        },
+      };
+      for (final MapEntry(key: date, value: locales) in cases.entries) {
+        for (final MapEntry(key: locale, value: (name, spoken))
+            in locales.entries) {
+          expect(nameOf(locale, date), name, reason: '$locale $date');
+          expect(spokenOf(locale, date), spoken, reason: '$locale $date');
+        }
+      }
+    });
+
+    test('any day of a week names the whole week, by the week start', () {
+      for (final locale in const ['en', 'de', 'ro']) {
+        final monday = nameOf(locale, DateTime.utc(2026, 12, 14));
+        for (var day = 15; day <= 20; day++) {
+          final date = DateTime.utc(2026, 12, day);
+          expect(nameOf(locale, date), monday, reason: '$locale $date');
+          expect(
+            spokenOf(locale, date),
+            spokenOf(locale, DateTime.utc(2026, 12, 14)),
+            reason: '$locale $date',
+          );
+        }
+      }
+      // From Sunday: Sunday, December 13 to Saturday, December 19.
+      for (final day in [13, 16, 19]) {
+        expect(
+          nameOf('en', DateTime.utc(2026, 12, day), weekStart: DateTime.sunday),
+          'Dec 13 – 19',
+        );
+      }
+      expect(
+        spokenOf('en', DateTime.utc(2026, 12, 17), weekStart: DateTime.sunday),
+        'from December 13 to December 19',
+      );
+    });
+
+    test('a week\'s row drops the year its section names', () {
+      expect(
+        nameOf('en', DateTime.utc(2026, 1, 2), row: true),
+        'Dec 29 – Jan 4',
+      );
+      expect(
+        nameOf('en', DateTime.utc(2025, 12, 24), row: true),
+        'Dec 22 – 28',
+      );
+    });
+
+    test('the first week of the reader\'s years is dated on its first day', () {
+      final first = chartDateOfDay(ChartSpan.minDay);
+      final end = chartBucketEnd(
+        ChartSpan.minDay,
+        ChartBucket.week,
+        weekStart: DateTime.monday,
+      );
+      expect(
+        chartBucketStart(
+          ChartSpan.minDay,
+          ChartBucket.week,
+          weekStart: DateTime.monday,
+        ),
+        lessThan(ChartSpan.minDay),
+        reason: 'the calendar\'s week starts before it',
+      );
+      for (final locale in const ['en', 'de', 'ro']) {
+        final l10n = l10nOf(locale);
+        final span = ChartSpan(firstDay: ChartSpan.minDay, lastDay: end);
+        for (final day in [ChartSpan.minDay, end]) {
+          expect(
+            chartBucketName(
+              l10n,
+              day,
+              ChartBucket.week,
+              today: today,
+              weekStart: DateTime.monday,
+            ),
+            CheckLabels(
+              l10n,
+              categories: const [],
+            ).range(first, chartDateOfDay(end), today: chartDateOfDay(today)),
+            reason: locale,
+          );
+          expect(
+            chartBucketSpoken(
+              l10n,
+              day,
+              ChartBucket.week,
+              today: today,
+              weekStart: DateTime.monday,
+            ),
+            chartWindowSpoken(l10n, span, today: today),
+            reason: locale,
+          );
+        }
+      }
+    });
+
+    test('a month is its name and year, its row the name alone, any of its '
+        'days naming it', () {
+      for (final (locale, name, row) in const [
+        ('en', 'December 2026', 'December'),
+        ('de', 'Dezember 2026', 'Dezember'),
+        ('ro', 'decembrie 2026', 'decembrie'),
+      ]) {
+        for (final day in [1, 13, 31]) {
+          final date = DateTime.utc(2026, 12, day);
+          expect(nameOf(locale, date, bucket: ChartBucket.month), name);
+          expect(
+            nameOf(locale, date, bucket: ChartBucket.month, row: true),
+            row,
+          );
+          expect(spokenOf(locale, date, bucket: ChartBucket.month), name);
+        }
+      }
+      expect(
+        spokenOf('en', DateTime.utc(2025, 12, 5), bucket: ChartBucket.month),
+        'December 2025',
+      );
+    });
+
+    test('the words are one object per language, bucket, today and week '
+        'start, and a new one when any of them changes', () {
+      final en = l10nOf('en');
+      SeriesPlotWords wordsOf({
+        AppLocalizations? l10n,
+        ChartBucket bucket = ChartBucket.week,
+        int? day,
+        int weekStart = DateTime.monday,
+      }) => chartWordsOf(
+        l10n ?? en,
+        bucket: bucket,
+        today: day ?? today,
+        weekStart: weekStart,
+      );
+
+      final words = wordsOf();
+      expect(wordsOf(), same(words));
+      expect(wordsOf(bucket: ChartBucket.month), isNot(same(words)));
+      expect(wordsOf(), isNot(same(words)), reason: 'one kept per language');
+      final again = wordsOf();
+      expect(wordsOf(), same(again));
+      expect(wordsOf(day: today + 1), isNot(same(again)));
+      final tomorrow = wordsOf(day: today + 1);
+      expect(wordsOf(day: today + 1), same(tomorrow));
+      expect(
+        wordsOf(day: today + 1, weekStart: DateTime.sunday),
+        isNot(same(tomorrow)),
+      );
+      final inGerman = l10nOf('de');
+      final german = wordsOf(l10n: inGerman);
+      expect(wordsOf(l10n: inGerman), same(german));
+      expect(german, isNot(same(wordsOf())));
+      expect(
+        chartWordsOf(en),
+        same(chartWordsOf(en)),
+        reason: 'a daily chart\'s words stay one per language',
+      );
     });
   });
 }
