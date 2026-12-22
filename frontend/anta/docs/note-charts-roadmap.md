@@ -504,7 +504,7 @@ The owner, on the built branch: "make it an option to display dates after today 
 
 ## 14. Buckets and bars (issue #14, 2026-12-22)
 
-**Status: designed, not built.** Branch `feature/14-chart-buckets-bars`, stacked on `feature/12-chart-values-after-today`.
+**Status: S14a built, S14b building.** Branch `feature/14-chart-buckets-bars`, stacked on `feature/12-chart-values-after-today`. S14a: `f4cf24f5` — `dart analyze lib test` clean, the whole suite **24,623 passing, 21 skipped**, no golden changed; its review is running.
 
 The owner: "improve the chart in any way you can … make the chart engine powerful, use good performant and clean code and use good programming patterns." The engine already keeps §4.7's six rules behind its two blocs, so the lead offered capability; of four (buckets and bars, pinch and pan, a trend and forecast, a clean-up pass) he took buckets and bars. CV is his; CW to DH are the lead's readings.
 
