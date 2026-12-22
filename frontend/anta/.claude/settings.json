@@ -4,6 +4,7 @@
   },
   "workflowSizeGuideline": "small",
   "disableClaudeAiConnectors": true,
+  "subagentPromptCacheTtl": "1h",
   "attribution": {
     "commit": "",
     "pr": "",
