@@ -76,6 +76,16 @@ class FakeChartService implements ChartService {
     return ChartWriteOutcome.written;
   }
 
+  /// Refused for a chart it does not list or cannot read, as the store
+  /// refuses on the row.
+  @override
+  Future<ChartWriteOutcome> rename(String id, String name) async {
+    if (failWrites) throw StateError('no store');
+    final stored = listed.where((one) => one.id == id).firstOrNull;
+    if (stored == null || !stored.isReadable) return ChartWriteOutcome.refused;
+    return save(stored.copyWith(name: name));
+  }
+
   @override
   Future<void> delete(String id) async {
     if (failWrites) throw StateError('no store');

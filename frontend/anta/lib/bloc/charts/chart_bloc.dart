@@ -209,13 +209,18 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         }
         if (_readsDiffer(before, chart)) {
           // Shown at once, even where the read waits for the front: the
-          // page's title and its Edit both start from [state.chart].
+          // page's title and its Edit both start from [state.chart]. A held
+          // read is folded for the view taken over, so the chips and the
+          // plot under them never name two views.
+          final drawn = _drawnOf(state);
           emit(
             ChartLoading(
               chart: _chart,
               range: _range,
               span: _span,
-              previous: _drawnOf(state),
+              previous: moved && drawn != null
+                  ? _readyOf(drawn.data, drawn.chart)
+                  : drawn,
             ),
           );
           await _refold(emit);
@@ -244,7 +249,8 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         }
       case ChartVisibilityChanged(:final inFront):
         _inFront = inFront;
-        if (inFront && _stale) await _read(emit);
+        if (!inFront) return;
+        if (_stale || await _weekStartMoved()) await _read(emit);
       case ChartNotesChanged(:final noteIds):
         if (!_reads(noteIds)) return;
         await _refold(emit);
@@ -266,14 +272,20 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
 
   /// [use] on the memory, after every use started before it; its answer, or
   /// null where there is no memory or it failed — logged, never thrown.
+  ///
+  /// The memory is asked for now, as the pick, the recall or the takeover is
+  /// made, and not when the link runs: a database switch in between would
+  /// otherwise hand the link the new database's memory and write this
+  /// chart's view there. A retired one that throws is a memory error.
   Future<T?> _withMemory<T>(Future<T?> Function(ChartViewMemory memory) use) {
     final reader = _memory;
+    final asked = reader == null ? null : _askMemory(reader);
     final previous = _memoryTail;
     final run = () async {
-      if (reader == null) return null;
+      if (asked == null) return null;
       if (previous != null) await previous;
       try {
-        final memory = await reader();
+        final memory = await asked;
         return memory == null ? null : await use(memory);
       } catch (e, st) {
         debugPrint('[ChartBloc] View memory error: $e\n$st');
@@ -287,6 +299,32 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       }),
     );
     return run;
+  }
+
+  /// [reader]'s answer, asked at once; null where it throws, logged — a
+  /// failure waiting for a link to run would otherwise go unheard.
+  static Future<ChartViewMemory?> _askMemory(
+    FutureOr<ChartViewMemory?> Function() reader,
+  ) async {
+    try {
+      return await reader();
+    } catch (e, st) {
+      debugPrint('[ChartBloc] View memory error: $e\n$st');
+      return null;
+    }
+  }
+
+  /// Whether a weekly chart's held read was folded on another first day of
+  /// the week than the calendar's now: Settings may have moved it while the
+  /// page was under them, and no note change would say so. Any other chart
+  /// asks nothing, and a week start that cannot be read keeps the read held.
+  Future<bool> _weekStartMoved() async {
+    if (_chart.bucket != ChartBucket.week) return false;
+    final held = _drawnOf(state);
+    if (held == null) return false;
+    final data = await _resolve();
+    final now = await data?.currentWeekStart();
+    return now != null && now != held.data.weekStart;
   }
 
   /// Reads now where the chart is in front, and marks it stale where it is

@@ -219,18 +219,13 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
     }
   }
 
-  /// The chart as the list holds it, renamed. A chart that is gone or made
-  /// by a newer version is never written back (Z); an unchanged name is
+  /// The chart renamed by the store over its row as stored, never over the
+  /// list's copy, which a pull may have left behind. A chart that is gone or
+  /// made by a newer version is never written back (Z); an unchanged name is
   /// taken as written, since the store holds what was asked for.
   Future<bool?> _rename(ChartService service, String id, String name) {
-    SavedChart? listed;
-    for (final chart in service.charts) {
-      if (chart.id == id) listed = chart;
-    }
-    if (listed == null || !listed.isReadable) return Future.value(false);
-    final renamed = listed.copyWith(name: name);
     return _guard(() async {
-      final outcome = await service.save(renamed);
+      final outcome = await service.rename(id, name);
       return outcome != ChartWriteOutcome.refused;
     });
   }

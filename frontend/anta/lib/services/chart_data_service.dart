@@ -292,12 +292,19 @@ class ChartDataService {
   /// The calendar's first day of the week, read once per weekly [read]
   /// (§14 CY); Monday where the settings cannot answer, so a chart still
   /// draws.
-  Future<int> _weekStartOrMonday() async {
+  Future<int> _weekStartOrMonday() async =>
+      await currentWeekStart() ?? DateTime.monday;
+
+  /// The calendar's first day of the week as a weekly [read] would take it
+  /// now, or null where the settings cannot answer: a page holding a read
+  /// asks it on coming back to the front, to tell whether its weeks moved
+  /// without reading a note.
+  Future<int?> currentWeekStart() async {
     try {
       return await _weekStart();
     } catch (e, st) {
       debugPrint('[ChartDataService] Week start unread: $e\n$st');
-      return DateTime.monday;
+      return null;
     }
   }
 

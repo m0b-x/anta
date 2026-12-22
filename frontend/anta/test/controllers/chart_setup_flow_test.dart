@@ -55,6 +55,10 @@ class _FakeChartService implements ChartService {
   }
 
   @override
+  Future<ChartWriteOutcome> rename(String id, String name) =>
+      throw UnsupportedError('the list renames, never the setup');
+
+  @override
   Future<void> delete(String id) async {}
 
   @override

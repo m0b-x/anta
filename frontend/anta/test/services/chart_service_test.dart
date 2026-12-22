@@ -218,6 +218,96 @@ void main() {
     expect(listed(second).name, 'Renamed');
   });
 
+  test(
+    'a bar chart grouped by week, on a window, with later values hidden '
+    'reads back whole from the table, and saved again is unchanged',
+    () async {
+      final id = await save();
+      final edited = listed(id).copyWith(
+        kind: ChartKind.bar,
+        range: ChartRange.custom,
+        span: const ChartSpan(firstDay: 20000, lastDay: 20090),
+        bucket: ChartBucket.week,
+        later: ChartLater.hidden,
+        series: const [ChartSeries(key: 'km', fold: ChartFold.total)],
+      );
+
+      expect(await service.save(edited), ChartWriteOutcome.written);
+      ChartService.reset();
+      service = await ChartService.forTesting(db);
+
+      final read = listed(id);
+      expect(read.isReadable, isTrue);
+      expect(read.kind, ChartKind.bar);
+      expect(read.range, ChartRange.custom);
+      expect(read.span, const ChartSpan(firstDay: 20000, lastDay: 20090));
+      expect(read.bucket, ChartBucket.week);
+      expect(read.later, ChartLater.hidden);
+      expect(read.series.single.fold, ChartFold.total);
+      expect(read, edited);
+      final before = await row(id);
+      expect(await service.save(read), ChartWriteOutcome.unchanged);
+      expect((await row(id)).version, before.version);
+    },
+  );
+
+  group('rename', () {
+    test('writes the name over the row as stored: an edit pulled behind the '
+        'list is kept', () async {
+      final id = await save();
+      // The other phone's edit, merged behind the service's list as a pull
+      // writes it: two other series, the list still on the one it made.
+      final pulled = listed(id).copyWith(
+        series: const [
+          ChartSeries(key: 'kg'),
+          ChartSeries(key: 'fat', fold: ChartFold.average),
+        ],
+      );
+      await db.chartDao.rewriteLive(
+        id,
+        (_) => (
+          write: ChartsCompanion(payload: Value(pulled.encodePayload())),
+          answer: null,
+        ),
+      );
+      expect(listed(id).series.single.key, 'weight');
+
+      expect(await service.rename(id, '  Body '), ChartWriteOutcome.written);
+
+      final after = SavedChart.fromRow(
+        id: id,
+        name: (await row(id)).name,
+        payload: (await row(id)).payload,
+        createdAt: DateTime(2000),
+      );
+      expect(after.name, 'Body');
+      expect([for (final s in after.series) s.key], ['kg', 'fat']);
+      expect(listed(id).series, hasLength(2));
+    });
+
+    test('an unchanged name writes nothing and answers unchanged', () async {
+      final id = await save();
+      final before = await row(id);
+
+      expect(await service.rename(id, ' Weight '), ChartWriteOutcome.unchanged);
+      expect((await row(id)).version, before.version);
+    });
+
+    test('a chart gone, deleted or unreadable is refused', () async {
+      final id = await save();
+      await service.delete(id);
+      await storeUnreadable('future');
+      final future = await row('future');
+
+      expect(await service.rename(id, 'Back'), ChartWriteOutcome.refused);
+      expect(await service.rename('never', 'New'), ChartWriteOutcome.refused);
+      expect(await service.rename('future', 'Mine'), ChartWriteOutcome.refused);
+      expect((await row(id)).isDeleted, isTrue);
+      expect((await row('future')).payload, future.payload);
+      expect((await row('future')).version, future.version);
+    });
+  });
+
   test('a save that could not be read back is refused', () async {
     final id = await save();
 

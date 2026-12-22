@@ -218,8 +218,8 @@ void main() {
     expect(service.listed.single.range, ChartRange.y1);
   });
 
-  testWidgets('a page that builds its own bloc opens on the view this phone '
-      'kept for the chart (DI)', (tester) async {
+  testWidgets('a page that builds its own bloc settles on the view this phone '
+      'kept for the chart, after one read (DI)', (tester) async {
     final robot = ChartPageRobot(tester);
     final reader = _CountingReader();
     addTearDown(reader.dispose);
@@ -2296,6 +2296,10 @@ class _CountingReader implements ChartDataService {
     reads++;
     return ChartData.unread(chart: chart, today: chartToday);
   }
+
+  /// The week every unread answer is folded on, so a return reads nothing.
+  @override
+  Future<int?> currentWeekStart() async => DateTime.monday;
 
   @override
   Future<List<ChartNoteEntry>> noteEntries(List<String> noteIds) =>

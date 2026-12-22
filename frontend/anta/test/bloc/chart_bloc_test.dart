@@ -38,6 +38,12 @@ class _FakeChartData implements ChartDataService {
   /// The calendar's first day of the week, as the service reads it.
   int weekStart = DateTime.monday;
 
+  /// How often the page asked [currentWeekStart].
+  int weekStartAsks = 0;
+
+  /// The settings cannot answer the week start now.
+  bool weekStartUnread = false;
+
   void announce(Set<String> noteIds) => _notes.add(noteIds);
 
   /// Whether any bloc still listens for note changes.
@@ -83,6 +89,12 @@ class _FakeChartData implements ChartDataService {
       today: today,
       weekStart: weekStart,
     );
+  }
+
+  @override
+  Future<int?> currentWeekStart() async {
+    weekStartAsks++;
+    return weekStartUnread ? null : weekStart;
   }
 
   /// The setup's reads: a chart's page never asks for them.
@@ -554,6 +566,216 @@ void main() {
         );
       },
     );
+  });
+
+  group('a week start changed in Settings while the page was under them', () {
+    final today = dayOf(2026, 12, 13);
+
+    /// A weekly chart opened and read on Monday weeks, then covered.
+    Future<void> openWeeklyAndCover() async {
+      await bloc.close();
+      data.readings = [
+        (day: dayOf(2026, 12, 5), value: 3),
+        (day: dayOf(2026, 12, 7), value: 5),
+        (day: today, value: 7),
+      ];
+      bloc = ChartBloc(
+        chart: chartOf(range: ChartRange.m1).copyWith(bucket: ChartBucket.week),
+        data: () => data,
+      );
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).data.weekStart, DateTime.monday);
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+    }
+
+    test('another one reads once on the way back, on the new weeks', () async {
+      await openWeeklyAndCover();
+      data.weekStart = DateTime.sunday;
+      expect(data.weekStartAsks, 0, reason: 'nothing is asked out of sight');
+      final states = listen();
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      final ready = states.last as ChartReady;
+      expect(ready.data.weekStart, DateTime.sunday);
+      // Saturday the 5th and Monday the 7th fall in the week from Sunday the
+      // 29th of November and the one from Sunday the 6th; today is a Sunday.
+      expect(ready.data.series.single.reading.data.days, [
+        dayOf(2026, 11, 29),
+        dayOf(2026, 12, 6),
+        today,
+      ]);
+    });
+
+    test('the same one reads nothing and emits nothing', () async {
+      await openWeeklyAndCover();
+      final states = listen();
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.weekStartAsks, 1);
+      expect(data.reads, hasLength(1));
+      expect(states, isEmpty);
+    });
+
+    test('one that cannot be read keeps the read held', () async {
+      await openWeeklyAndCover();
+      data
+        ..weekStart = DateTime.sunday
+        ..weekStartUnread = true;
+      final states = listen();
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1));
+      expect(states, isEmpty);
+    });
+
+    test('a daily chart never asks it', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      data.weekStart = DateTime.sunday;
+
+      bloc.add(const ChartVisibilityChanged(false));
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.weekStartAsks, 0);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a page that goes out of sight asks nothing and reads '
+        'nothing', () async {
+      await openWeeklyAndCover();
+      data.weekStart = DateTime.sunday;
+
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+
+      expect(data.weekStartAsks, 0);
+      expect(data.reads, hasLength(1));
+    });
+  });
+
+  group('an edit that moves the Opens on and changes what is read', () {
+    final today = dayOf(2026, 12, 13);
+
+    /// On a month and reading another key: both halves of the takeover.
+    SavedChart moved() => chartOf(
+      range: ChartRange.m1,
+      series: [ChartSeries(key: 'cm')],
+    );
+
+    /// The read [loading] holds is folded for the view [loading] names.
+    void expectOneView(ChartState state) {
+      final loading = state as ChartLoading;
+      final held = loading.previous!;
+      expect(held.range, loading.range);
+      expect(held.span, loading.span);
+      expect(held.window, chartWindowOf(loading.range, today: today));
+    }
+
+    test('from a read shown: the read held under it is folded for the new '
+        'view, and the new read lands on it', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      bloc.add(ChartRedefined(moved()));
+      await pumpEventQueue();
+
+      final loading = states.whereType<ChartLoading>().toList();
+      // The read's own loading state equals the takeover's, and is dropped.
+      expect(loading, hasLength(1));
+      loading.forEach(expectOneView);
+      expect(loading.first.range, ChartRange.m1);
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+      expect(data.reads, hasLength(2));
+    });
+
+    test('out of sight: the view moves at once, nothing is read, and the '
+        'read in front is for the new view', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(moved()));
+      await pumpEventQueue();
+      expectOneView(bloc.state);
+      expect(bloc.state.range, ChartRange.m1);
+      expect(data.reads, hasLength(1));
+
+      final states = listen();
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.range, ChartRange.m1);
+      states.whereType<ChartLoading>().forEach(expectOneView);
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+    });
+
+    test('from a loading state that holds a read', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartVisibilityChanged(false));
+      bloc.add(ChartRedefined(chartOf(series: [ChartSeries(key: 'mm')])));
+      await pumpEventQueue();
+      expect((bloc.state as ChartLoading).previous!.range, ChartRange.m3);
+
+      bloc.add(ChartRedefined(moved()));
+      await pumpEventQueue();
+
+      expectOneView(bloc.state);
+      expect(bloc.state.range, ChartRange.m1);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('from a loading state that holds none', () async {
+      await bloc.close();
+      bloc = ChartBloc(chart: chartOf(), data: () => data, inFront: false);
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(moved()));
+      await pumpEventQueue();
+      final loading = bloc.state as ChartLoading;
+      expect(loading.range, ChartRange.m1);
+      expect(loading.previous, isNull);
+      expect(data.reads, isEmpty);
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+      expect(data.reads.single.range, ChartRange.m1);
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+    });
+
+    test('from a failed read', () async {
+      data.failure = StateError('no notes');
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChartFailed>());
+      data.failure = null;
+      final states = listen();
+
+      bloc.add(ChartRedefined(moved()));
+      await pumpEventQueue();
+
+      final loading = states.whereType<ChartLoading>().toList();
+      expect(loading, isNotEmpty);
+      for (final one in loading) {
+        expect(one.range, ChartRange.m1);
+        expect(one.previous, isNull);
+      }
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+    });
   });
 
   group('a definition that changed', () {
@@ -1059,19 +1281,60 @@ void main() {
           memory: reader ?? () => memory,
         );
 
-    test('a chart opens on the preset kept for it: the first read is folded '
-        'for it, and no state ever names the Opens on', () async {
+    test('a chart opens on the preset kept for it: built loading on the '
+        'Opens on, the recall names the kept view first, and only the kept '
+        'view is ever folded', () async {
       memory.kept = (range: ChartRange.m1, span: null);
       open();
+      expect(bloc.state, isA<ChartLoading>());
+      expect(bloc.state.range, ChartRange.m3, reason: 'how the bloc is built');
       final states = listen();
 
       bloc.add(const ChartOpened());
       await pumpEventQueue();
 
       expect(states.first, isA<ChartLoading>());
+      expect(states.first.range, ChartRange.m1);
+      expect(states.whereType<ChartReady>().map((s) => s.range).toSet(), {
+        ChartRange.m1,
+      });
       expect(states.map((s) => s.range).toSet(), {ChartRange.m1});
       expect((bloc.state as ChartReady).range, ChartRange.m1);
       expect(data.reads, hasLength(1));
+    });
+
+    test('the memory is asked as the pick is made, so a switch before its '
+        'write runs cannot take it to another database', () async {
+      final other = _FakeViewMemory();
+      var current = memory;
+      var asks = 0;
+      open(
+        reader: () {
+          asks++;
+          return current;
+        },
+      );
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect(asks, 1, reason: 'the recall');
+
+      final held = memory.writeGate = Completer<void>();
+      bloc.add(const ChartRangeChanged(ChartRange.m1));
+      bloc.add(const ChartRangeChanged(ChartRange.y1));
+      await pumpEventQueue();
+      expect(asks, 3, reason: 'each pick asked as it was made');
+      // A database switch while the first write is held and the second
+      // waits behind it.
+      current = other;
+      held.complete();
+      await pumpEventQueue();
+
+      expect(asks, 3);
+      expect(memory.remembered, [
+        (range: ChartRange.m1, span: null),
+        (range: ChartRange.y1, span: null),
+      ]);
+      expect(other.remembered, isEmpty);
     });
 
     test('a chart opens on the window kept for it', () async {

@@ -241,6 +241,17 @@ class ChartService {
     return _rewrite(chart.id, (stored) => _payloadWrite(stored, chart));
   }
 
+  /// The Charts list's rename: the chart is built from the row as the table
+  /// holds it, never from [charts], so an edit a pull wrote before the list
+  /// read it again is kept and only the name differs. [save]'s refusals and
+  /// its unchanged answer hold as they are.
+  Future<ChartWriteOutcome> rename(String id, String name) {
+    return _rewrite(
+      id,
+      (stored) => _payloadWrite(stored, stored.copyWith(name: name)),
+    );
+  }
+
   /// The one write allowed on an unreadable row. The view this phone kept
   /// for the chart goes with it, here so that every caller drops it; one
   /// deleted on the other phone leaves its small row behind.
