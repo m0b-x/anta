@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../constants/chart_metrics.dart';
 import '../../models/chart_series_data.dart';
+import '../../models/saved_chart.dart' show ChartBucket;
 import 'series_plot_geometry.dart';
 
 /// Every word and number format the plot and its readout show, handed in by
@@ -182,6 +183,12 @@ typedef ChartDateLabel = ({int day, String text, double left, double width});
 ///
 /// [measure] is one `TextPainter` layout per distinct text, laid out in
 /// `build` as the Report's axis is: no text reaches the painter.
+///
+/// Over weeks or months [xOf] is the centre of the slot that holds a day,
+/// so a label stands under the bar it names (L70); the candidates follow
+/// [bucket] (`bars.md` §6): a month chart's labels are always months or
+/// years, and a week chart of [ChartMetrics.dateLabelDaysSpan] days or less
+/// names each week by its first day, a week starting on [weekStart].
 List<ChartDateLabel> chartDateLabels({
   required int startDay,
   required int endDay,
@@ -190,13 +197,24 @@ List<ChartDateLabel> chartDateLabels({
   required double Function(String text) measure,
   required String Function(int day) month,
   required String Function(int day) monthDay,
+  ChartBucket bucket = ChartBucket.day,
+  int weekStart = DateTime.monday,
 }) {
   final span = endDay - startDay;
-  final ladder = span <= ChartMetrics.dateLabelDaysSpan
-      ? const [1, 2]
+  final row = span <= ChartMetrics.dateLabelDaysSpan
+      ? switch (bucket) {
+          ChartBucket.day => _DateRow.days,
+          ChartBucket.week => _DateRow.weeks,
+          ChartBucket.month => _DateRow.months,
+        }
       : span <= ChartMetrics.dateLabelMonthsSpan
-      ? const [1, 2, 3, 6]
-      : const [1, 2, 5, 10];
+      ? _DateRow.months
+      : _DateRow.years;
+  final ladder = switch (row) {
+    _DateRow.days || _DateRow.weeks => const [1, 2],
+    _DateRow.months => const [1, 2, 3, 6],
+    _DateRow.years => const [1, 2, 5, 10],
+  };
   var placed = <ChartDateLabel>[];
   for (var rung = 0; rung < ladder.length; rung++) {
     final last = rung == ladder.length - 1;
@@ -204,11 +222,13 @@ List<ChartDateLabel> chartDateLabels({
     var fits = true;
     var lastEnd = double.negativeInfinity;
     for (final (day, text) in _candidates(
+      row,
       startDay,
       endDay,
       ladder[rung],
       month,
       monthDay,
+      weekStart,
     )) {
       final textWidth = math.min(measure(text), width);
       final left = (xOf(day) - textWidth / 2)
@@ -227,23 +247,63 @@ List<ChartDateLabel> chartDateLabels({
   return placed;
 }
 
+/// What a date row names: days of the month, weeks, months or years.
+enum _DateRow { days, weeks, months, years }
+
 /// The labels a ladder's [step] offers between [startDay] and [endDay]: a
 /// label names the larger unit where it begins — a month's 1st its month,
 /// a January its year (L7). A row that opens on a day of the month names
 /// that day's month with it: "15 22 Dec 8" left the first two in no month.
+/// A row of weeks offers every week by its first day, the week that holds
+/// a month's 1st by the month; its second step keeps those and every
+/// second week from the first.
 List<(int, String)> _candidates(
+  _DateRow row,
   int startDay,
   int endDay,
   int step,
   String Function(int day) month,
   String Function(int day) monthDay,
+  int weekStart,
 ) {
   final out = <(int, String)>[];
   final first = chartDateOfDay(startDay);
   final last = chartDateOfDay(endDay);
   String monthOrYear(int day, DateTime date) =>
       date.month == DateTime.january ? '${date.year}' : month(day);
-  if (endDay - startDay <= ChartMetrics.dateLabelDaysSpan) {
+  if (row == _DateRow.weeks) {
+    final from = chartBucketStart(
+      startDay,
+      ChartBucket.week,
+      weekStart: weekStart,
+    );
+    var index = 0;
+    for (
+      var week = from;
+      week <= endDay;
+      week += DateTime.daysPerWeek, index++
+    ) {
+      // The 1st this week holds, if it holds one inside the range.
+      int? firstOfMonth;
+      for (var day = week; day < week + DateTime.daysPerWeek; day++) {
+        if (day >= startDay && day <= endDay && chartDateOfDay(day).day == 1) {
+          firstOfMonth = day;
+        }
+      }
+      if (firstOfMonth != null) {
+        out.add((
+          firstOfMonth,
+          monthOrYear(firstOfMonth, chartDateOfDay(firstOfMonth)),
+        ));
+      } else if (step == 1 || index.isEven) {
+        final day = math.max(week, startDay);
+        out.add((
+          day,
+          out.isEmpty ? monthDay(day) : '${chartDateOfDay(day).day}',
+        ));
+      }
+    }
+  } else if (row == _DateRow.days) {
     for (var day = startDay; day <= endDay; day++) {
       final date = chartDateOfDay(day);
       final dayOfMonth = date.day;
@@ -254,7 +314,7 @@ List<(int, String)> _candidates(
         out.add((day, out.isEmpty ? monthDay(day) : '$dayOfMonth'));
       }
     }
-  } else if (endDay - startDay <= ChartMetrics.dateLabelMonthsSpan) {
+  } else if (row == _DateRow.months) {
     var date = first.day == 1
         ? first
         : DateTime.utc(first.year, first.month + 1);

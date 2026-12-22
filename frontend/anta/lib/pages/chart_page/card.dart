@@ -69,6 +69,8 @@ class _ChartCard extends StatelessWidget {
               cursor: cursor,
               semanticsLabel: view.sentence,
               kind: view.chart.kind,
+              bucket: view.chart.bucket,
+              weekStart: view.data?.weekStart ?? DateTime.monday,
               average: view.chart.average,
               loading: view.loading,
               message: message == null

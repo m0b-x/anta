@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,11 @@ import 'package:anta/widgets/charts/series_plot_words.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/series_plot_robot.dart';
+
+/// The line's suites read a line's marks: every geometry they build is one.
+extension on SeriesPlotGeometry {
+  List<SeriesPlotLine> get lines => marks.cast<SeriesPlotLine>();
+}
 
 /// The plot's geometry, built without a pump (`plot.md` §3, §10): the axis
 /// fit, the gaps, the dots, the decimation that bounds the vertices, the
@@ -1051,6 +1057,674 @@ void main() {
     });
   });
 
+  group('bars and buckets (bars.md §3)', () {
+    int dayOf(int year, int month, [int day = 1]) =>
+        chartDayOfDate(DateTime.utc(year, month, day));
+
+    SeriesPlotGeometry slotted(
+      List<SeriesPlotSeries> series, {
+      required int startDay,
+      required int endDay,
+      ChartKind kind = ChartKind.bar,
+      ChartBucket bucket = ChartBucket.day,
+      int weekStart = DateTime.monday,
+      double width = 256.7,
+      bool average = false,
+    }) {
+      final fit = SeriesAxisFit.of(
+        series,
+        startDay: startDay,
+        endDay: endDay,
+        average: average,
+        fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+      );
+      return SeriesPlotGeometry.build(
+        kind,
+        series: series,
+        fit: fit,
+        startDay: startDay,
+        endDay: endDay,
+        size: Size(width, ChartMetrics.plotHeight),
+        average: average,
+        bucket: bucket,
+        weekStart: weekStart,
+      );
+    }
+
+    SeriesPlotBars barsOf(SeriesPlotGeometry geometry, [int at = 0]) =>
+        geometry.marks[at] as SeriesPlotBars;
+
+    List<double> widthsOf(Float32List rects) => [
+      for (var i = 0; i < rects.length; i += 4) rects[i + 2] - rects[i],
+    ];
+
+    /// The first day of every slot of a window, from a probe geometry.
+    List<int> slotDays(int startDay, int endDay, ChartBucket bucket) {
+      final probe = slotted(
+        const [],
+        startDay: startDay,
+        endDay: endDay,
+        bucket: bucket,
+      );
+      return [for (var s = 0; s < probe.slotCount; s++) probe.slotFirstDay(s)];
+    }
+
+    // 1Y over months, widened to whole months (CZ): Dec 2025 – Dec 2026.
+    final yearFrom = dayOf(2025, 12);
+    final yearTo = dayOf(2026, 12, 31);
+    // Fourteen weeks from a Monday, to today's week (a Sunday).
+    final weeksFrom = dayOf(2026, 9, 7);
+
+    test('a slot is a bucket, every slot one width: February as wide as '
+        'January', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      final geometry = slotted(
+        [
+          plain(months, [for (final _ in months) 1000.0]),
+        ],
+        startDay: yearFrom,
+        endDay: yearTo,
+        bucket: ChartBucket.month,
+      );
+      expect(geometry.slotCount, 13);
+      final slot = (256.7 - insets) / 13;
+      expect(geometry.slotWidth, closeTo(slot, 1e-9));
+      final jan = geometry.xOf(dayOf(2026, 1));
+      final feb = geometry.xOf(dayOf(2026, 2));
+      expect(feb - jan, closeTo(slot, 1e-9));
+      expect(geometry.xOf(dayOf(2026, 3)) - feb, closeTo(slot, 1e-9));
+      expect(geometry.xOf(dayOf(2026, 2, 28)), feb);
+      expect(
+        geometry.xOf(yearFrom),
+        closeTo(ChartMetrics.plotInsetStart + slot / 2, 1e-9),
+      );
+      expect(
+        geometry.xOf(yearTo),
+        closeTo(256.7 - ChartMetrics.plotInsetEnd - slot / 2, 1e-9),
+      );
+
+      final weeks = slotted(
+        const [],
+        startDay: weeksFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+      );
+      expect(weeks.slotCount, 14);
+      expect(weeks.xOf(weeksFrom + 2), weeks.xOf(weeksFrom));
+      expect(weeks.slotOf(chartToday), 13);
+
+      final days = slotted(
+        const [],
+        startDay: chartToday - 30,
+        endDay: chartToday,
+      );
+      expect(days.slotCount, 31);
+      expect(
+        days.xOf(chartToday - 30),
+        closeTo(ChartMetrics.plotInsetStart + (256.7 - insets) / 62, 1e-9),
+      );
+    });
+
+    test('slots follow the calendar: every month and every week of seventy '
+        'years, either week start', () {
+      final from = dayOf(1960, 1);
+      final to = dayOf(2030, 12, 31);
+      final months = slotted(
+        const [],
+        startDay: from,
+        endDay: to,
+        bucket: ChartBucket.month,
+      );
+      for (final weekStart in [DateTime.monday, DateTime.sunday]) {
+        final weekFrom = chartBucketStart(
+          from,
+          ChartBucket.week,
+          weekStart: weekStart,
+        );
+        final weeks = slotted(
+          const [],
+          startDay: weekFrom,
+          endDay: to,
+          bucket: ChartBucket.week,
+          weekStart: weekStart,
+        );
+        for (var day = from; day <= to; day++) {
+          expect(
+            weeks.slotFirstDay(weeks.slotOf(day)),
+            chartBucketStart(day, ChartBucket.week, weekStart: weekStart),
+          );
+          if (weekStart == DateTime.monday) {
+            expect(
+              months.slotFirstDay(months.slotOf(day)),
+              chartBucketStart(day, ChartBucket.month, weekStart: weekStart),
+            );
+          }
+        }
+      }
+    });
+
+    test('bar widths follow §7\'s table to a device pixel, 1 to 4 series', () {
+      final cases = <(String, int, int, ChartBucket, List<double?>)>[
+        (
+          'day 1M',
+          chartToday - 30,
+          chartToday,
+          ChartBucket.day,
+          [5.43, 2.22, null, null],
+        ),
+        (
+          'week 1M',
+          dayOf(2026, 11, 2),
+          chartToday,
+          ChartBucket.week,
+          [24, 13.5, 8.7, 6.3],
+        ),
+        (
+          'week 3M',
+          weeksFrom,
+          chartToday,
+          ChartBucket.week,
+          [12.0, 5.5, 3.35, 2.26],
+        ),
+        (
+          'week 6M',
+          dayOf(2026, 6, 8),
+          chartToday,
+          ChartBucket.week,
+          [6.24, 2.62, null, null],
+        ),
+        (
+          'week 1Y',
+          dayOf(2025, 12, 8),
+          chartToday,
+          ChartBucket.week,
+          [3.18, null, null, null],
+        ),
+        (
+          'month 6M',
+          dayOf(2026, 6),
+          yearTo,
+          ChartBucket.month,
+          [24, 11.5, 7.4, 5.3],
+        ),
+        (
+          'month 1Y',
+          yearFrom,
+          yearTo,
+          ChartBucket.month,
+          [12.96, 5.98, 3.65, 2.49],
+        ),
+      ];
+      for (final (name, from, to, bucket, expected) in cases) {
+        final days = slotDays(from, to, bucket);
+        for (var count = 1; count <= 4; count++) {
+          final geometry = slotted(
+            [
+              for (var s = 0; s < count; s++)
+                SeriesPlotSeries(
+                  data: chartSeriesOf(days, [for (final _ in days) 10.0 + s]),
+                  slot: s,
+                ),
+            ],
+            startDay: from,
+            endDay: to,
+            bucket: bucket,
+          );
+          final want = expected[count - 1];
+          for (var s = 0; s < count; s++) {
+            final bars = barsOf(geometry, s);
+            final reason = '$name, $count series';
+            if (want == null) {
+              expect(bars.dense, isTrue, reason: reason);
+              expect(bars.barRects, isEmpty, reason: reason);
+              continue;
+            }
+            expect(bars.dense, isFalse, reason: reason);
+            final widths = widthsOf(bars.barRects);
+            expect(widths, hasLength(days.length), reason: reason);
+            for (final width in widths) {
+              expect(width, closeTo(want, 1), reason: reason);
+              expect(width, width.roundToDouble(), reason: reason);
+              expect(width, lessThanOrEqualTo(ChartMetrics.barMaxWidth));
+              expect(width, widths.first, reason: 'one width: $reason');
+            }
+          }
+        }
+      }
+    });
+
+    test('the group stands centred on its slot, and a series keeps its '
+        'place where another has no value (L60)', () {
+      final days = slotDays(weeksFrom, chartToday, ChartBucket.week);
+      final first = [
+        for (var i = 0; i < days.length; i++)
+          if (i != 3) days[i],
+      ];
+      final geometry = slotted(
+        [
+          plain(first, [for (final _ in first) 5.0]),
+          SeriesPlotSeries(
+            data: chartSeriesOf(days, [for (final _ in days) 6.0]),
+            slot: 1,
+          ),
+        ],
+        startDay: weeksFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+      );
+      final a = barsOf(geometry).barRects;
+      final b = barsOf(geometry, 1).barRects;
+      // Slot 2: both series; the group's middle is the slot's centre.
+      final centre = geometry.xOf(days[2]);
+      expect((a[2 * 4] + b[2 * 4 + 2]) / 2, closeTo(centre, 0.5));
+      expect(b[2 * 4] - a[2 * 4 + 2], closeTo(ChartMetrics.barInnerGap, 0.5));
+      expect(geometry.barGroupWidth, b[2 * 4 + 2] - a[2 * 4]);
+      // Slot 3: the first series has none, the second stands where it did,
+      // to the pixel its edge is snapped to.
+      expect(
+        b[3 * 4] - geometry.xOf(days[3]),
+        closeTo(b[2 * 4] - centre, 1),
+      );
+      expect(
+        b[3 * 4] - geometry.xOf(days[3]),
+        greaterThan(-ChartMetrics.barInnerGap),
+      );
+    });
+
+    test('the dense form begins exactly under barMinWidth', () {
+      const count = 10;
+      final days = [for (var d = 0; d < count; d++) chartToday - count + 1 + d];
+      const slot = ChartMetrics.barMinWidth / ChartMetrics.barGroupShare;
+      SeriesPlotBars at(double slotWidth) => barsOf(
+        slotted(
+          [
+            plain(days, [for (final _ in days) 3.0]),
+          ],
+          startDay: days.first,
+          endDay: days.last,
+          width: insets + count * slotWidth,
+        ),
+      );
+      expect(at(slot + 1e-6).dense, isFalse);
+      expect(
+        widthsOf(at(slot + 1e-6).barRects).first,
+        ChartMetrics.barMinWidth,
+      );
+      expect(at(slot - 1e-6).dense, isTrue);
+    });
+
+    test('a year of daily bars is dense, one column a pixel at most: filled '
+        'alone, a line each beside another', () {
+      final data = weightYear();
+      final start = chartToday - 365;
+      void bounded(SeriesPlotBars bars) {
+        final xs = xsOf(bars.vertices);
+        expect(xs, isNotEmpty);
+        expect(xs.length, lessThanOrEqualTo(256.7.ceil()));
+        for (var i = 1; i < xs.length; i++) {
+          expect(xs[i], greaterThan(xs[i - 1]));
+          expect(xs[i] - xs[i].floor(), 0.5);
+        }
+      }
+
+      final one = barsOf(
+        slotted(
+          [SeriesPlotSeries(data: data)],
+          startDay: start,
+          endDay: chartToday,
+        ),
+      );
+      expect(one.dense, isTrue);
+      expect(one.stroked, isFalse);
+      bounded(one);
+      final two = slotted(
+        [
+          SeriesPlotSeries(data: data),
+          SeriesPlotSeries(data: weightYear(seed: 3), slot: 1),
+        ],
+        startDay: start,
+        endDay: chartToday,
+      );
+      for (final bars in [barsOf(two), barsOf(two, 1)]) {
+        expect(bars.dense, isTrue);
+        expect(bars.stroked, isTrue);
+        bounded(bars);
+      }
+      // A column keeps its highest value: the dense outline never stands
+      // lower than a day it holds.
+      final geometry = slotted(
+        [SeriesPlotSeries(data: data)],
+        startDay: start,
+        endDay: chartToday,
+      );
+      final dense = barsOf(geometry);
+      for (var i = 0; i < data.days.length; i++) {
+        final column = geometry.xOf(data.days[i]).floor() + 0.5;
+        final at = xsOf(dense.vertices).indexOf(column);
+        expect(
+          ysOf(dense.vertices)[at],
+          lessThanOrEqualTo(geometry.yOf(data.values[i]) + 1e-4),
+        );
+      }
+    });
+
+    test('separate bars are never more than the plot can hold', () {
+      final days = [
+        for (var d = 0; d < 400; d++) chartToday - d,
+      ].reversed.toList();
+      final geometry = slotted(
+        [
+          plain(days, [for (final _ in days) 2.0]),
+        ],
+        startDay: days.first,
+        endDay: days.last,
+        width: 412,
+      );
+      final bars = barsOf(geometry);
+      final count = bars.barRects.length ~/ 4;
+      expect(
+        count * ChartMetrics.barMinWidth / ChartMetrics.barGroupShare,
+        lessThanOrEqualTo(412 - insets + 1e-6),
+      );
+    });
+
+    group('later bars (L63)', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      final values = [for (var i = 0; i < months.length; i++) 1000.0 + 20 * i];
+
+      test('a later bar is a dashed outline in its rect', () {
+        final bars = barsOf(
+          slotted(
+            [
+              SeriesPlotSeries(
+                data: chartSeriesOf(months, values, laterFrom: 11),
+              ),
+            ],
+            startDay: yearFrom,
+            endDay: yearTo,
+            bucket: ChartBucket.month,
+          ),
+        );
+        expect(bars.barRects.length ~/ 4, 11);
+        expect(bars.laterRects.length ~/ 4, 2);
+        expect(bars.hasLater, isTrue);
+        final bounds = bars.later.getBounds();
+        final rects = bars.laterRects;
+        expect(bounds.left, greaterThanOrEqualTo(rects[0] - 1e-6));
+        expect(bounds.right, lessThanOrEqualTo(rects[6] + 1e-6));
+        expect(bounds.width, greaterThan(rects[2] - rects[0]));
+        // The outline's top is inset by half its stroke.
+        expect(
+          bounds.top,
+          closeTo(
+            math.min(rects[1], rects[5]) + ChartMetrics.laterBarStroke / 2,
+            1e-6,
+          ),
+        );
+      });
+
+      test('narrower than laterBarMinHollow, one stroke up the centre', () {
+        final weeks = slotDays(
+          dayOf(2025, 12, 8),
+          chartToday,
+          ChartBucket.week,
+        );
+        final bars = barsOf(
+          slotted(
+            [
+              SeriesPlotSeries(
+                data: chartSeriesOf(weeks, [
+                  for (final _ in weeks) 4.0,
+                ], laterFrom: weeks.length - 1),
+              ),
+            ],
+            startDay: weeks.first,
+            endDay: chartToday,
+            bucket: ChartBucket.week,
+          ),
+        );
+        final rects = bars.laterRects;
+        expect(rects[2] - rects[0], lessThan(ChartMetrics.laterBarMinHollow));
+        final bounds = bars.later.getBounds();
+        expect(bounds.width, 0);
+        expect(bounds.left, closeTo((rects[0] + rects[2]) / 2, 1e-6));
+      });
+
+      test('none without later values; ordinary bars under Like the rest', () {
+        final none = barsOf(
+          slotted(
+            [plain(months.sublist(0, 11), values.sublist(0, 11))],
+            startDay: yearFrom,
+            endDay: yearTo,
+            bucket: ChartBucket.month,
+          ),
+        );
+        expect(none.hasLater, isFalse);
+        expect(none.laterRects, isEmpty);
+        // Like the rest: laterFrom is the length, so every bar is measured.
+        final alike = barsOf(
+          slotted(
+            [plain(months, values)],
+            startDay: yearFrom,
+            endDay: yearTo,
+            bucket: ChartBucket.month,
+          ),
+        );
+        expect(alike.barRects.length ~/ 4, 13);
+        expect(alike.hasLater, isFalse);
+      });
+
+      test('the dense form draws them as the later line, from the last '
+          'measured column', () {
+        final data = weightYear();
+        final days = [
+          ...data.days,
+          for (var d = 1; d <= 20; d++) chartToday + d,
+        ];
+        final more = [...data.values, for (var d = 1; d <= 20; d++) 93.0];
+        final bars = barsOf(
+          slotted(
+            [
+              SeriesPlotSeries(
+                data: chartSeriesOf(days, more, laterFrom: data.days.length),
+              ),
+            ],
+            startDay: chartToday - 365,
+            endDay: chartToday + 20,
+          ),
+        );
+        expect(bars.dense, isTrue);
+        expect(bars.hasLater, isTrue);
+        expect(bars.laterVertices[0], bars.vertices[bars.vertices.length - 2]);
+        expect(bars.laterVertices.length ~/ 2, lessThanOrEqualTo(21));
+      });
+    });
+
+    test('a bar chart\'s axis starts at zero and zero is a line; a line over '
+        'months is fitted as a daily line', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      final series = [
+        plain(months, [for (var i = 0; i < 13; i++) 1000.0 + 20 * i]),
+      ];
+      final bars = slotted(
+        series,
+        startDay: yearFrom,
+        endDay: yearTo,
+        bucket: ChartBucket.month,
+      );
+      expect(bars.fit.lo, 0);
+      expect(bars.fit.ticks.first, 0);
+      final line = slotted(
+        series,
+        startDay: yearFrom,
+        endDay: yearTo,
+        bucket: ChartBucket.month,
+        kind: ChartKind.line,
+      );
+      expect(line.fit.lo, greaterThan(0));
+      expect(line.baseline, isNull);
+      expect(line.barGroupWidth, isNull);
+    });
+
+    test('the baseline stands in zero\'s gridline: bars stand on its centre, '
+        'zero\'s label keeps its y', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      final geometry = slotted(
+        [
+          plain(months, [for (var i = 0; i < 13; i++) 1000.0 + 20 * i]),
+        ],
+        startDay: yearFrom,
+        endDay: yearTo,
+        bucket: ChartBucket.month,
+      );
+      final baseline = geometry.baseline!;
+      final bounds = baseline.getBounds();
+      expect(bounds.height, ChartMetrics.baselineWidth);
+      expect(bounds.width, closeTo(256.7, 1e-4));
+      final zeroY = bounds.center.dy;
+      expect(zeroY, closeTo(geometry.yOf(0), 0.5));
+      expect(geometry.grid.contains(Offset(10, zeroY)), isFalse);
+      expect(geometry.gridYs, hasLength(geometry.fit.ticks.length));
+      expect(geometry.gridYs.first, closeTo(zeroY, 1e-4));
+      expect(geometry.grid.contains(Offset(10, geometry.gridYs[1])), isTrue);
+      final rects = barsOf(geometry).barRects;
+      for (var i = 3; i < rects.length; i += 4) {
+        expect(rects[i], closeTo(zeroY, 1e-4));
+      }
+    });
+
+    test('daily bars with the average draw it through the slot centres, '
+        'none after today', () {
+      final data = weightYear();
+      final start = chartToday - 30;
+      final geometry = slotted(
+        [SeriesPlotSeries(data: data, goal: 90)],
+        startDay: start,
+        endDay: chartToday,
+        average: true,
+      );
+      final bars = barsOf(geometry);
+      expect(bars.hasAverage, isTrue);
+      expect(bars.goalY, isNotNull);
+      final xs = xsOf(bars.averageVertices);
+      expect(xs.last, closeTo(geometry.xOf(chartToday), 1e-4));
+      for (final x in xs) {
+        final slot = (x - ChartMetrics.plotInsetStart) / geometry.slotWidth;
+        expect(slot - slot.floor(), closeTo(0.5, 1e-4));
+      }
+      final off = barsOf(
+        slotted(
+          [SeriesPlotSeries(data: data)],
+          startDay: start,
+          endDay: chartToday,
+        ),
+      );
+      expect(off.hasAverage, isFalse);
+    });
+
+    test('a line over months bridges an empty month (L69); adjacent months '
+        'are joined', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      final values = [for (var i = 0; i < months.length; i++) 50.0 + i];
+      SeriesPlotLine lineOf(List<int> days, List<double> values) =>
+          slotted(
+                [plain(days, values)],
+                startDay: yearFrom,
+                endDay: yearTo,
+                bucket: ChartBucket.month,
+                kind: ChartKind.line,
+              ).marks.single
+              as SeriesPlotLine;
+      expect(bridgesOf(lineOf(months, values)), 0);
+      final holed = [
+        for (var i = 0; i < months.length; i++)
+          if (i != 6) i,
+      ];
+      final line = lineOf(
+        [for (final i in holed) months[i]],
+        [for (final i in holed) values[i]],
+      );
+      expect(bridgesOf(line), 1);
+      // The marks stand at the slots' centres, the dots where they are apart.
+      expect(
+        xsOf(line.dots).first,
+        closeTo(ChartMetrics.plotInsetStart + (256.7 - insets) / 26, 1e-6),
+      );
+
+      // A missed week is a gap over weeks, where a daily line's 21-day
+      // spacing would join it.
+      final weeks = slotDays(weeksFrom, chartToday, ChartBucket.week);
+      final weekly = [
+        for (var i = 0; i < weeks.length; i++)
+          if (i != 5) weeks[i],
+      ];
+      final weekLine =
+          slotted(
+                [
+                  plain(weekly, [for (final _ in weekly) 3.0]),
+                ],
+                startDay: weeksFrom,
+                endDay: chartToday,
+                bucket: ChartBucket.week,
+                kind: ChartKind.line,
+              ).marks.single
+              as SeriesPlotLine;
+      expect(bridgesOf(weekLine), 1);
+    });
+
+    test('the read bucket: the slot under the finger, across empty slots at '
+        'the midpoint, clamped at both ends', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      // Jan–Apr and Sep–Dec 2026: December 2025 and May–August are empty.
+      final held = [
+        for (var i = 1; i < months.length; i++)
+          if (i < 5 || i > 8) months[i],
+      ];
+      final geometry = slotted(
+        [
+          plain(held, [for (final _ in held) 10.0]),
+        ],
+        startDay: yearFrom,
+        endDay: yearTo,
+        bucket: ChartBucket.month,
+      );
+      final slot = geometry.slotWidth;
+      double inside(int s, double at) =>
+          ChartMetrics.plotInsetStart + (s + at) * slot;
+      expect(geometry.dayNearest(inside(2, 0.1)), months[2]);
+      expect(geometry.dayNearest(inside(2, 0.9)), months[2]);
+      // April's centre is 4.5 slots in, September's 9.5: they meet at 7.
+      expect(geometry.dayNearest(inside(7, -0.01)), months[4]);
+      expect(geometry.dayNearest(inside(7, 0.01)), months[9]);
+      expect(geometry.dayNearest(-50), months[1]);
+      expect(geometry.dayNearest(0), months[1]);
+      expect(geometry.dayNearest(500), months[12]);
+    });
+
+    test('a daily line keeps time in proportion, whatever the week start', () {
+      final series = [year()];
+      final start = chartToday - 365;
+      final geometry = slotted(
+        series,
+        startDay: start,
+        endDay: chartToday,
+        kind: ChartKind.line,
+        weekStart: DateTime.sunday,
+      );
+      expect(geometry.slotted, isFalse);
+      expect(geometry.baseline, isNull);
+      expect(geometry.barGroupWidth, isNull);
+      final inner = 256.7 - insets;
+      for (final day in [start, start + 100, chartToday]) {
+        expect(
+          geometry.xOf(day),
+          ChartMetrics.plotInsetStart + (day - start) / 365 * inner,
+        );
+      }
+      expect(geometry.cursorBoxOf(chartToday), isNull);
+    });
+  });
+
   group('the date ladder (§3, L7)', () {
     setUpAll(() async {
       TestWidgetsFlutterBinding.ensureInitialized();
@@ -1214,5 +1888,161 @@ void main() {
         });
       }
     }
+
+    group('over weeks and months (bars.md §6)', () {
+      int dayOf(int year, int month, [int day = 1]) =>
+          chartDayOfDate(DateTime.utc(year, month, day));
+
+      List<String> bucketLabels({
+        required int startDay,
+        required int endDay,
+        required ChartBucket bucket,
+        required double width,
+        required double scale,
+      }) {
+        final series = [
+          plain([startDay], [1]),
+        ];
+        final geometry = SeriesPlotGeometry.build(
+          ChartKind.bar,
+          series: series,
+          fit: SeriesAxisFit.of(
+            series,
+            startDay: startDay,
+            endDay: endDay,
+            average: false,
+            fromZero: true,
+          ),
+          startDay: startDay,
+          endDay: endDay,
+          size: Size(width, ChartMetrics.plotHeight),
+          average: false,
+          bucket: bucket,
+        );
+        return [
+          for (final label in chartDateLabels(
+            startDay: startDay,
+            endDay: endDay,
+            width: width,
+            xOf: geometry.xOf,
+            measure: (text) {
+              final painter = TextPainter(
+                text: TextSpan(text: text, style: style),
+                textScaler: TextScaler.linear(scale),
+                textDirection: TextDirection.ltr,
+                maxLines: 1,
+              )..layout();
+              final measured = painter.width;
+              painter.dispose();
+              return measured;
+            },
+            month: (day) => DateFormat.MMM('en').format(chartDateOfDay(day)),
+            monthDay: (day) =>
+                DateFormat.MMMd('en').format(chartDateOfDay(day)),
+            bucket: bucket,
+          ))
+            label.text,
+        ];
+      }
+
+      test('a thirteen-month year names what the daily 1Y row names, '
+          'under its bars', () {
+        final from = dayOf(2025, 12);
+        final to = dayOf(2026, 12, 31);
+        List<String> at(double scale) => bucketLabels(
+          startDay: from,
+          endDay: to,
+          bucket: ChartBucket.month,
+          width: widths[scale]!,
+          scale: scale,
+        );
+        expect(at(1.0), ['2026', 'Mar', 'May', 'Jul', 'Sep', 'Nov']);
+        expect(at(1.3), ['2026', 'Apr', 'Jul', 'Oct']);
+        expect(at(2.0), ['2026', 'Jul']);
+      });
+
+      test('fifteen months read 2026 Apr Jul Oct 2027 at 1.0, 2026 Jul 2027 '
+          'at 2.0', () {
+        final from = dayOf(2025, 12);
+        final to = dayOf(2027, 2, 28);
+        expect(
+          bucketLabels(
+            startDay: from,
+            endDay: to,
+            bucket: ChartBucket.month,
+            width: 239.6,
+            scale: 1.0,
+          ),
+          ['2026', 'Apr', 'Jul', 'Oct', '2027'],
+        );
+        expect(
+          bucketLabels(
+            startDay: from,
+            endDay: to,
+            bucket: ChartBucket.month,
+            width: 207.2,
+            scale: 2.0,
+          ),
+          ['2026', 'Jul', '2027'],
+        );
+      });
+
+      test('fourteen weeks read Oct Nov Dec at every scale', () {
+        for (final (scale, width) in [
+          (1.0, 256.2),
+          (1.3, 252.3),
+          (2.0, 208.5),
+        ]) {
+          expect(
+            bucketLabels(
+              startDay: dayOf(2026, 9, 7),
+              endDay: chartToday,
+              bucket: ChartBucket.week,
+              width: width,
+              scale: scale,
+            ),
+            ['Oct', 'Nov', 'Dec'],
+            reason: '$scale',
+          );
+        }
+      });
+
+      test('five weeks name each week by its first day, the first with its '
+          'month, the week of a 1st by the month', () {
+        expect(
+          bucketLabels(
+            startDay: dayOf(2026, 11, 9),
+            endDay: chartToday,
+            bucket: ChartBucket.week,
+            width: widths[1.0]!,
+            scale: 1.0,
+          ),
+          ['Nov 9', '16', '23', 'Dec', '7'],
+        );
+      });
+
+      test('a window of one bucket names its slot', () {
+        expect(
+          bucketLabels(
+            startDay: dayOf(2026, 12),
+            endDay: dayOf(2026, 12, 31),
+            bucket: ChartBucket.month,
+            width: widths[1.0]!,
+            scale: 1.0,
+          ),
+          ['Dec'],
+        );
+        expect(
+          bucketLabels(
+            startDay: dayOf(2026, 12, 7),
+            endDay: chartToday,
+            bucket: ChartBucket.week,
+            width: widths[1.0]!,
+            scale: 1.0,
+          ),
+          ['Dec 7'],
+        );
+      });
+    });
   });
 }

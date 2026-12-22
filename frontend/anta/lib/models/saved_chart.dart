@@ -12,10 +12,18 @@ import '../utils/note_chart_dates.dart';
 /// are frozen and values are only ever appended
 /// (`docs/note-charts-roadmap.md` §4.1).
 ///
-/// One kind today (S): a second one is a new name here and a new geometry
-/// builder, and an unknown name decodes unreadable, so a build that has no
-/// builder for it draws nothing rather than a line through the wrong shape.
-enum ChartKind { line }
+/// Each kind is a name here and a geometry builder (S); an unknown name
+/// decodes unreadable, so a build that has no builder for it draws nothing
+/// rather than a line through the wrong shape (§14 DE).
+enum ChartKind {
+  line,
+
+  /// Bars standing on zero, side by side per bucket in the chart's order
+  /// (§14 DC): a bar's length is its value, so a total — a week's distance,
+  /// a month's spending — reads as an amount, which a line between two
+  /// totals does not say.
+  bar,
+}
 
 /// How a series finds its value on a line, as a check's number reader does:
 /// by the label beside it, or by a custom pattern.

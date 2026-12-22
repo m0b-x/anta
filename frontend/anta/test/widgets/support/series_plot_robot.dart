@@ -179,6 +179,9 @@ Widget chartHarness({
   double textScale = 1.0,
   SeriesPlotWords? words,
   String semanticsLabel = 'chart',
+  ChartKind kind = ChartKind.line,
+  ChartBucket bucket = ChartBucket.day,
+  int weekStart = DateTime.monday,
 }) {
   final end = endDay ?? chartToday;
   final theme = dark ? AppTheme.dark() : AppTheme.light();
@@ -232,6 +235,9 @@ Widget chartHarness({
                         words: kitWords,
                         cursor: cursor,
                         semanticsLabel: semanticsLabel,
+                        kind: kind,
+                        bucket: bucket,
+                        weekStart: weekStart,
                         average: average,
                         loading: loading,
                         message: message,

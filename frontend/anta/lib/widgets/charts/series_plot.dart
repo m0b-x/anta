@@ -7,7 +7,7 @@ import '../../constants/chart_metrics.dart';
 import '../../constants/form_metrics.dart';
 import '../../constants/row_metrics.dart';
 import '../../constants/semantics_ids.dart';
-import '../../models/saved_chart.dart' show ChartKind;
+import '../../models/saved_chart.dart' show ChartBucket, ChartKind;
 import 'series_plot_geometry.dart';
 import 'series_plot_painters.dart';
 import 'series_plot_words.dart';
@@ -46,6 +46,8 @@ class SeriesPlot extends StatefulWidget {
     required this.cursor,
     required this.semanticsLabel,
     this.kind = ChartKind.line,
+    this.bucket = ChartBucket.day,
+    this.weekStart = DateTime.monday,
     this.average = true,
     this.loading = false,
     this.message,
@@ -72,7 +74,14 @@ class SeriesPlot extends StatefulWidget {
 
   final ChartKind kind;
 
-  /// The 7-day average as the hero line (L1).
+  /// What one value of [series] stands for: a slot on x each (§14.2), a
+  /// week starting on [weekStart] (a `DateTime` weekday, the calendar's).
+  /// [startDay] and [endDay] are then whole buckets' days.
+  final ChartBucket bucket;
+  final int weekStart;
+
+  /// The 7-day average as the hero line (L1); a daily chart's only (DB), so
+  /// it is drawn under no bucket whatever the chart keeps.
   final bool average;
 
   /// Data on its way: a spinner in the plot's box and nothing else.
@@ -118,6 +127,8 @@ class _SeriesPlotState extends State<SeriesPlot> {
         a.endDay != b.endDay ||
         a.average != b.average ||
         a.kind != b.kind ||
+        a.bucket != b.bucket ||
+        a.weekStart != b.weekStart ||
         a.series.length != b.series.length) {
       return false;
     }
@@ -131,11 +142,15 @@ class _SeriesPlotState extends State<SeriesPlot> {
     return true;
   }
 
+  /// The 7-day average where it is drawn: on a daily chart (DB).
+  bool get _average => widget.average && widget.bucket == ChartBucket.day;
+
   SeriesAxisFit get _currentFit => _fit ??= SeriesAxisFit.of(
     widget.series,
     startDay: widget.startDay,
     endDay: widget.endDay,
-    average: widget.average,
+    average: _average,
+    fromZero: SeriesPlotGeometry.fitsFromZero(widget.kind),
   );
 
   SeriesPlotGeometry _geometryFor(Size size, double devicePixelRatio) {
@@ -154,7 +169,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
       startDay: widget.startDay,
       endDay: widget.endDay,
       size: size,
-      average: widget.average,
+      average: _average,
+      bucket: widget.bucket,
+      weekStart: widget.weekStart,
       devicePixelRatio: devicePixelRatio,
     );
     // A day read on the old geometry — a rotation, a refold — may not
@@ -270,8 +287,8 @@ class _SeriesPlotState extends State<SeriesPlot> {
           final dates = <Widget>[];
           if (geometry != null) {
             final goalYs = <double>[];
-            for (var i = 0; i < geometry.lines.length; i++) {
-              final line = geometry.lines[i];
+            for (var i = 0; i < geometry.marks.length; i++) {
+              final line = geometry.marks[i];
               final y = line.goalY;
               final goal = line.series.goal;
               if (y == null || goal == null) continue;
@@ -318,6 +335,8 @@ class _SeriesPlotState extends State<SeriesPlot> {
               measure: measure,
               month: widget.words.month,
               monthDay: widget.words.monthDay,
+              bucket: widget.bucket,
+              weekStart: widget.weekStart,
             )) {
               dates.add(
                 Positioned(

@@ -96,7 +96,7 @@ void main() {
 
   group('the stored names', () {
     test('every enum keeps its frozen names in order', () {
-      expect(ChartKind.values.map((e) => e.name), ['line']);
+      expect(ChartKind.values.map((e) => e.name), ['line', 'bar']);
       expect(ChartSeriesMode.values.map((e) => e.name), ['label', 'pattern']);
       expect(ChartFold.values.map((e) => e.name), [
         'last',
@@ -496,6 +496,17 @@ void main() {
             .replaceFirst('"v":1', '"v":2')
             .replaceFirst('"average":true,', '"average":true,"bucket":"week",'),
       );
+    });
+
+    test('a bar chart round-trips; a daily one is written at v 1', () {
+      for (final bucket in ChartBucket.values) {
+        final chart = full.copyWith(kind: ChartKind.bar, bucket: bucket);
+        expect(roundTrip(chart), chart);
+        expect(roundTrip(chart).kind, ChartKind.bar);
+        final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+        expect(json['kind'], 'bar');
+        expect(json['v'], bucket == ChartBucket.day ? 1 : 2, reason: '$bucket');
+      }
     });
 
     test('a v 2 payload without a bucket reads as daily', () {

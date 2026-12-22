@@ -202,6 +202,45 @@ abstract final class ChartMetrics {
   /// of the days that row names.
   static const int allRangeMinDays = 13;
 
+  // ── Bars and buckets (`docs/note-charts-specs/bars.md`) ────────────────
+
+  /// A bucket's bars' share of its slot (L59): the rest is the air that
+  /// keeps two buckets apart, where bars filling the slot fuse into an area.
+  static const double barGroupShare = 0.7;
+
+  /// The widest bar: wider, one month of three reads as a block.
+  static const double barMaxWidth = 24;
+
+  /// The narrowest bar; under it a series draws its dense form, one column
+  /// a pixel (DD, L67).
+  static const double barMinWidth = 2;
+
+  /// Between two bars of one bucket.
+  static const double barInnerGap = 1;
+
+  /// A bar's far corners; the corners on the baseline stay square.
+  static const double barCornerRadius = 2;
+
+  /// A later bar's dashed outline (L63).
+  static const double laterBarStroke = 1.5;
+
+  /// Under this width a later bar has no room for a hollow and is one
+  /// dashed stroke up its centre.
+  static const double laterBarMinHollow = 5;
+
+  /// The zero line bars stand on, in place of zero's gridline (L61).
+  static const double baselineWidth = 1;
+
+  /// The card's ground each side of a line drawn over bars (L66), so a line
+  /// in a bar's own ink still reads over it.
+  static const double lineCasing = 1.5;
+
+  /// Between the read bucket's bars and the cursor's box (L65), the box's
+  /// least width — one narrow bar, the dense form — and its corner.
+  static const double barCursorPad = 2;
+  static const double barCursorMinWidth = 8;
+  static const double barCursorRadius = 4;
+
   /// The text scale the readout's large number stops following (L15): at
   /// 2.0 it would take the card.
   static const double readoutMaxTextScale = 1.3;
