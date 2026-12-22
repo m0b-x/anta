@@ -89,6 +89,7 @@ void main() {
     bool average = true,
     ChartKind kind = ChartKind.line,
     ChartBucket bucket = ChartBucket.day,
+    int weekStart = DateTime.monday,
   }) async {
     await tester.pumpWidget(
       chartHarness(
@@ -105,6 +106,7 @@ void main() {
         semanticsLabel: semanticsLabel,
         kind: kind,
         bucket: bucket,
+        weekStart: weekStart,
       ),
     );
     // Past the theme's cross-fade, so a switch is drawn in its new inks.
@@ -622,6 +624,7 @@ void main() {
       int? endDay,
       ChartBucket bucket = ChartBucket.month,
       bool average = false,
+      int weekStart = DateTime.monday,
     }) => pumpChart(
       tester,
       series: series,
@@ -630,6 +633,7 @@ void main() {
       kind: ChartKind.bar,
       bucket: bucket,
       average: average,
+      weekStart: weekStart,
     );
 
     SeriesCursorPainter cursorPainterOf(SeriesPlotRobot robot) =>
@@ -737,6 +741,129 @@ void main() {
       expect(identical(buckets.fit, bars.fit), isFalse);
       expect(buckets.bucket, ChartBucket.month);
       expect(buckets.slotCount, 13);
+    });
+
+    testWidgets('a week-start change keeps a daily plot\'s geometry and read '
+        'day, and rebuilds a weekly one\'s', (tester) async {
+      phone(tester);
+      final daily = [SeriesPlotSeries(data: weightYear())];
+      var robot = await pumpBars(
+        tester,
+        daily,
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        bucket: ChartBucket.day,
+      );
+      final days = plotPainter(robot).geometry;
+      await robot.tapAt(0.5);
+      final read = cursor.value;
+      expect(read, isNotNull);
+      robot = await pumpBars(
+        tester,
+        daily,
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        bucket: ChartBucket.day,
+        weekStart: DateTime.sunday,
+      );
+      await tester.pump();
+      expect(identical(plotPainter(robot).geometry, days), isTrue);
+      expect(cursor.value, read);
+
+      final weekFrom = dayOf(2026, 9, 6);
+      final weeks = [for (var d = weekFrom; d <= chartToday; d += 7) d];
+      final weekly = [
+        SeriesPlotSeries(
+          data: chartSeriesOf(weeks, [for (final _ in weeks) 5.0]),
+        ),
+      ];
+      robot = await pumpBars(
+        tester,
+        weekly,
+        startDay: weekFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+        weekStart: DateTime.sunday,
+      );
+      final sundays = plotPainter(robot).geometry;
+      await robot.tapAt(0.5);
+      expect(cursor.value, isNotNull);
+      robot = await pumpBars(
+        tester,
+        weekly,
+        startDay: weekFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+      );
+      await tester.pump();
+      final mondays = plotPainter(robot).geometry;
+      expect(identical(mondays, sundays), isFalse);
+      expect(mondays.weekStart, DateTime.monday);
+      expect(cursor.value, isNull);
+    });
+
+    testWidgets('a goal of exactly 0 takes zero\'s gridline: its flagged "0" '
+        'stands on the baseline in the gutter', (tester) async {
+      phone(tester);
+      final robot = await pumpBars(tester, [monthly(goal: 0)]);
+      final geometry = plotPainter(robot).geometry;
+      expect(geometry.fit.goals.single, SeriesGoalPlace.inReach);
+      expect(geometry.fit.ticks, isNot(contains(0)));
+      final goalY = geometry.marks.single.goalY!;
+      expect(goalY, closeTo(geometry.baseline!.getBounds().center.dy, 0.5));
+      final flag = find.byIcon(Icons.flag_rounded);
+      expect(flag, findsOneWidget);
+      final zero = find.text('0');
+      expect(zero, findsOneWidget);
+      // The label's row is centred on the goal's line.
+      final plotTop = robot.plotRect.top;
+      expect(tester.getCenter(zero).dy - plotTop, closeTo(goalY, 1));
+    });
+
+    testWidgets('the dense form\'s lines take the measured alpha under the '
+        'average, full ink without it; one series\' fill is full ink', (
+      tester,
+    ) async {
+      phone(tester);
+      final four = [
+        for (var s = 0; s < 4; s++)
+          SeriesPlotSeries(
+            data: weightYear(seed: 3 + s),
+            slot: s,
+          ),
+      ];
+      for (final (series, average, alpha) in [
+        (four, true, ChartMetrics.measuredUnderAlpha),
+        (four, false, 1.0),
+        ([four.first], true, 1.0),
+      ]) {
+        final robot = await pumpBars(
+          tester,
+          series,
+          startDay: chartToday - 365,
+          endDay: chartToday,
+          bucket: ChartBucket.day,
+          average: average,
+        );
+        final plot = plotPainter(robot);
+        final canvas = _RecordingCanvas();
+        plot.paint(canvas, plot.geometry.size);
+        final reason = '${series.length} series, average $average';
+        for (final marks in plot.geometry.marks.cast<SeriesPlotBars>()) {
+          expect(marks.dense, isTrue, reason: reason);
+          final at = canvas.arguments.indexWhere(
+            (arguments) => identical(arguments.first, marks.bars),
+          );
+          final paint = canvas.arguments[at][1]! as Paint;
+          expect(
+            paint.color,
+            isSameColorAs(
+              plot.inks.of(marks.series.slot).withValues(alpha: alpha),
+            ),
+            reason: reason,
+          );
+        }
+      }
     });
 
     testWidgets('paint draws at most six calls a series, with paints made '

@@ -221,7 +221,8 @@ List<ChartDateLabel> chartDateLabels({
     placed = [];
     var fits = true;
     var lastEnd = double.negativeInfinity;
-    for (final (day, text) in _candidates(
+    var lastBare = false;
+    for (final (day, text, bare) in _candidates(
       row,
       startDay,
       endDay,
@@ -237,9 +238,19 @@ List<ChartDateLabel> chartDateLabels({
       if (left < lastEnd + ChartMetrics.axisLabelMinGap) {
         fits = false;
         if (!last) break;
-        continue;
+        // A label that names a month takes the place of a bare day number
+        // it would touch, when the label before that leaves it room: "Nov 9
+        // 23 7" named no December.
+        if (bare || !lastBare) continue;
+        final before = placed.length < 2 ? null : placed[placed.length - 2];
+        final beforeEnd = before == null
+            ? double.negativeInfinity
+            : before.left + before.width;
+        if (left < beforeEnd + ChartMetrics.axisLabelMinGap) continue;
+        placed.removeLast();
       }
       lastEnd = left + textWidth;
+      lastBare = bare;
       placed.add((day: day, text: text, left: left, width: textWidth));
     }
     if (fits) break;
@@ -256,8 +267,9 @@ enum _DateRow { days, weeks, months, years }
 /// that day's month with it: "15 22 Dec 8" left the first two in no month.
 /// A row of weeks offers every week by its first day, the week that holds
 /// a month's 1st by the month; its second step keeps those and every
-/// second week from the first.
-List<(int, String)> _candidates(
+/// second week from the first. Each says whether it is a bare day number,
+/// one that names no month.
+List<(int, String, bool)> _candidates(
   _DateRow row,
   int startDay,
   int endDay,
@@ -266,7 +278,7 @@ List<(int, String)> _candidates(
   String Function(int day) monthDay,
   int weekStart,
 ) {
-  final out = <(int, String)>[];
+  final out = <(int, String, bool)>[];
   final first = chartDateOfDay(startDay);
   final last = chartDateOfDay(endDay);
   String monthOrYear(int day, DateTime date) =>
@@ -294,13 +306,15 @@ List<(int, String)> _candidates(
         out.add((
           firstOfMonth,
           monthOrYear(firstOfMonth, chartDateOfDay(firstOfMonth)),
+          false,
         ));
       } else if (step == 1 || index.isEven) {
         final day = math.max(week, startDay);
-        out.add((
-          day,
-          out.isEmpty ? monthDay(day) : '${chartDateOfDay(day).day}',
-        ));
+        out.add(
+          out.isEmpty
+              ? (day, monthDay(day), false)
+              : (day, '${chartDateOfDay(day).day}', true),
+        );
       }
     }
   } else if (row == _DateRow.days) {
@@ -308,10 +322,14 @@ List<(int, String)> _candidates(
       final date = chartDateOfDay(day);
       final dayOfMonth = date.day;
       if (dayOfMonth == 1) {
-        out.add((day, monthOrYear(day, date)));
+        out.add((day, monthOrYear(day, date), false));
       } else if (step == 1 && const [8, 15, 22].contains(dayOfMonth) ||
           step == 2 && dayOfMonth == 15) {
-        out.add((day, out.isEmpty ? monthDay(day) : '$dayOfMonth'));
+        out.add(
+          out.isEmpty
+              ? (day, monthDay(day), false)
+              : (day, '$dayOfMonth', true),
+        );
       }
     }
   } else if (row == _DateRow.months) {
@@ -321,7 +339,7 @@ List<(int, String)> _candidates(
     while (!date.isAfter(last)) {
       if ((date.month - 1) % step == 0) {
         final day = chartDayOfDate(date);
-        out.add((day, monthOrYear(day, date)));
+        out.add((day, monthOrYear(day, date), false));
       }
       date = DateTime.utc(date.year, date.month + 1);
     }
@@ -331,7 +349,7 @@ List<(int, String)> _candidates(
         : first.year + 1;
     for (var year = from; year <= last.year; year++) {
       if (year % step == 0) {
-        out.add((chartDayOfDate(DateTime.utc(year)), '$year'));
+        out.add((chartDayOfDate(DateTime.utc(year)), '$year', false));
       }
     }
   }

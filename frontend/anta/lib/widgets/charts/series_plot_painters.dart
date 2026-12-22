@@ -207,7 +207,9 @@ final class _LinePaints implements _SeriesPaints {
 
 /// A bar chart's paints (`bars.md` §2): at most six draw calls a series —
 /// the bars, the later bars, the goal and the average each over its casing
-/// of the card's ground (§11).
+/// of the card's ground (§11). The dense form's lines under the average
+/// take the measured line's alpha, as a line chart's do (L2): at full ink
+/// four of them would stand level with the line they sit under.
 final class _BarPaints implements _SeriesPaints {
   _BarPaints(Color ink, Color ground, this.bars, SeriesPlotGeometry geometry)
     : body = bars.stroked
@@ -216,7 +218,9 @@ final class _BarPaints implements _SeriesPaints {
               ..strokeCap = StrokeCap.round
               ..strokeJoin = StrokeJoin.round
               ..strokeWidth = ChartMetrics.measuredLineWidth
-              ..color = ink)
+              ..color = geometry.average
+                  ? ink.withValues(alpha: ChartMetrics.measuredUnderAlpha)
+                  : ink)
           : (Paint()..color = ink),
       later = Paint()
         ..style = PaintingStyle.stroke

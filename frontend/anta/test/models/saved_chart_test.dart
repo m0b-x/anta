@@ -480,6 +480,23 @@ void main() {
       }
     });
 
+    test('the average is drawn on a day alone, and its choice survives a '
+        'bucket (DB)', () {
+      for (final average in [true, false]) {
+        final daily = full.copyWith(average: average);
+        expect(daily.drawsAverage, average);
+        for (final bucket in [ChartBucket.week, ChartBucket.month]) {
+          final bucketed = daily.copyWith(bucket: bucket);
+          expect(bucketed.drawsAverage, isFalse, reason: '$bucket');
+          expect(bucketed.average, average, reason: '$bucket');
+          expect(
+            bucketed.copyWith(bucket: ChartBucket.day).drawsAverage,
+            average,
+          );
+        }
+      }
+    });
+
     test('a daily chart encodes to the bytes it did before the field', () {
       const before =
           '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1","n2"],'

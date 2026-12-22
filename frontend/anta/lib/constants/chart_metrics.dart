@@ -218,6 +218,12 @@ abstract final class ChartMetrics {
   /// Between two bars of one bucket.
   static const double barInnerGap = 1;
 
+  /// The least air between two buckets' groups where the share gives bars
+  /// under [barMinWidth]: the group then grows past its share, bars of
+  /// [barMinWidth] each, until this is all that is left — so a goal that
+  /// narrows the plot never turns a month of bars into lines.
+  static const double barGroupMinGap = 1;
+
   /// A bar's far corners; the corners on the baseline stay square.
   static const double barCornerRadius = 2;
 

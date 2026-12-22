@@ -300,6 +300,12 @@ class SavedChart extends Equatable {
   /// drawing and editing it.
   int get writtenVersion => bucket == ChartBucket.day ? 1 : 2;
 
+  /// Whether the 7-day average is drawn and read: a daily chart's only
+  /// (§14 DB). [average] survives a bucket, so the choice returns with Day;
+  /// the plot and the readout both ask here, so neither names an average
+  /// the other does not draw.
+  bool get drawsAverage => average && bucket == ChartBucket.day;
+
   /// The range a chart opens on when its stored one is absent or unknown.
   static const ChartRange defaultRange = ChartRange.m3;
 

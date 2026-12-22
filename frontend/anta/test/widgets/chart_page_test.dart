@@ -541,6 +541,36 @@ void main() {
     );
   });
 
+  testWidgets('a weekly chart with the average stored on names no average '
+      'while reading, as its plot draws none (§14 DB)', (tester) async {
+    final robot = ChartPageRobot(tester);
+    final weekly = chart.copyWith(
+      range: ChartRange.m3,
+      bucket: ChartBucket.week,
+    );
+    expect(weekly.average, isTrue);
+    final weeks = [
+      for (var d = chartToday - 12 * 7; d <= chartToday; d += 7) d,
+    ];
+    final data = chartDataOf(
+      [
+        chartSeriesOf(weeks, [for (var i = 0; i < weeks.length; i++) 93.0 - i]),
+      ],
+      bucket: ChartBucket.week,
+      weekStart: DateTime.sunday,
+    );
+    await open(tester, state: readyOf(weekly, data));
+
+    expect(tester.widget<SeriesPlot>(find.byType(SeriesPlot)).average, isFalse);
+    expect(
+      tester.widget<SeriesReadout>(find.byType(SeriesReadout)).average,
+      isFalse,
+    );
+    await robot.readAt(0.5);
+    expect(robot.closeReading, findsOneWidget);
+    expect(find.textContaining('7-day average'), findsNothing);
+  });
+
   group('values after today (record §13)', () {
     final measured = chartSeriesOf(
       [chartToday - 9, chartToday - 2, chartToday],

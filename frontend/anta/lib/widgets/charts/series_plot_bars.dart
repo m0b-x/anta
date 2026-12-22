@@ -111,7 +111,10 @@ SeriesPlotGeometry _barGeometry({
   final zeroY = baselineTop + baselineHeight / 2;
 
   // One width for every bar (`bars.md` §3): rounded once to whole device
-  // pixels, so no bar is a pixel wider than its neighbour.
+  // pixels, so no bar is a pixel wider than its neighbour. Where the share
+  // gives less than the least width, bars of the least width stand while
+  // their group leaves [ChartMetrics.barGroupMinGap] of the slot: bars
+  // before lines.
   final count = series.length;
   final raw = math.min(
     ChartMetrics.barMaxWidth,
@@ -119,10 +122,19 @@ SeriesPlotGeometry _barGeometry({
             (count - 1) * ChartMetrics.barInnerGap) /
         count,
   );
-  final dense = !(raw >= ChartMetrics.barMinWidth);
+  final shared = raw >= ChartMetrics.barMinWidth;
+  final dense =
+      !shared &&
+      !(count * ChartMetrics.barMinWidth +
+              (count - 1) * ChartMetrics.barInnerGap <=
+          frame.slotWidth - ChartMetrics.barGroupMinGap);
   final width = dense
       ? 0.0
-      : math.max(1.0, (raw * devicePixelRatio).roundToDouble()) /
+      : math.max(
+              1.0,
+              ((shared ? raw : ChartMetrics.barMinWidth) * devicePixelRatio)
+                  .roundToDouble(),
+            ) /
             devicePixelRatio;
   final group = dense
       ? 0.0
@@ -199,10 +211,10 @@ SeriesPlotBars _barsOf(
   if (width > 0) {
     for (var i = from; i < to; i++) {
       final value = data.values[i];
-      if (!value.isFinite) continue;
-      final top = geometry.yOf(value);
-      // A zero has no length to stand.
-      if (!(top < zeroY)) continue;
+      // A zero has no length to stand; the baseline's snapped centre is no
+      // test of it, since it may stand half a pixel off zero's y.
+      if (!value.isFinite || !(value > 0)) continue;
+      final top = math.min(geometry.yOf(value), zeroY);
       final left = geometry.snap(
         geometry.xOf(data.days[i]) -
             group / 2 +
@@ -307,10 +319,12 @@ void _laterBar(Path into, double left, double top, double right, double zeroY) {
 
 /// The dense form (DD, L67): per plot column — one logical pixel — the
 /// highest value of the days whose slot centre falls in it, one walk of the
-/// window. One series fills its columns from the baseline, adjacent ones
-/// merged into one outline; several draw a line through the columns' tops,
-/// split where the series is (L4). The later columns are the later line's
-/// (L68), from the last measured column on.
+/// window. One series fills its columns from the baseline as one outline
+/// per run; an empty column between two filled ones takes the lower of
+/// their heights, so a missing day never shows as a seam that comes and
+/// goes with where it lands. Several draw a line through the columns' tops.
+/// Both break where the series is split (L4). The later columns are the
+/// later line's (L68), from the last measured column on.
 void _denseOf(
   SeriesPlotGeometry geometry,
   ChartSeriesData data, {
@@ -327,13 +341,25 @@ void _denseOf(
   final spacing = seriesGapSpacing(data);
   int? runEnd;
   double? previousX;
+  double? previousY;
   int? previousDay;
 
   void column(int column, double value, int firstDay, int lastDay) {
     final y = geometry.yOf(value);
     final x = column + 0.5;
+    final splits =
+        previousX != null &&
+        firstDay - previousDay! > spacing &&
+        x - previousX! >= ChartMetrics.gapMinWidth;
     if (filled) {
-      if (runEnd == column) {
+      if (runEnd != null && !splits) {
+        if (runEnd! < column) {
+          // y grows downwards: the lower height is the larger y.
+          final bridge = math.max(previousY!, y);
+          into
+            ..lineTo(runEnd!.toDouble(), bridge)
+            ..lineTo(column.toDouble(), bridge);
+        }
         into.lineTo(column.toDouble(), y);
       } else {
         if (runEnd != null) {
@@ -348,10 +374,6 @@ void _denseOf(
       into.lineTo(column + 1.0, y);
       runEnd = column + 1;
     } else {
-      final splits =
-          previousX != null &&
-          firstDay - previousDay! > spacing &&
-          x - previousX! >= ChartMetrics.gapMinWidth;
       if (previousX == null || splits) {
         into.moveTo(x, y);
       } else {
@@ -359,6 +381,7 @@ void _denseOf(
       }
     }
     previousX = x;
+    previousY = y;
     previousDay = lastDay;
     vertices.addAll([x, y]);
   }

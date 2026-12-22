@@ -121,14 +121,15 @@ class _SeriesPlotState extends State<SeriesPlot> {
   }
 
   /// Whether the axis of [a] and [b] is the same: the data by identity,
-  /// the goals, slots, range and options by value.
+  /// the goals, slots, range and options by value. The week start moves
+  /// only a week's slots, so it counts under [ChartBucket.week] alone.
   static bool _sameFit(SeriesPlot a, SeriesPlot b) {
     if (a.startDay != b.startDay ||
         a.endDay != b.endDay ||
         a.average != b.average ||
         a.kind != b.kind ||
         a.bucket != b.bucket ||
-        a.weekStart != b.weekStart ||
+        a.bucket == ChartBucket.week && a.weekStart != b.weekStart ||
         a.series.length != b.series.length) {
       return false;
     }

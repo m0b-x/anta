@@ -185,60 +185,80 @@ void main() {
           d,
     ];
 
+    Future<void> monthlyBars(WidgetTester tester, GoldenCell cell) => shootBars(
+      tester,
+      cell,
+      'series_plot_bars_months',
+      series: [
+        SeriesPlotSeries(
+          data: chartSeriesOf(
+            months,
+            amounts(months.length, low: 800, high: 1500),
+            laterFrom: 13,
+          ),
+          name: 'Spending',
+          goal: 1200,
+        ),
+      ],
+      startDay: months.first,
+      endDay: dayOf(2027, 2, 28),
+      bucket: ChartBucket.month,
+    );
+
+    Future<void> weeklyBars(WidgetTester tester, GoldenCell cell) => shootBars(
+      tester,
+      cell,
+      'series_plot_bars_weeks',
+      series: [
+        SeriesPlotSeries(
+          data: chartSeriesOf(weeks, amounts(weeks.length, low: 10, high: 42)),
+          name: 'Run',
+        ),
+        SeriesPlotSeries(
+          data: chartSeriesOf(
+            weeks,
+            amounts(weeks.length, seed: 9, low: 4, high: 30),
+          ),
+          name: 'Bike',
+          slot: 1,
+        ),
+      ],
+      startDay: weeksFrom,
+      endDay: chartToday,
+      bucket: ChartBucket.week,
+      reading: weeks[8],
+    );
+
+    // The wide phone at 1.0, in Romanian: the slots at their widest.
+    const wide = GoldenCell(
+      dark: false,
+      locale: Locale('ro'),
+      textScale: 1.0,
+      size: Size(412, 915),
+    );
+    testWidgets('monthly bars with a goal and two later, ${wide.label}', (
+      tester,
+    ) async {
+      await monthlyBars(tester, wide);
+    });
+
+    testWidgets('weekly bars of two series with a week read, ${wide.label}', (
+      tester,
+    ) async {
+      await weeklyBars(tester, wide);
+    });
+
     for (final cell in goldenCells.where((cell) => cell.size.width == 360)) {
       testWidgets('monthly bars with a goal and two later, ${cell.label}', (
         tester,
       ) async {
-        await shootBars(
-          tester,
-          cell,
-          'series_plot_bars_months',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                months,
-                amounts(months.length, low: 800, high: 1500),
-                laterFrom: 13,
-              ),
-              name: 'Spending',
-              goal: 1200,
-            ),
-          ],
-          startDay: months.first,
-          endDay: dayOf(2027, 2, 28),
-          bucket: ChartBucket.month,
-        );
+        await monthlyBars(tester, cell);
       });
 
       testWidgets('weekly bars of two series with a week read, ${cell.label}', (
         tester,
       ) async {
-        await shootBars(
-          tester,
-          cell,
-          'series_plot_bars_weeks',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                weeks,
-                amounts(weeks.length, low: 10, high: 42),
-              ),
-              name: 'Run',
-            ),
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                weeks,
-                amounts(weeks.length, seed: 9, low: 4, high: 30),
-              ),
-              name: 'Bike',
-              slot: 1,
-            ),
-          ],
-          startDay: weeksFrom,
-          endDay: chartToday,
-          bucket: ChartBucket.week,
-          reading: weeks[8],
-        );
+        await weeklyBars(tester, cell);
       });
 
       testWidgets('daily bars of a month with the average and a goal, '
