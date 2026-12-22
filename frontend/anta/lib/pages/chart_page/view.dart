@@ -12,8 +12,8 @@ typedef _PlotMessage = ({
 /// A row under the card naming a problem; each one opens the setup.
 typedef _Notice = ({String label, String identifier});
 
-/// One item of Values' flat index: a month's label with its count, or a day
-/// with its place in the month's card.
+/// One item of Values' flat index: a month's label — a year's over weeks
+/// or months — with its count, or a day with its place in that card.
 typedef _ValuesEntry = ({
   bool header,
   int day,
@@ -48,10 +48,17 @@ final class _ChartView {
     required this.canStepBack,
     required this.canStepForward,
     required this.restingDays,
-  }) : words = chartWordsOf(l10n),
+  }) : weekStart = data?.weekStart ?? DateTime.monday,
+       words = chartWordsOf(
+         l10n,
+         bucket: chart.bucket,
+         today: today,
+         weekStart: data?.weekStart ?? DateTime.monday,
+       ),
        dayLabel = DateFormat('EEE d', l10n.localeName),
        fullDate = DateFormat.yMMMMEEEEd(l10n.localeName),
-       monthLabel = DateFormat.yMMMM(l10n.localeName);
+       monthLabel = DateFormat.yMMMM(l10n.localeName),
+       yearLabel = DateFormat.y(l10n.localeName);
 
   final ChartState state;
   final AppLocalizations l10n;
@@ -97,6 +104,11 @@ final class _ChartView {
   final DateFormat dayLabel;
   final DateFormat fullDate;
   final DateFormat monthLabel;
+  final DateFormat yearLabel;
+
+  /// The read's first day of the week, which a week's name ends by: Monday
+  /// while nothing was read.
+  final int weekStart;
 
   /// The chart whose read is drawn: [state]'s own, except while a refold
   /// keeps a read made under an earlier definition. The page's title reads
@@ -273,16 +285,22 @@ final class _ChartView {
       loading: false,
       message: _messageOf(chart, data, shown, l10n),
       notices: notices,
-      values: _valuesOf(shown, windows),
+      values: _valuesOf(shown, windows, chart.bucket),
       sentence: seriesPlotSentence(
         series: shown,
         facts: shownFacts,
-        words: chartWordsOf(l10n),
+        words: chartWordsOf(
+          l10n,
+          bucket: chart.bucket,
+          today: today,
+          weekStart: data.weekStart,
+        ),
         speech: chartSpeechOf(
           l10n,
           range == ChartRange.custom
               ? windowSpoken
               : chartRangeSpoken(l10n, range),
+          bucket: chart.bucket,
         ),
         later: [
           for (final (at, one) in shown.indexed)
@@ -402,13 +420,16 @@ final class _ChartView {
 
   /// Values' flat index: the days the plot draws with a value in any
   /// series — the later ones too, as the plot draws them (CM) — newest
-  /// first, each month under its label with its count (L21). [windows] is
-  /// per series the window's first index and the index past its last.
-  /// Built once per data and range, so the list builds a row by index and
-  /// nothing else.
+  /// first, each month under its label with its count (L21); over weeks or
+  /// months a day is a bucket's first and the sections are years, since a
+  /// week across two months belongs to no month (L75). [windows] is per
+  /// series the window's first index and the index past its last. Built
+  /// once per data and range, so the list builds a row by index and nothing
+  /// else.
   static List<_ValuesEntry> _valuesOf(
     List<SeriesPlotSeries> series,
     List<(int, int)> windows,
+    ChartBucket bucket,
   ) {
     final days = <int>{};
     for (var at = 0; at < series.length; at++) {
@@ -420,17 +441,20 @@ final class _ChartView {
     }
     if (days.isEmpty) return const [];
     final newest = days.toList()..sort((a, b) => b.compareTo(a));
-    int monthOf(int day) {
+    final byDay = bucket == ChartBucket.day;
+    int sectionOf(int day) {
       final date = chartDateOfDay(day);
-      return date.year * DateTime.monthsPerYear + date.month;
+      return byDay
+          ? date.year * DateTime.monthsPerYear + date.month
+          : date.year;
     }
 
     final entries = <_ValuesEntry>[];
     var from = 0;
     while (from < newest.length) {
-      final month = monthOf(newest[from]);
+      final section = sectionOf(newest[from]);
       var to = from + 1;
-      while (to < newest.length && monthOf(newest[to]) == month) {
+      while (to < newest.length && sectionOf(newest[to]) == section) {
         to++;
       }
       entries.add((

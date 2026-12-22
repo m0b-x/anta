@@ -342,7 +342,9 @@ class _OneSeries extends StatelessWidget {
         written.length > standIn.length ? written : standIn,
       );
     } else {
-      template = words.date(endDay);
+      // Over weeks or months the widest bucket name: a New-Year week is
+      // wider than the last one (L74).
+      template = words.widestDate?.call(endDay) ?? words.date(endDay);
     }
     final captionBlock = LayoutBuilder(
       builder: (context, constraints) {

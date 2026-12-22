@@ -1,0 +1,54 @@
+# Bars and buckets (issue #14, record §14, S14c): Weight's setup gets Bars
+# and Month through its first two options, and the page names a month
+# where it named a day; then the setup goes back to Line and Day, and the
+# sentence is a day's again.
+# - Weight folds by Last, so this month's value is today's 92.5, and its
+#   bucket is spoken by name after a comma ("Latest 92.5, {{monthyear}}.").
+# - Type and Group by are the options' first rows; each edit waits for the
+#   row first, as 11_after_today_option waits for its last one, since a
+#   scroll-to sent before the sheet is up would swipe the page under it.
+# - The 7-day average shows off and disabled under Month, which no step
+#   reads: the shot holds it.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+expect "Weight, 1 year. Latest 92.5 on {{shortdate}}." --timeout 15
+tap id:chart-edit --settle 700
+wait id:chart-setup-kind
+text id:chart-setup-kind --match 'Line'
+tap id:chart-setup-kind
+wait id:chart-setup-kind-bar
+tap id:chart-setup-kind-bar
+text id:chart-setup-kind --match 'Bars'
+wait id:chart-setup-bucket
+tap id:chart-setup-bucket
+wait id:chart-setup-bucket-month
+tap id:chart-setup-bucket-month
+text id:chart-setup-bucket --match 'Month'
+shot 12_setup_bars_month
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+expect "Weight, 1 year. Latest 92.5, {{monthyear}}." --timeout 5
+shot 12_bars_month
+tap id:chart-edit --settle 700
+wait id:chart-setup-kind
+tap id:chart-setup-kind
+wait id:chart-setup-kind-line
+tap id:chart-setup-kind-line
+text id:chart-setup-kind --match 'Line'
+wait id:chart-setup-bucket
+tap id:chart-setup-bucket
+wait id:chart-setup-bucket-day
+tap id:chart-setup-bucket-day
+text id:chart-setup-bucket --match 'Day'
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+expect "Weight, 1 year. Latest 92.5 on {{shortdate}}." --timeout 5
+shot 12_line_day
+errors

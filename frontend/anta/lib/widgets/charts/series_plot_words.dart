@@ -24,6 +24,8 @@ final class SeriesPlotWords {
     required this.readingAverage,
     required this.toGoalOf,
     required this.backToLatest,
+    this.widestDate,
+    this.spokenDate,
   });
 
   /// A value in the app's number format (§4.9): at most two decimals, no
@@ -40,6 +42,14 @@ final class SeriesPlotWords {
   /// A day as `MMMd`: the date row's first label where that is a day of the
   /// month, which alone would name no month.
   final String Function(int day) monthDay;
+
+  /// The widest [date] of a range that ends on the given day, which the
+  /// reading caption's height is laid out for (L74); null where [date] of
+  /// that last day is as wide as any — a day's date is.
+  final String Function(int endDay)? widestDate;
+
+  /// [date] as the spoken sentence says it; null where it is [date] itself.
+  final String Function(int day)? spokenDate;
 
   /// The plot's title when the range holds no value (L9).
   final String noneInRange;
@@ -125,7 +135,11 @@ String seriesPlotSentence({
       continue;
     }
     parts.add(
-      speech.latest(s.name, words.value(latest), words.date(latestDay)),
+      speech.latest(
+        s.name,
+        words.value(latest),
+        (words.spokenDate ?? words.date)(latestDay),
+      ),
     );
     final change = f.change;
     final low = f.low;

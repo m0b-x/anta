@@ -27,6 +27,8 @@ class _ValuesItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = view.l10n;
     final date = chartDateOfDay(entry.day);
+    final bucket = view.chart.bucket;
+    final byDay = bucket == ChartBucket.day;
     if (entry.header) {
       // Merged, so the flag lands on the label's own node and not on the
       // Values container above it.
@@ -35,7 +37,7 @@ class _ValuesItem extends StatelessWidget {
           header: true,
           headingLevel: 2,
           child: FormSectionLabel(
-            text: view.monthLabel.format(date),
+            text: (byDay ? view.monthLabel : view.yearLabel).format(date),
             trailing: l10n.chartValuesCount(entry.count),
           ),
         ),
@@ -76,6 +78,9 @@ class _ValuesItem extends StatelessWidget {
       );
       spoken = [for (final (name, v) in measured) '$name $v'].join(', ');
     }
+    final spokenDay = byDay
+        ? view.fullDate.format(date)
+        : chartBucketSpoken(l10n, entry.day, bucket, weekStart: view.weekStart);
     return FormRowShell(
       first: entry.first,
       last: entry.last,
@@ -83,7 +88,17 @@ class _ValuesItem extends StatelessWidget {
       // above it would leave 42 dp where the language keeps 24.
       trailingGap: entry != view.values.last,
       child: FormPickerRow(
-        label: view.dayLabel.format(date),
+        // A bucket's row stands under its year, so its name drops the year.
+        label: byDay
+            ? view.dayLabel.format(date)
+            : chartBucketName(
+                l10n,
+                entry.day,
+                bucket,
+                today: view.today,
+                weekStart: view.weekStart,
+                row: true,
+              ),
         value: value,
         // The day over its one line of measurements, which wraps whole and
         // only after a dot (the no-break spaces hold a name to its number).
@@ -91,7 +106,7 @@ class _ValuesItem extends StatelessWidget {
         checkRowShape: several,
         captionWraps: several,
         dividerIndent: FormMetrics.dividerIndentPlain,
-        semanticsLabel: '${view.fullDate.format(date)}, $spoken',
+        semanticsLabel: '$spokenDay, $spoken',
         semanticsHint: l10n.chartOpensNote,
         identifier: SemanticsIds.chartValueDay(entry.day),
         onTap: () => onOpenDay(entry.day),

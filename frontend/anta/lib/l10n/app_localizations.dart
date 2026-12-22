@@ -7297,6 +7297,48 @@ abstract class AppLocalizations {
   /// **'Not drawn'**
   String get chartLaterHidden;
 
+  /// Chart setup: menu row choosing how the chart draws its values
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get chartKind;
+
+  /// Chart setup, Type: values drawn as a line
+  ///
+  /// In en, this message translates to:
+  /// **'Line'**
+  String get chartKindLine;
+
+  /// Chart setup, Type: values drawn as bars
+  ///
+  /// In en, this message translates to:
+  /// **'Bars'**
+  String get chartKindBars;
+
+  /// Chart setup: menu row choosing whether values are grouped by day, week or month
+  ///
+  /// In en, this message translates to:
+  /// **'Group by'**
+  String get chartBucket;
+
+  /// Chart setup, Group by: one value per day
+  ///
+  /// In en, this message translates to:
+  /// **'Day'**
+  String get chartBucketDay;
+
+  /// Chart setup, Group by: one value per week
+  ///
+  /// In en, this message translates to:
+  /// **'Week'**
+  String get chartBucketWeek;
+
+  /// Chart setup, Group by: one value per month
+  ///
+  /// In en, this message translates to:
+  /// **'Month'**
+  String get chartBucketMonth;
+
   /// Chart range chip, one month
   ///
   /// In en, this message translates to:
@@ -7513,6 +7555,18 @@ abstract class AppLocalizations {
   /// **'Several on one day'**
   String get chartSeveralADay;
 
+  /// Value sheet, chart grouped by week: menu row choosing what a week with several values shows
+  ///
+  /// In en, this message translates to:
+  /// **'Several in one week'**
+  String get chartSeveralAWeek;
+
+  /// Value sheet, chart grouped by month: menu row choosing what a month with several values shows
+  ///
+  /// In en, this message translates to:
+  /// **'Several in one month'**
+  String get chartSeveralAMonth;
+
   /// Several on one day: the day's last value
   ///
   /// In en, this message translates to:
@@ -7672,6 +7726,17 @@ abstract class AppLocalizations {
     String range,
     String value,
     String date,
+  );
+
+  /// Chart plot grouped by week or month, spoken: a value's name, the range, its latest value and the week or month it belongs to
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, {range}. Latest {value}, {bucket}.'**
+  String chartSpokenLatestBucket(
+    String name,
+    String range,
+    String value,
+    String bucket,
   );
 
   /// Chart plot, spoken: the range's facts

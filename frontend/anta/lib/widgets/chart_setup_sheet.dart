@@ -22,7 +22,9 @@ import 'chart_value_sheet.dart';
 import 'charts/chart_words.dart'
     show
         ChartNumbers,
+        chartBucketLabel,
         chartDatesExample,
+        chartKindLabel,
         chartDatesExampleDay,
         chartLaterLabel,
         chartRangeShort,
@@ -46,8 +48,9 @@ typedef ChartDateCounter =
 typedef ChartCalendarAppearance = Future<CalendarAppearance> Function();
 
 /// The form a chart is made or changed in (`docs/note-charts-specs/sheets.md`
-/// §2, `dates.md` §2): its name, the notes it reads, its values, the 7-day
-/// average, how its dates are written and the range it opens on.
+/// §2, `dates.md` §2, `bars.md` §8): its name, the notes it reads, its
+/// values, whether it draws a line or bars and by day, week or month, the
+/// 7-day average, how its dates are written and the range it opens on.
 ///
 /// Writes nothing and reads no note: it hands back the draft, and the notes'
 /// titles, the picker, a value's preview and the dates' counts come in
@@ -138,6 +141,11 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// it, and nothing else does.
   late String? _dates;
   late List<ChartSeries> _series;
+  late ChartKind _kind;
+  late ChartBucket _bucket;
+
+  /// The person's choice, kept and saved as chosen while a week or a month
+  /// shows the switch off (L72): it returns with Day.
   late bool _average;
   late ChartLater _later;
   late ChartRange _range;
@@ -194,6 +202,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _noteIds = List.of(source.noteIds);
     _dates = source.dates;
     _series = List.of(base.series);
+    _kind = base.kind;
+    _bucket = base.bucket;
     _average = base.average;
     _later = base.later;
     _range = base.range;
@@ -216,6 +226,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     source: _source,
     range: _range,
     span: _span,
+    kind: _kind,
+    bucket: _bucket,
     average: _average,
     later: _later,
     series: List.unmodifiable(_series),
@@ -321,6 +333,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         },
         source: _source,
         readPreview: widget.readPreview,
+        bucket: _bucket,
       );
     } finally {
       _sheetOpen = false;
@@ -460,6 +473,56 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
           ),
       ],
       onSelected: (later) => setState(() => _later = later),
+    );
+  }
+
+  /// The Type row (`bars.md` §8, L71): first of the options, above the
+  /// average its neighbour can disable. Its templates are both words.
+  Widget _buildKind(AppLocalizations l10n) {
+    return FormMenuRow<ChartKind>(
+      glyph: Icons.insert_chart_outlined_rounded,
+      label: l10n.chartKind,
+      value: chartKindLabel(l10n, _kind),
+      valueTemplates: [
+        for (final kind in ChartKind.values) chartKindLabel(l10n, kind),
+      ],
+      selected: _kind,
+      menuWidth: FormMetrics.menuWidth,
+      identifier: SemanticsIds.chartSetupKind,
+      items: [
+        for (final kind in ChartKind.values)
+          FormMenuItem(
+            value: kind,
+            label: chartKindLabel(l10n, kind),
+            identifier: SemanticsIds.chartSetupKindItem(kind.name),
+          ),
+      ],
+      onSelected: (kind) => setState(() => _kind = kind),
+    );
+  }
+
+  /// The Group by row, right above the average switch it disables under a
+  /// week or a month (DB). Its templates are the three words.
+  Widget _buildBucket(AppLocalizations l10n) {
+    return FormMenuRow<ChartBucket>(
+      glyph: Icons.workspaces_outlined,
+      label: l10n.chartBucket,
+      value: chartBucketLabel(l10n, _bucket),
+      valueTemplates: [
+        for (final bucket in ChartBucket.values) chartBucketLabel(l10n, bucket),
+      ],
+      selected: _bucket,
+      menuWidth: FormMetrics.menuWidth,
+      identifier: SemanticsIds.chartSetupBucket,
+      items: [
+        for (final bucket in ChartBucket.values)
+          FormMenuItem(
+            value: bucket,
+            label: chartBucketLabel(l10n, bucket),
+            identifier: SemanticsIds.chartSetupBucketItem(bucket.name),
+          ),
+      ],
+      onSelected: (bucket) => setState(() => _bucket = bucket),
     );
   }
 
@@ -641,6 +704,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final colorScheme = Theme.of(context).colorScheme;
     final inks = SeriesPlotInks.of(colorScheme);
     final dates = _datesValue(l10n);
+    final byDay = _bucket == ChartBucket.day;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body (`sheet_bottom_clearance_test.dart`).
     final clearance = math.max(
@@ -765,12 +829,18 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                   FormRowGroup(
                     trailingGap: false,
                     children: [
+                      _buildKind(l10n),
+                      _buildBucket(l10n),
+                      // Off and disabled in place under a week or a month
+                      // (DB, L72); [_average] keeps the choice.
                       FormSwitchRow(
                         glyph: Icons.ssid_chart_rounded,
                         label: l10n.chartAverage,
-                        value: _average,
+                        value: byDay && _average,
                         identifier: SemanticsIds.chartSetupAverage,
-                        onChanged: (value) => setState(() => _average = value),
+                        onChanged: byDay
+                            ? (value) => setState(() => _average = value)
+                            : null,
                       ),
                       FormPickerRow(
                         glyph: Icons.event_outlined,

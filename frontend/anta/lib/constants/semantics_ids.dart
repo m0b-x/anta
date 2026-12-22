@@ -2187,6 +2187,13 @@ abstract final class SemanticsIds {
   static const String chartSetupLater = 'chart-setup-later';
   static String chartSetupLaterItem(String name) => 'chart-setup-later-$name';
 
+  /// The setup's Type and Group by rows and their menus' items, by the
+  /// stored `ChartKind` and `ChartBucket` names (§14).
+  static const String chartSetupKind = 'chart-setup-kind';
+  static String chartSetupKindItem(String name) => 'chart-setup-kind-$name';
+  static const String chartSetupBucket = 'chart-setup-bucket';
+  static String chartSetupBucketItem(String name) => 'chart-setup-bucket-$name';
+
   /// A chart's Timeframe sheet (`docs/note-charts-specs/timeframe.md` §3); a
   /// shortcut by its `ChartShortcut` name in kebab case, `this-week` …
   /// `last-year` (taken as an [Enum], so this file imports no model).
