@@ -189,9 +189,9 @@ Both rows follow After today's pattern (`_buildLater`): the value one line wide 
 | Readout, Values row label | `CheckLabels.range(first, last, today:)` — "Dec 14 – 20" · across months "Nov 30 – Dec 6" · in another year "Dec 7 – 13, 2025" · across New Year "Dec 28, 2026 – Jan 3, 2027" | `range` of the whole month — "December 2026" (`yMMMM`) |
 | Values row (under its year) | `range(…, row: true)` — "Dec 14 – 20", across New Year "Dec 28 – Jan 3" | `MMMM` — "December" |
 | Values section | `FormSectionLabel(text: y, trailing: chartValuesCount(n))` — "2026 · 52 values" | the same — "2026 · 12 values" |
-| Spoken (sentence, row) | `CheckLabels.rangeSpoken` — "from December 14 to December 20" | "December 2026" |
+| Spoken (sentence, row) | `chartWindowSpoken` over the week's days — "from December 14 to December 20", and with its year where the week lies in another one (the surfaces' reviews: a month and a day said theirs) | "December 2026" |
 
-de: "14.–20. Dez.", "30. Nov. – 6. Dez.", "Dezember 2026"; ro: "14–20 dec.", "30 nov. – 6 dec.", "decembrie 2026" — the forms `reportDayRangeSameMonth`, `reportYearSpan` and `calendarCheckSpanOfYear` already write. A row is `FormPickerRow` as `pages.md` §3's day row, one node "{spoken name}, {value}" with the hint `chartOpensNote`.
+de: "14.–20. Dez.", "30. Nov. – 6. Dez.", "Dezember 2026"; ro: "14–20 dec.", "30 nov. – 6 dec.", "decembrie 2026" — the forms `reportDayRangeSameMonth`, `reportYearSpan` and `calendarCheckSpanOfYear` already write. A row is `FormPickerRow` as `pages.md` §3's day row, one node "{spoken name}, {value}" with the hint `chartOpensNote`. Every row of one list takes one form: where its widest name and its widest value do not share a line, all its rows stack — over weeks in ro at 2.0 the value sat beside "8–14 nov." and under "29 nov. – 5 dec.".
 
 ## 10. Semantics
 
