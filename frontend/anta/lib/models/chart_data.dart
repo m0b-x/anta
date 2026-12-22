@@ -78,11 +78,17 @@ final class ChartData extends Equatable {
   /// against it, so a page never asks the clock a second time.
   final int today;
 
+  /// The weekday the calendar's weeks started on when the values were
+  /// folded (§14 CY): a weekly chart's window is widened by the same weeks
+  /// its values were grouped by, so nothing asks the settings a second time.
+  final int weekStart;
+
   const ChartData({
     required this.series,
     required this.notesLeftOut,
     required this.notesRead,
     required this.today,
+    this.weekStart = DateTime.monday,
   });
 
   /// A chart that read nothing at all — no note to read, or none readable —
@@ -91,6 +97,7 @@ final class ChartData extends Equatable {
   factory ChartData.unread({
     required SavedChart chart,
     required int today,
+    int weekStart = DateTime.monday,
     List<ChartNoteLeftOut> notesLeftOut = const [],
   }) => ChartData(
     series: List.unmodifiable([
@@ -108,8 +115,15 @@ final class ChartData extends Equatable {
     notesLeftOut: List.unmodifiable(notesLeftOut),
     notesRead: 0,
     today: today,
+    weekStart: weekStart,
   );
 
   @override
-  List<Object?> get props => [series, notesLeftOut, notesRead, today];
+  List<Object?> get props => [
+    series,
+    notesLeftOut,
+    notesRead,
+    today,
+    weekStart,
+  ];
 }

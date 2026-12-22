@@ -245,33 +245,49 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     ChartFailed() => null,
   };
 
-  /// [data] as drawn for the chart and the range held now.
-  ChartReady _readyOf(ChartData data) => ChartReady(
-    chart: _chart,
-    range: _range,
-    span: _span,
-    data: data,
-    facts: _factsOf(data),
-    stamp: ++_stamp,
-  );
-
-  /// What [_range] reads as per series, over the day the data was folded
-  /// against.
-  List<ChartRangeFacts> _factsOf(ChartData data) => List.unmodifiable([
-    for (var at = 0; at < data.series.length; at++)
-      data.series[at].reading.data.factsFor(
-        _range,
-        today: data.today,
-        span: _span,
-        goal: at < _chart.series.length ? _chart.series[at].goal : null,
-      ),
-  ]);
+  /// [data] as drawn for the chart and the range held now: the window once
+  /// (§14 DG), over the day and the week the data was folded with, and the
+  /// facts over it.
+  ChartReady _readyOf(ChartData data) {
+    // The series the page draws: a refold's held read may carry one more
+    // than the chart redefined under it.
+    final drawn = [
+      for (var at = 0; at < data.series.length; at++)
+        if (at < _chart.series.length) data.series[at].reading.data,
+    ];
+    final window = chartWindowOf(
+      _range,
+      today: data.today,
+      span: _span,
+      firstValueDay: chartFirstValueDay(drawn),
+      lastValueDay: chartLastValueDay(drawn),
+      bucket: _chart.bucket,
+      weekStart: data.weekStart,
+    );
+    return ChartReady(
+      chart: _chart,
+      range: _range,
+      span: _span,
+      data: data,
+      window: window,
+      facts: List.unmodifiable([
+        for (var at = 0; at < data.series.length; at++)
+          data.series[at].reading.data.factsBetween(
+            window.firstDay,
+            window.lastDay,
+            goal: at < _chart.series.length ? _chart.series[at].goal : null,
+          ),
+      ]),
+      stamp: ++_stamp,
+    );
+  }
 
   /// Whether the chart now reads the notes differently: which notes and in
   /// what date format ([ChartSource] compares by value), what is looked for
   /// on a line and which lines are left out, how a day's several values
-  /// fold, and what a value after today becomes — the last two are applied
-  /// to the readings, so asking for them again costs no scan.
+  /// fold, what a value after today becomes and what stretch one value
+  /// stands for — the last three are applied to the readings, so asking for
+  /// them again costs no scan.
   ///
   /// Compared field by field, never over the whole series: a name, a goal
   /// and a colour are part of [ChartSeries]' own equality and no part of the
@@ -281,6 +297,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   static bool _readsDiffer(SavedChart before, SavedChart after) {
     if (before.source != after.source) return true;
     if (before.later != after.later) return true;
+    if (before.bucket != after.bucket) return true;
     if (before.series.length != after.series.length) return true;
     for (var at = 0; at < before.series.length; at++) {
       final one = before.series[at];

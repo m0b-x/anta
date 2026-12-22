@@ -1001,7 +1001,7 @@ void main() {
       expect(
         seriesPlotSentence(
           series: [s],
-          facts: [s.data.factsFor(ChartRange.y1, today: chartToday)],
+          facts: [rangeFactsOf(s.data, ChartRange.y1, today: chartToday)],
           words: words,
           speech: chartSpeech('1 year'),
         ),
@@ -1019,7 +1019,7 @@ void main() {
       expect(
         seriesPlotSentence(
           series: [s],
-          facts: [s.data.factsFor(ChartRange.m3, today: chartToday)],
+          facts: [rangeFactsOf(s.data, ChartRange.m3, today: chartToday)],
           words: words,
           speech: chartSpeech('3 months'),
         ),
@@ -1039,8 +1039,8 @@ void main() {
         seriesPlotSentence(
           series: [old, chest],
           facts: [
-            old.data.factsFor(ChartRange.m1, today: chartToday),
-            chest.data.factsFor(ChartRange.m1, today: chartToday),
+            rangeFactsOf(old.data, ChartRange.m1, today: chartToday),
+            rangeFactsOf(chest.data, ChartRange.m1, today: chartToday),
           ],
           words: words,
           speech: chartSpeech('1 month'),
@@ -1068,8 +1068,8 @@ void main() {
         slot: 1,
       );
       final facts = [
-        s.data.factsFor(ChartRange.m1, today: chartToday),
-        only.data.factsFor(ChartRange.m1, today: chartToday),
+        rangeFactsOf(s.data, ChartRange.m1, today: chartToday),
+        rangeFactsOf(only.data, ChartRange.m1, today: chartToday),
       ];
       String sentence(List<int> later) => seriesPlotSentence(
         series: [s, only],

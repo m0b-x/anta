@@ -503,6 +503,44 @@ void main() {
     expect(days.length, greaterThan(300));
   });
 
+  testWidgets('a weekly chart draws and lists the whole weeks its window '
+      'touches (§14 CZ)', (tester) async {
+    final robot = ChartPageRobot(tester);
+    final weekly = chart.copyWith(
+      range: ChartRange.m1,
+      bucket: ChartBucket.week,
+    );
+    // Weeks from Sunday: a month back is Friday, Nov 13, in the week of
+    // the 8th; today, a Sunday, opens the week that ends on the 19th.
+    final data = chartDataOf(
+      [
+        chartSeriesOf(
+          [
+            chartDayOfDate(DateTime.utc(2026, 11, 5)),
+            chartDayOfDate(DateTime.utc(2026, 11, 9)),
+            chartToday,
+          ],
+          [93, 92, 91],
+        ),
+      ],
+      bucket: ChartBucket.week,
+      weekStart: DateTime.sunday,
+    );
+    await open(tester, state: readyOf(weekly, data));
+
+    final weekOfThe8th = chartDayOfDate(DateTime.utc(2026, 11, 8));
+    final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    expect(plot.startDay, weekOfThe8th);
+    expect(plot.endDay, chartDayOfDate(DateTime.utc(2026, 12, 19)));
+    expect(robot.valueRow(weekOfThe8th), findsOneWidget);
+    expect(robot.valueRow(chartToday), findsOneWidget);
+    expect(
+      robot.valueRow(chartDayOfDate(DateTime.utc(2026, 11, 1))),
+      findsNothing,
+      reason: 'the week of Nov 1 lies wholly before the window',
+    );
+  });
+
   group('values after today (record §13)', () {
     final measured = chartSeriesOf(
       [chartToday - 9, chartToday - 2, chartToday],
@@ -1506,11 +1544,7 @@ void main() {
         expect(latestOn('Dec 13, 2026'), findsOneWidget, reason: '$range');
       }
 
-      final facts = data.factsFor(
-        ChartRange.custom,
-        today: chartToday,
-        span: march,
-      );
+      final facts = data.factsBetween(march.firstDay, march.lastDay);
       chartBloc.show(readyOf(chart, year, span: march));
       await tester.pump();
       expect(

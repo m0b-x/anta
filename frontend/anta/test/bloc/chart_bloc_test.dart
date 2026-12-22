@@ -22,12 +22,18 @@ class _FakeChartData implements ChartDataService {
 
   /// The readings every read answers with, by day.
   List<({int day, double value})> readings = const [];
+
+  /// A series' own readings by its index, in place of [readings].
+  Map<int, List<({int day, double value})>> seriesReadings = const {};
   Object? failure;
 
   /// Holds every read open until completed.
   Completer<void>? gate;
 
   int today = 0;
+
+  /// The calendar's first day of the week, as the service reads it.
+  int weekStart = DateTime.monday;
 
   void announce(Set<String> noteIds) => _notes.add(noteIds);
 
@@ -47,20 +53,23 @@ class _FakeChartData implements ChartDataService {
     if (failure != null) throw failure!;
     return ChartData(
       series: [
-        for (final series in chart.series)
+        for (final (at, series) in chart.series.indexed)
           ChartSeriesResult(
             reading: ChartSeriesReading.fold(
               notes: [
                 ChartNoteReadings(
                   noteId: 'note-1',
                   readings: [
-                    for (final one in readings)
+                    for (final one in seriesReadings[at] ?? readings)
                       (day: one.day, value: one.value, line: 0),
                   ],
                 ),
               ],
               fold: series.fold,
               today: today,
+              later: chart.later,
+              bucket: chart.bucket,
+              weekStart: weekStart,
             ),
             linesWithoutDate: 0,
             problem: null,
@@ -69,6 +78,7 @@ class _FakeChartData implements ChartDataService {
       notesLeftOut: const [],
       notesRead: 1,
       today: today,
+      weekStart: weekStart,
     );
   }
 
@@ -735,6 +745,197 @@ void main() {
       bloc.add(
         ChartRedefined(
           chartOf(name: 'Body weight').copyWith(later: ChartLater.hidden),
+        ),
+      );
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2), reason: 'a name is no part of the read');
+      expect(bloc.state.chart.name, 'Body weight');
+    });
+  });
+
+  group('the window, computed once (§14 DG)', () {
+    final today = dayOf(2026, 12, 13);
+
+    /// [ready]'s facts are its window's, series by series.
+    void expectFactsOverWindow(ChartReady ready) {
+      for (final (at, result) in ready.data.series.indexed) {
+        expect(
+          ready.facts[at],
+          result.reading.data.factsBetween(
+            ready.window.firstDay,
+            ready.window.lastDay,
+            goal: ready.chart.series[at].goal,
+          ),
+          reason: 'series $at',
+        );
+      }
+    }
+
+    test('a preset, All and a custom window', () async {
+      data.readings = [
+        (day: dayOf(2026, 1, 10), value: 95),
+        (day: dayOf(2026, 12, 12), value: 92.8),
+        (day: today, value: 92.5),
+      ];
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final m3 = bloc.state as ChartReady;
+      expect(m3.window, chartWindowOf(ChartRange.m3, today: today));
+      expectFactsOverWindow(m3);
+
+      bloc.add(const ChartRangeChanged(ChartRange.all));
+      await pumpEventQueue();
+      final all = bloc.state as ChartReady;
+      expect(
+        all.window,
+        ChartSpan(firstDay: dayOf(2026, 1, 10), lastDay: today),
+      );
+      expectFactsOverWindow(all);
+      expect(all.facts.single.count, 3);
+
+      final week = ChartSpan(firstDay: today - 6, lastDay: today);
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: week));
+      await pumpEventQueue();
+      final custom = bloc.state as ChartReady;
+      expect(custom.window, week);
+      expectFactsOverWindow(custom);
+      expect(data.reads, hasLength(1), reason: 'a window reads no note');
+    });
+
+    test('All over two series with their own first and last days', () async {
+      await bloc.close();
+      final chart = chartOf(
+        series: [
+          ChartSeries(key: 'kg'),
+          ChartSeries(key: 'cm', colour: 1),
+        ],
+        range: ChartRange.all,
+      );
+      data.seriesReadings = {
+        0: [
+          (day: dayOf(2026, 1, 10), value: 95),
+          (day: dayOf(2026, 12, 1), value: 93),
+        ],
+        1: [
+          (day: dayOf(2026, 6, 1), value: 80),
+          (day: today, value: 78),
+          (day: today + 7, value: 77),
+        ],
+      };
+      for (final (later, measured) in [
+        (ChartLater.apart, 2),
+        (ChartLater.alike, 3),
+      ]) {
+        bloc = ChartBloc(
+          chart: chart.copyWith(later: later),
+          data: () => data,
+        );
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+        final ready = bloc.state as ChartReady;
+        expect(
+          ready.window,
+          ChartSpan(firstDay: dayOf(2026, 1, 10), lastDay: today + 7),
+          reason: '$later',
+        );
+        expectFactsOverWindow(ready);
+        expect(ready.facts[0].count, 2, reason: '$later');
+        expect(ready.facts[1].count, measured, reason: '$later');
+        await bloc.close();
+      }
+
+      data.seriesReadings = {
+        ...data.seriesReadings,
+        1: [(day: dayOf(2026, 6, 1), value: 80), (day: today - 3, value: 78)],
+      };
+      bloc = ChartBloc(chart: chart, data: () => data);
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final ready = bloc.state as ChartReady;
+      expect(
+        ready.window,
+        ChartSpan(firstDay: dayOf(2026, 1, 10), lastDay: today),
+      );
+      expectFactsOverWindow(ready);
+    });
+
+    test('a weekly chart widens to the weeks of the read\'s week start '
+        '(CY, CZ)', () async {
+      await bloc.close();
+      data
+        ..weekStart = DateTime.sunday
+        ..readings = [
+          (day: dayOf(2026, 11, 8), value: 3),
+          (day: dayOf(2026, 11, 12), value: 5),
+          (day: today, value: 7),
+        ];
+      bloc = ChartBloc(
+        chart: chartOf(range: ChartRange.m1).copyWith(bucket: ChartBucket.week),
+        data: () => data,
+      );
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final ready = bloc.state as ChartReady;
+      // A month back is Friday the 13th of November: its week, from
+      // Sunday the 8th, is in; today's ends on Saturday the 19th.
+      expect(
+        ready.window,
+        ChartSpan(firstDay: dayOf(2026, 11, 8), lastDay: dayOf(2026, 12, 19)),
+      );
+      expect(ready.data.weekStart, DateTime.sunday);
+      expectFactsOverWindow(ready);
+      expect(ready.data.series.single.reading.data.days, [
+        dayOf(2026, 11, 8),
+        today,
+      ]);
+      expect(ready.facts.single.count, 2);
+      expect(ready.facts.single.latest, 7);
+    });
+
+    test(
+      'a range change computes the window again and reads nothing',
+      () async {
+        await bloc.close();
+        bloc = ChartBloc(
+          chart: chartOf().copyWith(bucket: ChartBucket.month),
+          data: () => data,
+        );
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+        expect(
+          (bloc.state as ChartReady).window,
+          ChartSpan(firstDay: dayOf(2026, 9, 1), lastDay: dayOf(2026, 12, 31)),
+        );
+
+        bloc.add(const ChartRangeChanged(ChartRange.y1));
+        await pumpEventQueue();
+        final ready = bloc.state as ChartReady;
+        expect(
+          ready.window,
+          ChartSpan(firstDay: dayOf(2025, 12, 1), lastDay: dayOf(2026, 12, 31)),
+        );
+        expectFactsOverWindow(ready);
+        expect(data.reads, hasLength(1));
+      },
+    );
+
+    test('another bucket asks again, as a fold does — a new name with it '
+        'still does not', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf().copyWith(bucket: ChartBucket.week)));
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.bucket, ChartBucket.week);
+      final ready = bloc.state as ChartReady;
+      expect(ready.chart.bucket, ChartBucket.week);
+      expect(ready.window.lastDay, today, reason: 'Sunday ends the week');
+      expect(ready.window.firstDay, dayOf(2026, 9, 7));
+
+      bloc.add(
+        ChartRedefined(
+          chartOf(name: 'Body weight').copyWith(bucket: ChartBucket.week),
         ),
       );
       await pumpEventQueue();

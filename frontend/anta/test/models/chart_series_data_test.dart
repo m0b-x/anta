@@ -122,7 +122,7 @@ void main() {
     final today = dayOf(2026, 12, 13);
 
     test('with no value are the empty state', () {
-      final facts = ChartSeriesData.empty.factsFor(
+      final facts = ChartSeriesData.empty.factsOver(
         ChartRange.m3,
         today: today,
         goal: 85,
@@ -141,7 +141,7 @@ void main() {
       final facts = dataOf(
         [dayOf(2026, 12, 10)],
         [80.5],
-      ).factsFor(ChartRange.m3, today: today, goal: 85);
+      ).factsOver(ChartRange.m3, today: today, goal: 85);
       expect(facts.count, 1);
       expect(facts.latest, 80.5);
       expect(facts.latestDay, dayOf(2026, 12, 10));
@@ -162,7 +162,7 @@ void main() {
         ],
         [100, 70, 90, 80],
       );
-      final facts = data.factsFor(ChartRange.m3, today: today, goal: 85);
+      final facts = data.factsOver(ChartRange.m3, today: today, goal: 85);
       expect(facts.firstIndex, 1);
       expect(facts.count, 3);
       expect(facts.latest, 80);
@@ -178,7 +178,7 @@ void main() {
       final facts = dataOf(
         [dayOf(2020, 1, 1), dayOf(2026, 12, 13)],
         [100, 80],
-      ).factsFor(ChartRange.all, today: today);
+      ).factsOver(ChartRange.all, today: today);
       expect(facts.firstIndex, 0);
       expect(facts.count, 2);
       expect(facts.change, -20);
@@ -189,7 +189,7 @@ void main() {
       final facts = dataOf(
         [dayOf(2026, 12, 12), dayOf(2026, 12, 13)],
         [1.5e308, 1.5e308],
-      ).factsFor(ChartRange.m1, today: today);
+      ).factsOver(ChartRange.m1, today: today);
       expect(facts.average, 1.5e308);
     });
 
@@ -197,7 +197,7 @@ void main() {
       final facts = dataOf(
         [dayOf(2026, 1, 1)],
         [100],
-      ).factsFor(ChartRange.m1, today: today);
+      ).factsOver(ChartRange.m1, today: today);
       expect(facts.count, 0);
       expect(facts.latest, isNull);
     });
@@ -206,7 +206,7 @@ void main() {
       final facts = dataOf(
         [today],
         [87],
-      ).factsFor(ChartRange.m1, today: today, goal: 85);
+      ).factsOver(ChartRange.m1, today: today, goal: 85);
       expect(facts.goalDistance, -2);
     });
 
@@ -221,12 +221,12 @@ void main() {
         ],
         [50, 60, 70, 80, 90],
       );
-      final m6 = data.factsFor(ChartRange.m6, today: today);
+      final m6 = data.factsOver(ChartRange.m6, today: today);
       expect(m6.firstIndex, 3);
       expect(m6.count, 2);
       expect(m6.change, 10);
       expect(m6.low, 80);
-      final y1 = data.factsFor(ChartRange.y1, today: today);
+      final y1 = data.factsOver(ChartRange.y1, today: today);
       expect(y1.firstIndex, 1);
       expect(y1.count, 4);
       expect(y1.change, 30);
@@ -241,7 +241,7 @@ void main() {
         final facts = dataOf(
           days,
           values,
-        ).factsFor(ChartRange.all, today: today);
+        ).factsOver(ChartRange.all, today: today);
         expect(facts.firstIndex, 0);
         expect(facts.count, 4);
         expect(facts.latest, 100);
@@ -255,7 +255,7 @@ void main() {
           days,
           values,
           laterFrom: 2,
-        ).factsFor(ChartRange.all, today: today);
+        ).factsOver(ChartRange.all, today: today);
         expect(facts.count, 2);
         expect(facts.latest, 80);
         expect(facts.latestDay, today);
@@ -269,7 +269,7 @@ void main() {
             days,
             values,
             laterFrom: laterFrom,
-          ).factsFor(ChartRange.m1, today: today);
+          ).factsOver(ChartRange.m1, today: today);
           expect(facts.count, 2, reason: 'laterFrom $laterFrom');
           expect(facts.latest, 80, reason: 'laterFrom $laterFrom');
         }
@@ -279,7 +279,7 @@ void main() {
         final facts = dataOf(
           [today - 5, today - 1],
           [1, 2],
-        ).factsFor(ChartRange.all, today: today);
+        ).factsOver(ChartRange.all, today: today);
         expect(facts.count, 2);
         expect(facts.latestDay, today - 1);
       });
@@ -794,7 +794,7 @@ void main() {
     final week = spanOf(DateTime.utc(2026, 12, 14), DateTime.utc(2026, 12, 20));
 
     ChartRangeFacts custom(ChartSeriesData data, ChartSpan span, {num? goal}) =>
-        data.factsFor(ChartRange.custom, today: today, span: span, goal: goal);
+        data.factsOver(ChartRange.custom, today: today, span: span, goal: goal);
 
     test('with no value are the empty state', () {
       final facts = custom(ChartSeriesData.empty, week, goal: 85);
@@ -875,8 +875,8 @@ void main() {
       );
       for (final range in ChartRange.presets) {
         expect(
-          withLater.factsFor(range, today: today, goal: 3),
-          alone.factsFor(range, today: today, goal: 3),
+          withLater.factsOver(range, today: today, goal: 3),
+          alone.factsOver(range, today: today, goal: 3),
           reason: '$range',
         );
       }
@@ -914,31 +914,247 @@ void main() {
       expect(facts.average, isNull);
       expect(facts.goalDistance, isNull);
     });
+  });
 
-    test('a custom range asks for its window', () {
+  group('a bucket\'s days (§14 CY)', () {
+    int start(DateTime date, ChartBucket bucket, [int weekStart = 1]) =>
+        chartBucketStart(chartDayOfDate(date), bucket, weekStart: weekStart);
+    int end(DateTime date, ChartBucket bucket, [int weekStart = 1]) =>
+        chartBucketEnd(chartDayOfDate(date), bucket, weekStart: weekStart);
+
+    test('a day is its own bucket', () {
+      for (final day in [dayOf(2026, 12, 16), dayOf(1969, 12, 31), 0]) {
+        expect(chartBucketStart(day, ChartBucket.day, weekStart: 7), day);
+        expect(chartBucketEnd(day, ChartBucket.day, weekStart: 7), day);
+      }
+    });
+
+    test('a week starts on Monday, Sunday or Saturday as asked', () {
+      final wednesday = DateTime.utc(2026, 12, 16);
+      for (final (weekStart, first) in [
+        (DateTime.monday, dayOf(2026, 12, 14)),
+        (DateTime.sunday, dayOf(2026, 12, 13)),
+        (DateTime.saturday, dayOf(2026, 12, 12)),
+      ]) {
+        expect(start(wednesday, ChartBucket.week, weekStart), first);
+        expect(end(wednesday, ChartBucket.week, weekStart), first + 6);
+        // Every day of the week names the same one.
+        for (var day = first; day <= first + 6; day++) {
+          final date = chartDateOfDay(day);
+          expect(start(date, ChartBucket.week, weekStart), first);
+          expect(end(date, ChartBucket.week, weekStart), first + 6);
+        }
+        expect(chartDateOfDay(first).weekday, weekStart);
+      }
+    });
+
+    test('a week across a month and across a year', () {
       expect(
-        () => ChartSeriesData.empty.factsFor(ChartRange.custom, today: today),
-        throwsArgumentError,
+        start(DateTime.utc(2026, 12, 2), ChartBucket.week),
+        dayOf(2026, 11, 30),
+      );
+      expect(
+        end(DateTime.utc(2026, 11, 30), ChartBucket.week),
+        dayOf(2026, 12, 6),
+      );
+      expect(
+        start(DateTime.utc(2027, 1, 1), ChartBucket.week),
+        dayOf(2026, 12, 28),
+      );
+      expect(
+        end(DateTime.utc(2026, 12, 29), ChartBucket.week),
+        dayOf(2027, 1, 3),
+      );
+      // Before the epoch too: Wednesday, Dec 31, 1969.
+      expect(
+        start(DateTime.utc(1969, 12, 31), ChartBucket.week),
+        dayOf(1969, 12, 29),
       );
     });
 
-    test('a preset reads as the window of its days', () {
-      final data = dataOf(
-        [dayOf(2025, 1, 1), dayOf(2026, 9, 20), dayOf(2026, 12, 1), today],
-        [1, 2, 3, 4],
-      );
+    test('a month of 28, 29, 30 and 31 days', () {
+      for (final (first, last) in [
+        (DateTime.utc(2026, 2, 1), DateTime.utc(2026, 2, 28)),
+        (DateTime.utc(2024, 2, 1), DateTime.utc(2024, 2, 29)),
+        (DateTime.utc(2026, 4, 1), DateTime.utc(2026, 4, 30)),
+        (DateTime.utc(2026, 1, 1), DateTime.utc(2026, 1, 31)),
+        (DateTime.utc(2026, 12, 1), DateTime.utc(2026, 12, 31)),
+      ]) {
+        for (final date in [
+          first,
+          DateTime.utc(first.year, first.month, 15),
+          last,
+        ]) {
+          expect(
+            start(date, ChartBucket.month),
+            chartDayOfDate(first),
+            reason: '$date',
+          );
+          expect(
+            end(date, ChartBucket.month),
+            chartDayOfDate(last),
+            reason: '$date',
+          );
+        }
+      }
+    });
+  });
+
+  group('a window widened to whole buckets (§14 CZ)', () {
+    // Wednesday.
+    final today = dayOf(2026, 12, 16);
+
+    test('each preset and All widen to the weeks and months they touch', () {
       for (final range in ChartRange.presets) {
-        final window = chartWindowOf(
+        final daily = chartWindowOf(
           range,
           today: today,
-          firstValueDay: data.days.first,
+          firstValueDay: dayOf(2020, 1, 15),
+          lastValueDay: today + 40,
         );
+        for (final bucket in [ChartBucket.week, ChartBucket.month]) {
+          for (final weekStart in [DateTime.monday, DateTime.sunday]) {
+            final widened = chartWindowOf(
+              range,
+              today: today,
+              firstValueDay: dayOf(2020, 1, 15),
+              lastValueDay: today + 40,
+              bucket: bucket,
+              weekStart: weekStart,
+            );
+            final reason = '$range $bucket $weekStart';
+            expect(
+              widened.firstDay,
+              chartBucketStart(daily.firstDay, bucket, weekStart: weekStart),
+              reason: reason,
+            );
+            expect(
+              widened.lastDay,
+              chartBucketEnd(daily.lastDay, bucket, weekStart: weekStart),
+              reason: reason,
+            );
+          }
+        }
+      }
+      expect(
+        chartWindowOf(ChartRange.m1, today: today, bucket: ChartBucket.week),
+        ChartSpan(firstDay: dayOf(2026, 11, 16), lastDay: dayOf(2026, 12, 20)),
+      );
+      expect(
+        chartWindowOf(ChartRange.m1, today: today, bucket: ChartBucket.month),
+        ChartSpan(firstDay: dayOf(2026, 11, 1), lastDay: dayOf(2026, 12, 31)),
+      );
+      expect(
+        chartWindowOf(
+          ChartRange.all,
+          today: today,
+          firstValueDay: dayOf(2020, 1, 15),
+          lastValueDay: today + 40,
+          bucket: ChartBucket.month,
+        ),
+        ChartSpan(firstDay: dayOf(2020, 1, 1), lastDay: dayOf(2027, 1, 31)),
+      );
+    });
+
+    test('a custom span widens too', () {
+      final span = spanOf(
+        DateTime.utc(2026, 12, 7),
+        DateTime.utc(2026, 12, 20),
+      );
+      expect(
+        chartWindowOf(
+          ChartRange.custom,
+          today: today,
+          span: span,
+          bucket: ChartBucket.week,
+          weekStart: DateTime.sunday,
+        ),
+        spanOf(DateTime.utc(2026, 12, 6), DateTime.utc(2026, 12, 26)),
+      );
+      expect(
+        chartWindowOf(
+          ChartRange.custom,
+          today: today,
+          span: span,
+          bucket: ChartBucket.month,
+        ),
+        spanOf(DateTime.utc(2026, 12, 1), DateTime.utc(2026, 12, 31)),
+      );
+    });
+
+    test('a day is the identity, whatever the week start', () {
+      for (final range in ChartRange.presets) {
         expect(
-          data.factsFor(range, today: today),
-          data.factsBetween(window.firstDay, window.lastDay),
+          chartWindowOf(
+            range,
+            today: today,
+            firstValueDay: dayOf(2020, 1, 15),
+            bucket: ChartBucket.day,
+            weekStart: DateTime.saturday,
+          ),
+          chartWindowOf(range, today: today, firstValueDay: dayOf(2020, 1, 15)),
           reason: '$range',
         );
       }
     });
+
+    test('stays inside the reader\'s years', () {
+      final edge = ChartSpan(
+        firstDay: ChartSpan.minDay + 2,
+        lastDay: ChartSpan.maxDay - 1,
+      );
+      final widened = chartWindowOf(
+        ChartRange.custom,
+        today: today,
+        span: edge,
+        bucket: ChartBucket.week,
+      );
+      expect(widened.firstDay, greaterThanOrEqualTo(ChartSpan.minDay));
+      expect(widened.lastDay, lessThanOrEqualTo(ChartSpan.maxDay));
+    });
+
+    test('a widened window steps by whole months, or by its days', () {
+      final months = chartWindowOf(
+        ChartRange.m1,
+        today: today,
+        bucket: ChartBucket.month,
+      );
+      expect(
+        months.stepped(-1),
+        spanOf(DateTime.utc(2026, 9, 1), DateTime.utc(2026, 10, 31)),
+      );
+      final weeks = chartWindowOf(
+        ChartRange.m1,
+        today: today,
+        bucket: ChartBucket.week,
+      );
+      final back = weeks.stepped(-1)!;
+      expect(back.length, weeks.length);
+      expect(back.lastDay, weeks.firstDay - 1);
+      expect(
+        chartBucketStart(back.firstDay, ChartBucket.week, weekStart: 1),
+        back.firstDay,
+      );
+    });
   });
+}
+
+/// A series alone on a daily chart: its facts over the window `ChartBloc`
+/// computes for [range] (§14 DG), so the pins above read as they did.
+extension on ChartSeriesData {
+  ChartRangeFacts factsOver(
+    ChartRange range, {
+    required int today,
+    ChartSpan? span,
+    num? goal,
+  }) {
+    final window = chartWindowOf(
+      range,
+      today: today,
+      span: span,
+      firstValueDay: chartFirstValueDay([this]),
+      lastValueDay: chartLastValueDay([this]),
+    );
+    return factsBetween(window.firstDay, window.lastDay, goal: goal);
+  }
 }

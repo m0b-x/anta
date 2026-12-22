@@ -227,7 +227,7 @@ final class _ChartView {
     ChartReady drawn,
     AppLocalizations l10n,
   ) {
-    final ChartReady(:chart, :data, :facts, :range, :span) = drawn;
+    final ChartReady(:chart, :data, :facts, :range, :window) = drawn;
     final series = _seriesOf(chart, data);
     final count = math.min(series.length, facts.length);
     final shown = series.sublist(0, count);
@@ -235,13 +235,6 @@ final class _ChartView {
     final today = data.today;
     final firstValueDay = chartFirstValueDay(shown.map((one) => one.data));
     final lastValueDay = chartLastValueDay(shown.map((one) => one.data));
-    final window = chartWindowOf(
-      range,
-      today: today,
-      span: span,
-      firstValueDay: firstValueDay,
-      lastValueDay: lastValueDay,
-    );
     bool canStep(int direction) => chartWindowCanStep(
       direction,
       range: range,

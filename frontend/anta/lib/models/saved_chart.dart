@@ -63,6 +63,19 @@ enum ChartLater {
   hidden,
 }
 
+/// The stretch of days one value of a chart stands for (§14 CV). The chart's
+/// and not a series' (CW): one resolution on x, so the readout names one
+/// date. A week or a month folds every reading in it as a day's are folded
+/// (CX), so a series keeps one fold to explain.
+enum ChartBucket {
+  day,
+
+  /// Starting on the calendar's first day of the week (CY), so the app
+  /// knows one kind of week.
+  week,
+  month,
+}
+
 /// A window of days a chart draws (§12 CA): [firstDay] to [lastDay], both
 /// counted in, as days from the epoch — the resolution of
 /// `chart_series_data.dart`. It may end after today; a value of a day after
@@ -246,6 +259,11 @@ class SavedChart extends Equatable {
   /// keeps the bytes it was saved with.
   final ChartLater later;
 
+  /// What one value stands for. A definition (DE): an older build would
+  /// draw daily values under it and drop it on a save, so a chart with a
+  /// week or a month is written at `v` 2 ([writtenVersion]).
+  final ChartBucket bucket;
+
   /// One to [ChartMetrics.maxSeries]; empty only on an unreadable row.
   final List<ChartSeries> series;
 
@@ -262,11 +280,17 @@ class SavedChart extends Equatable {
   /// checks' rule, `calendar-checks-roadmap.md` §4.2).
   final bool isReadable;
 
-  /// The payload version this build writes, and the highest it reads. A
-  /// field a later build adds bumps it whenever this build would drop the
-  /// field on a save — a series that names its own notes is such a field —
-  /// so a chart this build cannot keep whole it never writes back.
-  static const int payloadVersion = 1;
+  /// The highest payload version this build reads. A field a later build
+  /// adds bumps it whenever this build would drop the field on a save — a
+  /// series that names its own notes is such a field — so a chart this build
+  /// cannot keep whole it never writes back. A chart is written at the
+  /// lowest version that holds it ([writtenVersion], DE).
+  static const int payloadVersion = 2;
+
+  /// The version [encodePayload] writes: 2 for a [bucket] other than a day,
+  /// else 1 — so a daily chart keeps its bytes and an older build keeps
+  /// drawing and editing it.
+  int get writtenVersion => bucket == ChartBucket.day ? 1 : 2;
 
   /// The range a chart opens on when its stored one is absent or unknown.
   static const ChartRange defaultRange = ChartRange.m3;
@@ -280,6 +304,7 @@ class SavedChart extends Equatable {
     this.span,
     this.average = false,
     this.later = ChartLater.apart,
+    this.bucket = ChartBucket.day,
     this.series = const [],
     this.sortOrder = 0,
     required this.createdAt,
@@ -303,6 +328,7 @@ class SavedChart extends Equatable {
     ChartSpan? span,
     bool? average,
     ChartLater? later,
+    ChartBucket? bucket,
     List<ChartSeries>? series,
     int? sortOrder,
     DateTime? createdAt,
@@ -321,6 +347,7 @@ class SavedChart extends Equatable {
       span: opens == ChartRange.custom ? window : null,
       average: average ?? this.average,
       later: later ?? this.later,
+      bucket: bucket ?? this.bucket,
       series: series ?? this.series,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
@@ -350,6 +377,9 @@ class SavedChart extends Equatable {
 
   /// Written only for [ChartLater.alike] and [ChartLater.hidden] (CS).
   static const String _later = 'later';
+
+  /// Written only for [ChartBucket.week] and [ChartBucket.month] (DE).
+  static const String _bucket = 'bucket';
   static const String _series = 'series';
   static const String _name = 'name';
   static const String _mode = 'mode';
@@ -387,7 +417,7 @@ class SavedChart extends Equatable {
         noteIds.toSet().length <= ChartMetrics.maxNotes,
     }, 'too many notes');
     return jsonEncode({
-      _v: payloadVersion,
+      _v: writtenVersion,
       _kind: kind.name,
       _source: _encodeSource(source),
       _range: range.name,
@@ -397,6 +427,7 @@ class SavedChart extends Equatable {
       },
       _average: average,
       if (later != ChartLater.apart) _later: later.name,
+      if (bucket != ChartBucket.day) _bucket: bucket.name,
       _series: [for (final one in series) _encodeSeries(one)],
     });
   }
@@ -446,7 +477,8 @@ class SavedChart extends Equatable {
   ///   (a chart whose page asks for a note), `dates` "Any date" — or
   ///   `MM/dd/yyyy` where an older payload's `monthFirst` is true (BZ) —
   ///   a series' `skip` none, `average` false, `later` [ChartLater.apart],
-  ///   `range` [defaultRange]. The
+  ///   `bucket` [ChartBucket.day] — at `v` 2 too — `range` [defaultRange].
+  ///   The
   ///   fields without a default — `v`,
   ///   `kind`, `source` and its `type`, `series`, and per series `mode`,
   ///   `key` and `fold` — are required, and a missing one is the next case.
@@ -456,8 +488,11 @@ class SavedChart extends Equatable {
   ///   `v` outside `1..payloadVersion`, an unknown `kind` or source `type`,
   ///   an `ids` entry that is not a string, more than
   ///   [ChartMetrics.maxNotes] of them, no series or more than
-  ///   [ChartMetrics.maxSeries], a `goal` that is not a finite number, and a
-  ///   `dates` that is not a format this build compiles (BZ). §4.1's list is
+  ///   [ChartMetrics.maxSeries], a `goal` that is not a finite number, a
+  ///   `dates` that is not a format this build compiles (BZ), and a `bucket`
+  ///   that is no name this build knows — it is the definition, not a view
+  ///   (DE): daily values drawn in its place would be another chart. §4.1's
+  ///   list is
   ///   closed: a field it does not name cannot cost the chart, whatever is
   ///   stored in it.
   /// - **tolerated** → an unknown `range` opens on [defaultRange], since a
@@ -506,6 +541,9 @@ class SavedChart extends Equatable {
         span: span,
         average: _viewOnly<bool>(json[_average], false),
         later: _viewEnum(ChartLater.values, json[_later], ChartLater.apart),
+        bucket: json[_bucket] == null
+            ? ChartBucket.day
+            : _enum(ChartBucket.values, json[_bucket]),
         series: List.unmodifiable(rawSeries.map(_decodeSeries)),
         sortOrder: sortOrder,
         createdAt: createdAt,
@@ -675,6 +713,7 @@ class SavedChart extends Equatable {
     span,
     average,
     later,
+    bucket,
     series,
     sortOrder,
     createdAt,

@@ -10,6 +10,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
@@ -41,6 +42,25 @@ ChartSeriesData chartSeriesOf(
     average: average,
     laterFrom: laterFrom,
   );
+}
+
+/// The facts [data] reads as alone on a daily chart over [range] on [today]
+/// — [span] for a custom one — over the window `ChartBloc` computes.
+ChartRangeFacts rangeFactsOf(
+  ChartSeriesData data,
+  ChartRange range, {
+  required int today,
+  ChartSpan? span,
+  num? goal,
+}) {
+  final window = chartWindowOf(
+    range,
+    today: today,
+    span: span,
+    firstValueDay: chartFirstValueDay([data]),
+    lastValueDay: chartLastValueDay([data]),
+  );
+  return data.factsBetween(window.firstDay, window.lastDay, goal: goal);
 }
 
 /// A seeded walk of one value a day, so a fixture draws the same every run.

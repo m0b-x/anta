@@ -66,8 +66,14 @@ final class ChartReady extends ChartState {
   /// left out.
   final ChartData data;
 
-  /// What [range] reads as, per series and in the same order: computed once
-  /// with the state, never per frame ([ChartSeriesData.factsFor]).
+  /// The days [range] draws, widened to the chart's whole buckets
+  /// ([chartWindowOf], §14 CZ): computed once here, beside [facts], so the
+  /// plot, the facts, Values and the arrows read one window (DG).
+  final ChartSpan window;
+
+  /// What [window] reads as, per series and in the same order: computed
+  /// once with the state, never per frame
+  /// ([ChartSeriesData.factsBetween]).
   final List<ChartRangeFacts> facts;
 
   /// Which answer this is. `Bloc.emit` drops a state equal to the current
@@ -81,6 +87,7 @@ final class ChartReady extends ChartState {
     required super.range,
     super.span,
     required this.data,
+    required this.window,
     required this.facts,
     required this.stamp,
   });
@@ -91,5 +98,5 @@ final class ChartReady extends ChartState {
   int get today => data.today;
 
   @override
-  List<Object?> get props => [...super.props, data, facts, stamp];
+  List<Object?> get props => [...super.props, data, window, facts, stamp];
 }

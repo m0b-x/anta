@@ -460,6 +460,70 @@ void main() {
     });
   });
 
+  group('what one value stands for (§14 DE)', () {
+    test('the names are frozen, a day first', () {
+      expect(ChartBucket.values.map((e) => e.name), ['day', 'week', 'month']);
+      expect(full.bucket, ChartBucket.day);
+    });
+
+    test('each bucket round-trips, v 2 exactly when it is not a day', () {
+      for (final bucket in ChartBucket.values) {
+        final chart = full.copyWith(bucket: bucket);
+        expect(roundTrip(chart), chart);
+        expect(roundTrip(chart).bucket, bucket);
+        final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+        final daily = bucket == ChartBucket.day;
+        expect(json['v'], daily ? 1 : 2, reason: '$bucket');
+        expect(chart.writtenVersion, json['v']);
+        expect(json['bucket'], daily ? isNull : bucket.name);
+        expect(json.containsKey('bucket'), !daily);
+      }
+    });
+
+    test('a daily chart encodes to the bytes it did before the field', () {
+      const before =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1","n2"],'
+          '"dates":"dd.MM.yyyy"},"range":"y1","average":true,"series":[{'
+          '"name":"Weight","mode":"label","key":"kg","fold":"last","goal":85,'
+          '"colour":0}]}';
+      final chart = decode(before);
+      expect(chart.bucket, ChartBucket.day);
+      expect(chart.encodePayload(), before);
+      expect(chart.copyWith(bucket: ChartBucket.day).encodePayload(), before);
+      expect(
+        chart.copyWith(bucket: ChartBucket.week).encodePayload(),
+        before
+            .replaceFirst('"v":1', '"v":2')
+            .replaceFirst('"average":true,', '"average":true,"bucket":"week",'),
+      );
+    });
+
+    test('a v 2 payload without a bucket reads as daily', () {
+      final chart = decode(payloadWith({'v': 2}));
+      expect(chart.isReadable, isTrue);
+      expect(chart.bucket, ChartBucket.day);
+      expect(
+        decode(payloadWith({'v': 2, 'bucket': null})).bucket,
+        ChartBucket.day,
+      );
+    });
+
+    test('a v 2 payload with a bucket reads it', () {
+      final chart = decode(payloadWith({'v': 2, 'bucket': 'month'}));
+      expect(chart.isReadable, isTrue);
+      expect(chart.bucket, ChartBucket.month);
+      expect(chart.series.single.key, 'kg');
+    });
+
+    test('is part of equality', () {
+      expect(full.copyWith(bucket: ChartBucket.week), isNot(full));
+      expect(
+        full.copyWith(bucket: ChartBucket.month).copyWith(name: 'x').bucket,
+        ChartBucket.month,
+      );
+    });
+  });
+
   group('what is refused', () {
     void refuses(String what, String payload) {
       test(what, () {
@@ -476,8 +540,17 @@ void main() {
     refuses('a payload that is not an object', '[1,2]');
     refuses('an empty payload', '');
     refuses('a version below 1', payloadWith({'v': 0}));
-    refuses('a version above this build\'s', payloadWith({'v': 2}));
+    refuses('a version above this build\'s', payloadWith({'v': 3}));
     refuses('a version that is not an int', payloadWith({'v': '1'}));
+    refuses('an unknown bucket', payloadWith({'v': 2, 'bucket': 'fortnight'}));
+    refuses('a bucket that is not a name', payloadWith({'v': 2, 'bucket': 1}));
+    refuses(
+      'a bucket in a list',
+      payloadWith({
+        'v': 2,
+        'bucket': ['week'],
+      }),
+    );
     refuses('an absent kind', payloadWith({'kind': null}));
     refuses('an unknown kind', payloadWith({'kind': 'bars'}));
     refuses('an absent source', payloadWith({'source': null}));

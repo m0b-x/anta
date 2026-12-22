@@ -60,11 +60,13 @@ void main() {
     ChartReadScheduler? scheduler,
     DateTime Function()? clock,
     Duration? debounce,
+    Future<int> Function()? weekStart,
   }) => ChartDataService.forTesting(
     repository: repository,
     scheduler: scheduler,
     clock: clock ?? () => DateTime(2026, 12, 13),
     debounce: debounce,
+    weekStart: weekStart,
   );
 
   SavedChart chartOf(
@@ -77,6 +79,14 @@ void main() {
     series: series,
     createdAt: DateTime(2026),
   );
+
+  /// A chart of one series that totals each [bucket] of the notes it is
+  /// handed.
+  SavedChart Function(List<String> noteIds) chartOfTotals(ChartBucket bucket) =>
+      (noteIds) => chartOf(
+        noteIds,
+        series: const [ChartSeries(key: 'kg', fold: ChartFold.total)],
+      ).copyWith(bucket: bucket);
 
   int dayOf(int year, int month, int day) =>
       chartDayOfDate(DateTime.utc(year, month, day));
@@ -264,6 +274,87 @@ void main() {
       final answers = await Future.wait(pending);
       expect(valuesOf(answers[0]), [92.5, 91.0]);
       expect(valuesOf(answers[1]), [92.5]);
+    });
+
+    group('by week or by month (§14)', () {
+      // Monday the 7th, Saturday the 12th, Sunday the 13th — today.
+      const text = '''
+07.12.2026 1kg
+12.12.2026 2kg
+13.12.2026 4kg
+''';
+      final weekly = chartOfTotals(ChartBucket.week);
+
+      test(
+        'the calendar\'s week start reaches the fold and the data (CY)',
+        () async {
+          final noteId = await seedNote(text);
+          final monday = await build().read(weekly([noteId]));
+          expect(monday.weekStart, DateTime.monday);
+          expect(daysOf(monday), [dayOf(2026, 12, 7)]);
+          expect(valuesOf(monday), [7]);
+
+          ChartDataService.resetInstance();
+          var asked = 0;
+          final sunday = await build(
+            weekStart: () async {
+              asked++;
+              return DateTime.sunday;
+            },
+          ).read(weekly([noteId]));
+          expect(asked, 1, reason: 'once per read');
+          expect(sunday.weekStart, DateTime.sunday);
+          expect(daysOf(sunday), [dayOf(2026, 12, 6), dayOf(2026, 12, 13)]);
+          expect(valuesOf(sunday), [3, 4]);
+        },
+      );
+
+      test('a week start the settings cannot answer is Monday', () async {
+        final noteId = await seedNote(text);
+        final data = await build(
+          weekStart: () async => throw StateError('no settings'),
+        ).read(weekly([noteId]));
+        expect(data.weekStart, DateTime.monday);
+        expect(valuesOf(data), [7]);
+      });
+
+      test('two asks in flight under two buckets are two answers', () async {
+        final noteId = await seedNote(text);
+        final service = build();
+        final answers = await Future.wait([
+          service.read(weekly([noteId])),
+          service.read(chartOfTotals(ChartBucket.day)([noteId])),
+          service.read(chartOfTotals(ChartBucket.month)([noteId])),
+        ]);
+        expect(valuesOf(answers[0]), [7]);
+        expect(valuesOf(answers[1]), [1, 2, 4]);
+        expect(daysOf(answers[2]), [dayOf(2026, 12, 1)]);
+      });
+
+      test(
+        'two asks in flight under two week starts are two answers',
+        () async {
+          final noteId = await seedNote(text);
+          var start = DateTime.monday;
+          final service = build(weekStart: () async => start);
+          final first = service.read(weekly([noteId]));
+          start = DateTime.sunday;
+          final second = service.read(weekly([noteId]));
+          final answers = await Future.wait([first, second]);
+          expect(answers[0].weekStart, DateTime.monday);
+          expect(valuesOf(answers[0]), [7]);
+          expect(answers[1].weekStart, DateTime.sunday);
+          expect(valuesOf(answers[1]), [3, 4]);
+        },
+      );
+
+      test('a chart with no note carries the week start too', () async {
+        final data = await build(
+          weekStart: () async => DateTime.saturday,
+        ).read(weekly(const []));
+        expect(data.weekStart, DateTime.saturday);
+        expect(daysOf(data), isEmpty);
+      });
     });
 
     test(
@@ -972,6 +1063,34 @@ before breakfast: 93.4kg
       );
       for (final later in ChartLater.values) {
         expect(await previewAfter(later), alone, reason: later.name);
+      }
+    });
+
+    test('the preview stays daily whatever the bucket (§14 DF)', () async {
+      const text = '''
+07.12.2026 92.9kg
+12.12.2026 92.6kg
+13.12.2026 92.5kg
+''';
+      Future<ChartPreview> previewAfter(ChartBucket? bucket) async {
+        ChartDataService.resetInstance();
+        final noteId = await seedNote(text);
+        final service = build(weekStart: () async => DateTime.sunday);
+        if (bucket != null) {
+          await service.read(chartOf([noteId]).copyWith(bucket: bucket));
+        }
+        return service.preview(
+          const ChartSeries(key: 'kg'),
+          NotesChartSource(noteIds: [noteId]),
+        );
+      }
+
+      final alone = await previewAfter(null);
+      expect(alone, isA<ChartPreviewFound>());
+      expect((alone as ChartPreviewFound).values, 3);
+      expect(alone.readings, hasLength(3));
+      for (final bucket in ChartBucket.values) {
+        expect(await previewAfter(bucket), alone, reason: bucket.name);
       }
     });
 

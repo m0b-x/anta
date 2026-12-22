@@ -197,7 +197,7 @@ ChartData measurementsYear() => chartDataOf([
 
 /// [series]' values as the chart's notes source would hand them: each day
 /// read from line i of note `n<series>`, as of [chartToday], and folded as
-/// [later] says.
+/// [later] and [bucket] say, a week starting on [weekStart].
 ChartData chartDataOf(
   List<ChartSeriesData> series, {
   List<ChartNoteLeftOut> notesLeftOut = const [],
@@ -205,6 +205,8 @@ ChartData chartDataOf(
   List<int> afterToday = const [],
   List<CheckPatternProblem?> problems = const [],
   ChartLater later = ChartLater.apart,
+  ChartBucket bucket = ChartBucket.day,
+  int weekStart = DateTime.monday,
 }) => ChartData(
   series: [
     for (var at = 0; at < series.length; at++)
@@ -232,6 +234,8 @@ ChartData chartDataOf(
           fold: ChartFold.last,
           today: chartToday,
           later: later,
+          bucket: bucket,
+          weekStart: weekStart,
         ),
         linesWithoutDate: 0,
         problem: at < problems.length ? problems[at] : null,
@@ -240,10 +244,11 @@ ChartData chartDataOf(
   notesLeftOut: notesLeftOut,
   notesRead: notesRead,
   today: chartToday,
+  weekStart: weekStart,
 );
 
 /// [data] for [chart] on [range] — on [span] as a custom window when one is
-/// given — with the facts the bloc computes.
+/// given — with the window and the facts the bloc computes.
 ChartReady readyOf(
   SavedChart chart,
   ChartData data, {
@@ -253,17 +258,27 @@ ChartReady readyOf(
 }) {
   final shownSpan = span ?? (range == null ? chart.span : null);
   final shown = shownSpan != null ? ChartRange.custom : range ?? chart.range;
+  final series = [for (final one in data.series) one.reading.data];
+  final window = chartWindowOf(
+    shown,
+    today: data.today,
+    span: shownSpan,
+    firstValueDay: chartFirstValueDay(series),
+    lastValueDay: chartLastValueDay(series),
+    bucket: chart.bucket,
+    weekStart: data.weekStart,
+  );
   return ChartReady(
     chart: chart,
     range: shown,
     span: shownSpan,
     data: data,
+    window: window,
     facts: [
       for (var at = 0; at < data.series.length; at++)
-        data.series[at].reading.data.factsFor(
-          shown,
-          today: data.today,
-          span: shownSpan,
+        data.series[at].reading.data.factsBetween(
+          window.firstDay,
+          window.lastDay,
           goal: chart.series[at].goal,
         ),
     ],
