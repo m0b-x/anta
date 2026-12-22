@@ -480,3 +480,23 @@ S13, one `implementer`: the data, the maths, the plot, the readout, the page, th
 - One mistyped year after today (2062 for 2026) stretches All to it, as one before today already did; before this section it was dropped and counted in the preview.
 - The sentence counts the later days drawn, the preview's "{n} after today" the later readings: two values written for one later day read 1 and 2.
 - A dense later run that alternates far up and down draws as hatching.
+
+### 13.6 The option (asked 2026-12-22)
+
+**Status: building S13b** on the same branch and pull request.
+
+The owner, on the built branch: "make it an option to display dates after today in a different way." Offered four readings, he took three choices per chart. CO is his; CP to CU are the lead's readings.
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| CO | **A chart says how its values after today are treated**: *Dashed* (CH to CN as built, and what a chart without the field reads as), *Like the rest*, *Not drawn*. | A switch of two: no way to leave out a note's planned numbers, or §13.5's one mistyped year. |
+| CP | **Like the rest is ordinary in everything**: the solid line, the dots, the average, every fact, the latest mark, the readout at rest and the sentence take a later value as a measured one — such a chart has no today. | A look only, the facts still stopping at today: the line would say measured where "Latest" does not. |
+| CQ | **Not drawn is not folded**: the later readings leave the series as W had it, so All ends today and ► has nothing to step to. The preview still counts them. | Folded and skipped by the plot: All would stretch over days that draw nothing. |
+| CR | **The windows stay CJ's in all three**: a preset ends today. Under *Like the rest* All's facts reach its last value, as its plot does. | Presets that end on the last value under *Like the rest*: "3M" would no longer be three months. |
+| CS | **Stored as a view**: `"later"` in the payload, `alike` or `hidden`, absent for *Dashed*; an absent or unknown one reads as *Dashed*; `v` stays 1. A build without the option draws as it does, and a save there drops the field. | `v` 2: every chart that carries the option would be "made by a newer version", only deletable, on a phone not yet updated. |
+| CT | **A value's preview does not follow it**: CN stands in all three — the sheet tries one way of writing and reads through a chart of its own. | — |
+| CU | **The row is the last of the setup's options**, under Opens on: a menu row "After today". | Beside the average switch: every row below it would move. |
+
+**The spec** — `ChartLater { apart, alike, hidden }` as `SavedChart.later`. `ChartSeriesReading.fold(later:)` is the only place that branches: `hidden` counts a reading after today and drops it, `alike` leaves `laterFrom` at the length. The plot, the facts, the readout and the page read `laterFrom` as before. `factsFor` under All ends on the later of today and the series' last day — clipped by `laterFrom`, so *Dashed* reads as it did. An edit of the option refolds without a scan (`ChartBloc._readsDiffer`). Words `chartLater`, `chartLaterApart`, `chartLaterAlike`, `chartLaterHidden`; ids `chart-setup-later` and `chart-setup-later-<name>`.
+
+**Must not change** — §13.3 whole. A chart without the field: its payload's bytes, its plot, its facts and its sentence, bit for bit. The preview's rows and counts in all three.
