@@ -462,6 +462,11 @@ class SettingsKeys {
   // Note position (prefix for per-note storage)
   static const String notePositionPrefix = 'note_position_';
 
+  /// The view last shown on a chart, per chart id (`ChartViewMemory`): a
+  /// row of this phone's database, never synced and left out of the backup
+  /// as a note's position is.
+  static const String chartViewPrefix = 'chart_view_';
+
   // Cloud sync pairing (Phase 01). These live in `user_settings`, so pairing
   // is per-database by construction — and they are deliberately absent from
   // `BackupService._exportSettings`: restoring a backup onto a third device

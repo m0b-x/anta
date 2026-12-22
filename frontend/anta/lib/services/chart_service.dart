@@ -10,6 +10,7 @@ import '../database/daos/chart_dao.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/saved_chart.dart';
+import 'chart_view_memory.dart';
 
 /// What a write to a stored chart came to ([ChartService.save]).
 enum ChartWriteOutcome {
@@ -51,6 +52,7 @@ class ChartService {
   static int _generation = 0;
 
   late ChartDao _dao;
+  late ChartViewMemory _views;
 
   /// The [_generation] and [DatabaseLifecycle.generation] this instance was
   /// built in; once either moves, it is a leftover and [_load] publishes
@@ -95,6 +97,7 @@ class ChartService {
         if (overtaken()) return await restart();
         final service = ChartService._(generation, lifecycle);
         service._dao = db.chartDao;
+        service._views = ChartViewMemory.over(db);
         await service._load();
         if (overtaken()) return await restart();
         _instance = service;
@@ -238,10 +241,17 @@ class ChartService {
     return _rewrite(chart.id, (stored) => _payloadWrite(stored, chart));
   }
 
-  /// The one write allowed on an unreadable row.
+  /// The one write allowed on an unreadable row. The view this phone kept
+  /// for the chart goes with it, here so that every caller drops it; one
+  /// deleted on the other phone leaves its small row behind.
   Future<void> delete(String id) {
     return _serialize(() async {
       await _dao.softDeleteById(id);
+      try {
+        await _views.forget(id);
+      } catch (e, st) {
+        debugPrint('[ChartService] View not forgotten: $e\n$st');
+      }
       await _load();
     });
   }

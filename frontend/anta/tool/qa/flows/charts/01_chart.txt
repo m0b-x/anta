@@ -2,7 +2,8 @@
 # a day and a chip clears it, Values lists the newest days under this
 # month's label with the missed day left out, and the newest row opens the
 # Weight note at its top, not at the line; back returns to the chart. Last, the page left
-# on 1M and opened again opens on 1Y: a chip never writes the chart.
+# on 1M and opened again opens on 1M: this phone keeps the view a chart was
+# left on (DI), and 1Y picked again leaves it on its Opens on.
 # - A chip's selection is not readable by a step (`expect` checks presence
 #   only); the plot's sentence names the range, so each chip is checked
 #   through it.
@@ -57,5 +58,7 @@ tap id:nav-back
 wait id:charts-title
 tap id:chart-row-qa-chart-weight --settle 700
 wait id:chart-plot --timeout 15
-expect "Weight, 1 year. Latest 92.5" --timeout 15
+expect "Weight, 1 month. Latest 92.5" --timeout 15
+tap id:chart-range-1y
+expect "Weight, 1 year." --timeout 5
 errors

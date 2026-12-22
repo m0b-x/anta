@@ -1,10 +1,11 @@
-# Weight's timeframe (timeframe.md §2–§5, S12): on 1M, ◄ shows the month
-# before as a window and ► brings it back to today; the window line's
-# label opens the Timeframe sheet, Last month and Done show it, and the
-# label names that month. Then the setup's Opens on: Custom… opens the
-# sheet, This year and Done write the row, Save; the open page keeps the
-# month it shows (an edit never moves the view), and left and opened
-# again it opens on the saved year.
+# Weight's timeframe (timeframe.md §2–§5, S12): 1M picked, left and opened
+# again is still 1M (DI); on 1M, ◄ shows the month before as a window and
+# ► brings it back to today; the window line's label opens the Timeframe
+# sheet, Last month and Done show it, and the label names that month — left
+# and opened again, still that month. Then the setup's Opens on: Custom…
+# opens the sheet, This year and Done write the row, Save; the open page
+# moves to the saved year at once (DK), and left and opened again it opens
+# on it.
 # - The label's node speaks "Timeframe, " and the window: "from … to …"
 #   for a span of days, the month and its year for a calendar month, the
 #   year alone for a calendar year (FC's spoken form), so a window is
@@ -25,6 +26,12 @@ wait id:chart-plot --timeout 15
 wait id:chart-window-previous
 tap id:chart-range-1m
 expect "Weight, 1 month." --timeout 5
+tap id:nav-back
+wait id:chart-row-qa-chart-weight
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+expect "Weight, 1 month." --timeout 15
+wait id:chart-window-previous
 tap id:chart-window-previous
 text id:chart-range-custom --match 'Timeframe, from '
 shot 09_stepped
@@ -38,6 +45,11 @@ tap id:chart-timeframe-done
 wait id:chart-timeframe-done --gone
 text id:chart-range-custom --match 'Timeframe, \S+ \d{4}$'
 shot 09_last_month
+tap id:nav-back
+wait id:chart-row-qa-chart-weight
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+text id:chart-range-custom --match 'Timeframe, \S+ \d{4}$'
 tap id:chart-edit --settle 700
 wait id:chart-setup-range
 tap id:chart-setup-range
@@ -52,7 +64,7 @@ shot 09_opens_on
 tap id:chart-setup-save --settle 700
 wait id:chart-setup-save --gone
 wait id:chart-plot
-text id:chart-range-custom --match 'Timeframe, \S+ \d{4}$'
+text id:chart-range-custom --match 'Timeframe, \d{4}$'
 tap id:nav-back
 wait id:chart-row-qa-chart-weight
 tap id:chart-row-qa-chart-weight --settle 700

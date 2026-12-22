@@ -288,13 +288,50 @@ void main() {
     });
 
     void fallsBack(String what, String payload) {
-      test('$what opens on the default, readable and without a window', () {
+      test('$what opens on the default, readable and without a window, and '
+          'the strict read answers none', () {
         final chart = decode(payload);
         expect(chart.isReadable, isTrue, reason: what);
         expect(chart.range, SavedChart.defaultRange, reason: what);
         expect(chart.span, isNull, reason: what);
+        expect(SavedChart.decodeRange(jsonDecode(payload) as Map), isNull);
       });
     }
+
+    test('a chart saved on a window decodes and re-encodes byte for byte', () {
+      const before =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},'
+          '"range":"custom","from":"2025-12-29","to":"2026-01-04",'
+          '"average":false,"series":[{"name":"","mode":"label","key":"kg",'
+          '"fold":"last","colour":0}]}';
+      final chart = decode(before);
+      expect(chart.span, week);
+      expect(chart.encodePayload(), before);
+    });
+
+    test('the range\'s entries, written and read strictly on their own', () {
+      expect(SavedChart.encodeRange(ChartRange.custom, week), {
+        'range': 'custom',
+        'from': '2025-12-29',
+        'to': '2026-01-04',
+      });
+      expect(SavedChart.encodeRange(ChartRange.m6, null), {'range': 'm6'});
+      expect(
+        SavedChart.decodeRange(SavedChart.encodeRange(ChartRange.custom, week)),
+        (range: ChartRange.custom, span: week),
+      );
+      expect(
+        SavedChart.decodeRange({
+          'range': 'y1',
+          'from': '2026-01-01',
+          'to': '2026-01-31',
+        }),
+        (range: ChartRange.y1, span: null),
+        reason: 'stray days beside a preset are ignored, as in a chart',
+      );
+      expect(SavedChart.decodeRange({'range': 'm2'}), isNull);
+      expect(SavedChart.decodeRange(const {}), isNull);
+    });
 
     fallsBack('a custom without days', customWith(null, null));
     fallsBack('a custom without from', customWith(null, '2026-01-31'));

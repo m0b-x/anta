@@ -35,8 +35,9 @@ enum ChartFold { last, average, highest, lowest, total }
 
 /// The timeframe a chart opens on: the same day one, three, six or twelve
 /// months back, or every value there is (§4.5), or a fixed window of days
-/// ([custom], §12 CA). A chip tapped on the page changes the session's view
-/// and writes nothing, so this is only where a chart opens.
+/// ([custom], §12 CA). A chip tapped on the page changes the view and writes
+/// nothing to the chart — this phone keeps it apart (`ChartViewMemory`) — so
+/// this is where a chart opens until a view is picked over it.
 enum ChartRange {
   m1,
   m3,
@@ -434,16 +435,46 @@ class SavedChart extends Equatable {
       _v: writtenVersion,
       _kind: kind.name,
       _source: _encodeSource(source),
-      _range: range.name,
-      if (span case final span?) ...{
-        _from: _dayText(span.firstDay),
-        _to: _dayText(span.lastDay),
-      },
+      ...encodeRange(range, span),
       _average: average,
       if (later != ChartLater.apart) _later: later.name,
       if (bucket != ChartBucket.day) _bucket: bucket.name,
       _series: [for (final one in series) _encodeSeries(one)],
     });
+  }
+
+  /// The `range` entry and, beside a [span], its `from` and `to`, in the
+  /// order [encodePayload] writes them: one spelling for a chart's payload
+  /// and for anything else that keeps a range of it (`ChartViewMemory`).
+  static Map<String, Object> encodeRange(ChartRange range, ChartSpan? span) => {
+    _range: range.name,
+    if (span case final span?) ...{
+      _from: _dayText(span.firstDay),
+      _to: _dayText(span.lastDay),
+    },
+  };
+
+  /// [encodeRange]'s entries read back strictly: null for an unknown or
+  /// absent `range` and for a `custom` one without a window it can draw,
+  /// where a chart's payload falls back ([_decodeRange]). A `from` or `to`
+  /// beside a preset is ignored, as there.
+  static ({ChartRange range, ChartSpan? span})? decodeRange(
+    Map<Object?, Object?> json,
+  ) {
+    final raw = json[_range];
+    if (raw == ChartRange.custom.name) {
+      final first = _decodeDay(json[_from]);
+      final last = _decodeDay(json[_to]);
+      if (first == null || last == null || first > last) return null;
+      return (
+        range: ChartRange.custom,
+        span: ChartSpan(firstDay: first, lastDay: last),
+      );
+    }
+    for (final value in ChartRange.presets) {
+      if (value.name == raw) return (range: value, span: null);
+    }
+    return null;
   }
 
   static String _dayText(int day) {
@@ -657,19 +688,9 @@ class SavedChart extends Equatable {
   /// chart is saved — a chip on the page only changes the view. A custom
   /// range without a window it can draw is the same: a range, never a fault.
   static (ChartRange, ChartSpan?) _decodeRange(Map<Object?, Object?> json) {
-    final raw = json[_range];
-    if (raw == ChartRange.custom.name) {
-      final first = _decodeDay(json[_from]);
-      final last = _decodeDay(json[_to]);
-      if (first == null || last == null || first > last) {
-        return (defaultRange, null);
-      }
-      return (ChartRange.custom, ChartSpan(firstDay: first, lastDay: last));
-    }
-    for (final value in ChartRange.presets) {
-      if (value.name == raw) return (value, null);
-    }
-    return (defaultRange, null);
+    final decoded = decodeRange(json);
+    if (decoded == null) return (defaultRange, null);
+    return (decoded.range, decoded.span);
   }
 
   /// Exactly four, two and two ASCII digits: `2026-1-5` is not a day this

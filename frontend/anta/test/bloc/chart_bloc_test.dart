@@ -10,6 +10,9 @@ import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_data_service.dart';
+import 'package:anta/services/chart_view_memory.dart';
+
+import '../database/support/db_test_support.dart';
 
 /// The reader, scripted: every read it was asked for, and the note changes
 /// it announces. A bloc that reads a note it should not is the one defect
@@ -460,8 +463,8 @@ void main() {
       expect(data.reads, hasLength(1));
     });
 
-    test('a chart saved on a window opens on it, and an edit keeps the '
-        'window on screen as it keeps a chip', () async {
+    test('a chart saved on a window opens on it, and an edit to another '
+        'window takes the view over (DK)', () async {
       await bloc.close();
       final saved = chartOf().copyWith(span: december);
       bloc = ChartBloc(chart: saved, data: () => data);
@@ -476,7 +479,8 @@ void main() {
       bloc.add(ChartRedefined(saved.copyWith(span: lastDay, name: 'Other')));
       await pumpEventQueue();
       expect(bloc.state.chart.span, lastDay);
-      expect(bloc.state.span, december);
+      expect(bloc.state.span, lastDay);
+      expect(data.reads, hasLength(1), reason: 'a window is no read');
     });
 
     test('a window on a failed read moves and reads nothing', () async {
@@ -1033,4 +1037,228 @@ void main() {
       expect(bloc.state, isA<ChartReady>());
     });
   });
+
+  group('the view kept on this phone (DI–DL)', () {
+    late _FakeViewMemory memory;
+    final december = ChartSpan(
+      firstDay: dayOf(2026, 12, 1),
+      lastDay: dayOf(2026, 12, 31),
+    );
+
+    setUp(() async {
+      memory = _FakeViewMemory();
+      await bloc.close();
+    });
+
+    /// The page's bloc over [memory] — or over [reader] where one is given —
+    /// on a chart that opens on 3M.
+    ChartBloc open({FutureOr<ChartViewMemory?> Function()? reader}) =>
+        bloc = ChartBloc(
+          chart: chartOf(),
+          data: () => data,
+          memory: reader ?? () => memory,
+        );
+
+    test('a chart opens on the preset kept for it: the first read is folded '
+        'for it, and no state ever names the Opens on', () async {
+      memory.kept = (range: ChartRange.m1, span: null);
+      open();
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect(states.first, isA<ChartLoading>());
+      expect(states.map((s) => s.range).toSet(), {ChartRange.m1});
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a chart opens on the window kept for it', () async {
+      data.readings = [
+        (day: dayOf(2026, 11, 30), value: 93.0),
+        ...data.readings,
+      ];
+      memory.kept = (range: ChartRange.custom, span: december);
+      open();
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect(states.map((s) => s.span).toSet(), {december});
+      final ready = bloc.state as ChartReady;
+      expect(ready.range, ChartRange.custom);
+      expect(ready.facts.single.count, 2, reason: 'November is left out');
+    });
+
+    test('a pick taken while the kept view is looked up wins', () async {
+      memory
+        ..kept = (range: ChartRange.m1, span: null)
+        ..recallGate = Completer<void>();
+      open();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartRangeChanged(ChartRange.y1));
+      await pumpEventQueue();
+      memory.recallGate!.complete();
+      await pumpEventQueue();
+
+      expect((bloc.state as ChartReady).range, ChartRange.y1);
+      expect(memory.remembered, [(range: ChartRange.y1, span: null)]);
+    });
+
+    test('every pick is handed over, and of two in a row the last is kept, '
+        'even when the first is slower', () async {
+      open();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      final held = memory.writeGate = Completer<void>();
+      bloc.add(const ChartRangeChanged(ChartRange.m1));
+      bloc.add(ChartRangeChanged(ChartRange.custom, span: december));
+      await pumpEventQueue();
+      expect(bloc.state.span, december, reason: 'a pick never waits');
+      expect(memory.remembered, isEmpty, reason: 'the first write is held');
+      held.complete();
+      await pumpEventQueue();
+
+      expect(memory.remembered, [
+        (range: ChartRange.m1, span: null),
+        (range: ChartRange.custom, span: december),
+      ]);
+      expect(memory.kept, (range: ChartRange.custom, span: december));
+      expect(data.reads, hasLength(1), reason: 'a pick reads no note');
+    });
+
+    test('over the real memory: a pick reopens, and picking back to the '
+        'Opens on forgets it', () async {
+      final db = await openTestDatabase();
+      addTearDown(db.close);
+      final views = ChartViewMemory.over(db);
+      Future<ChartRange> reopened() async {
+        await bloc.close();
+        open(reader: () => views);
+        bloc.add(const ChartOpened());
+        await pumpEventQueue();
+        return (bloc.state as ChartReady).range;
+      }
+
+      open(reader: () => views);
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartRangeChanged(ChartRange.m6));
+      await pumpEventQueue();
+      expect(await reopened(), ChartRange.m6);
+
+      bloc.add(const ChartRangeChanged(ChartRange.m3));
+      await pumpEventQueue();
+      expect(await reopened(), ChartRange.m3);
+      expect(await db.userSettingsDao.getValue('chart_view_chart-1'), isNull);
+    });
+
+    test('an edit that moves the Opens on takes the view over at once and '
+        'forgets the kept one (DK)', () async {
+      memory.kept = (range: ChartRange.m1, span: null);
+      open();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf(range: ChartRange.y1)));
+      await pumpEventQueue();
+
+      expect((bloc.state as ChartReady).range, ChartRange.y1);
+      expect(memory.forgotten, ['chart-1']);
+      expect(data.reads, hasLength(1), reason: 'a range is no read');
+    });
+
+    test('an edit that keeps the Opens on leaves the view shown', () async {
+      memory.kept = (range: ChartRange.m1, span: null);
+      open();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf(name: 'Body weight')));
+      await pumpEventQueue();
+
+      expect((bloc.state as ChartReady).range, ChartRange.m1);
+      expect(bloc.state.chart.name, 'Body weight');
+      expect(memory.forgotten, isEmpty);
+    });
+
+    test('a memory that fails opens the chart on its Opens on, and a pick '
+        'still moves', () async {
+      memory.failure = StateError('no settings');
+      memory.kept = (range: ChartRange.m1, span: null);
+      open();
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).range, ChartRange.m3);
+
+      bloc.add(const ChartRangeChanged(ChartRange.y1));
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).range, ChartRange.y1);
+
+      await bloc.close();
+      open(reader: () => throw StateError('no database'));
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).range, ChartRange.m3);
+    });
+
+    test('no memory given: the chart opens on its Opens on and a pick is '
+        'kept nowhere', () async {
+      memory.kept = (range: ChartRange.m1, span: null);
+      bloc = ChartBloc(chart: chartOf(), data: () => data);
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      bloc.add(const ChartRangeChanged(ChartRange.y1));
+      await pumpEventQueue();
+
+      expect((bloc.state as ChartReady).range, ChartRange.y1);
+      expect(memory.remembered, isEmpty);
+    });
+  });
+}
+
+/// This phone's kept views, scripted: what a recall answers, every pick
+/// handed over in order, and gates that hold a recall or the next write.
+class _FakeViewMemory implements ChartViewMemory {
+  ChartView? kept;
+  final List<ChartView> remembered = [];
+  final List<String> forgotten = [];
+  Completer<void>? recallGate;
+
+  /// Holds the next write only, so a later one would overtake it unless
+  /// the bloc chains them.
+  Completer<void>? writeGate;
+  Object? failure;
+
+  @override
+  Future<ChartView?> recall(SavedChart chart) async {
+    await recallGate?.future;
+    if (failure case final failure?) throw failure;
+    return kept;
+  }
+
+  @override
+  Future<void> remember(
+    SavedChart chart,
+    ChartRange range,
+    ChartSpan? span,
+  ) async {
+    final gate = writeGate;
+    writeGate = null;
+    await gate?.future;
+    if (failure case final failure?) throw failure;
+    remembered.add((range: range, span: span));
+    kept = (range: range, span: span);
+  }
+
+  @override
+  Future<void> forget(String chartId) async {
+    forgotten.add(chartId);
+    kept = null;
+  }
 }

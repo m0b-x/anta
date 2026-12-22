@@ -26,6 +26,7 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/chart_data_service.dart';
+import 'package:anta/services/chart_view_memory.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/widgets/chart_timeframe_sheet.dart';
 import 'package:anta/widgets/charts/chart_words.dart'
@@ -101,16 +102,21 @@ void main() {
     double scale = 1.0,
     Size size = const Size(360, 780),
     Future<CalendarAppearance>? appearance,
+    ChartDataService? reader,
+    ChartViewMemory? views,
   }) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     if (state != null) chartBloc.show(state);
+    // With a reader, the page builds its own bloc, as in the app.
     final page = ChartPage.forTesting(
       chart: shown ?? chart,
-      chartBloc: chartBloc,
+      chartBloc: reader == null ? chartBloc : null,
       chartsBloc: charts,
       flow: flow,
+      chartData: () => reader!,
+      viewMemory: () => views,
       calendarAppearance: () async => appearance ?? const CalendarAppearance(),
       openNote: (context, source) async {
         opened.add(source);
@@ -210,6 +216,44 @@ void main() {
       expect(chartBloc.events.last, ChartRangeChanged(range));
     }
     expect(service.listed.single.range, ChartRange.y1);
+  });
+
+  testWidgets('a page that builds its own bloc opens on the view this phone '
+      'kept for the chart (DI)', (tester) async {
+    final robot = ChartPageRobot(tester);
+    final reader = _CountingReader();
+    addTearDown(reader.dispose);
+    await open(
+      tester,
+      reader: reader,
+      views: _KeptViews((range: ChartRange.m1, span: null)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      robot.chipWidget(robot.chip(SemanticsIds.chartRange1M)).selected,
+      isTrue,
+    );
+    expect(
+      robot.chipWidget(robot.chip(SemanticsIds.chartRange1Y)).selected,
+      isFalse,
+    );
+    expect(reader.reads, 1);
+  });
+
+  testWidgets('a view the chart moves itself clears the read day, as a pick '
+      'does; a refold of the same view keeps it', (tester) async {
+    final robot = ChartPageRobot(tester);
+    await open(tester, state: readyOf(chart, year));
+    await robot.readAt(0.5);
+
+    chartBloc.show(readyOf(chart, year, stamp: 2));
+    await flush(tester);
+    expect(robot.closeReading, findsOneWidget);
+
+    chartBloc.show(readyOf(chart, year, range: ChartRange.m6, stamp: 3));
+    await flush(tester);
+    expect(robot.closeReading, findsNothing);
   });
 
   testWidgets('every range chip is as wide as its target is tall', (
@@ -2208,6 +2252,26 @@ void main() {
       expect(real.state, isA<ChartReady>());
     });
   });
+}
+
+/// This phone's kept views, holding one: what a recall answers.
+class _KeptViews implements ChartViewMemory {
+  _KeptViews(this.kept);
+
+  ChartView? kept;
+
+  @override
+  Future<ChartView?> recall(SavedChart chart) async => kept;
+
+  @override
+  Future<void> remember(
+    SavedChart chart,
+    ChartRange range,
+    ChartSpan? span,
+  ) async => kept = (range: range, span: span);
+
+  @override
+  Future<void> forget(String chartId) async => kept = null;
 }
 
 /// The reader, counting: how many reads the page's bloc asked for, and the

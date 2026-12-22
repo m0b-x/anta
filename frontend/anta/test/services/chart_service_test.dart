@@ -2,10 +2,12 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_service.dart';
+import 'package:anta/services/chart_view_memory.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -267,6 +269,23 @@ void main() {
     final stored = await row(id);
     expect(stored.isDeleted, isTrue);
     expect(stored.version, 2);
+  });
+
+  test('delete drops the view this phone kept for the chart, and no '
+      'other\'s', () async {
+    final id = await save();
+    final other = await save(weight.copyWith(name: 'Other'));
+    final views = ChartViewMemory.over(db);
+    await views.remember(listed(id), ChartRange.m1, null);
+    await views.remember(listed(other), ChartRange.m1, null);
+
+    await service.delete(id);
+
+    expect(await views.recall(listed(other)), isNotNull);
+    expect(
+      await db.userSettingsDao.getValue('${SettingsKeys.chartViewPrefix}$id'),
+      isNull,
+    );
   });
 
   group('the backup round trip', () {
