@@ -23,6 +23,8 @@ $q pass charts_large -d emulator-5556   # 1 flow over a 306,000-character note: 
 
 `10_after_today` (issue #12) the note Targets (three weigh-ins up to today, two dated after it, read by no seeded chart) charted through its row's Chart: the preview's "3 values" and "2 after today"; on 3M Values holds today's row and no later one; All lists both later days (`chart-value-{{epochday+5}}`, `{{epochday+12}}`); from 1M, ► reaches them. Written 2026-12-21 and not yet run on a device.
 
+`11_after_today_option` (issue #12, record §13.6) the same chart of Targets, then its setup's last row After today (`chart-setup-later`, items `chart-setup-later-apart|alike|hidden`), each read on All: Not drawn — "Latest 93 on {{shortdate}}.", no "after today", no later Values row; Like the rest — "Latest 92 on {{shortdate+12}}.", no "after today", all three rows; 3M still "Latest 93" (CR); Dashed again — "2 after today.". Written 2026-12-22 and not yet run on a device.
+
 ## Ids
 
 `drawer-charts`, `charts-title`, `charts-list`, `chart-row-<chartId>`, `chart-row-menu-<chartId>` and the menu's `chart-menu-edit|rename|up|down|delete`; on a chart's page `chart-body`, `chart-range-1m|3m|6m|1y|all`, `chart-plot`, `chart-readout-latest` (the read day's close button — present only while a day is read), `chart-values`, `chart-value-<epochDay>`, `chart-edit`, `chart-more`; the sheets `chart-setup-*` and `chart-value-*`; the doors `note-menu-chart`, `note-row-chart`. The catalogue is the chart block of `lib/constants/semantics_ids.dart`.

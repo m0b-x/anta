@@ -483,7 +483,7 @@ S13, one `implementer`: the data, the maths, the plot, the readout, the page, th
 
 ### 13.6 The option (asked 2026-12-22)
 
-**Status: building S13b** on the same branch and pull request.
+**Status: built, in review.** S13b: `8f2768af`, on the same branch and pull request — `dart analyze lib test` clean, the whole suite **24,584 passing, 21 skipped**, no golden changed. Open: its review, and the device pass with the new `11_after_today_option`, which has not run.
 
 The owner, on the built branch: "make it an option to display dates after today in a different way." Offered four readings, he took three choices per chart. CO is his; CP to CU are the lead's readings.
 
