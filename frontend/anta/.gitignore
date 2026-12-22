@@ -71,6 +71,13 @@ app.*.map.json
 packages/alarm/build/
 packages/alarm/pubspec.lock
 packages/alarm/example/pubspec.lock
+# Its example app has no .gitignore of its own; pub get and an iOS build regenerate these per machine.
+packages/alarm/example/android/local.properties
+packages/alarm/example/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+packages/alarm/example/ios/Flutter/Generated.xcconfig
+packages/alarm/example/ios/Flutter/ephemeral/
+packages/alarm/example/ios/Flutter/flutter_export_environment.sh
+packages/alarm/example/ios/Runner/GeneratedPluginRegistrant.*
 
 # A failed golden leaves its master, test image and diff here (test/goldens/support/tolerant_comparator.dart).
 test/goldens/failures/
