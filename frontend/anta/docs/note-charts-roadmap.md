@@ -484,7 +484,7 @@ S13, one `implementer`: the data, the maths, the plot, the readout, the page, th
 
 ### 13.6 The option (asked 2026-12-22)
 
-**Status: built and reviewed.** S13b: `8f2768af`, on the same branch and pull request — `dart analyze lib test` clean, the whole suite **24,584 passing, 21 skipped**, no golden changed. One `reviewer` on it found nothing that loses data or changes a chart without the field; what it changed is CQ's last sentence, a test of ► that held under any choice, and the new flow's waits — `f9dd4835`, gated on the suites it reaches. Open: the device pass with the new `11_after_today_option`, which has not run; for the owner, the look of the row on the phone and the German and Romanian words.
+**Status: DONE.** S13b: `8f2768af`, on the same branch and pull request — `dart analyze lib test` clean, the whole suite **24,584 passing, 21 skipped**, no golden changed. One `reviewer` on it found nothing that loses data or changes a chart without the field; what it changed is CQ's last sentence, a test of ► that held under any choice, and the new flow's waits — `f9dd4835`, gated on the suites it reaches. The device pass is green on `d5e2ca88` (`emulator-5556`, 2026-12-22): `qa pass charts` 11 of 11 with the new `11_after_today_option`, `qa errors` clean. For the owner: the look of the row on the phone, the German and Romanian words, and the merge.
 
 The owner, on the built branch: "make it an option to display dates after today in a different way." Offered four readings, he took three choices per chart. CO is his; CP to CU are the lead's readings.
 
