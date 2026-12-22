@@ -3,6 +3,7 @@
     "CLAUDE_CODE_SUBAGENT_MODEL": "opus"
   },
   "workflowSizeGuideline": "small",
+  "disableClaudeAiConnectors": true,
   "attribution": {
     "commit": "",
     "pr": "",

@@ -84,3 +84,6 @@ test/goldens/failures/
 
 # Flutter's widget previewer scaffolds its own project here.
 .widget_preview/
+
+# Per-machine Claude Code settings; the shared ones are .claude/settings.json.
+.claude/settings.local.json
