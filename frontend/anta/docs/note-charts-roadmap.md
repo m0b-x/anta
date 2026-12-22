@@ -504,7 +504,7 @@ The owner, on the built branch: "make it an option to display dates after today 
 
 ## 14. Buckets and bars (issue #14, 2026-12-22)
 
-**Status: S14a built, S14b building.** Branch `feature/14-chart-buckets-bars`, stacked on `feature/12-chart-values-after-today`. S14a: `f4cf24f5` — `dart analyze lib test` clean, the whole suite **24,623 passing, 21 skipped**, no golden changed; its review is running.
+**Status: S14a and S14b built, S14c next.** Branch `feature/14-chart-buckets-bars`, stacked on `feature/12-chart-values-after-today`. S14a: `f4cf24f5`, its review (one `reviewer`, ten findings, none on a daily chart) answered in `0948777d` — `dart analyze lib test` clean, the whole suite **24,672 passing, 21 skipped**, no golden changed. S14b: `eba963a4` — 24,665 passing at its own gate, fourteen new goldens and none changed; its `reviewer` and its `design-reviewer` found no daily-line difference and nothing above severity 2, and their fixes are building.
 
 The owner: "improve the chart in any way you can … make the chart engine powerful, use good performant and clean code and use good programming patterns." The engine already keeps §4.7's six rules behind its two blocs, so the lead offered capability; of four (buckets and bars, pinch and pan, a trend and forecast, a clean-up pass) he took buckets and bars. CV is his; CW to DH are the lead's readings.
 
@@ -515,7 +515,7 @@ The owner: "improve the chart in any way you can … make the chart engine power
 | CV | **A chart can group its values by week or by month, and can draw bars.** Two fields, each free of the other: a line of monthly averages and bars of daily totals are both charts. | — |
 | CW | **The bucket is the chart's, not a series'**: one resolution on x. | Per series (a daily line over weekly bars): two resolutions on one axis and a readout with two dates. |
 | CX | **One fold, over the bucket**: K's fold takes every reading of the week or month as it takes a day's — Total its sum, Average the mean of its readings, Last its last, Highest and Lowest its extremes. | A second fold per series (the day's, then the bucket's): two settings to explain, for "the average of daily totals". |
-| CY | **A week starts where the calendar's does**, read with the notes and carried by the read. | ISO weeks whatever the setting: two kinds of week in one app. |
+| CY | **A week starts where the calendar's does**, read with a weekly chart's notes and carried by the read; a chart of days or months never asks. | ISO weeks whatever the setting: two kinds of week in one app. |
 | CZ | **A bucket is in the window when any of its days is.** The window is widened to whole buckets once; the plot, the facts, Values, the window's label and the arrows read that window. | Values folded from the window's days only: a chip would fold again (§4.7 rule 3). A label that keeps the days asked for over bars that hold more. |
 | DA | **The bucket that holds today is measured, from its readings up to today**; a bucket that starts after today is a later one (CH). Under *Dashed* a reading after today inside today's bucket is counted and not drawn. | A hollow part stacked on today's bar. |
 | DB | **The 7-day average is a daily chart's**: with a bucket its switch is off and disabled. On daily bars it is a line over them. | An average over n buckets: a second number to choose. |
@@ -532,7 +532,7 @@ The owner: "improve the chart in any way you can … make the chart engine power
 
 **The fold** — `ChartSeriesReading.fold(bucket:, weekStart:)` groups by `chartBucketStart(day, …)`; `days` holds each bucket's first day, so every binary search, fact and step stays a matter of days. DA in the same loop; `laterFrom` is the first bucket that starts after today. Over a bucket the `average` is the values' own.
 
-**The window** — `chartWindowOf(…, bucket:, weekStart:)` widens to `chartBucketStart(first)` … `chartBucketEnd(last)`, the identity for a day. The bloc computes it (`ChartReady.window`) and reads the facts with `factsBetween` over it; `factsFor` leaves. A whole-month window steps by months and a week-aligned one by its days, as `stepped` does already.
+**The window** — `chartWindowOf(…, bucket:, weekStart:)` widens to `chartBucketStart(first)` … `chartBucketEnd(last)`, the identity for a day. The bloc computes it (`ChartReady.window`) and reads the facts with `factsBetween` over it; `factsFor` leaves. A weekly chart's window steps by its days whatever its ends — four weeks that are also a February are no month, or ◄ would not undo ► — and every other window as `stepped` does. A read held under a refold keeps the chart that read it, so a new bucket never widens the old fold. The fold dates no bucket before the reader's first day.
 
 **The kit** — `SeriesPlot(bucket:, weekStart:)`. The kind is read by the geometry's builder and nowhere else: the painter draws what a series' marks hold, and the cursor and the readout take a mark's x and day from the geometry. A slot is one bucket on x, every slot of one width — a month of 28 days as wide as one of 31. A bar chart, and a line over weeks or months, place a mark at its slot's centre, and x then runs from the first slot's start to the last one's end; the date row reads the same x. A daily line is drawn as it is today, bit for bit. Bars per DC and DD, their look in `docs/note-charts-specs/bars.md`.
 
