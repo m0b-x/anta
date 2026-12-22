@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14)
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole
 
 ## 1. How to run this
 
@@ -389,7 +389,7 @@ The owner: "make it possible to set a custom timeframe on charts, like to have c
 | | Decision | Not taken |
 | --- | --- | --- |
 | CA | **A chart can show a window: a first day and a last day, both counted in.** It is a sixth range, `custom`, beside the five that end today. Its days lie in the reader's years (`NoteChartDates.minYear`–`maxYear`); the last day may be after today — "this week" on a Wednesday is Monday to Sunday — and the days after today stay empty (W). O stands: no pinch, no pan. | A window that must end today: a week would change its length with the weekday it is picked on. |
-| CB | **On the chart a window is a view** (BA stands): the Custom chip opens the Timeframe sheet, the window lives in the page's `ChartBloc`, is forgotten when the page is left and is not restored at launch. | The chip remembering its last window per chart (offered to the owner, not chosen): a write and a sync per pick. |
+| CB | **On the chart a window is a view** (BA stands): the Custom chip opens the Timeframe sheet, the window lives in the page's `ChartBloc`, is forgotten when the page is left and is not restored at launch (*since DI, §15: the page's last view is kept on the device, still outside the chart*). | The chip remembering its last window per chart (offered to the owner, not chosen): a write and a sync per pick. |
 | CC | **The setup's "Opens on" can save a window**: payload `"range":"custom"` with `"from"` and `"to"` as `yyyy-MM-dd`. Additive, `v` stays 1. A build from before this section reads the unknown range as the default (Y, "it is only a view"); so does this build for a `custom` whose days are missing, unreadable, outside the reader's years or reversed. The days are fixed, not rolling. | A rolling "last 7 days" or "this week" (§12.5); epoch days in the payload: unreadable in a backup. |
 | CD | **A line under the chips always names the window shown** (for a preset too), between ◄ and ►. It is always there, so no chip moves the plot. The owner was told the arrows "appear only while a custom window is shown": they are shown always and work from a preset too — 1M stepped back is the month before, as a custom window. The line's label is the Custom chip itself (L45): a sixth chip in the row, which the owner was offered, wraps at 360 dp. | A row that appears with Custom: the plot would jump under the finger. Arrows disabled under a preset: a second press to do the obvious. |
 | CE | **An arrow moves the window by its own length**: by its count of whole months when it starts on a month's first day and ends on a month's last (a month, a quarter, a year — February and a leap year stay whole), otherwise by its count of days. ► is disabled when the window holds today or a later day (*since CJ, §13: while a later value lies beyond it, it steps*); ◄ is disabled when the window starts at or before the first value of every series, and when there is no value; both are disabled under All. A step is a view (CB), also on a chart that opens on a saved window. | Stepping into windows where nothing can be; a step that rewrites the saved window. |
@@ -557,6 +557,45 @@ Each slice: one `implementer`, then one `reviewer` on its commit; the `design-re
 
 - A Total fact for a series that folds by total: the facts stay Latest, Change, Low, High and Average, over buckets.
 - Stacked bars; a hollow remainder on today's bar (DA); a bucket per series (CW); an average over buckets (DB).
-- A change of the calendar's first day reaches an open chart at its next read.
 - A zero value and an empty bucket look alike at rest; the cursor tells them apart. The gaps inside a group of bars differ by a device pixel at a ratio of 2.625.
 - Offered with this and not taken: pinch and pan, a trend with a forecast, the clean-up pass over §9's page and data-path lines.
+
+## 15. The view a chart was left on, and a review of the whole (2026-12-22)
+
+**Status: DONE.** On `feature/14-chart-buckets-bars` (pull request #15). The view: `8af51d3e`, read by one `reviewer`; its findings and the whole-feature review's are answered in `3c3133c2`. The gate on that tree: `dart analyze lib test` clean, the whole suite **24,782 passing, 21 skipped**. The device pass is green on `3c3133c2` (`emulator-5556`, 2026-12-22): `qa pass charts` 12 of 12 with `01_chart` and `09_timeframe` rewritten for the kept view, `qa pass charts_large` 1 of 1, `qa errors` clean. For the owner: the kept view on the phone (a chip, a window, a step; after closing the app), the three behaviours §15.2 names as by design, and the merge of #13 then #15.
+
+The owner: "Custom filter is not saving … do an in depth review and make sure basic features are respected." Nothing was lost in the store: a window picked on the page was a view (CB), and an Opens on saved from the page's Edit was not shown until the page was opened again — S11's reading in §12's status line, which §12.2's bloc paragraph contradicted. Asked, he chose "Reopen as I left it". DI is his; DJ to DL are the lead's readings.
+
+### 15.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| DI | **A chart reopens on the view last shown on it, on this device only**: a preset as the preset (it keeps ending today), a window — picked or stepped — as its two days; at a launch restore and from a note's Chart action too. It replaces CB's "forgotten when the page is left"; BA's and CB's "a pick writes nothing into the chart" stand. | A pick that becomes the chart's Opens on (offered): a chart write per pick, which can win a merge over an edit made on the other phone. Only showing an Edit at once (offered). |
+| DJ | **Kept as one `user_settings` row per chart**, `chart_view_<id>`, the `note_position_` precedent: per database, never synced, not in the backup. Written at every pick. | One JSON map under one key: every pick rewrites all of it. A table: a migration for a view. The backup: a view restored over a chart edited since. |
+| DK | **The kept view holds only while the chart's Opens on is the one it was picked over** — the row carries it. Another Opens on (saved here, pulled, restored) is what the chart opens on, and the row is dropped; on an open page it takes the view over at once. Any other edit leaves the view. This replaces S11's reading for a changed Opens on, and §12.2's sentence now holds. | Clearing the row from every place that can change an Opens on. A kept view that outlives a new Opens on: the setup's row would seem to do nothing. |
+| DL | **A view equal to the Opens on is no row; a row that does not decode strictly is no memory** and is deleted. A stepped window is kept as its days, also where it ends today. | A stepped window that lands on today turning back into its preset: the page itself shows it as a window. |
+
+### 15.2 The review
+
+Two `reviewer`s read the feature as it stands — the engine and its data; the pages, the sheets and the plot kit — for what a basic use relies on. No data is lost and no stored chart is read differently: a payload from before this branch encodes to the same bytes, and the store, the backup and the folds hold for this branch's fields. Fixed in `3c3133c2`:
+
+- The Charts list's rename wrote the list's copy of the whole chart, so a rename made between a pull and the list's reload put the old definition back as the newer edit (older than this branch). `ChartService.rename` now builds it from the row as stored.
+- An open weekly chart kept its weeks after the calendar's first day changed: it asks on coming back to the front, and reads again only when the day differs.
+- A new Opens on that also changed what is read showed the new chip over the old plot until the read landed; a pick's write could reach the database switched to in between.
+- The store's and the backup's suites carried none of this branch's fields; they now carry a window, a bucket, `later` and a bar.
+
+By design, and each can read as a fault on the phone: a weekly or monthly chart draws whole buckets, so a saved window of 3–9 Dec shows December while the setup's row says "3 – 9 Dec" (CZ); under Dashed, a value later in today's week or month is neither drawn nor counted once the chart is grouped (DA); a weekly or monthly line with every other bucket empty is dots joined by dashes along its whole length (L69).
+
+### 15.3 Must not change
+
+§14.3's whole, and: no pick, step or recalled view writes the `charts` table or a chart's CRDT fields; `chart_view_` stays off the backup's settings list and out of sync; a range change stays synchronous; a memory that fails never fails a chart.
+
+### 15.4 Deferred
+
+- The chips name the Opens on for the first frame or two of a page whose kept view is still being read: a cache warmed with the store's list would end it.
+- A row is left behind by a chart deleted on the other device, and by a pick whose write lands after a delete.
+- A page handed a stale copy of its chart drops a row picked over the newer Opens on; no route hands one today.
+- On a weekly chart ◄ cannot reach the first week of 1970, nor ► the last of 2100: the widened window is clamped to the reader's years and its step leaves them.
+- While a weekly chart loads, its window is widened on Monday; under another first day the line's label moves by a day when the read lands. The page's Timeframe sheet reads the calendar's look once, as the page opens.
+- A backup restore encodes each readable chart again, so a `later` or a `range` a newer build wrote comes back as this build's default (CS covers a save; a restore is not one).
+- The readout's month template picks the longest name by characters, not by width; the cursor's reading is never spoken (the plot's sentence is).
