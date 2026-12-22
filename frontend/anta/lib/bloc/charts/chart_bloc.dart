@@ -269,9 +269,9 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
 
   /// Whether the chart now reads the notes differently: which notes and in
   /// what date format ([ChartSource] compares by value), what is looked for
-  /// on a line and which lines are left out, and how a day's several values
-  /// fold — a fold is applied to the readings, so asking for it again costs
-  /// no scan.
+  /// on a line and which lines are left out, how a day's several values
+  /// fold, and what a value after today becomes — the last two are applied
+  /// to the readings, so asking for them again costs no scan.
   ///
   /// Compared field by field, never over the whole series: a name, a goal
   /// and a colour are part of [ChartSeries]' own equality and no part of the
@@ -280,6 +280,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// the two lists is identity and would read the notes again on any edit.
   static bool _readsDiffer(SavedChart before, SavedChart after) {
     if (before.source != after.source) return true;
+    if (before.later != after.later) return true;
     if (before.series.length != after.series.length) return true;
     for (var at = 0; at < before.series.length; at++) {
       final one = before.series[at];

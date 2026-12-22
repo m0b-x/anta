@@ -2182,6 +2182,11 @@ abstract final class SemanticsIds {
   /// The setup's Opens on menu item that opens the Timeframe sheet.
   static const String chartSetupRangeCustom = 'chart-setup-range-custom';
 
+  /// The setup's After today row and its menu's items, by the stored
+  /// choice's name (§13.6).
+  static const String chartSetupLater = 'chart-setup-later';
+  static String chartSetupLaterItem(String name) => 'chart-setup-later-$name';
+
   /// A chart's Timeframe sheet (`docs/note-charts-specs/timeframe.md` §3); a
   /// shortcut by its `ChartShortcut` name in kebab case, `this-week` …
   /// `last-year` (taken as an [Enum], so this file imports no model).

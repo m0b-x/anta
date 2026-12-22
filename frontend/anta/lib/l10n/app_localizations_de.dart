@@ -4307,6 +4307,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartOpensOn => 'Öffnet mit';
 
   @override
+  String get chartLater => 'Nach heute';
+
+  @override
+  String get chartLaterApart => 'Gestrichelt';
+
+  @override
+  String get chartLaterAlike => 'Wie die übrigen';
+
+  @override
+  String get chartLaterHidden => 'Ausgeblendet';
+
+  @override
   String get chartRange1M => '1M';
 
   @override

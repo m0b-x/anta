@@ -255,11 +255,12 @@ final class ChartSeriesData {
   /// range and never in paint.
   final Float64List average;
 
-  /// The index of the first day after the day the series was read on;
-  /// [days].length where there is none. The one boundary between what was
-  /// measured and what is only drawn (CH, CI): the facts, the gap spacing,
-  /// the plot and the readout all read it, so none asks for a today of its
-  /// own.
+  /// The index of the first day drawn apart, after the day the series was
+  /// read on; [days].length where there is none — and on a chart that takes
+  /// its later values like the rest (§13.6 CP), whose days are all measured.
+  /// The one boundary between what was measured and what is only drawn (CH,
+  /// CI): the facts, the gap spacing, the plot and the readout all read it,
+  /// so none asks for a today of its own.
   final int laterFrom;
 
   /// The days [average] means over, the day itself included.
@@ -303,6 +304,9 @@ final class ChartSeriesData {
   /// what a chart's Values band reads, computed from the data and never from
   /// the plot. [goal] is the series' own, where it has one; [span] is the
   /// window of a [ChartRange.custom] range, and must be given for it.
+  /// [ChartRange.all] ends on the last day instead where that is later, as
+  /// its plot does (CJ, CR); [factsBetween] still stops before [laterFrom],
+  /// so only a series that measures its later days reads them.
   ///
   /// The window is found in O(log n) but the low, the high and the mean are
   /// a walk of it, so an `all` range of years is thousands of iterations: the
@@ -320,7 +324,10 @@ final class ChartSeriesData {
     }
     final from =
         chartRangeFirstDay(range, today) ?? (days.isEmpty ? today : days.first);
-    return factsBetween(from, today, goal: goal);
+    final to = range == ChartRange.all && days.isNotEmpty
+        ? math.max(today, days.last)
+        : today;
+    return factsBetween(from, to, goal: goal);
   }
 
   /// The facts of the days [firstDay] to [lastDay], both counted in:

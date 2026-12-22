@@ -196,13 +196,15 @@ ChartData measurementsYear() => chartDataOf([
 ]);
 
 /// [series]' values as the chart's notes source would hand them: each day
-/// read from line i of note `n<series>`, as of [chartToday].
+/// read from line i of note `n<series>`, as of [chartToday], and folded as
+/// [later] says.
 ChartData chartDataOf(
   List<ChartSeriesData> series, {
   List<ChartNoteLeftOut> notesLeftOut = const [],
   int notesRead = 1,
   List<int> afterToday = const [],
   List<CheckPatternProblem?> problems = const [],
+  ChartLater later = ChartLater.apart,
 }) => ChartData(
   series: [
     for (var at = 0; at < series.length; at++)
@@ -229,6 +231,7 @@ ChartData chartDataOf(
           ],
           fold: ChartFold.last,
           today: chartToday,
+          later: later,
         ),
         linesWithoutDate: 0,
         problem: at < problems.length ? problems[at] : null,

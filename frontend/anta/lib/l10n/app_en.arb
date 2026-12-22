@@ -5320,6 +5320,22 @@
   "@chartOpensOn": {
     "description": "Chart setup: menu row choosing the range a chart opens on"
   },
+  "chartLater": "After today",
+  "@chartLater": {
+    "description": "Chart setup: menu row choosing how values dated after today are drawn"
+  },
+  "chartLaterApart": "Dashed",
+  "@chartLaterApart": {
+    "description": "Chart setup, After today: values after today drawn apart, on a dashed line and left out of the facts (the default)"
+  },
+  "chartLaterAlike": "Like the rest",
+  "@chartLaterAlike": {
+    "description": "Chart setup, After today: values after today drawn and counted like every other value"
+  },
+  "chartLaterHidden": "Not drawn",
+  "@chartLaterHidden": {
+    "description": "Chart setup, After today: values after today left off the chart"
+  },
   "chartRange1M": "1M",
   "@chartRange1M": {
     "description": "Chart range chip, one month"

@@ -232,6 +232,58 @@ void main() {
       expect(y1.change, 30);
       expect(y1.average, 75);
     });
+
+    group('with values after today (§13.6 CR)', () {
+      final days = [today - 2, today, today + 3, today + 9];
+      final values = <double>[70, 80, 90, 100];
+
+      test('all reaches the last value where they are measured', () {
+        final facts = dataOf(
+          days,
+          values,
+        ).factsFor(ChartRange.all, today: today);
+        expect(facts.firstIndex, 0);
+        expect(facts.count, 4);
+        expect(facts.latest, 100);
+        expect(facts.latestDay, today + 9);
+        expect(facts.change, 30);
+        expect(facts.high, 100);
+      });
+
+      test('all stops at today where they are only drawn', () {
+        final facts = dataOf(
+          days,
+          values,
+          laterFrom: 2,
+        ).factsFor(ChartRange.all, today: today);
+        expect(facts.count, 2);
+        expect(facts.latest, 80);
+        expect(facts.latestDay, today);
+        expect(facts.change, 10);
+        expect(facts.high, 80);
+      });
+
+      test('a preset still ends today, measured or not', () {
+        for (final laterFrom in [2, 4]) {
+          final facts = dataOf(
+            days,
+            values,
+            laterFrom: laterFrom,
+          ).factsFor(ChartRange.m1, today: today);
+          expect(facts.count, 2, reason: 'laterFrom $laterFrom');
+          expect(facts.latest, 80, reason: 'laterFrom $laterFrom');
+        }
+      });
+
+      test('all over values that all lie before today still ends today', () {
+        final facts = dataOf(
+          [today - 5, today - 1],
+          [1, 2],
+        ).factsFor(ChartRange.all, today: today);
+        expect(facts.count, 2);
+        expect(facts.latestDay, today - 1);
+      });
+    });
   });
 
   // §12: a window of days, its steps, its arrows and its shortcuts.

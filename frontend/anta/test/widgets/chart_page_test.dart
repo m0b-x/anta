@@ -583,6 +583,55 @@ void main() {
       await flush(tester);
       expect(sentenceOf(), month);
     });
+
+    testWidgets('Like the rest: the later value is an ordinary one — no '
+        '"after today" in the sentence, and the readout at rest names it '
+        'under All (§13.6 CP)', (tester) async {
+      final alike = chart.copyWith(later: ChartLater.alike);
+      final data = chartDataOf([withLater], later: ChartLater.alike);
+      await open(tester, state: readyOf(alike, data, range: ChartRange.all));
+
+      final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+      expect(plot.semanticsLabel, isNot(contains('after today')));
+      expect(plot.endDay, chartToday + 5);
+      expect(plot.series.single.data.laterFrom, 4);
+      expect(ChartPageRobot(tester).valueRow(chartToday + 5), findsOneWidget);
+      final later = DateFormat.yMMMd(
+        'en',
+      ).format(chartDateOfDay(chartToday + 5));
+      expect(
+        find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: find.textContaining(
+            RegExp('^Latest.*${RegExp.escape(later)}'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: find.text('88'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Not drawn: the later value is neither drawn nor listed, and '
+        'All ends today (§13.6 CQ)', (tester) async {
+      final hidden = chart.copyWith(later: ChartLater.hidden);
+      final data = chartDataOf([withLater], later: ChartLater.hidden);
+      await open(tester, state: readyOf(hidden, data, range: ChartRange.all));
+
+      final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+      expect(plot.endDay, chartToday);
+      expect(plot.series.single.data.days, isNot(contains(chartToday + 5)));
+      expect(plot.semanticsLabel, isNot(contains('after today')));
+      final robot = ChartPageRobot(tester);
+      expect(robot.valueRow(chartToday + 5), findsNothing);
+      expect(robot.valueRow(chartToday), findsOneWidget);
+      expect(robot.enabled(robot.next), isFalse);
+    });
   });
 
   testWidgets('a month\'s label is a level-2 heading of its own that speaks '

@@ -266,9 +266,9 @@ class ChartDataService {
 
   /// What two asks must agree on to share one pass: the chart, the day, the
   /// readers, and everything else the answer is folded from — the notes in
-  /// their order and each series' fold. The readers' key alone would hand a
-  /// setup's preview, which may have added a note or changed a fold under
-  /// the same id, the page's answer.
+  /// their order, each series' fold and what a later value becomes. The
+  /// readers' key alone would hand a setup's preview, which may have added a
+  /// note or changed a fold under the same id, the page's answer.
   static String _passKey(SavedChart chart, int today) => jsonEncode([
     chart.id,
     today,
@@ -279,6 +279,7 @@ class ChartDataService {
       NotesChartSource(:final noteIds) => noteIds,
     },
     [for (final one in chart.series) one.fold.index],
+    chart.later.index,
   ]);
 
   /// [noteIds] as a chart's setup lists them, one entry per id in their
@@ -520,6 +521,7 @@ class ChartDataService {
             notes: notes,
             fold: chart.series[at].fold,
             today: today,
+            later: chart.later,
           ),
           linesWithoutDate: linesWithoutDate,
           problem: problem,

@@ -86,7 +86,8 @@ final class ChartReady extends ChartState {
   });
 
   /// The day the values were folded as of: every fact is read up to it, and
-  /// a value dated later is only drawn (CI).
+  /// a value dated later is only drawn (CI) — unless the chart takes later
+  /// values like the rest (§13.6 CP), when the facts read them too.
   int get today => data.today;
 
   @override

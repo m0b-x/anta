@@ -720,6 +720,27 @@ void main() {
       expect(data.reads, hasLength(2));
       expect(data.reads.last.series.single.fold, ChartFold.highest);
     });
+
+    test('another choice after today asks again, as a fold does (§13.6) — '
+        'a new name with it still does not', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      bloc.add(ChartRedefined(chartOf().copyWith(later: ChartLater.hidden)));
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2));
+      expect(data.reads.last.later, ChartLater.hidden);
+      expect(bloc.state.chart.later, ChartLater.hidden);
+
+      bloc.add(
+        ChartRedefined(
+          chartOf(name: 'Body weight').copyWith(later: ChartLater.hidden),
+        ),
+      );
+      await pumpEventQueue();
+      expect(data.reads, hasLength(2), reason: 'a name is no part of the read');
+      expect(bloc.state.chart.name, 'Body weight');
+    });
   });
 
   group('a database switch under the page', () {

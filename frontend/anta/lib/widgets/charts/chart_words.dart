@@ -120,6 +120,15 @@ String chartRangeSpoken(AppLocalizations l10n, ChartRange range) =>
       ChartRange.custom => throw StateError('a custom range has no word'),
     };
 
+/// What a chart makes of a value after today, as the setup's row and its
+/// menu name it (§13.6).
+String chartLaterLabel(AppLocalizations l10n, ChartLater later) =>
+    switch (later) {
+      ChartLater.apart => l10n.chartLaterApart,
+      ChartLater.alike => l10n.chartLaterAlike,
+      ChartLater.hidden => l10n.chartLaterHidden,
+    };
+
 /// A window as the window line, its templates and the setup's Opens on
 /// write it (`timeframe.md` L48): the checks' one formatter for a span, the
 /// year only where [today]'s (an epoch day) does not say it. A range breaks

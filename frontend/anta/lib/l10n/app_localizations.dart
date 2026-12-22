@@ -7273,6 +7273,30 @@ abstract class AppLocalizations {
   /// **'Opens on'**
   String get chartOpensOn;
 
+  /// Chart setup: menu row choosing how values dated after today are drawn
+  ///
+  /// In en, this message translates to:
+  /// **'After today'**
+  String get chartLater;
+
+  /// Chart setup, After today: values after today drawn apart, on a dashed line and left out of the facts (the default)
+  ///
+  /// In en, this message translates to:
+  /// **'Dashed'**
+  String get chartLaterApart;
+
+  /// Chart setup, After today: values after today drawn and counted like every other value
+  ///
+  /// In en, this message translates to:
+  /// **'Like the rest'**
+  String get chartLaterAlike;
+
+  /// Chart setup, After today: values after today left off the chart
+  ///
+  /// In en, this message translates to:
+  /// **'Not drawn'**
+  String get chartLaterHidden;
+
   /// Chart range chip, one month
   ///
   /// In en, this message translates to:

@@ -4352,6 +4352,18 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartOpensOn => 'Se deschide cu';
 
   @override
+  String get chartLater => 'După azi';
+
+  @override
+  String get chartLaterApart => 'Linie întreruptă';
+
+  @override
+  String get chartLaterAlike => 'Ca restul';
+
+  @override
+  String get chartLaterHidden => 'Ascunse';
+
+  @override
   String get chartRange1M => '1L';
 
   @override

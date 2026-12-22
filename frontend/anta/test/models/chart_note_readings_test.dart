@@ -254,6 +254,78 @@ void main() {
     });
   });
 
+  group('what the chart makes of them (§13.6)', () {
+    final today = dayOf(2026, 12, 13);
+    final notes = [
+      note('n1', [
+        (day: today - 1, value: 79, line: 0),
+        (day: today, value: 80, line: 1),
+        (day: today + 1, value: 99, line: 2),
+        (day: today + 3, value: 97, line: 3),
+      ]),
+      note('n2', [(day: today + 3, value: 101, line: 0)]),
+    ];
+
+    ChartSeriesReading foldAs(ChartLater later) => ChartSeriesReading.fold(
+      notes: notes,
+      fold: ChartFold.last,
+      today: today,
+      later: later,
+    );
+
+    test('apart is the default and keeps them past laterFrom (CH)', () {
+      final apart = foldAs(ChartLater.apart);
+      final byDefault = foldOf(notes, today: today);
+      expect(apart.data.days, [today - 1, today, today + 1, today + 3]);
+      expect(apart.data.laterFrom, 2);
+      expect(apart.afterToday, 3);
+      expect(byDefault.data.days, apart.data.days);
+      expect(byDefault.data.values, apart.data.values);
+      expect(byDefault.data.average, apart.data.average);
+      expect(byDefault.data.laterFrom, apart.data.laterFrom);
+      expect(byDefault.sources, apart.sources);
+    });
+
+    test('alike keeps them as ordinary days, laterFrom the length (CP)', () {
+      final alike = foldAs(ChartLater.alike);
+      final apart = foldAs(ChartLater.apart);
+      expect(alike.data.days, apart.data.days);
+      expect(alike.data.values, apart.data.values);
+      expect(alike.data.laterFrom, alike.data.days.length);
+      expect(alike.afterToday, 3);
+      expect(alike.sources, apart.sources);
+      // The average on a later day is there, as on any other.
+      expect(alike.data.average, apart.data.average);
+      expect(alike.data.average[3], closeTo((79 + 80 + 99 + 101) / 4, 1e-9));
+    });
+
+    test('hidden leaves them out and still counts them (CQ)', () {
+      final hidden = foldAs(ChartLater.hidden);
+      expect(hidden.data.days, [today - 1, today]);
+      expect(hidden.data.values, [79, 80]);
+      expect(hidden.data.laterFrom, 2);
+      expect(hidden.afterToday, 3);
+      expect(hidden.sources, [
+        (noteId: 'n1', line: 0),
+        (noteId: 'n1', line: 1),
+      ]);
+    });
+
+    test('hidden over only later values is the empty state, counted', () {
+      final hidden = ChartSeriesReading.fold(
+        notes: [
+          note('n1', [(day: today + 5, value: 1, line: 0)]),
+        ],
+        fold: ChartFold.last,
+        today: today,
+        later: ChartLater.hidden,
+      );
+      expect(hidden.data.days, isEmpty);
+      expect(hidden.sources, isEmpty);
+      expect(hidden.afterToday, 1);
+    });
+  });
+
   group('the 7-day average', () {
     final today = dayOf(2026, 12, 31);
     final first = dayOf(2026, 12, 1);
