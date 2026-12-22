@@ -424,6 +424,7 @@ One `implementer` per slice, one `reviewer` over both, the `design-reviewer` on 
 
 - A rolling window ("last 7 days", "this week" that follows the calendar): a saved window is fixed days.
 - The readout at rest falls back to the chart's latest when the window's last day holds a total that is not finite (`SeriesReadout._restIndex` refuses it), where L51 wants the window's latest finite value.
+- `chart_setup_sheet_test`'s "the rows under it stay put" taps `chart-dates-custom` below its 600 px surface: the tap misses with a warning and the test passes (seen 2026-12-22, older than §13.6).
 - A label that wraps (2.0) is left-aligned inside its centred chip: `FormChip`'s text has no alignment, and the primitive was not grown for it.
 - The outlined chip's edge and the selected fill stand under 3:1 against the page in light (1.48 and 1.13): `FormChip` app-wide, not this line's; the words and the semantics carry the state.
 - Around midnight the sheet's shortcuts count from the clock and the page's arrows from the day the data was read, until a note changes (§9's "a chart left open across midnight").
@@ -483,7 +484,7 @@ S13, one `implementer`: the data, the maths, the plot, the readout, the page, th
 
 ### 13.6 The option (asked 2026-12-22)
 
-**Status: built, in review.** S13b: `8f2768af`, on the same branch and pull request — `dart analyze lib test` clean, the whole suite **24,584 passing, 21 skipped**, no golden changed. Open: its review, and the device pass with the new `11_after_today_option`, which has not run.
+**Status: built and reviewed.** S13b: `8f2768af`, on the same branch and pull request — `dart analyze lib test` clean, the whole suite **24,584 passing, 21 skipped**, no golden changed. One `reviewer` on it found nothing that loses data or changes a chart without the field; what it changed is CQ's last sentence, a test of ► that held under any choice, and the new flow's waits — `f9dd4835`, gated on the suites it reaches. Open: the device pass with the new `11_after_today_option`, which has not run; for the owner, the look of the row on the phone and the German and Romanian words.
 
 The owner, on the built branch: "make it an option to display dates after today in a different way." Offered four readings, he took three choices per chart. CO is his; CP to CU are the lead's readings.
 
@@ -491,7 +492,7 @@ The owner, on the built branch: "make it an option to display dates after today 
 | --- | --- | --- |
 | CO | **A chart says how its values after today are treated**: *Dashed* (CH to CN as built, and what a chart without the field reads as), *Like the rest*, *Not drawn*. | A switch of two: no way to leave out a note's planned numbers, or §13.5's one mistyped year. |
 | CP | **Like the rest is ordinary in everything**: the solid line, the dots, the average, every fact, the latest mark, the readout at rest and the sentence take a later value as a measured one — such a chart has no today. | A look only, the facts still stopping at today: the line would say measured where "Latest" does not. |
-| CQ | **Not drawn is not folded**: the later readings leave the series as W had it, so All ends today and ► has nothing to step to. The preview still counts them. | Folded and skipped by the plot: All would stretch over days that draw nothing. |
+| CQ | **Not drawn is not folded**: the later readings leave the series as W had it, so All ends today and ► has nothing to step to. The preview still counts them, and a chart that finds nothing else says "Every value found is dated after today" (`chartOnlyFutureLine`, back from CN's retirement for this one case). | Folded and skipped by the plot: All would stretch over days that draw nothing. |
 | CR | **The windows stay CJ's in all three**: a preset ends today. Under *Like the rest* All's facts reach its last value, as its plot does. | Presets that end on the last value under *Like the rest*: "3M" would no longer be three months. |
 | CS | **Stored as a view**: `"later"` in the payload, `alike` or `hidden`, absent for *Dashed*; an absent or unknown one reads as *Dashed*; `v` stays 1. A build without the option draws as it does, and a save there drops the field. | `v` 2: every chart that carries the option would be "made by a newer version", only deletable, on a phone not yet updated. |
 | CT | **A value's preview does not follow it**: CN stands in all three — the sheet tries one way of writing and reads through a chart of its own. | — |

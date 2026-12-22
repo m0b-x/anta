@@ -3,7 +3,7 @@
 Reference, not rules — the two saved suites of the note charts (issue #2, `docs/note-charts-roadmap.md`), as first run green on 2026-12-14 on `emulator-5556`.
 
 ```
-$q pass charts -d emulator-5556         # 10 flows, a fresh charts.json seed before each: ≈ 145 s
+$q pass charts -d emulator-5556         # 11 flows, a fresh charts.json seed before each: ≈ 145 s
 $q pass charts_large -d emulator-5556   # 1 flow over a 306,000-character note: ≈ 40 s
 ```
 
