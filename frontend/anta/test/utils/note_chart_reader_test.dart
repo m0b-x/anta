@@ -331,7 +331,6 @@ curls 3/12/20 kg 20''', labelled('kg'));
         '80kg:-85kg': [80, 85],
         'set 1:-80kg': [80],
         '3:-2kg': [2],
-        '|80|-85kg|': [85],
         '80==-85kg==': [85],
         '92 .5kg': [5],
         '5=.5kg': [5],
@@ -353,8 +352,18 @@ curls 3/12/20 kg 20''', labelled('kg'));
       });
     });
 
-    test("a bracket and a list's comma or semicolon start anew", () {
+    test("a bracket, a table's bar, a list's comma or semicolon and a "
+        "caption's colon start anew", () {
       reads({
+        'week 3: -0.8kg': [-0.8],
+        '**week 3:** -0.8kg': [-0.8],
+        'day 3= -0.8kg': [-0.8],
+        'set 2: .5kg': [0.5],
+        '|80|-85kg|': [-85],
+        '|80| -85kg |': [-85],
+        '|week 3|-0.8kg|': [-0.8],
+        '|week 3| -0.8kg |': [-0.8],
+        '| week 3 | -0.8kg |': [-0.8],
         '-5kg,-6kg,-7kg': [-5, -6, -7],
         '-5kg;-6kg': [-5, -6],
         '-5kg, -6kg': [-5, -6],

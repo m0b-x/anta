@@ -278,6 +278,14 @@ final class ChartReferenceLine extends Equatable {
     this.unread = const {},
   });
 
+  /// Whether a line can stand at [at], which is what a save keeps: one that
+  /// cannot is left out of the payload, so the line's sheet holds Done on it.
+  /// Under 2^53 in size, so a whole one is written as an exact int. Compared
+  /// on both sides and never through `abs()`: the smallest 64-bit integer has
+  /// no positive twin, so its `abs()` is negative and under any bound.
+  static bool canStandAt(num at) =>
+      at > -ChartLimits.valueMaxMagnitude && at < ChartLimits.valueMaxMagnitude;
+
   ChartReferenceLine copyWith({String? name, num? at}) => ChartReferenceLine(
     name: name ?? this.name,
     at: at ?? this.at,

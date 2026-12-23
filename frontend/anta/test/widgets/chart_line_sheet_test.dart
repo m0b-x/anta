@@ -155,6 +155,22 @@ void main() {
       expect(robot.numberText, '100,000,000,000,000,00');
     });
 
+    testWidgets('one a save would leave out holds Done: a long stored number '
+        'replaced by one past what a line can stand at', (tester) async {
+      final robot = ChartLineRobot(tester);
+      await robot.show(
+        initial: const ChartReferenceLine(name: 'Mine', at: 12345678901234.25),
+      );
+      expect(robot.numberText, '12,345,678,901,234.25');
+      expect(robot.doneEnabled, isTrue);
+      await robot.typeNumber('1234567890123456');
+      expect(robot.numberText, '1234567890123456');
+      expect(ChartReferenceLine.canStandAt(1234567890123456), isFalse);
+      expect(robot.doneEnabled, isFalse);
+      await robot.typeNumber('123456789012345');
+      expect(robot.doneEnabled, isTrue);
+    });
+
     testWidgets('one below zero reopens as text that reads back as it, in '
         'every language', (tester) async {
       final robot = ChartLineRobot(tester);

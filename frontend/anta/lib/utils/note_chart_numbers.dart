@@ -17,10 +17,10 @@ import 'calendar_check_numbers.dart';
 ///    word, nor, where they start it, in the word before the white space. A
 ///    minus between two numbers (`80 -85kg`, `80kg:-85kg`) is a range or a
 ///    list far more often than a sign, and a chart that shows the negative of
-///    what is written fails silently. An opening bracket directly before them
-///    lifts this, and so does a list's `,` or `;`, directly before them or at
-///    the end of the word before: what follows starts anew
-///    (`-5kg, -6kg`).
+///    what is written fails silently. What starts anew lifts this: an opening
+///    bracket, a table's `|` or a list's `,` or `;` directly before them, and
+///    a word before the white space that ends in one of `, ; |` or in a
+///    caption's `:` or `=` (`-5kg, -6kg`, `week 3: -0.8kg`).
 ///
 /// Where nothing counts, a text reads as a check reads it.
 ///
@@ -36,13 +36,13 @@ abstract final class NoteChartNumbers {
   static const int blank = 0x0A;
 
   /// What stands before a sign or a full stop that counts, one alternative
-  /// for each way in: a bracket or a list's mark, which start anew; one of
-  /// `: = |` at the end of a word with no digit; and the start of a word,
-  /// with the line's start, a [blank], a list's mark or a word with no digit
-  /// before the white space.
+  /// for each way in: a bracket, a table's bar or a list's mark, which start
+  /// anew; a `:` or `=` at the end of a word with no digit; and the start of
+  /// a word, with the line's start, a [blank], a word that ends in one of
+  /// `, ; : = |` or a word with no digit before the white space.
   static const String _opening =
-      r'(?:[(\[{,;]|(?:^|\s)[^\s\d]*[:=|]'
-      r'|^|(?:^|\n|[,;][*_]*|(?:^|\s)[^\s\d]+)[^\S\n]+)[*_]*';
+      r'(?:[(\[{,;|]|(?:^|\s)[^\s\d]*[:=]'
+      r'|^|(?:^|\n|[,;:=|][*_]*|(?:^|\s)[^\s\d]+)[^\S\n]+)[*_]*';
 
   /// A minus that is a sign: `-` or U+2212, never a dash. The minus and the
   /// digit it is glued to come before the look behind, here and in

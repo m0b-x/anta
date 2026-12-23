@@ -160,7 +160,7 @@ Map<String, Object?> _encodeSeries(ChartSeries series) => {
 /// nothing else moves no byte twice.
 List<Object?> _encodeLines(List<ChartReferenceLine> lines, Object? kept) => [
   for (final line in lines)
-    if (_standsOnAxis(line.at))
+    if (ChartReferenceLine.canStandAt(line.at))
       {
         if (line.name.isNotEmpty) _name: line.name,
         _at: _wholeAsInt(line.at),
@@ -168,13 +168,6 @@ List<Object?> _encodeLines(List<ChartReferenceLine> lines, Object? kept) => [
       },
   if (kept is List) ...kept,
 ];
-
-/// Whether a line can stand at [at]: under 2^53 in size, so [_wholeAsInt]
-/// is exact for it. Compared on both sides and never through `abs()`: the
-/// smallest 64-bit integer has no positive twin, so its `abs()` is negative
-/// and under any bound.
-bool _standsOnAxis(num at) =>
-    at > -ChartLimits.valueMaxMagnitude && at < ChartLimits.valueMaxMagnitude;
 
 num _wholeAsInt(num value) =>
     value is double && value.isFinite && value == value.truncateToDouble()
@@ -422,7 +415,7 @@ ChartSeries _decodeSeries(Object? raw) {
     final type = entry[_type];
     if (type == null) {
       final at = entry[_at];
-      if (at is! num || !_standsOnAxis(at)) continue;
+      if (at is! num || !ChartReferenceLine.canStandAt(at)) continue;
       if (lines.length < ChartLimits.maxLines) {
         lines.add(
           ChartReferenceLine(

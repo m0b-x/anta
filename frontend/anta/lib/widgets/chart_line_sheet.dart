@@ -92,8 +92,16 @@ class _ChartLineSheetState extends State<ChartLineSheet> {
     super.dispose();
   }
 
-  void _done() {
+  /// The number as the field reads now, or null while a line cannot be saved
+  /// at it: no number, or one a save would leave out with the line and its
+  /// name — a stored number longer than one can be typed is the way there.
+  num? _at() {
     final at = _entry.read(_number.text);
+    return at != null && ChartReferenceLine.canStandAt(at) ? at : null;
+  }
+
+  void _done() {
+    final at = _at();
     if (at == null) return;
     final name = _name.text.trim();
     final initial = widget.initial;
@@ -110,7 +118,7 @@ class _ChartLineSheetState extends State<ChartLineSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final canFinish = _entry.read(_number.text) != null;
+    final canFinish = _at() != null;
     final clearance = math.max(
       MediaQuery.viewInsetsOf(context).bottom,
       MediaQuery.viewPaddingOf(context).bottom,
