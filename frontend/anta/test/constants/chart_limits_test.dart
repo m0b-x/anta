@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/chart_limits.dart';
+
 /// What bounds a chart's data is `ChartLimits` and a surface's dp and look
 /// is `ChartMetrics` (`docs/note-charts-roadmap.md` §16 DW): no layer under
 /// the widgets reaches for the second.
@@ -29,5 +31,11 @@ void main() {
     ]..sort();
 
     expect(importers, isEmpty);
+  });
+
+  test('a chart holds six reference lines, a name of 32 characters each '
+      '(§17 EG)', () {
+    expect(ChartLimits.maxLines, 6);
+    expect(ChartLimits.lineNameMaxLength, 32);
   });
 }

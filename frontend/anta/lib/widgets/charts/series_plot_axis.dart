@@ -1,8 +1,9 @@
 part of 'series_plot_geometry.dart';
 
 /// The value axis of a range (`plot.md` §3): its bounds, its round lines and
-/// where each series' goal stands. Independent of the plot's size, so the
-/// labels' column can be measured from it before the geometry is built.
+/// where each series' goal and each reference line stands. Independent of the
+/// plot's size, so the labels' column can be measured from it before the
+/// geometry is built.
 @immutable
 final class SeriesAxisFit {
   const SeriesAxisFit._({
@@ -10,18 +11,24 @@ final class SeriesAxisFit {
     required this.hi,
     required this.ticks,
     required this.goals,
+    required this.references,
     required this.windows,
+    required this.isEmpty,
   });
 
   /// The axis's bounds: the top and the bottom of the plot's inner box.
   final double lo;
   final double hi;
 
-  /// The gridlines' values, ascending; empty when the range holds no value.
+  /// The gridlines' values, ascending; empty when the range holds no value,
+  /// or when a goal or a reference line stands on each of them.
   final List<double> ticks;
 
   /// Per series, in the chart's order.
   final List<SeriesGoalPlace> goals;
+
+  /// Per reference line, in the order they were given.
+  final List<SeriesGoalPlace> references;
 
   /// Per series, the window of its data the range holds: the first index
   /// and the index past the last, from two binary searches.
@@ -29,12 +36,15 @@ final class SeriesAxisFit {
 
   /// Whether the range holds no value in any series: the plot draws its
   /// message, not lines.
-  bool get isEmpty => ticks.isEmpty;
+  final bool isEmpty;
 
   /// The fit of [series] between [startDay] and [endDay], both included;
   /// with [average] the 7-day averages of the measured days join the
   /// values, so the hero line is never cut by the box. A later day's value
   /// counts, its average does not: no line draws it (CK).
+  ///
+  /// Each of [references] joins the axis as a goal does (§17 EH), its reach
+  /// measured from the values alone, so one line never brings another in.
   ///
   /// With [fromZero] the values' span takes zero in (`bars.md` §3), so a
   /// bar's length is its value and zero is always a line: a bar chart's
@@ -44,6 +54,7 @@ final class SeriesAxisFit {
     required int startDay,
     required int endDay,
     required bool average,
+    List<SeriesPlotReference> references = const [],
     bool fromZero = false,
   }) {
     final windows = <(int, int)>[];
@@ -72,33 +83,39 @@ final class SeriesAxisFit {
       hi: 1,
       ticks: const [],
       goals: [for (final _ in series) SeriesGoalPlace.none],
+      references: [for (final _ in references) SeriesGoalPlace.none],
       windows: windows,
+      isEmpty: true,
     );
     if (vMin > vMax) return empty;
     if (fromZero) {
       vMin = math.min(0.0, vMin);
       vMax = math.max(0.0, vMax);
     }
-    final goals = [for (final s in series) s.goal];
+    final levels = [
+      for (final s in series) s.goal,
+      for (final reference in references) reference.value,
+    ];
     // Values too far apart for a double's span are drawn as if equal: the
     // axis then centres on the highest.
     final spread = (vMax - vMin).isFinite;
     return _fit(
           spread ? vMin : vMax,
           vMax,
-          goals,
+          levels,
           windows,
           reachable: spread,
         ) ??
         empty;
   }
 
-  /// The fit of values from [vMin] to [vMax] with [goals] (`plot.md` §3),
-  /// or null when its numbers leave a double's range.
+  /// The fit of values from [vMin] to [vMax] with [levels] — a goal or none
+  /// per series, then the reference lines — (`plot.md` §3), or null when its
+  /// numbers leave a double's range.
   static SeriesAxisFit? _fit(
     double vMin,
     double vMax,
-    List<double?> goals,
+    List<double?> levels,
     List<(int, int)> windows, {
     required bool reachable,
   }) {
@@ -113,17 +130,19 @@ final class SeriesAxisFit {
     var hi = vMax;
     final reach = span * ChartMetrics.goalReachSpans;
     final places = <SeriesGoalPlace>[];
-    for (final goal in goals) {
-      if (goal == null) {
+    for (final level in levels) {
+      if (level == null) {
         places.add(SeriesGoalPlace.none);
-      } else if (!reachable || goal < vMin - reach) {
-        places.add(goal < vMax ? SeriesGoalPlace.below : SeriesGoalPlace.above);
-      } else if (goal > vMax + reach) {
+      } else if (!reachable || level < vMin - reach) {
+        places.add(
+          level < vMax ? SeriesGoalPlace.below : SeriesGoalPlace.above,
+        );
+      } else if (level > vMax + reach) {
         places.add(SeriesGoalPlace.above);
       } else {
         places.add(SeriesGoalPlace.inReach);
-        lo = math.min(lo, goal);
-        hi = math.max(hi, goal);
+        lo = math.min(lo, level);
+        hi = math.max(hi, level);
       }
     }
     // Nothing drawn is below zero, so the axis does not go there either: a
@@ -190,15 +209,15 @@ final class SeriesAxisFit {
     if (floored && lo < 0) lo = 0;
     if (capped && hi > 0) hi = 0;
     if (!lo.isFinite || !hi.isFinite) return null;
-    // An in-reach goal's own value is no gridline: its dashed line and its
-    // flagged label stand there.
-    final onGoal = size * 1e-6;
+    // An in-reach goal's or reference line's own value is no gridline: its
+    // dashed line and its label stand there.
+    final onLevel = size * 1e-6;
     final ticks = <double>[
       for (var k = first; k <= last; k++)
-        if (!goals.indexed.any(
+        if (!levels.indexed.any(
           (entry) =>
               places[entry.$1] == SeriesGoalPlace.inReach &&
-              (valueOf(k, step) - entry.$2!).abs() <= onGoal,
+              (valueOf(k, step) - entry.$2!).abs() <= onLevel,
         ))
           valueOf(k, step),
     ];
@@ -206,8 +225,10 @@ final class SeriesAxisFit {
       lo: lo,
       hi: hi,
       ticks: ticks,
-      goals: places,
+      goals: places.sublist(0, windows.length),
+      references: places.sublist(windows.length),
       windows: windows,
+      isEmpty: false,
     );
   }
 

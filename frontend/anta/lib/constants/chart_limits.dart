@@ -18,6 +18,14 @@ abstract final class ChartLimits {
   /// Series one chart draws; a payload with more decodes unreadable.
   static const int maxSeries = 4;
 
+  /// The reference lines one chart draws (§17 EG), bounded by the plot's
+  /// legibility: a line past it is kept in the payload, never cut.
+  static const int maxLines = 6;
+
+  /// A reference line's name: a word or two in the key under the plot. The
+  /// sheet's limit; a longer one stored elsewhere is read whole.
+  static const int lineNameMaxLength = 32;
+
   /// A chart's name, as long as a saved list's.
   static const int nameMaxLength = kSavedListNameMaxLength;
 

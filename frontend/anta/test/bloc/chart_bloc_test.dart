@@ -958,6 +958,26 @@ void main() {
       expect((bloc.state as ChartReady).facts.single.goalDistance, -2.5);
     });
 
+    test('a reference line added is not read again, and is drawn from the '
+        'readings held (§17.3)', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      final states = listen();
+
+      final lined = chartOf().copyWith(
+        lines: const [ChartReferenceLine(name: 'Start', at: 95)],
+      );
+      bloc.add(ChartRedefined(lined));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1), reason: 'a line is no part of the read');
+      expect((states.single as ChartReady).chart.lines, lined.lines);
+
+      bloc.add(ChartRedefined(lined.copyWith(lines: [...lined.lines])));
+      await pumpEventQueue();
+      expect(states, hasLength(1), reason: 'the same lines, the same chart');
+    });
+
     test('another fold asks again — the reader re-folds, it re-reads '
         'nothing', () async {
       bloc.add(const ChartOpened());
@@ -1634,6 +1654,16 @@ void main() {
       expect(ready.window.lastDay, tomorrow);
       expect(ready.data.series.single.reading.data.values, [92.8, 92.5]);
       expect(ChartDataService.noteReads, 0);
+
+      final states = listen();
+      bloc.add(
+        ChartRedefined(
+          ready.chart.copyWith(lines: const [ChartReferenceLine(at: 95)]),
+        ),
+      );
+      await pumpEventQueue();
+      expect(ChartDataService.noteReads, 0, reason: 'a line reads no note');
+      expect((states.single as ChartReady).chart.lines, hasLength(1));
     });
   });
 

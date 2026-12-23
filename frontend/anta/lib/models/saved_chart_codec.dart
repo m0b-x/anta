@@ -39,11 +39,16 @@ const String _goal = 'goal';
 const String _colour = 'colour';
 const String _skip = 'skip';
 
+/// Written only when it has an entry (§17 ED).
+const String _lines = 'lines';
+const String _at = 'at';
+
 String _encodePayload(SavedChart chart) {
   final SavedChart(
     :id,
     :isReadable,
     :series,
+    :lines,
     :source,
     :unread,
     :range,
@@ -65,6 +70,8 @@ String _encodePayload(SavedChart chart) {
     NotesChartSource(:final noteIds) =>
       noteIds.toSet().length <= ChartLimits.maxNotes,
   }, 'too many notes');
+  assert(lines.length <= ChartLimits.maxLines, '${lines.length} lines');
+  final encodedLines = _encodeLines(lines, unread[_lines]);
   final keepsRange =
       unread.containsKey(_range) &&
       range == SavedChart.defaultRange &&
@@ -82,8 +89,10 @@ String _encodePayload(SavedChart chart) {
     if (later != ChartLater.apart) _later: later.name,
     if (bucket != ChartBucket.day) _bucket: bucket.name,
     _series: [for (final one in series) _encodeSeries(one)],
+    if (encodedLines.isNotEmpty) _lines: encodedLines,
     for (final MapEntry(:key, :value) in unread.entries)
       if (!_rangeKeys.contains(key) &&
+          key != _lines &&
           (key != _later || later == ChartLater.apart))
         key: value,
   });
@@ -146,6 +155,25 @@ Map<String, Object?> _encodeSeries(ChartSeries series) => {
   ...series.unread,
 };
 
+/// The lines this build reads, then the [kept] entries it does not, as they
+/// were stored: decoding splits them the same way, so a save that changes
+/// nothing else moves no byte twice.
+List<Object?> _encodeLines(List<ChartReferenceLine> lines, Object? kept) => [
+  for (final line in lines)
+    if (_standsOnAxis(line.at))
+      {
+        if (line.name.isNotEmpty) _name: line.name,
+        _at: _wholeAsInt(line.at),
+        ...line.unread,
+      },
+  if (kept is List) ...kept,
+];
+
+/// Whether a line can stand at [at]: under 2^53 in size, so [_wholeAsInt]
+/// is exact for it.
+bool _standsOnAxis(num at) =>
+    at.isFinite && at.abs() < ChartLimits.valueMaxMagnitude;
+
 num _wholeAsInt(num value) =>
     value is double && value.isFinite && value == value.truncateToDouble()
     ? value.toInt()
@@ -172,6 +200,7 @@ SavedChart _chartFromRow({
       throw const _Unreadable('series');
     }
     final (range, span) = _decodeRange(json);
+    final (lines, keptLines) = _decodeLines(json[_lines]);
     final storedRange = json[_range];
     final keepsRange =
         storedRange is String &&
@@ -189,17 +218,21 @@ SavedChart _chartFromRow({
           ? ChartBucket.day
           : _enum(ChartBucket.values, json[_bucket]),
       series: List.unmodifiable(rawSeries.map(_decodeSeries)),
+      lines: lines,
       sortOrder: sortOrder,
       createdAt: createdAt,
-      unread: _unreadOf(
-        json,
-        _chartKeys,
-        (key, value) => switch (key) {
-          _later =>
-            value is String && !ChartLater.values.any((e) => e.name == value),
-          _range || _from || _to => keepsRange,
-          _ => false,
-        },
+      unread: _withKeptLines(
+        _unreadOf(
+          json,
+          _chartKeys,
+          (key, value) => switch (key) {
+            _later =>
+              value is String && !ChartLater.values.any((e) => e.name == value),
+            _range || _from || _to => keepsRange,
+            _ => false,
+          },
+        ),
+        keptLines,
       ),
     );
   } catch (e, st) {
@@ -247,6 +280,7 @@ const Set<String> _chartKeys = {
   _later,
   _bucket,
   _series,
+  _lines,
 };
 const Set<String> _sourceKeys = {_type, _ids, _dates, _monthFirst};
 const Set<String> _seriesKeys = {
@@ -258,6 +292,7 @@ const Set<String> _seriesKeys = {
   _colour,
   _skip,
 };
+const Set<String> _lineKeys = {_type, _name, _at};
 
 /// [raw]'s entries whose key is not in [reads], and those [keepsRead]
 /// keeps of the ones that are, in stored order, each frozen whole
@@ -365,6 +400,50 @@ ChartSeries _decodeSeries(Object? raw) {
     unread: _unreadOf(raw, _seriesKeys),
   );
 }
+
+/// [raw] as the lines this build draws and the entries it only keeps, each
+/// in stored order. Nothing here throws (§17 EE): an annotation never costs
+/// the chart, so damage is dropped entry by entry.
+///
+/// `type` is the only gate. An entry that has one is a later build's line,
+/// kept whole whatever else it holds; one that has none, or a null one, is a
+/// line at `at` — and past the cap it is kept too, never cut, since the
+/// phone that wrote it draws more of them than this one.
+(List<ChartReferenceLine>, List<Object?>) _decodeLines(Object? raw) {
+  if (raw is! List) return (const [], const []);
+  final lines = <ChartReferenceLine>[];
+  final kept = <Object?>[];
+  for (final entry in raw) {
+    if (entry is! Map) continue;
+    final type = entry[_type];
+    if (type == null) {
+      final at = entry[_at];
+      if (at is! num || !_standsOnAxis(at)) continue;
+      if (lines.length < ChartLimits.maxLines) {
+        lines.add(
+          ChartReferenceLine(
+            name: _viewOnly<String>(entry[_name], ''),
+            at: at,
+            unread: _unreadOf(entry, _lineKeys),
+          ),
+        );
+        continue;
+      }
+    } else if (type is! String) {
+      continue;
+    }
+    final frozen = _frozen(entry);
+    if (!identical(frozen, _unwritable)) kept.add(frozen);
+  }
+  return (List.unmodifiable(lines), List.unmodifiable(kept));
+}
+
+/// [unread] with the [kept] entries of `lines` under their own key, so every
+/// path that carries what this build does not read carries them.
+Map<String, Object?> _withKeptLines(
+  Map<String, Object?> unread,
+  List<Object?> kept,
+) => kept.isEmpty ? unread : Map.unmodifiable({...unread, _lines: kept});
 
 /// An unknown or absent range is no fault of the row's: it is where the
 /// chart opens, and the setup sheet writes a known one the next time the

@@ -1329,6 +1329,7 @@ void main() {
       later: ChartLater.hidden,
       bucket: ChartBucket.week,
       series: [value('remote')],
+      lines: const [ChartReferenceLine(name: 'Remote', at: 1)],
       sortOrder: 2,
       createdAt: DateTime(2025),
       unread: const {'stack': true},
@@ -1344,6 +1345,7 @@ void main() {
       later: ChartLater.apart,
       bucket: ChartBucket.day,
       series: [value('opened')],
+      lines: const [ChartReferenceLine(name: 'Opened', at: 2)],
       sortOrder: 5,
       createdAt: DateTime(2026),
     );
@@ -1361,6 +1363,10 @@ void main() {
       later: ChartLater.alike,
       bucket: ChartBucket.month,
       series: [value('mine'), value('more')],
+      lines: const [
+        ChartReferenceLine(name: 'Mine', at: 3),
+        ChartReferenceLine(at: 4),
+      ],
       sortOrder: 9,
       createdAt: DateTime(2027),
     );
@@ -1378,6 +1384,7 @@ void main() {
       'later',
       'bucket',
       'series',
+      'lines',
       'sortOrder',
       'createdAt',
       'unread',
@@ -1392,6 +1399,7 @@ void main() {
       'later',
       'bucket',
       'series',
+      'lines',
     };
     const kept = {'id', 'sortOrder', 'createdAt', 'unread'};
 
@@ -1537,6 +1545,10 @@ void main() {
           opened.copyWith(series: [value('mine')]),
           stored.copyWith(series: [value('mine')]),
         ),
+        'the reference lines': (
+          opened.copyWith(lines: const [ChartReferenceLine(at: 9)]),
+          stored.copyWith(lines: const [ChartReferenceLine(at: 9)]),
+        ),
       };
       for (final MapEntry(key: unit, value: (draft, expected))
           in units.entries) {
@@ -1586,6 +1598,327 @@ void main() {
           .landOn(rolling, from: rolling);
       expect(edited.unread, {'x': 1});
       expect(edited.encodePayload(), contains('"range":"y1"'));
+    });
+  });
+
+  group('reference lines (§17.3)', () {
+    test('a chart without one is written to the bytes it was before them', () {
+      expect(
+        full.encodePayload(),
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1","n2"],'
+        '"dates":"MM/dd/yyyy"},"range":"y1","average":true,"series":['
+        '{"name":"Weight","mode":"label","key":"kg","fold":"last","goal":85,'
+        '"colour":0},{"name":"","mode":"pattern","key":"(\\\\d+) reps",'
+        '"fold":"total","colour":3,"skip":["warm-up","Aufwärmen"]}]}',
+      );
+    });
+
+    // The record's own example, a line of each kind.
+    const example =
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},'
+        '"range":"m3","average":true,"series":[{"name":"Weight",'
+        '"mode":"label","key":"kg","fold":"last","goal":85,"colour":0}],'
+        '"lines":[{"name":"Start","at":95},{"at":-2.5},'
+        '{"type":"band","name":"Healthy","from":60,"to":70}]}';
+    const band = {'type': 'band', 'name': 'Healthy', 'from': 60, 'to': 70};
+    const start = ChartReferenceLine(name: 'Start', at: 95);
+    const unnamed = ChartReferenceLine(at: -2.5);
+
+    /// The example with [lines], raw JSON, as its `lines`.
+    String withLines(String lines) =>
+        '${payloadWith().substring(0, payloadWith().length - 1)},'
+        '"lines":$lines}';
+
+    test('the record\'s example, both ways', () {
+      final chart = decode(example);
+      expect(chart.isReadable, isTrue);
+      expect(chart.lines, [start, unnamed]);
+      expect(chart.unread, {
+        'lines': [band],
+      });
+      expect(chart.encodePayload(), example);
+      expect(roundTrip(chart), chart);
+      expect(() => chart.lines.add(start), throwsUnsupportedError);
+      expect(
+        () => (chart.unread['lines'] as List).clear(),
+        throwsUnsupportedError,
+      );
+    });
+
+    group('an entry this build cannot use never costs the chart:', () {
+      final rows = <String, (String, List<ChartReferenceLine>, List<Object?>)>{
+        'null is none': ('null', const [], const []),
+        'an empty list is none': ('[]', const [], const []),
+        'a number is no list': ('5', const [], const []),
+        'an object is no list': ('{"at":5}', const [], const []),
+        'a string is no list': ('"95"', const [], const []),
+        'entries that are no object': (
+          '[null,5,"95",[95],true,{"at":95}]',
+          const [ChartReferenceLine(at: 95)],
+          const [],
+        ),
+        'a type that is no string': (
+          '[{"type":1,"at":5},{"type":["band"],"at":5},{"type":false}]',
+          const [],
+          const [],
+        ),
+        'a type of null is none': (
+          '[{"type":null,"at":5}]',
+          const [ChartReferenceLine(at: 5)],
+          const [],
+        ),
+        'a string type is kept whole, whatever it holds': (
+          '[{"type":"band","at":5,"to":{"a":[1]}},{"type":""},'
+              '{"type":"level"}]',
+          const [],
+          const [
+            {
+              'type': 'band',
+              'at': 5,
+              'to': {
+                'a': [1],
+              },
+            },
+            {'type': ''},
+            {'type': 'level'},
+          ],
+        ),
+        'a typed entry past a double\'s reach is dropped': (
+          '[{"type":"band","to":{"a":[1e400]}},{"type":"band"}]',
+          const [],
+          const [
+            {'type': 'band'},
+          ],
+        ),
+        'no at, or one that is no number': (
+          '[{},{"name":"x"},{"at":null},{"at":"95"},{"at":[95]},{"at":true}]',
+          const [],
+          const [],
+        ),
+        'an at that is not finite or past the bound': (
+          '[{"at":1e400},{"at":-1e400},{"at":1e15},{"at":-1000000000000000},'
+              '{"at":999999999999999},{"at":-999999999999999.5}]',
+          const [
+            ChartReferenceLine(at: 999999999999999),
+            ChartReferenceLine(at: -999999999999999.5),
+          ],
+          const [],
+        ),
+        'a name that is absent, null or no string is none': (
+          '[{"at":1},{"name":null,"at":2},{"name":7,"at":3},'
+              '{"name":["x"],"at":4}]',
+          const [
+            ChartReferenceLine(at: 1),
+            ChartReferenceLine(at: 2),
+            ChartReferenceLine(at: 3),
+            ChartReferenceLine(at: 4),
+          ],
+          const [],
+        ),
+        'any other key is the line\'s own unread': (
+          '[{"at":1,"colour":2,"x":{"a":1}},{"at":2,"y":1e400,"z":null}]',
+          const [
+            ChartReferenceLine(
+              at: 1,
+              unread: {
+                'colour': 2,
+                'x': {'a': 1},
+              },
+            ),
+            ChartReferenceLine(at: 2, unread: {'z': null}),
+          ],
+          const [],
+        ),
+        'two lines at one number are two': (
+          '[{"at":5},{"at":5.0}]',
+          const [ChartReferenceLine(at: 5), ChartReferenceLine(at: 5)],
+          const [],
+        ),
+      };
+      for (final MapEntry(key: what, value: (raw, lines, kept))
+          in rows.entries) {
+        test(what, () {
+          final chart = decode(withLines(raw));
+          expect(chart.isReadable, isTrue);
+          expect(chart.series, decode(payloadWith()).series);
+          expect(chart.lines, lines);
+          expect(chart.unread, kept.isEmpty ? isEmpty : {'lines': kept});
+          final written = chart.encodePayload();
+          expect(
+            written.contains('"lines"'),
+            lines.isNotEmpty || kept.isNotEmpty,
+          );
+          expect(roundTrip(chart), chart);
+          expect(roundTrip(chart).encodePayload(), written);
+        });
+      }
+    });
+
+    test('no lines key is none, and no key is written', () {
+      final chart = decode(payloadWith());
+      expect(chart.lines, isEmpty);
+      expect(chart.unread, isEmpty);
+      expect(chart.encodePayload(), isNot(contains('"lines"')));
+    });
+
+    test('a whole number is written as an int, and a line that cannot stand '
+        'on the axis is left out', () {
+      final chart = decode(payloadWith()).copyWith(
+        lines: const [
+          ChartReferenceLine(at: 95.0),
+          ChartReferenceLine(at: double.nan),
+          ChartReferenceLine(at: double.infinity),
+          ChartReferenceLine(at: 1e15),
+          ChartReferenceLine(at: -0.5),
+        ],
+      );
+      expect(
+        chart.encodePayload(),
+        endsWith(',"lines":[{"at":95},{"at":-0.5}]}'),
+      );
+      expect(
+        decode(payloadWith())
+            .copyWith(lines: const [ChartReferenceLine(at: double.nan)])
+            .encodePayload(),
+        isNot(contains('"lines"')),
+      );
+    });
+
+    test('a kept entry is written after the read ones, stable over two round '
+        'trips, and before the other kept keys', () {
+      final chart = decode(
+        withLines('[{"type":"band","n":1},{"at":5,"c":2},{"type":"trend"}]'),
+      );
+      const tail =
+          '"lines":[{"at":5,"c":2},{"type":"band","n":1},{"type":"trend"}]';
+      final once = chart.encodePayload();
+      expect(once, endsWith(',$tail}'));
+      expect(roundTrip(chart), chart);
+      expect(roundTrip(roundTrip(chart)).encodePayload(), once);
+
+      final beside = decode(
+        '{"stack":true,${withLines('[{"type":"band","n":1},{"at":5,"c":2},'
+        '{"type":"trend"}]').substring(1)}',
+      );
+      expect(beside.encodePayload(), endsWith(',$tail,"stack":true}'));
+      expect(roundTrip(beside), beside);
+    });
+
+    test('a line past the cap is kept whole, and read once one is '
+        'removed', () {
+      const seventh = {'name': 'Seventh', 'at': 7.0, 'c': 1};
+      final chart = decode(
+        withLines(
+          '[{"at":1},{"at":2},{"at":3},{"at":4},{"at":5},{"at":6},'
+          '{"name":"Seventh","at":7.0,"c":1},{"type":"band"},{"at":"x"}]',
+        ),
+      );
+      expect(chart.lines.map((line) => line.at), [1, 2, 3, 4, 5, 6]);
+      expect(chart.unread, {
+        'lines': [
+          seventh,
+          {'type': 'band'},
+        ],
+      });
+      expect(roundTrip(chart), chart);
+
+      final renamed = chart.copyWith(name: 'x').landOn(chart, from: chart);
+      expect(renamed.encodePayload(), chart.encodePayload());
+
+      final removed = chart
+          .copyWith(lines: chart.lines.skip(1).toList())
+          .landOn(chart, from: chart);
+      final read = roundTrip(removed);
+      expect(read.lines.map((line) => line.at), [2, 3, 4, 5, 6, 7]);
+      expect(
+        read.lines.last,
+        const ChartReferenceLine(name: 'Seventh', at: 7, unread: {'c': 1}),
+      );
+      expect(read.unread, {
+        'lines': [
+          {'type': 'band'},
+        ],
+      });
+    });
+
+    test('an entry\'s unknown key is kept through an edit of the line', () {
+      final chart = decode(withLines('[{"name":"Start","at":95,"c":2}]'));
+      final edited = chart.copyWith(
+        lines: [chart.lines.single.copyWith(name: 'Limit', at: 90.5)],
+      );
+      expect(
+        edited.encodePayload(),
+        endsWith(',"lines":[{"name":"Limit","at":90.5,"c":2}]}'),
+      );
+      expect(roundTrip(edited), edited);
+    });
+
+    test('a name past the limit is read as stored', () {
+      final name = 'x' * (ChartLimits.lineNameMaxLength + 8);
+      final chart = decode(withLines('[{"name":"$name","at":1}]'));
+      expect(chart.lines.single.name, name);
+      expect(roundTrip(chart), chart);
+    });
+
+    test('a line never moves v: 1, and 2 only beside a bucket', () {
+      final chart = decode(example);
+      expect(SavedChart.payloadVersion, 2);
+      expect(chart.writtenVersion, 1);
+      final weekly = chart.copyWith(bucket: ChartBucket.week);
+      expect(weekly.writtenVersion, 2);
+      expect(weekly.encodePayload(), startsWith('{"v":2,'));
+      expect(roundTrip(weekly), weekly);
+      expect(roundTrip(weekly).lines, [start, unnamed]);
+    });
+
+    test('lines are part of equality, and carried by copyWith', () {
+      final chart = decode(example);
+      expect(chart.copyWith(name: 'x').lines, chart.lines);
+      expect(chart.copyWith(lines: const [start]), isNot(chart));
+      expect(start, const ChartReferenceLine(name: 'Start', at: 95.0));
+      expect(start, isNot(const ChartReferenceLine(at: 95)));
+      expect(
+        start,
+        isNot(
+          const ChartReferenceLine(name: 'Start', at: 95, unread: {'c': 1}),
+        ),
+      );
+    });
+
+    test('more lines than the limit are asserted on the encode side', () {
+      final chart = decode(payloadWith()).copyWith(
+        lines: [
+          for (var i = 0; i <= ChartLimits.maxLines; i++)
+            ChartReferenceLine(at: i),
+        ],
+      );
+      expect(chart.encodePayload, throwsA(isA<AssertionError>()));
+    });
+
+    test('a save lands the kept entries of the stored chart, never the '
+        'draft\'s', () {
+      final opened = decode(withLines('[{"at":1},{"type":"old"}]'));
+      final stored = decode(withLines('[{"at":2},{"type":"new"}]'));
+      const kept = {
+        'lines': [
+          {'type': 'new'},
+        ],
+      };
+
+      final left = opened.copyWith(name: 'x').landOn(stored, from: opened);
+      expect(left.lines, stored.lines);
+      expect(left.unread, kept);
+
+      final changed = opened
+          .copyWith(lines: const [ChartReferenceLine(at: 3)])
+          .landOn(stored, from: opened);
+      expect(changed.encodePayload(), endsWith('[{"at":3},{"type":"new"}]}'));
+
+      final emptied = opened
+          .copyWith(lines: const [])
+          .landOn(stored, from: opened);
+      expect(emptied.encodePayload(), endsWith(',"lines":[{"type":"new"}]}'));
+      expect(emptied.unread, kept);
     });
   });
 

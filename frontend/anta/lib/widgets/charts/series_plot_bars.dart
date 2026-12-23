@@ -77,6 +77,7 @@ SeriesPlotGeometry _barGeometry({
   required int endDay,
   required Size size,
   required bool average,
+  required List<SeriesPlotReference> references,
   required ChartBucket bucket,
   required int weekStart,
   required double devicePixelRatio,
@@ -155,6 +156,10 @@ SeriesPlotGeometry _barGeometry({
         filled: count == 1,
       ),
   ];
+  final (referencePath, referenceYs) = SeriesPlotGeometry._referencesOf(
+    frame,
+    references,
+  );
   return SeriesPlotGeometry._(
     size: size,
     startDay: startDay,
@@ -170,6 +175,9 @@ SeriesPlotGeometry _barGeometry({
     slotted: true,
     baseline: baseline,
     barGroupWidth: group,
+    referencePath: referencePath,
+    referenceYs: referenceYs,
+    referencesOverMarks: true,
   );
 }
 

@@ -19,6 +19,7 @@ final class SeriesPlotInks {
     required this.ground,
     required this.cursor,
     required this.baseline,
+    required this.reference,
   });
 
   /// The four slots (L13): `primary`, then the app's label orange, pink and
@@ -30,6 +31,7 @@ final class SeriesPlotInks {
     ground: scheme.rowGroup,
     cursor: scheme.outline,
     baseline: scheme.outlineVariant,
+    reference: scheme.onSurfaceVariant,
   );
 
   final List<Color> slots;
@@ -44,6 +46,10 @@ final class SeriesPlotInks {
   /// own edges.
   final Color baseline;
 
+  /// The reference lines' one ink, no slot's: a level of the axis belongs to
+  /// no series (§17 EI).
+  final Color reference;
+
   /// [slot]'s ink.
   Color of(int slot) => slots[slot % slots.length];
 
@@ -54,11 +60,18 @@ final class SeriesPlotInks {
       other.grid == grid &&
       other.ground == ground &&
       other.cursor == cursor &&
-      other.baseline == baseline;
+      other.baseline == baseline &&
+      other.reference == reference;
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAll(slots), grid, ground, cursor, baseline);
+  int get hashCode => Object.hash(
+    Object.hashAll(slots),
+    grid,
+    ground,
+    cursor,
+    baseline,
+    reference,
+  );
 }
 
 /// The four series inks of [scheme], in slot order (`plot.md` §6).
@@ -287,7 +300,9 @@ final class _BarPaints implements _SeriesPaints {
 
 /// The plot's layer: gridlines and the baseline, then each series' marks
 /// from the last series to the first, then the lines that stand over every
-/// series' bars, in the same order (`plot.md` §2, `bars.md` §2).
+/// series' bars, in the same order (`plot.md` §2, `bars.md` §2). The
+/// reference lines stand between: under every mark on a line chart, over the
+/// bars on their casing on a bar chart (§17 EI).
 ///
 /// It strokes what [geometry] holds and allocates nothing in [paint]; no
 /// text, `saveLayer`, gradient, blur or clip (§4.7 rules 4 and 6).
@@ -296,6 +311,18 @@ class SeriesPlotPainter extends CustomPainter {
     : _grid = Paint()..color = inks.grid,
       _ground = Paint()..color = inks.ground,
       _baseline = Paint()..color = inks.baseline,
+      _reference = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.butt
+        ..strokeWidth = geometry.snapWidth(ChartMetrics.goalLineWidth)
+        ..color = inks.reference,
+      _referenceCasing = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.butt
+        ..strokeWidth =
+            geometry.snapWidth(ChartMetrics.goalLineWidth) +
+            2 * ChartMetrics.lineCasing
+        ..color = inks.ground,
       _series = [
         for (final marks in geometry.marks)
           _SeriesPaints.of(inks, marks, geometry),
@@ -306,6 +333,8 @@ class SeriesPlotPainter extends CustomPainter {
   final Paint _grid;
   final Paint _ground;
   final Paint _baseline;
+  final Paint _reference;
+  final Paint _referenceCasing;
   final List<_SeriesPaints> _series;
 
   @override
@@ -313,8 +342,17 @@ class SeriesPlotPainter extends CustomPainter {
     canvas.drawPath(geometry.grid, _grid);
     final baseline = geometry.baseline;
     if (baseline != null) canvas.drawPath(baseline, _baseline);
+    final references = geometry.referencePath;
+    if (references != null && !geometry.referencesOverMarks) {
+      canvas.drawPath(references, _reference);
+    }
     for (var index = _series.length - 1; index >= 0; index--) {
       _series[index].paintMarks(canvas, _ground);
+    }
+    if (references != null && geometry.referencesOverMarks) {
+      canvas
+        ..drawPath(references, _referenceCasing)
+        ..drawPath(references, _reference);
     }
     for (var index = _series.length - 1; index >= 0; index--) {
       _series[index].paintLines(canvas);

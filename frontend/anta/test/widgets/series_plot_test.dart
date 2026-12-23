@@ -92,6 +92,7 @@ void main() {
     ChartKind kind = ChartKind.line,
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
+    List<SeriesPlotReference> references = const [],
   }) async {
     await tester.pumpWidget(
       chartHarness(
@@ -109,6 +110,7 @@ void main() {
         kind: kind,
         bucket: bucket,
         weekStart: weekStart,
+        references: references,
       ),
     );
     // Past the theme's cross-fade, so a switch is drawn in its new inks.
@@ -1528,6 +1530,352 @@ void main() {
     }
   });
 
+  group('reference lines (§17.3)', () {
+    const start = SeriesPlotReference(value: 95, name: 'Start');
+
+    /// The plot's texts whose box [holds] keeps.
+    List<({String text, Rect rect})> textsWhere(
+      SeriesPlotRobot robot,
+      bool Function(Rect rect) holds,
+    ) => [
+      for (final element
+          in find
+              .descendant(of: robot.plot, matching: find.byType(Text))
+              .evaluate())
+        if (robot.tester.getRect(find.byElementPredicate((e) => e == element))
+            case final rect when holds(rect))
+          (text: (element.widget as Text).data!, rect: rect),
+    ];
+
+    /// The labels' column: the texts beside the painted plot.
+    List<({String text, Rect rect})> column(SeriesPlotRobot robot) {
+      final plot = robot.plotRect;
+      return textsWhere(
+        robot,
+        (rect) => rect.left >= plot.right && rect.center.dy <= plot.bottom,
+      );
+    }
+
+    /// The key: the texts under the plot's box and its date row.
+    List<({String text, Rect rect})> key(
+      SeriesPlotRobot robot, {
+      double scale = 1,
+    }) {
+      final top =
+          robot.tester.getTopLeft(robot.plot).dy +
+          ChartMetrics.plotHeight +
+          ChartMetrics.axisGap +
+          FormMetrics.captionLineHeight * scale;
+      return textsWhere(robot, (rect) => rect.top >= top);
+    }
+
+    testWidgets('a goal\'s number is printed over a line\'s, an earlier '
+        'line\'s over a later one\'s, and any over a gridline\'s; every line '
+        'is drawn (EK)', (tester) async {
+      phone(tester);
+      final robot = await pumpChart(
+        tester,
+        references: const [
+          SeriesPlotReference(value: 90.1),
+          SeriesPlotReference(value: 95.9),
+          SeriesPlotReference(value: 96.1),
+        ],
+      );
+      final geometry = plotPainter(robot).geometry;
+      expect(geometry.fit.ticks, contains(96));
+      expect(geometry.referenceYs, everyElement(isNotNull));
+      final texts = [for (final one in column(robot)) one.text];
+      expect(texts, containsAll(['90', '95.9']));
+      for (final hidden in ['90.1', '96.1', '96']) {
+        expect(texts, isNot(contains(hidden)), reason: hidden);
+      }
+    });
+
+    testWidgets('of two goals too close to print both, the first series\' is '
+        'printed (EK)', (tester) async {
+      phone(tester);
+      SeriesPlotSeries of(int slot, double goal) =>
+          SeriesPlotSeries(data: weight.data, slot: slot, goal: goal);
+      final robot = await pumpChart(tester, series: [of(0, 91), of(1, 91.1)]);
+      final texts = [for (final one in column(robot)) one.text];
+      expect(texts, contains('91'));
+      expect(texts, isNot(contains('91.1')));
+      final marks = plotPainter(robot).geometry.marks;
+      expect(marks.map((one) => one.goalY), everyElement(isNotNull));
+
+      await pumpChart(tester, series: [of(0, 91), of(1, 97)]);
+      expect([
+        for (final one in column(robot)) one.text,
+      ], containsAll(['91', '97']));
+    });
+
+    testWidgets('six lines in German at 2.0 on 360 dp: no two numbers nearer '
+        'than a line, and nothing overflows', (tester) async {
+      phone(tester);
+      late SeriesPlotRobot robot;
+      final errors = await layoutErrorsDuring(() async {
+        robot = await pumpChart(
+          tester,
+          series: [weight, chest()],
+          locale: const Locale('de'),
+          textScale: 2,
+          references: const [
+            SeriesPlotReference(value: 95.25, name: 'Ausgangsgewicht'),
+            SeriesPlotReference(value: 93, name: 'Zwischenziel im Frühjahr'),
+            SeriesPlotReference(value: -999999999999999),
+            SeriesPlotReference(
+              value: 999999999999999,
+              name: 'Obergrenze laut Arztbericht 2026',
+            ),
+            SeriesPlotReference(value: 100, name: 'Höchststand'),
+            SeriesPlotReference(value: 100.5),
+          ],
+        );
+      });
+      expect(errors, isEmpty);
+      final centres = [for (final one in column(robot)) one.rect.center.dy]
+        ..sort();
+      expect(centres.length, greaterThan(2));
+      for (var i = 1; i < centres.length; i++) {
+        expect(
+          centres[i] - centres[i - 1],
+          greaterThanOrEqualTo(FormMetrics.captionLineHeight * 2 - 1e-6),
+        );
+      }
+      final plot = tester.getRect(robot.plot);
+      final entries = key(robot, scale: 2);
+      expect(entries, hasLength(10));
+      for (final one in entries) {
+        expect(one.rect.right, lessThanOrEqualTo(plot.right + 1e-6));
+      }
+    });
+
+    testWidgets('the key lists them highest first, ties as given, an arrow '
+        'where a line is out of reach', (tester) async {
+      phone(tester);
+      final robot = await pumpChart(
+        tester,
+        references: const [
+          SeriesPlotReference(value: 20, name: 'Low'),
+          start,
+          SeriesPlotReference(value: 200),
+          SeriesPlotReference(value: 95, name: 'Again'),
+        ],
+      );
+      final entries = key(robot);
+      expect(
+        [for (final one in entries) one.text],
+        ['200', 'Start', '95', 'Again', '95', 'Low', '20'],
+      );
+      final north = find.byIcon(Icons.north_rounded);
+      expect(north, findsOneWidget);
+      expect(find.byIcon(Icons.south_rounded), findsOneWidget);
+      final far = entries.first.rect;
+      expect(tester.getRect(north).right, lessThan(far.left));
+      expect(tester.getCenter(north).dy, closeTo(far.center.dy, 1));
+      final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
+      expect(tester.widget<Icon>(north).color, scheme.onSurfaceVariant);
+    });
+
+    testWidgets('a long name is cut and its number is whole', (tester) async {
+      phone(tester);
+      final name = 'W' * 32;
+      final robot = await pumpChart(
+        tester,
+        textScale: 2,
+        references: [SeriesPlotReference(value: 95.25, name: name)],
+      );
+      final [cut, number] = key(robot, scale: 2);
+      double wholeWidthOf(String text) => tester
+          .renderObject<RenderParagraph>(
+            find.descendant(
+              of: find
+                  .descendant(of: robot.plot, matching: find.text(text))
+                  .last,
+              matching: find.byType(RichText),
+            ),
+          )
+          .getMaxIntrinsicWidth(double.infinity);
+      expect(cut.text, name);
+      expect(wholeWidthOf(name), greaterThan(cut.rect.width));
+      expect(number.text, '95.25');
+      expect(number.rect.width, closeTo(wholeWidthOf('95.25'), 1));
+      expect(number.rect.right, closeTo(tester.getRect(robot.plot).right, 1));
+    });
+
+    testWidgets('the plot\'s height is the same loading, under a message, '
+        'loaded and over another range', (tester) async {
+      phone(tester);
+      const references = [
+        start,
+        SeriesPlotReference(value: 93),
+        SeriesPlotReference(value: 90.5, name: 'A longer name than most'),
+        SeriesPlotReference(value: 80, name: 'Somewhere below'),
+      ];
+      for (final scale in [1.0, 2.0]) {
+        final heights = <double>[];
+        Future<void> measure({
+          bool loading = false,
+          Widget? message,
+          int? startDay,
+          List<SeriesPlotSeries>? series,
+        }) async {
+          final robot = await pumpChart(
+            tester,
+            textScale: scale,
+            references: references,
+            loading: loading,
+            message: message,
+            startDay: startDay,
+            series: series,
+          );
+          heights.add(tester.getSize(robot.plot).height);
+        }
+
+        await measure(loading: true);
+        expect(find.byIcon(Icons.south_rounded), findsNothing);
+        await measure();
+        expect(find.byIcon(Icons.south_rounded), findsOneWidget);
+        await measure(startDay: chartToday - 30);
+        await measure(message: const SeriesPlotMessage(title: 'Nothing'));
+        // A range that holds no value.
+        await measure(
+          startDay: chartToday - 5,
+          series: [
+            SeriesPlotSeries(data: chartSeriesOf([chartToday - 90], [92])),
+          ],
+        );
+        expect(heights.toSet(), hasLength(1), reason: '$scale: $heights');
+        expect(
+          heights.first,
+          greaterThan(222 + ChartMetrics.referenceKeyGap),
+          reason: '$scale',
+        );
+      }
+    });
+
+    testWidgets('a line that moves builds a new axis and lets go of the read '
+        'day; a new name keeps both', (tester) async {
+      phone(tester);
+      final robot = await pumpChart(tester, references: const [start]);
+      final geometry = plotPainter(robot).geometry;
+      cursor.value = chartToday - 40;
+      await pumpChart(
+        tester,
+        references: const [SeriesPlotReference(value: 95, name: 'Limit')],
+      );
+      expect(plotPainter(robot).geometry, same(geometry));
+      expect(cursor.value, chartToday - 40);
+      expect([for (final one in key(robot)) one.text], ['Limit', '95']);
+
+      await pumpChart(
+        tester,
+        references: const [SeriesPlotReference(value: 94, name: 'Limit')],
+      );
+      expect(plotPainter(robot).geometry, isNot(same(geometry)));
+      expect(cursor.value, isNull);
+    });
+
+    testWidgets('drawn in one call under every mark of a line chart', (
+      tester,
+    ) async {
+      phone(tester);
+      final robot = await pumpChart(
+        tester,
+        references: const [start, SeriesPlotReference(value: 93)],
+      );
+      final plot = plotPainter(robot);
+      final canvas = _RecordingCanvas();
+      plot.paint(canvas, plot.geometry.size);
+      final path = plot.geometry.referencePath;
+      final at = [
+        for (var i = 0; i < canvas.arguments.length; i++)
+          if (identical(canvas.arguments[i].first, path)) i,
+      ];
+      expect(at, [1], reason: 'after the grid, before the goal and the marks');
+      final paint = canvas.arguments[1][1]! as Paint;
+      final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
+      expect(paint.color, isSameColorAs(scheme.onSurfaceVariant));
+      expect(
+        paint.strokeWidth,
+        plot.geometry.snapWidth(ChartMetrics.goalLineWidth),
+      );
+    });
+
+    testWidgets('over bars it is drawn on its casing, above the bars and '
+        'under the goal, with paints made before the paint', (tester) async {
+      phone(tester);
+      final days = [for (var d = 30; d >= 0; d -= 3) chartToday - d];
+      final robot = await pumpChart(
+        tester,
+        series: [
+          SeriesPlotSeries(
+            data: chartSeriesOf(days, [
+              for (var i = 0; i < days.length; i++) 10.0 + i,
+            ]),
+            goal: 15,
+          ),
+        ],
+        startDay: chartToday - 30,
+        average: false,
+        kind: ChartKind.bar,
+        references: const [SeriesPlotReference(value: 8, name: 'Least')],
+      );
+      final plot = plotPainter(robot);
+      final canvas = _RecordingCanvas();
+      plot.paint(canvas, plot.geometry.size);
+      int firstOf(Path path) => canvas.arguments.indexWhere(
+        (arguments) => identical(arguments.first, path),
+      );
+      final marks = plot.geometry.marks.single as SeriesPlotBars;
+      final path = plot.geometry.referencePath!;
+      final at = firstOf(path);
+      expect(at, greaterThan(firstOf(marks.bars)));
+      expect(at + 2, firstOf(marks.goal));
+      final casing = canvas.arguments[at][1]! as Paint;
+      final line = canvas.arguments[at + 1][1]! as Paint;
+      expect(canvas.arguments[at + 1].first, same(path));
+      expect(casing.color, isSameColorAs(plot.inks.ground));
+      expect(
+        casing.strokeWidth,
+        closeTo(line.strokeWidth + 2 * ChartMetrics.lineCasing, 1e-9),
+      );
+      expect(line.color, isSameColorAs(plot.inks.reference));
+      final again = _RecordingCanvas();
+      plot.paint(again, plot.geometry.size);
+      for (var i = 0; i < canvas.paints.length; i++) {
+        expect(again.paints[i], same(canvas.paints[i]));
+      }
+    });
+
+    testWidgets('a line on every gridline is a chart, not an empty range', (
+      tester,
+    ) async {
+      phone(tester);
+      final robot = await pumpChart(tester);
+      final ticks = plotPainter(robot).geometry.fit.ticks;
+      await pumpChart(
+        tester,
+        references: [
+          for (final tick in ticks) SeriesPlotReference(value: tick),
+        ],
+      );
+      expect(find.text('No values in this range'), findsNothing);
+      expect(robot.plotLayer, findsOneWidget);
+    });
+
+    testWidgets('the key is no node: the plot\'s sentence names the lines', (
+      tester,
+    ) async {
+      phone(tester);
+      final handle = tester.ensureSemantics();
+      await pumpChart(tester, references: const [start]);
+      expect(find.text('Start'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Start')), findsNothing);
+      handle.dispose();
+    });
+  });
+
   group('semantics (§8)', () {
     testWidgets('the plot is one node with the sentence; the close button '
         'is the readout\'s one node', (tester) async {
@@ -1649,6 +1997,38 @@ void main() {
       expect(sentence(const []), contains('Chest, 1 month. No values.'));
       expect(sentence(const []), isNot(contains('after today')));
     });
+  });
+
+  test('the sentence closes with the reference lines, highest first, also '
+      'where the range holds no value (§17.3)', () {
+    final held = SeriesPlotSeries(
+      data: chartSeriesOf([chartToday - 2], [92.5]),
+      name: 'Weight',
+      goal: 90,
+    );
+    String sentence(SeriesPlotSeries series) => seriesPlotSentence(
+      series: [series],
+      facts: [series.data.factsOver(ChartRange.m1, today: chartToday)],
+      words: chartWords(),
+      speech: chartSpeech('1 month'),
+      references: const [
+        SeriesPlotReference(value: 2.5),
+        SeriesPlotReference(value: 95, name: 'Start'),
+      ],
+    );
+    expect(
+      sentence(held),
+      'Weight, 1 month. Latest 92.5 on Dec 11, 2026. Goal 90, −2.5 to go. '
+      'Start: line at 95. Line at 2.5.',
+    );
+    final old = SeriesPlotSeries(
+      data: chartSeriesOf([chartToday - 100], [92.5]),
+      name: 'Weight',
+    );
+    expect(
+      sentence(old),
+      'Weight, 1 month. No values. Start: line at 95. Line at 2.5.',
+    );
   });
 
   testWidgets('German at 2.0 on 360 × 780 overflows nowhere', (tester) async {

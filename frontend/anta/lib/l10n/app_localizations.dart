@@ -7756,6 +7756,18 @@ abstract class AppLocalizations {
   /// **'Goal {goal}, {distance} to go.'**
   String chartSpokenGoal(String goal, String distance);
 
+  /// Chart plot, spoken: a named reference line and its number
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: line at {value}.'**
+  String chartSpokenReference(String name, String value);
+
+  /// Chart plot, spoken: a reference line without a name
+  ///
+  /// In en, this message translates to:
+  /// **'Line at {value}.'**
+  String chartSpokenReferenceUnnamed(String value);
+
   /// Chart plot, spoken: a value with nothing in the range
   ///
   /// In en, this message translates to:

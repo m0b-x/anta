@@ -4591,6 +4591,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String chartSpokenReference(String name, String value) {
+    return '$name: line at $value.';
+  }
+
+  @override
+  String chartSpokenReferenceUnnamed(String value) {
+    return 'Line at $value.';
+  }
+
+  @override
   String chartSpokenEmpty(String name, String range) {
     return '$name, $range. No values.';
   }

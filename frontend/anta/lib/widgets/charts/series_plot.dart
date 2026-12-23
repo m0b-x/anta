@@ -12,7 +12,7 @@ import 'series_plot_geometry.dart';
 import 'series_plot_painters.dart';
 import 'series_plot_words.dart';
 
-export 'series_plot_geometry.dart' show SeriesPlotSeries;
+export 'series_plot_geometry.dart' show SeriesPlotReference, SeriesPlotSeries;
 export 'series_plot_words.dart'
     show SeriesPlotSpeech, SeriesPlotWords, seriesPlotSentence;
 
@@ -28,7 +28,8 @@ TextStyle seriesCaptionStyle(ColorScheme scheme) => TextStyle(
 
 /// The plot of a chart's series (`docs/note-charts-specs/plot.md`): the
 /// painted plot, the value labels' column and the date row, in a box of
-/// [ChartMetrics.plotHeight] plus one caption line at every text scale.
+/// [ChartMetrics.plotHeight] plus one caption line at every text scale; a
+/// chart with [references] has their key under it.
 ///
 /// A kit that knows nothing of notes (T): it takes [ChartSeriesData]
 /// through [series], the range as two days and the words it shows. The
@@ -45,6 +46,7 @@ class SeriesPlot extends StatefulWidget {
     required this.words,
     required this.cursor,
     required this.semanticsLabel,
+    this.references = const [],
     this.kind = ChartKind.line,
     this.bucket = ChartBucket.day,
     this.weekStart = DateTime.monday,
@@ -55,6 +57,10 @@ class SeriesPlot extends StatefulWidget {
 
   /// In the chart's order: the first is drawn on top.
   final List<SeriesPlotSeries> series;
+
+  /// The chart's reference lines, in the order they were added: which of two
+  /// numbers too close to print both is the earlier one's (§17 EK).
+  final List<SeriesPlotReference> references;
 
   /// The range's first day and its last (§4.5): a preset ends today, All
   /// runs from the first value's day to today or a later last value (CJ),
@@ -121,8 +127,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
   }
 
   /// Whether the axis of [a] and [b] is the same: the data by identity,
-  /// the goals, slots, range and options by value. The week start moves
-  /// only a week's slots, so it counts under [ChartBucket.week] alone.
+  /// the goals, the reference lines' values, slots, range and options by
+  /// value. The week start moves only a week's slots, so it counts under
+  /// [ChartBucket.week] alone; a line's name moves nothing but the key.
   static bool _sameFit(SeriesPlot a, SeriesPlot b) {
     if (a.startDay != b.startDay ||
         a.endDay != b.endDay ||
@@ -130,7 +137,8 @@ class _SeriesPlotState extends State<SeriesPlot> {
         a.kind != b.kind ||
         a.bucket != b.bucket ||
         a.bucket == ChartBucket.week && a.weekStart != b.weekStart ||
-        a.series.length != b.series.length) {
+        a.series.length != b.series.length ||
+        a.references.length != b.references.length) {
       return false;
     }
     for (var i = 0; i < a.series.length; i++) {
@@ -139,6 +147,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
       if (!identical(x.data, y.data) || x.goal != y.goal || x.slot != y.slot) {
         return false;
       }
+    }
+    for (var i = 0; i < a.references.length; i++) {
+      if (a.references[i].value != b.references[i].value) return false;
     }
     return true;
   }
@@ -151,6 +162,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
     startDay: widget.startDay,
     endDay: widget.endDay,
     average: _average,
+    references: widget.references,
     fromZero: SeriesPlotGeometry.fitsFromZero(widget.kind),
   );
 
@@ -171,6 +183,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
       endDay: widget.endDay,
       size: size,
       average: _average,
+      references: widget.references,
       bucket: widget.bucket,
       weekStart: widget.weekStart,
       devicePixelRatio: devicePixelRatio,
@@ -263,6 +276,13 @@ class _SeriesPlotState extends State<SeriesPlot> {
               measure(widget.words.value(goal), goal: true),
         );
       }
+      for (final (at, reference) in widget.references.indexed) {
+        if (fit.references[at] != SeriesGoalPlace.inReach) continue;
+        gutter = math.max(
+          gutter,
+          measure(widget.words.value(reference.value), goal: true),
+        );
+      }
       gutter += ChartMetrics.gutterGap;
     }
 
@@ -287,13 +307,25 @@ class _SeriesPlotState extends State<SeriesPlot> {
           final labels = <Widget>[];
           final dates = <Widget>[];
           if (geometry != null) {
-            final goalYs = <double>[];
+            // Every goal's and reference line's y, and those whose number is
+            // printed: a number nearer than one caption line to one already
+            // printed is left out, its line drawn all the same (§17 EK).
+            final levelYs = <double>[];
+            final printedYs = <double>[];
+            bool clear(double y, List<double> ys) =>
+                ys.every((other) => (other - y).abs() >= lineHeight);
+            bool prints(double y) {
+              levelYs.add(y);
+              if (!clear(y, printedYs)) return false;
+              printedYs.add(y);
+              return true;
+            }
+
             for (var i = 0; i < geometry.marks.length; i++) {
               final line = geometry.marks[i];
               final y = line.goalY;
               final goal = line.series.goal;
-              if (y == null || goal == null) continue;
-              goalYs.add(y);
+              if (y == null || goal == null || !prints(y)) continue;
               labels.add(
                 Positioned(
                   right: 0,
@@ -309,11 +341,25 @@ class _SeriesPlotState extends State<SeriesPlot> {
                 ),
               );
             }
+            for (final (at, y) in geometry.referenceYs.indexed) {
+              if (y == null || !prints(y)) continue;
+              labels.add(
+                Positioned(
+                  right: 0,
+                  top: y - lineHeight / 2,
+                  height: lineHeight,
+                  child: Text(
+                    widget.words.value(widget.references[at].value),
+                    style: goalStyle,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+              );
+            }
             for (var i = 0; i < fit.ticks.length; i++) {
               final y = geometry.gridYs[i];
-              if (goalYs.any((goalY) => (goalY - y).abs() < lineHeight)) {
-                continue;
-              }
+              if (!clear(y, levelYs)) continue;
               labels.add(
                 Positioned(
                   right: 0,
@@ -435,6 +481,21 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   child: Stack(clipBehavior: Clip.none, children: dates),
                 ),
               ),
+              if (widget.references.isNotEmpty) ...[
+                const SizedBox(height: ChartMetrics.referenceKeyGap),
+                ExcludeSemantics(
+                  child: _ReferenceKey(
+                    references: widget.references,
+                    places: quiet ? null : fit.references,
+                    value: widget.words.value,
+                    width: width,
+                    markSize: glyphSize,
+                    ink: inks.reference,
+                    nameStyle: caption,
+                    numberStyle: goalStyle,
+                  ),
+                ),
+              ],
             ],
           );
         },
@@ -538,6 +599,123 @@ class _GoalLabel extends StatelessWidget {
         Icon(icon, size: size, color: ink),
         const SizedBox(width: ChartMetrics.goalGlyphGap),
         Text(text, style: style, maxLines: 1, softWrap: false),
+      ],
+    );
+  }
+}
+
+/// The reference lines' names and numbers under the date row, the highest
+/// first (§17 EJ): each with a piece of its dashed line, or an arrow where
+/// the line stands above or below the plot.
+///
+/// Its height follows the chart, the width and the text scale and never the
+/// range or its data: every mark has one width, and [places] only picks the
+/// glyph.
+class _ReferenceKey extends StatelessWidget {
+  const _ReferenceKey({
+    required this.references,
+    required this.places,
+    required this.value,
+    required this.width,
+    required this.markSize,
+    required this.ink,
+    required this.nameStyle,
+    required this.numberStyle,
+  });
+
+  final List<SeriesPlotReference> references;
+
+  /// Where each line stands, null while the plot draws no line.
+  final List<SeriesGoalPlace>? places;
+
+  final String Function(double value) value;
+  final double width;
+  final double markSize;
+  final Color ink;
+  final TextStyle nameStyle;
+  final TextStyle numberStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    // A word space, so it grows with the words on either side of it.
+    final numberGap = MediaQuery.textScalerOf(
+      context,
+    ).scale(ChartMetrics.referenceKeyNumberGap);
+    return Wrap(
+      spacing: ChartMetrics.referenceKeySpacing,
+      children: [
+        for (final at in seriesReferenceOrder(references))
+          _entry(
+            references[at],
+            places?[at] ?? SeriesGoalPlace.none,
+            numberGap,
+          ),
+      ],
+    );
+  }
+
+  Widget _entry(
+    SeriesPlotReference reference,
+    SeriesGoalPlace place,
+    double numberGap,
+  ) {
+    final named = reference.name.isNotEmpty;
+    final numberRoom =
+        width - markSize - ChartMetrics.legendMarkGap - (named ? numberGap : 0);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(width: markSize, child: _mark(place)),
+        const SizedBox(width: ChartMetrics.legendMarkGap),
+        if (named) ...[
+          Flexible(
+            child: Text(
+              reference.name,
+              style: nameStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          SizedBox(width: numberGap),
+        ],
+        // The name yields to the number, which is never cut: one wider than
+        // the whole line shrinks to it.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: math.max(0, numberRoom)),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value(reference.value),
+              style: numberStyle,
+              maxLines: 1,
+              softWrap: false,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Two dashes of the line as boxes: an icon's one rule beside "95" would
+  /// read as a minus.
+  Widget _mark(SeriesGoalPlace place) {
+    final arrow = switch (place) {
+      SeriesGoalPlace.above => Icons.north_rounded,
+      SeriesGoalPlace.below => Icons.south_rounded,
+      SeriesGoalPlace.inReach || SeriesGoalPlace.none => null,
+    };
+    if (arrow != null) return Icon(arrow, size: markSize, color: ink);
+    final dash = SizedBox(
+      width: ChartMetrics.goalDash,
+      height: ChartMetrics.referenceKeyDashHeight,
+      child: ColoredBox(color: ink),
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        dash,
+        const SizedBox(width: ChartMetrics.goalDashGap),
+        dash,
       ],
     );
   }

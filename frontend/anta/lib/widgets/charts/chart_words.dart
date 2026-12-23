@@ -294,6 +294,8 @@ SeriesPlotSpeech chartSpeechOf(
     onlyLater: (name, count) => l10n.chartSpokenOnlyLater(name, spoken, count),
     // The preview's own words: one count of later values, one phrasing.
     later: l10n.chartPreviewAfterToday,
+    line: l10n.chartSpokenReference,
+    lineUnnamed: l10n.chartSpokenReferenceUnnamed,
   );
 }
 

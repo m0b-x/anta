@@ -5734,6 +5734,27 @@
       }
     }
   },
+  "chartSpokenReference": "{name}: line at {value}.",
+  "@chartSpokenReference": {
+    "description": "Chart plot, spoken: a named reference line and its number",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "chartSpokenReferenceUnnamed": "Line at {value}.",
+  "@chartSpokenReferenceUnnamed": {
+    "description": "Chart plot, spoken: a reference line without a name",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "chartSpokenEmpty": "{name}, {range}. No values.",
   "@chartSpokenEmpty": {
     "description": "Chart plot, spoken: a value with nothing in the range",

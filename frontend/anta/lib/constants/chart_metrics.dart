@@ -66,6 +66,17 @@ abstract final class ChartMetrics {
   static const double goalGlyphSize = 14;
   static const double goalGlyphGap = 2;
 
+  /// The key of the reference lines under the date row: the room above it,
+  /// between two entries, and between a name and its number — a word space,
+  /// scaled with the text.
+  static const double referenceKeyGap = 8;
+  static const double referenceKeySpacing = 12;
+  static const double referenceKeyNumberGap = 4;
+
+  /// The thickness of a key entry's dashes: the line's own 1 dp would be a
+  /// speck at a glyph's size.
+  static const double referenceKeyDashHeight = 2;
+
   /// How far past the values, in spans of them, a goal still joins the axis
   /// (L5): beyond it the values would be pressed into a band of the plot.
   static const double goalReachSpans = 1.0;

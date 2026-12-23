@@ -844,6 +844,154 @@ void main() {
     });
   });
 
+  group('reference lines (§17.3)', () {
+    final values = plain([0, 1, 2], [90, 91, 92]);
+
+    List<SeriesPlotReference> at(List<double> levels) => [
+      for (final level in levels) SeriesPlotReference(value: level),
+    ];
+
+    SeriesAxisFit fitOf(
+      SeriesPlotSeries series,
+      List<double> levels, {
+      bool fromZero = false,
+    }) => SeriesAxisFit.of(
+      [series],
+      startDay: 0,
+      endDay: 9,
+      average: false,
+      references: at(levels),
+      fromZero: fromZero,
+    );
+
+    SeriesPlotGeometry build(
+      ChartKind kind,
+      SeriesPlotSeries series,
+      List<double> levels,
+    ) => SeriesPlotGeometry.build(
+      kind,
+      series: [series],
+      fit: fitOf(
+        series,
+        levels,
+        fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+      ),
+      startDay: 0,
+      endDay: 9,
+      size: const Size(256, ChartMetrics.plotHeight),
+      average: false,
+      references: at(levels),
+    );
+
+    test('one in reach stretches the axis as a goal at its number does', () {
+      for (final level in [88.0, 93.5, 94.0]) {
+        final fit = fitOf(values, [level]);
+        final goal = fitOf(plain([0, 1, 2], [90, 91, 92], goal: level), []);
+        expect(fit.references, [SeriesGoalPlace.inReach], reason: '$level');
+        expect(fit.goals, [SeriesGoalPlace.none]);
+        expect((fit.lo, fit.hi), (goal.lo, goal.hi), reason: '$level');
+        expect(fit.ticks, goal.ticks, reason: '$level');
+      }
+    });
+
+    test('one out of reach changes nothing on the plot', () {
+      final series = plain([0, 1, 2], [90, 91, 92], goal: 89);
+      final without = build(ChartKind.line, series, []);
+      final far = build(ChartKind.line, series, [87.99, 94.01]);
+      expect(far.fit.references, [
+        SeriesGoalPlace.below,
+        SeriesGoalPlace.above,
+      ]);
+      expect((far.fit.lo, far.fit.hi), (without.fit.lo, without.fit.hi));
+      expect(far.fit.ticks, without.fit.ticks);
+      expect(far.fit.goals, without.fit.goals);
+      expect(far.gridYs, without.gridYs);
+      expect(far.lines.single.goalY, without.lines.single.goalY);
+      expect(
+        far.lines.single.measuredVertices,
+        without.lines.single.measuredVertices,
+      );
+      expect(far.referencePath, isNull);
+      expect(far.referenceYs, [null, null]);
+      expect(without.referencePath, isNull);
+      expect(without.referenceYs, isEmpty);
+    });
+
+    test('a line in reach brings no other in, and neither does a goal', () {
+      expect(fitOf(values, [94, 96]).references, [
+        SeriesGoalPlace.inReach,
+        SeriesGoalPlace.above,
+      ]);
+      expect(fitOf(values, [96, 94]).references, [
+        SeriesGoalPlace.above,
+        SeriesGoalPlace.inReach,
+      ]);
+      final goal = fitOf(plain([0, 1, 2], [90, 91, 92], goal: 94), [96]);
+      expect(goal.references, [SeriesGoalPlace.above]);
+      final far = fitOf(plain([0, 1, 2], [90, 91, 92], goal: 96), [94]);
+      expect(far.goals, [SeriesGoalPlace.above]);
+    });
+
+    test('a gridline at a line\'s value is left out', () {
+      final without = fitOf(values, []);
+      expect(without.ticks, contains(91));
+      final fit = fitOf(values, [91]);
+      expect(fit.ticks, [
+        for (final tick in without.ticks)
+          if (tick != 91) tick,
+      ]);
+    });
+
+    test('a line on every gridline leaves none, and the plot still draws', () {
+      final ticks = fitOf(values, []).ticks;
+      final fit = fitOf(values, ticks);
+      expect(fit.ticks, isEmpty);
+      expect(fit.isEmpty, isFalse);
+      final geometry = build(ChartKind.line, values, ticks);
+      expect(geometry.lines.single.days, [0, 1, 2]);
+      expect(geometry.referenceYs, everyElement(isNotNull));
+    });
+
+    test('each stands on its number, snapped as a goal is', () {
+      final geometry = build(
+        ChartKind.line,
+        plain([0, 1, 2], [90, 91, 92], goal: 91.3),
+        [91.3, 120, 90.4],
+      );
+      final [same, far, other] = geometry.referenceYs;
+      expect(same, geometry.lines.single.goalY);
+      expect(far, isNull);
+      expect(other, closeTo(geometry.yOf(90.4), 0.5));
+      final bounds = geometry.referencePath!.getBounds();
+      expect(bounds.top, closeTo(same!, 1e-3));
+      expect(bounds.bottom, closeTo(other!, 1e-3));
+      expect(bounds.left, 0);
+      expect(geometry.referencesOverMarks, isFalse);
+    });
+
+    test('bars stand on zero over a line below it', () {
+      final bars = plain([0, 1, 2], [10, 25, 40]);
+      final geometry = build(ChartKind.bar, bars, [-5]);
+      expect(geometry.fit.references, [SeriesGoalPlace.inReach]);
+      expect(geometry.fit.lo, lessThan(-5));
+      final zero = geometry.baseline!.getBounds().center.dy;
+      expect(geometry.referenceYs.single, greaterThan(zero));
+      expect(
+        geometry.referenceYs.single,
+        lessThan(ChartMetrics.plotHeight - ChartMetrics.plotInsetBottom),
+      );
+      expect(geometry.referencesOverMarks, isTrue);
+      expect(build(ChartKind.bar, bars, []).fit.lo, 0);
+    });
+
+    test('a range without a value places none', () {
+      final geometry = build(ChartKind.line, plain([50], [90]), [90]);
+      expect(geometry.fit.isEmpty, isTrue);
+      expect(geometry.fit.references, [SeriesGoalPlace.none]);
+      expect(geometry.referencePath, isNull);
+    });
+  });
+
   group('values after today (record §13.2)', () {
     /// [xs] as the geometry's `Float32List`s hold them.
     Matcher near(List<double> xs) =>

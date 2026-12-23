@@ -198,6 +198,57 @@ void main() {
     });
   }
 
+  testWidgets('reference lines are drawn and said from the chart, and the '
+      'card keeps its rect through loading and a chip (§17.3)', (tester) async {
+    final robot = ChartPageRobot(tester);
+    final handle = tester.ensureSemantics();
+    final lined = chart.copyWith(
+      lines: const [
+        ChartReferenceLine(name: 'Start', at: 95),
+        ChartReferenceLine(at: -40),
+      ],
+    );
+    await open(
+      tester,
+      state: ChartLoading(chart: lined, range: lined.range),
+      shown: lined,
+    );
+    final loading = robot.cardRect;
+    expect(find.text('Start'), findsOneWidget);
+
+    chartBloc.show(readyOf(lined, year));
+    await tester.pump();
+    expect(robot.cardRect, loading);
+    final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    expect(
+      [for (final one in plot.references) (one.name, one.value)],
+      [('Start', 95.0), ('', -40.0)],
+    );
+    expect(
+      tester
+          .getSemantics(find.bySemanticsIdentifier(SemanticsIds.chartPlot))
+          .label,
+      endsWith('Start: line at 95. Line at −40.'),
+    );
+
+    chartBloc.show(readyOf(lined, year, range: ChartRange.m1, stamp: 2));
+    await tester.pump();
+    expect(robot.cardRect, loading);
+
+    // A line taken away while a refold keeps the read: the plot stands as it
+    // was read, with the chart that read it.
+    chartBloc.show(
+      ChartLoading(
+        chart: chart,
+        range: ChartRange.m1,
+        previous: readyOf(lined, year, range: ChartRange.m1, stamp: 2),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Start'), findsOneWidget);
+    handle.dispose();
+  });
+
   testWidgets('each chip sends its range and clears the read day', (
     tester,
   ) async {

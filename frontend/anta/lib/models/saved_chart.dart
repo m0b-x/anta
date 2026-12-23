@@ -254,6 +254,40 @@ final class ChartSeries extends Equatable {
   ];
 }
 
+/// A horizontal line at a number of the chart's axis, with an optional name
+/// (§17 EB): a level worth seeing beside the values — "Start 95", "Limit
+/// 2000" — that is no destination, which is what a [ChartSeries.goal] is.
+///
+/// The one kind of line this build reads: an entry stored with a `type` is a
+/// later build's and stays in [SavedChart.unread] (EE). What a line means
+/// never changes under a new key of its own; a new kind is a new `type`.
+final class ChartReferenceLine extends Equatable {
+  /// What the person called it, or `''` for a line known by its number.
+  final String name;
+
+  /// Where it stands: finite, and under [ChartLimits.valueMaxMagnitude] in
+  /// size — a line past either is left out of the payload.
+  final num at;
+
+  /// The entry's keys this build does not read ([SavedChart.unread]).
+  final Map<String, Object?> unread;
+
+  const ChartReferenceLine({
+    this.name = '',
+    required this.at,
+    this.unread = const {},
+  });
+
+  ChartReferenceLine copyWith({String? name, num? at}) => ChartReferenceLine(
+    name: name ?? this.name,
+    at: at ?? this.at,
+    unread: unread,
+  );
+
+  @override
+  List<Object?> get props => [name, at, unread];
+}
+
 /// A saved chart over the lines of notes (`docs/note-charts-roadmap.md`
 /// §4.1): which notes to read, how a value is found on a line, how it is
 /// drawn. No value of a chart is stored anywhere — the note stays the only
@@ -300,6 +334,14 @@ class SavedChart extends Equatable {
   /// One to [ChartLimits.maxSeries]; empty only on an unreadable row.
   final List<ChartSeries> series;
 
+  /// The chart's reference lines, at most [ChartLimits.maxLines] (§17 EB).
+  /// A look (ED): nothing that is read, folded or counted changes with one,
+  /// so they never move `v` and a build without them draws the same chart
+  /// less its annotations. The stored entries this build does not read — a
+  /// later kind of line, a line past the cap — are in [unread] under
+  /// `lines`.
+  final List<ChartReferenceLine> lines;
+
   /// Display position: appended on create.
   final int sortOrder;
 
@@ -312,8 +354,9 @@ class SavedChart extends Equatable {
   /// keys — a `range` in its own place — and only while the field is still
   /// at the default this build read it as, so a field edited here is written
   /// as edited. [NotesChartSource.unread] and [ChartSeries.unread] are the
-  /// same at their level. Unmodifiable as decoded; empty for a chart made
-  /// here.
+  /// same at their level. Under `lines` it holds only the entries of that
+  /// list this build does not read (§17 EE), written after [lines].
+  /// Unmodifiable as decoded; empty for a chart made here.
   final Map<String, Object?> unread;
 
   /// False when [SavedChart.fromRow] could not read the stored payload and
@@ -357,6 +400,7 @@ class SavedChart extends Equatable {
     this.later = ChartLater.apart,
     this.bucket = ChartBucket.day,
     this.series = const [],
+    this.lines = const [],
     this.sortOrder = 0,
     required this.createdAt,
     this.unread = const {},
@@ -382,6 +426,7 @@ class SavedChart extends Equatable {
     ChartLater? later,
     ChartBucket? bucket,
     List<ChartSeries>? series,
+    List<ChartReferenceLine>? lines,
     int? sortOrder,
     DateTime? createdAt,
   }) {
@@ -401,6 +446,7 @@ class SavedChart extends Equatable {
       later: later ?? this.later,
       bucket: bucket ?? this.bucket,
       series: series ?? this.series,
+      lines: lines ?? this.lines,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       unread: unread,
@@ -415,11 +461,12 @@ class SavedChart extends Equatable {
   /// open is kept, and a unit they changed is this draft's. Both sides
   /// changed one unit: this draft's, the edit made last. The units are the
   /// name, the kind, the notes, the date format, Opens on ([range] and
-  /// [span] together), [average], [later], [bucket] and the values as one
-  /// list — a value has no identity to match by, and the stored list may
-  /// have been cut or reordered. So a value or a note removed on the other
-  /// phone while the sheet stood open comes back when the person edits that
-  /// list here: the cost DM accepts over a merge per value. The name is
+  /// [span] together), [average], [later], [bucket], the values as one
+  /// list and the reference [lines] as one (§17 EF) — neither a value nor a
+  /// line has an identity to match by, and the stored list may have been cut
+  /// or reordered. So a value, a line or a note removed on the other phone
+  /// while the sheet stood open comes back when the person edits that list
+  /// here: the cost DM accepts over a merge per value. The name is
   /// compared trimmed, as the sheet holds it, so a restored name with spaces
   /// around it is not taken for an edit.
   ///
@@ -458,6 +505,7 @@ class SavedChart extends Equatable {
       later: keepsLater ? stored.later : later,
       bucket: bucket == from.bucket ? stored.bucket : bucket,
       series: listEquals(series, from.series) ? stored.series : series,
+      lines: listEquals(lines, from.lines) ? stored.lines : lines,
       sortOrder: stored.sortOrder,
       createdAt: stored.createdAt,
       unread: keepsOpens && keepsLater
@@ -476,7 +524,10 @@ class SavedChart extends Equatable {
   /// whole-number goal is written as an int so `85` never reads back as
   /// `85.0` on another platform; a goal that is not set, or one that is not
   /// finite — a field can be typed `Infinity` — is left out rather than
-  /// written, and a colour is written as the slot it reads back as. What
+  /// written, and a colour is written as the slot it reads back as. A
+  /// reference line's number is written as a goal's is, and a line past
+  /// [ChartLimits.valueMaxMagnitude] is left out too; `lines` is written only
+  /// when it has an entry, so a chart without one keeps its bytes. What
   /// this build does not read ([unread]) follows its own keys, so a chart
   /// that holds none keeps the bytes it was written with before DN.
   ///
@@ -547,12 +598,20 @@ class SavedChart extends Equatable {
   ///   its default rather than hiding the definition behind it; a `colour`
   ///   outside the palette is taken modulo [ChartSeries.colourSlots]; a
   ///   blank id is dropped and duplicate ids are read once, keeping the
-  ///   first's place, both counting once against the notes limit.
+  ///   first's place, both counting once against the notes limit; and
+  ///   `lines`, which never costs the chart (§17 EE): one that is no list
+  ///   reads as none, and an entry of it that is no object, whose `type` is
+  ///   no string, or that has no `type` and no finite `at` under
+  ///   [ChartLimits.valueMaxMagnitude], is dropped alone. A line's `name` of
+  ///   the wrong type is `''`, and one past the sheet's limit is read whole.
   /// - **kept** (DN) → a key this build does not read at the top level, in
   ///   the source or in a series goes to that level's `unread`, whatever it
   ///   holds, and so do a `later` and a `range` that are a string naming no
   ///   choice this build has, beside the fallback above, and the `from` and
-  ///   `to` beside such a `range`, which are its own. A view of the wrong
+  ///   `to` beside such a `range`, which are its own. So does an entry of
+  ///   `lines` with a string `type`, and a readable line past
+  ///   [ChartLimits.maxLines], read once there is room for it; a read line's
+  ///   other keys go to its own `unread`. A view of the wrong
   ///   type is damage and is not kept, nor are `monthFirst` and a `from` or
   ///   `to` beside a preset, which this build reads, nor an entry that holds
   ///   a number too large for a double at any depth (`1e400` decodes as
@@ -583,6 +642,7 @@ class SavedChart extends Equatable {
     later,
     bucket,
     series,
+    lines,
     sortOrder,
     createdAt,
     unread,

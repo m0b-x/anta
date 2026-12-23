@@ -81,6 +81,8 @@ final class SeriesPlotSpeech {
     required this.empty,
     required this.later,
     required this.onlyLater,
+    required this.line,
+    required this.lineUnnamed,
   });
 
   /// "{name}, {range}. Latest {value} on {date}."
@@ -103,6 +105,11 @@ final class SeriesPlotSpeech {
   /// "{name}, {range}. {count} after today.": a window that draws only
   /// later values, which "No values" would deny.
   final String Function(String name, int count) onlyLater;
+
+  /// "{name}: line at {value}.", and "Line at {value}." for a reference line
+  /// without a name.
+  final String Function(String name, String value) line;
+  final String Function(String value) lineUnnamed;
 }
 
 /// The plot's spoken sentence: per series the range's latest, its facts with
@@ -110,13 +117,17 @@ final class SeriesPlotSpeech {
 /// the range's per series, in the chart's order — the page has them for its
 /// facts block already, so nothing is walked twice. [later] is per series
 /// the count of days the window draws after today, said last (CM); a series
-/// with none, or a list without it, says what it said before.
+/// with none, or a list without it, says what it said before. The chart's
+/// [references] close it in the key's order ([seriesReferenceOrder]), named
+/// even where the range holds no value: no fact and no readout says them
+/// (§17 EL).
 String seriesPlotSentence({
   required List<SeriesPlotSeries> series,
   required List<ChartRangeFacts> facts,
   required SeriesPlotWords words,
   required SeriesPlotSpeech speech,
   List<int> later = const [],
+  List<SeriesPlotReference> references = const [],
 }) {
   assert(facts.length == series.length, 'one ChartRangeFacts per series');
   final parts = <String>[];
@@ -170,6 +181,14 @@ String seriesPlotSentence({
       parts.add(speech.goal(words.value(goal), words.signed(goal - latest)));
     }
     if (laterCount > 0) parts.add('${speech.later(laterCount)}.');
+  }
+  for (final at in seriesReferenceOrder(references)) {
+    final SeriesPlotReference(:name, :value) = references[at];
+    parts.add(
+      name.isEmpty
+          ? speech.lineUnnamed(words.value(value))
+          : speech.line(name, words.value(value)),
+    );
   }
   return parts.join(' ');
 }
