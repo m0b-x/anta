@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -18,54 +17,12 @@ import '../models/chart_series_data.dart';
 import '../models/saved_chart.dart';
 import '../repositories/note_repository.dart';
 import '../utils/calendar_check_pattern.dart';
-import '../utils/lru_cache.dart';
 import '../utils/note_chart_date_format.dart';
 import '../utils/note_chart_reader.dart';
+import 'chart_read_pass.dart';
 import 'settings_service.dart';
 
-/// Where a chart's read computes and what it waits on between its slices —
-/// injected so a suite reads inline, with no isolate and no timer
-/// (`BodyIndexScheduler`'s shape). A widget test's fake clock never
-/// completes an `Isolate.run`, so a test that reaches one hangs until the
-/// cap: the surfaces pass the binding's scheduler, the suites
-/// [ChartReadScheduler.inline].
-class ChartReadScheduler {
-  /// Runs one pass of the reader off the UI isolate.
-  final Future<R> Function<R>(R Function() work) run;
-
-  /// One turn given back between two slices of an inline pass.
-  final Future<void> Function() betweenSlices;
-
-  /// The clock a slice is measured on; only its differences are read.
-  final Duration Function() elapsed;
-
-  ChartReadScheduler({
-    this.run = _runInIsolate,
-    this.betweenSlices = _betweenSlices,
-    Duration Function()? elapsed,
-  }) : elapsed = elapsed ?? _stopwatch();
-
-  /// Everything on the calling isolate, in one slice, with no wait: what a
-  /// test reads with.
-  @visibleForTesting
-  ChartReadScheduler.inline({Duration Function()? elapsed})
-    : run = _runInline,
-      betweenSlices = _noWait,
-      elapsed = elapsed ?? _stopwatch();
-
-  static Future<R> _runInIsolate<R>(R Function() work) => Isolate.run(work);
-
-  static Future<R> _runInline<R>(R Function() work) async => work();
-
-  static Future<void> _betweenSlices() => Future<void>.delayed(Duration.zero);
-
-  static Future<void> _noWait() => Future<void>.value();
-
-  static Duration Function() _stopwatch() {
-    final watch = Stopwatch()..start();
-    return () => watch.elapsed;
-  }
-}
+export 'chart_read_pass.dart' show ChartReadScheduler;
 
 /// The one door between a saved chart and its numbers
 /// (`docs/note-charts-roadmap.md` §4.6): it switches on the chart's source
@@ -95,7 +52,7 @@ class ChartDataService {
        _scheduler = scheduler,
        _clock = clock,
        _weekStart = weekStart,
-       _readings = LruCache(maxSize: ChartMetrics.readingCacheSize);
+       _pass = ChartReadPass(scheduler);
 
   final NoteRepository _repository;
   final ChartReadScheduler _scheduler;
@@ -104,11 +61,9 @@ class ChartDataService {
   /// The weekday the calendar's weeks start on, a `DateTime` weekday.
   final Future<int> Function() _weekStart;
 
-  /// One entry per (note id, the text's length and hash, the readers' key),
-  /// holding every series of that pass. The note's `hlcTimestamp` is no part
-  /// of it: it moves on a label or a move, and a merged body can arrive
-  /// after its row, so content is the only key that cannot lie.
-  final LruCache<_ReadKey, List<NoteChartSeriesRead>> _readings;
+  /// The scan of the notes' texts and the readings it remembers by content,
+  /// per value (§16 DO).
+  final ChartReadPass _pass;
 
   /// One entry per pass being read now ([_passKey]), so two surfaces asking
   /// for the same chart at once scan its notes once.
@@ -126,16 +81,23 @@ class ChartDataService {
 
   /// How many note texts this isolate scanned, so a suite can pin a path
   /// that must not read a note — the list (N), a launch, a save
-  /// (`BodyCut.cutCount`'s trick).
+  /// (`BodyCut.cutCount`'s trick). The read pass's count and the date
+  /// counts' together.
   @visibleForTesting
-  static int noteReads = 0;
+  static int get noteReads => ChartReadPass.noteReads;
 
-  /// How many heavy passes the runner refused, each read on this isolate
-  /// instead. Never above zero on a sound build: a closure that captures
-  /// more than its inputs cannot be sent, and the suite pins this at zero
-  /// so such a regression fails the gate rather than costing a frame.
   @visibleForTesting
-  static int isolateFallbacks = 0;
+  static set noteReads(int value) => ChartReadPass.noteReads = value;
+
+  /// How many heavy passes or counts the runner refused, each read on this
+  /// isolate instead ([ChartReadPass.isolateFallbacks]); the suite pins it
+  /// at zero.
+  @visibleForTesting
+  static int get isolateFallbacks => ChartReadPass.isolateFallbacks;
+
+  @visibleForTesting
+  static set isolateFallbacks(int value) =>
+      ChartReadPass.isolateFallbacks = value;
 
   static Future<ChartDataService> getInstance() async {
     final existing = _instance;
@@ -204,7 +166,7 @@ class ChartDataService {
     _changeTimer?.cancel();
     _changeTimer = null;
     _changed.clear();
-    _readings.clear();
+    _pass.clear();
     _inFlight.clear();
     if (!_notesChanged.isClosed) _notesChanged.close();
   }
@@ -372,11 +334,10 @@ class ChartDataService {
   /// over [source]'s notes as a chart of that one series — a daily one,
   /// whatever the chart's bucket (§14 DF), as its rows are days.
   ///
-  /// Through [read], so its readings are remembered as a page's are (AO),
-  /// and a page scans nothing again only when its chart reads exactly this
-  /// one series over these notes: the readings are keyed by the readers of
-  /// the whole series list, so a chart of several series is a scan of its
-  /// own.
+  /// Through [read], so its readings are remembered as a page's are (AO):
+  /// they are kept per value (§16 DO), so a preview after the page's read,
+  /// or the page after a preview, scans nothing again wherever this value's
+  /// reader and the date format match, however many values the chart has.
   Future<ChartPreview> preview(
     ChartSeries series,
     NotesChartSource source,
@@ -520,42 +481,11 @@ class ChartDataService {
       );
     }
 
-    final readers = _readersKey(chart.series, source.dates);
-    final reads = <String, List<NoteChartSeriesRead>>{};
-    final keys = <_ReadKey>[];
-    final toRead = <({String noteId, String text})>[];
-    // Every text the chart draws from, the remembered ones included: what
-    // the hand-off is decided on (§4.6), since a chart of eight long notes
-    // is a chart of eight long notes however many of them are still read.
-    var chars = 0;
-    for (final (:row, :text) in readable) {
-      chars += text.length;
-      final key = (
-        noteId: row.id,
-        length: text.length,
-        hash: text.hashCode,
-        readers: readers,
-      );
-      final remembered = _readings.get(key);
-      if (remembered != null) {
-        reads[row.id] = remembered;
-      } else {
-        keys.add(key);
-        toRead.add((noteId: row.id, text: text));
-      }
-    }
-    if (toRead.isNotEmpty) {
-      final pass = await _readPass(
-        toRead,
-        chart.series,
-        source.dates,
-        chars: chars,
-      );
-      for (var i = 0; i < toRead.length; i++) {
-        reads[toRead[i].noteId] = pass[i];
-        _readings.put(keys[i], pass[i]);
-      }
-    }
+    final reads = await _pass.read(
+      [for (final (:row, :text) in readable) (noteId: row.id, text: text)],
+      chart.series,
+      source.dates,
+    );
 
     final series = <ChartSeriesResult>[];
     for (var at = 0; at < chart.series.length; at++) {
@@ -565,9 +495,8 @@ class ChartDataService {
       CheckPatternProblem? problem;
       // In the chart's note order, which is the order a day's values fold
       // in (I, §4.5).
-      for (final (:row, text: _) in readable) {
-        final read = reads[row.id]?[at];
-        if (read == null) continue;
+      for (final note in reads) {
+        final read = note[at];
         notes.add(read.readings);
         linesWithoutDate += read.linesWithoutDate;
         linesLeftOut += read.linesLeftOut;
@@ -598,102 +527,10 @@ class ChartDataService {
     );
   }
 
-  /// One pass of the reader over [texts], off the UI isolate where it would
-  /// hold a frame: above [ChartMetrics.isolateThresholdChars] of text
-  /// altogether, and for any chart with a pattern series, whose cost no
-  /// length bounds.
-  ///
-  /// The isolate is handed plain values and builds its expressions inside —
-  /// a compiled `RegExp` crosses no port. An isolate that fails falls back
-  /// to the sliced pass rather than leaving the chart without its numbers;
-  /// [isolateFallbacks] counts that, because reading a long text inline is
-  /// exactly the stall the hand-off exists to prevent.
-  ///
-  /// [chars] is every text the chart draws from, the remembered ones
-  /// included — not only what is read now.
-  Future<List<List<NoteChartSeriesRead>>> _readPass(
-    List<({String noteId, String text})> texts,
-    List<ChartSeries> series,
-    String? dates, {
-    required int chars,
-  }) async {
-    noteReads += texts.length;
-    final heavy =
-        chars >= ChartMetrics.isolateThresholdChars ||
-        series.any((one) => one.mode == ChartSeriesMode.pattern);
-    if (heavy) {
-      try {
-        return await _readOffThread(_scheduler.run, texts, series, dates);
-      } catch (e, st) {
-        isolateFallbacks++;
-        debugPrint('[ChartDataService] Isolate read failed: $e\n$st');
-      }
-    }
-    return _readSliced(texts, series, dates);
-  }
-
-  /// Static and **not** `async`, so the closure [run] is handed captures the
-  /// inputs alone and never this service — whose repository holds the
-  /// database, which no port can send
-  /// (`BodySearchIndexer`'s `_projectPage`, `ContentChunkDao`'s
-  /// `_encodeOffThread`). A receiver in the closure's context would make
-  /// every heavy read throw and fall back to the UI isolate.
-  static Future<List<List<NoteChartSeriesRead>>> _readOffThread(
-    Future<List<List<NoteChartSeriesRead>>> Function(
-      List<List<NoteChartSeriesRead>> Function() work,
-    )
-    run,
-    List<({String noteId, String text})> texts,
-    List<ChartSeries> series,
-    String? dates,
-  ) => run(() => _readAll(texts, series, dates));
-
-  /// [texts] read whole, in one go: the body of an isolate pass.
-  static List<List<NoteChartSeriesRead>> _readAll(
-    List<({String noteId, String text})> texts,
-    List<ChartSeries> series,
-    String? dates,
-  ) {
-    final scan = NoteChartReader.prepare(series, format: _formatOf(dates));
-    return [
-      for (final one in texts)
-        NoteChartReader.read(scan, noteId: one.noteId, text: one.text),
-    ];
-  }
-
-  /// [texts] read on this isolate, giving the turn back every
-  /// [ChartMetrics.readSliceBudget] so a chip tapped meanwhile is handled
-  /// within a frame. The note is the unit the reader can be resumed at.
-  Future<List<List<NoteChartSeriesRead>>> _readSliced(
-    List<({String noteId, String text})> texts,
-    List<ChartSeries> series,
-    String? dates,
-  ) async {
-    final scan = NoteChartReader.prepare(series, format: _formatOf(dates));
-    final reads = <List<NoteChartSeriesRead>>[];
-    var since = _scheduler.elapsed();
-    for (var at = 0; at < texts.length; at++) {
-      final one = texts[at];
-      reads.add(NoteChartReader.read(scan, noteId: one.noteId, text: one.text));
-      final last = at == texts.length - 1;
-      if (!last &&
-          _scheduler.elapsed() - since >= ChartMetrics.readSliceBudget) {
-        await _scheduler.betweenSlices();
-        since = _scheduler.elapsed();
-      }
-    }
-    return reads;
-  }
-
-  /// [dates] compiled; [read] has already refused one that does not compile.
-  static NoteChartDateFormat? _formatOf(String? dates) =>
-      dates == null ? null : NoteChartDateFormat.compile(dates).format;
-
-  /// What the readings of one pass were read with: each series' mode, key
-  /// and phrases left out, in their order, and the source's date format.
-  /// Everything else a series holds — its fold, its goal, its colour, its
-  /// name — is applied after the read, so moving one re-folds and re-reads
-  /// nothing.
+  /// What a pass's readings were read with: each series' mode, key and
+  /// phrases left out, in their order, and the source's date format — what
+  /// [_passKey] keys an ask in flight by; the readings themselves are
+  /// remembered per value ([ChartReadPass]).
   static String _readersKey(List<ChartSeries> series, String? dates) =>
       jsonEncode([
         dates,
@@ -772,10 +609,6 @@ class ChartDataService {
       NoteChartDateFormat.compile(format).format!,
   ];
 }
-
-/// A remembered pass's key: the note, the content it was read from, and the
-/// readers it was read with.
-typedef _ReadKey = ({String noteId, int length, int hash, String readers});
 
 /// What [ChartDataService._censusOf] found of a chart's notes: why each one
 /// left out is, by id, and the own notes whose text is here, in the order

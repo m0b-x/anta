@@ -1,0 +1,327 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:anta/models/chart_note_readings.dart';
+import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/models/saved_chart.dart';
+
+/// The merging fold of `docs/note-charts-roadmap.md` §16 DQ against the fold
+/// it replaced — kept here as the reference, an object per reading sorted by
+/// (day, note, line, place) — over seeded random inputs: every answer the
+/// same, every double bit for bit.
+void main() {
+  group('ordered readings (§16 DQ)', () {
+    test('a note already ordered answers itself', () {
+      final note = ChartNoteReadings(
+        noteId: 'a',
+        readings: const [
+          (day: 1, value: 1, line: 4),
+          (day: 1, value: 2, line: 4),
+          (day: 2, value: 3, line: 0),
+        ],
+      );
+      expect(identical(note.ordered(), note), isTrue);
+    });
+
+    test('a note out of order is ordered by day, then line, then place', () {
+      final note = ChartNoteReadings(
+        noteId: 'a',
+        readings: const [
+          (day: 3, value: 1, line: 0),
+          (day: 1, value: 2, line: 5),
+          (day: 1, value: 3, line: 2),
+          (day: 1, value: 4, line: 5),
+        ],
+      );
+      expect(note.ordered().readings, const [
+        (day: 1, value: 3, line: 2),
+        (day: 1, value: 2, line: 5),
+        (day: 1, value: 4, line: 5),
+        (day: 3, value: 1, line: 0),
+      ]);
+      expect(note.ordered().noteId, 'a');
+    });
+  });
+
+  group('the fold against the sorting one it replaced', () {
+    final today = chartDayOfDate(DateTime.utc(2026, 12, 13));
+    // The reader's first days, where a week's start is held to the span.
+    final nearStart = ChartSpan.minDay + 12;
+
+    for (var seed = 0; seed < 300; seed++) {
+      test('seed $seed', () {
+        final random = math.Random(seed);
+        final at = seed % 5 == 4 ? nearStart : today;
+        final notes = _randomNotes(random, at);
+        for (final fold in ChartFold.values) {
+          for (final bucket in ChartBucket.values) {
+            for (final later in ChartLater.values) {
+              final weekStart = 1 + random.nextInt(7);
+              final reason =
+                  'seed $seed, $fold, $bucket, $later, week $weekStart';
+              final actual = ChartSeriesReading.fold(
+                notes: notes,
+                fold: fold,
+                today: at,
+                later: later,
+                bucket: bucket,
+                weekStart: weekStart,
+              );
+              final expected = _oracleFold(
+                notes: notes,
+                fold: fold,
+                today: at,
+                later: later,
+                bucket: bucket,
+                weekStart: weekStart,
+              );
+              expect(actual.data.days, expected.days, reason: reason);
+              expect(
+                _bits(actual.data.values),
+                _bits(expected.values),
+                reason: reason,
+              );
+              expect(
+                _bits(actual.data.average),
+                _bits(expected.average),
+                reason: reason,
+              );
+              expect(actual.data.laterFrom, expected.laterFrom, reason: reason);
+              expect(actual.sources, expected.sources, reason: reason);
+              expect(actual.afterToday, expected.afterToday, reason: reason);
+            }
+          }
+        }
+      });
+    }
+
+    test('huge values overflow some sums in the seeds', () {
+      // The seeds would prove nothing of the mean's fallback if no sum ever
+      // passed a double's range.
+      var overflowed = 0;
+      for (var seed = 0; seed < 300; seed++) {
+        final random = math.Random(seed);
+        final at = seed % 5 == 4 ? ChartSpan.minDay + 12 : today;
+        final notes = _randomNotes(random, at);
+        final reading = ChartSeriesReading.fold(
+          notes: notes,
+          fold: ChartFold.total,
+          today: at,
+          later: ChartLater.alike,
+          bucket: ChartBucket.month,
+        );
+        final mean = ChartSeriesReading.fold(
+          notes: notes,
+          fold: ChartFold.average,
+          today: at,
+          later: ChartLater.alike,
+          bucket: ChartBucket.month,
+        );
+        if (mean.data.days.length > reading.data.days.length) overflowed++;
+      }
+      expect(overflowed, greaterThan(0));
+    });
+  });
+}
+
+/// One to eight notes of readings in random order, with repeated days and
+/// lines, around [today] on both sides, some values large enough that a
+/// sum of a few overflows.
+List<ChartNoteReadings> _randomNotes(math.Random random, int today) {
+  final count = 1 + random.nextInt(8);
+  return [
+    for (var note = 0; note < count; note++)
+      ChartNoteReadings(
+        noteId: 'note-$note',
+        readings: [
+          for (var i = random.nextInt(40); i > 0; i--)
+            (
+              day: math.max(ChartSpan.minDay, today - 45 + random.nextInt(90)),
+              value: switch (random.nextInt(10)) {
+                0 => 1.6e308 * random.nextDouble(),
+                1 => -1.6e308 * random.nextDouble(),
+                2 => (random.nextInt(2000) - 1000).toDouble(),
+                _ => (random.nextDouble() - 0.3) * 200,
+              },
+              line: random.nextInt(12),
+            ),
+        ],
+      ),
+  ];
+}
+
+List<int> _bits(Float64List values) =>
+    Int64List.view(values.buffer, values.offsetInBytes, values.length);
+
+/// The fold as it stood before §16 DQ, copied whole: an object per reading,
+/// one sort over all of them, then each bucket folded from the sorted run.
+({
+  Int32List days,
+  Float64List values,
+  Float64List average,
+  int laterFrom,
+  List<ChartValueSource> sources,
+  int afterToday,
+})
+_oracleFold({
+  required List<ChartNoteReadings> notes,
+  required ChartFold fold,
+  required int today,
+  required ChartLater later,
+  required ChartBucket bucket,
+  required int weekStart,
+}) {
+  final entries = <_OracleEntry>[];
+  var afterToday = 0;
+  for (var order = 0; order < notes.length; order++) {
+    final note = notes[order];
+    for (var seq = 0; seq < note.readings.length; seq++) {
+      final reading = note.readings[seq];
+      final start = bucket == ChartBucket.day
+          ? reading.day
+          : math.max(
+              chartBucketStart(reading.day, bucket, weekStart: weekStart),
+              ChartSpan.minDay,
+            );
+      if (reading.day > today) {
+        afterToday++;
+        if (later == ChartLater.hidden) continue;
+        if (later == ChartLater.apart && start <= today) continue;
+      }
+      entries.add(
+        _OracleEntry(
+          day: reading.day,
+          bucket: start,
+          value: reading.value,
+          order: order,
+          line: reading.line,
+          seq: seq,
+          noteId: note.noteId,
+        ),
+      );
+    }
+  }
+  entries.sort(_OracleEntry.compare);
+
+  final days = <int>[];
+  final values = <double>[];
+  final sources = <ChartValueSource>[];
+  var from = 0;
+  while (from < entries.length) {
+    final day = entries[from].bucket;
+    var to = from;
+    while (to < entries.length && entries[to].bucket == day) {
+      to++;
+    }
+    final folded = _oracleFoldDay(entries, from, to, fold);
+    if (!folded.value.isFinite) {
+      from = to;
+      continue;
+    }
+    final source = entries[folded.at];
+    days.add(day);
+    values.add(folded.value);
+    sources.add((noteId: source.noteId, line: source.line));
+    from = to;
+  }
+  if (days.isEmpty) {
+    return (
+      days: ChartSeriesData.empty.days,
+      values: ChartSeriesData.empty.values,
+      average: ChartSeriesData.empty.average,
+      laterFrom: ChartSeriesData.empty.laterFrom,
+      sources: const [],
+      afterToday: afterToday,
+    );
+  }
+  final dayList = Int32List.fromList(days);
+  final valueList = Float64List.fromList(values);
+  var laterFrom = dayList.length;
+  while (later == ChartLater.apart &&
+      laterFrom > 0 &&
+      dayList[laterFrom - 1] > today) {
+    laterFrom--;
+  }
+  final average = Float64List(dayList.length);
+  var first = 0;
+  for (var i = 0; i < dayList.length; i++) {
+    final firstDay = dayList[i] - ChartSeriesData.averageDays + 1;
+    while (dayList[first] < firstDay) {
+      first++;
+    }
+    average[i] = ChartSeriesData.meanOf(valueList, first, i + 1);
+  }
+  return (
+    days: dayList,
+    values: valueList,
+    average: average,
+    laterFrom: laterFrom,
+    sources: sources,
+    afterToday: afterToday,
+  );
+}
+
+({double value, int at}) _oracleFoldDay(
+  List<_OracleEntry> entries,
+  int from,
+  int to,
+  ChartFold fold,
+) {
+  switch (fold) {
+    case ChartFold.last:
+      return (value: entries[to - 1].value, at: to - 1);
+    case ChartFold.average:
+    case ChartFold.total:
+      var sum = 0.0;
+      for (var i = from; i < to; i++) {
+        sum += entries[i].value;
+      }
+      if (fold == ChartFold.total) return (value: sum, at: to - 1);
+      final count = to - from;
+      if (sum.isFinite) return (value: sum / count, at: to - 1);
+      var mean = 0.0;
+      for (var i = from; i < to; i++) {
+        mean += entries[i].value / count;
+      }
+      return (value: mean, at: to - 1);
+    case ChartFold.highest:
+    case ChartFold.lowest:
+      var at = from;
+      for (var i = from + 1; i < to; i++) {
+        final better = fold == ChartFold.highest
+            ? entries[i].value > entries[at].value
+            : entries[i].value < entries[at].value;
+        if (better) at = i;
+      }
+      return (value: entries[at].value, at: at);
+  }
+}
+
+final class _OracleEntry {
+  final int day;
+  final int bucket;
+  final double value;
+  final int order;
+  final int line;
+  final int seq;
+  final String noteId;
+
+  const _OracleEntry({
+    required this.day,
+    required this.bucket,
+    required this.value,
+    required this.order,
+    required this.line,
+    required this.seq,
+    required this.noteId,
+  });
+
+  static int compare(_OracleEntry a, _OracleEntry b) {
+    if (a.day != b.day) return a.day - b.day;
+    if (a.order != b.order) return a.order - b.order;
+    if (a.line != b.line) return a.line - b.line;
+    return a.seq - b.seq;
+  }
+}

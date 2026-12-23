@@ -33,11 +33,17 @@ abstract final class ChartMetrics {
   /// 60 Hz frame, so a chip tapped meanwhile is handled within a frame.
   static const Duration readSliceBudget = Duration(milliseconds: 4);
 
-  /// Readings kept, one entry per note read — holding every series of that
-  /// pass, since a chart's notes are all read with the same compiled keys
-  /// (§4.6). A chart of eight notes is eight entries, so a step between
-  /// ranges re-reads nothing and several charts stay read at once.
-  static const int readingCacheSize = 64;
+  /// The lines a read on the UI isolate takes between two looks at the
+  /// clock (§16 DP): one long note under [isolateThresholdChars] still gives
+  /// the turn back inside itself, and a look per line would cost more than
+  /// the line.
+  static const int readSliceLines = 64;
+
+  /// Readings kept, one entry per note and value read (§16 DO), so a second
+  /// value added reads only itself. A chart of eight notes and four values
+  /// is 32 entries, so a step between ranges re-reads nothing and several
+  /// charts stay read at once.
+  static const int readingCacheSize = 256;
 
   /// Rows a series sheet's preview lists, so what a key finds is shown
   /// before it is saved.
