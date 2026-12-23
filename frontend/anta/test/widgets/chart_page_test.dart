@@ -249,6 +249,28 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a line whose name is only spaces is known by its number, in '
+      'the key and in the sentence', (tester) async {
+    final handle = tester.ensureSemantics();
+    final lined = chart.copyWith(
+      lines: const [
+        ChartReferenceLine(name: '  ', at: 95),
+        ChartReferenceLine(name: ' Start ', at: 93),
+      ],
+    );
+    await open(tester, state: readyOf(lined, year), shown: lined);
+    final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    expect([for (final one in plot.references) one.name], ['', 'Start']);
+    expect(find.text('  '), findsNothing);
+    expect(
+      tester
+          .getSemantics(find.bySemanticsIdentifier(SemanticsIds.chartPlot))
+          .label,
+      endsWith(' Line at 95. Start: line at 93.'),
+    );
+    handle.dispose();
+  });
+
   testWidgets('each chip sends its range and clears the read day', (
     tester,
   ) async {

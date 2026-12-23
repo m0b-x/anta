@@ -170,9 +170,11 @@ List<Object?> _encodeLines(List<ChartReferenceLine> lines, Object? kept) => [
 ];
 
 /// Whether a line can stand at [at]: under 2^53 in size, so [_wholeAsInt]
-/// is exact for it.
+/// is exact for it. Compared on both sides and never through `abs()`: the
+/// smallest 64-bit integer has no positive twin, so its `abs()` is negative
+/// and under any bound.
 bool _standsOnAxis(num at) =>
-    at.isFinite && at.abs() < ChartLimits.valueMaxMagnitude;
+    at > -ChartLimits.valueMaxMagnitude && at < ChartLimits.valueMaxMagnitude;
 
 num _wholeAsInt(num value) =>
     value is double && value.isFinite && value == value.truncateToDouble()
@@ -408,7 +410,9 @@ ChartSeries _decodeSeries(Object? raw) {
 /// `type` is the only gate. An entry that has one is a later build's line,
 /// kept whole whatever else it holds; one that has none, or a null one, is a
 /// line at `at` — and past the cap it is kept too, never cut, since the
-/// phone that wrote it draws more of them than this one.
+/// phone that wrote it draws more of them than this one. Kept key by key, as
+/// a read line's own `unread` is: a key that cannot be written back costs
+/// itself on either side of the cap, never the line.
 (List<ChartReferenceLine>, List<Object?>) _decodeLines(Object? raw) {
   if (raw is! List) return (const [], const []);
   final lines = <ChartReferenceLine>[];
@@ -427,16 +431,38 @@ ChartSeries _decodeSeries(Object? raw) {
             unread: _unreadOf(entry, _lineKeys),
           ),
         );
-        continue;
+      } else {
+        kept.add(_unreadOf(entry, const {}));
       }
-    } else if (type is! String) {
-      continue;
+    } else if (type is String) {
+      final frozen = _frozen(entry);
+      if (!identical(frozen, _unwritable)) kept.add(frozen);
     }
-    final frozen = _frozen(entry);
-    if (!identical(frozen, _unwritable)) kept.add(frozen);
   }
   return (List.unmodifiable(lines), List.unmodifiable(kept));
 }
+
+/// The kept entries of a save whose draft changed the lines: those the draft
+/// kept past the cap, then the [stored] chart's typed ones.
+///
+/// An untyped entry is a line on either side of the cap, and an edit on the
+/// other phone moves the cut. Taken from [stored] while the read lines are
+/// the draft's, one would be lost where the cut moved past it, or written
+/// twice where it moved onto a line the draft read. A typed entry is a later
+/// build's and never the draft's to answer for.
+List<Object?> _landedKeptLines(Object? draft, Object? stored) =>
+    List.unmodifiable([
+      if (draft is List)
+        for (final entry in draft)
+          if (!_isTyped(entry)) entry,
+      if (stored is List)
+        for (final entry in stored)
+          if (_isTyped(entry)) entry,
+    ]);
+
+/// Whether a kept entry of `lines` names a kind of line, which only a later
+/// build's does.
+bool _isTyped(Object? entry) => entry is Map && entry[_type] is String;
 
 /// [unread] with the [kept] entries of `lines` under their own key, so every
 /// path that carries what this build does not read carries them.

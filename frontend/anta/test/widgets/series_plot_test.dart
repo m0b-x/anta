@@ -1864,6 +1864,101 @@ void main() {
       expect(robot.plotLayer, findsOneWidget);
     });
 
+    testWidgets('goals alone on every gridline are a chart too', (
+      tester,
+    ) async {
+      phone(tester);
+      final data = chartSeriesOf(
+        [chartToday - 2, chartToday - 1, chartToday],
+        [90, 91, 92],
+      );
+      Future<SeriesPlotRobot> pump(List<double?> goals) => pumpChart(
+        tester,
+        startDay: chartToday - 30,
+        average: false,
+        series: [
+          for (final (slot, goal) in goals.indexed)
+            SeriesPlotSeries(data: data, slot: slot, goal: goal),
+        ],
+      );
+      final robot = await pump([null]);
+      final ticks = plotPainter(robot).geometry.fit.ticks;
+      await pump(ticks);
+      expect(plotPainter(robot).geometry.fit.ticks, isEmpty);
+      expect(find.text('No values in this range'), findsNothing);
+    });
+
+    testWidgets('a line at zero over bars takes zero\'s gridline: its "0" '
+        'stands on the baseline, which stays', (tester) async {
+      phone(tester);
+      final days = [for (var d = 30; d >= 0; d -= 3) chartToday - d];
+      final robot = await pumpChart(
+        tester,
+        series: [
+          SeriesPlotSeries(
+            data: chartSeriesOf(days, [
+              for (var i = 0; i < days.length; i++) i.isEven ? 10.0 : -10.0,
+            ]),
+          ),
+        ],
+        startDay: chartToday - 30,
+        average: false,
+        kind: ChartKind.bar,
+        references: const [SeriesPlotReference(value: 0, name: 'Even')],
+      );
+      final geometry = plotPainter(robot).geometry;
+      expect(geometry.fit.references.single, SeriesGoalPlace.inReach);
+      expect(geometry.fit.ticks, isNot(contains(0)));
+      final baseline = geometry.baseline!.getBounds();
+      expect(baseline.width, closeTo(robot.plotRect.width, 1e-3));
+      final y = geometry.referenceYs.single!;
+      expect(y, closeTo(baseline.center.dy, 0.5));
+      final zero = column(robot).where((one) => one.text == '0').single;
+      expect(zero.rect.center.dy - robot.plotRect.top, closeTo(y, 1));
+    });
+
+    testWidgets('a value that is not finite blanks nothing and is no new axis '
+        'on the next build', (tester) async {
+      phone(tester);
+      for (final value in [double.nan, double.infinity]) {
+        final references = [SeriesPlotReference(value: value), start];
+        final robot = await pumpChart(tester, references: references);
+        final geometry = plotPainter(robot).geometry;
+        expect(geometry.referenceYs, [isNull, isNotNull]);
+        cursor.value = chartToday - 40;
+        await pumpChart(tester, references: [...references]);
+        await tester.pump();
+        expect(plotPainter(robot).geometry, same(geometry), reason: '$value');
+        expect(cursor.value, chartToday - 40, reason: '$value');
+      }
+    });
+
+    testWidgets('under a small text scale the key\'s dashes keep their box, '
+        'and an arrow\'s is as wide', (tester) async {
+      phone(tester);
+      late SeriesPlotRobot robot;
+      final errors = await layoutErrorsDuring(() async {
+        robot = await pumpChart(
+          tester,
+          textScale: 0.85,
+          references: const [start, SeriesPlotReference(value: 200)],
+        );
+      });
+      expect(errors, isEmpty);
+      final entries = key(robot, scale: 0.85);
+      expect([for (final one in entries) one.text], ['200', 'Start', '95']);
+      final plot = tester.getRect(robot.plot);
+      expect(
+        entries.first.rect.left - plot.left,
+        closeTo(
+          2 * ChartMetrics.goalDash +
+              ChartMetrics.goalDashGap +
+              ChartMetrics.legendMarkGap,
+          1e-6,
+        ),
+      );
+    });
+
     testWidgets('the key is no node: the plot\'s sentence names the lines', (
       tester,
     ) async {
@@ -1874,6 +1969,24 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('Start')), findsNothing);
       handle.dispose();
     });
+  });
+
+  test('inks that differ in the reference lines\' alone are other inks', () {
+    const ink = Color(0xFF101010);
+    SeriesPlotInks inks(Color reference) => SeriesPlotInks(
+      slots: const [ink],
+      grid: ink,
+      ground: ink,
+      cursor: ink,
+      baseline: ink,
+      reference: reference,
+    );
+    final same = inks(ink);
+    final other = inks(const Color(0xFF202020));
+    expect(same, inks(ink));
+    expect(same.hashCode, inks(ink).hashCode);
+    expect(same, isNot(other));
+    expect(same.hashCode, isNot(other.hashCode));
   });
 
   group('semantics (§8)', () {

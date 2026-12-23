@@ -44,7 +44,8 @@ final class SeriesAxisFit {
   /// counts, its average does not: no line draws it (CK).
   ///
   /// Each of [references] joins the axis as a goal does (§17 EH), its reach
-  /// measured from the values alone, so one line never brings another in.
+  /// measured from the values alone, so one line never brings another in;
+  /// one that is not a finite number is no line, as such a goal is none.
   ///
   /// With [fromZero] the values' span takes zero in (`bars.md` §3), so a
   /// bar's length is its value and zero is always a line: a bar chart's
@@ -94,7 +95,8 @@ final class SeriesAxisFit {
     }
     final levels = [
       for (final s in series) s.goal,
-      for (final reference in references) reference.value,
+      for (final SeriesPlotReference(:value) in references)
+        value.isFinite ? value : null,
     ];
     // Values too far apart for a double's span are drawn as if equal: the
     // axis then centres on the highest.
@@ -112,6 +114,10 @@ final class SeriesAxisFit {
   /// The fit of values from [vMin] to [vMax] with [levels] — a goal or none
   /// per series, then the reference lines — (`plot.md` §3), or null when its
   /// numbers leave a double's range.
+  ///
+  /// With no value above zero it is the mirror of the fit of the negated
+  /// values (EA): laid out above zero and turned over, so no step, tie or
+  /// stop below zero can come out unlike its twin above it.
   static SeriesAxisFit? _fit(
     double vMin,
     double vMax,
@@ -122,7 +128,7 @@ final class SeriesAxisFit {
     final flat = _isFlat(vMin, vMax);
     final span = flat
         ? math.max(
-            vMax.abs() * ChartMetrics.zeroSpanShare,
+            math.max(vMin.abs(), vMax.abs()) * ChartMetrics.zeroSpanShare,
             ChartMetrics.zeroSpanMin,
           )
         : vMax - vMin;
@@ -145,12 +151,15 @@ final class SeriesAxisFit {
         hi = math.max(hi, level);
       }
     }
+    // Values that are all zero have no side of their own: they take that of
+    // the level farthest from zero, and with none their span stands on zero.
+    final mirrored = vMax <= 0 && (vMin < 0 || -lo > hi);
+    // Subtracted from zero, never negated: a zero must not turn into −0,
+    // which prints a sign.
+    if (mirrored) (lo, hi) = (0 - hi, 0 - lo);
     // Nothing drawn is below zero, so the axis does not go there either: a
     // first weigh-in of 0.1 would otherwise stand over a line named "−0.5".
     final floored = lo >= 0;
-    // Nor above it where nothing drawn is (EA). Not both: values that are
-    // all zero still need a span, and take the floor's.
-    final capped = !floored && hi <= 0;
     if (_isFlat(lo, hi)) {
       final centre = lo / 2 + hi / 2;
       lo = centre - span / 2;
@@ -160,7 +169,6 @@ final class SeriesAxisFit {
     lo -= pad;
     hi += pad;
     if (floored && lo < 0) lo = 0;
-    if (capped && hi > 0) hi = 0;
     if (!lo.isFinite || !hi.isFinite || !(hi - lo).isFinite) return null;
 
     // The smallest round step that leaves at most four lines inside — and
@@ -198,7 +206,7 @@ final class SeriesAxisFit {
     while (last - first + 1 < ChartMetrics.gridLinesMin) {
       final up = (last + 1) * size + pad - hi;
       final down = lo - ((first - 1) * size - pad);
-      if (!(capped && last >= 0) && (up <= down || floored && first <= 0)) {
+      if (up <= down || floored && first <= 0) {
         hi += up;
         last++;
       } else {
@@ -207,23 +215,24 @@ final class SeriesAxisFit {
       }
     }
     if (floored && lo < 0) lo = 0;
-    if (capped && hi > 0) hi = 0;
     if (!lo.isFinite || !hi.isFinite) return null;
+    final lines = [for (var k = first; k <= last; k++) valueOf(k, step)];
     // An in-reach goal's or reference line's own value is no gridline: its
     // dashed line and its label stand there.
     final onLevel = size * 1e-6;
     final ticks = <double>[
-      for (var k = first; k <= last; k++)
+      for (final line
+          in mirrored ? [for (final one in lines.reversed) 0 - one] : lines)
         if (!levels.indexed.any(
           (entry) =>
               places[entry.$1] == SeriesGoalPlace.inReach &&
-              (valueOf(k, step) - entry.$2!).abs() <= onLevel,
+              (line - entry.$2!).abs() <= onLevel,
         ))
-          valueOf(k, step),
+          line,
     ];
     return SeriesAxisFit._(
-      lo: lo,
-      hi: hi,
+      lo: mirrored ? 0 - hi : lo,
+      hi: mirrored ? 0 - lo : hi,
       ticks: ticks,
       goals: places.sublist(0, windows.length),
       references: places.sublist(windows.length),

@@ -1729,6 +1729,11 @@ void main() {
           ],
           const [],
         ),
+        'the smallest 64-bit integer is past the bound': (
+          '[{"at":-9223372036854775808},{"at":9223372036854775807},{"at":1}]',
+          const [ChartReferenceLine(at: 1)],
+          const [],
+        ),
         'two lines at one number are two': (
           '[{"at":5},{"at":5.0}]',
           const [ChartReferenceLine(at: 5), ChartReferenceLine(at: 5)],
@@ -1838,6 +1843,85 @@ void main() {
         'lines': [
           {'type': 'band'},
         ],
+      });
+    });
+
+    test('past the cap too, a key that cannot be written back costs itself '
+        'and not the line', () {
+      final chart = decode(
+        withLines(
+          '[{"at":1},{"at":2},{"at":3},{"at":4},{"at":5},{"at":6},'
+          '{"name":"Seventh","at":7,"c":1,"x":1e400,"y":{"a":[1e400]}}]',
+        ),
+      );
+      expect(chart.unread, {
+        'lines': [
+          {'name': 'Seventh', 'at': 7, 'c': 1},
+        ],
+      });
+      expect(
+        () => ((chart.unread['lines'] as List).single as Map).clear(),
+        throwsUnsupportedError,
+      );
+      expect(roundTrip(chart), chart);
+    });
+
+    group('a save when the other phone moved the cut at the cap (EF)', () {
+      String line(int n) => '{"name":"L$n","at":$n}';
+      const typed = '{"type":"band"}';
+      SavedChart holding(List<int> lines, [String? type]) =>
+          decode(withLines('[${[...lines.map(line), ?type].join(',')}]'));
+      List<ChartReferenceLine> renamed(SavedChart chart, int at) => [
+        for (final one in chart.lines)
+          one.at == at ? one.copyWith(name: 'Mine') : one,
+      ];
+
+      test('a line it pulled under the cap is not lost', () {
+        final opened = holding([1, 2, 3, 4, 5, 6, 7], typed);
+        final stored = holding([2, 3, 4, 5, 6, 7], '{"type":"trend"}');
+        expect(opened.unread['lines'], hasLength(2));
+        expect(stored.unread['lines'], hasLength(1));
+
+        final landed = opened
+            .copyWith(lines: renamed(opened, 2))
+            .landOn(stored, from: opened);
+        // L1 comes back: the lines are one unit.
+        expect(
+          landed.encodePayload(),
+          endsWith(
+            '"lines":[${line(1)},{"name":"Mine","at":2},'
+            '${[3, 4, 5, 6, 7].map(line).join(',')},{"type":"trend"}]}',
+          ),
+        );
+      });
+
+      test('a line it pushed past the cap is not written twice', () {
+        final opened = holding([1, 2, 3, 4, 5, 6]);
+        final stored = holding([0, 1, 2, 3, 4, 5, 6], typed);
+        expect(opened.unread, isEmpty);
+        expect(stored.unread['lines'], hasLength(2));
+
+        final landed = opened
+            .copyWith(lines: renamed(opened, 1))
+            .landOn(stored, from: opened);
+        expect(
+          landed.encodePayload(),
+          endsWith(
+            '"lines":[{"name":"Mine","at":1},'
+            '${[2, 3, 4, 5, 6].map(line).join(',')},$typed]}',
+          ),
+        );
+      });
+
+      test('a draft that left the lines alone takes the stored ones, read and '
+          'kept', () {
+        final opened = holding([1, 2, 3, 4, 5, 6, 7], typed);
+        final stored = holding([0, 1, 2, 3, 4, 5, 6], '{"type":"trend"}');
+        final landed = opened
+            .copyWith(name: 'x', range: ChartRange.y1)
+            .landOn(stored, from: opened);
+        expect(landed.lines, stored.lines);
+        expect(landed.unread, stored.unread);
       });
     });
 

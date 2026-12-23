@@ -129,7 +129,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
   /// Whether the axis of [a] and [b] is the same: the data by identity,
   /// the goals, the reference lines' values, slots, range and options by
   /// value. The week start moves only a week's slots, so it counts under
-  /// [ChartBucket.week] alone; a line's name moves nothing but the key.
+  /// [ChartBucket.week] alone; a line's name moves nothing but the key. Two
+  /// lines at no finite number are the same one, off the axis: compared by
+  /// `==` alone, NaN would build the axis again on every update.
   static bool _sameFit(SeriesPlot a, SeriesPlot b) {
     if (a.startDay != b.startDay ||
         a.endDay != b.endDay ||
@@ -149,7 +151,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
       }
     }
     for (var i = 0; i < a.references.length; i++) {
-      if (a.references[i].value != b.references[i].value) return false;
+      final x = a.references[i].value;
+      final y = b.references[i].value;
+      if (x != y && (x.isFinite || y.isFinite)) return false;
     }
     return true;
   }
@@ -635,6 +639,13 @@ class _ReferenceKey extends StatelessWidget {
   final TextStyle nameStyle;
   final TextStyle numberStyle;
 
+  static const double _dashes =
+      2 * ChartMetrics.goalDash + ChartMetrics.goalDashGap;
+
+  /// Every mark's box: the glyph's, which follows the text, and never
+  /// narrower than the dashes, which do not.
+  double get _markWidth => math.max(markSize, _dashes);
+
   @override
   Widget build(BuildContext context) {
     // A word space, so it grows with the words on either side of it.
@@ -661,11 +672,14 @@ class _ReferenceKey extends StatelessWidget {
   ) {
     final named = reference.name.isNotEmpty;
     final numberRoom =
-        width - markSize - ChartMetrics.legendMarkGap - (named ? numberGap : 0);
+        width -
+        _markWidth -
+        ChartMetrics.legendMarkGap -
+        (named ? numberGap : 0);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(width: markSize, child: _mark(place)),
+        SizedBox(width: _markWidth, child: _mark(place)),
         const SizedBox(width: ChartMetrics.legendMarkGap),
         if (named) ...[
           Flexible(

@@ -192,10 +192,15 @@ final class _ChartView {
           ),
       ]);
 
+  /// A stored name is read as it is, so one made of spaces reaches here: the
+  /// kit is handed it trimmed, and knows such a line by its number.
   static List<SeriesPlotReference> _referencesOf(SavedChart chart) =>
       List.unmodifiable([
         for (final line in chart.lines)
-          SeriesPlotReference(value: line.at.toDouble(), name: line.name),
+          SeriesPlotReference(
+            value: line.at.toDouble(),
+            name: line.name.trim(),
+          ),
       ]);
 
   /// Loading and a failed read: the card in its place with an empty readout

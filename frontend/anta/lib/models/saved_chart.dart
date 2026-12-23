@@ -473,7 +473,9 @@ class SavedChart extends Equatable {
   /// The id, position, creation time and what this build does not read are
   /// [stored]'s: [unread] less a kept `later` when [later] was changed here
   /// and less a kept `range`, with its `from` and `to`, when Opens on was,
-  /// so the edit is what is written. Each value carries its own.
+  /// so the edit is what is written. Each value carries its own. The one
+  /// exception is a line kept past the cap: it belongs to the lines' unit, so
+  /// a draft that changed the lines brings its own ([_landedKeptLines]).
   ///
   /// Every field is named here, edited or kept, through the constructor and
   /// never a `copyWith`: a field the model gains must be put on one side,
@@ -481,6 +483,10 @@ class SavedChart extends Equatable {
   SavedChart landOn(SavedChart stored, {required SavedChart from}) {
     final keepsOpens = range == from.range && span == from.span;
     final keepsLater = later == from.later;
+    final keepsLines = listEquals(lines, from.lines);
+    final keptLines = keepsLines
+        ? const <Object?>[]
+        : _landedKeptLines(unread[_lines], stored.unread[_lines]);
     return SavedChart(
       id: stored.id,
       name: name.trim() == from.name.trim() ? stored.name : name,
@@ -505,16 +511,18 @@ class SavedChart extends Equatable {
       later: keepsLater ? stored.later : later,
       bucket: bucket == from.bucket ? stored.bucket : bucket,
       series: listEquals(series, from.series) ? stored.series : series,
-      lines: listEquals(lines, from.lines) ? stored.lines : lines,
+      lines: keepsLines ? stored.lines : lines,
       sortOrder: stored.sortOrder,
       createdAt: stored.createdAt,
-      unread: keepsOpens && keepsLater
+      unread: keepsOpens && keepsLater && keepsLines
           ? stored.unread
           : Map.unmodifiable({
               for (final MapEntry(:key, :value) in stored.unread.entries)
                 if ((key != _later || keepsLater) &&
-                    (!_rangeKeys.contains(key) || keepsOpens))
+                    (!_rangeKeys.contains(key) || keepsOpens) &&
+                    (key != _lines || keepsLines))
                   key: value,
+              if (keptLines.isNotEmpty) _lines: keptLines,
             }),
       isReadable: stored.isReadable,
     );
