@@ -149,6 +149,12 @@ void main() {
     return () => now += CheckMetrics.readSlice;
   }
 
+  /// A clock that stands still, so a read is whole in one slice whatever
+  /// the machine is doing: on the sheet's own stopwatch a busy host ends
+  /// the first slice early, and the second counts as a read of its own.
+  Duration Function() stillClock() =>
+      () => Duration.zero;
+
   setUp(() {
     CheckNumberReader.resetForTesting();
     CalendarCategories.updateCache([
@@ -625,6 +631,7 @@ void main() {
         initial: minutes,
         input: calendar,
         service: service,
+        sliceClock: stillClock(),
         settle: false,
       );
       expect(service.reads, 1);
