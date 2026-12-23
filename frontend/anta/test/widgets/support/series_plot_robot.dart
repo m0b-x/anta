@@ -163,6 +163,8 @@ SeriesPlotSpeech chartSpeech(String range) => SeriesPlotSpeech(
   empty: (name) => '$name, $range. No values.',
   later: (count) => '$count after today',
   onlyLater: (name, count) => '$name, $range. $count after today.',
+  line: (name, value) => '$name: line at $value.',
+  lineUnnamed: (value) => 'Line at $value.',
 );
 
 /// The card the chart page draws the kit in: the readout over the plot on
@@ -184,6 +186,7 @@ Widget chartHarness({
   ChartKind kind = ChartKind.line,
   ChartBucket bucket = ChartBucket.day,
   int weekStart = DateTime.monday,
+  List<SeriesPlotReference> references = const [],
 }) {
   final end = endDay ?? chartToday;
   final theme = dark ? AppTheme.dark() : AppTheme.light();
@@ -237,6 +240,7 @@ Widget chartHarness({
                         words: kitWords,
                         cursor: cursor,
                         semanticsLabel: semanticsLabel,
+                        references: references,
                         kind: kind,
                         bucket: bucket,
                         weekStart: weekStart,

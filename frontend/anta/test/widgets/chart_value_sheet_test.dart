@@ -297,6 +297,14 @@ void main() {
         ('92.5', 92.5),
         ('92.500', 92500),
         ('85', 85),
+        ('.5', 0.5),
+        (',500', 0.5),
+        ('-5', -5),
+        ('−5', -5),
+        ('-92,5', -92.5),
+        ('-10,000', -10000),
+        ('-.5', -0.5),
+        ('-0', 0),
         ('', null),
       ]) {
         final outcome = await open(tester, preview: _FakePreview());
@@ -309,27 +317,108 @@ void main() {
       }
     });
 
-    testWidgets('refuses a minus and a letter, stops at its length, and '
-        'holds Done while it reads as no number', (tester) async {
+    testWidgets('takes a minus only in front and refuses a letter, stops at '
+        'its length, and holds Done while it reads as no number', (
+      tester,
+    ) async {
       final outcome = await open(tester, preview: _FakePreview());
       final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
-      await type(tester, SemanticsIds.chartValueGoal, '12.5');
       await type(tester, SemanticsIds.chartValueGoal, '-12.5');
-      await type(tester, SemanticsIds.chartValueGoal, '12a');
-      expect(goal.text, '12.5');
+      for (final refused in ['--5', '5-', '1-2', '- 5', '–5', '12a']) {
+        await type(tester, SemanticsIds.chartValueGoal, refused);
+        expect(goal.text, '-12.5', reason: refused);
+      }
 
-      for (final unread in ['92,', '1,2,3', '.']) {
+      for (final unread in ['92,', '1,2,3', '.', '-', '-.', '..5']) {
         await type(tester, SemanticsIds.chartValueGoal, unread);
         expect(goal.text, unread);
         expect(doneEnabled(tester), isFalse, reason: unread);
       }
 
       await type(tester, SemanticsIds.chartValueGoal, '9' * 25);
-      expect(goal.text, '9' * ChartMetrics.goalMaxLength);
+      expect(goal.text, '9' * ChartLimits.goalMaxLength);
       expect(doneEnabled(tester), isTrue);
       await done(tester);
       expect(outcome.result!.goal, 999999999999999);
       expect(outcome.result!.goal, isA<int>());
+    });
+
+    testWidgets('a minus takes none of the length', (tester) async {
+      final digits = '9' * ChartLimits.goalMaxLength;
+      final outcome = await open(tester, preview: _FakePreview());
+      final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
+      await type(tester, SemanticsIds.chartValueGoal, digits);
+      await type(tester, SemanticsIds.chartValueGoal, '-$digits');
+      expect(goal.text, '-$digits');
+      await type(tester, SemanticsIds.chartValueGoal, '-${digits}9');
+      expect(goal.text, '-$digits');
+      await type(tester, SemanticsIds.chartValueGoal, digits);
+      expect(goal.text, digits);
+      await type(tester, SemanticsIds.chartValueGoal, '−$digits');
+      await done(tester);
+      expect(outcome.result!.goal, -999999999999999);
+    });
+
+    testWidgets('a long stored goal below zero can be edited to its last '
+        'digit', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: const ChartSeries(
+          name: 'Change',
+          key: 'kg',
+          goal: -999999999999,
+        ),
+        preview: _FakePreview(),
+      );
+      final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
+      expect(goal.text, '-999,999,999,999');
+      await type(tester, SemanticsIds.chartValueGoal, '-999,999,999,998');
+      await done(tester);
+      expect(outcome.result!.goal, -999999999998);
+    });
+
+    testWidgets('its length is counted in digits: a long stored goal loses '
+        'one character at a time, and its marks take none', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: const ChartSeries(
+          name: 'Steps',
+          key: 'steps',
+          goal: 1234567890123.5,
+        ),
+        preview: _FakePreview(),
+      );
+      final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
+      expect(goal.text, '1,234,567,890,123.5');
+      await type(tester, SemanticsIds.chartValueGoal, '1,234,567,890,123.');
+      expect(goal.text, '1,234,567,890,123.');
+      await type(tester, SemanticsIds.chartValueGoal, '-1,234,567,890,123.45');
+      expect(goal.text, '-1,234,567,890,123.45');
+      await type(tester, SemanticsIds.chartValueGoal, '-1,234,567,890,123.456');
+      expect(goal.text, '-1,234,567,890,123.45');
+      await done(tester);
+      expect(outcome.result!.goal, -1234567890123.45);
+    });
+
+    testWidgets('a goal that rounds to nothing opens as 0 and is kept', (
+      tester,
+    ) async {
+      for (final stored in [-0.004, 0.004, -0.0]) {
+        final series = ChartSeries(name: 'Change', key: 'kg', goal: stored);
+        final outcome = await open(
+          tester,
+          initial: series,
+          preview: _FakePreview(),
+        );
+        expect(
+          controllerOf(tester, SemanticsIds.chartValueGoal).text,
+          '0',
+          reason: '$stored',
+        );
+        await type(tester, SemanticsIds.chartValueName, 'Renamed');
+        await done(tester);
+        expect(outcome.result!.goal, stored, reason: '$stored');
+      }
     });
 
     testWidgets('a stored goal opens in the locale\'s number format', (
@@ -342,6 +431,24 @@ void main() {
         preview: _FakePreview(),
       );
       expect(controllerOf(tester, SemanticsIds.chartValueGoal).text, '92,5');
+    });
+
+    testWidgets('a goal below zero reopens as text that reads back as it, in '
+        'every language', (tester) async {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final outcome = await open(
+          tester,
+          initial: const ChartSeries(name: 'Change', key: 'kg', goal: -1250.5),
+          locale: locale,
+          preview: _FakePreview(),
+        );
+        final shown = controllerOf(tester, SemanticsIds.chartValueGoal).text;
+        // Typed anew, so the field is read and not the stored goal kept.
+        await type(tester, SemanticsIds.chartValueGoal, '');
+        await type(tester, SemanticsIds.chartValueGoal, '${shown}0');
+        await done(tester);
+        expect(outcome.result!.goal, -1250.5, reason: '$locale: $shown');
+      }
     });
   });
 

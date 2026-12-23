@@ -43,6 +43,7 @@ void main() {
     required List<SeriesPlotSeries> series,
     required ChartRange range,
     int? reading,
+    List<SeriesPlotReference> references = const [],
   }) async {
     setGoldenSurface(tester, cell);
     final errors = await layoutErrorsDuring(() async {
@@ -51,6 +52,7 @@ void main() {
           series: series,
           cursor: cursor,
           startDay: chartRangeFirstDay(range, chartToday)!,
+          references: references,
           dark: cell.dark,
           locale: cell.locale,
           textScale: cell.textScale,
@@ -106,6 +108,59 @@ void main() {
         reading: read,
       );
     });
+
+    testWidgets('a year with a goal and three reference lines, one out of '
+        'reach, ${cell.label}', (tester) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_lines',
+        series: [weight],
+        range: ChartRange.y1,
+        references: const [
+          SeriesPlotReference(value: 95, name: 'Start'),
+          SeriesPlotReference(value: 93.25),
+          SeriesPlotReference(value: 110, name: 'Limit from the check-up'),
+        ],
+      );
+    });
+  }
+
+  testWidgets('a line below zero throughout, zero on top, '
+      '${goldenCells.first.label}', (tester) async {
+    await shoot(
+      tester,
+      goldenCells.first,
+      'series_plot_negative',
+      series: [
+        SeriesPlotSeries(
+          data: weightYear(seed: 5, from: -0.6, to: -6.4, last: -6.2),
+          name: 'Change',
+        ),
+      ],
+      range: ChartRange.y1,
+    );
+  });
+
+  for (final cell in goldenCells.where((cell) => cell.size.width == 360)) {
+    testWidgets('six reference lines in the key, one without a name and one '
+        'out of reach, ${cell.label}', (tester) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_key_six',
+        series: [weight],
+        range: ChartRange.y1,
+        references: const [
+          SeriesPlotReference(value: 96, name: 'Start'),
+          SeriesPlotReference(value: 94.5, name: 'Spring'),
+          SeriesPlotReference(value: 93.25),
+          SeriesPlotReference(value: 91.5, name: 'Race weight'),
+          SeriesPlotReference(value: 110, name: 'Limit from the check-up'),
+          SeriesPlotReference(value: 97.5, name: 'Highest'),
+        ],
+      );
+    });
   }
 
   group('bars and buckets (bars.md §13)', () {
@@ -148,6 +203,7 @@ void main() {
       ChartBucket bucket = ChartBucket.day,
       bool average = false,
       int? reading,
+      List<SeriesPlotReference> references = const [],
     }) async {
       setGoldenSurface(tester, cell);
       final errors = await layoutErrorsDuring(() async {
@@ -160,6 +216,7 @@ void main() {
             average: average,
             kind: kind,
             bucket: bucket,
+            references: references,
             dark: cell.dark,
             locale: cell.locale,
             textScale: cell.textScale,
@@ -365,6 +422,54 @@ void main() {
           endDay: dayOf(2027, 3, 31),
           kind: ChartKind.line,
           bucket: ChartBucket.month,
+        );
+      });
+
+      testWidgets('monthly bars under a goal and a cased reference line, '
+          '${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_lines',
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                months,
+                amounts(months.length, low: 800, high: 1500),
+                laterFrom: 13,
+              ),
+              name: 'Spending',
+              goal: 1200,
+            ),
+          ],
+          startDay: months.first,
+          endDay: dayOf(2027, 2, 28),
+          bucket: ChartBucket.month,
+          references: const [SeriesPlotReference(value: 700, name: 'Rent')],
+        );
+      });
+
+      testWidgets('monthly bars on both sides of zero over a goal and a '
+          'reference line below it, ${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_signed',
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                months,
+                amounts(months.length, low: -900, high: 700),
+                laterFrom: 13,
+              ),
+              name: 'Balance',
+              goal: -150,
+            ),
+          ],
+          startDay: months.first,
+          endDay: dayOf(2027, 2, 28),
+          bucket: ChartBucket.month,
+          references: const [SeriesPlotReference(value: -600, name: 'Limit')],
         );
       });
 

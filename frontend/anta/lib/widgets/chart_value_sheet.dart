@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart' show DateFormat, NumberFormat;
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -15,8 +15,8 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_preview.dart';
 import '../models/saved_chart.dart';
-import '../utils/calendar_check_numbers.dart' show CheckNumbers;
 import '../utils/calendar_check_pattern.dart';
+import '../utils/chart_number_entry.dart';
 import 'automation_id.dart';
 import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
 import 'charts/chart_words.dart' show ChartNumbers, chartPatternProblemText;
@@ -134,9 +134,7 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   /// cache keeps their own patterns, never a chart's prefixes (§4.4).
   CheckPatternProblem? _problem;
 
-  /// The goal as the field first showed it: while it reads the same, Done
-  /// hands back the stored goal exactly, never a rounded copy of it.
-  late final String _goalShownAtOpen;
+  late final ChartNumberEntry _goalEntry;
 
   /// The draft as the sheet opened, its text trimmed: Done on an untouched
   /// value hands back the value itself, so the setup is not made dirty.
@@ -181,11 +179,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
       // The goal is written in the locale the sheet opens in, so its first
       // look waits for the context.
       _opened = true;
-      _goal.text = _goalText(
+      _goalEntry = ChartNumberEntry(
         widget.initial?.goal,
         AppLocalizations.of(context)!.localeName,
       );
-      _goalShownAtOpen = _goal.text;
+      _goal.text = _goalEntry.shownAtOpen;
       _goal.addListener(_changed);
       _openedAs = _draft;
       if (_answerHere() case final answer?) {
@@ -223,43 +221,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     return 0;
   }
 
-  /// A stored goal as the field shows it: the app's number format in the
-  /// sheet's locale — its decimal mark, at most two decimals, never an
-  /// exponent — which the field reads back as the same number (U).
-  static String _goalText(num? goal, String locale) {
-    if (goal == null || !goal.isFinite) return '';
-    return (NumberFormat.decimalPattern(
-      locale,
-    )..maximumFractionDigits = ChartMetrics.valueDecimals).format(goal);
-  }
+  /// Null for an empty field and for text that reads as no number;
+  /// [_goalReadable] tells the two apart.
+  num? get _goalValue => _goalEntry.read(_goal.text);
 
-  static final RegExp _goalNumber = RegExp('^${CheckNumbers.numberSource}\$');
-
-  /// The goal field read as a value in a note is (U): `10,000` is ten
-  /// thousand, `92,5` and `92.5` are 92.5. Null for an empty field, and
-  /// for text that reads as no finite number — which holds Done rather
-  /// than being dropped while its digits show.
-  num? get _goalValue {
-    final text = _goal.text.trim();
-    if (text == _goalShownAtOpen) return widget.initial?.goal;
-    if (!_goalNumber.hasMatch(text)) return null;
-    final value = CheckNumbers.parse(text);
-    if (!value.isFinite) return null;
-    if (value is int) {
-      return value.abs() < ChartMetrics.goalWholeLimit
-          ? value
-          : value.toDouble();
-    }
-    return value == value.truncateToDouble() &&
-            value.abs() < ChartMetrics.goalWholeLimit
-        ? value.toInt()
-        : value;
-  }
-
-  bool get _goalReadable =>
-      _goal.text.trim().isEmpty ||
-      _goal.text.trim() == _goalShownAtOpen ||
-      _goalValue != null;
+  bool get _goalReadable => _goal.text.trim().isEmpty || _goalValue != null;
 
   /// A label is matched as a word, so the white space around it is no part
   /// of it; a pattern is the owner's expression to the character.
@@ -366,7 +332,8 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
 
   /// Turns the key to [mode]'s. A pattern never typed starts from the label
   /// as `CheckPattern.seedFrom` writes it — the checks' seed, which reads
-  /// what the label read (`kg` still finds `92.5kg`) and compiles nothing.
+  /// what the label read (`kg` still finds `92.5kg`) but for a sign and a
+  /// leading full stop, which no check has, and compiles nothing.
   void _setMode(ChartSeriesMode mode) {
     if (mode == _mode) return;
     final leaving = _key.text;
@@ -582,12 +549,9 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         glyph: Icons.flag_outlined,
                         controller: _goal,
                         hint: l10n.chartGoal,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
+                        keyboardType: ChartNumberEntry.keyboardType,
                         autocorrect: false,
-                        maxLength: ChartMetrics.goalMaxLength,
-                        inputFormatters: [_goalFormatter],
+                        inputFormatters: [ChartNumberEntry.formatter],
                         textInputAction: TextInputAction.done,
                         identifier: SemanticsIds.chartValueGoal,
                       ),
@@ -609,16 +573,6 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     );
   }
 }
-
-/// Keeps a goal to digits and the two marks a number is written with: a
-/// value carries no sign (§4.4), so a minus is refused, and a change that
-/// would leave anything else is refused whole.
-final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction(
-  (oldValue, newValue) =>
-      _goalShape.hasMatch(newValue.text) ? newValue : oldValue,
-);
-
-final RegExp _goalShape = RegExp(r'^[\d.,]*$');
 
 /// Refuses a change to the leave-out phrases that would leave more of them
 /// than [ChartLimits.maxSkipPhrases], one past

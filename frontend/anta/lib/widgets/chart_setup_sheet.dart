@@ -18,6 +18,7 @@ import '../utils/note_chart_reader.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
 import 'chart_dates_sheet.dart';
+import 'chart_line_sheet.dart';
 import 'chart_timeframe_sheet.dart';
 import 'chart_value_sheet.dart';
 import 'charts/chart_words.dart'
@@ -50,8 +51,9 @@ typedef ChartCalendarAppearance = Future<CalendarAppearance> Function();
 
 /// The form a chart is made or changed in (`docs/note-charts-specs/sheets.md`
 /// §2, `dates.md` §2, `bars.md` §8): its name, the notes it reads, its
-/// values, whether it draws a line or bars and by day, week or month, the
-/// 7-day average, how its dates are written and the range it opens on.
+/// values, its reference lines, whether it draws a line or bars and by day,
+/// week or month, the 7-day average, how its dates are written and the range
+/// it opens on.
 ///
 /// Writes nothing and reads no note: it hands back the draft, and the notes'
 /// titles, the picker, a value's preview and the dates' counts come in
@@ -73,6 +75,10 @@ class ChartSetupSheet extends StatefulWidget {
   final ChartDateCounter countDates;
   final ChartCalendarAppearance calendarAppearance;
 
+  /// The day the examples and the windows are written from; null reads the
+  /// clock each time one is.
+  final DateTime? today;
+
   ChartSetupSheet({
     super.key,
     required this.initial,
@@ -82,11 +88,13 @@ class ChartSetupSheet extends StatefulWidget {
     required this.readPreview,
     required this.countDates,
     required this.calendarAppearance,
+    this.today,
   }) : assert(initial?.isReadable ?? true, 'an unreadable chart is not edited'),
        assert(initial == null || fromNote == null, 'an edit or a new chart');
 
   /// Hands back the chart as the form left it — a new one with the id `''`,
   /// which the store gives when it creates — or `null` when it was left.
+  /// [today] is for tests.
   static Future<SavedChart?> show(
     BuildContext context, {
     SavedChart? initial,
@@ -96,6 +104,7 @@ class ChartSetupSheet extends StatefulWidget {
     required ChartPreviewReader readPreview,
     required ChartDateCounter countDates,
     required ChartCalendarAppearance calendarAppearance,
+    DateTime? today,
   }) {
     return showModalBottomSheet<SavedChart>(
       context: context,
@@ -118,6 +127,7 @@ class ChartSetupSheet extends StatefulWidget {
             readPreview: readPreview,
             countDates: countDates,
             calendarAppearance: calendarAppearance,
+            today: today,
           ),
         ),
       ),
@@ -142,6 +152,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// it, and nothing else does.
   late String? _dates;
   late List<ChartSeries> _series;
+  late List<ChartReferenceLine> _lines;
   late ChartKind _kind;
   late ChartBucket _bucket;
 
@@ -163,6 +174,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   bool _sheetOpen = false;
 
   bool get _isEditing => widget.initial != null;
+
+  DateTime get _today => widget.today ?? DateTime.now();
 
   @override
   void initState() {
@@ -203,6 +216,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _noteIds = List.of(source.noteIds);
     _dates = source.dates;
     _series = List.of(base.series);
+    _lines = List.of(base.lines);
     _kind = base.kind;
     _bucket = base.bucket;
     _average = base.average;
@@ -239,6 +253,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     average: _average,
     later: _later,
     series: List.unmodifiable(_series),
+    lines: List.unmodifiable(_lines),
   );
 
   bool get _isDirty => _buildDraft() != _initialDraft;
@@ -324,9 +339,12 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     setState(() => _noteIds.remove(id));
   }
 
-  /// A value's sheet on the value at [index], or on a new one when null:
-  /// Done replaces or appends, a cancel keeps.
-  Future<void> _openValue(int? index) async {
+  /// The sheet of [series], or of a new value when null: Done replaces or
+  /// appends, a cancel keeps. By the value itself and never its place, as
+  /// [_removeValue]: a ✕ tapped in the same frame has moved the values
+  /// already, and one that took this very value leaves Done nothing to
+  /// replace.
+  Future<void> _openValue(ChartSeries? series) async {
     if (_sheetOpen) return;
     _blur();
     _sheetOpen = true;
@@ -334,10 +352,10 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     try {
       result = await ChartValueSheet.show(
         context,
-        initial: index == null ? null : _series[index],
+        initial: series,
         takenSlots: {
-          for (var i = 0; i < _series.length; i++)
-            if (i != index) _series[i].colour,
+          for (final each in _series)
+            if (!identical(each, series)) each.colour,
         },
         source: _source,
         readPreview: widget.readPreview,
@@ -348,10 +366,11 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     }
     if (result == null || !mounted) return;
     setState(() {
-      if (index == null) {
+      if (series == null) {
         if (_series.length < ChartLimits.maxSeries) _series.add(result!);
       } else {
-        _series[index] = result!;
+        final at = _series.indexWhere((each) => identical(each, series));
+        if (at >= 0) _series[at] = result!;
       }
     });
   }
@@ -361,6 +380,37 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final index = _series.indexWhere((each) => identical(each, series));
     if (index < 0) return;
     setState(() => _series.removeAt(index));
+  }
+
+  /// The sheet of [line], or of a new one when null, as [_openValue] opens a
+  /// value's.
+  Future<void> _openLine(ChartReferenceLine? line) async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final ChartReferenceLine? result;
+    try {
+      result = await ChartLineSheet.show(context, initial: line);
+    } finally {
+      _sheetOpen = false;
+    }
+    if (result == null || !mounted) return;
+    setState(() {
+      if (line == null) {
+        if (_lines.length < ChartLimits.maxLines) _lines.add(result!);
+      } else {
+        final at = _lines.indexWhere((each) => identical(each, line));
+        if (at >= 0) _lines[at] = result!;
+      }
+    });
+  }
+
+  /// By the line itself, as [_removeValue]: two lines may stand at one
+  /// number, and only the one tapped goes.
+  void _removeLine(ChartReferenceLine line) {
+    final index = _lines.indexWhere((each) => identical(each, line));
+    if (index < 0) return;
+    setState(() => _lines.removeAt(index));
   }
 
   /// The Dates sheet on the chart's format, counted over its notes as they
@@ -375,6 +425,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         context,
         dates: _dates,
         counts: _noteIds.isEmpty ? null : widget.countDates(List.of(_noteIds)),
+        today: widget.today,
       );
     } finally {
       _sheetOpen = false;
@@ -404,10 +455,9 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       if (!mounted) return;
       picked = await ChartTimeframeSheet.show(
         context,
-        initial:
-            _span ??
-            chartWindowOf(_range, today: chartDayOfDate(DateTime.now())),
+        initial: _span ?? chartWindowOf(_range, today: chartDayOfDate(_today)),
         appearance: appearance,
+        today: widget.today,
       );
     } finally {
       _sheetOpen = false;
@@ -424,7 +474,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// so a preset's row keeps its height and only a long window stacks.
   Widget _buildOpensOn(AppLocalizations l10n) {
     final span = _span;
-    final today = chartDayOfDate(DateTime.now());
+    final today = chartDayOfDate(_today);
     final custom = _range == ChartRange.custom && span != null;
     final value = custom
         ? chartWindowLabel(l10n, span, today: today)
@@ -555,7 +605,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// The setup's day in the chart's format: `dd.MM.yyyy` under Any date,
   /// which every reading reads (BY).
   String _exampleDay(String locale) =>
-      chartDatesExample(_format ?? _anyDateFormat, locale, DateTime.now());
+      chartDatesExample(_format ?? _anyDateFormat, locale, _today);
 
   static final NoteChartDateFormat _anyDateFormat = NoteChartDateFormat.compile(
     NoteChartDateFormat.premade.first,
@@ -564,11 +614,11 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// The Dates row's value and everything it may say, so the row is one
   /// height whatever is chosen (L38).
   ({String value, List<String> templates}) _datesValue(AppLocalizations l10n) {
-    final now = DateTime.now();
+    final today = _today;
     String example(String format) => chartDatesExample(
       NoteChartDateFormat.compile(format).format!,
       l10n.localeName,
-      now,
+      today,
     );
     final dates = _dates;
     final value = dates == null
@@ -610,8 +660,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final reads =
         readings.length == 1 &&
         readings.single.value == ChartMetrics.hintSampleValue &&
-        readings.single.day ==
-            chartDayOfDate(chartDatesExampleDay(DateTime.now()));
+        readings.single.day == chartDayOfDate(chartDatesExampleDay(_today));
     _hintRead = (line: line, series: series, dates: _dates, reads: reads);
     return reads;
   }
@@ -696,12 +745,42 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       singleLine: true,
       showChevron: false,
       identifier: SemanticsIds.chartSetupValue(i),
-      onTap: () => _openValue(i),
+      onTap: () => _openValue(series),
       trailingButton: FormTrailingButton(
         icon: Icons.close_rounded,
         tooltip: l10n.remove,
         identifier: SemanticsIds.chartSetupValueRemove(i),
         onPressed: () => _removeValue(series),
+      ),
+    );
+  }
+
+  /// A line without a name is known by its number, which then stands once,
+  /// as the label; a stored name of spaces is none, as on the plot. Spoken
+  /// as the plot's sentence names it, since a bare "82.5" says nothing of
+  /// what it is.
+  Widget _buildLine(AppLocalizations l10n, int i) {
+    final line = _lines[i];
+    final name = line.name.trim();
+    final at = ChartNumbers(l10n.localeName).value(line.at);
+    final named = name.isNotEmpty;
+    return FormPickerRow(
+      // Not a rule: before a number it reads as its minus.
+      glyph: Icons.line_style_rounded,
+      label: named ? name : at,
+      value: named ? at : null,
+      semanticsLabel: named
+          ? l10n.chartSpokenReference(name, at)
+          : l10n.chartSpokenReferenceUnnamed(at),
+      singleLine: true,
+      showChevron: false,
+      identifier: SemanticsIds.chartSetupLine(i),
+      onTap: () => _openLine(line),
+      trailingButton: FormTrailingButton(
+        icon: Icons.close_rounded,
+        tooltip: l10n.remove,
+        identifier: SemanticsIds.chartSetupLineRemove(i),
+        onPressed: () => _removeLine(line),
       ),
     );
   }
@@ -830,6 +909,21 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         identifier: SemanticsIds.chartSetupAddValue,
                         onTap: _series.length < ChartLimits.maxSeries
                             ? () => _openValue(null)
+                            : null,
+                      ),
+                    ],
+                  ),
+                  FormSectionLabel(text: l10n.chartReferenceLines),
+                  FormRowGroup(
+                    children: [
+                      for (var i = 0; i < _lines.length; i++)
+                        _buildLine(l10n, i),
+                      FormActionRow(
+                        glyph: Icons.add_rounded,
+                        label: l10n.chartReferenceAdd,
+                        identifier: SemanticsIds.chartSetupAddLine,
+                        onTap: _lines.length < ChartLimits.maxLines
+                            ? () => _openLine(null)
                             : null,
                       ),
                     ],

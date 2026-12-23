@@ -218,6 +218,36 @@ void main() {
     );
   });
 
+  test('reference lines and the entries this build does not read survive a '
+      'restore whose note ids are mapped (§17 EE)', () async {
+    const head = '{"v":1,"kind":"line","source":{"type":"notes","ids":["';
+    const tail =
+        '"]},"range":"m3","average":true,"series":[{"name":"","mode":"label",'
+        '"key":"weight","fold":"last","colour":0}],"lines":[{"name":"Start",'
+        '"at":95,"c":1},{"at":-2.5},{"type":"band","from":60,"to":70}]}';
+
+    await restore(
+      withNotes(
+        {'n-7': 'Lined'},
+        {
+          'charts': [chartRow('${head}n-7$tail')],
+        },
+      ),
+    );
+
+    final chart = (await restoredCharts()).single;
+    expect(chart.lines, const [
+      ChartReferenceLine(name: 'Start', at: 95, unread: {'c': 1}),
+      ChartReferenceLine(at: -2.5),
+    ]);
+    final db = await AppDatabase.getInstance();
+    final stored = await (db.select(
+      db.charts,
+    )..where((t) => t.id.equals('restored'))).getSingle();
+    final noteId = (await restoredNote('Lined')).id;
+    expect(stored.payload, '$head$noteId$tail');
+  });
+
   test('a payload this build cannot read is imported as it is', () async {
     const future = '{"v":2,"series":[],"ids":["n-4"]}';
 

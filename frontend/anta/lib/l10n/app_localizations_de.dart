@@ -4622,6 +4622,31 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get chartReferenceLines => 'Referenzlinien';
+
+  @override
+  String get chartReferenceAdd => 'Linie hinzufügen';
+
+  @override
+  String get chartReferenceLine => 'Referenzlinie';
+
+  @override
+  String get chartReferenceNumberHint => 'Zahl';
+
+  @override
+  String get chartReferenceNeedsNumber => 'Gib zuerst eine Zahl ein';
+
+  @override
+  String chartSpokenReference(String name, String value) {
+    return '$name: Linie bei $value.';
+  }
+
+  @override
+  String chartSpokenReferenceUnnamed(String value) {
+    return 'Linie bei $value.';
+  }
+
+  @override
   String chartSpokenEmpty(String name, String range) {
     return '$name, $range. Keine Werte.';
   }

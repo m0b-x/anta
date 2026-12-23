@@ -2151,8 +2151,8 @@ abstract final class SemanticsIds {
   static const String chartPlot = 'chart-plot';
   static const String chartReadoutLatest = 'chart-readout-latest';
 
-  /// A chart's setup sheet (`docs/note-charts-specs/sheets.md` §2); a note
-  /// and a value by their place in the chart.
+  /// A chart's setup sheet (`docs/note-charts-specs/sheets.md` §2); a note,
+  /// a value and a reference line by their place in the chart.
   static const String chartSetupClose = 'chart-setup-close';
   static const String chartSetupSave = 'chart-setup-save';
   static const String chartSetupName = 'chart-setup-name';
@@ -2164,6 +2164,10 @@ abstract final class SemanticsIds {
   static String chartSetupValueRemove(int index) =>
       'chart-setup-value-remove-$index';
   static const String chartSetupAddValue = 'chart-setup-add-value';
+  static String chartSetupLine(int index) => 'chart-setup-line-$index';
+  static String chartSetupLineRemove(int index) =>
+      'chart-setup-line-remove-$index';
+  static const String chartSetupAddLine = 'chart-setup-add-line';
   static const String chartSetupAverage = 'chart-setup-average';
   static const String chartSetupDates = 'chart-setup-dates';
   static const String chartSetupRange = 'chart-setup-range';
@@ -2216,6 +2220,12 @@ abstract final class SemanticsIds {
   static const String chartValueGoal = 'chart-value-goal';
   static String chartValueColour(int slot) => 'chart-value-colour-$slot';
   static const String chartValueDone = 'chart-value-done';
+
+  /// A reference line's sheet (`docs/note-charts-roadmap.md` §17.3).
+  static const String chartLineClose = 'chart-line-close';
+  static const String chartLineName = 'chart-line-name';
+  static const String chartLineNumber = 'chart-line-number';
+  static const String chartLineDone = 'chart-line-done';
 
   /// The Charts list (`docs/note-charts-specs/pages.md` §5); a row and its
   /// ⋮ by the chart's id, the ⋮'s items shared by every row.

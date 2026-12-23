@@ -42,6 +42,7 @@ import 'package:anta/models/chart_note_entry.dart';
 import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/chart_dates_sheet.dart';
+import 'package:anta/widgets/chart_line_sheet.dart';
 import 'package:anta/models/chart_series_data.dart' show chartDayOfDate;
 import 'package:anta/widgets/chart_setup_sheet.dart';
 import 'package:anta/widgets/chart_timeframe_sheet.dart';
@@ -1457,6 +1458,57 @@ void main() {
           .bottom,
       lessThanOrEqualTo(surface.height - navBar),
     );
+  });
+
+  Future<ChartReferenceLine?> openChartLine(BuildContext context) =>
+      ChartLineSheet.show(
+        context,
+        initial: const ChartReferenceLine(name: 'Start', at: 95),
+      );
+
+  testWidgets('a reference line\'s sheet clears the navigation bar', (
+    tester,
+  ) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openChartLine);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+    expect(
+      tester
+          .getRect(find.bySemanticsIdentifier(SemanticsIds.chartLineNumber))
+          .bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+    );
+  });
+
+  testWidgets('a reference line\'s sheet stands above the keyboard, and back '
+      'down when it goes', (tester) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, openChartLine);
+    final number = find.bySemanticsIdentifier(SemanticsIds.chartLineNumber);
+    final rest = tester.getRect(number);
+
+    const keyboard = 300.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(number).bottom,
+      lessThanOrEqualTo(surface.height - keyboard),
+    );
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(number), rest);
+  });
+
+  testWidgets('a reference line\'s sheet keeps its header when the keyboard '
+      'is taller than the sheet', (tester) async {
+    sizeSurfaceWithTallKeyboard(tester);
+    await openFrom(tester, openChartLine);
+
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(1180));
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.chartLineClose));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChartLineSheet), findsNothing);
   });
 
   testWidgets('the event editor sheet clears the navigation bar', (

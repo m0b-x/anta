@@ -66,6 +66,18 @@ abstract final class ChartMetrics {
   static const double goalGlyphSize = 14;
   static const double goalGlyphGap = 2;
 
+  /// The key of the reference lines under the date row: the room above it,
+  /// between two entries — nearer, a line without a name read as the end of
+  /// a range the entry before it began — and between a name and its number,
+  /// a word space. The last two are scaled with the text.
+  static const double referenceKeyGap = 8;
+  static const double referenceKeySpacing = 20;
+  static const double referenceKeyNumberGap = 4;
+
+  /// The thickness of a key entry's dashes: the line's own 1 dp would be a
+  /// speck at a glyph's size. It grows with the dashes, as their box does.
+  static const double referenceKeyDashHeight = 2;
+
   /// How far past the values, in spans of them, a goal still joins the axis
   /// (L5): beyond it the values would be pressed into a band of the plot.
   static const double goalReachSpans = 1.0;
@@ -318,15 +330,7 @@ abstract final class ChartMetrics {
 
   /// A value as the sheets write it — the preview's readings, a stored goal:
   /// the app's number format keeps at most two decimals (§4.9).
-  static const int valueDecimals = 2;
-
-  /// What a goal can be typed to: fifteen digits stay under 2^53, so a
-  /// whole goal is always an exact int.
-  static const int goalMaxLength = 15;
-
-  /// 2^53: from here a double no longer holds every whole number, so a goal
-  /// this large stays a double rather than becoming an int it is not.
-  static const double goalWholeLimit = 9007199254740992;
+  static const int valueDecimals = ChartLimits.valueDecimals;
 
   /// A colour swatch's target: the app's 48 dp, the four side by side with
   /// no gap.

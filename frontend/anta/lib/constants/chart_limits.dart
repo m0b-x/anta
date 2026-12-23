@@ -18,6 +18,14 @@ abstract final class ChartLimits {
   /// Series one chart draws; a payload with more decodes unreadable.
   static const int maxSeries = 4;
 
+  /// The reference lines one chart draws (§17 EG), bounded by the plot's
+  /// legibility: a line past it is kept in the payload, never cut.
+  static const int maxLines = 6;
+
+  /// A reference line's name: a word or two in the key under the plot. The
+  /// sheet's limit; a longer one stored elsewhere is read whole.
+  static const int lineNameMaxLength = 32;
+
   /// A chart's name, as long as a saved list's.
   static const int nameMaxLength = kSavedListNameMaxLength;
 
@@ -72,4 +80,17 @@ abstract final class ChartLimits {
   /// values overflows or cancels the small ones beside it — a chart would
   /// draw and average numbers the note never held.
   static const double valueMaxMagnitude = 1e15;
+
+  /// The decimals a chart's number is rounded to wherever it is written,
+  /// and so where one typed in a sheet is shown to be read back (§4.9).
+  static const int valueDecimals = 2;
+
+  /// The digits a goal or a reference line's number is typed in: fifteen
+  /// stay under 2^53, so a whole one is always an exact int. Its sign, its
+  /// decimal mark and its separators are none of them.
+  static const int goalMaxLength = 15;
+
+  /// 2^53: from here a double no longer holds every whole number, so a typed
+  /// number this large stays a double rather than becoming an int it is not.
+  static const double goalWholeLimit = 9007199254740992;
 }

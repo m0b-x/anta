@@ -5734,6 +5734,47 @@
       }
     }
   },
+  "chartReferenceLines": "Reference lines",
+  "@chartReferenceLines": {
+    "description": "Chart setup: section label over the chart's reference lines, straight lines drawn at a number the person chose"
+  },
+  "chartReferenceAdd": "Add line",
+  "@chartReferenceAdd": {
+    "description": "Chart setup: row that adds a reference line to the chart"
+  },
+  "chartReferenceLine": "Reference line",
+  "@chartReferenceLine": {
+    "description": "Title of the sheet for one reference line"
+  },
+  "chartReferenceNumberHint": "Number",
+  "@chartReferenceNumberHint": {
+    "description": "Reference line sheet: placeholder of the field for the number the line stands at"
+  },
+  "chartReferenceNeedsNumber": "Enter a number first",
+  "@chartReferenceNeedsNumber": {
+    "description": "Reference line sheet: screen reader hint on the disabled Done button while no number is typed"
+  },
+  "chartSpokenReference": "{name}: line at {value}.",
+  "@chartSpokenReference": {
+    "description": "Chart plot, spoken: a named reference line and its number",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "chartSpokenReferenceUnnamed": "Line at {value}.",
+  "@chartSpokenReferenceUnnamed": {
+    "description": "Chart plot, spoken: a reference line without a name",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "chartSpokenEmpty": "{name}, {range}. No values.",
   "@chartSpokenEmpty": {
     "description": "Chart plot, spoken: a value with nothing in the range",

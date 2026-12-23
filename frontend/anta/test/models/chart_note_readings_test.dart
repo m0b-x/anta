@@ -62,6 +62,36 @@ void main() {
       expect(lowest.sources, [(noteId: 'n2', line: 2)]);
     });
 
+    test('every fold of a day whose values cross zero', () {
+      final mixed = [
+        note('n1', [
+          (day: day, value: -3, line: 1),
+          (day: day, value: 5, line: 2),
+          (day: day, value: -8, line: 3),
+        ]),
+      ];
+      for (final (fold, value, line) in [
+        (ChartFold.last, -8.0, 3),
+        (ChartFold.average, -2.0, 3),
+        (ChartFold.highest, 5.0, 2),
+        (ChartFold.lowest, -8.0, 3),
+        (ChartFold.total, -6.0, 3),
+      ]) {
+        final reading = foldOf(mixed, fold: fold, today: today);
+        expect(reading.data.values, [value], reason: fold.name);
+        expect(reading.sources.single.line, line, reason: fold.name);
+      }
+      final below = [
+        note('n1', [
+          (day: day, value: -3, line: 1),
+          (day: day, value: -8, line: 2),
+        ]),
+      ];
+      expect(foldOf(below, fold: ChartFold.highest, today: today).data.values, [
+        -3,
+      ], reason: 'no zero is taken for the highest');
+    });
+
     test('a day whose fold overflows is left out, its source with it', () {
       final before = dayOf(2026, 12, 9);
       final after = dayOf(2026, 12, 11);
@@ -341,6 +371,14 @@ void main() {
       expect(data.average[1], 5);
       expect(data.average[6], 30); // 0..60
       expect(data.average[7], 40); // 10..70, the first day has left
+    });
+
+    test('crosses zero with its values', () {
+      final data = dataOf([
+        for (final (i, value) in [-4.0, 2.0, 8.0, -10.0].indexed)
+          (day: first + i, value: value, line: i),
+      ]);
+      expect(data.average, [-4, -1, 2, -1]);
     });
 
     test('a day exactly six back is still in the window, seven is not', () {

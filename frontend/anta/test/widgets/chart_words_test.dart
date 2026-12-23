@@ -11,6 +11,7 @@ import 'package:anta/utils/calendar_check_labels.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/utils/note_chart_reader.dart';
 import 'package:anta/widgets/charts/chart_words.dart';
+import 'package:anta/widgets/charts/series_plot_geometry.dart';
 import 'package:anta/widgets/charts/series_plot_words.dart';
 
 /// A chart's numbers as every chart surface writes them (record §4.9): at
@@ -557,5 +558,33 @@ void main() {
         reason: 'a daily chart\'s words stay one per language',
       );
     });
+  });
+
+  test('the sentence names a reference line by its name, or by its number '
+      'alone, in the app\'s number format (§17.3)', () async {
+    final day = chartDayOfDate(DateTime.utc(2026, 12, 13));
+    final series = SeriesPlotSeries(data: ChartSeriesData.empty, name: 'Kg');
+    for (final (locale, named, unnamed) in [
+      ('en', 'Start: line at 95.5.', 'Line at −2.5.'),
+      ('de', 'Start: Linie bei 95,5.', 'Linie bei −2,5.'),
+      ('ro', 'Start: linie la 95,5.', 'Linie la −2,5.'),
+    ]) {
+      await initializeDateFormatting(locale);
+      final l10n = lookupAppLocalizations(Locale(locale));
+      expect(
+        seriesPlotSentence(
+          series: [series],
+          facts: [series.data.factsBetween(day - 30, day)],
+          words: chartWordsOf(l10n),
+          speech: chartSpeechOf(l10n, 'x'),
+          references: const [
+            SeriesPlotReference(value: -2.5),
+            SeriesPlotReference(value: 95.5, name: 'Start'),
+          ],
+        ),
+        '${l10n.chartSpokenEmpty('Kg', 'x')} $named $unnamed',
+        reason: locale,
+      );
+    }
   });
 }

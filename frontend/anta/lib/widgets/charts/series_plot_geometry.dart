@@ -43,7 +43,35 @@ final class SeriesPlotSeries {
   bool get square => slot.isOdd;
 }
 
-/// Where a series' goal stands against the axis (L5).
+/// A reference line as the plot draws it (§17 EB): a level of the chart's
+/// one axis, so it belongs to no series and takes no slot's ink. The kit
+/// knows no chart; the page maps its lines to these.
+@immutable
+final class SeriesPlotReference {
+  const SeriesPlotReference({required this.value, this.name = ''});
+
+  /// One that is not a finite number is no line: not drawn, not in the key,
+  /// not spoken.
+  final double value;
+
+  /// `''` for a line known by its number.
+  final String name;
+}
+
+/// The indices of [references] from the highest value to the lowest, ties as
+/// given: the order the key under the plot and the spoken sentence share.
+/// Only those at a finite number, the lines there are.
+List<int> seriesReferenceOrder(List<SeriesPlotReference> references) =>
+    [
+      for (var i = 0; i < references.length; i++)
+        if (references[i].value.isFinite) i,
+    ]..sort((a, b) {
+      final byValue = references[b].value.compareTo(references[a].value);
+      return byValue != 0 ? byValue : a.compareTo(b);
+    });
+
+/// Where a series' goal, or a reference line, stands against the axis (L5,
+/// §17 EH).
 enum SeriesGoalPlace { none, inReach, below, above }
 
 /// The first index of [days] whose day is [day] or later; `days.length`
@@ -145,8 +173,12 @@ final class SeriesPlotGeometry {
     this.slotted = false,
     this.baseline,
     this.barGroupWidth,
+    this.referencePath,
+    List<double?> referenceYs = const [],
+    this.referencesOverMarks = false,
   }) : gridYs = List.unmodifiable(gridYs),
        marks = List.unmodifiable(marks),
+       referenceYs = List.unmodifiable(referenceYs),
        _firstBucket = _bucketIndex(startDay, bucket, weekStart),
        slotCount = math.max(
          1,
@@ -196,6 +228,19 @@ final class SeriesPlotGeometry {
   /// Per series, in the chart's order.
   final List<SeriesPlotMarks> marks;
 
+  /// The dashed lines of every reference line in reach, one path for all of
+  /// them; null where none is.
+  final Path? referencePath;
+
+  /// Per reference line as given, the centre of its snapped line; null out
+  /// of reach.
+  final List<double?> referenceYs;
+
+  /// Whether the reference lines stand over the marks, each on a casing —
+  /// over bars, which would hide them (L66) — rather than under them. The
+  /// builder's answer, so the painter never asks the kind.
+  final bool referencesOverMarks;
+
   /// [kind]'s geometry, over buckets of [bucket].
   factory SeriesPlotGeometry.build(
     ChartKind kind, {
@@ -205,6 +250,7 @@ final class SeriesPlotGeometry {
     required int endDay,
     required Size size,
     required bool average,
+    List<SeriesPlotReference> references = const [],
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
@@ -216,6 +262,7 @@ final class SeriesPlotGeometry {
       endDay: endDay,
       size: size,
       average: average,
+      references: references,
       bucket: bucket,
       weekStart: weekStart,
       devicePixelRatio: devicePixelRatio,
@@ -227,6 +274,7 @@ final class SeriesPlotGeometry {
       endDay: endDay,
       size: size,
       average: average,
+      references: references,
       bucket: bucket,
       weekStart: weekStart,
       devicePixelRatio: devicePixelRatio,
@@ -338,6 +386,7 @@ final class SeriesPlotGeometry {
     required int endDay,
     required Size size,
     required bool average,
+    List<SeriesPlotReference> references = const [],
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
@@ -375,6 +424,7 @@ final class SeriesPlotGeometry {
         _lineOf(geometry, series[index], fit.windows[index], fit.goals[index]),
       );
     }
+    final (referencePath, referenceYs) = _referencesOf(geometry, references);
     return SeriesPlotGeometry._(
       size: size,
       startDay: startDay,
@@ -388,6 +438,8 @@ final class SeriesPlotGeometry {
       bucket: bucket,
       weekStart: weekStart,
       slotted: slotted,
+      referencePath: referencePath,
+      referenceYs: referenceYs,
     );
   }
 
@@ -402,6 +454,7 @@ final class SeriesPlotGeometry {
     required int endDay,
     required Size size,
     required bool average,
+    List<SeriesPlotReference> references = const [],
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
@@ -412,6 +465,7 @@ final class SeriesPlotGeometry {
     endDay: endDay,
     size: size,
     average: average,
+    references: references,
     bucket: bucket,
     weekStart: weekStart,
     devicePixelRatio: devicePixelRatio,
@@ -452,10 +506,37 @@ final class SeriesPlotGeometry {
     if (goalPlace != SeriesGoalPlace.inReach || goal == null) {
       return (goalPath, null);
     }
+    return (goalPath, _levelInto(goalPath, geometry, goal));
+  }
+
+  /// The dashed line of every one of [references] in reach, in one path, and
+  /// each one's y; no path where none is.
+  static (Path?, List<double?>) _referencesOf(
+    SeriesPlotGeometry geometry,
+    List<SeriesPlotReference> references,
+  ) {
+    Path? path;
+    final ys = <double?>[
+      for (final (at, reference) in references.indexed)
+        geometry.fit.references[at] == SeriesGoalPlace.inReach
+            ? _levelInto(path ??= Path(), geometry, reference.value)
+            : null,
+    ];
+    return (path, ys);
+  }
+
+  /// A dashed line across the plot at [value], laid out into [into], and the
+  /// y of its snapped centre: a goal's and a reference line's alike.
+  static double _levelInto(
+    Path into,
+    SeriesPlotGeometry geometry,
+    double value,
+  ) {
     final thickness = geometry.snapWidth(ChartMetrics.goalLineWidth);
-    final y = geometry.snap(geometry.yOf(goal) - thickness / 2) + thickness / 2;
+    final y =
+        geometry.snap(geometry.yOf(value) - thickness / 2) + thickness / 2;
     _dash(
-      goalPath,
+      into,
       0,
       y,
       geometry.size.width,
@@ -463,7 +544,7 @@ final class SeriesPlotGeometry {
       ChartMetrics.goalDash,
       ChartMetrics.goalDashGap,
     );
-    return (goalPath, y);
+    return y;
   }
 }
 

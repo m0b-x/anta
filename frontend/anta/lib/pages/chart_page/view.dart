@@ -32,6 +32,7 @@ final class _ChartView {
     required this.chart,
     required this.l10n,
     required this.series,
+    required this.references,
     required this.startDay,
     required this.endDay,
     required this.facts,
@@ -64,6 +65,9 @@ final class _ChartView {
   final AppLocalizations l10n;
   final SeriesPlotWords words;
   final List<SeriesPlotSeries> series;
+
+  /// The reference lines of the chart drawn, as [series] is of it.
+  final List<SeriesPlotReference> references;
   final int startDay;
   final int endDay;
 
@@ -140,6 +144,7 @@ final class _ChartView {
     chart: chart,
     l10n: l10n,
     series: series,
+    references: references,
     startDay: startDay,
     endDay: endDay,
     facts: facts,
@@ -187,6 +192,17 @@ final class _ChartView {
           ),
       ]);
 
+  /// A stored name is read as it is, so one made of spaces reaches here: the
+  /// kit is handed it trimmed, and knows such a line by its number.
+  static List<SeriesPlotReference> _referencesOf(SavedChart chart) =>
+      List.unmodifiable([
+        for (final line in chart.lines)
+          SeriesPlotReference(
+            value: line.at.toDouble(),
+            name: line.name.trim(),
+          ),
+      ]);
+
   /// Loading and a failed read: the card in its place with an empty readout
   /// and "—" facts, nothing under it.
   static _ChartView _empty(
@@ -217,6 +233,7 @@ final class _ChartView {
       chart: state.chart,
       l10n: l10n,
       series: _seriesOf(state.chart, null),
+      references: _referencesOf(state.chart),
       startDay: window.firstDay,
       endDay: window.lastDay,
       facts: null,
@@ -255,6 +272,7 @@ final class _ChartView {
   ) {
     final ChartReady(:chart, :data, :facts, :range, :window) = drawn;
     final series = _seriesOf(chart, data);
+    final references = _referencesOf(chart);
     final count = math.min(series.length, facts.length);
     final shown = series.sublist(0, count);
     final shownFacts = facts.sublist(0, count);
@@ -285,6 +303,7 @@ final class _ChartView {
       chart: chart,
       l10n: l10n,
       series: shown,
+      references: references,
       startDay: window.firstDay,
       endDay: window.lastDay,
       facts: shownFacts,
@@ -316,6 +335,7 @@ final class _ChartView {
               windows[at].$2 - math.max(windows[at].$1, one.data.laterFrom),
             ),
         ],
+        references: references,
       ),
       today: today,
       window: window,

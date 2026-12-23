@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/chart_note_readings.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
@@ -54,7 +55,7 @@ void main() {
     test("§4.4's pinned readings", () {
       expect(onLine(':92.500kg'), [92500], reason: 'the grouping rule (U)');
       expect(onLine('bench 3x10 kg 60'), [10]);
-      expect(onLine('.5kg'), [5]);
+      expect(onLine('.5kg'), [0.5], reason: 'DY: a leading full stop');
       expect(onLine('kg 1,2,3'), [1.2]);
       expect(onLine('80kg x 5, 85kg x 3'), [
         80,
@@ -253,6 +254,330 @@ curls 3/12/20 kg 20''', labelled('kg'));
       // carried, not a reachable reading.
       expect(CheckNumbers.labelExpression('\uD800'), isNotNull);
     });
+  });
+
+  group('a sign and a leading full stop (DX, DY)', () {
+    void reads(Map<String, List<double>> lines, {String key = 'kg'}) {
+      lines.forEach((line, values) {
+        expect(onLine(line, key: key), values, reason: line);
+      });
+    }
+
+    test('a minus that opens is the sign of the number it is glued to', () {
+      reads({
+        '-5kg': [-5],
+        '-5 kg': [-5],
+        '−5kg': [-5],
+        'kg -5': [-5],
+        'kg −5': [-5],
+        'kg: -5': [-5],
+        'kg: −5': [-5],
+        'kg:-5': [-5],
+        'kg = -5': [-5],
+        'kg=-5': [-5],
+        '(-5kg)': [-5],
+        '[-5kg]': [-5],
+        '{-5kg}': [-5],
+        '| -5 kg |': [-5],
+        '|-5kg|': [-5],
+        '**-5kg**': [-5],
+        '_-5kg_': [-5],
+        '(**-5kg**)': [-5],
+        '> -5kg': [-5],
+        '- [x] -5kg': [-5],
+        '-.5kg': [-0.5],
+        '-0.5 kg': [-0.5],
+        '-0,5 kg': [-0.5],
+        'kg -.5': [-0.5],
+        'kg: -.5': [-0.5],
+        '-92.500kg': [-92500],
+        '-80kg x 5, 85kg x 3': [-80, 85],
+        '- -5kg': [-5],
+        'temp -5kg': [-5],
+        'bench -80kg x 5': [-80],
+        '| 80 | -85kg |': [-85],
+      });
+      expect(
+        valuesOf(readOne('## 13.12.2026\n-5kg\n**-6kg**', labelled('kg'))),
+        [-5, -6],
+        reason: 'the start of a line opens',
+      );
+    });
+
+    test('a full stop that opens begins a number, which is all decimals', () {
+      reads({
+        '.5kg': [0.5],
+        'kg .5': [0.5],
+        'kg: .5': [0.5],
+        'kg:.5': [0.5],
+        '(.5kg)': [0.5],
+        '**.5kg**': [0.5],
+        '.500kg': [0.5],
+        '.05 kg': [0.05],
+        'good session .80kg': [0.8],
+      });
+    });
+
+    test('a number to the left makes a minus a separator and a full stop '
+        'punctuation', () {
+      reads({
+        '80 -85kg': [85],
+        '80kg -85kg': [80, 85],
+        '80kg  -85kg': [80, 85],
+        '80kg **-85kg**': [80, 85],
+        'bench: 80kg -85kg -90kg': [80, 85, 90],
+        '3x5 -80kg': [80],
+        '07:30 -80kg': [80],
+        '80kg:-85kg': [80, 85],
+        'set 1:-80kg': [80],
+        '3:-2kg': [2],
+        '80==-85kg==': [85],
+        '92 .5kg': [5],
+        '5=.5kg': [5],
+        '80 -.5kg': [5],
+        '3 *-5kg': [5],
+        '1. -5kg': [5],
+        '1) -5kg': [5],
+      });
+      reads({
+        '20% -30%': [20, 30],
+      }, key: '%');
+    });
+
+    test('the look to the left ends at one word: a second value on a line '
+        'keeps its sign, at the cost of a range whose unit stands apart', () {
+      reads({
+        'weight 80 kg change -0.5 kg': [80, -0.5],
+        '80 kg -85 kg': [80, -85],
+      });
+    });
+
+    test("a bracket, a table's bar, a list's comma or semicolon and a "
+        "caption's colon start anew", () {
+      reads({
+        'week 3: -0.8kg': [-0.8],
+        '**week 3:** -0.8kg': [-0.8],
+        'day 3= -0.8kg': [-0.8],
+        'set 2: .5kg': [0.5],
+        '|80|-85kg|': [-85],
+        '|80| -85kg |': [-85],
+        '|week 3|-0.8kg|': [-0.8],
+        '|week 3| -0.8kg |': [-0.8],
+        '| week 3 | -0.8kg |': [-0.8],
+        '-5kg,-6kg,-7kg': [-5, -6, -7],
+        '-5kg;-6kg': [-5, -6],
+        '-5kg, -6kg': [-5, -6],
+        '-5kg; -6kg': [-5, -6],
+        '**-5kg,** -6kg': [-5, -6],
+        '80kg x 5, -85kg x 3': [80, -85],
+        '80kg, .5kg': [80, 0.5],
+        '(80kg)(-85kg)': [80, -85],
+        '(80kg)(-.5kg)': [80, -0.5],
+        '80kg (-85kg)': [80, -85],
+      });
+    });
+
+    test('a minus anywhere else is a bullet, a hyphen or a range', () {
+      reads({
+        '- 5 kg': [5],
+        'kg - 5': [5],
+        'kg-5': [5],
+        'x-5kg': [5],
+        '3-5kg': [5],
+        ')-5kg': [5],
+        ']-5kg': [5],
+        'kg –5': [5],
+        'kg–5': [5],
+        '—5kg': [5],
+        '>-5kg': [5],
+        '{x}-5kg': [5],
+        '*3*-5kg': [5],
+        '**5kg**-10kg': [5, 10],
+        'kg --5': [],
+      });
+      reads({
+        '20%-30%': [20, 30],
+      }, key: '%');
+      reads({
+        '5€-10€': [5, 10],
+      }, key: '€');
+      reads({
+        '5°-10°': [5, 10],
+        '°-5': [5],
+      }, key: '°');
+    });
+
+    test('a full stop anywhere else, and every comma, is punctuation', () {
+      reads({
+        ',5kg': [5],
+        'approx.5kg': [5],
+        'x.5kg': [5],
+        '..5kg': [5],
+        'kg ,80': [],
+        'kg: ,5': [],
+        'kg. 5': [],
+        '80kg (x5),85kg (x3)': [80, 85],
+        '5x(80kg),90kg': [80, 90],
+        '**80kg**,85kg': [80, 85],
+        '80kg@80%,85kg': [80, 85],
+        '80kg ,85kg': [80, 85],
+        '80kg,5kg': [80, 5],
+      });
+      reads({
+        '20%,30%': [20, 30],
+      }, key: '%');
+      reads({
+        '5€,10€': [5, 10],
+      }, key: '€');
+    });
+
+    test('a number that opens with neither reads as before', () {
+      reads({
+        '0.500kg': [500],
+        '92.500kg': [92500],
+        'kg 1,2,3': [1.2],
+        '80kg x 5, 85kg x 3': [80, 85],
+      });
+    });
+
+    test('a date never opens, whatever the format and the emphasis', () {
+      // A hyphen and a digit after a year make it no date
+      // (`NoteChartDates.findIn`), so the heading dates that line.
+      for (final (line, values) in <(String, List<double>)>[
+        ('13.12.2026-5kg', [5]),
+        ('13.12.2026−5kg', [5]),
+        ('**13.12.2026**-5kg', [5]),
+        ('_13.12.2026_-5kg', [5]),
+        ('**13.12.2026**.5kg', [5]),
+        ('13.12.2026,5kg', [5]),
+        ('13.12.2026,500kg', [500]),
+        ('13.12.2026 ,5kg', [5]),
+        ('kg 13.12.2026,5', []),
+        ('kg 13.12.2026−5', []),
+        ('13.12.2026 -5kg', [-5]),
+        ('13.12.2026: -5kg', [-5]),
+        ('13.12.2026:-5kg', [-5]),
+        ('13.12.2026 07:30 -5kg', [5]),
+      ]) {
+        for (final format in [null, 'dd.MM.yyyy']) {
+          expect(
+            valuesOf(
+              readOne('## 13.12.2026\n$line', labelled('kg'), format: format),
+            ),
+            values,
+            reason: '$line, $format',
+          );
+        }
+      }
+    });
+
+    test('hidden text never opens, and a space after it does', () {
+      reads({
+        '~~80~~-85kg': [85],
+        '~~80kg~~,85kg': [85],
+        '~~80~~.5kg': [5],
+        '%%80%%-85kg': [85],
+        '~~80~~ -85kg': [-85],
+        '%%80%% .5kg': [0.5],
+      });
+      reads({
+        '`80`-85kg': [85],
+        '**`80`**-85kg': [85],
+      });
+      final read = readOne('13.12.2026 ~~80~~.5kg', patterned(r'~*([.\d]+)kg'));
+      expect(valuesOf(read), [5], reason: 'nor in a pattern');
+      expect(
+        valuesOf(readOne('13.12.2026 a ~~80~~-85kg', patterned(r'a.*-\d+kg'))),
+        [85],
+        reason: 'which still matches across it',
+      );
+    });
+
+    test('zero has no sign', () {
+      for (final line in ['-0kg', 'kg: -0.0', '-.0kg']) {
+        final value = onLine(line).single;
+        expect(value, 0, reason: line);
+        expect(value.isNegative, isFalse, reason: line);
+      }
+    });
+
+    test('a pattern signs what it captured, and nothing it left out', () {
+      List<double> matched(String line, String pattern) =>
+          valuesOf(readOne('13.12.2026 $line', patterned(pattern)));
+      expect(matched('t -5', r't (-?\d+)'), [-5]);
+      expect(matched('t −5', r't ([-−]?\d+)'), [-5]);
+      expect(matched('t-5', r't(-?\d+)'), [-5]);
+      expect(matched('-5', r'(\d+)'), [
+        5,
+      ], reason: 'the capture does not hold the minus');
+      expect(matched('x-5', r'-\d+'), [-5]);
+      expect(matched('-0', r'-\d+').single.isNegative, isFalse);
+      expect(matched('kg-5', r'kg-\d+'), [
+        5,
+      ], reason: 'inside the capture the minus follows a letter');
+      expect(matched('3-5 reps', r'\d-\d reps'), [3]);
+      expect(matched('80 -85', r'80 -\d+'), [80]);
+      expect(matched('80 -85', r'80 (-\d+)'), [
+        -85,
+      ], reason: 'the 80 stands outside the capture');
+    });
+
+    test('a pattern reads a leading mark as the line writes it', () {
+      List<double> matched(String line, String pattern) =>
+          valuesOf(readOne('13.12.2026 $line', patterned(pattern)));
+      expect(matched('t .5', r't ([.,]?\d+)'), [0.5]);
+      expect(matched('t -.5', r't (-?[.,]?\d+)'), [-0.5]);
+      expect(matched('t .5', r't \.(\d+)'), [5]);
+      expect(matched('t -.5', r't -(\.\d+)'), [0.5]);
+      expect(matched('x-.5', r'(-\.\d+)'), [
+        -0.5,
+      ], reason: 'the sign the capture opens with opens the mark');
+      expect(matched('t ,5', r't (,\d+)'), [5]);
+      expect(matched('92.5kg', r'(\.\d+)kg'), [
+        5,
+      ], reason: 'the decimals of a number, not a number of its own');
+      expect(matched('92 .5kg', r'(\.\d+)kg'), [5]);
+      expect(matched('.5kg', r'(\.\d+)kg'), [
+        0.5,
+      ], reason: 'the date before it is no number');
+    });
+
+    test('a signed value obeys the dates and the bound as any other', () {
+      expect(
+        valuesOf(readOne('13.12.2026 -5kg (06.12.2026: -7kg)', labelled('kg'))),
+        [-5],
+      );
+      expect(
+        valuesOf(readOne('2026-12-13 t', patterned(r'(-\d\d)'))),
+        isEmpty,
+        reason: 'the digits lie inside the date',
+      );
+      expect(
+        valuesOf(readOne('13.12.2026 -5 06.12.2026 -7', patterned(r' (-\d)'))),
+        [-5],
+      );
+      const text = '''
+13.12.2026 -1000000000000000kg
+14.12.2026 -999999999999999kg
+-1000000000000000kg''';
+      for (final series in [labelled('kg'), patterned(r'(-\d+)kg')]) {
+        final read = readOne(text, series);
+        expect(valuesOf(read), [-999999999999999.0], reason: series.mode.name);
+        expect(read.linesWithoutDate, 0, reason: series.mode.name);
+      }
+    });
+
+    test(
+      'a check reads the same lines without a sign and without the mark',
+      () {
+        num? checked(String text) => CheckNumberReader(
+          const CheckNumber(mode: CheckNumberMode.label, key: 'kg'),
+        ).valueOf(text);
+        expect(checked('weight -3 kg'), 3);
+        expect(checked('kg -5'), 5);
+        expect(checked('.5kg'), 5);
+      },
+    );
   });
 
   group('pattern mode', () {

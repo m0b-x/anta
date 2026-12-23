@@ -359,9 +359,14 @@ abstract final class CheckNumbers {
   ///
   /// Lives here so a reader that may not share
   /// [CheckNumberReader]'s caches — a note chart's
-  /// (`docs/note-charts-roadmap.md` §4.4) — still reads a label exactly as
-  /// a check does.
-  static RegExp? labelExpression(String folded) {
+  /// (`docs/note-charts-roadmap.md` §4.4) — still finds a label exactly as
+  /// a check does. [number] is what counts as a number beside it, a source
+  /// with no group of its own: a chart's also takes a sign and a leading full
+  /// stop, a check's neither.
+  static RegExp? labelExpression(
+    String folded, {
+    String number = numberSource,
+  }) {
     final escaped = RegExp.escape(folded);
     // No two neighbouring repeats here can take the same characters, so a
     // failed attempt costs one pass; form B starts only where a digit run
@@ -371,8 +376,8 @@ abstract final class CheckNumbers {
     try {
       return RegExp(
         '(?<![\\p{L}\\p{N}])$escaped(?:\\s*[:=\\-–]\\s*|\\s+)'
-        '($numberSource)'
-        '|(?<!\\d)($numberSource)\\s*$escaped'
+        '($number)'
+        '|(?<!\\d)($number)\\s*$escaped'
         '(?![\\p{L}\\p{N}])',
         unicode: true,
       );

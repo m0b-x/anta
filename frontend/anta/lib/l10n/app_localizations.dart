@@ -7756,6 +7756,48 @@ abstract class AppLocalizations {
   /// **'Goal {goal}, {distance} to go.'**
   String chartSpokenGoal(String goal, String distance);
 
+  /// Chart setup: section label over the chart's reference lines, straight lines drawn at a number the person chose
+  ///
+  /// In en, this message translates to:
+  /// **'Reference lines'**
+  String get chartReferenceLines;
+
+  /// Chart setup: row that adds a reference line to the chart
+  ///
+  /// In en, this message translates to:
+  /// **'Add line'**
+  String get chartReferenceAdd;
+
+  /// Title of the sheet for one reference line
+  ///
+  /// In en, this message translates to:
+  /// **'Reference line'**
+  String get chartReferenceLine;
+
+  /// Reference line sheet: placeholder of the field for the number the line stands at
+  ///
+  /// In en, this message translates to:
+  /// **'Number'**
+  String get chartReferenceNumberHint;
+
+  /// Reference line sheet: screen reader hint on the disabled Done button while no number is typed
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number first'**
+  String get chartReferenceNeedsNumber;
+
+  /// Chart plot, spoken: a named reference line and its number
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: line at {value}.'**
+  String chartSpokenReference(String name, String value);
+
+  /// Chart plot, spoken: a reference line without a name
+  ///
+  /// In en, this message translates to:
+  /// **'Line at {value}.'**
+  String chartSpokenReferenceUnnamed(String value);
+
   /// Chart plot, spoken: a value with nothing in the range
   ///
   /// In en, this message translates to:

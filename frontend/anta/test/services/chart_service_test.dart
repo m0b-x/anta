@@ -369,6 +369,59 @@ void main() {
       expect(after.name, 'Pulled');
     });
 
+    test('a save that changes only the reference lines writes, and the same '
+        'lines again do not (§17 EF)', () async {
+      final id = await save();
+      final opened = listed(id);
+      final draft = opened.copyWith(
+        lines: const [ChartReferenceLine(name: 'Start', at: 95)],
+      );
+
+      expect(
+        await service.save(draft, base: opened),
+        ChartWriteOutcome.written,
+      );
+      expect(listed(id).lines, draft.lines);
+      expect(
+        (await row(id)).payload,
+        endsWith(',"lines":[{"name":"Start","at":95}]}'),
+      );
+
+      final before = await row(id);
+      expect(
+        await service.save(listed(id), base: listed(id)),
+        ChartWriteOutcome.unchanged,
+      );
+      expect(
+        await service.save(
+          listed(id).copyWith(
+            lines: [const ChartReferenceLine(name: 'Start', at: 95.0)],
+          ),
+          base: listed(id),
+        ),
+        ChartWriteOutcome.unchanged,
+      );
+      expect((await row(id)).version, before.version);
+    });
+
+    test('a pulled edit of the lines is kept while a name edited here is '
+        'written', () async {
+      final id = await save();
+      final opened = listed(id);
+      await pull(
+        id,
+        chart: opened.copyWith(lines: const [ChartReferenceLine(at: -2.5)]),
+      );
+
+      expect(
+        await service.save(opened.copyWith(name: 'Body'), base: opened),
+        ChartWriteOutcome.written,
+      );
+
+      expect(listed(id).name, 'Body');
+      expect(listed(id).lines, const [ChartReferenceLine(at: -2.5)]);
+    });
+
     test('without a base the draft is written whole', () async {
       final id = await save();
       final opened = listed(id);
@@ -423,6 +476,38 @@ void main() {
 
       expect((await row(id)).name, 'Body');
       expect((await row(id)).payload, newer);
+    });
+
+    test('reference lines and the entries this build does not read stay '
+        'through a save, a rename and a reorder (§17 EE)', () async {
+      const lines =
+          '"lines":[{"name":"Start","at":95,"c":1},{"at":2},{"at":3},'
+          '{"at":4},{"at":5},{"at":6},{"at":7},{"type":"band","to":70}]';
+      final payload = newer.replaceFirst('"stack"', '$lines,"stack"');
+      final id = await save();
+      await store(id, payload);
+      final version = (await row(id)).version;
+
+      expect(
+        await service.save(listed(id), base: listed(id)),
+        ChartWriteOutcome.unchanged,
+      );
+      expect((await row(id)).version, version);
+
+      expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
+      expect((await row(id)).payload, payload);
+
+      await service.reorder([await save(), id]);
+      expect((await row(id)).payload, payload);
+
+      expect(
+        await service.save(
+          listed(id).copyWith(average: false),
+          base: listed(id),
+        ),
+        ChartWriteOutcome.written,
+      );
+      expect((await row(id)).payload, contains(lines));
     });
 
     test('a number too large to write back costs only itself: the chart '

@@ -248,10 +248,10 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           );
           await _refold(emit);
         } else {
-          // A name, a goal, a colour, the average line or the Opens on:
-          // drawn from the readings already held, in the state already
-          // shown — a held read folded for the view taken over, as a chip
-          // folds it.
+          // A name, a goal, a colour, a reference line, the average line or
+          // the Opens on: drawn from the readings already held, in the state
+          // already shown — a held read folded for the view taken over, as a
+          // chip folds it.
           switch (state) {
             case ChartReady(:final data):
               _emitReady(emit, data);
@@ -488,6 +488,8 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// read, and the list that holds it is not `Equatable` at all —
   /// `SavedChart.fromRow` builds a fresh one on every decode, so `!=` over
   /// the two lists is identity and would read the notes again on any edit.
+  /// A reference line is left out for the same reason as a goal: it is a
+  /// level on the axis and no part of the read (§17 ED).
   static bool _readsDiffer(SavedChart before, SavedChart after) {
     if (before.source != after.source) return true;
     if (before.later != after.later) return true;

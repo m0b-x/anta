@@ -63,7 +63,7 @@ Decisions on the pages and sheets continue in `pages.md` (L19–L23) and `sheets
 └─────────────────────────────────────────────────────┘
 ```
 
-`SeriesPlot` is the box above: the painted plot, the value labels' column, the date row. It takes `List<ChartSeriesData>`, each series' slot and goal, the range (`startDay`, `endDay`), `average` on/off, the words it needs (number and date formatters, the spoken sentence) and a cursor notifier; it imports nothing of notes. Its width is its parent's; its height is `plotHeight + axisGap +` one scaled caption line (222 dp at 1.0, 227.4 at 1.3, 240 at 2.0 — measured).
+`SeriesPlot` is the box above: the painted plot, the value labels' column, the date row. It takes `List<ChartSeriesData>`, each series' slot and goal, the range (`startDay`, `endDay`), `average` on/off, the words it needs (number and date formatters, the spoken sentence) and a cursor notifier; it imports nothing of notes. Its width is its parent's; its height is `plotHeight + axisGap +` one scaled caption line (222 dp at 1.0, 227.4 at 1.3, 240 at 2.0 — measured). A chart that holds reference lines adds their key under the date row (the record's §17.3): its gap and its wrapped lines, a height that follows the definition, the width and the text scale, never the data.
 
 | Element | Token | Value · constant |
 | --- | --- | --- |
