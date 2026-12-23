@@ -3,7 +3,7 @@
 Reference, not rules — the two saved suites of the note charts (issue #2, `docs/note-charts-roadmap.md`), as first run green on 2026-12-14 on `emulator-5556`.
 
 ```
-$q pass charts -d emulator-5556         # 12 flows, a fresh charts.json seed before each: ≈ 190 s
+$q pass charts -d emulator-5556         # 13 flows, a fresh charts.json seed before each: ≈ 170 s
 $q pass charts_large -d emulator-5556   # 2 flows over a 306,000-character note: ≈ 31 s (07 ≈ 15 s, 08 ≈ 9 s)
 ```
 
@@ -26,6 +26,8 @@ $q pass charts_large -d emulator-5556   # 2 flows over a 306,000-character note:
 `11_after_today_option` (issue #12, record §13.6) the same chart of Targets, then its setup's last row After today (`chart-setup-later`, items `chart-setup-later-apart|alike|hidden`), each read on All: Not drawn — "Latest 93 on {{shortdate}}.", no "after today", no later Values row; Like the rest — "Latest 92 on {{shortdate+12}}.", no "after today", all three rows; 3M still "Latest 93" (CR); Dashed again — "2 after today.". Written 2026-12-22 and not yet run on a device.
 
 `12_bars_and_buckets` (issue #14, record §14) Weight's setup: Type → Bars and Group by → Month (`chart-setup-kind`, items `chart-setup-kind-line|bar`; `chart-setup-bucket`, items `chart-setup-bucket-day|week|month`), saved — "Weight, 1 year. Latest 92.5, {{monthyear}}."; then back to Line and Day — "Latest 92.5 on {{shortdate}}." again. The average's disabled switch is in the shot only. Written 2026-12-22 and not yet run on a device.
+
+`13_reference_lines` (issue #18, record §17) Weight's setup → Add line (`chart-setup-add-line`, scrolled to) → the line's sheet: "Start" and 95 (`chart-line-name`, `chart-line-number`, `chart-line-done`), the row `chart-setup-line-0` reads both, Save — the plot's sentence ends "Start: line at 95."; then one shot in `de` at 2.0, the locale and the scale put back. The key under the plot has no id and the plot's texts are out of semantics, so the line is read from the sentence. Both suites green on `5e0b7d8e` on 2026-12-23 (a debug build): 13 of 13 in 171 s and 2 of 2; `07_large` 181 frames over 5,650 ms, build p50 5.8 / p90 9.4 / max 358 ms; `08_large_pattern` 40 frames over 1,784 ms, build p50 8.2 / p90 39.8 / max 205 ms.
 
 ## Ids
 
