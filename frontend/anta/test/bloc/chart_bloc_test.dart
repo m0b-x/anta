@@ -9,6 +9,7 @@ import 'package:anta/models/chart_note_readings.dart';
 import 'package:anta/models/chart_preview.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
+import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/services/chart_view_memory.dart';
 
@@ -96,6 +97,9 @@ class _FakeChartData implements ChartDataService {
     weekStartAsks++;
     return weekStartUnread ? null : weekStart;
   }
+
+  @override
+  int currentDay() => today;
 
   /// The setup's reads: a chart's page never asks for them.
   @override
@@ -588,6 +592,10 @@ void main() {
       expect((bloc.state as ChartReady).data.weekStart, DateTime.monday);
       bloc.add(const ChartVisibilityChanged(false));
       await pumpEventQueue();
+      // The one ask with the kept view, before the first read (§16 DT): what
+      // follows counts the asks of coming back.
+      expect(data.weekStartAsks, 1);
+      data.weekStartAsks = 0;
     }
 
     test('another one reads once on the way back, on the new weeks', () async {
@@ -1481,6 +1489,155 @@ void main() {
 
       expect((bloc.state as ChartReady).range, ChartRange.y1);
       expect(memory.remembered, isEmpty);
+    });
+  });
+
+  group('a day that passed while the page was away (§16 DR)', () {
+    final today = dayOf(2026, 12, 13);
+    final tomorrow = dayOf(2026, 12, 14);
+
+    Future<void> openAndCover() async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).today, today);
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+    }
+
+    test('back in front on a later day: one read, on the new today', () async {
+      await openAndCover();
+      data.today = tomorrow;
+      final states = listen();
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      final ready = states.last as ChartReady;
+      expect(ready.today, tomorrow);
+      expect(ready.range, ChartRange.m3);
+      expect(ready.window.lastDay, tomorrow);
+    });
+
+    test('back in front on the same day: no read and no state', () async {
+      await openAndCover();
+      final states = listen();
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1));
+      expect(states, isEmpty);
+    });
+
+    test('a day that passes out of sight reads nothing until the page is '
+        'back', () async {
+      await openAndCover();
+      data.today = tomorrow;
+      final states = listen();
+
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1));
+      expect(states, isEmpty);
+    });
+
+    test('over the real reader: the read of the new day scans no note, the '
+        'readings are remembered by content', () async {
+      final db = await openTestDatabase();
+      addTearDown(db.close);
+      addTearDown(ChartDataService.resetInstance);
+      final folderId = (await db.folderDao.createFolder(name: 'Training')).id;
+      final note = await db.noteDao.createNote(
+        folderId: folderId,
+        title: 'Log',
+        content: '12.12.2026 92.8kg\n13.12.2026 92.5kg',
+      );
+      var now = DateTime(2026, 12, 13, 23, 50);
+      final service = ChartDataService.forTesting(
+        repository: NoteRepository(database: db),
+        clock: () => now,
+      );
+      await bloc.close();
+      bloc = ChartBloc(
+        chart: chartOf(noteIds: [note.id]),
+        data: () => service,
+      );
+      ChartDataService.noteReads = 0;
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).today, today);
+      expect(ChartDataService.noteReads, 1);
+
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+      now = DateTime(2026, 12, 14, 0, 10);
+      ChartDataService.noteReads = 0;
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      final ready = bloc.state as ChartReady;
+      expect(ready.today, tomorrow);
+      expect(ready.window.lastDay, tomorrow);
+      expect(ready.data.series.single.reading.data.values, [92.8, 92.5]);
+      expect(ChartDataService.noteReads, 0);
+    });
+  });
+
+  group('the week start before the read lands (§16 DT)', () {
+    final today = dayOf(2026, 12, 13);
+
+    SavedChart weekly() =>
+        chartOf(range: ChartRange.m1).copyWith(bucket: ChartBucket.week);
+
+    test('a weekly chart on Sunday weeks loads on the window its read '
+        'draws', () async {
+      await bloc.close();
+      data.weekStart = DateTime.sunday;
+      bloc = ChartBloc(chart: weekly(), data: () => data);
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      final loading = states.whereType<ChartLoading>().first;
+      expect(loading.weekStart, DateTime.sunday);
+      final ready = states.last as ChartReady;
+      ChartSpan windowOn(int weekStart) => chartWindowOf(
+        loading.range,
+        today: today,
+        span: loading.span,
+        bucket: ChartBucket.week,
+        weekStart: weekStart,
+      );
+      expect(windowOn(loading.weekStart!), ready.window);
+      expect(windowOn(DateTime.monday), isNot(ready.window));
+      expect(data.weekStartAsks, 1);
+    });
+
+    test('a failed read keeps the week start it learned', () async {
+      await bloc.close();
+      data
+        ..weekStart = DateTime.sunday
+        ..failure = StateError('no notes here');
+      bloc = ChartBloc(chart: weekly(), data: () => data);
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect((bloc.state as ChartFailed).weekStart, DateTime.sunday);
+    });
+
+    test('a daily chart asks no week start before its read', () async {
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect(data.weekStartAsks, 0);
+      expect(states.whereType<ChartLoading>().single.weekStart, isNull);
+      expect(states.last, isA<ChartReady>());
     });
   });
 }

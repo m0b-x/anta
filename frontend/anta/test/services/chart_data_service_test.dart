@@ -126,6 +126,17 @@ void main() {
       );
     });
 
+    test('whether changed notes concern a chart is the service\'s answer '
+        '(§16 DS)', () {
+      final chart = chartOf(['a', 'b']);
+      expect(ChartDataService.concerns(chart, {'b', 'z'}), isTrue);
+      expect(ChartDataService.concerns(chart, {'a'}), isTrue);
+      expect(ChartDataService.concerns(chart, {'z'}), isFalse);
+      expect(ChartDataService.concerns(chart, const {}), isFalse);
+      expect(ChartDataService.concerns(chartOf(const []), {'a'}), isFalse);
+      expect(ChartDataService.noteReads, 0);
+    });
+
     test('one burst of changes is announced once, with every note', () async {
       final first = await seedNote('13.12.2026 1kg');
       final second = await seedNote('13.12.2026 2kg');

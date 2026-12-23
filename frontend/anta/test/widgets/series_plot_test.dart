@@ -13,6 +13,7 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_plot_geometry.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
+import 'package:anta/widgets/charts/series_readout.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/layout_errors.dart';
@@ -464,6 +465,33 @@ void main() {
       expect(seen, contains(chartToday - 40));
       expect(seen, contains(chartToday - 20));
     });
+
+    for (final several in [false, true]) {
+      testWidgets(
+        'a drag across many days lays out no text the readout '
+        'measured on the first (§16 DU)${several ? ', several series' : ''}',
+        (tester) async {
+          phone(tester);
+          final robot = await pumpChart(
+            tester,
+            series: several ? [weight, chest()] : null,
+          );
+          await robot.dragAcross(0.1, 0.12);
+          expect(cursor.value, isNotNull);
+          final measured = SeriesReadout.layouts;
+          final seen = <int?>{};
+          void record() => seen.add(cursor.value);
+          cursor.addListener(record);
+          addTearDown(() => cursor.removeListener(record));
+
+          await robot.dragAcross(0.1, 0.9);
+
+          // The robot's eight steps, each a day of its own.
+          expect(seen.length, greaterThan(5));
+          expect(SeriesReadout.layouts, measured);
+        },
+      );
+    }
 
     testWidgets('a drag repaints the cursor layer and not the plot', (
       tester,

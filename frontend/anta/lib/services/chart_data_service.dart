@@ -270,6 +270,19 @@ class ChartDataService {
     }
   }
 
+  /// The day a [read] started now would fold as of: a page holding a read
+  /// asks it on coming back to the front, so a chart left open over midnight
+  /// moves its today without a timer (§16 DR).
+  int currentDay() => chartDayOfDate(_clock());
+
+  /// Whether a change to [noteIds] moves [chart]'s numbers: the bloc asks
+  /// here, so the knowledge of what a source reads stays with the service
+  /// that reads it (§16 DS).
+  static bool concerns(SavedChart chart, Set<String> noteIds) =>
+      switch (chart.source) {
+        NotesChartSource(noteIds: final mine) => mine.any(noteIds.contains),
+      };
+
   static Future<int> _calendarWeekStart() async =>
       (await (await SettingsService.getInstance()).getCalendarAppearance())
           .weekStart

@@ -25,7 +25,7 @@ import 'series_plot_words.dart';
 /// several series the box needs `(48 − caption line) / 2` above the content
 /// (15 at a text scale of 1.0) and 14 beside it; less pulls the button in
 /// rather than let it hang out.
-class SeriesReadout extends StatelessWidget {
+class SeriesReadout extends StatefulWidget {
   const SeriesReadout({
     super.key,
     required this.series,
@@ -60,39 +60,137 @@ class SeriesReadout extends StatelessWidget {
   /// The card's content padding, laid out inside the readout's box.
   final EdgeInsets padding;
 
+  /// How many texts the readouts laid out to measure, so a suite can pin
+  /// that a drag measures no template it has already measured (§16 DU).
+  @visibleForTesting
+  static int layouts = 0;
+
+  @override
+  State<SeriesReadout> createState() => _SeriesReadoutState();
+}
+
+class _SeriesReadoutState extends State<SeriesReadout> {
+  final _ReadoutMeasures _measures = _ReadoutMeasures();
+
+  @override
+  void didUpdateWidget(SeriesReadout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A new state of the page brings new templates: what was measured for
+    // the last one is let go, so the measures never outgrow one readout's.
+    _measures.clear();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final widget = this.widget;
     return ValueListenableBuilder<int?>(
-      valueListenable: cursor,
-      builder: (context, day, _) => series.length == 1
+      valueListenable: widget.cursor,
+      builder: (context, day, _) => widget.series.length == 1
           ? _OneSeries(
-              series: series.first,
+              series: widget.series.first,
               day: day,
-              endDay: endDay,
-              words: words,
-              average: average,
-              padding: padding,
+              endDay: widget.endDay,
+              words: widget.words,
+              average: widget.average,
+              padding: widget.padding,
               restingDay: _restingDayOf(0),
+              measures: _measures,
               onClear: _clear,
             )
           : _SeveralSeries(
-              series: series,
+              series: widget.series,
               day: day,
-              endDay: endDay,
-              words: words,
-              padding: padding,
+              endDay: widget.endDay,
+              words: widget.words,
+              padding: widget.padding,
               restingDayOf: _restingDayOf,
+              measures: _measures,
               onClear: _clear,
             ),
     );
   }
 
   int? _restingDayOf(int at) {
-    final days = restingDays;
+    final days = widget.restingDays;
     return days == null || at >= days.length ? null : days[at];
   }
 
-  void _clear() => cursor.value = null;
+  void _clear() => widget.cursor.value = null;
+}
+
+/// What the readout measured of its fixed texts — the caption templates,
+/// the names, the widest values — kept per text and style while the text
+/// scale, the bold setting and the direction stand: the readout rebuilds on
+/// every cursor day, and none of these move with the day (§16 DU).
+class _ReadoutMeasures {
+  TextScaler? _scaler;
+  bool? _bold;
+  TextDirection? _direction;
+  final Map<(String, TextStyle, double), int> _lines = {};
+  final Map<(String, TextStyle), double> _widths = {};
+
+  void clear() {
+    _lines.clear();
+    _widths.clear();
+  }
+
+  /// [context]'s scale, bold setting and direction, the measures dropped
+  /// where one of them moved.
+  ({TextScaler scaler, TextDirection direction}) _standFor(
+    BuildContext context,
+  ) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final bold = MediaQuery.boldTextOf(context);
+    final direction = Directionality.of(context);
+    if (scaler != _scaler || bold != _bold || direction != _direction) {
+      clear();
+      _scaler = scaler;
+      _bold = bold;
+      _direction = direction;
+    }
+    return (scaler: scaler, direction: direction);
+  }
+
+  /// The lines [text] takes at [maxWidth]: the reading caption's guard, so
+  /// an unusually long day still keeps the block's height.
+  int lines(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double maxWidth,
+  ) {
+    final (:scaler, :direction) = _standFor(context);
+    final merged = DefaultTextStyle.of(context).style.merge(style);
+    return _lines[(text, merged, maxWidth)] ??= () {
+      SeriesReadout.layouts++;
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: merged),
+        textScaler: scaler,
+        textDirection: direction,
+      )..layout(maxWidth: maxWidth);
+      final lines = painter.computeLineMetrics().length;
+      painter.dispose();
+      return math.max(1, lines);
+    }();
+  }
+
+  /// [text]'s width on one line.
+  double width(BuildContext context, String text, TextStyle style) {
+    final (:scaler, :direction) = _standFor(context);
+    final merged = DefaultTextStyle.of(context).style.merge(style);
+    return _widths[(text, merged)] ??= () {
+      SeriesReadout.layouts++;
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: merged),
+        textScaler: scaler,
+        textDirection: direction,
+        maxLines: 1,
+      )..layout();
+      final textWidth = painter.width;
+      painter.dispose();
+      return textWidth;
+    }();
+  }
 }
 
 /// A series' mark (L14): a circle for slots 1 and 3, a rounded square for
@@ -203,6 +301,7 @@ class _OneSeries extends StatelessWidget {
     required this.average,
     required this.padding,
     required this.restingDay,
+    required this.measures,
     required this.onClear,
   });
 
@@ -213,6 +312,7 @@ class _OneSeries extends StatelessWidget {
   final bool average;
   final EdgeInsets padding;
   final int? restingDay;
+  final _ReadoutMeasures measures;
   final VoidCallback onClear;
 
   /// The reading caption of [day], its value at [index]; the template for
@@ -349,7 +449,12 @@ class _OneSeries extends StatelessWidget {
     }
     final captionBlock = LayoutBuilder(
       builder: (context, constraints) {
-        final lines = _captionLines(context, template, caption, constraints);
+        final lines = measures.lines(
+          context,
+          template,
+          caption,
+          constraints.maxWidth,
+        );
         return Stack(
           // The full width, so the goal caption stands at the trailing end.
           fit: StackFit.passthrough,
@@ -396,27 +501,6 @@ class _OneSeries extends StatelessWidget {
   }
 }
 
-/// The lines [text] takes at the block's width: the reading caption's
-/// guard, so an unusually long day still keeps the block's height.
-int _captionLines(
-  BuildContext context,
-  String text,
-  TextStyle style,
-  BoxConstraints constraints,
-) {
-  final painter = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: DefaultTextStyle.of(context).style.merge(style),
-    ),
-    textScaler: MediaQuery.textScalerOf(context),
-    textDirection: Directionality.of(context),
-  )..layout(maxWidth: constraints.maxWidth);
-  final lines = painter.computeLineMetrics().length;
-  painter.dispose();
-  return math.max(1, lines);
-}
-
 final Expando<double> _widestValues = Expando('chart widest value');
 
 /// The value of [data] whose text is longest — the most digits, decimals
@@ -457,6 +541,7 @@ class _SeveralSeries extends StatelessWidget {
     required this.words,
     required this.padding,
     required this.restingDayOf,
+    required this.measures,
     required this.onClear,
   });
 
@@ -466,6 +551,7 @@ class _SeveralSeries extends StatelessWidget {
   final SeriesPlotWords words;
   final EdgeInsets padding;
   final int? Function(int at) restingDayOf;
+  final _ReadoutMeasures measures;
   final VoidCallback onClear;
 
   String _valueOf(ChartSeriesData data, int at, int? day) {
@@ -506,8 +592,13 @@ class _SeveralSeries extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final lines = math.max(
-            _captionLines(context, template, caption, constraints),
-            _captionLines(context, words.latest, caption, constraints),
+            measures.lines(context, template, caption, constraints.maxWidth),
+            measures.lines(
+              context,
+              words.latest,
+              caption,
+              constraints.maxWidth,
+            ),
           );
           return SizedBox(
             height: lines * lineHeight,
@@ -529,20 +620,6 @@ class _SeveralSeries extends StatelessWidget {
         final n = series.length;
         final width = constraints.maxWidth;
         final across = (width - (n - 1) * ChartMetrics.factGap) / n;
-        final base = DefaultTextStyle.of(context).style;
-        final direction = Directionality.of(context);
-        double measure(String text, TextStyle style) {
-          final painter = TextPainter(
-            text: TextSpan(text: text, style: base.merge(style)),
-            textScaler: scaler,
-            textDirection: direction,
-            maxLines: 1,
-          )..layout();
-          final textWidth = painter.width;
-          painter.dispose();
-          return textWidth;
-        }
-
         // Folded by the names and the widest values any day could show,
         // never by the day read: rest and reading fold alike.
         final markRoom =
@@ -552,8 +629,8 @@ class _SeveralSeries extends StatelessWidget {
           final value = _holdsValue(s.data)
               ? words.value(_widestValue(s.data))
               : '—';
-          return measure(value, valueStyle) <= across &&
-              markRoom + measure(s.name, caption) <= across;
+          return measures.width(context, value, valueStyle) <= across &&
+              markRoom + measures.width(context, s.name, caption) <= across;
         });
         final cellWidth = fits ? across : (width - ChartMetrics.factGap) / 2;
         return Wrap(
