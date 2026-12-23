@@ -157,7 +157,7 @@ The app's own twelve formats (`shortcut_editor_page.dart`) are always written wi
 
 **What is blanked before the search.** Every date on the line, so a year is never a weight and `13.12.2026 92.5kg (06.12.2026: 93.1kg)` does not lend a second day's digits. And what the note does not show as text: on a line that holds `%%`, `~~` or a backtick, the spans `MarkdownInlineGrammar.tokenize` marks as comment, struck or code — never a scanner of its own — so `~~93.5kg~~ 92.5kg` reads 92.5.
 
-**A number** is `CheckNumbers.numberSource` and `CheckNumbers.parse` (U): `92.5` and `92,5` alike, no sign (§9).
+**A number** is `CheckNumbers.numberSource` and `CheckNumbers.parse` (U): `92.5` and `92,5` alike, no sign (§9) — since §17 (DX, DY) a chart reads a sign and a leading full stop around it.
 
 **Label mode** is the checks' (`calendar-checks-roadmap.md` §4.5), on the blanked line: the label then `:` `=` `-` `–` or white space then a number, or a number, optional white space, then the label — `92.5kg`, `:92.5 kg`, `kg: 92.5`.
 
@@ -278,7 +278,7 @@ Every line of §5 re-read against `main..HEAD`; the gate green on the branch's h
 
 ## 9. Deferred
 
-- A negative number (the grammar has no sign).
+- Closed by §17 (DX), as it stood before: a negative number (the grammar has no sign).
 - A value by time of day: a series' resolution is the day (§4.5).
 - Other sources (counters, the money ledger, the calendar) and other kinds (bars, scatter): R, S and T leave each a place; none is designed.
 - Notes per series (I), a second axis or a normalised view (J), the latest value on the Charts list (N), pinch and pan (O), planned values (W).
@@ -290,7 +290,7 @@ Every line of §5 re-read against `main..HEAD`; the gate green on the branch's h
 - The note's text is decoded (base64 + gzip) on the calling isolate inside `ContentChunkDao`, before the chart's read picks its runner. §8's measurement found no frame of its own for it on a 306 K note, so the hop into the DAO (§5 forbids a second copy of the text) stays unbuilt.
 - `ChartService.create` reads `maxCharts` against its own cache, so a pull that merges charts in the same window can take the table past 50 live rows until the apply hook reloads (the twin does the same; the cost is a list of 51).
 - Closed by §16, as it stood before: the pattern matcher's speed on a large note is still only reasoned: the large fixture reads by a label, not a pattern. Measured on the emulator, a debug build: `charts_large/08_large_pattern` opens the 306 K note's pattern chart with a slowest build frame of 149 ms, against 201 ms for the label chart's open in `07_large`.
-- `.5kg` reads as 5: a number begins with a digit, as in the checks' grammar, which §5 keeps unforked. It goes with the negative number.
+- Closed by §17 (DY), as it stood before: `.5kg` reads as 5: a number begins with a digit, as in the checks' grammar, which §5 keeps unforked. It goes with the negative number.
 - Closed by §11 (BU), as it stood before: `13.12.26` — dots and a two-digit year — is no date; `13/12/26` and `13.12.2026` are (§4.3). A dotted triple is also how a version and a set are written; if German and Romanian short dates are wanted, read it only where it opens a line (`NoteChartDates._dayFirstAt`). Asked in §10.
 - Closed by §16 (DP), as it stood before: a note under `ChartMetrics.isolateThresholdChars` (65,536) read by a label is scanned on the calling isolate in one piece — some 17 ms for 60 K characters on the desktop in the final review's probe. Lower the threshold or slice the scan if a phone shows a hitch on opening a chart.
 - A `RepaintBoundary` around the readout: unmeasured, so not added.
@@ -659,14 +659,14 @@ The owner, as the last update before the chart branches merge: "negative number 
 
 | | Decision | Not taken |
 | --- | --- | --- |
-| DX | **A minus glued to a number is its sign, in a chart only**: `-` or `−`, directly before the number, and not directly after a letter, a digit, a closing bracket or a date. In pattern mode the sign is judged inside the captured text alone: a minus the pattern captured counts. Closes §9's first item. | The checks reading a sign too: a check's verdict is kept behaviour (§5), a chart's value is read again each time. A spaced minus as a sign: it is a list's bullet and a separator. An en dash as a sign. |
-| DY | **A number may begin with its decimal mark** (the owner): `.5` and `,5` are 0.5, where the mark does not directly follow a letter, a digit or another mark; what follows a leading mark is always decimals (`.500` is 0.5). U stands for the rest: `92.500` is 92500. | The mark after a letter: `approx.5kg` is five. A lone `.ddd` as a thousands group: no group can lead. |
+| DX | **A minus glued to a number is its sign, in a chart only, where it opens**: `-` or `−`, directly before the number, at the line's start, after a space, or after `(` `[` `{` `:` `=` `|` — emphasis marks before it skipped, and a blanked date or hidden text never an opening. In pattern mode the sign is judged inside the captured text alone: a minus the pattern captured counts. Closes §9's first item. | The checks reading a sign too: a check's verdict is kept behaviour (§5), a chart's value is read again each time. A spaced minus as a sign: it is a list's bullet and a separator. An en dash as a sign. A list of what may not stand before it, as first built: `20%-30%` read −30 and `~~80~~-85kg` read −85 (S17a's review). |
+| DY | **A number may begin with a full stop** (the owner): `.5` is 0.5 where the stop opens as a sign does, or follows a sign; what follows it is always decimals (`.500` is 0.5). U stands for the rest: `92.500` is 92500. A goal's field, a whole text, takes either mark first. | A leading comma: it is what separates a list — `80kg (x5),85kg (x3)` read 0.85 (S17a's review). The stop after a letter: `approx.5kg` is five. A lone `.ddd` as a thousands group: no group can lead. |
 | DZ | **A goal takes a sign**, typed as a value is. Supersedes AT's "no sign". | — |
 | EA | **Below zero the axis and the bars mirror what they do above it**: where nothing drawn is above zero the axis stops at zero at the top (BO's floor, turned over; a chart of zeros keeps its span), and `bars.md` L62 is built — a bar below zero hangs from the baseline, rounded at its far end, and the dense form keeps per column the value farthest from zero. | A symmetric pad over an all-negative chart: a line named "0.5" over values that never reach zero. |
 | EB | **A chart may hold reference lines: the chart's own list, each a number and an optional name of the person's, drawn in one neutral ink.** Four values share one axis, so a level belongs to the axis. | On a value: it would take the value's ink and need the value to have an identity (DM: it has none) — a value's own line is its goal. Both: two places to add one thing. |
 | EC | **The goal stays exactly as it is** — its key, its row, its flag, "To goal", the readout and the sentence. It was always optional; a line is now the way to mark a level that is no destination, so nothing forces the word or the fact. | The goal as a kind of line, or migrated into the list: every stored goal's bytes would move, the first charts build would drop or refuse it, and its fact needs the tie to a value a list entry cannot hold. A switch that hides "To goal". |
 | ED | **Stored as a look: `"lines"` on the chart, absent when there is none; it never moves `v`** (CS's rule, DN's reading of §4.1: a line changes nothing that is read, folded or counted — a build without it draws the same chart less its annotations). The first charts build draws such a chart without its lines, and a real edit or a rename there drops them; every build from this merge on keeps them. | `v` 3: every chart with a line "made by a newer version" on a phone not yet updated, where the only action is a delete that syncs. Inside a value's object: EB. |
-| EE | **A line can never cost the chart, and an entry's `type` is the only gate.** An entry without `type` is a level line; an entry with a `type` is a later build's — kept, written back, not drawn; anything else is damage and is dropped. A later kind is a new `type`; what an untyped entry means never changes. | Refusing the chart over a line (the goal's rule): a whole definition lost to an annotation. Dropping what is not read. A `v` per kind of line. |
+| EE | **A line can never cost the chart, and an entry's `type` is the only gate.** An entry without `type` is a level line; an entry with a `type` is a later build's — kept, written back, not drawn; anything else is damage and is dropped. A later kind is a new `type`; what an untyped entry means never changes, and the order between kinds means nothing — a write puts kept entries behind the read ones. | Refusing the chart over a line (the goal's rule): a whole definition lost to an annotation. Dropping what is not read. A `v` per kind of line. |
 | EF | **The lines are one unit of a save** (DM's tenth), and the entries this build does not read are always the stored ones. | A merge per line, or an id per line: DM's reason; an id can be added later as an entry's own key. |
 | EG | **Six lines; a name of at most 32 characters, optional — a line without one is known by its number; the number typed as a goal is (DX to DZ) and under 1e15 in size; two lines at one number are two lines.** | A required name: a held Done for "just a line at 2,000". Refusing duplicates: a message for a harmless case. Four, as the values: a pressure chart already wants four. No cap: the plot's legibility is the bound. |
 | EH | **A line joins the axis as a goal does**: taken into the fit when within `goalReachSpans` of the values — measured from the values alone, never from a goal or another line — and otherwise out of reach, above or below. Bars the same. | Always fitted: L5's reason, six times. Never fitted: a line just past the values would vanish. Reach from the stretched axis: lines would chain it outward. |
@@ -685,9 +685,9 @@ The checks' number (`CheckNumbers.numberSource`, U) is the one body; the chart c
 | Reads | Text |
 | --- | --- |
 | −5 | `-5kg`, `-5 kg`, `−5kg`, `kg -5`, `kg: -5`, `kg:-5`, `kg = -5`, `(-5kg)`, a table's cell, `**-5kg**` |
-| 5 | `- 5 kg` (a bullet, a spaced dash), `kg - 5`, `kg-5`, `x-5kg`, `3-5kg`, `)-5kg`, `kg –5` (an en dash), `13.12.2026-5kg` |
-| 0.5 | `.5kg`, `,5kg`, `kg .5`, `kg: ,5`, `.500kg`; `-.5kg` is −0.5; `-0kg` is 0, never −0 |
-| as before | `approx.5kg` 5, `0.500kg` 500, `92.500kg` 92500, `kg 1,2,3` 1.2, `80kg x 5, 85kg x 3` 80 and 85 |
+| 5 | `- 5 kg` (a bullet, a spaced dash), `kg - 5`, `kg-5`, `x-5kg`, `3-5kg`, `)-5kg`, `kg –5` (an en dash), `13.12.2026-5kg`, `**13.12.2026**-5kg`, `~~80~~-5kg`; `20%-30%` is 20 and 30 |
+| 0.5 | `.5kg`, `kg .5`, `kg: .5`, `(.5kg)`, `**.5kg**`, `.500kg`; `-.5kg` is −0.5; `-0kg` is 0, never −0 |
+| as before | `,5kg` and `approx.5kg` 5, `80kg (x5),85kg (x3)` 80 and 85, `0.500kg` 500, `92.500kg` 92500, `kg 1,2,3` 1.2, `80kg x 5, 85kg x 3` 80 and 85 |
 
 A pattern `t (-?\d+)` reads −5 on `t -5`; `(\d+)` reads 5 on `-5`; `-\d+` with no group reads −5 on `x-5`. No payload key and no version moves: a goal below zero was never refused by the codec.
 
@@ -695,7 +695,7 @@ A pattern `t (-?\d+)` reads −5 on `t -5`; `(\d+)` reads 5 on `-5`; `-\d+` with
 
 **The model** (`lib/models/saved_chart.dart`) — `final class ChartReferenceLine extends Equatable`: `name` (`String`, `''` for none), `at` (`num`, finite, under `ChartLimits.valueMaxMagnitude` in size), `unread` (`Map<String, Object?>`, the entry's keys this build does not read). `const ChartReferenceLine({this.name = '', required this.at, this.unread = const {}})`; `copyWith({String? name, num? at})` carries `unread`; `props` `[name, at, unread]`. `SavedChart.lines` (`List<ChartReferenceLine>`, default `const []`, unmodifiable as decoded) after `series` in the constructor, `copyWith(lines:)` and `props`. The entries this build does not read live in `SavedChart.unread['lines']` (a frozen list), so every path that already carries `unread` — both sheets' drafts, `copyWith`, `landOn`, a restore — carries them with no new field.
 
-**`landOn`** — `lines: listEquals(lines, from.lines) ? stored.lines : lines`; `unread` as today (the stored chart's), so kept entries are never the draft's. The field count in `saved_chart_test.dart` moves by one.
+**`landOn`** — `lines: listEquals(lines, from.lines) ? stored.lines : lines`; `unread` as today (the stored chart's), so a later build's entries are never the draft's. An untyped line kept past the cap is part of the lines' unit and goes with whichever side's lines are written: with the stored chart's it was lost, or written twice, when the other phone moved the cut (S17b's review). The field count in `saved_chart_test.dart` moves by one.
 
 **The payload** — `"lines"` is written after `"series"` and before the kept keys, only when a line or a kept entry exists:
 
@@ -712,7 +712,7 @@ Decode, entry by entry, in stored order — nothing here throws `_Unreadable`:
 | Stored | Read as |
 | --- | --- |
 | `lines` absent or `null` | none |
-| `lines` not a list; an entry that is no object; a `type` that is no string | damage: dropped, not kept |
+| `lines` not a list; an entry that is no object; a `type` that is neither a string nor `null` (`null` is no type) | damage: dropped, not kept |
 | an entry with a string `type` | kept whole (`_frozen`; one holding a number past a double's reach is dropped, DN) |
 | no `type`, `at` a finite number within the bound | a line: `name` through `_viewOnly<String>(…, '')`, any other key to its `unread` |
 | no `type`, `at` absent, no number, not finite or past the bound | damage: dropped |
@@ -780,7 +780,7 @@ Encode then decode is stable: read lines first, kept entries after, the same spl
 
 - The checks: `test/utils/calendar_check_numbers_test.dart` and the pattern suite green with no edit to them; a check's number has no sign and begins with a digit.
 - A chart whose notes hold no minus glued to a number and no leading mark reads what it read; one with nothing below zero keeps every axis number and pixel.
-- A chart without lines: its payload's bytes, its goldens, its sentence, its facts and its plot's height, bit for bit — but for two goal labels that overlapped (EK).
+- A chart without lines: its payload's bytes, its goldens, its sentence, its facts and its plot's height, bit for bit — but for two goal labels that overlapped (EK), and for a chart whose goals stood on every gridline: it said "No values in this range" over its values and now draws them (an axis is empty when it holds no value, not when it holds no gridline).
 - The goal: its key, the value sheet's row, the flag, the date row's arrow, "To goal", the readout's caption, the spoken goal.
 - `payloadVersion`, `writtenVersion`, §4.1's refusal list: no line refuses a chart.
 - An entry this build does not read is never dropped by a save, a rename, a reorder or a restore here.
@@ -806,6 +806,9 @@ Each: one `implementer`, then one `reviewer` on its commit. One `design-reviewer
 - The first charts build drops a chart's lines on an edit or a rename (ED).
 - EF's cost, as §16.4's: a line removed on the other phone while the setup stood open comes back when the list is edited here.
 - A goal whose label yields to an earlier value's goal shows its number in the sentence only.
+- A value switched from a label to a pattern is seeded with the checks' pattern, which reads no sign and no leading stop: `-5kg` becomes 5 until the pattern is edited. A seed of the chart's own needs a rule for a separator's minus.
+- A label on the plot's bottom edge can touch the date row's out-of-reach goal at text scale 2.0, as a gridline's "0" already could.
+- While a chart loads or its read failed the key shows and the plot's spoken label is the title alone, as for a goal.
 
 ### 17.7 The look
 

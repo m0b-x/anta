@@ -33,7 +33,7 @@ L1–L57 are in `plot.md`, `pages.md`, `sheets.md`, `dates.md` and `timeframe.md
 
 **The lead's readings of three of them** (`docs/note-charts-roadmap.md` §14 DH), which the rest of this spec is read under:
 
-- **L62 is not built.** No value is below zero (§9's negative number): bars only rise, the axis is `[0, hi]`, and the dense form keeps a column's highest value.
+- **L62 is built** since the record's §17 (EA): a value below zero hangs from the baseline, and the dense form keeps per column the value farthest from zero.
 - **L76 is BB's rule.** A bucket's row opens the note its value is credited to (`ChartSeriesReading.sources`): the last reading's, but for Highest and Lowest the reading that holds the extreme.
 - **L77 is overturned.** The sentence of a bucketed chart takes `chartSpokenLatestBucket` in place of `chartSpokenLatest`: the bucket's spoken name after a comma, with no preposition, so one key serves a week and a month in three languages.
 
