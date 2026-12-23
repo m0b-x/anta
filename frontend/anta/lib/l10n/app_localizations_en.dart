@@ -4591,6 +4591,21 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get chartReferenceLines => 'Reference lines';
+
+  @override
+  String get chartReferenceAdd => 'Add line';
+
+  @override
+  String get chartReferenceLine => 'Reference line';
+
+  @override
+  String get chartReferenceNumberHint => 'Number';
+
+  @override
+  String get chartReferenceNeedsNumber => 'Enter a number first';
+
+  @override
   String chartSpokenReference(String name, String value) {
     return '$name: line at $value.';
   }

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart' show DateFormat, NumberFormat;
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -16,7 +16,7 @@ import '../l10n/app_localizations.dart';
 import '../models/chart_preview.dart';
 import '../models/saved_chart.dart';
 import '../utils/calendar_check_pattern.dart';
-import '../utils/note_chart_numbers.dart';
+import '../utils/chart_number_entry.dart';
 import 'automation_id.dart';
 import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
 import 'charts/chart_words.dart' show ChartNumbers, chartPatternProblemText;
@@ -134,9 +134,7 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   /// cache keeps their own patterns, never a chart's prefixes (§4.4).
   CheckPatternProblem? _problem;
 
-  /// The goal as the field first showed it: while it reads the same, Done
-  /// hands back the stored goal exactly, never a rounded copy of it.
-  late final String _goalShownAtOpen;
+  late final ChartNumberEntry _goalEntry;
 
   /// The draft as the sheet opened, its text trimmed: Done on an untouched
   /// value hands back the value itself, so the setup is not made dirty.
@@ -181,11 +179,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
       // The goal is written in the locale the sheet opens in, so its first
       // look waits for the context.
       _opened = true;
-      _goal.text = _goalText(
+      _goalEntry = ChartNumberEntry(
         widget.initial?.goal,
         AppLocalizations.of(context)!.localeName,
       );
-      _goalShownAtOpen = _goal.text;
+      _goal.text = _goalEntry.shownAtOpen;
       _goal.addListener(_changed);
       _openedAs = _draft;
       if (_answerHere() case final answer?) {
@@ -223,45 +221,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     return 0;
   }
 
-  /// A stored goal as the field shows it: the app's number format in the
-  /// sheet's locale — its decimal mark, at most two decimals, never an
-  /// exponent — which the field reads back as the same number (U). Rounded
-  /// first, as [ChartNumbers] does, so a goal that shows as nothing opens as
-  /// `0` and never as `-0`.
-  static String _goalText(num? goal, String locale) {
-    if (goal == null || !goal.isFinite) return '';
-    final rounded = double.parse(
-      goal.toStringAsFixed(ChartMetrics.valueDecimals),
-    );
-    return (NumberFormat.decimalPattern(locale)
-          ..maximumFractionDigits = ChartMetrics.valueDecimals)
-        .format(rounded == 0 ? 0 : rounded);
-  }
+  /// Null for an empty field and for text that reads as no number;
+  /// [_goalReadable] tells the two apart.
+  num? get _goalValue => _goalEntry.read(_goal.text);
 
-  /// The goal field read as a value in a note is (U, DZ): `10,000` is ten
-  /// thousand, `92,5` and `92.5` are 92.5, `-5` is below zero. Null for an
-  /// empty field, and for text that reads as no finite number — which holds
-  /// Done rather than being dropped while its digits show.
-  num? get _goalValue {
-    final text = _goal.text.trim();
-    if (text == _goalShownAtOpen) return widget.initial?.goal;
-    final value = NoteChartNumbers.parse(text);
-    if (value == null || !value.isFinite) return null;
-    if (value is int) {
-      return value.abs() < ChartMetrics.goalWholeLimit
-          ? value
-          : value.toDouble();
-    }
-    return value == value.truncateToDouble() &&
-            value.abs() < ChartMetrics.goalWholeLimit
-        ? value.toInt()
-        : value;
-  }
-
-  bool get _goalReadable =>
-      _goal.text.trim().isEmpty ||
-      _goal.text.trim() == _goalShownAtOpen ||
-      _goalValue != null;
+  bool get _goalReadable => _goal.text.trim().isEmpty || _goalValue != null;
 
   /// A label is matched as a word, so the white space around it is no part
   /// of it; a pattern is the owner's expression to the character.
@@ -585,12 +549,9 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         glyph: Icons.flag_outlined,
                         controller: _goal,
                         hint: l10n.chartGoal,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          signed: true,
-                          decimal: true,
-                        ),
+                        keyboardType: ChartNumberEntry.keyboardType,
                         autocorrect: false,
-                        inputFormatters: [_goalFormatter],
+                        inputFormatters: [ChartNumberEntry.formatter],
                         textInputAction: TextInputAction.done,
                         identifier: SemanticsIds.chartValueGoal,
                       ),
@@ -612,24 +573,6 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     );
   }
 }
-
-/// Keeps a goal to digits, the two marks a number is written with and the
-/// minus that may lead it (DZ): a change that would leave anything else is
-/// refused whole. The length is capped here and not by the row, whose cap
-/// would count the minus and refuse it in front of a number already at
-/// [ChartMetrics.goalMaxLength].
-final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction((
-  oldValue,
-  newValue,
-) {
-  final shape = _goalShape.firstMatch(newValue.text);
-  if (shape == null) return oldValue;
-  return LengthLimitingTextInputFormatter(
-    ChartMetrics.goalMaxLength + shape.group(1)!.length,
-  ).formatEditUpdate(oldValue, newValue);
-});
-
-final RegExp _goalShape = RegExp(r'^([\-\u2212]?)[\d.,]*$');
 
 /// Refuses a change to the leave-out phrases that would leave more of them
 /// than [ChartLimits.maxSkipPhrases], one past

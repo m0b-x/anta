@@ -18,6 +18,7 @@ import 'package:anta/models/note_metadata.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/widgets/chart_dates_sheet.dart';
+import 'package:anta/widgets/chart_line_sheet.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/widgets/chart_setup_sheet.dart';
 import 'package:anta/widgets/chart_timeframe_sheet.dart';
@@ -27,6 +28,7 @@ import 'package:anta/widgets/charts/chart_words.dart'
 import 'package:anta/widgets/form_rows.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import 'support/chart_line_robot.dart';
 import 'support/layout_errors.dart';
 import 'support/text_cuts.dart';
 
@@ -678,6 +680,208 @@ void main() {
       expect(find.byType(ChartValueSheet), findsNothing);
       expect(find.text('Weight').evaluate(), isNotEmpty);
       expect(find.text('kg'), findsOneWidget);
+    });
+  });
+
+  group('reference lines (§17.3)', () {
+    // Not const: two lines at one number are two objects, as decoded ones
+    // are.
+    ChartReferenceLine line(
+      String name,
+      num at, {
+      Map<String, Object?> unread = const {},
+    }) => ChartReferenceLine(name: name, at: at, unread: unread);
+
+    FormPickerRow rowOf(WidgetTester tester, int i) =>
+        tester.widget<FormPickerRow>(
+          find.ancestor(
+            of: byId(SemanticsIds.chartSetupLine(i)),
+            matching: find.byType(FormPickerRow),
+          ),
+        );
+
+    testWidgets('the section stands between Values and the options, and is '
+        'the label and Add line for a chart without one', (tester) async {
+      await open(tester, initial: _stored);
+      final add = byId(SemanticsIds.chartSetupAddLine);
+      expect(find.text('REFERENCE LINES'), findsOneWidget);
+      expect(byId(SemanticsIds.chartSetupLine(0)), findsNothing);
+      expect(
+        tester.getRect(add).top,
+        greaterThan(
+          tester.getRect(byId(SemanticsIds.chartSetupAddValue)).bottom,
+        ),
+      );
+      expect(
+        tester.getRect(add).bottom,
+        lessThan(tester.getRect(byId(SemanticsIds.chartSetupKind)).top),
+      );
+    });
+
+    testWidgets('Add line opens an empty sheet, once on a double tap, and its '
+        'line is saved', (tester) async {
+      final outcome = await open(tester, initial: _stored);
+      final robot = ChartLineRobot(tester);
+      final add = byId(SemanticsIds.chartSetupAddLine);
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(robot.sheet, findsOneWidget);
+      expect(tester.widget<ChartLineSheet>(robot.sheet).initial, isNull);
+
+      await robot.typeName('Start');
+      await robot.typeNumber('95');
+      await robot.done();
+      expect(rowOf(tester, 0).label, 'Start');
+      expect(rowOf(tester, 0).value, '95');
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result, _stored.copyWith(lines: [line('Start', 95)]));
+    });
+
+    testWidgets('lines are listed as added; one without a name is known by '
+        'its number, said once', (tester) async {
+      await open(
+        tester,
+        initial: _stored.copyWith(
+          lines: [line('Low', 80), line('', -2000.5), line('High', 100)],
+        ),
+      );
+      expect(
+        [
+          for (var i = 0; i < 3; i++)
+            (rowOf(tester, i).label, rowOf(tester, i).value),
+        ],
+        [('Low', '80'), ('−2,000.5', null), ('High', '100')],
+      );
+    });
+
+    testWidgets('a row opens its line; the edit replaces it in place, with '
+        'what this build does not read', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: SavedChart(
+          id: _stored.id,
+          name: _stored.name,
+          source: _stored.source,
+          series: _stored.series,
+          createdAt: _stored.createdAt,
+          lines: [
+            line('Start', 95, unread: {'dash': 'long'}),
+            line('End', 80),
+          ],
+          unread: {
+            'lines': [
+              {'type': 'band'},
+            ],
+          },
+        ),
+      );
+      final robot = ChartLineRobot(tester);
+      await tap(tester, byId(SemanticsIds.chartSetupLine(0)));
+      expect(robot.nameText, 'Start');
+      expect(robot.numberText, '95');
+      await robot.typeNumber('96.5');
+      await robot.done();
+      expect(rowOf(tester, 0).value, '96.5');
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result!.lines, [
+        line('Start', 96.5, unread: {'dash': 'long'}),
+        line('End', 80),
+      ]);
+      expect(outcome.result!.unread, {
+        'lines': [
+          {'type': 'band'},
+        ],
+      });
+    });
+
+    testWidgets('two taps on a ✕ in one frame remove the one line tapped, of '
+        'two at one number, and move nothing above it', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: _stored.copyWith(
+          lines: [
+            line('', 95, unread: {'n': 1}),
+            line('', 95, unread: {'n': 2}),
+            line('', 95, unread: {'n': 3}),
+          ],
+        ),
+        // The whole form on screen: at the scroll's end a shorter form
+        // comes down by the row it lost, as Notes and Values do.
+        surface: const Size(412, 1600),
+      );
+      final remove = byId(SemanticsIds.chartSetupLineRemove(1));
+      final above = tester.getRect(byId(SemanticsIds.chartSetupLine(0)));
+      await tester.tap(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(byId(SemanticsIds.chartSetupLine(0))), above);
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(
+        [for (final line in outcome.result!.lines) line.unread['n']],
+        [1, 3],
+      );
+    });
+
+    testWidgets('Add line is disabled in place at ${ChartLimits.maxLines} and '
+        'back once one is removed', (tester) async {
+      await open(
+        tester,
+        initial: _stored.copyWith(
+          lines: [
+            for (var i = 0; i < ChartLimits.maxLines; i++) line('L$i', i),
+          ],
+        ),
+      );
+      expect(byId(SemanticsIds.chartSetupAddLine), findsOneWidget);
+      expect(onTapOf(tester, SemanticsIds.chartSetupAddLine), isNull);
+      await tap(tester, byId(SemanticsIds.chartSetupAddLine));
+      expect(find.byType(ChartLineSheet), findsNothing);
+      await tap(tester, byId(SemanticsIds.chartSetupLineRemove(0)));
+      expect(onTapOf(tester, SemanticsIds.chartSetupAddLine), isNotNull);
+    });
+
+    testWidgets('a sheet left or closed on an untouched line is not a change; '
+        'a new line is, and removing it is not', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: _stored.copyWith(lines: [line(' Start ', 92.555)]),
+      );
+      final robot = ChartLineRobot(tester);
+      await tap(tester, byId(SemanticsIds.chartSetupLine(0)));
+      await robot.done();
+      await tap(tester, byId(SemanticsIds.chartSetupLine(0)));
+      await robot.typeNumber('90');
+      await robot.close();
+      await tap(tester, byId(SemanticsIds.chartSetupAddLine));
+      await robot.typeNumber('80');
+      await robot.done();
+
+      await tester.tap(byId(SemanticsIds.chartSetupClose));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      await tap(tester, byId(SemanticsIds.chartSetupLineRemove(1)));
+      await tester.tap(byId(SemanticsIds.chartSetupClose));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('the name\'s focus is dropped before the sheet, and does not '
+        'come back when it closes', (tester) async {
+      await open(tester, initial: _stored, surface: const Size(360, 780));
+      nameField(tester).focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      await tap(tester, byId(SemanticsIds.chartSetupAddLine));
+      expect(nameField(tester).focusNode.hasFocus, isFalse);
+      await ChartLineRobot(tester).close();
+      expect(nameField(tester).focusNode.hasFocus, isFalse);
     });
   });
 
@@ -1418,6 +1622,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(textCuts(tester, sheet), isEmpty);
       handle.dispose();
+    });
+
+    testWidgets('de at 2.0 on 360 × 780: the reference lines overflow '
+        'nothing, and a long name gives way to its number', (tester) async {
+      const long = 'Gewicht am Anfang des Jahres 26';
+      final errors = await layoutErrorsDuring(() async {
+        await open(
+          tester,
+          initial: _stored.copyWith(
+            lines: const [
+              ChartReferenceLine(name: long, at: 95.25),
+              ChartReferenceLine(at: 80),
+            ],
+          ),
+          locale: const Locale('de'),
+          scale: 2.0,
+          surface: const Size(360, 780),
+        );
+        await tester.ensureVisible(byId(SemanticsIds.chartSetupAddLine));
+        await tester.pumpAndSettle();
+      });
+      expect(errors, isEmpty);
+      expect(
+        textCuts(tester, find.byType(ChartSetupSheet), except: {long}),
+        isEmpty,
+      );
     });
 
     testWidgets('at 2.0 on 360 × 780 a window in another year shows whole '

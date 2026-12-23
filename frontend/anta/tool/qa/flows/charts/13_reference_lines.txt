@@ -1,0 +1,49 @@
+# Reference lines (issue #18, record §17, S17c): Weight's setup gets a line
+# "Start" at 95 through its own sheet, Save, and the page draws it and names
+# it in the plot's sentence; then the page once more in de at 2.0.
+# - The key under the plot has no id and the plot's texts are excluded from
+#   semantics, so the line is read from the sentence ("Start: line at 95.").
+#   95 stands within the axis' reach of a year of Weight; the shots show
+#   where it is drawn.
+# - A new line's sheet opens on its name; the taps on its fields are there
+#   so that `type` never depends on that.
+# - Add line can stand under the first screen, so it is scrolled to, once
+#   the sheet is up (12_bars_and_buckets says why the wait comes first).
+# - The locale and the text scale are put back before the flow ends; the
+#   sentence is not read in de, where its words are the language's.
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+tap id:chart-row-qa-chart-weight --settle 700
+wait id:chart-plot --timeout 15
+expect "Weight, 1 year. Latest 92.5 on {{shortdate}}." --absent "line at" --timeout 15
+tap id:chart-edit --settle 700
+wait id:chart-setup-name
+scroll-to id:chart-setup-add-line
+tap id:chart-setup-add-line --settle 700
+wait id:chart-line-name
+tap id:chart-line-name
+type "Start"
+tap id:chart-line-number
+type "95"
+shot 13_line_sheet
+tap id:chart-line-done
+wait id:chart-line-done --gone
+wait id:chart-setup-line-0
+text id:chart-setup-line-0 --match Start
+text id:chart-setup-line-0 --match 95
+shot 13_setup_line
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+expect "Start: line at 95." --timeout 10
+shot 13_reference_line
+set locale=de
+set text-scale=2.0
+wait id:chart-plot
+shot 13_reference_line_de_200
+set text-scale=off
+set locale=system
+errors

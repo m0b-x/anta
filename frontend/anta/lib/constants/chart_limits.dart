@@ -80,4 +80,16 @@ abstract final class ChartLimits {
   /// values overflows or cancels the small ones beside it — a chart would
   /// draw and average numbers the note never held.
   static const double valueMaxMagnitude = 1e15;
+
+  /// The decimals a chart's number is rounded to wherever it is written,
+  /// and so where one typed in a sheet is shown to be read back (§4.9).
+  static const int valueDecimals = 2;
+
+  /// The characters a goal or a reference line's number is typed in: fifteen
+  /// digits stay under 2^53, so a whole one is always an exact int.
+  static const int goalMaxLength = 15;
+
+  /// 2^53: from here a double no longer holds every whole number, so a typed
+  /// number this large stays a double rather than becoming an int it is not.
+  static const double goalWholeLimit = 9007199254740992;
 }

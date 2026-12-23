@@ -18,6 +18,7 @@ import '../utils/note_chart_reader.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
 import 'chart_dates_sheet.dart';
+import 'chart_line_sheet.dart';
 import 'chart_timeframe_sheet.dart';
 import 'chart_value_sheet.dart';
 import 'charts/chart_words.dart'
@@ -50,8 +51,9 @@ typedef ChartCalendarAppearance = Future<CalendarAppearance> Function();
 
 /// The form a chart is made or changed in (`docs/note-charts-specs/sheets.md`
 /// §2, `dates.md` §2, `bars.md` §8): its name, the notes it reads, its
-/// values, whether it draws a line or bars and by day, week or month, the
-/// 7-day average, how its dates are written and the range it opens on.
+/// values, its reference lines, whether it draws a line or bars and by day,
+/// week or month, the 7-day average, how its dates are written and the range
+/// it opens on.
 ///
 /// Writes nothing and reads no note: it hands back the draft, and the notes'
 /// titles, the picker, a value's preview and the dates' counts come in
@@ -142,6 +144,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// it, and nothing else does.
   late String? _dates;
   late List<ChartSeries> _series;
+  late List<ChartReferenceLine> _lines;
   late ChartKind _kind;
   late ChartBucket _bucket;
 
@@ -203,6 +206,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _noteIds = List.of(source.noteIds);
     _dates = source.dates;
     _series = List.of(base.series);
+    _lines = List.of(base.lines);
     _kind = base.kind;
     _bucket = base.bucket;
     _average = base.average;
@@ -239,6 +243,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     average: _average,
     later: _later,
     series: List.unmodifiable(_series),
+    lines: List.unmodifiable(_lines),
   );
 
   bool get _isDirty => _buildDraft() != _initialDraft;
@@ -361,6 +366,38 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final index = _series.indexWhere((each) => identical(each, series));
     if (index < 0) return;
     setState(() => _series.removeAt(index));
+  }
+
+  /// A line's sheet, as [_openValue] opens a value's.
+  Future<void> _openLine(int? index) async {
+    if (_sheetOpen) return;
+    _blur();
+    _sheetOpen = true;
+    final ChartReferenceLine? result;
+    try {
+      result = await ChartLineSheet.show(
+        context,
+        initial: index == null ? null : _lines[index],
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (result == null || !mounted) return;
+    setState(() {
+      if (index == null) {
+        if (_lines.length < ChartLimits.maxLines) _lines.add(result!);
+      } else {
+        _lines[index] = result!;
+      }
+    });
+  }
+
+  /// By the line itself, as [_removeValue]: two lines may stand at one
+  /// number, and only the one tapped goes.
+  void _removeLine(ChartReferenceLine line) {
+    final index = _lines.indexWhere((each) => identical(each, line));
+    if (index < 0) return;
+    setState(() => _lines.removeAt(index));
   }
 
   /// The Dates sheet on the chart's format, counted over its notes as they
@@ -706,6 +743,29 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     );
   }
 
+  /// A line without a name is known by its number, which then stands once,
+  /// as the label.
+  Widget _buildLine(AppLocalizations l10n, int i) {
+    final line = _lines[i];
+    final at = ChartNumbers(l10n.localeName).value(line.at);
+    final named = line.name.isNotEmpty;
+    return FormPickerRow(
+      glyph: Icons.horizontal_rule_rounded,
+      label: named ? line.name : at,
+      value: named ? at : null,
+      singleLine: true,
+      showChevron: false,
+      identifier: SemanticsIds.chartSetupLine(i),
+      onTap: () => _openLine(i),
+      trailingButton: FormTrailingButton(
+        icon: Icons.close_rounded,
+        tooltip: l10n.remove,
+        identifier: SemanticsIds.chartSetupLineRemove(i),
+        onPressed: () => _removeLine(line),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -830,6 +890,21 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         identifier: SemanticsIds.chartSetupAddValue,
                         onTap: _series.length < ChartLimits.maxSeries
                             ? () => _openValue(null)
+                            : null,
+                      ),
+                    ],
+                  ),
+                  FormSectionLabel(text: l10n.chartReferenceLines),
+                  FormRowGroup(
+                    children: [
+                      for (var i = 0; i < _lines.length; i++)
+                        _buildLine(l10n, i),
+                      FormActionRow(
+                        glyph: Icons.add_rounded,
+                        label: l10n.chartReferenceAdd,
+                        identifier: SemanticsIds.chartSetupAddLine,
+                        onTap: _lines.length < ChartLimits.maxLines
+                            ? () => _openLine(null)
                             : null,
                       ),
                     ],

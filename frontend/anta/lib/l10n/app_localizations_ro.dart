@@ -4672,6 +4672,21 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
+  String get chartReferenceLines => 'Linii de referință';
+
+  @override
+  String get chartReferenceAdd => 'Adaugă linie';
+
+  @override
+  String get chartReferenceLine => 'Linie de referință';
+
+  @override
+  String get chartReferenceNumberHint => 'Număr';
+
+  @override
+  String get chartReferenceNeedsNumber => 'Introdu mai întâi un număr';
+
+  @override
   String chartSpokenReference(String name, String value) {
     return '$name: linie la $value.';
   }

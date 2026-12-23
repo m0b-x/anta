@@ -329,15 +329,10 @@ abstract final class ChartMetrics {
 
   /// A value as the sheets write it — the preview's readings, a stored goal:
   /// the app's number format keeps at most two decimals (§4.9).
-  static const int valueDecimals = 2;
+  static const int valueDecimals = ChartLimits.valueDecimals;
 
-  /// What a goal can be typed to: fifteen digits stay under 2^53, so a
-  /// whole goal is always an exact int.
-  static const int goalMaxLength = 15;
-
-  /// 2^53: from here a double no longer holds every whole number, so a goal
-  /// this large stays a double rather than becoming an int it is not.
-  static const double goalWholeLimit = 9007199254740992;
+  /// What a goal or a reference line can be typed to.
+  static const int goalMaxLength = ChartLimits.goalMaxLength;
 
   /// A colour swatch's target: the app's 48 dp, the four side by side with
   /// no gap.
