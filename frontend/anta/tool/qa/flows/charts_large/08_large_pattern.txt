@@ -1,0 +1,27 @@
+# The same 300,000-character note read by a pattern, `load (\d+[.,]\d)kg`
+# on the app's own matcher: the chart "Long log pattern" opens with today's
+# value in the plot's sentence, All time and 1Y swap the range, and the
+# newest Values row holds that value.
+# - `perf start` / `perf stop` bracket the open and the two chips: the
+#   frame line is the pattern read's evidence, beside 07_large's for the
+#   label read of the same note.
+# - The sentence is read from the range on (charts/02_create says why).
+tap id:nav-menu
+wait id:drawer-calendar
+scroll-to id:drawer-charts --in id:drawer-list
+tap id:drawer-charts
+wait id:charts-title
+perf start
+tap id:chart-row-qa-chart-long-log-pattern --settle 700
+wait id:chart-plot --timeout 30
+expect "1 year. Latest 76.7 on {{shortdate}}." --timeout 30
+shot 08_opened
+tap id:chart-range-all
+expect "All time. Latest 76.7" --timeout 10
+tap id:chart-range-1y
+expect "1 year. Latest 76.7" --timeout 10
+perf stop
+scroll-to id:chart-value-{{epochday}} --in id:chart-body
+text id:chart-value-{{epochday}} --match '76\.7'
+shot 08_values
+errors
