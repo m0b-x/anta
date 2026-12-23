@@ -602,7 +602,7 @@ By design, and each can read as a fault on the phone: a weekly or monthly chart 
 
 ## 16. A clean-up pass (issue #16, 2026-12-23)
 
-**Status: IN PROGRESS.** Branch `feature/16-chart-cleanup`, stacked on `feature/14-chart-buckets-bars`. Nothing built yet.
+**Status: IN PROGRESS.** Branch `feature/16-chart-cleanup`, stacked on `feature/14-chart-buckets-bars`. S16a `e0ba5b52` and S16b `15f9f796` are built and each read by one `reviewer`; the whole suite on S16b's tree is **25,145 passing, 21 skipped**. Their findings wait for the fix pass; S16c and S16d are still to build.
 
 The owner, on the lead's list of what the feature still owed: "Please fix the tech debt and performance, use fable for harder decisions." DM to DW are the lead's readings.
 
@@ -632,12 +632,13 @@ The large QA fixture gains a chart read by a pattern, so §9's "only reasoned" i
 
 | Slice | What |
 | --- | --- |
-| S16a — the store | DM, DN, DV; the codec as a part (DW) |
+| S16a — the store | DM, DN, DV |
 | S16b — the read | DO, DP, DQ; the read pass in its own file (DW) |
 | S16c — the page | DR, DS, DT, DU |
-| S16d — structure and the fixture | DW's geometry parts and `ChartLimits`; the pattern chart in `charts_large` |
+| the fix pass | what the three reviews found |
+| S16d — structure and the fixture | DW's parts — the codec, the geometry, the read pass — and `ChartLimits`, moved last so that nothing but lines moves; the pattern chart in `charts_large` |
 
-Each: one `implementer`, then one `reviewer` on its commit; the reviews' findings are answered in one fix pass after S16d, then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+S16a to S16c: one `implementer`, then one `reviewer` on its commit, their findings answered in the one fix pass. S16d's moves are checked by the gate and a count of the lines moved. Then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
 
 ### 16.4 Deferred
 
