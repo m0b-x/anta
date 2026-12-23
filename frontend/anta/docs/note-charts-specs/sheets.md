@@ -45,9 +45,9 @@ VALUES
 | Name | `FormTitleRow` | leading: a `rowLeadingSize` 40 circle in `secondaryContainer` with `Icons.show_chart_rounded` (`glyphSize` 22, `onSecondaryContainer`), excluded from semantics; hint `chartNameHint`; `maxLength` `kSavedListNameMaxLength`; autofocus on a new chart opened from the list; opened from a note it holds the note's title cut to the limit by whole characters, selected |
 | Section labels | `FormSectionLabel` | `notes`, `values` |
 | A note | `FormPickerRow(glyph: Icons.description_outlined, label: title, showChevron: false, trailingButton: FormTrailingButton(Icons.close_rounded, tooltip: remove))` | a read row, `onTap: null` (§4.8 names add and remove only); a missing note: label `chartNoteNotFound` in `onSurfaceVariant`; one whose text has not arrived: its title with `caption: chartNotAvailableYet`; one the resolver has not named yet, or failed to: label `chartNotAvailableYet` in `onSurfaceVariant`; a title clamps at `ChartMetrics.noteTitleMaxLines` 2 with an ellipsis |
-| Add note | `FormActionRow(Icons.add_rounded, chartAddNote)` | the picker; disabled in place at `ChartMetrics.maxNotes` 8 |
+| Add note | `FormActionRow(Icons.add_rounded, chartAddNote)` | the picker; disabled in place at `ChartLimits.maxNotes` 8 |
 | A value | `FormPickerRow(glyph: Icons.show_chart_rounded, glyphColor: the slot's ink, label: name, value: the label or the pattern, showChevron: false, trailingButton: … close_rounded, remove)` | the row's tap opens the value's sheet; the value is one line, ellipsis |
-| Add value | `FormActionRow(Icons.add_rounded, chartAddValue)` | a value's sheet for a new value; disabled in place at `ChartMetrics.maxSeries` 4 |
+| Add value | `FormActionRow(Icons.add_rounded, chartAddValue)` | a value's sheet for a new value; disabled in place at `ChartLimits.maxSeries` 4 |
 | 7-day average | `FormSwitchRow(glyph: Icons.ssid_chart_rounded, label: chartAverage)` | the smooth line, beside the value rows' zigzag (`timeline_rounded` drew too faint to read) |
 | Dates | since §11 of the record a `FormPickerRow` that opens the Dates sheet — `dates.md` §2; the date-order menu this row was is gone | |
 | Opening range | `FormMenuRow(glyph: Icons.history_rounded, label: chartOpensOn, value: …)` | items the five `chartRangeSpoken…`; the row's value is the chip's short form |

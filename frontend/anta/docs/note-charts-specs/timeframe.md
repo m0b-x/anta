@@ -45,7 +45,7 @@ Weight                                   ✎   ⋮         bar 48
 
 **Taps**: a preset chip as today (clears the cursor, sends `ChartRangeChanged`). The label calls `_openTimeframe()`: a `_sheetOpen` guard against a double tap, then `ChartTimeframeSheet.show(context, initial: <the window shown as a ChartSpan>, appearance: _appearance)`. A span answer sends `ChartRangeChanged(custom, span)` and clears the cursor; `null` changes nothing. ◄ and ► send the stepped span (S11's `ChartSpan.stepped`) as a custom range and clear the cursor. A step from a preset makes the label selected and the presets outlined (CD).
 
-**Calendar appearance**: the page reads `SettingsService.getCalendarAppearance()` once in `initState` (the week start and the picker's look), never after a sheet opens. If the label is tapped before it is read, the sheet waits for that one read.
+**Calendar appearance**: the page reads `SettingsService.getCalendarAppearance()` as it opens and again each time it is back in front (the week start and the picker's look; the record's §16 DT), never as a sheet opens. A re-read that fails keeps the look read before. If the label is tapped before a read lands, the sheet waits for that one read.
 
 **Measured** (the line; the card's top = 48 bar + chips + line + 8):
 

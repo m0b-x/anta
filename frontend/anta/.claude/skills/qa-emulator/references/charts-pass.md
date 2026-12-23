@@ -3,8 +3,8 @@
 Reference, not rules — the two saved suites of the note charts (issue #2, `docs/note-charts-roadmap.md`), as first run green on 2026-12-14 on `emulator-5556`.
 
 ```
-$q pass charts -d emulator-5556         # 12 flows, a fresh charts.json seed before each: ≈ 145 s
-$q pass charts_large -d emulator-5556   # 2 flows over a 306,000-character note: 07 ≈ 40 s; 08 not yet timed
+$q pass charts -d emulator-5556         # 12 flows, a fresh charts.json seed before each: ≈ 190 s
+$q pass charts_large -d emulator-5556   # 2 flows over a 306,000-character note: ≈ 31 s (07 ≈ 15 s, 08 ≈ 9 s)
 ```
 
 ## The fixtures
@@ -17,7 +17,7 @@ $q pass charts_large -d emulator-5556   # 2 flows over a 306,000-character note:
 
 `00_list` the drawer's Charts row and the list · `01_chart` Weight's page: chips, a read day, Values, a row opens the note · `02_create` a chart made from the list, its value's preview · `03_owner_line` the owner's line reads as one point a line (the preview's five newest rows, the missed day absent, "335 values") · `04_edit_delete` the row menu: rename, move, delete, the empty list · `05_doors` the Chart action in the editor's menu and in the row sheet · `06_page_edit` the page's Edit and its goal. `charts_large/07_large` brackets the open, the five chips and two cursor drags with `perf start` / `perf stop`; `charts_large/08_large_pattern` brackets the pattern chart's open and the All time and 1Y chips, then reads 76.7 in the newest Values row.
 
-`08_dates` (issue #4) a chart's setup → the Dates sheet: a premade row's count, `dd.MM.yyyy` chosen and Done, then Custom with `ddMMyyyy` (its problem, Done held) and `dd-MM-yyyy`. Ids: `chart-setup-dates`, `chart-setup-hint`, `chart-dates-any`, `chart-dates-premade-<0…6>`, `chart-dates-custom`, `chart-dates-custom-field`, `chart-dates-custom-example`, `chart-dates-done`, `chart-dates-close`, `chart-value-skip`. Both suites green on `6286f044` on 2026-12-14: 8 of 8 and 1 of 1, `qa errors` clean; `07_large`'s `perf` line 2 ms at p50, 6 ms at p95.
+`08_dates` (issue #4) a chart's setup → the Dates sheet: a premade row's count, `dd.MM.yyyy` chosen and Done, then Custom with `ddMMyyyy` (its problem, Done held) and `dd-MM-yyyy`. Ids: `chart-setup-dates`, `chart-setup-hint`, `chart-dates-any`, `chart-dates-premade-<0…6>`, `chart-dates-custom`, `chart-dates-custom-field`, `chart-dates-custom-example`, `chart-dates-done`, `chart-dates-close`, `chart-value-skip`. Both suites green on `6286f044` on 2026-12-14: 8 of 8 and 1 of 1, `qa errors` clean; `07_large`'s `perf` line 2 ms at p50, 6 ms at p95. On `2defa6ee` on 2026-12-23 (issue #16, a debug build): 12 of 12 and 2 of 2; `07_large` 175 frames over 5,890 ms, build p50 4.0 / p90 6.6 / max 201 ms; `08_large_pattern` — the pattern's first measurement — 30 frames over 1,663 ms, build p50 3.9 / p90 47.6 / max 149 ms.
 
 `09_timeframe` (issue #6) Weight on 1M, ◄ then ►, the window line's label → the Timeframe sheet → Last month and Done; then the setup's Opens on → Custom… → This year, Save, and the page opens on that year. Windows are matched by the shape of the label's spoken words ("Timeframe, from …", "Timeframe, November 2026", "Opens on, 2026"), never by a date. Ids: `chart-window-previous`, `chart-window-next`, `chart-range-custom`, `chart-timeframe-<this-week…last-year>`, `chart-timeframe-done`, `chart-timeframe-close`, `chart-timeframe-from`, `chart-timeframe-to`, `chart-setup-range`, `chart-setup-range-custom`. Written 2026-12-14 and not yet run on a device.
 
