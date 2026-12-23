@@ -929,10 +929,188 @@ void main() {
     });
   });
 
+  group('Type and Group by (bars.md §8)', () {
+    String valueOf(WidgetTester tester, String id) => tester
+        .widget<FormPickerRow>(
+          find.ancestor(of: byId(id), matching: find.byType(FormPickerRow)),
+        )
+        .value!;
+
+    FormSwitchRow average(WidgetTester tester) => tester.widget<FormSwitchRow>(
+      find.ancestor(
+        of: byId(SemanticsIds.chartSetupAverage),
+        matching: find.byType(FormSwitchRow),
+      ),
+    );
+
+    testWidgets('the first two options, above the average, Line and Day for '
+        'a chart that never chose (L71)', (tester) async {
+      await open(tester, initial: _stored);
+      final kind = byId(SemanticsIds.chartSetupKind);
+      await tester.ensureVisible(kind);
+      await tester.pumpAndSettle();
+      expect(valueOf(tester, SemanticsIds.chartSetupKind), 'Line');
+      expect(valueOf(tester, SemanticsIds.chartSetupBucket), 'Day');
+      final ids = [
+        SemanticsIds.chartSetupKind,
+        SemanticsIds.chartSetupBucket,
+        SemanticsIds.chartSetupAverage,
+        SemanticsIds.chartSetupDates,
+        SemanticsIds.chartSetupRange,
+        SemanticsIds.chartSetupLater,
+      ];
+      final rects = [for (final id in ids) tester.getRect(byId(id))];
+      for (var i = 1; i < rects.length; i++) {
+        expect(
+          rects[i].top,
+          moreOrLessEquals(rects[i - 1].bottom, epsilon: 1),
+          reason: '${ids[i]} under ${ids[i - 1]}',
+        );
+      }
+      // The first row of its own group, under the values' Add value.
+      expect(
+        rects.first.top,
+        greaterThan(
+          tester.getRect(byId(SemanticsIds.chartSetupAddValue)).bottom,
+        ),
+      );
+      expect(rects[0].height, 48);
+      expect(rects[1].height, 48);
+    });
+
+    for (final (label, id, changed, back) in const [
+      ('Type', SemanticsIds.chartSetupKind, 'Bars', 'Line'),
+      ('Group by', SemanticsIds.chartSetupBucket, 'Week', 'Day'),
+    ]) {
+      testWidgets('$label changed marks the form dirty, and changed back '
+          'leaves it clean', (tester) async {
+        final outcome = await open(tester, initial: _stored);
+        await pick(tester, id, changed);
+        await tap(tester, byId(SemanticsIds.chartSetupClose));
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('Keep editing').last);
+        await tester.pumpAndSettle();
+        expect(outcome.returned, isFalse);
+
+        await pick(tester, id, back);
+        await tap(tester, byId(SemanticsIds.chartSetupClose));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(outcome.returned, isTrue);
+        expect(outcome.result, isNull);
+      });
+    }
+
+    testWidgets('both menus list their choices in order by id, and the '
+        'choices are saved', (tester) async {
+      final outcome = await open(tester, initial: _stored);
+      await tap(tester, byId(SemanticsIds.chartSetupKind));
+      final kinds = [
+        for (final kind in ChartKind.values)
+          tester.getRect(byId(SemanticsIds.chartSetupKindItem(kind.name))).top,
+      ];
+      expect(kinds, orderedEquals([...kinds]..sort()));
+      await tester.tap(byId(SemanticsIds.chartSetupKindItem('bar')));
+      await tester.pumpAndSettle();
+      expect(valueOf(tester, SemanticsIds.chartSetupKind), 'Bars');
+
+      await tap(tester, byId(SemanticsIds.chartSetupBucket));
+      final buckets = [
+        for (final bucket in ChartBucket.values)
+          tester
+              .getRect(byId(SemanticsIds.chartSetupBucketItem(bucket.name)))
+              .top,
+      ];
+      expect(buckets, orderedEquals([...buckets]..sort()));
+      await tester.tap(byId(SemanticsIds.chartSetupBucketItem('month')));
+      await tester.pumpAndSettle();
+      expect(valueOf(tester, SemanticsIds.chartSetupBucket), 'Month');
+
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(
+        outcome.result,
+        _stored.copyWith(kind: ChartKind.bar, bucket: ChartBucket.month),
+      );
+    });
+
+    testWidgets('a week or a month shows the average off and disabled in '
+        'place; the choice is kept, saved, and back on with Day (L72)', (
+      tester,
+    ) async {
+      final outcome = await open(tester, initial: _stored);
+      expect(average(tester).value, isTrue);
+      final height = tester.getSize(byId(SemanticsIds.chartSetupAverage));
+
+      await tap(tester, byId(SemanticsIds.chartSetupBucket));
+      await tester.tap(byId(SemanticsIds.chartSetupBucketItem('week')));
+      await tester.pumpAndSettle();
+      expect(average(tester).value, isFalse);
+      expect(average(tester).onChanged, isNull);
+      expect(tester.getSize(byId(SemanticsIds.chartSetupAverage)), height);
+      // A tap on a disabled switch writes nothing.
+      await tap(tester, byId(SemanticsIds.chartSetupAverage));
+      expect(average(tester).value, isFalse);
+
+      await tap(tester, byId(SemanticsIds.chartSetupBucket));
+      await tester.tap(byId(SemanticsIds.chartSetupBucketItem('day')));
+      await tester.pumpAndSettle();
+      expect(average(tester).value, isTrue);
+      expect(average(tester).onChanged, isNotNull);
+
+      await tap(tester, byId(SemanticsIds.chartSetupBucket));
+      await tester.tap(byId(SemanticsIds.chartSetupBucketItem('month')));
+      await tester.pumpAndSettle();
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(
+        outcome.result,
+        _stored.copyWith(bucket: ChartBucket.month),
+        reason: 'the average is saved as chosen',
+      );
+    });
+
+    testWidgets('a chart grouped by week opens with the switch off; a chart '
+        'stored without the average keeps it off with Day', (tester) async {
+      await open(tester, initial: _stored.copyWith(bucket: ChartBucket.week));
+      expect(valueOf(tester, SemanticsIds.chartSetupBucket), 'Week');
+      expect(average(tester).value, isFalse);
+      expect(average(tester).onChanged, isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open(
+        tester,
+        initial: _stored.copyWith(bucket: ChartBucket.week, average: false),
+      );
+      await tap(tester, byId(SemanticsIds.chartSetupBucket));
+      await tester.tap(byId(SemanticsIds.chartSetupBucketItem('day')));
+      await tester.pumpAndSettle();
+      expect(average(tester).value, isFalse);
+      expect(average(tester).onChanged, isNotNull);
+    });
+
+    testWidgets('a value\'s sheet names the fold by the chart\'s bucket as '
+        'the setup holds it', (tester) async {
+      await open(tester, initial: _stored);
+      for (final (id, label) in [
+        ('day', 'Several on one day'),
+        ('week', 'Several in one week'),
+        ('month', 'Several in one month'),
+      ]) {
+        await tap(tester, byId(SemanticsIds.chartSetupBucket));
+        await tester.tap(byId(SemanticsIds.chartSetupBucketItem(id)));
+        await tester.pumpAndSettle();
+        await tap(tester, byId(SemanticsIds.chartSetupValue(0)));
+        expect(find.byType(ChartValueSheet), findsOneWidget);
+        expect(find.text(label), findsOneWidget, reason: id);
+        await tester.tap(byId(SemanticsIds.chartValueClose));
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
   group('Dates (dates.md §2)', () {
     testWidgets('the row shows Any date and each example, at one height, '
         'and the rows under it stay put', (tester) async {
-      await open(tester, initial: _stored);
+      // Tall enough that the Dates sheet's Custom row is on the surface.
+      await open(tester, initial: _stored, surface: const Size(800, 1000));
       expect(datesValue(tester), 'Any date');
       final height = tester.getSize(byId(SemanticsIds.chartSetupDates)).height;
       // Opens on stands right under the Dates row (dates.md §8).
@@ -1338,6 +1516,48 @@ void main() {
         }
         expect(
           heights.values.toSet(),
+          hasLength(1),
+          reason: '${locale.languageCode}: $heights',
+        );
+      }
+    });
+
+    testWidgets('at 2.0 on 360 × 780 Type and Group by show each choice '
+        'whole, at one height, in en, de and ro (§14)', (tester) async {
+      for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+        final heights = <String, List<double>>{};
+        for (final (kind, bucket) in [
+          for (final kind in ChartKind.values)
+            for (final bucket in ChartBucket.values) (kind, bucket),
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          final errors = await layoutErrorsDuring(() async {
+            await open(
+              tester,
+              initial: _stored.copyWith(kind: kind, bucket: bucket),
+              locale: locale,
+              scale: 2.0,
+              surface: const Size(360, 780),
+            );
+          });
+          final reason = '${locale.languageCode} ${kind.name} ${bucket.name}';
+          expect(errors, isEmpty, reason: reason);
+          final sizes = <double>[];
+          for (final id in [
+            SemanticsIds.chartSetupKind,
+            SemanticsIds.chartSetupBucket,
+            SemanticsIds.chartSetupAverage,
+          ]) {
+            final row = byId(id);
+            await tester.ensureVisible(row);
+            await tester.pumpAndSettle();
+            expect(textCuts(tester, row), isEmpty, reason: '$reason $id');
+            sizes.add(tester.getSize(row).height);
+          }
+          heights[reason] = sizes;
+        }
+        expect(
+          {for (final sizes in heights.values) sizes.join(' ')},
           hasLength(1),
           reason: '${locale.languageCode}: $heights',
         );

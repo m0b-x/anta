@@ -1,0 +1,549 @@
+part of 'series_plot_geometry.dart';
+
+/// A bar chart's marks (`bars.md` §2): the measured bars, the later ones as
+/// dashed outlines, and the lines that stand over every series' bars — the
+/// goal and, on daily bars, the 7-day average, each with its casing (L66).
+/// Where a bar would be narrower than [ChartMetrics.barMinWidth], [bars]
+/// holds the dense form instead (DD, L67).
+final class SeriesPlotBars extends SeriesPlotMarks {
+  SeriesPlotBars._({
+    required super.series,
+    required super.goal,
+    required super.firstIndex,
+    required super.endIndex,
+    required super.days,
+    required this.bars,
+    required this.dense,
+    required this.stroked,
+    required this.later,
+    required this.average,
+    required this.barRects,
+    required this.laterRects,
+    required this.vertices,
+    required this.laterVertices,
+    required this.averageVertices,
+    super.goalY,
+  }) : super._();
+
+  /// The measured bars, one rounded rectangle each from the baseline up; in
+  /// the dense form, the columns' outline to fill — or, of several series,
+  /// the line through them ([stroked]).
+  final Path bars;
+
+  /// Whether [bars] is the dense form (DD).
+  final bool dense;
+
+  /// Whether [bars] is a line to stroke rather than an area to fill: the
+  /// dense form of two to four series, where filled columns would hide
+  /// every series behind the first (L67).
+  final bool stroked;
+
+  /// The later bars' dashed outlines (L63), or the dense form's later line
+  /// (L68); dashes laid out here, never per frame.
+  final Path later;
+
+  /// The 7-day average through the measured days' slot centres; empty
+  /// without it.
+  final Path average;
+
+  /// Each measured bar's left, top, right and bottom in turn, and each
+  /// later bar's: what the widths and the bound on bars are checked against.
+  final Float32List barRects;
+  final Float32List laterRects;
+
+  /// The dense form's columns, x and y in turn — a column's centre and its
+  /// highest value — and its later columns' (with the last measured column
+  /// first where there is one); the average's vertices.
+  final Float32List vertices;
+  final Float32List laterVertices;
+  final Float32List averageVertices;
+
+  /// Whether [bars] holds anything to draw.
+  bool get hasBars => barRects.isNotEmpty || vertices.isNotEmpty;
+
+  /// Whether [later] holds anything to draw.
+  bool get hasLater => laterRects.isNotEmpty || laterVertices.length >= 4;
+
+  /// Whether [average] holds anything to draw.
+  bool get hasAverage => averageVertices.length >= 4;
+}
+
+/// [SeriesPlotGeometry.bar]'s body.
+SeriesPlotGeometry _barGeometry({
+  required List<SeriesPlotSeries> series,
+  required SeriesAxisFit fit,
+  required int startDay,
+  required int endDay,
+  required Size size,
+  required bool average,
+  required ChartBucket bucket,
+  required int weekStart,
+  required double devicePixelRatio,
+}) {
+  final grid = Path();
+  final gridYs = <double>[];
+  final frame = SeriesPlotGeometry._(
+    size: size,
+    startDay: startDay,
+    endDay: endDay,
+    fit: fit,
+    average: average,
+    devicePixelRatio: devicePixelRatio,
+    grid: grid,
+    gridYs: const [],
+    marks: const [],
+    bucket: bucket,
+    weekStart: weekStart,
+    slotted: true,
+  );
+  if (fit.isEmpty || series.isEmpty) return frame;
+  final gridHeight = frame.snapWidth(ChartMetrics.gridLineWidth);
+  for (final tick in fit.ticks) {
+    final top = frame.snap(frame.yOf(tick) - gridHeight / 2);
+    // Zero's line is the baseline (L61); its label stays.
+    if (tick != 0) grid.addRect(Rect.fromLTWH(0, top, size.width, gridHeight));
+    gridYs.add(top + gridHeight / 2);
+  }
+  final baselineHeight = frame.snapWidth(ChartMetrics.baselineWidth);
+  final baselineTop = frame.snap(frame.yOf(0) - baselineHeight / 2);
+  final baseline = Path()
+    ..addRect(Rect.fromLTWH(0, baselineTop, size.width, baselineHeight));
+  final zeroY = baselineTop + baselineHeight / 2;
+
+  // One width for every bar (`bars.md` §3): rounded once to whole device
+  // pixels, so no bar is a pixel wider than its neighbour. Where the share
+  // gives less than the least width, bars of the least width stand while
+  // their group leaves [ChartMetrics.barGroupMinGap] of the slot: bars
+  // before lines.
+  final count = series.length;
+  final raw = math.min(
+    ChartMetrics.barMaxWidth,
+    (frame.slotWidth * ChartMetrics.barGroupShare -
+            (count - 1) * ChartMetrics.barInnerGap) /
+        count,
+  );
+  final shared = raw >= ChartMetrics.barMinWidth;
+  final dense =
+      !shared &&
+      !(count * ChartMetrics.barMinWidth +
+              (count - 1) * ChartMetrics.barInnerGap <=
+          frame.slotWidth - ChartMetrics.barGroupMinGap);
+  final width = dense
+      ? 0.0
+      : math.max(
+              1.0,
+              ((shared ? raw : ChartMetrics.barMinWidth) * devicePixelRatio)
+                  .roundToDouble(),
+            ) /
+            devicePixelRatio;
+  final group = dense
+      ? 0.0
+      : count * width + (count - 1) * ChartMetrics.barInnerGap;
+
+  final marks = <SeriesPlotBars>[
+    for (var index = 0; index < count; index++)
+      _barsOf(
+        frame,
+        series[index],
+        place: index,
+        window: fit.windows[index],
+        goalPlace: fit.goals[index],
+        zeroY: zeroY,
+        width: width,
+        group: group,
+        filled: count == 1,
+      ),
+  ];
+  return SeriesPlotGeometry._(
+    size: size,
+    startDay: startDay,
+    endDay: endDay,
+    fit: fit,
+    average: average,
+    devicePixelRatio: devicePixelRatio,
+    grid: grid,
+    gridYs: gridYs,
+    marks: marks,
+    bucket: bucket,
+    weekStart: weekStart,
+    slotted: true,
+    baseline: baseline,
+    barGroupWidth: group,
+  );
+}
+
+/// One series' bars, standing [place]-th in each bucket's group (L60): a
+/// series keeps its place whether the others have a value there or not.
+/// A [width] of zero is the dense form, [filled] for a chart of one series.
+SeriesPlotBars _barsOf(
+  SeriesPlotGeometry geometry,
+  SeriesPlotSeries series, {
+  required int place,
+  required (int, int) window,
+  required SeriesGoalPlace goalPlace,
+  required double zeroY,
+  required double width,
+  required double group,
+  required bool filled,
+}) {
+  final (goalPath, goalY) = SeriesPlotGeometry._goalOf(
+    geometry,
+    series,
+    goalPlace,
+  );
+  final (from, to) = window;
+  final data = series.data;
+  final bars = Path();
+  final later = Path();
+  final averagePath = Path();
+  final days = <int>[];
+  final barRects = <double>[];
+  final laterRects = <double>[];
+  final vertices = <double>[];
+  final laterVertices = <double>[];
+  final averageVertices = <double>[];
+  // A value that is not a finite number is no value: no bar, no day for the
+  // cursor.
+  for (var i = from; i < to; i++) {
+    if (data.values[i].isFinite) days.add(data.days[i]);
+  }
+
+  if (width > 0) {
+    for (var i = from; i < to; i++) {
+      final value = data.values[i];
+      // A zero has no length to stand; the baseline's snapped centre is no
+      // test of it, since it may stand half a pixel off zero's y.
+      if (!value.isFinite || !(value > 0)) continue;
+      final top = math.min(geometry.yOf(value), zeroY);
+      final left = geometry.snap(
+        geometry.xOf(data.days[i]) -
+            group / 2 +
+            place * (width + ChartMetrics.barInnerGap),
+      );
+      final right = left + width;
+      if (i < data.laterFrom) {
+        final corner = Radius.circular(
+          math.min(
+            ChartMetrics.barCornerRadius,
+            math.min(width / 2, zeroY - top),
+          ),
+        );
+        bars.addRRect(
+          RRect.fromLTRBAndCorners(
+            left,
+            top,
+            right,
+            zeroY,
+            topLeft: corner,
+            topRight: corner,
+          ),
+        );
+        barRects.addAll([left, top, right, zeroY]);
+      } else {
+        _laterBar(later, left, top, right, zeroY);
+        laterRects.addAll([left, top, right, zeroY]);
+      }
+    }
+  } else {
+    _denseOf(
+      geometry,
+      data,
+      from: from,
+      to: to,
+      zeroY: zeroY,
+      filled: filled,
+      into: bars,
+      later: later,
+      vertices: vertices,
+      laterVertices: laterVertices,
+    );
+  }
+
+  if (geometry.average) {
+    _averageOf(geometry, data, from, to, averagePath, averageVertices);
+  }
+
+  return SeriesPlotBars._(
+    series: series,
+    goal: goalPath,
+    goalY: goalY,
+    firstIndex: from,
+    endIndex: to,
+    days: Int32List.fromList(days),
+    bars: bars,
+    dense: width <= 0,
+    stroked: width <= 0 && !filled,
+    later: later,
+    average: averagePath,
+    barRects: Float32List.fromList(barRects),
+    laterRects: Float32List.fromList(laterRects),
+    vertices: Float32List.fromList(vertices),
+    laterVertices: Float32List.fromList(laterVertices),
+    averageVertices: Float32List.fromList(averageVertices),
+  );
+}
+
+/// A later bar's dashed outline (L63): inset by half the stroke so its
+/// outer edge is the bar's, no bottom edge — the baseline closes it — and
+/// the dash phase starting on the baseline at the leading side. Narrower
+/// than [ChartMetrics.laterBarMinHollow], one dashed stroke up its centre.
+void _laterBar(Path into, double left, double top, double right, double zeroY) {
+  const half = ChartMetrics.laterBarStroke / 2;
+  if (right - left < ChartMetrics.laterBarMinHollow) {
+    final x = left + (right - left) / 2;
+    _dashAlong(
+      into,
+      [x, zeroY, x, top],
+      ChartMetrics.bridgeDash,
+      ChartMetrics.bridgeDashGap,
+    );
+    return;
+  }
+  final inner = math.min(top + half, zeroY);
+  _dashAlong(
+    into,
+    [
+      left + half,
+      zeroY,
+      left + half,
+      inner,
+      right - half,
+      inner,
+      right - half,
+      zeroY,
+    ],
+    ChartMetrics.bridgeDash,
+    ChartMetrics.bridgeDashGap,
+  );
+}
+
+/// The dense form (DD, L67): per plot column — one logical pixel — the
+/// highest value of the days whose slot centre falls in it, one walk of the
+/// window. One series fills its columns from the baseline as one outline
+/// per run; an empty column between two filled ones takes the lower of
+/// their heights, so a missing day never shows as a seam that comes and
+/// goes with where it lands. Several draw a line through the columns' tops.
+/// Both break where the series is split (L4). The later columns are the
+/// later line's (L68), from the last measured column on.
+void _denseOf(
+  SeriesPlotGeometry geometry,
+  ChartSeriesData data, {
+  required int from,
+  required int to,
+  required double zeroY,
+  required bool filled,
+  required Path into,
+  required Path later,
+  required List<double> vertices,
+  required List<double> laterVertices,
+}) {
+  final split = math.max(from, math.min(to, data.laterFrom));
+  final spacing = seriesGapSpacing(data);
+  int? runEnd;
+  double? previousX;
+  double? previousY;
+  int? previousDay;
+
+  void column(int column, double value, int firstDay, int lastDay) {
+    final y = geometry.yOf(value);
+    final x = column + 0.5;
+    final splits =
+        previousX != null &&
+        firstDay - previousDay! > spacing &&
+        x - previousX! >= ChartMetrics.gapMinWidth;
+    if (filled) {
+      if (runEnd != null && !splits) {
+        if (runEnd! < column) {
+          // y grows downwards: the lower height is the larger y.
+          final bridge = math.max(previousY!, y);
+          into
+            ..lineTo(runEnd!.toDouble(), bridge)
+            ..lineTo(column.toDouble(), bridge);
+        }
+        into.lineTo(column.toDouble(), y);
+      } else {
+        if (runEnd != null) {
+          into
+            ..lineTo(runEnd!.toDouble(), zeroY)
+            ..close();
+        }
+        into
+          ..moveTo(column.toDouble(), zeroY)
+          ..lineTo(column.toDouble(), y);
+      }
+      into.lineTo(column + 1.0, y);
+      runEnd = column + 1;
+    } else {
+      if (previousX == null || splits) {
+        into.moveTo(x, y);
+      } else {
+        into.lineTo(x, y);
+      }
+    }
+    previousX = x;
+    previousY = y;
+    previousDay = lastDay;
+    vertices.addAll([x, y]);
+  }
+
+  _columns(geometry, data, from, split, column);
+  if (filled && runEnd != null) {
+    into
+      ..lineTo(runEnd!.toDouble(), zeroY)
+      ..close();
+  }
+
+  if (vertices.isNotEmpty) {
+    laterVertices.addAll([
+      vertices[vertices.length - 2],
+      vertices[vertices.length - 1],
+    ]);
+  }
+  _columns(geometry, data, split, to, (column, value, _, _) {
+    laterVertices.addAll([column + 0.5, geometry.yOf(value)]);
+  });
+  // A lone later column, with no measured one before it, draws nothing.
+  if (laterVertices.length >= 4) {
+    _dashAlong(
+      later,
+      laterVertices,
+      ChartMetrics.bridgeDash,
+      ChartMetrics.bridgeDashGap,
+    );
+  } else {
+    laterVertices.clear();
+  }
+}
+
+/// Walks `data[from, to)` once and hands [emit] each plot column that holds
+/// a finite value: the column, its highest value, and its first and last
+/// day.
+void _columns(
+  SeriesPlotGeometry geometry,
+  ChartSeriesData data,
+  int from,
+  int to,
+  void Function(int column, double value, int firstDay, int lastDay) emit,
+) {
+  int? current;
+  var highest = 0.0;
+  var firstDay = 0;
+  var lastDay = 0;
+  for (var i = from; i < to; i++) {
+    final value = data.values[i];
+    if (!value.isFinite) continue;
+    final day = data.days[i];
+    final column = geometry.xOf(day).floor();
+    if (column != current) {
+      if (current != null) emit(current, highest, firstDay, lastDay);
+      current = column;
+      highest = value;
+      firstDay = day;
+    } else if (value > highest) {
+      highest = value;
+    }
+    lastDay = day;
+  }
+  if (current != null) emit(current, highest, firstDay, lastDay);
+}
+
+/// The 7-day average over daily bars (DB): through the slot centres of the
+/// measured days, split where the series is (L4) — no bridge, since the
+/// bars already show the stretch is empty — and bounded per column as a
+/// line's runs are (§4.7 rule 2). None after today (CK).
+void _averageOf(
+  SeriesPlotGeometry geometry,
+  ChartSeriesData data,
+  int from,
+  int to,
+  Path into,
+  List<double> out,
+) {
+  final end = math.max(from, math.min(to, data.laterFrom));
+  final plotted = <int>[
+    for (var i = from; i < end; i++)
+      if (data.average[i].isFinite) i,
+  ];
+  final spacing = seriesGapSpacing(data);
+  var runStart = 0;
+  for (var p = 1; p <= plotted.length; p++) {
+    final splits =
+        p < plotted.length &&
+        data.days[plotted[p]] - data.days[plotted[p - 1]] > spacing &&
+        geometry.xOf(data.days[plotted[p]]) -
+                geometry.xOf(data.days[plotted[p - 1]]) >=
+            ChartMetrics.gapMinWidth;
+    if (p < plotted.length && !splits) continue;
+    final count = p - runStart;
+    if (count >= 2) {
+      final xs = Float64List(count);
+      final ys = Float64List(count);
+      for (var k = 0; k < count; k++) {
+        final i = plotted[runStart + k];
+        xs[k] = geometry.xOf(data.days[i]);
+        ys[k] = geometry.yOf(data.average[i]);
+      }
+      final run = SeriesPlotGeometry._vertices(xs, ys);
+      into.moveTo(run[0], run[1]);
+      for (var k = 2; k < run.length; k += 2) {
+        into.lineTo(run[k], run[k + 1]);
+      }
+      out.addAll(run);
+    }
+    runStart = p;
+  }
+}
+
+/// [day]'s bucket counted from the epoch's: the day itself, its week (a
+/// week starting on [weekStart]) or its month — integer maths, so the
+/// cursor's paint finds a slot without a `DateTime`.
+int _bucketIndex(int day, ChartBucket bucket, int weekStart) =>
+    switch (bucket) {
+      ChartBucket.day => day,
+      ChartBucket.week => _floorDiv(
+        chartBucketStart(day, ChartBucket.week, weekStart: weekStart),
+        DateTime.daysPerWeek,
+      ),
+      ChartBucket.month => _monthIndexOf(day),
+    };
+
+/// The first day of the bucket [_bucketIndex] numbers [index].
+int _bucketFirstDay(int index, ChartBucket bucket, int weekStart) {
+  switch (bucket) {
+    case ChartBucket.day:
+      return index;
+    case ChartBucket.week:
+      // A week's first day is the epoch day whose weekday is [weekStart];
+      // day 0 was a Thursday.
+      return index * DateTime.daysPerWeek +
+          (weekStart - DateTime.thursday) % DateTime.daysPerWeek;
+    case ChartBucket.month:
+      return chartDayOfDate(
+        DateTime.utc(
+          _floorDiv(index, DateTime.monthsPerYear),
+          index % DateTime.monthsPerYear + 1,
+        ),
+      );
+  }
+}
+
+/// The month of [day] as `year × 12 + month − 1`: the civil date from the
+/// epoch day (Howard Hinnant's `civil_from_days`), without a `DateTime`.
+int _monthIndexOf(int day) {
+  const daysPerEra = 146097;
+  final z = day + 719468;
+  final era = _floorDiv(z, daysPerEra);
+  final dayOfEra = z - era * daysPerEra;
+  final yearOfEra =
+      (dayOfEra - dayOfEra ~/ 1460 + dayOfEra ~/ 36524 - dayOfEra ~/ 146096) ~/
+      365;
+  final dayOfYear =
+      dayOfEra - (365 * yearOfEra + yearOfEra ~/ 4 - yearOfEra ~/ 100);
+  final shifted = (5 * dayOfYear + 2) ~/ 153;
+  final month = shifted < 10 ? shifted + 3 : shifted - 9;
+  final year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
+  return year * DateTime.monthsPerYear + month - 1;
+}
+
+/// [a] divided by [b] > 0, rounded down: `~/` rounds towards zero.
+int _floorDiv(int a, int b) => (a - a % b) ~/ b;

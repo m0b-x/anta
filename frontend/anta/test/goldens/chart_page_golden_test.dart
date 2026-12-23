@@ -10,6 +10,7 @@ import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
+import 'package:anta/widgets/charts/series_plot.dart';
 
 import '../widgets/support/chart_page_robot.dart';
 import '../widgets/support/layout_errors.dart';
@@ -22,7 +23,8 @@ import 'support/golden_matrix.dart';
 /// page with four measurements: the facts' table, or a line per series
 /// where the table does not fit; and a window that runs four weeks past
 /// today, with values written ahead in a round and a square slot
-/// (record §13.2); and, in one cell, a chart of only values written ahead.
+/// (record §13.2); in one cell, a chart of only values written ahead; and
+/// in two, monthly and weekly bars (§14).
 void main() {
   late FakeChartBloc chartBloc;
   late FakeChartBloc seriesBloc;
@@ -46,6 +48,18 @@ void main() {
     range: ChartRange.all,
     series: const [ChartSeries(name: 'Weight', key: 'kg')],
   );
+  final monthly = weightChart(
+    id: 'c5',
+    name: 'Monthly',
+  ).copyWith(kind: ChartKind.bar, bucket: ChartBucket.month);
+  final weekly = planned.copyWith(
+    id: 'c6',
+    name: 'Weekly',
+    range: ChartRange.m3,
+    kind: ChartKind.bar,
+    bucket: ChartBucket.week,
+  );
+  final weeklyYear = weekly.copyWith(id: 'c7', range: ChartRange.y1);
 
   /// A plan with nothing measured yet: three weeks a day from the day after
   /// tomorrow, then three days further apart.
@@ -96,7 +110,14 @@ void main() {
     onlyLaterBloc = FakeChartBloc(
       readyOf(onlyLater, chartDataOf([onlyLaterData])),
     );
-    service = FakeChartService([chart, measurements, planned, onlyLater]);
+    service = FakeChartService([
+      chart,
+      measurements,
+      planned,
+      onlyLater,
+      monthly,
+      weekly,
+    ]);
     charts = ChartsBloc(service: service, resolve: () => service)
       ..add(const ChartsOpened());
     await pumpEventQueue();
@@ -221,5 +242,102 @@ void main() {
 
     expect(errors, isEmpty);
     await expectGolden('chart_page_only_later', onlyLaterCell);
+  });
+
+  // Bars over buckets (record §14, `bars.md` §13), in the plain phone and
+  // the hardest cell: a year of weigh-ins as monthly bars under the goal,
+  // and two series as weekly bars over three months — each readout naming
+  // its bucket, Values by year. Built on the real zone and closed in `tearDown`, as the blocs above.
+  late FakeChartBloc monthlyBloc;
+  late FakeChartBloc weeklyBloc;
+  late FakeChartBloc weeklyYearBloc;
+  setUp(() {
+    monthlyBloc = FakeChartBloc(
+      readyOf(monthly, chartDataOf([weightYear()], bucket: ChartBucket.month)),
+    );
+    weeklyBloc = FakeChartBloc(
+      readyOf(
+        weekly,
+        chartDataOf([
+          weightYear(),
+          weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23, skip: 0.45),
+        ], bucket: ChartBucket.week),
+      ),
+    );
+    weeklyYearBloc = FakeChartBloc(
+      readyOf(
+        weeklyYear,
+        chartDataOf([
+          weightYear(),
+          weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23, skip: 0.45),
+        ], bucket: ChartBucket.week),
+      ),
+    );
+  });
+  tearDown(() async {
+    await monthlyBloc.close();
+    await weeklyBloc.close();
+    await weeklyYearBloc.close();
+  });
+  for (final cell in goldenCells.take(2)) {
+    for (final (surface, bucketChart, bloc) in [
+      ('chart_page_bars_month', monthly, () => monthlyBloc),
+      ('chart_page_bars_week', weekly, () => weeklyBloc),
+    ]) {
+      testWidgets('chart page, ${bucketChart.bucket.name}ly bars, '
+          '${cell.label}', (tester) async {
+        setGoldenSurface(tester, cell);
+        final errors = await layoutErrorsDuring(() async {
+          await tester.pumpWidget(
+            goldenPushedApp(
+              cell,
+              page: ChartPage.forTesting(
+                chart: bucketChart,
+                chartBloc: bloc(),
+                chartsBloc: charts,
+                flow: FakeChartSetupFlow(),
+                openNote: (_, _) async => true,
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+        });
+
+        expect(errors, isEmpty);
+        await expectGolden(surface, cell);
+      });
+    }
+  }
+
+  // Two series by week with the New-Year week read, in the hardest cell:
+  // its name whole on the caption's lines, clear of the close button, in a
+  // card as tall as at rest (bars.md §5).
+  final readCell = goldenCells[1];
+  testWidgets('chart page, weekly bars, the New-Year week read, '
+      '${readCell.label}', (tester) async {
+    setGoldenSurface(tester, readCell);
+    final errors = await layoutErrorsDuring(() async {
+      await tester.pumpWidget(
+        goldenPushedApp(
+          readCell,
+          page: ChartPage.forTesting(
+            chart: weeklyYear,
+            chartBloc: weeklyYearBloc,
+            chartsBloc: charts,
+            flow: FakeChartSetupFlow(),
+            openNote: (_, _) async => true,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      tester.widget<SeriesPlot>(find.byType(SeriesPlot)).cursor.value =
+          chartDayOfDate(DateTime.utc(2025, 12, 29));
+      await tester.pump();
+    });
+
+    expect(errors, isEmpty);
+    await expectGolden('chart_page_bars_week_read', readCell);
   });
 }

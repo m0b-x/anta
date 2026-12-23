@@ -21,6 +21,7 @@ import '../utils/calendar_check_pattern.dart';
 import '../utils/lru_cache.dart';
 import '../utils/note_chart_date_format.dart';
 import '../utils/note_chart_reader.dart';
+import 'settings_service.dart';
 
 /// Where a chart's read computes and what it waits on between its slices —
 /// injected so a suite reads inline, with no isolate and no timer
@@ -89,14 +90,19 @@ class ChartDataService {
     required ChartReadScheduler scheduler,
     required DateTime Function() clock,
     required this.debounce,
+    Future<int> Function() weekStart = _calendarWeekStart,
   }) : _repository = repository,
        _scheduler = scheduler,
        _clock = clock,
+       _weekStart = weekStart,
        _readings = LruCache(maxSize: ChartMetrics.readingCacheSize);
 
   final NoteRepository _repository;
   final ChartReadScheduler _scheduler;
   final DateTime Function() _clock;
+
+  /// The weekday the calendar's weeks start on, a `DateTime` weekday.
+  final Future<int> Function() _weekStart;
 
   /// One entry per (note id, the text's length and hash, the readers' key),
   /// holding every series of that pass. The note's `hlcTimestamp` is no part
@@ -148,6 +154,7 @@ class ChartDataService {
 
   /// The service over an arbitrary repository and scheduler, so a suite runs
   /// the real reader against `NativeDatabase.memory()` and reads inline.
+  /// [weekStart] stands in for the calendar's setting, Monday unless given.
   /// Never use it in app code.
   @visibleForTesting
   static ChartDataService forTesting({
@@ -155,14 +162,18 @@ class ChartDataService {
     ChartReadScheduler? scheduler,
     DateTime Function()? clock,
     Duration? debounce,
+    Future<int> Function()? weekStart,
   }) => _publish(
     ChartDataService._(
       repository: repository,
       scheduler: scheduler ?? ChartReadScheduler.inline(),
       clock: clock ?? DateTime.now,
       debounce: debounce ?? AppConstants.ledgerRefoldDebounce,
+      weekStart: weekStart ?? _monday,
     ),
   );
+
+  static Future<int> _monday() async => DateTime.monday;
 
   static ChartDataService _publish(ChartDataService service) {
     _instance?.reset();
@@ -242,8 +253,15 @@ class ChartDataService {
   /// chart, or a preview asked again before its read lands. The page and a
   /// setup's preview never share one: the preview reads under its own id
   /// ([_previewId]).
-  Future<ChartData> read(SavedChart chart) {
+  ///
+  /// Only a weekly chart asks the settings for the calendar's week start
+  /// (§14 CY); every other chart reads as Monday and registers its pass
+  /// with nothing awaited before it.
+  Future<ChartData> read(SavedChart chart) async {
     final today = chartDayOfDate(_clock());
+    final weekStart = chart.bucket == ChartBucket.week
+        ? await _weekStartOrMonday()
+        : DateTime.monday;
     // A format that does not compile is never read as "Any date" (BZ): a
     // decoded chart holding one is already unreadable, and a setup's
     // unsaved one reads nothing until it compiles.
@@ -252,35 +270,70 @@ class ChartDataService {
         dates != null && NoteChartDateFormat.compile(dates).format == null,
     };
     if (!chart.isReadable || chart.series.isEmpty || datesUnreadable) {
-      return Future.value(ChartData.unread(chart: chart, today: today));
+      return ChartData.unread(chart: chart, today: today, weekStart: weekStart);
     }
-    final key = _passKey(chart, today);
+    // Looked up and registered with no await between them, so of two asks
+    // the second finds the first's pass.
+    final key = _passKey(chart, today, weekStart);
     final running = _inFlight[key];
     if (running != null) return running;
     final reading = switch (chart.source) {
-      final NotesChartSource notes => _readNotes(chart, notes, today),
+      final NotesChartSource notes => _readNotes(
+        chart,
+        notes,
+        today,
+        weekStart,
+      ),
     };
     _inFlight[key] = reading;
     return reading.whenComplete(() => _inFlight.remove(key));
   }
 
+  /// The calendar's first day of the week, read once per weekly [read]
+  /// (§14 CY); Monday where the settings cannot answer, so a chart still
+  /// draws.
+  Future<int> _weekStartOrMonday() async =>
+      await currentWeekStart() ?? DateTime.monday;
+
+  /// The calendar's first day of the week as a weekly [read] would take it
+  /// now, or null where the settings cannot answer: a page holding a read
+  /// asks it on coming back to the front, to tell whether its weeks moved
+  /// without reading a note.
+  Future<int?> currentWeekStart() async {
+    try {
+      return await _weekStart();
+    } catch (e, st) {
+      debugPrint('[ChartDataService] Week start unread: $e\n$st');
+      return null;
+    }
+  }
+
+  static Future<int> _calendarWeekStart() async =>
+      (await (await SettingsService.getInstance()).getCalendarAppearance())
+          .weekStart
+          .weekday;
+
   /// What two asks must agree on to share one pass: the chart, the day, the
   /// readers, and everything else the answer is folded from — the notes in
-  /// their order, each series' fold and what a later value becomes. The
-  /// readers' key alone would hand a setup's preview, which may have added a
-  /// note or changed a fold under the same id, the page's answer.
-  static String _passKey(SavedChart chart, int today) => jsonEncode([
-    chart.id,
-    today,
-    _readersKey(chart.series, switch (chart.source) {
-      NotesChartSource(:final dates) => dates,
-    }),
-    switch (chart.source) {
-      NotesChartSource(:final noteIds) => noteIds,
-    },
-    [for (final one in chart.series) one.fold.index],
-    chart.later.index,
-  ]);
+  /// their order, each series' fold, what a later value becomes, the bucket
+  /// and the week it starts on. The readers' key alone would hand a setup's
+  /// preview, which may have added a note or changed a fold under the same
+  /// id, the page's answer.
+  static String _passKey(SavedChart chart, int today, int weekStart) =>
+      jsonEncode([
+        chart.id,
+        today,
+        _readersKey(chart.series, switch (chart.source) {
+          NotesChartSource(:final dates) => dates,
+        }),
+        switch (chart.source) {
+          NotesChartSource(:final noteIds) => noteIds,
+        },
+        [for (final one in chart.series) one.fold.index],
+        chart.later.index,
+        chart.bucket.index,
+        weekStart,
+      ]);
 
   /// [noteIds] as a chart's setup lists them, one entry per id in their
   /// order: found by its title, missing, or not available yet by its title.
@@ -316,7 +369,8 @@ class ChartDataService {
   }
 
   /// What a value's sheet shows under "Found in your notes": [series] read
-  /// over [source]'s notes as a chart of that one series.
+  /// over [source]'s notes as a chart of that one series — a daily one,
+  /// whatever the chart's bucket (§14 DF), as its rows are days.
   ///
   /// Through [read], so its readings are remembered as a page's are (AO),
   /// and a page scans nothing again only when its chart reads exactly this
@@ -445,9 +499,12 @@ class ChartDataService {
     SavedChart chart,
     NotesChartSource source,
     int today,
+    int weekStart,
   ) async {
     final ids = <String>{...source.noteIds};
-    if (ids.isEmpty) return ChartData.unread(chart: chart, today: today);
+    if (ids.isEmpty) {
+      return ChartData.unread(chart: chart, today: today, weekStart: weekStart);
+    }
 
     final census = await _censusOf(ids);
     // Emitted in the chart's own note order, which is the order the page
@@ -458,6 +515,7 @@ class ChartDataService {
       return ChartData.unread(
         chart: chart,
         today: today,
+        weekStart: weekStart,
         notesLeftOut: [for (final id in ids) ?problems[id]],
       );
     }
@@ -522,6 +580,8 @@ class ChartDataService {
             fold: chart.series[at].fold,
             today: today,
             later: chart.later,
+            bucket: chart.bucket,
+            weekStart: weekStart,
           ),
           linesWithoutDate: linesWithoutDate,
           problem: problem,
@@ -534,6 +594,7 @@ class ChartDataService {
       notesLeftOut: List.unmodifiable([for (final id in ids) ?problems[id]]),
       notesRead: reads.length,
       today: today,
+      weekStart: weekStart,
     );
   }
 

@@ -1,6 +1,8 @@
 @Tags(['golden'])
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -105,4 +107,283 @@ void main() {
       );
     });
   }
+
+  group('bars and buckets (bars.md §13)', () {
+    int dayOf(int year, int month, [int day = 1]) =>
+        chartDayOfDate(DateTime.utc(year, month, day));
+
+    /// A seeded amount: a week's distance, a day's steps — values that bars
+    /// stand for, from [low] to [high].
+    List<double> amounts(
+      int count, {
+      int seed = 5,
+      double low = 0,
+      double high = 1,
+    }) {
+      var state = seed;
+      return [
+        for (var i = 0; i < count; i++)
+          () {
+            state = (state * 1103515245 + 12345) & 0x7fffffff;
+            final t = state / 0x7fffffff;
+            return ((low +
+                            (high - low) *
+                                (0.55 * t +
+                                    0.45 * (0.5 + 0.5 * math.sin(i / 3)))) *
+                        10)
+                    .round() /
+                10;
+          }(),
+      ];
+    }
+
+    Future<void> shootBars(
+      WidgetTester tester,
+      GoldenCell cell,
+      String surface, {
+      required List<SeriesPlotSeries> series,
+      required int startDay,
+      required int endDay,
+      ChartKind kind = ChartKind.bar,
+      ChartBucket bucket = ChartBucket.day,
+      bool average = false,
+      int? reading,
+    }) async {
+      setGoldenSurface(tester, cell);
+      final errors = await layoutErrorsDuring(() async {
+        await tester.pumpWidget(
+          chartHarness(
+            series: series,
+            cursor: cursor,
+            startDay: startDay,
+            endDay: endDay,
+            average: average,
+            kind: kind,
+            bucket: bucket,
+            dark: cell.dark,
+            locale: cell.locale,
+            textScale: cell.textScale,
+          ),
+        );
+        await tester.pump();
+        if (reading != null) {
+          cursor.value = reading;
+          await tester.pump();
+        }
+      });
+      expect(errors, isEmpty);
+      await expectGolden(surface, cell);
+    }
+
+    // Fifteen months, Dec 2025 – Feb 2027: the last two after today.
+    final months = [for (var m = 0; m < 15; m++) dayOf(2025, 12 + m)];
+    final weeksFrom = dayOf(2026, 9, 7);
+    final weeks = [for (var d = weeksFrom; d <= chartToday; d += 7) d];
+    final yearDays = [
+      for (var d = chartToday - 365; d <= chartToday; d++)
+        if ((d * 7) % 11 != 0 && (d < chartToday - 200 || d > chartToday - 186))
+          d,
+    ];
+
+    Future<void> monthlyBars(WidgetTester tester, GoldenCell cell) => shootBars(
+      tester,
+      cell,
+      'series_plot_bars_months',
+      series: [
+        SeriesPlotSeries(
+          data: chartSeriesOf(
+            months,
+            amounts(months.length, low: 800, high: 1500),
+            laterFrom: 13,
+          ),
+          name: 'Spending',
+          goal: 1200,
+        ),
+      ],
+      startDay: months.first,
+      endDay: dayOf(2027, 2, 28),
+      bucket: ChartBucket.month,
+    );
+
+    Future<void> weeklyBars(WidgetTester tester, GoldenCell cell) => shootBars(
+      tester,
+      cell,
+      'series_plot_bars_weeks',
+      series: [
+        SeriesPlotSeries(
+          data: chartSeriesOf(weeks, amounts(weeks.length, low: 10, high: 42)),
+          name: 'Run',
+        ),
+        SeriesPlotSeries(
+          data: chartSeriesOf(
+            weeks,
+            amounts(weeks.length, seed: 9, low: 4, high: 30),
+          ),
+          name: 'Bike',
+          slot: 1,
+        ),
+      ],
+      startDay: weeksFrom,
+      endDay: chartToday,
+      bucket: ChartBucket.week,
+      reading: weeks[8],
+    );
+
+    // The wide phone at 1.0, in Romanian: the slots at their widest.
+    const wide = GoldenCell(
+      dark: false,
+      locale: Locale('ro'),
+      textScale: 1.0,
+      size: Size(412, 915),
+    );
+    testWidgets('monthly bars with a goal and two later, ${wide.label}', (
+      tester,
+    ) async {
+      await monthlyBars(tester, wide);
+    });
+
+    testWidgets('weekly bars of two series with a week read, ${wide.label}', (
+      tester,
+    ) async {
+      await weeklyBars(tester, wide);
+    });
+
+    for (final cell in goldenCells.where((cell) => cell.size.width == 360)) {
+      testWidgets('monthly bars with a goal and two later, ${cell.label}', (
+        tester,
+      ) async {
+        await monthlyBars(tester, cell);
+      });
+
+      testWidgets('weekly bars of two series with a week read, ${cell.label}', (
+        tester,
+      ) async {
+        await weeklyBars(tester, cell);
+      });
+
+      testWidgets('daily bars of a month with the average and a goal, '
+          '${cell.label}', (tester) async {
+        final days = [
+          for (var d = chartToday - 30; d <= chartToday; d++)
+            if (d % 9 != 4) d,
+        ];
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_days',
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf(days, [
+                for (final v in amounts(
+                  days.length,
+                  seed: 2,
+                  low: 3000,
+                  high: 14000,
+                ))
+                  v.roundToDouble(),
+              ]),
+              name: 'Steps',
+              goal: 10000,
+            ),
+          ],
+          startDay: chartToday - 30,
+          endDay: chartToday,
+          average: true,
+        );
+      });
+
+      testWidgets('a year of daily bars, dense, ${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_dense',
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                yearDays,
+                amounts(yearDays.length, seed: 4, low: 2, high: 16),
+              ),
+              name: 'Distance',
+            ),
+          ],
+          startDay: chartToday - 365,
+          endDay: chartToday,
+        );
+      });
+
+      testWidgets('a year of daily bars of two, dense, ${cell.label}', (
+        tester,
+      ) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_dense_two',
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                yearDays,
+                amounts(yearDays.length, seed: 4, low: 2, high: 16),
+              ),
+              name: 'Distance',
+            ),
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                yearDays,
+                amounts(yearDays.length, seed: 8, low: 1, high: 9),
+              ),
+              name: 'Climb',
+              slot: 1,
+            ),
+          ],
+          startDay: chartToday - 365,
+          endDay: chartToday,
+        );
+      });
+
+      testWidgets('a monthly line with an empty month and three later, '
+          '${cell.label}', (tester) async {
+        final held = [
+          for (var m = 0; m < 16; m++)
+            if (m != 6) dayOf(2025, 12 + m),
+        ];
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_line_months',
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                held,
+                amounts(held.length, seed: 6, low: 88, high: 96),
+                laterFrom: held.length - 3,
+              ),
+              name: 'Weight',
+              goal: 90,
+            ),
+          ],
+          startDay: held.first,
+          endDay: dayOf(2027, 3, 31),
+          kind: ChartKind.line,
+          bucket: ChartBucket.month,
+        );
+      });
+
+      testWidgets('one bar, ${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_one',
+          series: [
+            SeriesPlotSeries(
+              data: chartSeriesOf([dayOf(2026, 12)], [1184]),
+              name: 'Spending',
+            ),
+          ],
+          startDay: dayOf(2026, 12),
+          endDay: dayOf(2026, 12, 31),
+          bucket: ChartBucket.month,
+        );
+      });
+    }
+  });
 }

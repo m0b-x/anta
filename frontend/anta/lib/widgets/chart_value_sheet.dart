@@ -45,12 +45,18 @@ class ChartValueSheet extends StatefulWidget {
 
   final ChartPreviewReader readPreview;
 
+  /// The chart's grouping as the setup holds it now: the fold row names a
+  /// week or a month where the chart folds one (§14). The preview stays
+  /// daily (DF).
+  final ChartBucket bucket;
+
   const ChartValueSheet({
     super.key,
     required this.initial,
     required this.takenSlots,
     required this.source,
     required this.readPreview,
+    this.bucket = ChartBucket.day,
   });
 
   static Future<ChartSeries?> show(
@@ -59,6 +65,7 @@ class ChartValueSheet extends StatefulWidget {
     Set<int> takenSlots = const {},
     required NotesChartSource source,
     required ChartPreviewReader readPreview,
+    ChartBucket bucket = ChartBucket.day,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return showModalBottomSheet<ChartSeries>(
@@ -82,6 +89,7 @@ class ChartValueSheet extends StatefulWidget {
           takenSlots: takenSlots,
           source: source,
           readPreview: readPreview,
+          bucket: bucket,
         ),
       ),
     );
@@ -546,7 +554,11 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                     children: [
                       FormMenuRow<ChartFold>(
                         glyph: Icons.functions_rounded,
-                        label: l10n.chartSeveralADay,
+                        label: switch (widget.bucket) {
+                          ChartBucket.day => l10n.chartSeveralADay,
+                          ChartBucket.week => l10n.chartSeveralAWeek,
+                          ChartBucket.month => l10n.chartSeveralAMonth,
+                        },
                         value: _foldName(l10n, _fold),
                         valueTemplates: [
                           for (final fold in ChartFold.values)

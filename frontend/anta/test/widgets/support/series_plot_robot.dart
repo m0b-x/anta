@@ -10,6 +10,7 @@ import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/chart_series_data.dart';
+import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
@@ -41,6 +42,27 @@ ChartSeriesData chartSeriesOf(
     average: average,
     laterFrom: laterFrom,
   );
+}
+
+/// A series alone on a daily chart.
+extension ChartSeriesRangeFacts on ChartSeriesData {
+  /// Its facts over [range] on [today] — [span] for a custom one — over the
+  /// window `ChartBloc` computes (§14 DG).
+  ChartRangeFacts factsOver(
+    ChartRange range, {
+    required int today,
+    ChartSpan? span,
+    num? goal,
+  }) {
+    final window = chartWindowOf(
+      range,
+      today: today,
+      span: span,
+      firstValueDay: chartFirstValueDay([this]),
+      lastValueDay: chartLastValueDay([this]),
+    );
+    return factsBetween(window.firstDay, window.lastDay, goal: goal);
+  }
 }
 
 /// A seeded walk of one value a day, so a fixture draws the same every run.
@@ -159,6 +181,9 @@ Widget chartHarness({
   double textScale = 1.0,
   SeriesPlotWords? words,
   String semanticsLabel = 'chart',
+  ChartKind kind = ChartKind.line,
+  ChartBucket bucket = ChartBucket.day,
+  int weekStart = DateTime.monday,
 }) {
   final end = endDay ?? chartToday;
   final theme = dark ? AppTheme.dark() : AppTheme.light();
@@ -212,6 +237,9 @@ Widget chartHarness({
                         words: kitWords,
                         cursor: cursor,
                         semanticsLabel: semanticsLabel,
+                        kind: kind,
+                        bucket: bucket,
+                        weekStart: weekStart,
                         average: average,
                         loading: loading,
                         message: message,

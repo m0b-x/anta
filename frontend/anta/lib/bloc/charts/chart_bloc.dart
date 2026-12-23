@@ -7,6 +7,7 @@ import '../../models/chart_data.dart';
 import '../../models/chart_series_data.dart';
 import '../../models/saved_chart.dart';
 import '../../services/chart_data_service.dart';
+import '../../services/chart_view_memory.dart';
 import '../one_at_a_time.dart';
 import 'chart_event.dart';
 import 'chart_state.dart';
@@ -32,11 +33,17 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// quietly stop refreshing. [inFront] is whether the page is in front as
   /// it opens: a launch restore builds a chart's page with a note already
   /// above it, and that page must not read until the note is popped.
+  ///
+  /// [memory] is where this phone keeps the view last shown on each chart
+  /// (DI), asked again before each use as [data] is. Without one the chart
+  /// opens on its Opens on and forgets every pick, as a suite's bloc does.
   ChartBloc({
     required SavedChart chart,
     required FutureOr<ChartDataService> Function() data,
+    FutureOr<ChartViewMemory?> Function()? memory,
     bool inFront = true,
   }) : _reader = data,
+       _memory = memory,
        _chart = chart,
        _inFront = inFront,
        _range = chart.range,
@@ -55,13 +62,28 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   }
 
   final FutureOr<ChartDataService> Function() _reader;
+  final FutureOr<ChartViewMemory?> Function()? _memory;
   SavedChart _chart;
   ChartRange _range;
 
   /// [_range]'s window when it is custom, else null. Like the range, the
-  /// view's: an edit of the chart leaves both as they are on screen.
+  /// view's: an edit that keeps the chart's Opens on leaves both as they are
+  /// on screen, and one that moves it takes the view over (DK).
   ChartSpan? _span;
   bool _inFront;
+
+  /// The view kept for this chart was asked for: once, at the head of the
+  /// first queued event, so the first read already folds for it.
+  bool _recalled = false;
+
+  /// A chip, a window or an arrow was taken here: a kept view that lands
+  /// after it is not applied, since the tap is the newer pick.
+  bool _picked = false;
+
+  /// The tail of the memory's chain, so two picks in a row leave the last in
+  /// the row. Null while idle, and cleared when it settles: a completed
+  /// future of another zone would hold a widget test's later links.
+  Future<void>? _memoryTail;
 
   /// A note the chart reads moved while it was not in front: read again as
   /// soon as it is.
@@ -122,10 +144,19 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// read is folded for the new window, a loading or failed one only says
   /// which chip is on. Synchronous, so nothing is emitted after a close.
   /// Another window under the same custom range is a move too.
+  ///
+  /// Every pick is kept for the next open (DI), even one of the view shown:
+  /// made before the kept view landed, it is what the page shows from then.
+  /// The write is started, never awaited.
   void _onRange(ChartRangeChanged event, Emitter<ChartState> emit) {
     final custom = event.range == ChartRange.custom;
     if (custom && event.span == null) return;
     final span = custom ? event.span : null;
+    _picked = true;
+    final chart = _chart;
+    unawaited(
+      _withMemory((memory) => memory.remember(chart, event.range, span)),
+    );
     if (event.range == _range && span == _span) return;
     _range = event.range;
     _span = span;
@@ -138,7 +169,9 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
             chart: _chart,
             range: _range,
             span: _span,
-            previous: previous == null ? null : _readyOf(previous.data),
+            previous: previous == null
+                ? null
+                : _readyOf(previous.data, previous.chart),
           ),
         );
       case ChartFailed():
@@ -150,6 +183,10 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       ChartFailed(chart: _chart, range: _range, span: _span, stamp: ++_stamp);
 
   Future<void> _onEvent(ChartEvent event, Emitter<ChartState> emit) async {
+    if (!_recalled) {
+      _recalled = true;
+      await _recall(emit);
+    }
     switch (event) {
       case ChartOpened():
         await _refold(emit);
@@ -162,21 +199,36 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         if (chart == _chart) return;
         final before = _chart;
         _chart = chart;
+        final moved = chart.range != before.range || chart.span != before.span;
+        if (moved) {
+          // A new Opens on takes the view over at once (DK): what was kept
+          // was picked over the old one.
+          _range = chart.range;
+          _span = chart.span;
+          unawaited(_withMemory((memory) => memory.forget(chart.id)));
+        }
         if (_readsDiffer(before, chart)) {
           // Shown at once, even where the read waits for the front: the
-          // page's title and its Edit both start from [state.chart].
+          // page's title and its Edit both start from [state.chart]. A held
+          // read is folded for the view taken over, so the chips and the
+          // plot under them never name two views.
+          final drawn = _drawnOf(state);
           emit(
             ChartLoading(
               chart: _chart,
               range: _range,
               span: _span,
-              previous: _drawnOf(state),
+              previous: moved && drawn != null
+                  ? _readyOf(drawn.data, drawn.chart)
+                  : drawn,
             ),
           );
           await _refold(emit);
         } else {
-          // A name, a goal, a colour or the average line: drawn from the
-          // readings already held, in the state already shown.
+          // A name, a goal, a colour, the average line or the Opens on:
+          // drawn from the readings already held, in the state already
+          // shown — a held read folded for the view taken over, as a chip
+          // folds it.
           switch (state) {
             case ChartReady(:final data):
               _emitReady(emit, data);
@@ -186,7 +238,9 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
                   chart: _chart,
                   range: _range,
                   span: _span,
-                  previous: previous,
+                  previous: moved && previous != null
+                      ? _readyOf(previous.data, previous.chart)
+                      : previous,
                 ),
               );
             case ChartFailed():
@@ -195,11 +249,82 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         }
       case ChartVisibilityChanged(:final inFront):
         _inFront = inFront;
-        if (inFront && _stale) await _read(emit);
+        if (!inFront) return;
+        if (_stale || await _weekStartMoved()) await _read(emit);
       case ChartNotesChanged(:final noteIds):
         if (!_reads(noteIds)) return;
         await _refold(emit);
     }
+  }
+
+  /// The view kept for the chart, shown before anything is read — unless a
+  /// pick was taken while it was looked up. A memory that fails costs the
+  /// chart nothing: it opens on its Opens on.
+  Future<void> _recall(Emitter<ChartState> emit) async {
+    if (_memory == null) return;
+    final chart = _chart;
+    final view = await _withMemory((memory) => memory.recall(chart));
+    if (view == null || _picked || emit.isDone) return;
+    _range = view.range;
+    _span = view.span;
+    emit(ChartLoading(chart: _chart, range: _range, span: _span));
+  }
+
+  /// [use] on the memory, after every use started before it; its answer, or
+  /// null where there is no memory or it failed — logged, never thrown.
+  ///
+  /// The memory is asked for now, as the pick, the recall or the takeover is
+  /// made, and not when the link runs: a database switch in between would
+  /// otherwise hand the link the new database's memory and write this
+  /// chart's view there. A retired one that throws is a memory error.
+  Future<T?> _withMemory<T>(Future<T?> Function(ChartViewMemory memory) use) {
+    final reader = _memory;
+    final asked = reader == null ? null : _askMemory(reader);
+    final previous = _memoryTail;
+    final run = () async {
+      if (asked == null) return null;
+      if (previous != null) await previous;
+      try {
+        final memory = await asked;
+        return memory == null ? null : await use(memory);
+      } catch (e, st) {
+        debugPrint('[ChartBloc] View memory error: $e\n$st');
+        return null;
+      }
+    }();
+    _memoryTail = run;
+    unawaited(
+      run.whenComplete(() {
+        if (identical(_memoryTail, run)) _memoryTail = null;
+      }),
+    );
+    return run;
+  }
+
+  /// [reader]'s answer, asked at once; null where it throws, logged — a
+  /// failure waiting for a link to run would otherwise go unheard.
+  static Future<ChartViewMemory?> _askMemory(
+    FutureOr<ChartViewMemory?> Function() reader,
+  ) async {
+    try {
+      return await reader();
+    } catch (e, st) {
+      debugPrint('[ChartBloc] View memory error: $e\n$st');
+      return null;
+    }
+  }
+
+  /// Whether a weekly chart's held read was folded on another first day of
+  /// the week than the calendar's now: Settings may have moved it while the
+  /// page was under them, and no note change would say so. Any other chart
+  /// asks nothing, and a week start that cannot be read keeps the read held.
+  Future<bool> _weekStartMoved() async {
+    if (_chart.bucket != ChartBucket.week) return false;
+    final held = _drawnOf(state);
+    if (held == null) return false;
+    final data = await _resolve();
+    final now = await data?.currentWeekStart();
+    return now != null && now != held.data.weekStart;
   }
 
   /// Reads now where the chart is in front, and marks it stale where it is
@@ -236,7 +361,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   }
 
   void _emitReady(Emitter<ChartState> emit, ChartData data) =>
-      emit(_readyOf(data));
+      emit(_readyOf(data, _chart));
 
   /// The read [shown] draws, kept by a refold so the plot is not blanked.
   static ChartReady? _drawnOf(ChartState shown) => switch (shown) {
@@ -245,33 +370,49 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     ChartFailed() => null,
   };
 
-  /// [data] as drawn for the chart and the range held now.
-  ChartReady _readyOf(ChartData data) => ChartReady(
-    chart: _chart,
-    range: _range,
-    span: _span,
-    data: data,
-    facts: _factsOf(data),
-    stamp: ++_stamp,
-  );
-
-  /// What [_range] reads as per series, over the day the data was folded
-  /// against.
-  List<ChartRangeFacts> _factsOf(ChartData data) => List.unmodifiable([
-    for (var at = 0; at < data.series.length; at++)
-      data.series[at].reading.data.factsFor(
-        _range,
-        today: data.today,
-        span: _span,
-        goal: at < _chart.series.length ? _chart.series[at].goal : null,
-      ),
-  ]);
+  /// [data] as drawn for [chart] — the chart that read it — and the range
+  /// held now: the window once (§14 DG), over the day and the week the data
+  /// was folded with, and the facts over it. A read held under a refold
+  /// keeps its own chart, so a new bucket never widens the old fold.
+  ChartReady _readyOf(ChartData data, SavedChart chart) {
+    // The series the page draws: never more than the chart defines.
+    final drawn = [
+      for (var at = 0; at < data.series.length; at++)
+        if (at < chart.series.length) data.series[at].reading.data,
+    ];
+    final window = chartWindowOf(
+      _range,
+      today: data.today,
+      span: _span,
+      firstValueDay: chartFirstValueDay(drawn),
+      lastValueDay: chartLastValueDay(drawn),
+      bucket: chart.bucket,
+      weekStart: data.weekStart,
+    );
+    return ChartReady(
+      chart: chart,
+      range: _range,
+      span: _span,
+      data: data,
+      window: window,
+      facts: List.unmodifiable([
+        for (var at = 0; at < data.series.length; at++)
+          data.series[at].reading.data.factsBetween(
+            window.firstDay,
+            window.lastDay,
+            goal: at < chart.series.length ? chart.series[at].goal : null,
+          ),
+      ]),
+      stamp: ++_stamp,
+    );
+  }
 
   /// Whether the chart now reads the notes differently: which notes and in
   /// what date format ([ChartSource] compares by value), what is looked for
   /// on a line and which lines are left out, how a day's several values
-  /// fold, and what a value after today becomes — the last two are applied
-  /// to the readings, so asking for them again costs no scan.
+  /// fold, what a value after today becomes and what stretch one value
+  /// stands for — the last three are applied to the readings, so asking for
+  /// them again costs no scan.
   ///
   /// Compared field by field, never over the whole series: a name, a goal
   /// and a colour are part of [ChartSeries]' own equality and no part of the
@@ -281,6 +422,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   static bool _readsDiffer(SavedChart before, SavedChart after) {
     if (before.source != after.source) return true;
     if (before.later != after.later) return true;
+    if (before.bucket != after.bucket) return true;
     if (before.series.length != after.series.length) return true;
     for (var at = 0; at < before.series.length; at++) {
       final one = before.series[at];

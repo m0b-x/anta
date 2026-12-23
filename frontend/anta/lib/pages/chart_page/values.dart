@@ -1,5 +1,11 @@
 part of '../chart_page.dart';
 
+/// [_ValuesItem._widestRowOf]'s answer, kept per Values index.
+final Expando<
+  ({TextScaler scaler, bool bold, ({String label, String value}) widest})
+>
+_widestRows = Expando('chart widest Values row');
+
 /// One item of Values, built only when it scrolls into view: a month's
 /// label with its count, or a day's row in that month's card — its value,
 /// or with several series the value of each one measured that day, beside
@@ -23,10 +29,71 @@ class _ValuesItem extends StatelessWidget {
     return series.data.values[at];
   }
 
+  /// A bucket's row name: under its year, so without one.
+  static String _bucketRowName(_ChartView view, int day) => chartBucketName(
+    view.l10n,
+    day,
+    view.chart.bucket,
+    today: view.today,
+    weekStart: view.weekStart,
+    row: true,
+  );
+
+  /// The widest name and value of [view]'s rows of one series over weeks
+  /// or months, as a row draws them under [context]: every row takes both
+  /// as its templates, so where they cannot share a line every row stacks
+  /// and no value jumps between the name's line and the one under it. Ranked
+  /// once per index and text scale, not per row built.
+  static ({String label, String value}) _widestRowOf(
+    BuildContext context,
+    _ChartView view,
+  ) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final bold = MediaQuery.boldTextOf(context);
+    final kept = _widestRows[view.values];
+    if (kept != null && kept.scaler == scaler && kept.bold == bold) {
+      return kept.widest;
+    }
+    final names = <String>{};
+    final values = <String>{};
+    for (final entry in view.values) {
+      if (entry.header) continue;
+      names.add(_bucketRowName(view, entry.day));
+      if (_valueOn(view.series.single, entry.day) case final value?) {
+        values.add(view.words.value(value));
+      }
+    }
+    final labelStyle = FormLabelValue.labelStyle(Colors.transparent);
+    var label = '';
+    var labelWidth = -1.0;
+    for (final name in names) {
+      final painter = measureFormText(context, name, labelStyle);
+      if (painter.width > labelWidth) {
+        labelWidth = painter.width;
+        label = name;
+      }
+      painter.dispose();
+    }
+    var value = '';
+    var valueWidth = -1.0;
+    for (final one in values) {
+      final width = FormLabelValue.valueWidth(context, one);
+      if (width > valueWidth) {
+        valueWidth = width;
+        value = one;
+      }
+    }
+    final widest = (label: label, value: value);
+    _widestRows[view.values] = (scaler: scaler, bold: bold, widest: widest);
+    return widest;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = view.l10n;
     final date = chartDateOfDay(entry.day);
+    final bucket = view.chart.bucket;
+    final byDay = bucket == ChartBucket.day;
     if (entry.header) {
       // Merged, so the flag lands on the label's own node and not on the
       // Values container above it.
@@ -35,7 +102,7 @@ class _ValuesItem extends StatelessWidget {
           header: true,
           headingLevel: 2,
           child: FormSectionLabel(
-            text: view.monthLabel.format(date),
+            text: (byDay ? view.monthLabel : view.yearLabel).format(date),
             trailing: l10n.chartValuesCount(entry.count),
           ),
         ),
@@ -76,6 +143,16 @@ class _ValuesItem extends StatelessWidget {
       );
       spoken = [for (final (name, v) in measured) '$name $v'].join(', ');
     }
+    final widest = several || byDay ? null : _widestRowOf(context, view);
+    final spokenDay = byDay
+        ? view.fullDate.format(date)
+        : chartBucketSpoken(
+            l10n,
+            entry.day,
+            bucket,
+            today: view.today,
+            weekStart: view.weekStart,
+          );
     return FormRowShell(
       first: entry.first,
       last: entry.last,
@@ -83,15 +160,20 @@ class _ValuesItem extends StatelessWidget {
       // above it would leave 42 dp where the language keeps 24.
       trailingGap: entry != view.values.last,
       child: FormPickerRow(
-        label: view.dayLabel.format(date),
+        // A bucket's row stands under its year, so its name drops the year.
+        label: byDay
+            ? view.dayLabel.format(date)
+            : _bucketRowName(view, entry.day),
         value: value,
+        labelTemplates: widest == null ? null : [widest.label],
+        valueTemplates: widest == null ? null : [widest.value],
         // The day over its one line of measurements, which wraps whole and
         // only after a dot (the no-break spaces hold a name to its number).
         captionSpan: caption,
         checkRowShape: several,
         captionWraps: several,
         dividerIndent: FormMetrics.dividerIndentPlain,
-        semanticsLabel: '${view.fullDate.format(date)}, $spoken',
+        semanticsLabel: '$spokenDay, $spoken',
         semanticsHint: l10n.chartOpensNote,
         identifier: SemanticsIds.chartValueDay(entry.day),
         onTap: () => onOpenDay(entry.day),

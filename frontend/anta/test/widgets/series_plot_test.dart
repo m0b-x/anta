@@ -11,6 +11,7 @@ import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
+import 'package:anta/widgets/charts/series_plot_geometry.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
 
 import '../goldens/support/golden_fonts.dart';
@@ -84,18 +85,28 @@ void main() {
     bool loading = false,
     Widget? message,
     String semanticsLabel = 'chart',
+    int? endDay,
+    bool average = true,
+    ChartKind kind = ChartKind.line,
+    ChartBucket bucket = ChartBucket.day,
+    int weekStart = DateTime.monday,
   }) async {
     await tester.pumpWidget(
       chartHarness(
         series: series ?? [weight],
         cursor: cursor,
         startDay: startDay ?? yearStart,
+        endDay: endDay,
+        average: average,
         dark: dark,
         locale: locale,
         textScale: textScale,
         loading: loading,
         message: message,
         semanticsLabel: semanticsLabel,
+        kind: kind,
+        bucket: bucket,
+        weekStart: weekStart,
       ),
     );
     // Past the theme's cross-fade, so a switch is drawn in its new inks.
@@ -298,7 +309,7 @@ void main() {
     );
     await tester.pump();
     final plot = plotPainter(robot);
-    final line = plot.geometry.lines.single;
+    final line = plot.geometry.marks.single as SeriesPlotLine;
     expect(line.bridgeEnds, isNotEmpty);
     final canvas = _RecordingCanvas();
     plot.paint(canvas, plot.geometry.size);
@@ -578,6 +589,381 @@ void main() {
         await tester.pump();
         expect(cursor.value, isNull);
       });
+    });
+  });
+
+  group('bars (bars.md §5, §11)', () {
+    int dayOf(int year, int month, [int day = 1]) =>
+        chartDayOfDate(DateTime.utc(year, month, day));
+    // 1Y over months: Dec 2025 – Dec 2026, thirteen slots.
+    final from = dayOf(2025, 12);
+    final to = dayOf(2026, 12, 31);
+    final months = [for (var m = 0; m < 13; m++) dayOf(2025, 12 + m)];
+
+    SeriesPlotSeries monthly({
+      int slot = 0,
+      int? laterFrom,
+      double? goal,
+      List<int>? days,
+    }) {
+      final held = days ?? months;
+      return SeriesPlotSeries(
+        data: chartSeriesOf(held, [
+          for (var i = 0; i < held.length; i++) 900.0 + 25 * i + 60 * slot,
+        ], laterFrom: laterFrom),
+        name: 'Series $slot',
+        slot: slot,
+        goal: goal,
+      );
+    }
+
+    Future<SeriesPlotRobot> pumpBars(
+      WidgetTester tester,
+      List<SeriesPlotSeries> series, {
+      int? startDay,
+      int? endDay,
+      ChartBucket bucket = ChartBucket.month,
+      bool average = false,
+      int weekStart = DateTime.monday,
+    }) => pumpChart(
+      tester,
+      series: series,
+      startDay: startDay ?? from,
+      endDay: endDay ?? to,
+      kind: ChartKind.bar,
+      bucket: bucket,
+      average: average,
+      weekStart: weekStart,
+    );
+
+    SeriesCursorPainter cursorPainterOf(SeriesPlotRobot robot) =>
+        robot.tester.widget<CustomPaint>(cursorLayer(robot)).painter!
+            as SeriesCursorPainter;
+
+    testWidgets('a tap reads the bucket under it; the cursor is one box round '
+        'its bars, the plot\'s full height', (tester) async {
+      phone(tester);
+      final robot = await pumpBars(tester, [monthly(), monthly(slot: 1)]);
+      final geometry = plotPainter(robot).geometry;
+      final slot = geometry.slotWidth;
+      // February's slot, a little off its centre.
+      await robot.tapAt(
+        (ChartMetrics.plotInsetStart + 2.3 * slot) / robot.plotRect.width,
+      );
+      expect(cursor.value, months[2]);
+
+      final canvas = _RecordingCanvas();
+      cursorPainterOf(robot).paint(canvas, geometry.size);
+      expect(canvas.calls, [#drawRRect]);
+      final box = canvas.arguments.single.first! as RRect;
+      final paint = canvas.paints.single;
+      expect(paint.style, PaintingStyle.stroke);
+      expect(paint.strokeWidth, ChartMetrics.cursorLineWidth);
+      expect(box.top, 0.5);
+      expect(box.bottom, ChartMetrics.plotHeight - 0.5);
+      expect(box.tlRadiusX, ChartMetrics.barCursorRadius);
+      final group = geometry.barGroupWidth!;
+      expect(box.width, closeTo(group + 2 * ChartMetrics.barCursorPad - 1, 1));
+      expect(box.center.dx, closeTo(geometry.xOf(months[2]), 0.5));
+    });
+
+    testWidgets('a lone narrow bar\'s box is barCursorMinWidth wide', (
+      tester,
+    ) async {
+      phone(tester);
+      final weekFrom = dayOf(2025, 12, 8);
+      final weeks = [for (var d = weekFrom; d <= chartToday; d += 7) d];
+      final robot = await pumpBars(
+        tester,
+        [
+          SeriesPlotSeries(
+            data: chartSeriesOf(weeks, [for (final _ in weeks) 5.0]),
+          ),
+        ],
+        startDay: weekFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+      );
+      final geometry = plotPainter(robot).geometry;
+      expect(geometry.barGroupWidth, lessThan(4));
+      cursor.value = weeks[10];
+      await tester.pump();
+      final canvas = _RecordingCanvas();
+      cursorPainterOf(robot).paint(canvas, geometry.size);
+      final box = canvas.arguments.single.first! as RRect;
+      expect(box.width, closeTo(ChartMetrics.barCursorMinWidth - 1, 1));
+      expect(box.center.dx, closeTo(geometry.xOf(weeks[10]), 0.5));
+    });
+
+    testWidgets('a drag reads buckets that hold a value and skips the empty '
+        'ones', (tester) async {
+      phone(tester);
+      final held = [
+        for (var i = 1; i < months.length; i++)
+          if (i < 5 || i > 8) months[i],
+      ];
+      final robot = await pumpBars(tester, [monthly(days: held)]);
+      final read = <int?>{};
+      void listener() => read.add(cursor.value);
+      cursor.addListener(listener);
+      addTearDown(() => cursor.removeListener(listener));
+      await robot.dragAcross(0.05, 0.95);
+      expect(read, isNotEmpty);
+      expect(held, containsAll(read));
+      expect(cursor.value, held.last);
+    });
+
+    testWidgets('a change of kind or bucket builds a new fit and clears the '
+        'cursor', (tester) async {
+      phone(tester);
+      var robot = await pumpChart(
+        tester,
+        series: [monthly()],
+        startDay: from,
+        endDay: to,
+        average: false,
+      );
+      final line = plotPainter(robot).geometry;
+      expect(line.fit.lo, greaterThan(0));
+      await robot.tapAt(0.5);
+      expect(cursor.value, isNotNull);
+
+      robot = await pumpBars(tester, [monthly()], bucket: ChartBucket.day);
+      await tester.pump();
+      final bars = plotPainter(robot).geometry;
+      expect(identical(bars, line), isFalse);
+      expect(bars.fit.lo, 0);
+      expect(bars.slotted, isTrue);
+      expect(cursor.value, isNull);
+
+      robot = await pumpBars(tester, [monthly()]);
+      final buckets = plotPainter(robot).geometry;
+      expect(identical(buckets.fit, bars.fit), isFalse);
+      expect(buckets.bucket, ChartBucket.month);
+      expect(buckets.slotCount, 13);
+    });
+
+    testWidgets('a week-start change keeps a daily plot\'s geometry and read '
+        'day, and rebuilds a weekly one\'s', (tester) async {
+      phone(tester);
+      final daily = [SeriesPlotSeries(data: weightYear())];
+      var robot = await pumpBars(
+        tester,
+        daily,
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        bucket: ChartBucket.day,
+      );
+      final days = plotPainter(robot).geometry;
+      await robot.tapAt(0.5);
+      final read = cursor.value;
+      expect(read, isNotNull);
+      robot = await pumpBars(
+        tester,
+        daily,
+        startDay: chartToday - 30,
+        endDay: chartToday,
+        bucket: ChartBucket.day,
+        weekStart: DateTime.sunday,
+      );
+      await tester.pump();
+      expect(identical(plotPainter(robot).geometry, days), isTrue);
+      expect(cursor.value, read);
+
+      final weekFrom = dayOf(2026, 9, 6);
+      final weeks = [for (var d = weekFrom; d <= chartToday; d += 7) d];
+      final weekly = [
+        SeriesPlotSeries(
+          data: chartSeriesOf(weeks, [for (final _ in weeks) 5.0]),
+        ),
+      ];
+      robot = await pumpBars(
+        tester,
+        weekly,
+        startDay: weekFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+        weekStart: DateTime.sunday,
+      );
+      final sundays = plotPainter(robot).geometry;
+      await robot.tapAt(0.5);
+      expect(cursor.value, isNotNull);
+      robot = await pumpBars(
+        tester,
+        weekly,
+        startDay: weekFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+      );
+      await tester.pump();
+      final mondays = plotPainter(robot).geometry;
+      expect(identical(mondays, sundays), isFalse);
+      expect(mondays.weekStart, DateTime.monday);
+      expect(cursor.value, isNull);
+    });
+
+    testWidgets('a goal of exactly 0 takes zero\'s gridline: its flagged "0" '
+        'stands on the baseline in the gutter', (tester) async {
+      phone(tester);
+      final robot = await pumpBars(tester, [monthly(goal: 0)]);
+      final geometry = plotPainter(robot).geometry;
+      expect(geometry.fit.goals.single, SeriesGoalPlace.inReach);
+      expect(geometry.fit.ticks, isNot(contains(0)));
+      final goalY = geometry.marks.single.goalY!;
+      expect(goalY, closeTo(geometry.baseline!.getBounds().center.dy, 0.5));
+      final flag = find.byIcon(Icons.flag_rounded);
+      expect(flag, findsOneWidget);
+      final zero = find.text('0');
+      expect(zero, findsOneWidget);
+      // The label's row is centred on the goal's line.
+      final plotTop = robot.plotRect.top;
+      expect(tester.getCenter(zero).dy - plotTop, closeTo(goalY, 1));
+    });
+
+    testWidgets('the dense form\'s lines take the measured alpha under the '
+        'average, full ink without it; one series\' fill is full ink', (
+      tester,
+    ) async {
+      phone(tester);
+      final four = [
+        for (var s = 0; s < 4; s++)
+          SeriesPlotSeries(
+            data: weightYear(seed: 3 + s),
+            slot: s,
+          ),
+      ];
+      for (final (series, average, alpha) in [
+        (four, true, ChartMetrics.measuredUnderAlpha),
+        (four, false, 1.0),
+        ([four.first], true, 1.0),
+      ]) {
+        final robot = await pumpBars(
+          tester,
+          series,
+          startDay: chartToday - 365,
+          endDay: chartToday,
+          bucket: ChartBucket.day,
+          average: average,
+        );
+        final plot = plotPainter(robot);
+        final canvas = _RecordingCanvas();
+        plot.paint(canvas, plot.geometry.size);
+        final reason = '${series.length} series, average $average';
+        for (final marks in plot.geometry.marks.cast<SeriesPlotBars>()) {
+          expect(marks.dense, isTrue, reason: reason);
+          final at = canvas.arguments.indexWhere(
+            (arguments) => identical(arguments.first, marks.bars),
+          );
+          final paint = canvas.arguments[at][1]! as Paint;
+          expect(
+            paint.color,
+            isSameColorAs(
+              plot.inks.of(marks.series.slot).withValues(alpha: alpha),
+            ),
+            reason: reason,
+          );
+        }
+      }
+    });
+
+    testWidgets('paint draws at most six calls a series, with paints made '
+        'before it; a line over bars is stroked first in the card\'s ground', (
+      tester,
+    ) async {
+      phone(tester);
+      final daily = weightYear();
+      for (final (name, series, start, end, bucket, average) in [
+        (
+          'monthly, a goal, two later',
+          [monthly(goal: 1200, laterFrom: 11), monthly(slot: 1, goal: 1000)],
+          from,
+          to,
+          ChartBucket.month,
+          false,
+        ),
+        (
+          'daily, the average and a goal',
+          [SeriesPlotSeries(data: daily, goal: 92)],
+          chartToday - 30,
+          chartToday,
+          ChartBucket.day,
+          true,
+        ),
+        (
+          'a dense year of two',
+          [
+            SeriesPlotSeries(data: daily, goal: 92),
+            SeriesPlotSeries(data: weightYear(seed: 3), slot: 1),
+          ],
+          chartToday - 365,
+          chartToday,
+          ChartBucket.day,
+          true,
+        ),
+      ]) {
+        final robot = await pumpBars(
+          tester,
+          series,
+          startDay: start,
+          endDay: end,
+          bucket: bucket,
+          average: average,
+        );
+        final plot = plotPainter(robot);
+        final first = _RecordingCanvas();
+        plot.paint(first, plot.geometry.size);
+        final again = _RecordingCanvas();
+        plot.paint(again, plot.geometry.size);
+        // The grid and the baseline, then six a series at most.
+        expect(
+          first.calls.length,
+          lessThanOrEqualTo(2 + 6 * series.length),
+          reason: name,
+        );
+        expect(first.calls.toSet(), {#drawPath}, reason: name);
+        expect(again.paints, hasLength(first.paints.length));
+        for (var i = 0; i < first.paints.length; i++) {
+          expect(identical(again.paints[i], first.paints[i]), isTrue);
+        }
+        expect(first.paints[1].color, isSameColorAs(plot.inks.baseline));
+
+        // Every line over the bars is drawn twice, its casing first.
+        final ground = plot.inks.ground;
+        for (final marks in plot.geometry.marks.cast<SeriesPlotBars>()) {
+          for (final path in [
+            if (marks.goalY != null) marks.goal,
+            if (marks.hasAverage) marks.average,
+          ]) {
+            final at = [
+              for (var i = 0; i < first.arguments.length; i++)
+                if (identical(first.arguments[i].first, path)) i,
+            ];
+            expect(at, hasLength(2), reason: name);
+            final casing = first.arguments[at[0]][1]! as Paint;
+            final line = first.arguments[at[1]][1]! as Paint;
+            expect(casing.color, isSameColorAs(ground), reason: name);
+            expect(
+              casing.strokeWidth,
+              closeTo(line.strokeWidth + 2 * ChartMetrics.lineCasing, 1e-9),
+            );
+            expect(line.color, isSameColorAs(plot.inks.of(marks.series.slot)));
+          }
+        }
+        // Every bar after the last series' lines: the lines stand over
+        // every series' bars.
+        final lastBars = first.arguments.lastIndexWhere(
+          (arguments) => plot.geometry.marks.any(
+            (marks) =>
+                identical((marks as SeriesPlotBars).bars, arguments.first),
+          ),
+        );
+        final firstLine = first.arguments.indexWhere(
+          (arguments) => plot.geometry.marks.any(
+            (marks) => identical(marks.goal, arguments.first),
+          ),
+        );
+        expect(lastBars, lessThan(firstLine), reason: name);
+      }
     });
   });
 
@@ -1001,7 +1387,7 @@ void main() {
       expect(
         seriesPlotSentence(
           series: [s],
-          facts: [s.data.factsFor(ChartRange.y1, today: chartToday)],
+          facts: [s.data.factsOver(ChartRange.y1, today: chartToday)],
           words: words,
           speech: chartSpeech('1 year'),
         ),
@@ -1019,7 +1405,7 @@ void main() {
       expect(
         seriesPlotSentence(
           series: [s],
-          facts: [s.data.factsFor(ChartRange.m3, today: chartToday)],
+          facts: [s.data.factsOver(ChartRange.m3, today: chartToday)],
           words: words,
           speech: chartSpeech('3 months'),
         ),
@@ -1039,8 +1425,8 @@ void main() {
         seriesPlotSentence(
           series: [old, chest],
           facts: [
-            old.data.factsFor(ChartRange.m1, today: chartToday),
-            chest.data.factsFor(ChartRange.m1, today: chartToday),
+            old.data.factsOver(ChartRange.m1, today: chartToday),
+            chest.data.factsOver(ChartRange.m1, today: chartToday),
           ],
           words: words,
           speech: chartSpeech('1 month'),
@@ -1068,8 +1454,8 @@ void main() {
         slot: 1,
       );
       final facts = [
-        s.data.factsFor(ChartRange.m1, today: chartToday),
-        only.data.factsFor(ChartRange.m1, today: chartToday),
+        s.data.factsOver(ChartRange.m1, today: chartToday),
+        only.data.factsOver(ChartRange.m1, today: chartToday),
       ];
       String sentence(List<int> later) => seriesPlotSentence(
         series: [s, only],

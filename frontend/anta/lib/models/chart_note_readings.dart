@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
@@ -69,11 +70,22 @@ final class ChartSeriesReading {
   /// branches: everything downstream reads `laterFrom`. The 7-day average is
   /// computed here, once, with the data — it looks back only, so a later
   /// value never moves a day up to today.
+  ///
+  /// With a [bucket] other than a day, the readings of a whole week (one
+  /// starting on [weekStart], a `DateTime` weekday) or month fold as a day's
+  /// do (§14 CX), in the same order — so the bucket's last is its latest
+  /// day's last — and the value is dated on the bucket's first day. The
+  /// bucket that holds today is measured from its readings up to today (DA):
+  /// under [ChartLater.apart] a reading after today inside it is counted and
+  /// left out, and a bucket that starts after today is a later one. A week's
+  /// or a month's 7-day average is its own value.
   factory ChartSeriesReading.fold({
     required List<ChartNoteReadings> notes,
     required ChartFold fold,
     required int today,
     ChartLater later = ChartLater.apart,
+    ChartBucket bucket = ChartBucket.day,
+    int weekStart = DateTime.monday,
   }) {
     final entries = <_FoldEntry>[];
     var afterToday = 0;
@@ -81,13 +93,23 @@ final class ChartSeriesReading {
       final note = notes[order];
       for (var seq = 0; seq < note.readings.length; seq++) {
         final reading = note.readings[seq];
+        final start = bucket == ChartBucket.day
+            ? reading.day
+            // The reader's first week starts on its first day, so its value
+            // lies inside every window that holds the readings.
+            : math.max(
+                chartBucketStart(reading.day, bucket, weekStart: weekStart),
+                ChartSpan.minDay,
+              );
         if (reading.day > today) {
           afterToday++;
           if (later == ChartLater.hidden) continue;
+          if (later == ChartLater.apart && start <= today) continue;
         }
         entries.add(
           _FoldEntry(
             day: reading.day,
+            bucket: start,
             value: reading.value,
             order: order,
             line: reading.line,
@@ -111,9 +133,11 @@ final class ChartSeriesReading {
     final sources = <ChartValueSource>[];
     var from = 0;
     while (from < entries.length) {
-      final day = entries[from].day;
+      // Days sort before everything else, so a bucket's entries are
+      // contiguous; for a day the bucket is the day.
+      final day = entries[from].bucket;
       var to = from;
-      while (to < entries.length && entries[to].day == day) {
+      while (to < entries.length && entries[to].bucket == day) {
         to++;
       }
       final folded = _foldDay(entries, from, to, fold);
@@ -157,10 +181,10 @@ final class ChartSeriesReading {
     );
   }
 
-  /// The value of the entries `from..to - 1`, all of one day, and the entry
-  /// the value is credited to: the last of the day's order for
+  /// The value of the entries `from..to - 1`, all of one day or one bucket,
+  /// and the entry the value is credited to: the last of their order for
   /// [ChartFold.last], [ChartFold.average] and [ChartFold.total], and the
-  /// earliest line that holds the extreme for the other two.
+  /// earliest that holds the extreme for the other two.
   static ({double value, int at}) _foldDay(
     List<_FoldEntry> entries,
     int from,
@@ -225,6 +249,9 @@ final class ChartSeriesReading {
 /// last.
 final class _FoldEntry {
   final int day;
+
+  /// The first day of the bucket [day] falls in: what the fold groups by.
+  final int bucket;
   final double value;
   final int order;
   final int line;
@@ -233,6 +260,7 @@ final class _FoldEntry {
 
   const _FoldEntry({
     required this.day,
+    required this.bucket,
     required this.value,
     required this.order,
     required this.line,

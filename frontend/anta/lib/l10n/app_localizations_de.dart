@@ -4319,6 +4319,27 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartLaterHidden => 'Ausgeblendet';
 
   @override
+  String get chartKind => 'Typ';
+
+  @override
+  String get chartKindLine => 'Linie';
+
+  @override
+  String get chartKindBars => 'Balken';
+
+  @override
+  String get chartBucket => 'Gruppieren nach';
+
+  @override
+  String get chartBucketDay => 'Tag';
+
+  @override
+  String get chartBucketWeek => 'Woche';
+
+  @override
+  String get chartBucketMonth => 'Monat';
+
+  @override
   String get chartRange1M => '1M';
 
   @override
@@ -4476,6 +4497,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartSeveralADay => 'Mehrere an einem Tag';
 
   @override
+  String get chartSeveralAWeek => 'Mehrere in einer Woche';
+
+  @override
+  String get chartSeveralAMonth => 'Mehrere in einem Monat';
+
+  @override
   String get chartFoldLast => 'Letzter';
 
   @override
@@ -4567,6 +4594,16 @@ class AppLocalizationsDe extends AppLocalizations {
     String date,
   ) {
     return '$name, $range. Zuletzt $value am $date.';
+  }
+
+  @override
+  String chartSpokenLatestBucket(
+    String name,
+    String range,
+    String value,
+    String bucket,
+  ) {
+    return '$name, $range. Zuletzt $value, $bucket.';
   }
 
   @override

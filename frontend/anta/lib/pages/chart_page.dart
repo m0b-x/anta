@@ -23,6 +23,7 @@ import '../models/saved_chart.dart';
 import '../services/app_navigator.dart';
 import '../services/chart_data_service.dart';
 import '../services/chart_service.dart';
+import '../services/chart_view_memory.dart';
 import '../services/settings_service.dart';
 import '../utils/calendar_check_pattern.dart';
 import '../utils/custom_snackbar.dart';
@@ -67,26 +68,34 @@ class ChartPage extends StatefulWidget {
       _chartsBloc = null,
       _flow = null,
       _openNote = null,
-      _calendarAppearance = _readCalendarAppearance;
+      _calendarAppearance = _readCalendarAppearance,
+      _chartData = ChartDataService.getInstance,
+      _viewMemory = ChartViewMemory.getInstance;
 
   /// Hands the page its two blocs, the setup's flow, the note opener and
   /// the calendar's look, so a suite drives it with fakes. Blocs handed in
-  /// are the suite's to close.
+  /// are the suite's to close; without [chartBloc] the page builds its own,
+  /// as in the app, over [chartData] and [viewMemory].
   @visibleForTesting
   const ChartPage.forTesting({
     super.key,
     required this.chart,
-    required Bloc<ChartEvent, ChartState> chartBloc,
+    Bloc<ChartEvent, ChartState>? chartBloc,
     required ChartsBloc chartsBloc,
     ChartSetupFlow? flow,
     ChartNoteOpener? openNote,
     Future<CalendarAppearance> Function() calendarAppearance =
         _defaultCalendarAppearance,
+    FutureOr<ChartDataService> Function() chartData =
+        ChartDataService.getInstance,
+    FutureOr<ChartViewMemory?> Function()? viewMemory,
   }) : _chartBloc = chartBloc,
        _chartsBloc = chartsBloc,
        _flow = flow,
        _openNote = openNote,
-       _calendarAppearance = calendarAppearance;
+       _calendarAppearance = calendarAppearance,
+       _chartData = chartData,
+       _viewMemory = viewMemory;
 
   /// The chart as it was when the page was asked for; the store's copy
   /// replaces it as soon as the list lands.
@@ -100,6 +109,12 @@ class ChartPage extends StatefulWidget {
   /// The calendar's look: the day a week starts on and the day picker's
   /// look, for the Timeframe sheet.
   final Future<CalendarAppearance> Function() _calendarAppearance;
+
+  /// The reader and this phone's kept views, for the bloc the page builds
+  /// itself: a chart reopens on the view last shown on it (DI), from the
+  /// Charts list, a note's Chart action and a launch restore alike.
+  final FutureOr<ChartDataService> Function() _chartData;
+  final FutureOr<ChartViewMemory?> Function()? _viewMemory;
 
   static Future<CalendarAppearance> _readCalendarAppearance() async =>
       (await SettingsService.getInstance()).getCalendarAppearance();
@@ -116,8 +131,9 @@ class _ChartPageState extends State<ChartPage>
   late final Bloc<ChartEvent, ChartState> _chart;
   late final ChartsBloc _charts;
 
-  /// Whether the blocs were built here, and so are closed here.
-  late final bool _ownsBlocs;
+  /// Whether each bloc was built here, and so is closed here.
+  late final bool _ownsChart;
+  late final bool _ownsCharts;
 
   late final ChartSetupFlow _flow = widget._flow ?? ChartSetupFlow();
   late final ChartNoteOpener _openNote =
@@ -173,17 +189,19 @@ class _ChartPageState extends State<ChartPage>
     final chartsBloc = widget._chartsBloc;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _resumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
-    _ownsBlocs = chartBloc == null;
+    _ownsChart = chartBloc == null;
+    _ownsCharts = chartsBloc == null;
     // Not opened here: a launch restore pushes a note over this page before
     // its first frame, and that is known only once the route is ([_onRoute]).
     _chart =
         chartBloc ??
         ChartBloc(
           chart: widget.chart,
-          data: ChartDataService.getInstance,
+          data: widget._chartData,
+          memory: widget._viewMemory,
           inFront: _resumed,
         );
-    _toldInFront = _ownsBlocs ? _resumed : true;
+    _toldInFront = _ownsChart ? _resumed : true;
     _charts =
         chartsBloc ??
         (ChartsBloc(service: ChartService.getInstance())
@@ -196,10 +214,8 @@ class _ChartPageState extends State<ChartPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cursor.dispose();
-    if (_ownsBlocs) {
-      unawaited(_chart.close());
-      unawaited(_charts.close());
-    }
+    if (_ownsChart) unawaited(_chart.close());
+    if (_ownsCharts) unawaited(_charts.close());
     super.dispose();
   }
 
@@ -314,13 +330,15 @@ class _ChartPageState extends State<ChartPage>
     if (await done.future && mounted) _leave();
   }
 
-  /// A view, not a write: the chart keeps the range it opens on.
+  /// A view, not a write: the chart keeps the range it opens on, and this
+  /// phone keeps the pick as the view the chart reopens on (DI).
   void _pickRange(ChartRange range) {
     _cursor.value = null;
     _chart.add(ChartRangeChanged(range));
   }
 
-  /// A window shown, a view as a preset is (CB): nothing is written.
+  /// A window shown, a view as a preset is (CB): nothing is written to the
+  /// chart, and the window is what it reopens on here (DI).
   void _showWindow(ChartSpan span) {
     _cursor.value = null;
     _chart.add(ChartRangeChanged(ChartRange.custom, span: span));
@@ -328,7 +346,8 @@ class _ChartPageState extends State<ChartPage>
 
   /// An arrow: the window shown, moved by its own length (CE).
   void _step(int direction) {
-    final stepped = _view?.window.stepped(direction);
+    final view = _view;
+    final stepped = view?.window.stepped(direction, bucket: view.chart.bucket);
     if (stepped != null) _showWindow(stepped);
   }
 
@@ -432,7 +451,18 @@ class _ChartPageState extends State<ChartPage>
       // Values' index is not sorted a second time for it.
       if (kept._drawsAs(state)) return _view = kept._as(state);
     }
-    return _view = _ChartView.of(state, l10n);
+    final view = _view = _ChartView.of(state, l10n);
+    // A day read on the chart before is no mark of the new fold, nor of a
+    // view the chart moved itself — the one kept here landing, a new Opens
+    // on taking over — as a pick clears it: cleared before the readout
+    // builds, so no frame names it.
+    if (kept != null &&
+        (kept.chart.bucket != view.chart.bucket ||
+            kept.state.range != state.range ||
+            kept.state.span != state.span)) {
+      _cursor.value = null;
+    }
+    return view;
   }
 
   List<Widget> _actions(AppLocalizations l10n) => [

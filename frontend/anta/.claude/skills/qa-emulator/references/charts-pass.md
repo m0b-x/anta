@@ -3,7 +3,7 @@
 Reference, not rules — the two saved suites of the note charts (issue #2, `docs/note-charts-roadmap.md`), as first run green on 2026-12-14 on `emulator-5556`.
 
 ```
-$q pass charts -d emulator-5556         # 11 flows, a fresh charts.json seed before each: ≈ 145 s
+$q pass charts -d emulator-5556         # 12 flows, a fresh charts.json seed before each: ≈ 145 s
 $q pass charts_large -d emulator-5556   # 1 flow over a 306,000-character note: ≈ 40 s
 ```
 
@@ -24,6 +24,8 @@ $q pass charts_large -d emulator-5556   # 1 flow over a 306,000-character note: 
 `10_after_today` (issue #12) the note Targets (three weigh-ins up to today, two dated after it, read by no seeded chart) charted through its row's Chart: the preview's "3 values" and "2 after today"; on 3M Values holds today's row and no later one; All lists both later days (`chart-value-{{epochday+5}}`, `{{epochday+12}}`); from 1M, ► reaches them. Written 2026-12-21 and not yet run on a device.
 
 `11_after_today_option` (issue #12, record §13.6) the same chart of Targets, then its setup's last row After today (`chart-setup-later`, items `chart-setup-later-apart|alike|hidden`), each read on All: Not drawn — "Latest 93 on {{shortdate}}.", no "after today", no later Values row; Like the rest — "Latest 92 on {{shortdate+12}}.", no "after today", all three rows; 3M still "Latest 93" (CR); Dashed again — "2 after today.". Written 2026-12-22 and not yet run on a device.
+
+`12_bars_and_buckets` (issue #14, record §14) Weight's setup: Type → Bars and Group by → Month (`chart-setup-kind`, items `chart-setup-kind-line|bar`; `chart-setup-bucket`, items `chart-setup-bucket-day|week|month`), saved — "Weight, 1 year. Latest 92.5, {{monthyear}}."; then back to Line and Day — "Latest 92.5 on {{shortdate}}." again. The average's disabled switch is in the shot only. Written 2026-12-22 and not yet run on a device.
 
 ## Ids
 

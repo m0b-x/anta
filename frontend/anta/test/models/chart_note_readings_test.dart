@@ -415,4 +415,305 @@ void main() {
       expect(reading.data.values, [1.5e308]);
     },
   );
+
+  group('by week and by month (§14 CX)', () {
+    // Wednesday; weeks start on Monday unless a test says otherwise.
+    final today = dayOf(2026, 12, 16);
+    final notes = [
+      note('n1', [
+        (day: dayOf(2026, 11, 20), value: 40, line: 0),
+        (day: dayOf(2026, 12, 8), value: 10, line: 1),
+        (day: dayOf(2026, 12, 10), value: 30, line: 5),
+        (day: dayOf(2026, 12, 14), value: 7, line: 8),
+      ]),
+      note('n2', [
+        (day: dayOf(2026, 12, 8), value: 20, line: 0),
+        (day: dayOf(2026, 12, 12), value: 15, line: 3),
+        (day: dayOf(2026, 12, 13), value: 5, line: 4),
+        (day: dayOf(2026, 12, 1), value: 50, line: 9),
+      ]),
+    ];
+
+    ChartSeriesReading foldBy(
+      ChartBucket bucket,
+      ChartFold fold, {
+      List<ChartNoteReadings>? from,
+      ChartLater later = ChartLater.apart,
+      int weekStart = DateTime.monday,
+    }) => ChartSeriesReading.fold(
+      notes: from ?? notes,
+      fold: fold,
+      today: today,
+      later: later,
+      bucket: bucket,
+      weekStart: weekStart,
+    );
+
+    test('a week folds every reading of its days, dated on its first', () {
+      final weeks = [
+        dayOf(2026, 11, 16),
+        dayOf(2026, 11, 30),
+        dayOf(2026, 12, 7),
+        dayOf(2026, 12, 14),
+      ];
+      // The week of Dec 7 holds, in the fold's order: 10 (n1), 20 (n2) on
+      // the 8th, 30 on the 10th, 15 on the 12th, 5 on the 13th.
+      final expected = {
+        ChartFold.last: (5.0, (noteId: 'n2', line: 4)),
+        ChartFold.total: (80.0, (noteId: 'n2', line: 4)),
+        ChartFold.average: (16.0, (noteId: 'n2', line: 4)),
+        ChartFold.highest: (30.0, (noteId: 'n1', line: 5)),
+        ChartFold.lowest: (5.0, (noteId: 'n2', line: 4)),
+      };
+      for (final MapEntry(key: fold, value: (value, source))
+          in expected.entries) {
+        final reading = foldBy(ChartBucket.week, fold);
+        expect(reading.data.days, weeks, reason: '$fold');
+        expect(reading.data.values, [40, 50, value, 7], reason: '$fold');
+        expect(reading.sources[2], source, reason: '$fold');
+        expect(reading.sources[3], (noteId: 'n1', line: 8), reason: '$fold');
+        expect(reading.data.laterFrom, 4, reason: '$fold');
+        expect(reading.afterToday, 0, reason: '$fold');
+        // A week's 7-day average is its own value.
+        expect(reading.data.average, reading.data.values, reason: '$fold');
+      }
+    });
+
+    test('a month folds every reading of its days, dated on its first', () {
+      final expected = {
+        ChartFold.last: (7.0, (noteId: 'n1', line: 8)),
+        ChartFold.total: (137.0, (noteId: 'n1', line: 8)),
+        ChartFold.average: (137 / 7, (noteId: 'n1', line: 8)),
+        ChartFold.highest: (50.0, (noteId: 'n2', line: 9)),
+        ChartFold.lowest: (5.0, (noteId: 'n2', line: 4)),
+      };
+      for (final MapEntry(key: fold, value: (value, source))
+          in expected.entries) {
+        final reading = foldBy(ChartBucket.month, fold);
+        expect(reading.data.days, [
+          dayOf(2026, 11, 1),
+          dayOf(2026, 12, 1),
+        ], reason: '$fold');
+        expect(reading.data.values[0], 40, reason: '$fold');
+        expect(reading.data.values[1], closeTo(value, 1e-9), reason: '$fold');
+        expect(reading.sources, [
+          (noteId: 'n1', line: 0),
+          source,
+        ], reason: '$fold');
+        expect(reading.data.average, reading.data.values, reason: '$fold');
+      }
+    });
+
+    test('the week starts where the calendar says (CY)', () {
+      final reading = foldBy(
+        ChartBucket.week,
+        ChartFold.total,
+        weekStart: DateTime.sunday,
+      );
+      expect(reading.data.days, [
+        dayOf(2026, 11, 15),
+        dayOf(2026, 11, 29),
+        dayOf(2026, 12, 6),
+        dayOf(2026, 12, 13),
+      ]);
+      // The 13th, a Sunday, opens the last week beside the 14th.
+      expect(reading.data.values, [40, 50, 75, 12]);
+      final saturday = foldBy(
+        ChartBucket.week,
+        ChartFold.total,
+        weekStart: DateTime.saturday,
+      );
+      expect(saturday.data.days.last, dayOf(2026, 12, 12));
+      expect(saturday.data.values.last, 27);
+    });
+
+    group('after today (DA)', () {
+      // Tuesday measured; Friday later this week; next Tuesday; January.
+      final later = [
+        note('n1', [
+          (day: dayOf(2026, 12, 15), value: 1, line: 0),
+          (day: dayOf(2026, 12, 18), value: 2, line: 1),
+          (day: dayOf(2026, 12, 22), value: 3, line: 2),
+          (day: dayOf(2027, 1, 5), value: 4, line: 3),
+        ]),
+      ];
+      final thisWeek = dayOf(2026, 12, 14);
+      final nextWeek = dayOf(2026, 12, 21);
+      final january = dayOf(2027, 1, 4);
+
+      test('apart: today\'s week is measured up to today, a later week is '
+          'a later bucket', () {
+        final reading = foldBy(ChartBucket.week, ChartFold.total, from: later);
+        expect(reading.data.days, [thisWeek, nextWeek, january]);
+        expect(reading.data.values, [1, 3, 4]);
+        expect(reading.data.laterFrom, 1);
+        expect(reading.afterToday, 3);
+        expect(reading.sources, [
+          (noteId: 'n1', line: 0),
+          (noteId: 'n1', line: 2),
+          (noteId: 'n1', line: 3),
+        ]);
+      });
+
+      test('apart by month: the month of today drops its later days', () {
+        final reading = foldBy(ChartBucket.month, ChartFold.total, from: later);
+        expect(reading.data.days, [dayOf(2026, 12, 1), dayOf(2027, 1, 1)]);
+        expect(reading.data.values, [1, 4]);
+        expect(reading.data.laterFrom, 1);
+        expect(reading.afterToday, 3);
+      });
+
+      test('alike folds them all in, laterFrom the length (CP)', () {
+        final reading = foldBy(
+          ChartBucket.week,
+          ChartFold.total,
+          from: later,
+          later: ChartLater.alike,
+        );
+        expect(reading.data.days, [thisWeek, nextWeek, january]);
+        expect(reading.data.values, [3, 3, 4]);
+        expect(reading.data.laterFrom, 3);
+        expect(reading.afterToday, 3);
+        expect(reading.sources.first, (noteId: 'n1', line: 1));
+      });
+
+      test('hidden drops them all and counts them (CQ)', () {
+        final reading = foldBy(
+          ChartBucket.week,
+          ChartFold.total,
+          from: later,
+          later: ChartLater.hidden,
+        );
+        expect(reading.data.days, [thisWeek]);
+        expect(reading.data.values, [1]);
+        expect(reading.data.laterFrom, 1);
+        expect(reading.afterToday, 3);
+      });
+
+      test('a week of only later days inside today\'s is the empty state, '
+          'counted', () {
+        final reading = foldBy(
+          ChartBucket.week,
+          ChartFold.last,
+          from: [
+            note('n1', [(day: dayOf(2026, 12, 19), value: 9, line: 0)]),
+          ],
+        );
+        expect(reading.data.days, isEmpty);
+        expect(reading.sources, isEmpty);
+        expect(reading.afterToday, 1);
+      });
+
+      test('a week that starts today holds a later reading of it as '
+          'today\'s, counted and not folded', () {
+        final reading = foldBy(
+          ChartBucket.week,
+          ChartFold.total,
+          from: [
+            note('n1', [
+              (day: today, value: 1, line: 0),
+              (day: today + 2, value: 2, line: 1),
+            ]),
+          ],
+          weekStart: DateTime.wednesday,
+        );
+        expect(reading.data.days, [today]);
+        expect(reading.data.values, [1]);
+        expect(reading.data.laterFrom, 1, reason: 'no later bucket');
+        expect(reading.afterToday, 1);
+        expect(reading.sources, [(noteId: 'n1', line: 0)]);
+      });
+    });
+
+    test('a leap February is one month of 29 days', () {
+      final reading = foldBy(
+        ChartBucket.month,
+        ChartFold.total,
+        from: [
+          note('n1', [
+            (day: dayOf(2024, 2, 1), value: 1, line: 0),
+            (day: dayOf(2024, 2, 29), value: 2, line: 1),
+            (day: dayOf(2024, 3, 1), value: 4, line: 2),
+          ]),
+        ],
+      );
+      expect(reading.data.days, [dayOf(2024, 2, 1), dayOf(2024, 3, 1)]);
+      expect(reading.data.values, [3, 4]);
+      expect(reading.sources.first, (noteId: 'n1', line: 1));
+    });
+
+    test('the reader\'s first week starts on its first day, so its value '
+        'is in the window and its facts', () {
+      for (final weekStart in [
+        DateTime.monday,
+        DateTime.sunday,
+        DateTime.saturday,
+      ]) {
+        final reading = foldBy(
+          ChartBucket.week,
+          ChartFold.last,
+          from: [
+            note('n1', [(day: dayOf(1970, 1, 2), value: 5, line: 0)]),
+          ],
+          weekStart: weekStart,
+        );
+        final reason = 'weekday $weekStart';
+        expect(reading.data.days, [ChartSpan.minDay], reason: reason);
+        final window = chartWindowOf(
+          ChartRange.all,
+          today: today,
+          firstValueDay: chartFirstValueDay([reading.data]),
+          lastValueDay: chartLastValueDay([reading.data]),
+          bucket: ChartBucket.week,
+          weekStart: weekStart,
+        );
+        expect(window.firstDay, ChartSpan.minDay, reason: reason);
+        final facts = reading.data.factsBetween(
+          window.firstDay,
+          window.lastDay,
+        );
+        expect(facts.count, 1, reason: reason);
+        expect(facts.latest, 5, reason: reason);
+      }
+    });
+
+    test('a day is the fold as it was, whatever the week start', () {
+      final mixed = [
+        note('n1', [
+          (day: today - 1, value: 79, line: 0),
+          (day: today, value: 80, line: 1),
+          (day: today, value: 81, line: 2),
+          (day: today + 1, value: 99, line: 3),
+          (day: today + 3, value: 97, line: 4),
+        ]),
+      ];
+      for (final later in ChartLater.values) {
+        for (final fold in ChartFold.values) {
+          final before = ChartSeriesReading.fold(
+            notes: mixed,
+            fold: fold,
+            today: today,
+            later: later,
+          );
+          final daily = foldBy(
+            ChartBucket.day,
+            fold,
+            from: mixed,
+            later: later,
+            weekStart: DateTime.saturday,
+          );
+          final reason = '$later $fold';
+          expect(daily.data.days, before.data.days, reason: reason);
+          expect(daily.data.values, before.data.values, reason: reason);
+          expect(daily.data.average, before.data.average, reason: reason);
+          expect(daily.data.laterFrom, before.data.laterFrom, reason: reason);
+          expect(daily.sources, before.sources, reason: reason);
+          expect(daily.afterToday, before.afterToday, reason: reason);
+        }
+      }
+      final apart = foldBy(ChartBucket.day, ChartFold.last, from: mixed);
+      expect(apart.data.days, [today - 1, today, today + 1, today + 3]);
+      expect(apart.data.laterFrom, 2);
+    });
+  });
 }

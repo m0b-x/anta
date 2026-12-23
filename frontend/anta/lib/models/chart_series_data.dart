@@ -43,24 +43,96 @@ int? chartRangeFirstDay(ChartRange range, int today) => switch (range) {
 /// [ChartMetrics.allRangeMinDays] back (BN), to [today] or to
 /// [lastValueDay] where that lies later (CJ); a custom range its [span] as
 /// it is — which must be given for it, and may end after today.
+///
+/// Then widened to whole buckets of [bucket], a week starting on
+/// [weekStart] (§14 CZ): a bucket is in the window when any of its days is,
+/// and the plot, the facts and the arrows read this one window. The
+/// identity for [ChartBucket.day].
 ChartSpan chartWindowOf(
   ChartRange range, {
   required int today,
   ChartSpan? span,
   int? firstValueDay,
   int? lastValueDay,
+  ChartBucket bucket = ChartBucket.day,
+  int weekStart = DateTime.monday,
 }) {
+  final ChartSpan window;
   if (range == ChartRange.custom) {
     if (span == null) throw ArgumentError.notNull('span');
-    return span;
+    window = span;
+  } else {
+    final first = chartRangeFirstDay(range, today);
+    window = ChartSpan(
+      firstDay:
+          first ??
+          math.min(
+            firstValueDay ?? today,
+            today - ChartMetrics.allRangeMinDays,
+          ),
+      lastDay: first == null ? math.max(today, lastValueDay ?? today) : today,
+    );
   }
-  final first = chartRangeFirstDay(range, today);
+  if (bucket == ChartBucket.day) return window;
   return ChartSpan(
-    firstDay:
-        first ??
-        math.min(firstValueDay ?? today, today - ChartMetrics.allRangeMinDays),
-    lastDay: first == null ? math.max(today, lastValueDay ?? today) : today,
+    firstDay: chartBucketStart(
+      window.firstDay,
+      bucket,
+      weekStart: weekStart,
+    ).clamp(ChartSpan.minDay, ChartSpan.maxDay),
+    lastDay: chartBucketEnd(
+      window.lastDay,
+      bucket,
+      weekStart: weekStart,
+    ).clamp(ChartSpan.minDay, ChartSpan.maxDay),
   );
+}
+
+/// The first day of the [bucket] that holds [day], a week starting on
+/// [weekStart] (a `DateTime` weekday, [DateTime.monday]–[DateTime.sunday],
+/// the calendar's — §14 CY): what a bucket's value is dated on, so every
+/// search over a series' days stays a matter of days.
+///
+/// The calendar's own week, even where it starts before
+/// [ChartSpan.minDay]: the plot numbers its week slots from it. What is
+/// stored or drawn is clamped by its caller — the fold dates the first
+/// week of the reader's years on [ChartSpan.minDay], and [chartWindowOf]
+/// keeps inside them.
+int chartBucketStart(int day, ChartBucket bucket, {required int weekStart}) {
+  switch (bucket) {
+    case ChartBucket.day:
+      return day;
+    case ChartBucket.week:
+      return day - _daysIntoWeek(day, weekStart);
+    case ChartBucket.month:
+      return day - chartDateOfDay(day).day + 1;
+  }
+}
+
+/// The last day of the [bucket] that holds [day]: [chartBucketStart]'s
+/// other end, as unclamped as it.
+int chartBucketEnd(int day, ChartBucket bucket, {required int weekStart}) {
+  switch (bucket) {
+    case ChartBucket.day:
+      return day;
+    case ChartBucket.week:
+      return day - _daysIntoWeek(day, weekStart) + DateTime.daysPerWeek - 1;
+    case ChartBucket.month:
+      final date = chartDateOfDay(day);
+      // Day 0 of a month is the last day of the one before.
+      return chartDayOfDate(DateTime.utc(date.year, date.month + 1, 0));
+  }
+}
+
+/// How many days [day] lies after the week's first, on a week starting on
+/// [weekStart]: integer maths on the epoch day, whose day 0 was a Thursday.
+int _daysIntoWeek(int day, int weekStart) {
+  assert(
+    weekStart >= DateTime.monday && weekStart <= DateTime.sunday,
+    'weekday $weekStart',
+  );
+  final weekday = (day + DateTime.thursday - 1) % DateTime.daysPerWeek + 1;
+  return (weekday - weekStart) % DateTime.daysPerWeek;
 }
 
 /// The earliest day any of [series] has a value on, or null where none has
@@ -94,8 +166,9 @@ int? chartLastValueDay(Iterable<ChartSeriesData> series) {
 /// only while the window ends before [today] or before [lastValueDay], the
 /// latest value of every series (CJ); earlier only while it starts after
 /// [firstValueDay] — the earliest value of every series, null where there
-/// is none. Neither past the reader's years ([ChartSpan.stepped]). A
-/// preset's window may step: it becomes a custom one.
+/// is none. Neither past the reader's years ([ChartSpan.stepped], under
+/// the chart's [bucket]). A preset's window may step: it becomes a custom
+/// one.
 bool chartWindowCanStep(
   int direction, {
   required ChartRange range,
@@ -103,6 +176,7 @@ bool chartWindowCanStep(
   required int today,
   int? firstValueDay,
   int? lastValueDay,
+  ChartBucket bucket = ChartBucket.day,
 }) {
   if (range == ChartRange.all) return false;
   if (direction > 0) {
@@ -112,7 +186,7 @@ bool chartWindowCanStep(
       return false;
     }
   }
-  return window.stepped(direction) != null;
+  return window.stepped(direction, bucket: bucket) != null;
 }
 
 /// The Timeframe sheet's shortcuts (CF), each a whole period around today.
@@ -193,14 +267,19 @@ extension ChartSpanSteps on ChartSpan {
   /// and earlier for a negative one: by its count of whole months where it
   /// starts on a month's first day and ends on a month's last — a month, a
   /// quarter, a year, whatever February holds — else by its count of days.
-  /// Null where the result would leave the reader's years.
-  ChartSpan? stepped(int direction) {
+  /// Under a [ChartBucket.week] always by its days: a window of whole weeks
+  /// may also be a whole February, and moved as a month it would no longer
+  /// be whole weeks, so ◄ would not undo ►. Null where the result would
+  /// leave the reader's years.
+  ChartSpan? stepped(int direction, {ChartBucket bucket = ChartBucket.day}) {
     assert(direction != 0, 'a step goes somewhere');
     final sign = direction.sign;
     final first = chartDateOfDay(firstDay);
     final last = chartDateOfDay(lastDay);
     final ChartSpan moved;
-    if (first.day == 1 && chartDateOfDay(lastDay + 1).day == 1) {
+    if (bucket != ChartBucket.week &&
+        first.day == 1 &&
+        chartDateOfDay(lastDay + 1).day == 1) {
       final months =
           (last.year - first.year) * DateTime.monthsPerYear +
           last.month -
@@ -242,7 +321,8 @@ int _monthsBack(int today, int months) {
 /// more than the rebuild it saves.
 @immutable
 final class ChartSeriesData {
-  /// Ascending, one entry per day that has a value. A day without one is
+  /// Ascending, one entry per day that has a value — or per week or month
+  /// that has one, dated on its first day (§14 CX). A day without one is
   /// absent, so a stretch without values has no vertices and the line
   /// crosses a trip without inventing days.
   final Int32List days;
@@ -291,7 +371,7 @@ final class ChartSeriesData {
        assert(_isAscending(days), 'the days must be ascending');
 
   /// Whether [days] rises strictly. Only an `assert` calls it: ascending is
-  /// part of the type (§4.5), and [factsFor] answers a plausible wrong
+  /// part of the type (§4.5), and [factsBetween] answers a plausible wrong
   /// window on days that are not.
   static bool _isAscending(Int32List days) {
     for (var i = 1; i < days.length; i++) {
@@ -300,40 +380,17 @@ final class ChartSeriesData {
     return true;
   }
 
-  /// The facts of [range] ending on [today], by binary search on [days]:
-  /// what a chart's Values band reads, computed from the data and never from
-  /// the plot. [goal] is the series' own, where it has one; [span] is the
-  /// window of a [ChartRange.custom] range, and must be given for it.
-  /// [ChartRange.all] ends on the last day instead where that is later, as
-  /// its plot does (CJ, CR); [factsBetween] still stops before [laterFrom],
-  /// so only a series that measures its later days reads them.
+  /// The facts of the days [firstDay] to [lastDay], both counted in, by
+  /// binary search on [days]: what a chart's Values band reads, over the
+  /// window [chartWindowOf] gives, computed from the data and never from the
+  /// plot. [goal] is the series' own, where it has one. They stop before
+  /// [laterFrom] (CI): a value written for a day still to come is drawn,
+  /// never measured, so a window that lies wholly after today has none, and
+  /// only a series that measures its later days reads them (CR).
   ///
   /// The window is found in O(log n) but the low, the high and the mean are
-  /// a walk of it, so an `all` range of years is thousands of iterations: the
-  /// caller keeps the answer per (range, today) rather than ask again per
-  /// frame.
-  ChartRangeFacts factsFor(
-    ChartRange range, {
-    required int today,
-    ChartSpan? span,
-    num? goal,
-  }) {
-    if (range == ChartRange.custom) {
-      if (span == null) throw ArgumentError.notNull('span');
-      return factsBetween(span.firstDay, span.lastDay, goal: goal);
-    }
-    final from =
-        chartRangeFirstDay(range, today) ?? (days.isEmpty ? today : days.first);
-    final to = range == ChartRange.all && days.isNotEmpty
-        ? math.max(today, days.last)
-        : today;
-    return factsBetween(from, to, goal: goal);
-  }
-
-  /// The facts of the days [firstDay] to [lastDay], both counted in:
-  /// [factsFor]'s core. They stop before [laterFrom] (CI): a value written
-  /// for a day still to come is drawn, never measured, so a window that
-  /// lies wholly after today has none.
+  /// a walk of it, so an All window of years is thousands of iterations: the
+  /// caller keeps the answer per window rather than ask again per frame.
   ChartRangeFacts factsBetween(int firstDay, int lastDay, {num? goal}) {
     final first = math.min(_lowerBound(firstDay), laterFrom);
     final count = math.min(_lowerBound(lastDay + 1), laterFrom) - first;

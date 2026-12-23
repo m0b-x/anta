@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 
 import '../../constants/chart_metrics.dart';
 import '../../models/chart_series_data.dart';
-import '../../models/saved_chart.dart' show ChartKind;
+import '../../models/saved_chart.dart' show ChartBucket, ChartKind;
+
+part 'series_plot_bars.dart';
 
 /// One series as the plot draws it: its values, the words that name it, its
 /// palette slot and its goal. The slot belongs to the series (L13), so a
@@ -122,11 +124,16 @@ final class SeriesAxisFit {
   /// with [average] the 7-day averages of the measured days join the
   /// values, so the hero line is never cut by the box. A later day's value
   /// counts, its average does not: no line draws it (CK).
+  ///
+  /// With [fromZero] the values' span takes zero in (`bars.md` §3), so a
+  /// bar's length is its value and zero is always a line: a bar chart's
+  /// axis ([SeriesPlotGeometry.fitsFromZero]).
   factory SeriesAxisFit.of(
     List<SeriesPlotSeries> series, {
     required int startDay,
     required int endDay,
     required bool average,
+    bool fromZero = false,
   }) {
     final windows = <(int, int)>[];
     var vMin = double.infinity;
@@ -157,6 +164,10 @@ final class SeriesAxisFit {
       windows: windows,
     );
     if (vMin > vMax) return empty;
+    if (fromZero) {
+      vMin = math.min(0.0, vMin);
+      vMax = math.max(0.0, vMax);
+    }
     final goals = [for (final s in series) s.goal];
     // Values too far apart for a double's span are drawn as if equal: the
     // axis then centres on the highest.
@@ -291,32 +302,61 @@ final class SeriesAxisFit {
 }
 
 /// What one series draws, laid out once per geometry (§4.7 rule 1): the
-/// paths and the dots the plot painter strokes as they are.
-final class SeriesPlotLine {
-  SeriesPlotLine._({
+/// paths the plot painter strokes as they are. Its kind is the builder's
+/// answer — a line's marks or a bar's — so the painter draws what it is
+/// handed and never asks which kind of chart it paints (§14.2 "The kit").
+sealed class SeriesPlotMarks {
+  SeriesPlotMarks._({
     required this.series,
+    required this.goal,
+    required this.firstIndex,
+    required this.endIndex,
+    required this.days,
+    this.goalY,
+  });
+
+  final SeriesPlotSeries series;
+
+  /// The goal's dashed line, when the goal is in reach.
+  final Path goal;
+
+  /// The window of the series' data the range holds.
+  final int firstIndex;
+  final int endIndex;
+
+  /// The window's days that hold a finite value, ascending, later days
+  /// included: what the plot draws and the cursor may rest on (CL).
+  final Int32List days;
+
+  /// The goal line's y when it is in reach, the centre of its snapped line.
+  final double? goalY;
+}
+
+/// A line's marks (`plot.md` §2): the hero, the measured line, the
+/// bridges, the later line, the dots and the latest mark.
+final class SeriesPlotLine extends SeriesPlotMarks {
+  SeriesPlotLine._({
+    required super.series,
     required this.hero,
     required this.measured,
     required this.bridges,
     required this.later,
     required this.laterDots,
-    required this.goal,
+    required super.goal,
     required this.dots,
     required this.laterDotCentres,
     required this.heroVertices,
     required this.measuredVertices,
     required this.bridgeEnds,
     required this.laterVertices,
-    required this.firstIndex,
-    required this.endIndex,
-    required this.days,
+    required super.firstIndex,
+    required super.endIndex,
+    required super.days,
     this.latest,
     this.latestSquare,
     this.latestSquareRing,
-    this.goalY,
-  });
-
-  final SeriesPlotSeries series;
+    super.goalY,
+  }) : super._();
 
   /// The 7-day average with the average on, the measured days with it off.
   final Path hero;
@@ -338,9 +378,6 @@ final class SeriesPlotLine {
   /// the ink: circles, or rounded squares for a square slot.
   final Path laterDots;
 
-  /// The goal's dashed line, when the goal is in reach.
-  final Path goal;
-
   /// Dot centres, x and y in turn: one `drawRawPoints`.
   final Float32List dots;
 
@@ -357,31 +394,20 @@ final class SeriesPlotLine {
   final Float32List bridgeEnds;
   final Float32List laterVertices;
 
-  /// The window of the series' data the range holds.
-  final int firstIndex;
-  final int endIndex;
-
-  /// The window's days that hold a finite value, ascending, later days
-  /// included: what the plot draws and the cursor may rest on (CL).
-  final Int32List days;
-
   /// The latest measured value of the range (L3) — never a later one (CI) —
   /// null when it holds none; for a square slot, the mark's dot and ring.
   final Offset? latest;
   final RRect? latestSquare;
   final RRect? latestSquareRing;
-
-  /// The goal line's y when it is in reach, the centre of its snapped line.
-  final double? goalY;
 }
 
 /// The plot's geometry for one data · range · size · option (§4.7 rule 1):
 /// built once, never in paint, and compared by identity — a new instance is
 /// the only thing that repaints the plot.
 ///
-/// The chart's [ChartKind] picks the builder (S); [SeriesPlotGeometry.line]
-/// is the one today, and a second kind adds a builder beside it while the
-/// layers, the cursor, the labels and the semantics stay as they are.
+/// The chart's [ChartKind] picks the builder (S) — [SeriesPlotGeometry.line]
+/// or [SeriesPlotGeometry.bar] — and is read nowhere else: the layers, the
+/// cursor, the labels and the semantics take what the builder laid out.
 final class SeriesPlotGeometry {
   SeriesPlotGeometry._({
     required this.size,
@@ -392,9 +418,21 @@ final class SeriesPlotGeometry {
     required this.devicePixelRatio,
     required this.grid,
     required List<double> gridYs,
-    required List<SeriesPlotLine> lines,
+    required List<SeriesPlotMarks> marks,
+    this.bucket = ChartBucket.day,
+    this.weekStart = DateTime.monday,
+    this.slotted = false,
+    this.baseline,
+    this.barGroupWidth,
   }) : gridYs = List.unmodifiable(gridYs),
-       lines = List.unmodifiable(lines);
+       marks = List.unmodifiable(marks),
+       _firstBucket = _bucketIndex(startDay, bucket, weekStart),
+       slotCount = math.max(
+         1,
+         _bucketIndex(endDay, bucket, weekStart) -
+             _bucketIndex(startDay, bucket, weekStart) +
+             1,
+       );
 
   final Size size;
   final int startDay;
@@ -402,6 +440,30 @@ final class SeriesPlotGeometry {
   final SeriesAxisFit fit;
   final bool average;
   final double devicePixelRatio;
+
+  /// What one value stands for, a week starting on [weekStart] (a
+  /// `DateTime` weekday): one slot on x each when [slotted].
+  final ChartBucket bucket;
+  final int weekStart;
+
+  /// Whether x is cut into slots of one width, one per bucket (§14.2 "The
+  /// kit"), a mark standing at its slot's centre: a bar chart, and a line
+  /// over weeks or months. A daily line keeps time in proportion.
+  final bool slotted;
+
+  /// The bars' zero line, in place of zero's gridline (L61); null on a
+  /// line, which has none.
+  final Path? baseline;
+
+  /// The width of one bucket's bars side by side, where the cursor's box
+  /// stands round them (L65): zero in the dense form, null on a line.
+  final double? barGroupWidth;
+
+  /// The bucket index of [startDay], from which [slotOf] counts.
+  final int _firstBucket;
+
+  /// The slots between [startDay] and [endDay], one at least.
+  final int slotCount;
 
   /// One rectangle per gridline, filled at once.
   final Path grid;
@@ -411,9 +473,9 @@ final class SeriesPlotGeometry {
   final List<double> gridYs;
 
   /// Per series, in the chart's order.
-  final List<SeriesPlotLine> lines;
+  final List<SeriesPlotMarks> marks;
 
-  /// [kind]'s geometry.
+  /// [kind]'s geometry, over buckets of [bucket].
   factory SeriesPlotGeometry.build(
     ChartKind kind, {
     required List<SeriesPlotSeries> series,
@@ -422,6 +484,8 @@ final class SeriesPlotGeometry {
     required int endDay,
     required Size size,
     required bool average,
+    ChartBucket bucket = ChartBucket.day,
+    int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
   }) => switch (kind) {
     ChartKind.line => SeriesPlotGeometry.line(
@@ -431,8 +495,29 @@ final class SeriesPlotGeometry {
       endDay: endDay,
       size: size,
       average: average,
+      bucket: bucket,
+      weekStart: weekStart,
       devicePixelRatio: devicePixelRatio,
     ),
+    ChartKind.bar => SeriesPlotGeometry.bar(
+      series: series,
+      fit: fit,
+      startDay: startDay,
+      endDay: endDay,
+      size: size,
+      average: average,
+      bucket: bucket,
+      weekStart: weekStart,
+      devicePixelRatio: devicePixelRatio,
+    ),
+  };
+
+  /// Whether [kind]'s axis takes zero in ([SeriesAxisFit.of]'s `fromZero`):
+  /// the fit is made before the geometry, to measure the labels' column, so
+  /// the builder answers for its kind here (DC).
+  static bool fitsFromZero(ChartKind kind) => switch (kind) {
+    ChartKind.line => false,
+    ChartKind.bar => true,
   };
 
   double get _innerWidth =>
@@ -441,9 +526,24 @@ final class SeriesPlotGeometry {
   double get _innerHeight =>
       size.height - ChartMetrics.plotInsetTop - ChartMetrics.plotInsetBottom;
 
+  /// A slot's width: every slot one, a month of 28 days as wide as one of
+  /// 31 (`bars.md` §3).
+  double get slotWidth => _innerWidth / slotCount;
+
+  /// The slot that holds [day], counted from [startDay]'s.
+  int slotOf(int day) => _bucketIndex(day, bucket, weekStart) - _firstBucket;
+
+  /// The first day of [slot].
+  int slotFirstDay(int slot) =>
+      _bucketFirstDay(_firstBucket + slot, bucket, weekStart);
+
   /// Time on x in proportion, so a gap is a distance; a range of one day
-  /// puts it at the trailing end.
-  double xOf(int day) => endDay <= startDay
+  /// puts it at the trailing end. When [slotted], the centre of the slot
+  /// that holds [day]: the one place a day becomes an x, for the marks, the
+  /// cursor and the date row alike.
+  double xOf(int day) => slotted
+      ? ChartMetrics.plotInsetStart + (slotOf(day) + 0.5) * slotWidth
+      : endDay <= startDay
       ? ChartMetrics.plotInsetStart + _innerWidth
       : ChartMetrics.plotInsetStart +
             (day - startDay) / (endDay - startDay) * _innerWidth;
@@ -468,19 +568,33 @@ final class SeriesPlotGeometry {
 
   /// The day with a value in any series whose x is nearest [x]: a binary
   /// search per series and the nearest of the answers, so the cursor never
-  /// rests inside a gap — it jumps across it at the midpoint.
+  /// rests inside a gap — it jumps across it at the midpoint. When
+  /// [slotted], the search starts from the slot under [x], clamped to the
+  /// range, and answers a bucket's first day (`bars.md` §3, "The read
+  /// bucket").
   int? dayNearest(double x) {
-    final span = endDay - startDay;
-    final fraction = _innerWidth <= 0 || span <= 0
-        ? 1.0
-        : (x - ChartMetrics.plotInsetStart) / _innerWidth;
-    final target = startDay + fraction * span;
+    final int target;
+    if (slotted) {
+      final slot = slotWidth <= 0
+          ? slotCount - 1
+          : ((x - ChartMetrics.plotInsetStart) / slotWidth).floor().clamp(
+              0,
+              slotCount - 1,
+            );
+      target = slotFirstDay(slot);
+    } else {
+      final span = endDay - startDay;
+      final fraction = _innerWidth <= 0 || span <= 0
+          ? 1.0
+          : (x - ChartMetrics.plotInsetStart) / _innerWidth;
+      target = (startDay + fraction * span).ceil();
+    }
     int? best;
     var bestDistance = double.infinity;
-    for (final line in lines) {
+    for (final line in marks) {
       final days = line.days;
       if (days.isEmpty) continue;
-      final at = chartDayLowerBound(days, target.ceil());
+      final at = chartDayLowerBound(days, target);
       for (var i = at - 1; i <= at; i++) {
         if (i < 0 || i >= days.length) continue;
         final distance = (xOf(days[i]) - x).abs();
@@ -493,7 +607,9 @@ final class SeriesPlotGeometry {
     return best;
   }
 
-  /// The line chart's builder (`plot.md` §3).
+  /// The line chart's builder (`plot.md` §3). Over weeks or months the
+  /// marks stand at their slots' centres and an empty bucket between two
+  /// measured ones is a gap (L69); a daily line is time in proportion.
   factory SeriesPlotGeometry.line({
     required List<SeriesPlotSeries> series,
     required SeriesAxisFit fit,
@@ -501,11 +617,14 @@ final class SeriesPlotGeometry {
     required int endDay,
     required Size size,
     required bool average,
+    ChartBucket bucket = ChartBucket.day,
+    int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
   }) {
     final grid = Path();
     final gridYs = <double>[];
     final lines = <SeriesPlotLine>[];
+    final slotted = bucket != ChartBucket.day;
     // xOf and yOf read only the size, the range and the fit: an instance
     // without lines lends them to the builder, and the one returned is
     // complete when it is made.
@@ -518,7 +637,10 @@ final class SeriesPlotGeometry {
       devicePixelRatio: devicePixelRatio,
       grid: grid,
       gridYs: const [],
-      lines: const [],
+      marks: const [],
+      bucket: bucket,
+      weekStart: weekStart,
+      slotted: slotted,
     );
     if (fit.isEmpty) return geometry;
     final gridHeight = geometry.snapWidth(ChartMetrics.gridLineWidth);
@@ -541,8 +663,86 @@ final class SeriesPlotGeometry {
       devicePixelRatio: devicePixelRatio,
       grid: grid,
       gridYs: gridYs,
-      lines: lines,
+      marks: lines,
+      bucket: bucket,
+      weekStart: weekStart,
+      slotted: slotted,
     );
+  }
+
+  /// The bar chart's builder (`bars.md` §3): a slot per bucket, the bars of
+  /// a bucket side by side in the chart's order, standing on the baseline —
+  /// or, where a bar would be narrower than [ChartMetrics.barMinWidth], the
+  /// dense form, one column a pixel (DD).
+  factory SeriesPlotGeometry.bar({
+    required List<SeriesPlotSeries> series,
+    required SeriesAxisFit fit,
+    required int startDay,
+    required int endDay,
+    required Size size,
+    required bool average,
+    ChartBucket bucket = ChartBucket.day,
+    int weekStart = DateTime.monday,
+    double devicePixelRatio = 1,
+  }) => _barGeometry(
+    series: series,
+    fit: fit,
+    startDay: startDay,
+    endDay: endDay,
+    size: size,
+    average: average,
+    bucket: bucket,
+    weekStart: weekStart,
+    devicePixelRatio: devicePixelRatio,
+  );
+
+  /// The box the cursor draws round the bars of the bucket that holds [day]
+  /// (L65, `bars.md` §5): the group's width and [ChartMetrics.barCursorPad]
+  /// each side, [ChartMetrics.barCursorMinWidth] at least, the plot's full
+  /// height, its edges snapped and set in by half the stroke. Null on a
+  /// line, whose cursor is a hairline.
+  RRect? cursorBoxOf(int day) {
+    final group = barGroupWidth;
+    if (group == null) return null;
+    final centre = xOf(day);
+    final half = math.max(
+      group / 2 + ChartMetrics.barCursorPad,
+      ChartMetrics.barCursorMinWidth / 2,
+    );
+    final inset = snapWidth(ChartMetrics.cursorLineWidth) / 2;
+    return RRect.fromLTRBR(
+      snap(centre - half) + inset,
+      inset,
+      snap(centre + half) - inset,
+      size.height - inset,
+      const Radius.circular(ChartMetrics.barCursorRadius),
+    );
+  }
+
+  /// The goal's dashed line across the plot when it is in reach, and its
+  /// y: a line's and a bar chart's alike.
+  static (Path, double?) _goalOf(
+    SeriesPlotGeometry geometry,
+    SeriesPlotSeries series,
+    SeriesGoalPlace goalPlace,
+  ) {
+    final goalPath = Path();
+    final goal = series.goal;
+    if (goalPlace != SeriesGoalPlace.inReach || goal == null) {
+      return (goalPath, null);
+    }
+    final thickness = geometry.snapWidth(ChartMetrics.goalLineWidth);
+    final y = geometry.snap(geometry.yOf(goal) - thickness / 2) + thickness / 2;
+    _dash(
+      goalPath,
+      0,
+      y,
+      geometry.size.width,
+      y,
+      ChartMetrics.goalDash,
+      ChartMetrics.goalDashGap,
+    );
+    return (goalPath, y);
   }
 
   static SeriesPlotLine _lineOf(
@@ -556,25 +756,7 @@ final class SeriesPlotGeometry {
     final bridgePath = Path();
     final laterPath = Path();
     final laterDotPath = Path();
-    final goalPath = Path();
-    final width = geometry.size.width;
-    final goal = series.goal;
-    double? goalY;
-    if (goalPlace == SeriesGoalPlace.inReach && goal != null) {
-      final thickness = geometry.snapWidth(ChartMetrics.goalLineWidth);
-      final y =
-          geometry.snap(geometry.yOf(goal) - thickness / 2) + thickness / 2;
-      goalY = y;
-      _dash(
-        goalPath,
-        0,
-        y,
-        width,
-        y,
-        ChartMetrics.goalDash,
-        ChartMetrics.goalDashGap,
-      );
-    }
+    final (goalPath, goalY) = _goalOf(geometry, series, goalPlace);
     final (from, to) = window;
     SeriesPlotLine lineOf({
       List<int> days = const [],
@@ -653,9 +835,15 @@ final class SeriesPlotGeometry {
 
     var runStart = 0;
     for (var p = 1; p <= plotted.length; p++) {
+      // Over weeks or months every empty bucket between two measured ones is
+      // a gap (L69): an empty month holds no reading for a line to claim.
       final splits =
           p < plotted.length &&
-          days[plotted[p]] - days[plotted[p - 1]] > spacing &&
+          (geometry.slotted
+              ? geometry.slotOf(days[plotted[p]]) -
+                        geometry.slotOf(days[plotted[p - 1]]) >
+                    1
+              : days[plotted[p]] - days[plotted[p - 1]] > spacing) &&
           geometry.xOf(days[plotted[p]]) - geometry.xOf(days[plotted[p - 1]]) >=
               ChartMetrics.gapMinWidth;
       if (p < plotted.length && !splits) continue;

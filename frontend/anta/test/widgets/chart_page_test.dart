@@ -26,9 +26,11 @@ import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/chart_data_service.dart';
+import 'package:anta/services/chart_view_memory.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/widgets/chart_timeframe_sheet.dart';
-import 'package:anta/widgets/charts/chart_words.dart' show ChartNumbers;
+import 'package:anta/widgets/charts/chart_words.dart'
+    show ChartNumbers, chartBucketName;
 import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
 import 'package:anta/widgets/form_rows.dart';
@@ -100,16 +102,21 @@ void main() {
     double scale = 1.0,
     Size size = const Size(360, 780),
     Future<CalendarAppearance>? appearance,
+    ChartDataService? reader,
+    ChartViewMemory? views,
   }) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     if (state != null) chartBloc.show(state);
+    // With a reader, the page builds its own bloc, as in the app.
     final page = ChartPage.forTesting(
       chart: shown ?? chart,
-      chartBloc: chartBloc,
+      chartBloc: reader == null ? chartBloc : null,
       chartsBloc: charts,
       flow: flow,
+      chartData: () => reader!,
+      viewMemory: () => views,
       calendarAppearance: () async => appearance ?? const CalendarAppearance(),
       openNote: (context, source) async {
         opened.add(source);
@@ -209,6 +216,44 @@ void main() {
       expect(chartBloc.events.last, ChartRangeChanged(range));
     }
     expect(service.listed.single.range, ChartRange.y1);
+  });
+
+  testWidgets('a page that builds its own bloc settles on the view this phone '
+      'kept for the chart, after one read (DI)', (tester) async {
+    final robot = ChartPageRobot(tester);
+    final reader = _CountingReader();
+    addTearDown(reader.dispose);
+    await open(
+      tester,
+      reader: reader,
+      views: _KeptViews((range: ChartRange.m1, span: null)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      robot.chipWidget(robot.chip(SemanticsIds.chartRange1M)).selected,
+      isTrue,
+    );
+    expect(
+      robot.chipWidget(robot.chip(SemanticsIds.chartRange1Y)).selected,
+      isFalse,
+    );
+    expect(reader.reads, 1);
+  });
+
+  testWidgets('a view the chart moves itself clears the read day, as a pick '
+      'does; a refold of the same view keeps it', (tester) async {
+    final robot = ChartPageRobot(tester);
+    await open(tester, state: readyOf(chart, year));
+    await robot.readAt(0.5);
+
+    chartBloc.show(readyOf(chart, year, stamp: 2));
+    await flush(tester);
+    expect(robot.closeReading, findsOneWidget);
+
+    chartBloc.show(readyOf(chart, year, range: ChartRange.m6, stamp: 3));
+    await flush(tester);
+    expect(robot.closeReading, findsNothing);
   });
 
   testWidgets('every range chip is as wide as its target is tall', (
@@ -503,6 +548,454 @@ void main() {
     expect(days.length, greaterThan(300));
   });
 
+  testWidgets('a weekly chart draws and lists the whole weeks its window '
+      'touches (§14 CZ)', (tester) async {
+    final robot = ChartPageRobot(tester);
+    final weekly = chart.copyWith(
+      range: ChartRange.m1,
+      bucket: ChartBucket.week,
+    );
+    // Weeks from Sunday: a month back is Friday, Nov 13, in the week of
+    // the 8th; today, a Sunday, opens the week that ends on the 19th.
+    final data = chartDataOf(
+      [
+        chartSeriesOf(
+          [
+            chartDayOfDate(DateTime.utc(2026, 11, 5)),
+            chartDayOfDate(DateTime.utc(2026, 11, 9)),
+            chartToday,
+          ],
+          [93, 92, 91],
+        ),
+      ],
+      bucket: ChartBucket.week,
+      weekStart: DateTime.sunday,
+    );
+    await open(tester, state: readyOf(weekly, data));
+
+    final weekOfThe8th = chartDayOfDate(DateTime.utc(2026, 11, 8));
+    final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    expect(plot.startDay, weekOfThe8th);
+    expect(plot.endDay, chartDayOfDate(DateTime.utc(2026, 12, 19)));
+    expect(robot.valueRow(weekOfThe8th), findsOneWidget);
+    expect(robot.valueRow(chartToday), findsOneWidget);
+    expect(
+      robot.valueRow(chartDayOfDate(DateTime.utc(2026, 11, 1))),
+      findsNothing,
+      reason: 'the week of Nov 1 lies wholly before the window',
+    );
+  });
+
+  testWidgets('a weekly chart with the average stored on names no average '
+      'while reading, as its plot draws none (§14 DB)', (tester) async {
+    final robot = ChartPageRobot(tester);
+    final weekly = chart.copyWith(
+      range: ChartRange.m3,
+      bucket: ChartBucket.week,
+    );
+    expect(weekly.average, isTrue);
+    final weeks = [
+      for (var d = chartToday - 12 * 7; d <= chartToday; d += 7) d,
+    ];
+    final data = chartDataOf(
+      [
+        chartSeriesOf(weeks, [for (var i = 0; i < weeks.length; i++) 93.0 - i]),
+      ],
+      bucket: ChartBucket.week,
+      weekStart: DateTime.sunday,
+    );
+    await open(tester, state: readyOf(weekly, data));
+
+    expect(tester.widget<SeriesPlot>(find.byType(SeriesPlot)).average, isFalse);
+    expect(
+      tester.widget<SeriesReadout>(find.byType(SeriesReadout)).average,
+      isFalse,
+    );
+    await robot.readAt(0.5);
+    expect(robot.closeReading, findsOneWidget);
+    expect(find.textContaining('7-day average'), findsNothing);
+  });
+
+  group('a bucket\'s name (bars.md §5, §9)', () {
+    // Two readings a month from November 2025, the later one the larger:
+    // folded by Last, a month's value is its second reading, 90 + k.
+    final monthDays = <int>[];
+    final monthValues = <double>[];
+    for (var k = 0; k < 14; k++) {
+      final month = DateTime.utc(2025, 11 + k);
+      monthDays
+        ..add(chartDayOfDate(DateTime.utc(month.year, month.month, 5)))
+        ..add(chartDayOfDate(DateTime.utc(month.year, month.month, 12)));
+      monthValues.addAll([80.0 + k, 90.0 + k]);
+    }
+    final monthly = chart.copyWith(
+      kind: ChartKind.bar,
+      bucket: ChartBucket.month,
+    );
+    ChartData monthlyData() => chartDataOf([
+      chartSeriesOf(monthDays, monthValues),
+    ], bucket: ChartBucket.month);
+
+    // A reading every Sunday from December 7, 2025: weeks from Sunday, so
+    // the week of December 28 crosses into 2026 and today's is the last.
+    final weekDays = [
+      for (
+        var day = chartDayOfDate(DateTime.utc(2025, 12, 7));
+        day <= chartToday;
+        day += DateTime.daysPerWeek
+      )
+        day,
+    ];
+    final weekValues = [for (var i = 0; i < weekDays.length; i++) 90.0 + i % 7];
+    final weekly = chart.copyWith(
+      kind: ChartKind.bar,
+      bucket: ChartBucket.week,
+    );
+    ChartData weeklyData() => chartDataOf(
+      [
+        chartSeriesOf(weekDays, [
+          for (var i = 0; i < weekDays.length; i++) 90.0 + i % 7,
+        ]),
+      ],
+      bucket: ChartBucket.week,
+      weekStart: DateTime.sunday,
+    );
+    final newYearWeek = chartDayOfDate(DateTime.utc(2025, 12, 28));
+
+    /// A [Text] whose words read [plain] with its no-break spaces as spaces.
+    Finder plainText(String plain) => find.byWidgetPredicate(
+      (widget) => widget is Text && widget.data?.replaceAll(nb, ' ') == plain,
+    );
+
+    Finder section(String text) => find.descendant(
+      of: find.byType(FormSectionLabel),
+      matching: find.text(text),
+    );
+
+    Future<void> read(WidgetTester tester, int day) async {
+      tester.widget<SeriesPlot>(find.byType(SeriesPlot)).cursor.value = day;
+      await tester.pump();
+    }
+
+    Finder scrollable() => find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+
+    testWidgets('a month: "Latest · December 2026" at rest, the month read '
+        'by name, and the card keeps its rect', (tester) async {
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(monthly, monthlyData()));
+      expect(find.text('Latest · December 2026'), findsOneWidget);
+      final atRest = robot.cardRect;
+
+      await read(tester, chartDayOfDate(DateTime.utc(2026, 6)));
+      expect(robot.closeReading, findsOneWidget);
+      expect(find.text('June 2026'), findsOneWidget);
+      expect(find.textContaining('7-day average'), findsNothing);
+      expect(robot.cardRect, atRest);
+
+      await robot.readAt(0.02);
+      expect(find.text('December 2025'), findsOneWidget);
+      expect(robot.cardRect, atRest);
+    });
+
+    testWidgets('a week: its days at rest, both years across New Year, and '
+        'the card keeps its rect', (tester) async {
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(weekly, weeklyData()));
+      expect(plainText('Latest · Dec 13 – 19'), findsOneWidget);
+      final atRest = robot.cardRect;
+
+      // The caption's template is that week's name (L74).
+      expect(plainText('Dec 28, 2025 – Jan 3, 2026'), findsOneWidget);
+      await read(tester, newYearWeek);
+      expect(
+        plainText('Dec 28, 2025 – Jan 3, 2026'),
+        findsNWidgets(2),
+        reason: 'the reading over its template',
+      );
+      expect(robot.cardRect, atRest);
+      await read(tester, chartDayOfDate(DateTime.utc(2026, 11, 29)));
+      expect(
+        find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: plainText('Nov 29 – Dec 5'),
+        ),
+        findsOneWidget,
+      );
+      expect(robot.cardRect, atRest);
+    });
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      for (final scale in const [1.0, 1.3, 2.0]) {
+        testWidgets('${locale.languageCode} at $scale: the card\'s rect is '
+            'the same at rest and reading any month, and the New-Year week '
+            '(L74)', (tester) async {
+          final robot = ChartPageRobot(tester);
+          await open(
+            tester,
+            state: readyOf(monthly, monthlyData()),
+            locale: locale,
+            scale: scale,
+          );
+          final atRest = robot.cardRect;
+          final months = monthlyData().series.single.reading.data.days;
+          for (final day in months.skip(1)) {
+            await read(tester, day);
+            expect(robot.cardRect, atRest, reason: '${chartDateOfDay(day)}');
+          }
+
+          chartBloc.show(readyOf(weekly, weeklyData()));
+          await flush(tester);
+          final weekRest = robot.cardRect;
+          for (final day in [newYearWeek, chartToday, weekDays[20]]) {
+            await read(tester, day);
+            expect(robot.cardRect, weekRest, reason: '${chartDateOfDay(day)}');
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    testWidgets('Values by year with counts; a month\'s row is its name, '
+        'spoken with its year and value', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(monthly, monthlyData()));
+      expect(section('2026'), findsOneWidget);
+      expect(find.text('12 VALUES'), findsOneWidget);
+      final december = chartDayOfDate(DateTime.utc(2026, 12));
+      expect(
+        find.descendant(
+          of: robot.valueRow(december),
+          matching: find.text('December'),
+        ),
+        findsOneWidget,
+      );
+      final row = tester
+          .getSemantics(robot.valueRow(december))
+          .getSemanticsData();
+      expect(row.label, 'December 2026, 103');
+      expect(row.hint, 'Opens the note');
+
+      final lastYear = chartDayOfDate(DateTime.utc(2025, 12));
+      await tester.scrollUntilVisible(
+        robot.valueRow(lastYear),
+        200,
+        scrollable: scrollable(),
+      );
+      expect(section('2025'), findsOneWidget);
+      expect(find.text('1 VALUE'), findsOneWidget);
+      expect(
+        robot.valueRow(chartDayOfDate(DateTime.utc(2025, 11))),
+        findsNothing,
+        reason: 'November 2025 lies wholly before the window',
+      );
+      final heading = tester.getSemantics(section('2025')).getSemanticsData();
+      expect(heading.headingLevel, 2);
+      semantics.dispose();
+    });
+
+    testWidgets('a week\'s row drops its year under its year\'s section and '
+        'speaks its days', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(weekly, weeklyData()));
+      final in2026 = weekDays.where((day) {
+        return chartDateOfDay(day).year == 2026;
+      }).length;
+      expect(find.text('$in2026 VALUES'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: robot.valueRow(chartToday),
+          matching: plainText('Dec 13 – 19'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getSemantics(robot.valueRow(chartToday))
+            .getSemanticsData()
+            .label,
+        'from December 13 to December 19, ${90 + (weekDays.length - 1) % 7}',
+      );
+
+      await tester.scrollUntilVisible(
+        robot.valueRow(newYearWeek),
+        200,
+        scrollable: scrollable(),
+      );
+      expect(
+        find.descendant(
+          of: robot.valueRow(newYearWeek),
+          matching: plainText('Dec 28 – Jan 3'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('4 VALUES'), findsOneWidget, reason: '2025\'s weeks');
+      semantics.dispose();
+    });
+
+    testWidgets('a month\'s row opens the note its value is credited to: '
+        'by Last, the month\'s last reading (BB)', (tester) async {
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(monthly, monthlyData()));
+      final reading = monthlyData().series.single.reading;
+      final last = reading.data.days.length - 1;
+
+      await tester.tap(robot.valueRow(reading.data.days[last]));
+      await tester.pump();
+      expect(opened.single, reading.sources[last]);
+      expect(opened.single.line, monthDays.length - 1, reason: 'the 12th');
+    });
+
+    testWidgets('the sentence names the bucket after a comma (§14 DH)', (
+      tester,
+    ) async {
+      String sentenceOf() =>
+          tester.widget<SeriesPlot>(find.byType(SeriesPlot)).semanticsLabel;
+      await open(tester, state: readyOf(monthly, monthlyData()));
+      expect(
+        sentenceOf(),
+        startsWith(
+          'Weight, 1 year. Latest 103, December '
+          '2026. ',
+        ),
+      );
+
+      chartBloc.show(readyOf(weekly, weeklyData()));
+      await flush(tester);
+      expect(
+        sentenceOf(),
+        startsWith(
+          'Weight, 1 year. Latest ${90 + (weekDays.length - 1) % 7}, from '
+          'December 13 to December 19. ',
+        ),
+      );
+    });
+
+    testWidgets('a day read on the daily chart is let go when the bucket '
+        'changes, before a frame names it', (tester) async {
+      final robot = ChartPageRobot(tester);
+      await open(
+        tester,
+        state: readyOf(
+          chart,
+          chartDataOf([chartSeriesOf(weekDays, weekValues)]),
+        ),
+      );
+      await read(tester, chartDayOfDate(DateTime.utc(2026, 12, 2)));
+      expect(robot.closeReading, findsOneWidget);
+
+      chartBloc.show(readyOf(weekly, weeklyData()));
+      await flush(tester);
+      expect(robot.closeReading, findsNothing);
+      expect(plainText('Latest · Dec 13 – 19'), findsOneWidget);
+      expect(
+        tester.widget<SeriesPlot>(find.byType(SeriesPlot)).cursor.value,
+        isNull,
+      );
+    });
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('${locale.languageCode} at 2.0 on 360: two series by week '
+          'read the New-Year week whole and clear of the close button, and '
+          'the card keeps its rect (bars.md §5)', (tester) async {
+        final two = weightChart(
+          series: const [
+            ChartSeries(name: 'Weight', key: 'kg'),
+            ChartSeries(name: 'Chest', key: 'chest', colour: 1),
+          ],
+        ).copyWith(kind: ChartKind.bar, bucket: ChartBucket.week);
+        final data = chartDataOf(
+          [
+            chartSeriesOf(weekDays, weekValues),
+            chartSeriesOf(weekDays, [for (final v in weekValues) v + 10]),
+          ],
+          bucket: ChartBucket.week,
+          weekStart: DateTime.sunday,
+        );
+        final robot = ChartPageRobot(tester);
+        await open(
+          tester,
+          state: readyOf(two, data),
+          shown: two,
+          locale: locale,
+          scale: 2.0,
+        );
+        final atRest = robot.cardRect;
+
+        await read(tester, newYearWeek);
+        final name = chartBucketName(
+          lookupAppLocalizations(locale),
+          newYearWeek,
+          ChartBucket.week,
+          today: chartToday,
+          weekStart: DateTime.sunday,
+        );
+        final caption = find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: find.text(name),
+        );
+        expect(caption, findsOneWidget);
+        expect(textCuts(tester, caption), isEmpty);
+        expect(
+          tester.getRect(caption).overlaps(tester.getRect(robot.closeReading)),
+          isFalse,
+        );
+        expect(robot.cardRect, atRest);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final locale in const [Locale('de'), Locale('ro')]) {
+      testWidgets('${locale.languageCode} at 2.0: every Values row over '
+          'weeks has one form — one height, its value at one x', (
+        tester,
+      ) async {
+        final robot = ChartPageRobot(tester);
+        await open(
+          tester,
+          state: readyOf(weekly, weeklyData()),
+          locale: locale,
+          scale: 2.0,
+        );
+        final heights = <double>{};
+        final lefts = <double>{};
+        // Moved by its position: at 2.0 a drag would land on the plot.
+        final position = tester.state<ScrollableState>(scrollable()).position;
+        // The newest twelve weeks: two of them cross into a month.
+        for (final day in weekDays.reversed.take(12)) {
+          final row = robot.valueRow(day);
+          while (row.evaluate().isEmpty) {
+            position.jumpTo(position.pixels + 200);
+            await tester.pump();
+          }
+          await tester.ensureVisible(row);
+          await tester.pump();
+          final value = weeklyData().series.single.reading.data;
+          final at = value.days.indexOf(day);
+          heights.add(tester.getSize(row).height);
+          lefts.add(
+            tester
+                .getTopLeft(
+                  find.descendant(
+                    of: row,
+                    matching: find.text(
+                      ChartNumbers(locale.languageCode).value(value.values[at]),
+                    ),
+                  ),
+                )
+                .dx,
+          );
+        }
+        expect(heights, hasLength(1), reason: '$heights');
+        expect(lefts, hasLength(1), reason: '$lefts');
+      });
+    }
+  });
+
   group('values after today (record §13)', () {
     final measured = chartSeriesOf(
       [chartToday - 9, chartToday - 2, chartToday],
@@ -674,6 +1167,29 @@ void main() {
       expect(
         find.text('Lines with a date and a value show here.'),
         findsNothing,
+      );
+    });
+
+    testWidgets('Dashed by month says so too when its only value lies later '
+        'in today\'s month (§14 DA)', (tester) async {
+      final monthly = chart.copyWith(bucket: ChartBucket.month);
+      final lastOfMonth = chartBucketEnd(
+        chartToday,
+        ChartBucket.month,
+        weekStart: DateTime.monday,
+      );
+      expect(lastOfMonth, greaterThan(chartToday));
+      final data = chartDataOf([
+        chartSeriesOf([lastOfMonth], [88]),
+      ], bucket: ChartBucket.month);
+      expect(data.series.single.reading.data.days, isEmpty);
+      expect(data.series.single.reading.afterToday, 1);
+      await open(tester, state: readyOf(monthly, data, range: ChartRange.all));
+
+      expect(find.text('No values yet'), findsOneWidget);
+      expect(
+        find.text('Every value found is dated after today.'),
+        findsOneWidget,
       );
     });
   });
@@ -1506,11 +2022,7 @@ void main() {
         expect(latestOn('Dec 13, 2026'), findsOneWidget, reason: '$range');
       }
 
-      final facts = data.factsFor(
-        ChartRange.custom,
-        today: chartToday,
-        span: march,
-      );
+      final facts = data.factsBetween(march.firstDay, march.lastDay);
       chartBloc.show(readyOf(chart, year, span: march));
       await tester.pump();
       expect(
@@ -1742,6 +2254,26 @@ void main() {
   });
 }
 
+/// This phone's kept views, holding one: what a recall answers.
+class _KeptViews implements ChartViewMemory {
+  _KeptViews(this.kept);
+
+  ChartView? kept;
+
+  @override
+  Future<ChartView?> recall(SavedChart chart) async => kept;
+
+  @override
+  Future<void> remember(
+    SavedChart chart,
+    ChartRange range,
+    ChartSpan? span,
+  ) async => kept = (range: range, span: span);
+
+  @override
+  Future<void> forget(String chartId) async => kept = null;
+}
+
 /// The reader, counting: how many reads the page's bloc asked for, and the
 /// note changes it announces.
 class _CountingReader implements ChartDataService {
@@ -1764,6 +2296,10 @@ class _CountingReader implements ChartDataService {
     reads++;
     return ChartData.unread(chart: chart, today: chartToday);
   }
+
+  /// The week every unread answer is folded on, so a return reads nothing.
+  @override
+  Future<int?> currentWeekStart() async => DateTime.monday;
 
   @override
   Future<List<ChartNoteEntry>> noteEntries(List<String> noteIds) =>

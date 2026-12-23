@@ -44,7 +44,7 @@ class _ChartCard extends StatelessWidget {
             cursor: cursor,
             endDay: view.endDay,
             words: view.words,
-            average: view.chart.average,
+            average: view.chart.drawsAverage,
             restingDays: view.restingDays,
             padding: const EdgeInsets.fromLTRB(
               ChartMetrics.cardPaddingHorizontal,
@@ -69,7 +69,9 @@ class _ChartCard extends StatelessWidget {
               cursor: cursor,
               semanticsLabel: view.sentence,
               kind: view.chart.kind,
-              average: view.chart.average,
+              bucket: view.chart.bucket,
+              weekStart: view.data?.weekStart ?? DateTime.monday,
+              average: view.chart.drawsAverage,
               loading: view.loading,
               message: message == null
                   ? null

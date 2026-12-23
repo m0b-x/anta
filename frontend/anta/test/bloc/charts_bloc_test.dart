@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/database/database.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_data_service.dart';
 import 'package:anta/services/chart_service.dart';
@@ -14,6 +16,7 @@ import '../database/support/db_test_support.dart';
 class _FakeChartService implements ChartService {
   final List<SavedChart> created = [];
   final List<SavedChart> saved = [];
+  final List<({String id, String name})> renamed = [];
   final List<String> deleted = [];
   final List<List<String>> reordered = [];
 
@@ -58,6 +61,22 @@ class _FakeChartService implements ChartService {
     if (failure != null) throw failure!;
     if (saveAnswer == ChartWriteOutcome.written) {
       listed = [for (final one in listed) one.id == chart.id ? chart : one];
+    }
+    return saveAnswer;
+  }
+
+  /// The store's own rename, scripted: refused for a chart it does not list
+  /// or cannot read, as the real one refuses on the row.
+  @override
+  Future<ChartWriteOutcome> rename(String id, String name) async {
+    renamed.add((id: id, name: name));
+    if (failure != null) throw failure!;
+    final stored = listed.where((one) => one.id == id).firstOrNull;
+    if (stored == null || !stored.isReadable) return ChartWriteOutcome.refused;
+    if (saveAnswer == ChartWriteOutcome.written) {
+      listed = [
+        for (final one in listed) one.id == id ? one.copyWith(name: name) : one,
+      ];
     }
     return saveAnswer;
   }
@@ -187,20 +206,21 @@ void main() {
     expect((bloc.state as ChartsReady).charts, hasLength(1));
   });
 
-  test('a rename writes the listed chart under its new name', () async {
+  test('a rename hands the store the id and the new name, and nothing '
+      'else', () async {
     await open();
     final done = Completer<bool>();
 
     bloc.add(ChartsRenameRequested('c1', 'Body weight', done: done));
     await pumpEventQueue();
 
-    expect(service.saved.single.name, 'Body weight');
-    expect(service.saved.single.series, chartOf('c1').series);
+    expect(service.renamed.single, (id: 'c1', name: 'Body weight'));
+    expect(service.saved, isEmpty, reason: 'never the list\'s whole copy');
     expect(await done.future, isTrue);
     expect((bloc.state as ChartsReady).charts.single.name, 'Body weight');
   });
 
-  test('a chart the store does not list is never written', () async {
+  test('a chart the store does not hold answers false', () async {
     await open();
     final done = Completer<bool>();
 
@@ -221,6 +241,18 @@ void main() {
 
     expect(service.saved, isEmpty);
     expect(await done.future, isFalse);
+    expect((bloc.state as ChartsReady).charts.single.name, 'Weight');
+  });
+
+  test('an unchanged name answers true', () async {
+    await open();
+    service.saveAnswer = ChartWriteOutcome.unchanged;
+    final done = Completer<bool>();
+
+    bloc.add(ChartsRenameRequested('c1', 'Weight', done: done));
+    await pumpEventQueue();
+
+    expect(await done.future, isTrue);
   });
 
   test('a refused write answers the press and keeps the list', () async {
@@ -233,6 +265,50 @@ void main() {
 
     expect(await done.future, isFalse);
     expect((bloc.state as ChartsReady).charts.single.name, 'Weight');
+  });
+
+  test('a rename keeps an edit a pull wrote behind the store\'s list: only '
+      'the name changes', () async {
+    final db = await openTestDatabase();
+    addTearDown(() async {
+      ChartService.reset();
+      await db.close();
+    });
+    ChartService.reset();
+    final store = await ChartService.forTesting(db);
+    final made = (await store.create(chartOf('draft')))!;
+    await bloc.close();
+    bloc = ChartsBloc(service: store, resolve: () => store);
+    await open();
+    // The other phone's edit, merged into the table as a pull writes it,
+    // before the store's list has read it again.
+    final pulled = made.copyWith(
+      series: const [
+        ChartSeries(key: 'fat'),
+        ChartSeries(key: 'water', fold: ChartFold.average),
+      ],
+    );
+    await db.chartDao.rewriteLive(
+      made.id,
+      (_) => (
+        write: ChartsCompanion(payload: Value(pulled.encodePayload())),
+        answer: null,
+      ),
+    );
+    final done = Completer<bool>();
+
+    bloc.add(ChartsRenameRequested(made.id, 'Body', done: done));
+
+    expect(await done.future, isTrue);
+    final row = (await db.chartDao.getAll()).single;
+    final stored = SavedChart.fromRow(
+      id: row.id,
+      name: row.name,
+      payload: row.payload,
+      createdAt: row.createdAt,
+    );
+    expect(stored.name, 'Body');
+    expect([for (final series in stored.series) series.key], ['fat', 'water']);
   });
 
   test('a delete takes the row out of the list', () async {

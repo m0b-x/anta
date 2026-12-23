@@ -221,6 +221,42 @@ void main() {
     expect((await restoredCharts()).single.id, made!.id);
   });
 
+  test('a bar chart grouped by week, on a window, with later values hidden '
+      'restores every field, and saved again is unchanged', () async {
+    final service = await ChartService.getInstance();
+    await service.create(
+      SavedChart(
+        id: 'draft',
+        name: 'Distance',
+        kind: ChartKind.bar,
+        range: ChartRange.custom,
+        span: const ChartSpan(firstDay: 20000, lastDay: 20090),
+        bucket: ChartBucket.week,
+        later: ChartLater.hidden,
+        series: const [ChartSeries(key: 'km', fold: ChartFold.total)],
+        createdAt: DateTime(2026),
+      ),
+    );
+    final before = service.charts;
+    final exported = await exportBackupArchive();
+    await (await AppDatabase.getInstance()).chartDao.deleteAll();
+
+    await restore(exported);
+
+    final chart = (await restoredCharts()).single;
+    expect(chart, before.single);
+    expect(chart.kind, ChartKind.bar);
+    expect(chart.range, ChartRange.custom);
+    expect(chart.span, const ChartSpan(firstDay: 20000, lastDay: 20090));
+    expect(chart.bucket, ChartBucket.week);
+    expect(chart.later, ChartLater.hidden);
+    expect(chart.series.single.fold, ChartFold.total);
+    expect(
+      await (await ChartService.getInstance()).save(chart),
+      ChartWriteOutcome.unchanged,
+    );
+  });
+
   test('an absent key leaves the charts alone', () async {
     final service = await ChartService.getInstance();
     await service.create(
