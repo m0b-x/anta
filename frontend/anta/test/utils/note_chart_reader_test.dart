@@ -292,6 +292,10 @@ curls 3/12/20 kg 20''', labelled('kg'));
         'kg: -.5': [-0.5],
         '-92.500kg': [-92500],
         '-80kg x 5, 85kg x 3': [-80, 85],
+        '- -5kg': [-5],
+        'temp -5kg': [-5],
+        'bench -80kg x 5': [-80],
+        '| 80 | -85kg |': [-85],
       });
       expect(
         valuesOf(readOne('## 13.12.2026\n-5kg\n**-6kg**', labelled('kg'))),
@@ -310,6 +314,57 @@ curls 3/12/20 kg 20''', labelled('kg'));
         '**.5kg**': [0.5],
         '.500kg': [0.5],
         '.05 kg': [0.05],
+        'good session .80kg': [0.8],
+      });
+    });
+
+    test('a number to the left makes a minus a separator and a full stop '
+        'punctuation', () {
+      reads({
+        '80 -85kg': [85],
+        '80kg -85kg': [80, 85],
+        '80kg  -85kg': [80, 85],
+        '80kg **-85kg**': [80, 85],
+        'bench: 80kg -85kg -90kg': [80, 85, 90],
+        '3x5 -80kg': [80],
+        '07:30 -80kg': [80],
+        '80kg:-85kg': [80, 85],
+        'set 1:-80kg': [80],
+        '3:-2kg': [2],
+        '|80|-85kg|': [85],
+        '80==-85kg==': [85],
+        '92 .5kg': [5],
+        '5=.5kg': [5],
+        '80 -.5kg': [5],
+        '3 *-5kg': [5],
+        '1. -5kg': [5],
+        '1) -5kg': [5],
+      });
+      reads({
+        '20% -30%': [20, 30],
+      }, key: '%');
+    });
+
+    test('the look to the left ends at one word: a second value on a line '
+        'keeps its sign, at the cost of a range whose unit stands apart', () {
+      reads({
+        'weight 80 kg change -0.5 kg': [80, -0.5],
+        '80 kg -85 kg': [80, -85],
+      });
+    });
+
+    test("a bracket and a list's comma or semicolon start anew", () {
+      reads({
+        '-5kg,-6kg,-7kg': [-5, -6, -7],
+        '-5kg;-6kg': [-5, -6],
+        '-5kg, -6kg': [-5, -6],
+        '-5kg; -6kg': [-5, -6],
+        '**-5kg,** -6kg': [-5, -6],
+        '80kg x 5, -85kg x 3': [80, -85],
+        '80kg, .5kg': [80, 0.5],
+        '(80kg)(-85kg)': [80, -85],
+        '(80kg)(-.5kg)': [80, -0.5],
+        '80kg (-85kg)': [80, -85],
       });
     });
 
@@ -392,6 +447,8 @@ curls 3/12/20 kg 20''', labelled('kg'));
         ('kg 13.12.2026−5', []),
         ('13.12.2026 -5kg', [-5]),
         ('13.12.2026: -5kg', [-5]),
+        ('13.12.2026:-5kg', [-5]),
+        ('13.12.2026 07:30 -5kg', [5]),
       ]) {
         for (final format in [null, 'dd.MM.yyyy']) {
           expect(
@@ -450,6 +507,10 @@ curls 3/12/20 kg 20''', labelled('kg'));
         5,
       ], reason: 'inside the capture the minus follows a letter');
       expect(matched('3-5 reps', r'\d-\d reps'), [3]);
+      expect(matched('80 -85', r'80 -\d+'), [80]);
+      expect(matched('80 -85', r'80 (-\d+)'), [
+        -85,
+      ], reason: 'the 80 stands outside the capture');
     });
 
     test('a pattern reads a leading mark as the line writes it', () {
@@ -466,6 +527,10 @@ curls 3/12/20 kg 20''', labelled('kg'));
       expect(matched('92.5kg', r'(\.\d+)kg'), [
         5,
       ], reason: 'the decimals of a number, not a number of its own');
+      expect(matched('92 .5kg', r'(\.\d+)kg'), [5]);
+      expect(matched('.5kg', r'(\.\d+)kg'), [
+        0.5,
+      ], reason: 'the date before it is no number');
     });
 
     test('a signed value obeys the dates and the bound as any other', () {

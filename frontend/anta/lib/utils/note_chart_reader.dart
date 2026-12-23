@@ -440,33 +440,24 @@ final class NoteChartRun {
             spans,
             unit: NoteChartNumbers.blank,
           );
+          String undated() => dateless ??= NoteChartReader._withDatesBlanked(
+            numbers(),
+            dateLike,
+          );
           for (final one in _scans) {
             if (one.stopped) continue;
             if (one.skips(folded)) {
-              one.leaveOut(
-                day,
-                () => dateless ??= NoteChartReader._withDatesBlanked(
-                  numbers(),
-                  dateLike,
-                ),
-              );
+              one.leaveOut(day, undated);
               continue;
             }
             switch (one.mode) {
               case ChartSeriesMode.label:
-                one.readLabel(
-                  dateless ??= NoteChartReader._withDatesBlanked(
-                    numbers(),
-                    dateLike,
-                  ),
-                  index,
-                  day,
-                  secondDate,
-                );
+                one.readLabel(undated(), index, day, secondDate);
               case ChartSeriesMode.pattern:
                 one.readPattern(
                   kept ??= NoteChartReader._patternLine(raw, spans, line),
                   numbers(),
+                  undated(),
                   dateLike,
                   index,
                   day,
@@ -674,10 +665,12 @@ final class _SeriesScan {
   /// dates in place, so a pattern may anchor on the date — dropping a value
   /// whose digits lie inside one, or start at or after [secondDate] (BV).
   /// Its numbers are read off [numbers], the same line to the offset, which
-  /// still tells hidden text from a space.
+  /// still tells hidden text from a space, and a leading full stop is judged
+  /// on [undated], that line with its dates blanked as label mode reads it.
   void readPattern(
     String blanked,
     String numbers,
+    String undated,
     List<NoteChartDate> dates,
     int line,
     int? day,
@@ -695,7 +688,7 @@ final class _SeriesScan {
     }
     var any = false;
     for (final match in scan.matches) {
-      final number = _numberOf(program, numbers, match);
+      final number = _numberOf(program, numbers, undated, match);
       if (number == null) continue;
       final value = number.value.toDouble();
       if (!_isReading(value)) continue;
@@ -722,16 +715,22 @@ final class _SeriesScan {
   static ({int start, int end, num value})? _numberOf(
     CheckPatternProgram program,
     String text,
+    String undated,
     CheckPatternMatch match,
   ) {
     for (var group = 1; group <= program.groupCount; group++) {
       final from = match.startOf(group);
       final to = match.endOf(group);
       if (from < 0 || to < from) continue;
-      final found = NoteChartNumbers.firstIn(text, from, to);
+      final found = NoteChartNumbers.firstIn(text, from, to, undated: undated);
       if (found != null) return found;
     }
-    return NoteChartNumbers.firstIn(text, match.start, match.end);
+    return NoteChartNumbers.firstIn(
+      text,
+      match.start,
+      match.end,
+      undated: undated,
+    );
   }
 
   static bool _inDate(List<NoteChartDate> dates, int start, int end) {
