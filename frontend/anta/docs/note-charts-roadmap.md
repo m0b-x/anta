@@ -648,3 +648,175 @@ S16a to S16c: one `implementer`, then one `reviewer` on its commit, their findin
 - A cover that lands while a weekly or a stale chart's return is still waiting lets that one read start under it — the bloc hears the cover after the event in hand. Older than this pass; a daily chart awaits nothing there.
 - A failed chart back in front on a later day is not read again (DR reads over a held read), and `_ChartView._empty` takes its today from the clock, not from the reader.
 - A system font change leaves the readout's measures until its next rebuild.
+
+## 17. Negative numbers, a leading decimal mark and reference lines (issue #18, 2026-12-23)
+
+**Status: IN PROGRESS #18.** Branch `feature/18-chart-negatives-lines`, stacked on `feature/16-chart-cleanup`. S17a is being built; S17b and S17c follow from §17.3.
+
+The owner, as the last update before the chart branches merge: "negative number compatibility", "digit compatibility" — by his answer, `.5kg` reads 0.5 and nothing else about a number moves — and "a way to create straight lines or reference lines … (Like goal for weight loss chart and so on)"; told that a value already has a goal: "The idea is to make the system very scalable, so we could add optional named reference lines, so we do not enforce the goal all the time". DX to EA are the lead's readings. EB to EO are the design he named extra effort for (`fable-max`); none was confirmed one by one.
+
+### 17.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| DX | **A minus glued to a number is its sign, in a chart only**: `-` or `−`, directly before the number, and not directly after a letter, a digit, a closing bracket or a date. In pattern mode the sign is judged inside the captured text alone: a minus the pattern captured counts. Closes §9's first item. | The checks reading a sign too: a check's verdict is kept behaviour (§5), a chart's value is read again each time. A spaced minus as a sign: it is a list's bullet and a separator. An en dash as a sign. |
+| DY | **A number may begin with its decimal mark** (the owner): `.5` and `,5` are 0.5, where the mark does not directly follow a letter, a digit or another mark; what follows a leading mark is always decimals (`.500` is 0.5). U stands for the rest: `92.500` is 92500. | The mark after a letter: `approx.5kg` is five. A lone `.ddd` as a thousands group: no group can lead. |
+| DZ | **A goal takes a sign**, typed as a value is. Supersedes AT's "no sign". | — |
+| EA | **Below zero the axis and the bars mirror what they do above it**: where nothing drawn is above zero the axis stops at zero at the top (BO's floor, turned over; a chart of zeros keeps its span), and `bars.md` L62 is built — a bar below zero hangs from the baseline, rounded at its far end, and the dense form keeps per column the value farthest from zero. | A symmetric pad over an all-negative chart: a line named "0.5" over values that never reach zero. |
+| EB | **A chart may hold reference lines: the chart's own list, each a number and an optional name of the person's, drawn in one neutral ink.** Four values share one axis, so a level belongs to the axis. | On a value: it would take the value's ink and need the value to have an identity (DM: it has none) — a value's own line is its goal. Both: two places to add one thing. |
+| EC | **The goal stays exactly as it is** — its key, its row, its flag, "To goal", the readout and the sentence. It was always optional; a line is now the way to mark a level that is no destination, so nothing forces the word or the fact. | The goal as a kind of line, or migrated into the list: every stored goal's bytes would move, the first charts build would drop or refuse it, and its fact needs the tie to a value a list entry cannot hold. A switch that hides "To goal". |
+| ED | **Stored as a look: `"lines"` on the chart, absent when there is none; it never moves `v`** (CS's rule, DN's reading of §4.1: a line changes nothing that is read, folded or counted — a build without it draws the same chart less its annotations). The first charts build draws such a chart without its lines, and a real edit or a rename there drops them; every build from this merge on keeps them. | `v` 3: every chart with a line "made by a newer version" on a phone not yet updated, where the only action is a delete that syncs. Inside a value's object: EB. |
+| EE | **A line can never cost the chart, and an entry's `type` is the only gate.** An entry without `type` is a level line; an entry with a `type` is a later build's — kept, written back, not drawn; anything else is damage and is dropped. A later kind is a new `type`; what an untyped entry means never changes. | Refusing the chart over a line (the goal's rule): a whole definition lost to an annotation. Dropping what is not read. A `v` per kind of line. |
+| EF | **The lines are one unit of a save** (DM's tenth), and the entries this build does not read are always the stored ones. | A merge per line, or an id per line: DM's reason; an id can be added later as an entry's own key. |
+| EG | **Six lines; a name of at most 32 characters, optional — a line without one is known by its number; the number typed as a goal is (DX to DZ) and under 1e15 in size; two lines at one number are two lines.** | A required name: a held Done for "just a line at 2,000". Refusing duplicates: a message for a harmless case. Four, as the values: a pressure chart already wants four. No cap: the plot's legibility is the bound. |
+| EH | **A line joins the axis as a goal does**: taken into the fit when within `goalReachSpans` of the values — measured from the values alone, never from a goal or another line — and otherwise out of reach, above or below. Bars the same. | Always fitted: L5's reason, six times. Never fitted: a line just past the values would vanish. Reach from the stretched axis: lines would chain it outward. |
+| EI | **Drawn as the goal's line in a neutral ink**: its dash and weight, `onSurfaceVariant`, under every value's marks on a line chart, over the bars with L66's casing. | A colour per line (deferred: a look an older build may ignore). Solid: it would read as a gridline or as data. Under the bars: L66's reason. |
+| EJ | **The number stands in the labels' column on its line; the name stands in a key under the date row**, name and number per line, highest first, an arrow in place of the dash where the line is out of reach. | The name inside the plot: at 200 % a label is 36 dp high over the data, and one that yields to another would have no place at all. The name in the column: it would take the plot's width. An arrow on the date row: that end is the lone goal's. |
+| EK | **One rule for every marked label**: goals in the chart's order, then lines in stored order, each shown unless it is nearer than one scaled caption line to one already shown; a gridline's label is shown unless that near to any goal or line drawn. Its line is always drawn. Closes §9's "two goals close together overlap their labels". | Pushing labels apart: ten labels of 36 dp do not fit 200 dp, and a number off its line needs a leader. Overlap, as it was. |
+| EL | **A line has no fact and no place in the readout; the plot's sentence names it.** | A distance to each line: that is the goal, enforced again. The cursor's readout naming lines: they are the same on every day. |
+| EM | **Edited in the setup, in a section of its own under Values**: a row per line as a Values row is, "+ Add line", a sub-sheet of two fields. The value sheet is not touched. | One row opening a list sheet: two levels to add a line. In the value sheet: EB. |
+| EN | **No order by hand**: the setup lists lines as added; the key and the sentence go by number. Stored order means nothing, which is why kept entries can be written last. | A drag handle: Notes and Values have none, and an order would have to mean something on the plot. |
+| EO | **Two runs for the lines**: the store and the kit; then the surfaces. | One: eight items and a new sheet against 150 turns. |
+
+### 17.2 The spec — a chart's number
+
+The checks' number (`CheckNumbers.numberSource`, U) is the one body; the chart composes a sign and a leading mark around it in one place of its own, which the label expression, the pattern mode and the goal field all use. A check reads as before: `weight -3 kg` is 3 there. On a dated line, label `kg`:
+
+| Reads | Text |
+| --- | --- |
+| −5 | `-5kg`, `-5 kg`, `−5kg`, `kg -5`, `kg: -5`, `kg:-5`, `kg = -5`, `(-5kg)`, a table's cell, `**-5kg**` |
+| 5 | `- 5 kg` (a bullet, a spaced dash), `kg - 5`, `kg-5`, `x-5kg`, `3-5kg`, `)-5kg`, `kg –5` (an en dash), `13.12.2026-5kg` |
+| 0.5 | `.5kg`, `,5kg`, `kg .5`, `kg: ,5`, `.500kg`; `-.5kg` is −0.5; `-0kg` is 0, never −0 |
+| as before | `approx.5kg` 5, `0.500kg` 500, `92.500kg` 92500, `kg 1,2,3` 1.2, `80kg x 5, 85kg x 3` 80 and 85 |
+
+A pattern `t (-?\d+)` reads −5 on `t -5`; `(\d+)` reads 5 on `-5`; `-\d+` with no group reads −5 on `x-5`. No payload key and no version moves: a goal below zero was never refused by the codec.
+
+### 17.3 The spec — reference lines
+
+**The model** (`lib/models/saved_chart.dart`) — `final class ChartReferenceLine extends Equatable`: `name` (`String`, `''` for none), `at` (`num`, finite, under `ChartLimits.valueMaxMagnitude` in size), `unread` (`Map<String, Object?>`, the entry's keys this build does not read). `const ChartReferenceLine({this.name = '', required this.at, this.unread = const {}})`; `copyWith({String? name, num? at})` carries `unread`; `props` `[name, at, unread]`. `SavedChart.lines` (`List<ChartReferenceLine>`, default `const []`, unmodifiable as decoded) after `series` in the constructor, `copyWith(lines:)` and `props`. The entries this build does not read live in `SavedChart.unread['lines']` (a frozen list), so every path that already carries `unread` — both sheets' drafts, `copyWith`, `landOn`, a restore — carries them with no new field.
+
+**`landOn`** — `lines: listEquals(lines, from.lines) ? stored.lines : lines`; `unread` as today (the stored chart's), so kept entries are never the draft's. The field count in `saved_chart_test.dart` moves by one.
+
+**The payload** — `"lines"` is written after `"series"` and before the kept keys, only when a line or a kept entry exists:
+
+```json
+{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},"range":"m3","average":true,
+ "series":[{"name":"Weight","mode":"label","key":"kg","fold":"last","goal":85,"colour":0}],
+ "lines":[{"name":"Start","at":95},{"at":-2.5},{"type":"band","name":"Healthy","from":60,"to":70}]}
+```
+
+Encode: per line `{"name": name` when not empty`, "at": _wholeAsInt(at), ...unread}`; then `unread['lines']`' entries as stored; the trailing kept-keys loop skips `lines`. A line whose `at` is not finite or past the bound is left out, as a goal that is not finite is; `lines.length <= maxLines` is `assert`ed, not refused. `"lines"` joins `_chartKeys`.
+
+Decode, entry by entry, in stored order — nothing here throws `_Unreadable`:
+
+| Stored | Read as |
+| --- | --- |
+| `lines` absent or `null` | none |
+| `lines` not a list; an entry that is no object; a `type` that is no string | damage: dropped, not kept |
+| an entry with a string `type` | kept whole (`_frozen`; one holding a number past a double's reach is dropped, DN) |
+| no `type`, `at` a finite number within the bound | a line: `name` through `_viewOnly<String>(…, '')`, any other key to its `unread` |
+| no `type`, `at` absent, no number, not finite or past the bound | damage: dropped |
+| a readable line past `maxLines` | kept whole, read when there is room |
+
+Encode then decode is stable: read lines first, kept entries after, the same split on the way back. A name longer than the limit is read as stored; the limit is the sheet's.
+
+**The version** — `payloadVersion` stays 2 and `writtenVersion` does not look at `lines`. §4.1's rule holds as DN reads it: a definition bumps `v`; a line is none. The rule this section adds: **a change to what a line means is a new `type`, never a new key on an untyped entry and never a `v`.**
+
+**Limits** — `ChartLimits.maxLines` 6 · `ChartLimits.lineNameMaxLength` 32. The number's size is `valueMaxMagnitude` (1e15, under 2^53, so `_wholeAsInt` is exact for it); its typed length is the goal field's.
+
+**What re-reads** — nothing. `ChartBloc._readsDiffer` is not touched; `lines` is in `SavedChart`'s equality, so a redefine redraws from the held read.
+
+**The kit** — knows no `SavedChart`: the page maps. `SeriesPlotReference(value: double, name: String)` beside `SeriesPlotSeries`; `SeriesPlot(references: const [])`; `_sameFit` compares the references' values.
+
+- *Fit*: `SeriesAxisFit.of(…, references:)` runs each value through the goal's own reach test and `lo`/`hi` stretch, after the goals; `fit.references` is a `SeriesGoalPlace` per line (`none` on an empty fit). A multiple at an in-reach line's value is no gridline. `fromZero` and EA apply as they do to a goal: a line below zero under bars that stand above it widens the axis below the baseline, as a signed goal does.
+- *Geometry*: `_goalOf`'s snap and dash become one helper both use (the goal's output unchanged). The geometry holds `referenceYs` (`List<double?>`, null out of reach), one `referencePath` for all of them, and `referencesOverMarks` — true from the bar builder, so the painter never asks the kind.
+- *Paint*: `SeriesPlotInks.reference` = `scheme.onSurfaceVariant`, in its `==` and hash. Order: grid, baseline, **lines (line chart)**, every value's marks, **lines over their casing (bars: `ground`, `goalLineWidth + 2 × lineCasing`)**, every value's lines. One draw call, two over bars; nothing allocated in `paint`.
+- *Labels' column*: an in-reach line's number in the goal label's style (`onSurface`, weight 500), no glyph; the gutter measures it. Placement per EK in one pass that replaces the `goalYs` check.
+- *The key*: in `SeriesPlot`'s column under the date row, only when `references` is not empty, under `ExcludeSemantics`: `ChartMetrics.referenceKeyGap` 8 above; a `Wrap` (spacing `referenceKeySpacing` 12) of entries sorted by value, highest first, ties in stored order. An entry: a mark box as wide as the scaled goal glyph — two dashes of `goalDash` 4 / `goalDashGap` 4, 2 dp thick, in the reference ink, as boxes and not as an icon (a rule beside "95" reads as a minus), or `Icons.north_rounded` / `south_rounded` at the goal glyph's size where the line is above or below — then `legendMarkGap`, the name in the caption style (`onSurfaceVariant`, one line, ellipsis, flexible), a gap, the number (`onSurface`, 500, tabular, never cut). An entry is at most the plot's width. Every mark box is one width, and the key is shown while loading and under a message (dashes), so its height follows the definition, the width and the text scale only — never the data or a chip.
+- *Words*: `SeriesPlotSpeech.line(name, value)` and `.lineUnnamed(value)`; `seriesPlotSentence(…, references:)` appends one per line after the values' parts, in the key's order, also where a range holds no value.
+
+**The page** — `_ChartView.references` from the chart that is drawn (as `_seriesOf` takes its series); `card.dart` hands it to the plot and the sentence. Facts, readout, Values and the Charts list: untouched.
+
+**The surfaces**
+
+- *Setup* (`chart_setup_sheet.dart`): after the Values group, `FormSectionLabel(chartReferenceLines)` and a `FormRowGroup` — per line a `FormPickerRow` as `_buildValue` builds one: glyph `Icons.horizontal_rule_rounded`, label the name (or the number when there is none), value the number (none when the label is the number), `singleLine`, no chevron, a tap opens the line's sheet, trailing `FormTrailingButton` ✕ (`remove`), removed by identity; then `FormActionRow` + `chartReferenceAdd`, disabled at `maxLines`, never hidden. Empty state: the label and the add row. `_blur()` and the `_sheetOpen` guard as `_openValue`; the draft and the dirty check hold `lines`. `ChartSetupFlow` is not touched.
+- *A line's sheet* (`lib/widgets/chart_line_sheet.dart`, `ChartLineSheet.show(context, initial:) → Future<ChartReferenceLine?>`): the value sheet's shape — handle, header ✕ (`cancel`), title `chartReferenceLine`, `FormHeaderTextButton` Done (`eventDescriptionDone`) — over one `FormRowGroup`: `FormEntryRow` (glyph `label_outline_rounded`, hint `chartValueNameHint`, `lineNameMaxLength`, sentences, next; focused on a new line) and `FormEntryRow` (glyph `horizontal_rule_rounded`, hint `chartReferenceNumberHint`, the goal's keyboard, formatter and length, done). Done is held until the number reads, with the spoken hint `chartReferenceNeedsNumber`; the name is trimmed; an unedited line returns `initial` itself; a cancel returns null.
+- *One reading of a typed number*: the goal field's text, parse and formatter, as S17a leaves them, move to `lib/utils/chart_number_entry.dart` and both sheets call them — moved, not changed, with the "shown at open keeps the stored number" guard.
+
+**Strings** (three ARBs together; `{name}`, `{value}` are `String`)
+
+| Key | en | de | ro |
+| --- | --- | --- | --- |
+| `chartReferenceLines` | Reference lines | Referenzlinien | Linii de referință |
+| `chartReferenceAdd` | Add line | Linie hinzufügen | Adaugă linie |
+| `chartReferenceLine` | Reference line | Referenzlinie | Linie de referință |
+| `chartReferenceNumberHint` | Number | Zahl | Număr |
+| `chartReferenceNeedsNumber` | Enter a number first | Gib zuerst eine Zahl ein | Introdu mai întâi un număr |
+| `chartSpokenReference(name, value)` | {name}: line at {value}. | {name}: Linie bei {value}. | {name}: linie la {value}. |
+| `chartSpokenReferenceUnnamed(value)` | Line at {value}. | Linie bei {value}. | Linie la {value}. |
+
+"Number", not "Value": a value is a series in this feature's words. The key holds no localized word.
+
+**`SemanticsIds`** — `chartSetupLine(i)` `chart-setup-line-$i` · `chartSetupLineRemove(i)` `chart-setup-line-remove-$i` · `chartSetupAddLine` `chart-setup-add-line` · `chartLineClose` / `chartLineName` / `chartLineNumber` / `chartLineDone` as `chart-line-…`. The key has none: a flow reads the plot's sentence.
+
+**Tests**
+
+- `test/models/saved_chart_test.dart`: a chart without lines encodes to a pinned literal of today; the example above, both ways; the decode table row by row; a kept entry written after the read ones and stable over two round trips; a seventh line kept, read once one is removed; an entry's unknown key kept through an edit; `v` 1, and 2 with a bucket; `landOn` — left, changed, and kept entries always the stored ones; the field count.
+- `test/services/chart_service_test.dart`, `backup_service_charts_test.dart`: a lines-only save writes, an unchanged one does not; a pulled lines edit survives a name edit here; a rename and a restore keep lines and kept entries.
+- `test/bloc/chart_bloc_test.dart`: a redefine that changes only lines reads nothing (`noteReads`) and emits the new chart.
+- `test/constants/chart_limits_test.dart`: the two constants.
+- `test/widgets/series_plot_geometry_test.dart`: in reach stretches, out of reach changes nothing, two lines do not chain, a gridline at a line's value is left out, bars from zero and a line below it; without references the three §3 examples' fit and paths as today.
+- `test/widgets/series_plot_test.dart`: EK — goal over line over gridline; six lines in de at 2.0 on 360 dp with no two shown labels nearer than a line and no overflow; the key's order, arrows, a 32-character name cut and its number whole; the plot's height equal loading, loaded and across a range change; none without references.
+- `test/widgets/chart_words_test.dart`: the sentence with a named and an unnamed line, three languages.
+- `test/widgets/chart_line_sheet_test.dart` (new, robot in `test/widgets/support/chart_line_robot.dart`): Done's draft; cancel, barrier and back null; Done held and its hint; `-5`, `−5` and `.5`; de at 2.0 on 360 × 780.
+- `test/widgets/chart_setup_sheet_test.dart`: the section, add, edit, remove, the add row disabled at six, the draft and the dirty state; `sheet_bottom_clearance_test.dart` gains the sheet.
+- Goldens: `series_plot_golden_test.dart` gains a line chart with a goal and three lines, one out of reach, and bars under a cased line; `chart_setup_golden_test.dart` gains the section. No existing golden moves.
+
+**The device flow** — `tool/qa/flows/charts/13_reference_lines.txt`, in `_suite.txt`: on the fixture's chart, Edit, Add line, "Start" and 95, Done, Save, then the plot's label holds "Start: line at 95." and a shot is taken at rest and in de at 2.0.
+
+### 17.4 Must not change
+
+§16.2's whole, and:
+
+- The checks: `test/utils/calendar_check_numbers_test.dart` and the pattern suite green with no edit to them; a check's number has no sign and begins with a digit.
+- A chart whose notes hold no minus glued to a number and no leading mark reads what it read; one with nothing below zero keeps every axis number and pixel.
+- A chart without lines: its payload's bytes, its goldens, its sentence, its facts and its plot's height, bit for bit — but for two goal labels that overlapped (EK).
+- The goal: its key, the value sheet's row, the flag, the date row's arrow, "To goal", the readout's caption, the spoken goal.
+- `payloadVersion`, `writtenVersion`, §4.1's refusal list: no line refuses a chart.
+- An entry this build does not read is never dropped by a save, a rename, a reorder or a restore here.
+- `_readsDiffer`; nothing is read for a line's edit.
+- §4.7's six rules: no text in paint, nothing allocated in `paint`; the kit imports nothing of notes and nothing of `SavedChart`.
+- The setup's existing rows, their order and ids; `ChartSetupFlow`'s three seams.
+
+### 17.5 Slices
+
+| Slice | What |
+| --- | --- |
+| S17a — the numbers | DX, DY, DZ, EA |
+| S17b — the store and the kit | EB to EL: the model, the codec, the limits, `landOn`, the kit, the two spoken strings, the page's wiring, their suites and the plot's goldens — after it a payload with lines draws |
+| S17c — the surfaces | EM, EN: the number entry's move, the line's sheet, the setup's section, the remaining strings, the ids, the setup's golden, the flow |
+
+Each: one `implementer`, then one `reviewer` on its commit. One `design-reviewer` after S17c on §17.7's list, one fix pass for all the findings, then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+
+### 17.6 Deferred
+
+- Later kinds of line, each a `type` this build already keeps: `band` (two numbers), `day` (a vertical line at a date), `stat` (a value's own average, low or high as a line). None is designed.
+- A line's colour or its tie to a value, a dash style, an id and a merge per line: each an entry's own key, kept by this build and read by the one that adds it.
+- A "to line" fact; a name on the plot; an order by hand; a word in the setup that the chart holds lines this build does not draw.
+- The first charts build drops a chart's lines on an edit or a rename (ED).
+- EF's cost, as §16.4's: a line removed on the other phone while the setup stood open comes back when the list is edited here.
+- A goal whose label yields to an earlier value's goal shows its number in the sentence only.
+
+### 17.7 The look
+
+The goal's look carries over (dash, weight, casing, the column's number), so no `designer` run comes first; the new numbers are constants, and a finding costs a number. The `design-reviewer`, from real-font renders at 360 and 412 dp, light and dark: the reference ink beside gridlines and beside a goal in each of the four inks (told apart, at least 3:1 on `rowGroup`); the casing over bars and over the dense form; the column with gridline labels, a flagged goal and two line numbers, one of them negative; the key with one, three and six lines in en at 1.0, ro at 1.3 and de at 2.0 (the dashed mark not read as a minus beside an unnamed line's number, the 2 dp weight, the arrows, the gap to the date row); the card's rect equal loading and loaded; a bar below zero and its rounded far end; the setup with no line and with six in de at 2.0 on 360 × 780, "LINII DE REFERINȚĂ" at 2.0, and the line's sheet over the keyboard.
+
+### 17.8 For the owner
+
+- **DX**: a minus counts only where it is glued to the number (`kg -5`), never spaced (`kg - 5`); a note that wrote a separating dash glued to its number now reads below zero.
+- **ED**: lines ride at `v` 1, so the build now on `main` shows such a chart without them and drops them on an edit or a rename there — against a chart that could only be deleted on that phone.
+- **EC**: the goal is left as it is; a line is the general thing beside it.
+- **EG**: six lines, 32 characters, a name that may be empty.
+- **EJ**: names in a key under the plot, not on the lines.
+- **EK**: of two goal labels that overlapped, the first value's now stands alone.
+- The German and Romanian words, and the phone look.
