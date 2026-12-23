@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 
@@ -30,20 +32,36 @@ final class ChartNumberEntry {
   /// Keeps the text to digits, the two marks a number is written with and
   /// the minus that may lead it (DZ): a change that would leave anything
   /// else is refused whole. The length is capped here and not by the row,
-  /// whose cap would count the minus and refuse it in front of a number
-  /// already at [ChartLimits.goalMaxLength].
+  /// whose cap would count the minus and the separators the field opens
+  /// with, and cut a long number at its first edit; the cap is
+  /// [ChartLimits.goalMaxLength] digits.
   static final TextInputFormatter formatter = TextInputFormatter.withFunction((
     oldValue,
     newValue,
   ) {
-    final shape = _shape.firstMatch(newValue.text);
-    if (shape == null) return oldValue;
-    return LengthLimitingTextInputFormatter(
-      ChartLimits.goalMaxLength + shape.group(1)!.length,
-    ).formatEditUpdate(oldValue, newValue);
+    final text = newValue.text;
+    if (!_shape.hasMatch(text)) return oldValue;
+    final digits = _digit.allMatches(text);
+    if (digits.length <= ChartLimits.goalMaxLength) return newValue;
+    final before = _digit.allMatches(oldValue.text).length;
+    // A stored number may be longer than one can be typed: it still shrinks
+    // a digit at a time.
+    if (digits.length <= before) return newValue;
+    if (before >= ChartLimits.goalMaxLength && oldValue.selection.isCollapsed) {
+      return oldValue;
+    }
+    final end = digits.elementAt(ChartLimits.goalMaxLength - 1).end;
+    return TextEditingValue(
+      text: text.substring(0, end),
+      selection: newValue.selection.copyWith(
+        baseOffset: math.min(newValue.selection.baseOffset, end),
+        extentOffset: math.min(newValue.selection.extentOffset, end),
+      ),
+    );
   });
 
-  static final RegExp _shape = RegExp(r'^([\-\u2212]?)[\d.,]*$');
+  static final RegExp _shape = RegExp(r'^[\-\u2212]?[\d.,]*$');
+  static final RegExp _digit = RegExp(r'\d');
 
   /// [text] as a number: `10,000` is ten thousand, `92,5` and `92.5` are
   /// 92.5, `-5` is below zero. Null for an empty field, and for text that

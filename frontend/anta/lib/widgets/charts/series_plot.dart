@@ -252,6 +252,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
             : null);
     final quiet = widget.loading || message != null;
     final single = widget.series.length == 1;
+    final keyOrder = seriesReferenceOrder(widget.references);
 
     // The out-of-reach goal of a lone series stands on the date row (L5);
     // with several the readout and the facts carry it.
@@ -485,11 +486,12 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   child: Stack(clipBehavior: Clip.none, children: dates),
                 ),
               ),
-              if (widget.references.isNotEmpty) ...[
+              if (keyOrder.isNotEmpty) ...[
                 const SizedBox(height: ChartMetrics.referenceKeyGap),
                 ExcludeSemantics(
                   child: _ReferenceKey(
                     references: widget.references,
+                    order: keyOrder,
                     places: quiet ? null : fit.references,
                     value: widget.words.value,
                     width: width,
@@ -618,6 +620,7 @@ class _GoalLabel extends StatelessWidget {
 class _ReferenceKey extends StatelessWidget {
   const _ReferenceKey({
     required this.references,
+    required this.order,
     required this.places,
     required this.value,
     required this.width,
@@ -628,6 +631,9 @@ class _ReferenceKey extends StatelessWidget {
   });
 
   final List<SeriesPlotReference> references;
+
+  /// The entries' indices in [references], from [seriesReferenceOrder].
+  final List<int> order;
 
   /// Where each line stands, null while the plot draws no line.
   final List<SeriesGoalPlace>? places;
@@ -643,19 +649,18 @@ class _ReferenceKey extends StatelessWidget {
       2 * ChartMetrics.goalDash + ChartMetrics.goalDashGap;
 
   /// Every mark's box: the glyph's, which follows the text, and never
-  /// narrower than the dashes, which do not.
+  /// narrower than the dashes at a scale of 1.0.
   double get _markWidth => math.max(markSize, _dashes);
 
   @override
   Widget build(BuildContext context) {
-    // A word space, so it grows with the words on either side of it.
-    final numberGap = MediaQuery.textScalerOf(
-      context,
-    ).scale(ChartMetrics.referenceKeyNumberGap);
+    // Both stand between words, so they grow with them.
+    final scaler = MediaQuery.textScalerOf(context);
+    final numberGap = scaler.scale(ChartMetrics.referenceKeyNumberGap);
     return Wrap(
-      spacing: ChartMetrics.referenceKeySpacing,
+      spacing: scaler.scale(ChartMetrics.referenceKeySpacing),
       children: [
-        for (final at in seriesReferenceOrder(references))
+        for (final at in order)
           _entry(
             references[at],
             places?[at] ?? SeriesGoalPlace.none,
@@ -711,7 +716,8 @@ class _ReferenceKey extends StatelessWidget {
   }
 
   /// Two dashes of the line as boxes: an icon's one rule beside "95" would
-  /// read as a minus.
+  /// read as a minus. They grow with their box, or at 2.0 they would be
+  /// specks in it.
   Widget _mark(SeriesGoalPlace place) {
     final arrow = switch (place) {
       SeriesGoalPlace.above => Icons.north_rounded,
@@ -719,16 +725,17 @@ class _ReferenceKey extends StatelessWidget {
       SeriesGoalPlace.inReach || SeriesGoalPlace.none => null,
     };
     if (arrow != null) return Icon(arrow, size: markSize, color: ink);
+    final scale = _markWidth / ChartMetrics.goalGlyphSize;
     final dash = SizedBox(
-      width: ChartMetrics.goalDash,
-      height: ChartMetrics.referenceKeyDashHeight,
+      width: ChartMetrics.goalDash * scale,
+      height: ChartMetrics.referenceKeyDashHeight * scale,
       child: ColoredBox(color: ink),
     );
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         dash,
-        const SizedBox(width: ChartMetrics.goalDashGap),
+        SizedBox(width: ChartMetrics.goalDashGap * scale),
         dash,
       ],
     );

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui show GestureSettings;
 
 import 'package:flutter/rendering.dart';
@@ -1674,7 +1675,68 @@ void main() {
       expect(tester.getRect(north).right, lessThan(far.left));
       expect(tester.getCenter(north).dy, closeTo(far.center.dy, 1));
       final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
-      expect(tester.widget<Icon>(north).color, scheme.onSurfaceVariant);
+      expect(tester.widget<Icon>(north).color, scheme.outline);
+    });
+
+    testWidgets('the key\'s dashes and the room between two entries grow with '
+        'the text', (tester) async {
+      phone(tester);
+      for (final scale in [1.0, 2.0]) {
+        final robot = await pumpChart(
+          tester,
+          textScale: scale,
+          references: const [start, SeriesPlotReference(value: 93)],
+        );
+        final reason = '$scale';
+        final ink = Theme.of(tester.element(robot.plot)).colorScheme.outline;
+        final dashes = [
+          for (final element
+              in find
+                  .descendant(
+                    of: robot.plot,
+                    matching: find.byWidgetPredicate(
+                      (widget) => widget is ColoredBox && widget.color == ink,
+                    ),
+                  )
+                  .evaluate())
+            tester.getRect(find.byElementPredicate((e) => e == element)),
+        ];
+        expect(dashes, hasLength(4), reason: reason);
+        final grown = math.min(scale, ChartMetrics.readoutMaxTextScale);
+        for (final dash in dashes) {
+          expect(
+            dash.width,
+            closeTo(ChartMetrics.goalDash * grown, 1e-3),
+            reason: reason,
+          );
+          expect(
+            dash.height,
+            closeTo(ChartMetrics.referenceKeyDashHeight * grown, 1e-3),
+            reason: reason,
+          );
+        }
+        expect(
+          dashes[1].left - dashes[0].right,
+          closeTo(ChartMetrics.goalDashGap * grown, 1e-3),
+          reason: reason,
+        );
+
+        // Both entries stand on one line, the second's box centred on its
+        // dashes.
+        final [_, number, second] = key(robot, scale: scale);
+        expect(second.rect.top, closeTo(number.rect.top, 1e-3), reason: reason);
+        final air =
+            (ChartMetrics.goalGlyphSize -
+                2 * ChartMetrics.goalDash -
+                ChartMetrics.goalDashGap) /
+            2 *
+            grown;
+        expect(
+          dashes[2].left - air - number.rect.right,
+          closeTo(ChartMetrics.referenceKeySpacing * scale, 1e-3),
+          reason: reason,
+        );
+      }
     });
 
     testWidgets('a long name is cut and its number is whole', (tester) async {
@@ -1795,7 +1857,7 @@ void main() {
       expect(at, [1], reason: 'after the grid, before the goal and the marks');
       final paint = canvas.arguments[1][1]! as Paint;
       final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
-      expect(paint.color, isSameColorAs(scheme.onSurfaceVariant));
+      expect(paint.color, isSameColorAs(scheme.outline));
       expect(
         paint.strokeWidth,
         plot.geometry.snapWidth(ChartMetrics.goalLineWidth),
@@ -1930,6 +1992,29 @@ void main() {
         await tester.pump();
         expect(plotPainter(robot).geometry, same(geometry), reason: '$value');
         expect(cursor.value, chartToday - 40, reason: '$value');
+      }
+    });
+
+    testWidgets('a value that is not finite is not in the key, and a chart '
+        'with no other line has no key', (tester) async {
+      phone(tester);
+      final bare = await pumpChart(tester);
+      final height = tester.getSize(bare.plot).height;
+      for (final value in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        final far = SeriesPlotReference(value: value, name: 'Nowhere');
+        final robot = await pumpChart(tester, references: [far, start]);
+        expect(
+          [for (final one in key(robot)) one.text],
+          ['Start', '95'],
+          reason: '$value',
+        );
+        await pumpChart(tester, references: [far]);
+        expect(key(robot), isEmpty, reason: '$value');
+        expect(tester.getSize(robot.plot).height, height, reason: '$value');
       }
     });
 
@@ -2113,7 +2198,8 @@ void main() {
   });
 
   test('the sentence closes with the reference lines, highest first, also '
-      'where the range holds no value (§17.3)', () {
+      'where the range holds no value, and never with one that is not at a '
+      'finite number (§17.3)', () {
     final held = SeriesPlotSeries(
       data: chartSeriesOf([chartToday - 2], [92.5]),
       name: 'Weight',
@@ -2126,6 +2212,8 @@ void main() {
       speech: chartSpeech('1 month'),
       references: const [
         SeriesPlotReference(value: 2.5),
+        SeriesPlotReference(value: double.nan, name: 'Nowhere'),
+        SeriesPlotReference(value: double.infinity),
         SeriesPlotReference(value: 95, name: 'Start'),
       ],
     );

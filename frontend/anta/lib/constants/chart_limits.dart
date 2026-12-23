@@ -85,8 +85,9 @@ abstract final class ChartLimits {
   /// and so where one typed in a sheet is shown to be read back (§4.9).
   static const int valueDecimals = 2;
 
-  /// The characters a goal or a reference line's number is typed in: fifteen
-  /// digits stay under 2^53, so a whole one is always an exact int.
+  /// The digits a goal or a reference line's number is typed in: fifteen
+  /// stay under 2^53, so a whole one is always an exact int. Its sign, its
+  /// decimal mark and its separators are none of them.
   static const int goalMaxLength = 15;
 
   /// 2^53: from here a double no longer holds every whole number, so a typed

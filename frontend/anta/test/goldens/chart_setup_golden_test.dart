@@ -54,6 +54,8 @@ void main() {
                 readPreview: (_, _) async => const ChartPreviewFound(),
                 countDates: (_) async => const {},
                 calendarAppearance: () async => const CalendarAppearance(),
+                // The Dates row and the hint under it write this day.
+                today: DateTime(2026, 12, 13),
               ),
               child: const Text('open'),
             ),
@@ -93,8 +95,7 @@ void main() {
             ],
           ),
         );
-        // Only as far as it must: the hint line under the options writes
-        // today's date, and stays under the fold.
+        // Only as far as it must: the values above stay in the picture.
         await Scrollable.ensureVisible(
           tester.element(
             find.bySemanticsIdentifier(SemanticsIds.chartSetupAddLine),

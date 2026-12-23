@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/chart_limits.dart';
-import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/saved_chart.dart';
 
@@ -24,6 +23,9 @@ void main() {
       expect(robot.nameFocused, isTrue);
       expect(robot.nameText, isEmpty);
       expect(robot.numberText, isEmpty);
+      // A rule before a number would read as its minus.
+      expect(find.byIcon(Icons.tag_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.horizontal_rule_rounded), findsNothing);
 
       await robot.typeName(' Start ');
       await robot.typeNumber('95');
@@ -119,8 +121,38 @@ void main() {
       await robot.typeNumber('95');
       await robot.typeNumber('95a');
       expect(robot.numberText, '95');
-      await robot.typeNumber('-${'9' * (ChartMetrics.goalMaxLength + 1)}');
-      expect(robot.numberText, '-${'9' * ChartMetrics.goalMaxLength}');
+      await robot.typeNumber('-${'9' * (ChartLimits.goalMaxLength + 1)}');
+      expect(robot.numberText, '-${'9' * ChartLimits.goalMaxLength}');
+    });
+
+    testWidgets('its length is counted in digits: a long stored number loses '
+        'one character at a time', (tester) async {
+      const stored = ChartReferenceLine(at: 1234567890123.5);
+      final robot = ChartLineRobot(tester);
+      for (final (locale, shown) in const [
+        (Locale('en'), '1,234,567,890,123.5'),
+        (Locale('de'), '1.234.567.890.123,5'),
+      ]) {
+        final outcome = await robot.show(initial: stored, locale: locale);
+        expect(robot.numberText, shown);
+        final cut = shown.substring(0, shown.length - 1);
+        await robot.typeNumber(cut);
+        expect(robot.numberText, cut);
+        await robot.typeNumber('${cut}7');
+        await robot.done();
+        expect(outcome.result!.at, 1234567890123.7, reason: '$locale');
+      }
+    });
+
+    testWidgets('one stored past the digits a number is typed in only gets '
+        'shorter', (tester) async {
+      final robot = ChartLineRobot(tester);
+      await robot.show(initial: const ChartReferenceLine(at: 1e17));
+      expect(robot.numberText, '100,000,000,000,000,000');
+      await robot.typeNumber('100,000,000,000,000,0000');
+      expect(robot.numberText, '100,000,000,000,000,000');
+      await robot.typeNumber('100,000,000,000,000,00');
+      expect(robot.numberText, '100,000,000,000,000,00');
     });
 
     testWidgets('one below zero reopens as text that reads back as it, in '

@@ -336,7 +336,7 @@ void main() {
       }
 
       await type(tester, SemanticsIds.chartValueGoal, '9' * 25);
-      expect(goal.text, '9' * ChartMetrics.goalMaxLength);
+      expect(goal.text, '9' * ChartLimits.goalMaxLength);
       expect(doneEnabled(tester), isTrue);
       await done(tester);
       expect(outcome.result!.goal, 999999999999999);
@@ -344,7 +344,7 @@ void main() {
     });
 
     testWidgets('a minus takes none of the length', (tester) async {
-      final digits = '9' * ChartMetrics.goalMaxLength;
+      final digits = '9' * ChartLimits.goalMaxLength;
       final outcome = await open(tester, preview: _FakePreview());
       final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
       await type(tester, SemanticsIds.chartValueGoal, digits);
@@ -375,6 +375,29 @@ void main() {
       await type(tester, SemanticsIds.chartValueGoal, '-999,999,999,998');
       await done(tester);
       expect(outcome.result!.goal, -999999999998);
+    });
+
+    testWidgets('its length is counted in digits: a long stored goal loses '
+        'one character at a time, and its marks take none', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: const ChartSeries(
+          name: 'Steps',
+          key: 'steps',
+          goal: 1234567890123.5,
+        ),
+        preview: _FakePreview(),
+      );
+      final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
+      expect(goal.text, '1,234,567,890,123.5');
+      await type(tester, SemanticsIds.chartValueGoal, '1,234,567,890,123.');
+      expect(goal.text, '1,234,567,890,123.');
+      await type(tester, SemanticsIds.chartValueGoal, '-1,234,567,890,123.45');
+      expect(goal.text, '-1,234,567,890,123.45');
+      await type(tester, SemanticsIds.chartValueGoal, '-1,234,567,890,123.456');
+      expect(goal.text, '-1,234,567,890,123.45');
+      await done(tester);
+      expect(outcome.result!.goal, -1234567890123.45);
     });
 
     testWidgets('a goal that rounds to nothing opens as 0 and is kept', (

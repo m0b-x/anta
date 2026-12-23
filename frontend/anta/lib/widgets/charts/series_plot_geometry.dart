@@ -50,7 +50,8 @@ final class SeriesPlotSeries {
 final class SeriesPlotReference {
   const SeriesPlotReference({required this.value, this.name = ''});
 
-  /// A finite number.
+  /// One that is not a finite number is no line: not drawn, not in the key,
+  /// not spoken.
   final double value;
 
   /// `''` for a line known by its number.
@@ -59,8 +60,12 @@ final class SeriesPlotReference {
 
 /// The indices of [references] from the highest value to the lowest, ties as
 /// given: the order the key under the plot and the spoken sentence share.
+/// Only those at a finite number, the lines there are.
 List<int> seriesReferenceOrder(List<SeriesPlotReference> references) =>
-    [for (var i = 0; i < references.length; i++) i]..sort((a, b) {
+    [
+      for (var i = 0; i < references.length; i++)
+        if (references[i].value.isFinite) i,
+    ]..sort((a, b) {
       final byValue = references[b].value.compareTo(references[a].value);
       return byValue != 0 ? byValue : a.compareTo(b);
     });

@@ -129,6 +129,10 @@ const _known = {
   'd': ChartNoteEntry(id: 'd', title: 'Morning'),
 };
 
+/// The day every setup here is opened on, so nothing reads the clock on both
+/// sides of a midnight.
+final _today = DateTime(2026, 12, 13);
+
 /// A chart's setup (`docs/note-charts-specs/sheets.md` §2, §7): the draft it
 /// hands back, the leave guard, the notes and values it lists, its limits in
 /// place, and German at 2.0.
@@ -184,6 +188,7 @@ void main() {
                   readPreview: _preview,
                   countDates: dateCounts.call,
                   calendarAppearance: () async => appearance,
+                  today: _today,
                 );
                 outcome.returned = true;
               },
@@ -226,7 +231,7 @@ void main() {
   String example(String format, {String locale = 'en'}) => chartDatesExample(
     NoteChartDateFormat.compile(format).format!,
     locale,
-    DateTime.now(),
+    _today,
   );
 
   String? datesValue(WidgetTester tester) => tester
@@ -681,6 +686,39 @@ void main() {
       expect(find.text('Weight').evaluate(), isNotEmpty);
       expect(find.text('kg'), findsOneWidget);
     });
+
+    for (final (removed, kept) in [
+      (0, [_stored.series[1].copyWith(name: 'Belly')]),
+      (1, [_stored.series[0]]),
+    ]) {
+      testWidgets('the ✕ of value $removed tapped in the frame that opens the '
+          'second\'s sheet: Done writes to the opened one or to none', (
+        tester,
+      ) async {
+        // The ✕ first: once a sheet is pushed, the navigator takes no other
+        // tap of that frame.
+        final outcome = await open(
+          tester,
+          initial: _stored,
+          surface: const Size(412, 1600),
+        );
+        await tester.tap(byId(SemanticsIds.chartSetupValueRemove(removed)));
+        await tester.tap(byId(SemanticsIds.chartSetupValue(1)));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: byId(SemanticsIds.chartValueName),
+            matching: find.byType(EditableText),
+          ),
+          'Belly',
+        );
+        await tester.pump();
+        await tester.tap(byId(SemanticsIds.chartValueDone));
+        await tester.pumpAndSettle();
+        await tap(tester, byId(SemanticsIds.chartSetupSave));
+        expect(outcome.result!.series, kept);
+      });
+    }
   });
 
   group('reference lines (§17.3)', () {
@@ -755,7 +793,72 @@ void main() {
         ],
         [('Low', '80'), ('−2,000.5', null), ('High', '100')],
       );
+      expect(rowOf(tester, 1).glyph, Icons.line_style_rounded);
     });
+
+    testWidgets('a stored name of spaces is none: the row is known by its '
+        'number, and the name is left as it is', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: _stored.copyWith(lines: [line('  ', 95), line('Low', 80)]),
+      );
+      expect(rowOf(tester, 0).label, '95');
+      expect(rowOf(tester, 0).value, isNull);
+      await tap(tester, byId(SemanticsIds.chartSetupLine(0)));
+      await ChartLineRobot(tester).done();
+      await tap(tester, byId(SemanticsIds.chartSetupLineRemove(1)));
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result!.lines, [line('  ', 95)]);
+    });
+
+    testWidgets('a row is spoken as the plot names its line, and opens it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        initial: _stored.copyWith(
+          lines: [line('Start', 95), line('', 82.5), line(' ', -5)],
+        ),
+        surface: const Size(412, 1600),
+      );
+      expect(
+        [
+          for (var i = 0; i < 3; i++)
+            tester
+                .getSemantics(byId(SemanticsIds.chartSetupLine(i)))
+                .getSemanticsData()
+                .label,
+        ],
+        ['Start: line at 95.', 'Line at 82.5.', 'Line at −5.'],
+      );
+      tester.semantics.tap(find.semantics.byLabel('Line at 82.5.'));
+      await tester.pumpAndSettle();
+      expect(ChartLineRobot(tester).numberText, '82.5');
+      handle.dispose();
+    });
+
+    for (final (removed, kept) in [(0, 96), (1, 95)]) {
+      testWidgets('the ✕ of line $removed tapped in the frame that opens the '
+          'second\'s sheet: Done writes to the opened one or to none', (
+        tester,
+      ) async {
+        final outcome = await open(
+          tester,
+          initial: _stored.copyWith(lines: [line('', 95), line('', 80)]),
+          surface: const Size(412, 1600),
+        );
+        await tester.tap(byId(SemanticsIds.chartSetupLineRemove(removed)));
+        await tester.tap(byId(SemanticsIds.chartSetupLine(1)));
+        await tester.pumpAndSettle();
+        final robot = ChartLineRobot(tester);
+        expect(robot.numberText, '80');
+        await robot.typeNumber('96');
+        await robot.done();
+        await tap(tester, byId(SemanticsIds.chartSetupSave));
+        expect(outcome.result!.lines, [line('', kept)]);
+      });
+    }
 
     testWidgets('a row opens its line; the edit replaces it in place, with '
         'what this build does not read', (tester) async {
@@ -909,7 +1012,7 @@ void main() {
   });
 
   group('Opens on a window (timeframe.md §5)', () {
-    final today = chartDayOfDate(DateTime.now());
+    final today = chartDayOfDate(_today);
     final march = ChartSpan(
       firstDay: chartDayOfDate(DateTime(2026, 3)),
       lastDay: chartDayOfDate(DateTime(2026, 3, 31)),
@@ -1652,7 +1755,7 @@ void main() {
 
     testWidgets('at 2.0 on 360 × 780 a window in another year shows whole '
         'in Opens on, its year included, in en, de and ro', (tester) async {
-      final year = DateTime.now().year;
+      final year = _today.year;
       final day = DateTime(year - 1, 9, 24);
       final windows = [
         ChartSpan(firstDay: chartDayOfDate(day), lastDay: chartDayOfDate(day)),

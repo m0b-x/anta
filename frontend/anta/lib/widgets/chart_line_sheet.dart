@@ -159,7 +159,8 @@ class _ChartLineSheetState extends State<ChartLineSheet> {
                     identifier: SemanticsIds.chartLineName,
                   ),
                   FormEntryRow(
-                    glyph: Icons.horizontal_rule_rounded,
+                    // Not a rule: before a number it reads as its minus.
+                    glyph: Icons.tag_rounded,
                     controller: _number,
                     hint: l10n.chartReferenceNumberHint,
                     keyboardType: ChartNumberEntry.keyboardType,

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/models/item_label.dart';
+import 'package:anta/widgets/charts/series_plot_painters.dart';
 
 /// The seven label hues are graphics, not text: a 10 dp dot and, in the
 /// stripe style, a 3 dp bar on the row surface. WCAG's floor for that is
@@ -40,6 +41,20 @@ void main() {
         greaterThanOrEqualTo(floor),
         reason:
             '${label.name} reads ${ratio.toStringAsFixed(2)}:1 on a light row',
+      );
+    }
+  });
+
+  test('a chart\'s reference lines clear 3:1 on their card in both themes', () {
+    for (final scheme in [AppTheme.lightScheme, AppTheme.darkScheme]) {
+      final ratio = contrast(
+        SeriesPlotInks.of(scheme).reference,
+        scheme.rowGroup,
+      );
+      expect(
+        ratio,
+        greaterThanOrEqualTo(floor),
+        reason: '${scheme.brightness}: ${ratio.toStringAsFixed(2)}:1',
       );
     }
   });

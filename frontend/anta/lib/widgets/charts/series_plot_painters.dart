@@ -31,7 +31,7 @@ final class SeriesPlotInks {
     ground: scheme.rowGroup,
     cursor: scheme.outline,
     baseline: scheme.outlineVariant,
-    reference: scheme.onSurfaceVariant,
+    reference: scheme.outline,
   );
 
   final List<Color> slots;
@@ -47,7 +47,8 @@ final class SeriesPlotInks {
   final Color baseline;
 
   /// The reference lines' one ink, no slot's: a level of the axis belongs to
-  /// no series (§17 EI).
+  /// no series (§17 EI). Quieter than the text's `onSurfaceVariant`, which in
+  /// dark has the lightness of the first slot's goal line.
   final Color reference;
 
   /// [slot]'s ink.

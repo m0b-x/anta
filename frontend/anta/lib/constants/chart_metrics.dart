@@ -67,14 +67,15 @@ abstract final class ChartMetrics {
   static const double goalGlyphGap = 2;
 
   /// The key of the reference lines under the date row: the room above it,
-  /// between two entries, and between a name and its number — a word space,
-  /// scaled with the text.
+  /// between two entries — nearer, a line without a name read as the end of
+  /// a range the entry before it began — and between a name and its number,
+  /// a word space. The last two are scaled with the text.
   static const double referenceKeyGap = 8;
-  static const double referenceKeySpacing = 12;
+  static const double referenceKeySpacing = 20;
   static const double referenceKeyNumberGap = 4;
 
   /// The thickness of a key entry's dashes: the line's own 1 dp would be a
-  /// speck at a glyph's size.
+  /// speck at a glyph's size. It grows with the dashes, as their box does.
   static const double referenceKeyDashHeight = 2;
 
   /// How far past the values, in spans of them, a goal still joins the axis
@@ -330,9 +331,6 @@ abstract final class ChartMetrics {
   /// A value as the sheets write it — the preview's readings, a stored goal:
   /// the app's number format keeps at most two decimals (§4.9).
   static const int valueDecimals = ChartLimits.valueDecimals;
-
-  /// What a goal or a reference line can be typed to.
-  static const int goalMaxLength = ChartLimits.goalMaxLength;
 
   /// A colour swatch's target: the app's 48 dp, the four side by side with
   /// no gap.
