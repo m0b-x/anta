@@ -126,7 +126,11 @@ class _ReadoutMeasures {
   TextScaler? _scaler;
   bool? _bold;
   TextDirection? _direction;
-  final Map<(String, TextStyle, double), int> _lines = {};
+
+  /// The one width [_lines] holds counts for: a window dragged wider asks
+  /// a new width each frame, and the counts of the last are let go.
+  double? _linesWidth;
+  final Map<(String, TextStyle), int> _lines = {};
   final Map<(String, TextStyle), double> _widths = {};
 
   void clear() {
@@ -136,7 +140,7 @@ class _ReadoutMeasures {
 
   /// [context]'s scale, bold setting and direction, the measures dropped
   /// where one of them moved.
-  ({TextScaler scaler, TextDirection direction}) _standFor(
+  ({TextScaler scaler, bool bold, TextDirection direction}) _standFor(
     BuildContext context,
   ) {
     final scaler = MediaQuery.textScalerOf(context);
@@ -148,7 +152,21 @@ class _ReadoutMeasures {
       _bold = bold;
       _direction = direction;
     }
-    return (scaler: scaler, direction: direction);
+    return (scaler: scaler, bold: bold, direction: direction);
+  }
+
+  /// [style] as `Text` paints it under [context]: over the default style,
+  /// and bold where the system asks for bold text, as `Text` merges it — a
+  /// caption measured without the weight could wrap when painted.
+  static TextStyle _paintedOf(
+    BuildContext context,
+    TextStyle style, {
+    required bool bold,
+  }) {
+    final merged = DefaultTextStyle.of(context).style.merge(style);
+    return bold
+        ? merged.merge(const TextStyle(fontWeight: FontWeight.bold))
+        : merged;
   }
 
   /// The lines [text] takes at [maxWidth]: the reading caption's guard, so
@@ -159,9 +177,13 @@ class _ReadoutMeasures {
     TextStyle style,
     double maxWidth,
   ) {
-    final (:scaler, :direction) = _standFor(context);
-    final merged = DefaultTextStyle.of(context).style.merge(style);
-    return _lines[(text, merged, maxWidth)] ??= () {
+    final (:scaler, :bold, :direction) = _standFor(context);
+    if (maxWidth != _linesWidth) {
+      _lines.clear();
+      _linesWidth = maxWidth;
+    }
+    final merged = _paintedOf(context, style, bold: bold);
+    return _lines[(text, merged)] ??= () {
       SeriesReadout.layouts++;
       final painter = TextPainter(
         text: TextSpan(text: text, style: merged),
@@ -176,8 +198,8 @@ class _ReadoutMeasures {
 
   /// [text]'s width on one line.
   double width(BuildContext context, String text, TextStyle style) {
-    final (:scaler, :direction) = _standFor(context);
-    final merged = DefaultTextStyle.of(context).style.merge(style);
+    final (:scaler, :bold, :direction) = _standFor(context);
+    final merged = _paintedOf(context, style, bold: bold);
     return _widths[(text, merged)] ??= () {
       SeriesReadout.layouts++;
       final painter = TextPainter(

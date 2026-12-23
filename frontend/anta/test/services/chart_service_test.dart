@@ -382,6 +382,83 @@ void main() {
     });
   });
 
+  group('what a newer build put in the payload (§16 DN)', () {
+    /// [id]'s payload as a newer build's pull writes it, then read here.
+    Future<void> store(String id, String payload) async {
+      await db.chartDao.rewriteLive(
+        id,
+        (_) => (write: ChartsCompanion(payload: Value(payload)), answer: null),
+      );
+      await service.reload();
+    }
+
+    const newer =
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"],'
+        '"tag":"x"},"range":"m3","average":true,"series":[{"name":"",'
+        '"mode":"label","key":"weight","fold":"last","colour":0,'
+        '"unit":{"a":[1]}}],"stack":true}';
+
+    test('saved untouched is unchanged and bumps no version', () async {
+      final id = await save();
+      await store(id, newer);
+      final before = await row(id);
+      expect(listed(id).unread, {'stack': true});
+
+      expect(await service.save(listed(id)), ChartWriteOutcome.unchanged);
+      expect(
+        await service.save(listed(id), base: listed(id)),
+        ChartWriteOutcome.unchanged,
+      );
+
+      final after = await row(id);
+      expect(after.version, before.version);
+      expect(after.payload, newer);
+    });
+
+    test('a rename keeps it in the row', () async {
+      final id = await save();
+      await store(id, newer);
+
+      expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
+
+      expect((await row(id)).name, 'Body');
+      expect((await row(id)).payload, newer);
+    });
+
+    test('a number too large to write back costs only itself: the chart '
+        'still saves and renames', () async {
+      final id = await save();
+      await store(
+        id,
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"],'
+        '"y":1e400,"tag":"x"},"range":"m3","average":true,"series":[{'
+        '"name":"","mode":"label","key":"weight","fold":"last","colour":0,'
+        '"z":{"w":[-1e400]},"unit":"kg"}],"x":1e400,"stack":true}',
+      );
+      final chart = listed(id);
+      expect(chart.isReadable, isTrue);
+
+      expect(
+        await service.save(
+          chart.copyWith(series: [chart.series.single.copyWith(goal: 80)]),
+          base: chart,
+        ),
+        ChartWriteOutcome.written,
+      );
+      expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
+
+      final written = (await row(id)).payload;
+      expect(written, contains('"tag":"x"'));
+      expect(written, contains('"unit":"kg"'));
+      expect(written, contains('"stack":true'));
+      expect(written, isNot(contains('"x":')));
+      expect(written, isNot(contains('"y":')));
+      expect(written, isNot(contains('"z":')));
+      expect(listed(id).name, 'Body');
+      expect(listed(id).series.single.goal, 80);
+    });
+  });
+
   group('the views kept for charts gone are swept (§16 DV)', () {
     String keyOf(String id) => '${SettingsKeys.chartViewPrefix}$id';
 

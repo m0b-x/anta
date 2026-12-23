@@ -184,6 +184,8 @@ void main() {
         'chartXviewYgone': 'other',
         'chart_viewXgone': 'other',
         'chart_view': 'other',
+        // Sorts just above the range: `a` follows the bumped `_`, a backtick.
+        'chart_viewa1': 'other',
       });
 
       await memory.sweep({'c1', 'c2'});
@@ -195,12 +197,14 @@ void main() {
           'chartXviewYgone',
           'chart_viewXgone',
           'chart_view',
+          'chart_viewa1',
         ]),
         {
           '${SettingsKeys.chartViewPrefix}c1': 'kept',
           'chartXviewYgone': 'other',
           'chart_viewXgone': 'other',
           'chart_view': 'other',
+          'chart_viewa1': 'other',
         },
       );
     });

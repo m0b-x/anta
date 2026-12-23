@@ -33,11 +33,12 @@ abstract final class ChartMetrics {
   /// 60 Hz frame, so a chip tapped meanwhile is handled within a frame.
   static const Duration readSliceBudget = Duration(milliseconds: 4);
 
-  /// The lines a read on the UI isolate takes between two looks at the
-  /// clock (§16 DP): one long note under [isolateThresholdChars] still gives
-  /// the turn back inside itself, and a look per line would cost more than
-  /// the line.
-  static const int readSliceLines = 64;
+  /// The characters a read on the UI isolate takes, in whole lines, between
+  /// two looks at the clock (§16 DP): one long note under
+  /// [isolateThresholdChars] still gives the turn back inside itself — in
+  /// characters, because a few lines of long prose can be that whole note —
+  /// and a look per line would cost more than the line.
+  static const int readSliceChars = 4096;
 
   /// Readings kept, one entry per note and value read (§16 DO), so a second
   /// value added reads only itself. A chart of eight notes and four values

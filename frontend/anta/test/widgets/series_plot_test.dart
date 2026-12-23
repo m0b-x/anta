@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -472,6 +473,7 @@ void main() {
         'measured on the first (§16 DU)${several ? ', several series' : ''}',
         (tester) async {
           phone(tester);
+          SeriesReadout.layouts = 0;
           final robot = await pumpChart(
             tester,
             series: several ? [weight, chest()] : null,
@@ -479,6 +481,7 @@ void main() {
           await robot.dragAcross(0.1, 0.12);
           expect(cursor.value, isNotNull);
           final measured = SeriesReadout.layouts;
+          expect(measured, greaterThan(0), reason: 'the counter is live');
           final seen = <int?>{};
           void record() => seen.add(cursor.value);
           cursor.addListener(record);
@@ -492,6 +495,150 @@ void main() {
         },
       );
     }
+
+    group('the readout\'s measures under a setting that moves (§16 DU)', () {
+      /// One readout built once, so only [scale], [width] and the platform's
+      /// bold text change around it: a new widget would let its measures go
+      /// on its own.
+      late double scale;
+      late double width;
+      late StateSetter setOuter;
+
+      Future<void> pumpReadout(
+        WidgetTester tester, {
+        SeriesPlotWords? words,
+        bool average = true,
+      }) async {
+        scale = 1.0;
+        final readout = SeriesReadout(
+          series: [weight],
+          cursor: cursor,
+          endDay: chartToday,
+          words: words ?? chartWords(),
+          average: average,
+          padding: EdgeInsets.zero,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                setOuter = setState;
+                return MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: Scaffold(
+                    body: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(width: width, child: readout),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      }
+
+      testWidgets('a text scale that moves measures again', (tester) async {
+        width = 328;
+        SeriesReadout.layouts = 0;
+        await pumpReadout(tester);
+        final measured = SeriesReadout.layouts;
+        expect(measured, greaterThan(0));
+
+        setOuter(() => scale = 1.3);
+        await tester.pump();
+
+        expect(SeriesReadout.layouts, greaterThan(measured));
+      });
+
+      testWidgets('another width lets go of the line counts held for the last '
+          'one', (tester) async {
+        width = 328;
+        SeriesReadout.layouts = 0;
+        await pumpReadout(tester);
+        final first = SeriesReadout.layouts;
+
+        setOuter(() => width = 300);
+        await tester.pump();
+        final second = SeriesReadout.layouts;
+        expect(second, greaterThan(first), reason: 'a new width');
+
+        setOuter(() => width = 328);
+        await tester.pump();
+        expect(
+          SeriesReadout.layouts,
+          greaterThan(second),
+          reason: 'the first width\'s counts were let go',
+        );
+      });
+
+      testWidgets('with bold text the caption reserves the lines it paints, '
+          'for a caption on one line only without bold', (tester) async {
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        const long = 'Wednesday, the thirteenth of December 2026, at the gym';
+        final base = chartWords();
+        final words = SeriesPlotWords(
+          value: base.value,
+          signed: base.signed,
+          date: (_) => long,
+          month: base.month,
+          monthDay: base.monthDay,
+          noneInRange: base.noneInRange,
+          latest: base.latest,
+          latestOn: base.latestOn,
+          readingAverage: base.readingAverage,
+          toGoalOf: base.toGoalOf,
+          backToLatest: base.backToLatest,
+        );
+        // Without the average the template and a day's caption are both the
+        // date: what is reserved is laid out for the very text painted.
+        width = 600;
+        await pumpReadout(tester, words: words, average: false);
+        final plain = tester.renderObject<RenderParagraph>(find.text(long));
+        final style = plain.text.style!;
+        final oneLine = plain.size.height;
+        double widthOf(TextStyle style) {
+          final painter = TextPainter(
+            text: TextSpan(text: long, style: style),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+
+        final regular = widthOf(style);
+        final bold = widthOf(
+          style.merge(const TextStyle(fontWeight: FontWeight.bold)),
+        );
+        expect(bold - regular, greaterThan(4), reason: 'the faces differ');
+        setOuter(() => width = (regular + bold) / 2);
+        await tester.pump();
+        expect(
+          tester.renderObject<RenderParagraph>(find.text(long)).size.height,
+          oneLine,
+        );
+
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(boldText: true);
+        cursor.value = chartToday;
+        await tester.pump();
+
+        final reading = find.byWidgetPredicate(
+          (widget) =>
+              widget is Text && widget.data == long && widget.maxLines != null,
+        );
+        expect(tester.widget<Text>(reading).maxLines, 2);
+        final painted = tester.renderObject<RenderParagraph>(reading);
+        expect(painted.didExceedMaxLines, isFalse);
+        expect(painted.size.height, greaterThan(oneLine * 1.5));
+      });
+    });
 
     testWidgets('a drag repaints the cursor layer and not the plot', (
       tester,

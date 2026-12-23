@@ -415,12 +415,16 @@ class SavedChart extends Equatable {
   /// name, the kind, the notes, the date format, Opens on ([range] and
   /// [span] together), [average], [later], [bucket] and the values as one
   /// list — a value has no identity to match by, and the stored list may
-  /// have been cut or reordered.
+  /// have been cut or reordered. So a value or a note removed on the other
+  /// phone while the sheet stood open comes back when the person edits that
+  /// list here: the cost DM accepts over a merge per value. The name is
+  /// compared trimmed, as the sheet holds it, so a restored name with spaces
+  /// around it is not taken for an edit.
   ///
   /// The id, position, creation time and what this build does not read are
   /// [stored]'s: [unread] less a kept `later` when [later] was changed here
-  /// and less a kept `range` when Opens on was, so the edit is what is
-  /// written. Each value carries its own.
+  /// and less a kept `range`, with its `from` and `to`, when Opens on was,
+  /// so the edit is what is written. Each value carries its own.
   ///
   /// Every field is named here, edited or kept, through the constructor and
   /// never a `copyWith`: a field the model gains must be put on one side,
@@ -430,7 +434,7 @@ class SavedChart extends Equatable {
     final keepsLater = later == from.later;
     return SavedChart(
       id: stored.id,
-      name: name == from.name ? stored.name : name,
+      name: name.trim() == from.name.trim() ? stored.name : name,
       kind: kind == from.kind ? stored.kind : kind,
       source: switch ((source, from.source, stored.source)) {
         (
@@ -459,7 +463,7 @@ class SavedChart extends Equatable {
           : Map.unmodifiable({
               for (final MapEntry(:key, :value) in stored.unread.entries)
                 if ((key != _later || keepsLater) &&
-                    (key != _range || keepsOpens))
+                    (!_rangeKeys.contains(key) || keepsOpens))
                   key: value,
             }),
       isReadable: stored.isReadable,
@@ -481,9 +485,14 @@ class SavedChart extends Equatable {
   static const String _range = 'range';
 
   /// A custom range's days, as `yyyy-MM-dd` (CC): an epoch day would be
-  /// unreadable in a backup. Written only beside `"range":"custom"`.
+  /// unreadable in a backup. Written only beside `"range":"custom"`, and
+  /// kept as stored beside a kept `range` (DN): that range's own.
   static const String _from = 'from';
   static const String _to = 'to';
+
+  /// A kept `range` and the `from` and `to` kept beside it: one unit, kept
+  /// and written together (DN).
+  static const Set<String> _rangeKeys = {_range, _from, _to};
   static const String _average = 'average';
 
   /// Written only for [ChartLater.alike] and [ChartLater.hidden] (CS).
@@ -535,13 +544,18 @@ class SavedChart extends Equatable {
       _v: writtenVersion,
       _kind: kind.name,
       _source: _encodeSource(source),
-      if (keepsRange) _range: unread[_range] else ...encodeRange(range, span),
+      if (keepsRange) ...{
+        for (final key in _rangeKeys)
+          if (unread.containsKey(key)) key: unread[key],
+      } else
+        ...encodeRange(range, span),
       _average: average,
       if (later != ChartLater.apart) _later: later.name,
       if (bucket != ChartBucket.day) _bucket: bucket.name,
       _series: [for (final one in series) _encodeSeries(one)],
       for (final MapEntry(:key, :value) in unread.entries)
-        if (key != _range && (key != _later || later == ChartLater.apart))
+        if (!_rangeKeys.contains(key) &&
+            (key != _later || later == ChartLater.apart))
           key: value,
     });
   }
@@ -663,9 +677,12 @@ class SavedChart extends Equatable {
   /// - **kept** (DN) → a key this build does not read at the top level, in
   ///   the source or in a series goes to that level's `unread`, whatever it
   ///   holds, and so do a `later` and a `range` that are a string naming no
-  ///   choice this build has, beside the fallback above. A view of the wrong
+  ///   choice this build has, beside the fallback above, and the `from` and
+  ///   `to` beside such a `range`, which are its own. A view of the wrong
   ///   type is damage and is not kept, nor are `monthFirst` and a `from` or
-  ///   `to` beside a preset, which this build reads.
+  ///   `to` beside a preset, which this build reads, nor an entry that holds
+  ///   a number too large for a double at any depth (`1e400` decodes as
+  ///   infinity): it could not be written back, and would refuse every save.
   factory SavedChart.fromRow({
     required String id,
     required String name,
@@ -687,6 +704,10 @@ class SavedChart extends Equatable {
         throw const _Unreadable('series');
       }
       final (range, span) = _decodeRange(json);
+      final storedRange = json[_range];
+      final keepsRange =
+          storedRange is String &&
+          !ChartRange.values.any((e) => e.name == storedRange);
       return SavedChart(
         id: id,
         name: name,
@@ -705,13 +726,12 @@ class SavedChart extends Equatable {
         unread: _unreadOf(
           json,
           _chartKeys,
-          (key, value) =>
-              value is String &&
-              switch (key) {
-                _later => !ChartLater.values.any((e) => e.name == value),
-                _range => !ChartRange.values.any((e) => e.name == value),
-                _ => false,
-              },
+          (key, value) => switch (key) {
+            _later =>
+              value is String && !ChartLater.values.any((e) => e.name == value),
+            _range || _from || _to => keepsRange,
+            _ => false,
+          },
         ),
       );
     } catch (e, st) {
@@ -772,19 +792,53 @@ class SavedChart extends Equatable {
   };
 
   /// [raw]'s entries whose key is not in [reads], and those [keepsRead]
-  /// keeps of the ones that are, in stored order.
+  /// keeps of the ones that are, in stored order, each frozen whole
+  /// ([_frozen]) so equality and the hash cannot move under a chart.
   static Map<String, Object?> _unreadOf(
     Map<Object?, Object?> raw,
     Set<String> reads, [
     bool Function(String key, Object? value)? keepsRead,
   ]) {
-    final unread = <String, Object?>{
-      for (final MapEntry(:key, :value) in raw.entries)
-        if (key is String &&
-            (!reads.contains(key) || (keepsRead?.call(key, value) ?? false)))
-          key: value,
-    };
+    final unread = <String, Object?>{};
+    for (final MapEntry(:key, :value) in raw.entries) {
+      if (key is! String) continue;
+      if (reads.contains(key) && !(keepsRead?.call(key, value) ?? false)) {
+        continue;
+      }
+      final frozen = _frozen(value);
+      if (!identical(frozen, _unwritable)) unread[key] = frozen;
+    }
     return unread.isEmpty ? const {} : Map.unmodifiable(unread);
+  }
+
+  /// What [_frozen] answers for a value `jsonEncode` would refuse.
+  static const Object _unwritable = Object();
+
+  /// [value] with every map and list in it unmodifiable, or [_unwritable]
+  /// when it holds a double that is not finite at any depth.
+  static Object? _frozen(Object? value) {
+    switch (value) {
+      case double() when !value.isFinite:
+        return _unwritable;
+      case Map():
+        final frozen = <String, Object?>{};
+        for (final MapEntry(:key, value: entry) in value.entries) {
+          final kept = _frozen(entry);
+          if (identical(kept, _unwritable)) return _unwritable;
+          frozen['$key'] = kept;
+        }
+        return Map<String, Object?>.unmodifiable(frozen);
+      case List():
+        final frozen = <Object?>[];
+        for (final entry in value) {
+          final kept = _frozen(entry);
+          if (identical(kept, _unwritable)) return _unwritable;
+          frozen.add(kept);
+        }
+        return List<Object?>.unmodifiable(frozen);
+      default:
+        return value;
+    }
   }
 
   /// A format this build cannot read makes the chart unreadable, never "Any

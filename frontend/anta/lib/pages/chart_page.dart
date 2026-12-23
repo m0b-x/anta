@@ -237,16 +237,18 @@ class _ChartPageState extends State<ChartPage>
     if (inFront == _toldInFront || _chart.isClosed) return;
     _toldInFront = inFront;
     _chart.add(ChartVisibilityChanged(inFront));
-    if (inFront) _appearance = _readAppearance();
+    if (inFront) _appearance = _readAppearance(kept: _appearance);
   }
 
-  /// The calendar's look, or the default where it cannot be read: the sheet
-  /// still opens.
-  Future<CalendarAppearance> _readAppearance() =>
-      widget._calendarAppearance().catchError((Object e, StackTrace st) {
-        debugPrint('[ChartPage] Calendar look not read: $e\n$st');
-        return const CalendarAppearance();
-      });
+  /// The calendar's look; where it cannot be read, the look [kept] from the
+  /// read before — the default only for the first read: the sheet still
+  /// opens, and one failed return does not undo a good read.
+  Future<CalendarAppearance> _readAppearance({
+    Future<CalendarAppearance>? kept,
+  }) => widget._calendarAppearance().catchError((Object e, StackTrace st) {
+    debugPrint('[ChartPage] Calendar look not read: $e\n$st');
+    return kept ?? Future.value(const CalendarAppearance());
+  });
 
   /// `didPushNext` reaches only a page already subscribed, and a page built
   /// under a route pushed in the same frame never hears it: whether it is

@@ -73,11 +73,19 @@ class UserSettingsDao extends DatabaseAccessor<AppDatabase>
   /// thing (`ChartViewMemory.sweep`). Compared as a range of the key rather
   /// than by `LIKE`: a prefix such as `chart_view_` holds `_`, which `LIKE`
   /// reads as any character, and the range is what the key's index serves.
+  ///
+  /// Throws an [ArgumentError] for an empty [prefix] and for one whose last
+  /// character is not ASCII: the range's upper bound is the prefix with that
+  /// character's code bumped by one, which orders right against SQLite's
+  /// byte order of UTF-8 only below `0x80`.
   Future<List<String>> getKeysWithPrefix(String prefix) async {
     if (prefix.isEmpty) {
       throw ArgumentError.value(prefix, 'prefix', 'must not be empty');
     }
     final last = prefix.codeUnitAt(prefix.length - 1);
+    if (last > 0x7F) {
+      throw ArgumentError.value(prefix, 'prefix', 'must end in ASCII');
+    }
     final upper =
         prefix.substring(0, prefix.length - 1) + String.fromCharCode(last + 1);
     final query = selectOnly(userSettings)
@@ -87,6 +95,11 @@ class UserSettingsDao extends DatabaseAccessor<AppDatabase>
             userSettings.key.isSmallerThanValue(upper),
       );
     final rows = await query.get();
-    return [for (final row in rows) row.read(userSettings.key)!];
+    return [
+      for (final row in rows)
+        if (row.read(userSettings.key)! case final key
+            when key.startsWith(prefix))
+          key,
+    ];
   }
 }

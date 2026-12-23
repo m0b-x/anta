@@ -249,6 +249,29 @@ void main() {
       expect(identical(outcome.result, stored), isTrue);
     });
 
+    testWidgets('Done on an edited value hands back what this build does '
+        'not read of it (§16 DN)', (tester) async {
+      const stored = ChartSeries(
+        name: 'Weight',
+        key: 'kg',
+        unread: {
+          'unit': {
+            'a': [1],
+          },
+        },
+      );
+      final outcome = await open(
+        tester,
+        initial: stored,
+        preview: _FakePreview()..answer = _found(5),
+      );
+      await type(tester, SemanticsIds.chartValueName, 'Body weight');
+      await tester.pumpAndSettle();
+      await done(tester);
+      expect(outcome.result!.name, 'Body weight');
+      expect(outcome.result!.unread, stored.unread);
+    });
+
     for (final (how, leave) in <(String, Future<void> Function(WidgetTester))>[
       ('✕', (tester) => tester.tap(byId(SemanticsIds.chartValueClose))),
       ('the barrier', (tester) => tester.tapAt(const Offset(10, 10))),

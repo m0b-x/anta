@@ -1489,6 +1489,74 @@ void main() {
       expect(find.text('3 VALUES'), findsOneWidget);
       expect(find.text('2 VALUES'), findsOneWidget);
     });
+
+    testWidgets('by week: weeks across New Year under the year of their '
+        'first day, each card opened and closed once', (tester) async {
+      final weekly = weightChart().copyWith(
+        kind: ChartKind.bar,
+        bucket: ChartBucket.week,
+      );
+      // Monday the 29th of December holds New Year's Day: a week of 2025.
+      final data = chartDataOf([
+        chartSeriesOf(
+          [
+            dayOf(2025, 12, 17),
+            dayOf(2025, 12, 23),
+            dayOf(2026, 1, 1),
+            dayOf(2026, 1, 7),
+            dayOf(2026, 1, 14),
+          ],
+          [91, 92, 93, 94, 95],
+        ),
+      ], bucket: ChartBucket.week);
+      await open(
+        tester,
+        state: readyOf(
+          weekly,
+          data,
+          span: spanOf(DateTime(2025, 12), DateTime(2026, 1, 31)),
+        ),
+        shown: weekly,
+        size: const Size(360, 2400),
+      );
+
+      final weeks = [
+        dayOf(2026, 1, 12),
+        dayOf(2026, 1, 5),
+        dayOf(2025, 12, 29),
+        dayOf(2025, 12, 22),
+        dayOf(2025, 12, 15),
+      ];
+      expectValues(tester, [
+        '2026',
+        ...weeks.take(2),
+        '2025',
+        ...weeks.skip(2),
+      ]);
+      expect(find.text('2 VALUES'), findsOneWidget);
+      expect(find.text('3 VALUES'), findsOneWidget);
+      final robot = ChartPageRobot(tester);
+      ({bool first, bool last}) placeOf(int day) {
+        final shell = tester.widget<FormRowShell>(
+          find.ancestor(
+            of: robot.valueRow(day),
+            matching: find.byType(FormRowShell),
+          ),
+        );
+        return (first: shell.first, last: shell.last);
+      }
+
+      expect(
+        [for (final day in weeks) placeOf(day)],
+        [
+          (first: true, last: false),
+          (first: false, last: true),
+          (first: true, last: false),
+          (first: false, last: false),
+          (first: false, last: true),
+        ],
+      );
+    });
   });
 
   group('several series', () {
@@ -1912,6 +1980,33 @@ void main() {
     );
     expect(sheet.appearance.weekStart, CalendarWeekStart.sunday);
     expect(reads, 3, reason: 'a sheet that opens reads nothing');
+  });
+
+  testWidgets('a look read again that fails keeps the look read before', (
+    tester,
+  ) async {
+    final robot = ChartPageRobot(tester);
+    var reads = 0;
+    await open(
+      tester,
+      state: readyOf(chart, year),
+      readAppearance: () async => ++reads == 1
+          ? const CalendarAppearance(weekStart: CalendarWeekStart.sunday)
+          : throw StateError('no settings'),
+    );
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await flush(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await flush(tester);
+    expect(reads, 2);
+
+    await tester.tap(robot.windowLabel);
+    await tester.pumpAndSettle();
+    final sheet = tester.widget<ChartTimeframeSheet>(
+      find.byType(ChartTimeframeSheet),
+    );
+    expect(sheet.appearance.weekStart, CalendarWeekStart.sunday);
   });
 
   testWidgets('German at 2.0 on 360 × 780 fits with no overflow', (

@@ -17,15 +17,16 @@ typedef ChartReading = ({int day, double value, int line});
 /// its note.
 typedef ChartValueSource = ({String noteId, int line});
 
-/// One note's readings for one series, as the notes source hands them over.
-/// The order of a chart's notes is the order these are given in, and so the
-/// order a day's values are folded in
+/// One note's readings for one series. The order of a chart's notes is the
+/// order these are given in, and so the order a day's values are folded in
 /// (`docs/note-charts-roadmap.md` §4.5).
 final class ChartNoteReadings extends Equatable {
   final String noteId;
 
-  /// In the note's own line order; days may repeat, and one line may hold
-  /// several readings.
+  /// In any order: the fold takes them [ordered]. What the read pass hands
+  /// over and remembers is already ordered by day, then line (§16 DQ); days
+  /// may repeat, and one line may hold several readings, in the order the
+  /// reader found them.
   final List<ChartReading> readings;
 
   const ChartNoteReadings({required this.noteId, required this.readings});
@@ -168,10 +169,15 @@ final class ChartSeriesReading {
               chartBucketStart(day, bucket, weekStart: weekStart),
               ChartSpan.minDay,
             );
+      // Exhaustive with no default, so a choice added to [ChartLater] is a
+      // compile error here and never a reading hidden in silence.
       final kept =
           day <= today ||
-          later == ChartLater.alike ||
-          (later == ChartLater.apart && start > today);
+          switch (later) {
+            ChartLater.apart => start > today,
+            ChartLater.alike => true,
+            ChartLater.hidden => false,
+          };
       // Bucket starts never fall as days rise, so a bucket's readings are
       // contiguous; for a day the bucket is the day.
       if (kept && !group.isEmpty && group.start != start) close();

@@ -10,7 +10,8 @@ import 'package:anta/models/saved_chart.dart';
 /// The merging fold of `docs/note-charts-roadmap.md` §16 DQ against the fold
 /// it replaced — kept here as the reference, an object per reading sorted by
 /// (day, note, line, place) — over seeded random inputs: every answer the
-/// same, every double bit for bit.
+/// same, every double bit for bit — in random order, and already ordered as
+/// the read pass hands every note over.
 void main() {
   group('ordered readings (§16 DQ)', () {
     test('a note already ordered answers itself', () {
@@ -50,50 +51,78 @@ void main() {
     // The reader's first days, where a week's start is held to the span.
     final nearStart = ChartSpan.minDay + 12;
 
+    void agrees(
+      List<ChartNoteReadings> notes,
+      int at,
+      math.Random random,
+      int seed,
+    ) {
+      for (final fold in ChartFold.values) {
+        for (final bucket in ChartBucket.values) {
+          for (final later in ChartLater.values) {
+            final weekStart = 1 + random.nextInt(7);
+            final reason =
+                'seed $seed, $fold, $bucket, $later, week $weekStart';
+            final actual = ChartSeriesReading.fold(
+              notes: notes,
+              fold: fold,
+              today: at,
+              later: later,
+              bucket: bucket,
+              weekStart: weekStart,
+            );
+            final expected = _oracleFold(
+              notes: notes,
+              fold: fold,
+              today: at,
+              later: later,
+              bucket: bucket,
+              weekStart: weekStart,
+            );
+            expect(actual.data.days, expected.days, reason: reason);
+            expect(
+              _bits(actual.data.values),
+              _bits(expected.values),
+              reason: reason,
+            );
+            expect(
+              _bits(actual.data.average),
+              _bits(expected.average),
+              reason: reason,
+            );
+            expect(actual.data.laterFrom, expected.laterFrom, reason: reason);
+            expect(actual.sources, expected.sources, reason: reason);
+            expect(actual.afterToday, expected.afterToday, reason: reason);
+          }
+        }
+      }
+    }
+
     for (var seed = 0; seed < 300; seed++) {
       test('seed $seed', () {
         final random = math.Random(seed);
         final at = seed % 5 == 4 ? nearStart : today;
-        final notes = _randomNotes(random, at);
-        for (final fold in ChartFold.values) {
-          for (final bucket in ChartBucket.values) {
-            for (final later in ChartLater.values) {
-              final weekStart = 1 + random.nextInt(7);
-              final reason =
-                  'seed $seed, $fold, $bucket, $later, week $weekStart';
-              final actual = ChartSeriesReading.fold(
-                notes: notes,
-                fold: fold,
-                today: at,
-                later: later,
-                bucket: bucket,
-                weekStart: weekStart,
-              );
-              final expected = _oracleFold(
-                notes: notes,
-                fold: fold,
-                today: at,
-                later: later,
-                bucket: bucket,
-                weekStart: weekStart,
-              );
-              expect(actual.data.days, expected.days, reason: reason);
-              expect(
-                _bits(actual.data.values),
-                _bits(expected.values),
-                reason: reason,
-              );
-              expect(
-                _bits(actual.data.average),
-                _bits(expected.average),
-                reason: reason,
-              );
-              expect(actual.data.laterFrom, expected.laterFrom, reason: reason);
-              expect(actual.sources, expected.sources, reason: reason);
-              expect(actual.afterToday, expected.afterToday, reason: reason);
-            }
-          }
+        agrees(_randomNotes(random, at), at, random, seed);
+      });
+    }
+
+    // What every real fold is handed: notes the read pass already ordered,
+    // so the merge takes them as they are, with several readings on one day
+    // and one line.
+    for (var seed = 0; seed < 60; seed++) {
+      test('ordered seed $seed', () {
+        final random = math.Random(1000 + seed);
+        final at = seed % 5 == 4 ? nearStart : today;
+        final notes = _orderedNotes(random, at);
+        for (final note in notes) {
+          expect(identical(note.ordered(), note), isTrue);
         }
+        expect(
+          notes.any((note) => _holdsSharedLine(note.readings)),
+          isTrue,
+          reason: 'one day and line holds several readings',
+        );
+        agrees(notes, at, random, 1000 + seed);
       });
     }
 
@@ -139,18 +168,63 @@ List<ChartNoteReadings> _randomNotes(math.Random random, int today) {
           for (var i = random.nextInt(40); i > 0; i--)
             (
               day: math.max(ChartSpan.minDay, today - 45 + random.nextInt(90)),
-              value: switch (random.nextInt(10)) {
-                0 => 1.6e308 * random.nextDouble(),
-                1 => -1.6e308 * random.nextDouble(),
-                2 => (random.nextInt(2000) - 1000).toDouble(),
-                _ => (random.nextDouble() - 0.3) * 200,
-              },
+              value: _randomValue(random),
               line: random.nextInt(12),
             ),
         ],
       ),
   ];
 }
+
+/// One to eight notes, each already ordered by day, then line, as the read
+/// pass remembers them, its first day and line holding two to four readings
+/// and every other one to four.
+List<ChartNoteReadings> _orderedNotes(math.Random random, int today) {
+  final count = 1 + random.nextInt(8);
+  return [
+    for (var note = 0; note < count; note++)
+      ChartNoteReadings(
+        noteId: 'note-$note',
+        readings: _orderedReadings(random, today),
+      ),
+  ];
+}
+
+List<ChartReading> _orderedReadings(math.Random random, int today) {
+  final slots = [
+    for (var i = 1 + random.nextInt(30); i > 0; i--)
+      (
+        day: math.max(ChartSpan.minDay, today - 45 + random.nextInt(90)),
+        line: random.nextInt(12),
+      ),
+  ]..sort((a, b) => a.day != b.day ? a.day - b.day : a.line - b.line);
+  return [
+    for (var at = 0; at < slots.length; at++)
+      for (
+        var i = at == 0 ? 2 + random.nextInt(3) : 1 + random.nextInt(4);
+        i > 0;
+        i--
+      )
+        (day: slots[at].day, value: _randomValue(random), line: slots[at].line),
+  ];
+}
+
+bool _holdsSharedLine(List<ChartReading> readings) {
+  for (var i = 1; i < readings.length; i++) {
+    if (readings[i].day == readings[i - 1].day &&
+        readings[i].line == readings[i - 1].line) {
+      return true;
+    }
+  }
+  return false;
+}
+
+double _randomValue(math.Random random) => switch (random.nextInt(10)) {
+  0 => 1.6e308 * random.nextDouble(),
+  1 => -1.6e308 * random.nextDouble(),
+  2 => (random.nextInt(2000) - 1000).toDouble(),
+  _ => (random.nextDouble() - 0.3) * 200,
+};
 
 List<int> _bits(Float64List values) =>
     Int64List.view(values.buffer, values.offsetInBytes, values.length);

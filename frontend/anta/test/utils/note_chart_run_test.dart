@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
@@ -9,7 +10,8 @@ import 'package:anta/utils/note_chart_reader.dart';
 /// What the charts clean-up pass (`docs/note-charts-roadmap.md` §16) leans
 /// on in the reader: a value's readings of a note never depend on the values
 /// read beside it (§16.2), which lets readings be remembered per value (DO);
-/// and a run advanced by lines answers what a whole read does (DP).
+/// and a run advanced a budget of characters at a time, in whole lines,
+/// answers what a whole read does (DP).
 void main() {
   // A spent pattern: a greedy `.*` behind each number costs the rest of the
   // line once per number, so each of these lines is past the budget alone.
@@ -94,7 +96,7 @@ void main() {
     }
   });
 
-  group('a run advanced by lines (§16 DP)', () {
+  group('a run advanced by characters (§16 DP)', () {
     final texts = {
       'front matter, fences and comments': text,
       'no closing newline': '13.12.2026 92.5kg\n12.12.2026 93kg',
@@ -102,10 +104,13 @@ void main() {
       'empty': '',
       'an open fence to the end': '13.12.2026 92kg\n```\n12.12.2026 9kg',
       'front matter never closed': '---\ntitle: x\n13.12.2026 92kg',
+      'a few very long lines': [
+        for (var i = 1; i <= 4; i++) '0$i.12.2026 9$i.5kg ${'prose ' * 2000}',
+      ].join('\n'),
     };
     for (final MapEntry(key: name, value: body) in texts.entries) {
-      for (final step in [1, 7, 64]) {
-        test('$name, $step lines a step, answers the whole read', () {
+      for (final step in [1, 100, ChartMetrics.readSliceChars]) {
+        test('$name, $step characters a step, answers the whole read', () {
           final scan = NoteChartReader.prepare(series);
           final run = NoteChartReader.start(scan, noteId: 'note-1', text: body);
           var steps = 1;
@@ -113,19 +118,40 @@ void main() {
             steps++;
           }
           expect(run.finish(), readAll(series, body: body));
-          final lines = body.isEmpty ? 0 : '\n'.allMatches(body).length + 1;
+          final lines = '\n'.allMatches(body).length + 1;
           expect(
             steps,
-            lessThanOrEqualTo((lines / step).ceil() + 1),
-            reason: 'a step reads its lines and no fewer',
+            lessThanOrEqualTo(lines),
+            reason: 'a step reads at least one line',
           );
-          if (step == 1 && lines > 1) {
-            expect(steps, greaterThan(1), reason: 'never all in one step');
+          expect(
+            (steps - 1) * step,
+            lessThanOrEqualTo(body.length + 1),
+            reason: 'a step but the last passes its characters and no fewer',
+          );
+          if (step == 1) {
+            expect(steps, lines, reason: 'one character is one line');
           }
           expect(run.advance(step), isTrue, reason: 'finished stays finished');
         });
       }
     }
+
+    test('a whole line is read however far it runs past the budget', () {
+      final scan = NoteChartReader.prepare([series.first]);
+      final long = '13.12.2026 92.5kg ${'prose ' * 2000}';
+      final run = NoteChartReader.start(
+        scan,
+        noteId: 'note-1',
+        text: '$long\n12.12.2026 93kg',
+      );
+      expect(run.advance(1), isFalse, reason: 'the second line is left');
+      expect(run.advance(1), isTrue);
+      expect(run.finish().single.readings.readings.map((one) => one.value), [
+        92.5,
+        93,
+      ]);
+    });
 
     test('a run whose every value stopped finishes early', () {
       final scan = NoteChartReader.prepare([series[4]]);

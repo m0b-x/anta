@@ -53,14 +53,25 @@ class _FakeChartData implements ChartDataService {
   @override
   Duration get debounce => const Duration(milliseconds: 1);
 
+  /// How often a bloc took [notesChanged] — only ever to listen to it.
+  int subscribes = 0;
+
   @override
-  Stream<Set<String>> get notesChanged => _notes.stream;
+  Stream<Set<String>> get notesChanged {
+    subscribes++;
+    return _notes.stream;
+  }
 
   @override
   Future<ChartData> read(SavedChart chart) async {
     reads.add(chart);
     await gate?.future;
     if (failure != null) throw failure!;
+    // As the service: a chart that is not weekly is read on Monday weeks,
+    // whatever the calendar says.
+    final weekStart = chart.bucket == ChartBucket.week
+        ? this.weekStart
+        : DateTime.monday;
     return ChartData(
       series: [
         for (final (at, series) in chart.series.indexed)
@@ -1530,6 +1541,47 @@ void main() {
       expect(states, isEmpty);
     });
 
+    test('a daily chart back in front on the same day asks the reader '
+        'nothing, so no cover can slip in before the answer', () async {
+      await bloc.close();
+      var asks = 0;
+      bloc = ChartBloc(
+        chart: chartOf(),
+        data: () {
+          asks++;
+          return data;
+        },
+      );
+      await openAndCover();
+      asks = 0;
+      final states = listen();
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(asks, 0);
+      expect(data.reads, hasLength(1));
+      expect(states, isEmpty);
+    });
+
+    test('a failed chart back in front on a later day reads nothing', () async {
+      data.failure = StateError('no notes here');
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect(bloc.state, isA<ChartFailed>());
+      bloc.add(const ChartVisibilityChanged(false));
+      await pumpEventQueue();
+      data
+        ..failure = null
+        ..today = tomorrow;
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(1));
+      expect(bloc.state, isA<ChartFailed>());
+    });
+
     test('a day that passes out of sight reads nothing until the page is '
         'back', () async {
       await openAndCover();
@@ -1638,6 +1690,93 @@ void main() {
       expect(data.weekStartAsks, 0);
       expect(states.whereType<ChartLoading>().single.weekStart, isNull);
       expect(states.last, isA<ChartReady>());
+    });
+
+    test('a daily read learns no week start: a redefine to weekly loads on '
+        'the calendar\'s weeks, not Monday', () async {
+      data.weekStart = DateTime.sunday;
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).data.weekStart, DateTime.monday);
+      final gate = data.gate = Completer<void>();
+
+      bloc.add(ChartRedefined(weekly()));
+      await pumpEventQueue();
+
+      expect((bloc.state as ChartLoading).weekStart, DateTime.sunday);
+      expect(data.weekStartAsks, 1);
+      gate.complete();
+      await pumpEventQueue();
+      expect((bloc.state as ChartReady).data.weekStart, DateTime.sunday);
+    });
+
+    test('a failed daily chart redefined to weekly loads on the calendar\'s '
+        'weeks', () async {
+      data
+        ..weekStart = DateTime.sunday
+        ..failure = StateError('no notes here');
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      expect((bloc.state as ChartFailed).weekStart, isNull);
+      data
+        ..failure = null
+        ..gate = Completer<void>();
+
+      bloc.add(ChartRedefined(weekly()));
+      await pumpEventQueue();
+
+      expect((bloc.state as ChartLoading).weekStart, DateTime.sunday);
+      data.gate!.complete();
+      await pumpEventQueue();
+    });
+
+    test('a week start the recall cannot read opens the chart as a daily '
+        'one opens', () async {
+      await bloc.close();
+      data.weekStartUnread = true;
+      bloc = ChartBloc(chart: weekly(), data: () => data);
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      expect(states.whereType<ChartLoading>().single.weekStart, isNull);
+      expect(states.last, isA<ChartReady>());
+      expect(data.reads, hasLength(1));
+    });
+
+    test('a kept view and a weekly chart: one state names both', () async {
+      await bloc.close();
+      final memory = _FakeViewMemory()
+        ..kept = (range: ChartRange.m3, span: null);
+      data.weekStart = DateTime.sunday;
+      bloc = ChartBloc(chart: weekly(), data: () => data, memory: () => memory);
+      final states = listen();
+
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      final loading = states.whereType<ChartLoading>().single;
+      expect(states.first, same(loading));
+      expect(loading.range, ChartRange.m3);
+      expect(loading.weekStart, DateTime.sunday);
+      expect((states.last as ChartReady).range, ChartRange.m3);
+    });
+
+    test('two resolves that land in one flush subscribe once', () async {
+      await bloc.close();
+      await pumpEventQueue();
+      data.subscribes = 0;
+      final reader = Completer<ChartDataService>();
+      bloc = ChartBloc(chart: weekly(), data: () => reader.future);
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+
+      reader.complete(data);
+      await pumpEventQueue();
+
+      expect(data.subscribes, 1);
+      expect(bloc.state, isA<ChartReady>());
     });
   });
 }

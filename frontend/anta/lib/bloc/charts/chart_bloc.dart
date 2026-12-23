@@ -90,8 +90,10 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   bool _stale = false;
 
   /// The first day of the chart's weeks as last learned — asked with the
-  /// kept view for a weekly chart, then taken from every read — so a
-  /// loading or failed state widens its window as the read will (§16 DT).
+  /// kept view for a weekly chart or as a chart turns weekly, then taken
+  /// from every weekly read — so a loading or failed state widens its window
+  /// as the read will (§16 DT). Null while none was learned: a read of days
+  /// or months answers Monday for every calendar.
   int? _weekStart;
 
   int _stamp = 0;
@@ -117,10 +119,11 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     }
     if (_closing) return data;
     if (!identical(data, _data)) {
-      await _notesSub?.cancel();
-      // [close] may have run during the cancel, and it cancelled only what
-      // was held then.
-      if (_closing) return data;
+      // Swapped with no await between the test and the listen: two resolves
+      // that resume in one flush would otherwise both pass the test and
+      // subscribe twice, and a [close] in a gap would miss what is
+      // subscribed after it. The old subscription is cancelled afterwards.
+      final old = _notesSub;
       _data = data;
       _notesSub = data.notesChanged.listen(
         (notes) {
@@ -134,6 +137,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           if (!isClosed) add(const ChartOpened());
         },
       );
+      await old?.cancel();
     }
     return data;
   }
@@ -219,6 +223,13 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           unawaited(_withMemory((memory) => memory.forget(chart.id)));
         }
         if (_readsDiffer(before, chart)) {
+          // A chart turned weekly with no week start learned asks it first,
+          // as the recall does, so its loading window is widened once (DT).
+          if (chart.bucket == ChartBucket.week && _weekStart == null) {
+            final data = await _resolve();
+            _weekStart = await data?.currentWeekStart();
+            if (emit.isDone) return;
+          }
           // Shown at once, even where the read waits for the front: the
           // page's title and its Edit both start from [state.chart]. A held
           // read is folded for the view taken over, so the chips and the
@@ -263,7 +274,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       case ChartVisibilityChanged(:final inFront):
         _inFront = inFront;
         if (!inFront) return;
-        if (_stale || await _dayMoved() || await _weekStartMoved()) {
+        if (_stale || _dayMoved() || await _weekStartMoved()) {
           await _read(emit);
         }
       case ChartNotesChanged(:final noteIds):
@@ -356,11 +367,16 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// today: a chart left open over midnight moves its today when it is back
   /// in front, never by a timer (DR, the Report's `askAgain`). The readings
   /// are remembered by content, so the read that follows scans no note.
-  Future<bool> _dayMoved() async {
+  ///
+  /// Synchronous: a held read came from [_data], so its clock is asked
+  /// directly, and a chart of days or months awaits nothing on the way back
+  /// in front — a cover arriving in such a gap would let a read start under
+  /// it.
+  bool _dayMoved() {
     final held = _drawnOf(state);
-    if (held == null) return false;
-    final data = await _resolve();
-    return data != null && data.currentDay() != held.data.today;
+    final data = _data;
+    if (held == null || data == null) return false;
+    return data.currentDay() != held.data.today;
   }
 
   /// Whether a weekly chart's held read was folded on another first day of
@@ -403,8 +419,9 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       ),
     );
     try {
-      final read = await data.read(_chart);
-      _weekStart = read.weekStart;
+      final chart = _chart;
+      final read = await data.read(chart);
+      if (chart.bucket == ChartBucket.week) _weekStart = read.weekStart;
       _emitReady(emit, read);
     } catch (e, st) {
       debugPrint('[ChartBloc] Read error: $e\n$st');

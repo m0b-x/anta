@@ -540,14 +540,13 @@ class ChartDataService {
     );
   }
 
-  /// What a pass's readings were read with: each series' mode, key and
-  /// phrases left out, in their order, and the source's date format — what
-  /// [_passKey] keys an ask in flight by; the readings themselves are
-  /// remembered per value ([ChartReadPass]).
+  /// What a pass's readings were read with: each series'
+  /// [ChartReadPass.readerKey], in their order — what [_passKey] keys an ask
+  /// in flight by. Built from the key the readings are remembered by, so the
+  /// two can never disagree on an input.
   static String _readersKey(List<ChartSeries> series, String? dates) =>
       jsonEncode([
-        dates,
-        for (final one in series) [one.mode.index, one.key, one.skip],
+        for (final one in series) ChartReadPass.readerKey(one, dates),
       ]);
 
   /// How many dates [noteIds] hold written in each of
@@ -587,8 +586,8 @@ class ChartDataService {
     return counts;
   }
 
-  /// Static for [_readOffThread]'s reason: the closure captures the texts
-  /// alone.
+  /// Static for the reason the read pass's off-isolate read is: the closure
+  /// captures the texts alone.
   static Future<List<List<int>>> _countOffThread(
     Future<List<List<int>>> Function(List<List<int>> Function() work) run,
     List<String> texts,
@@ -600,7 +599,7 @@ class ChartDataService {
   });
 
   /// [texts] counted on this isolate, a turn given back every
-  /// [ChartMetrics.readSliceBudget], as [_readSliced] reads.
+  /// [ChartMetrics.readSliceBudget], as the read pass's sliced read does.
   Future<List<List<int>>> _countSliced(List<String> texts) async {
     final formats = _premadeFormats();
     final counts = <List<int>>[];

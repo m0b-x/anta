@@ -89,9 +89,9 @@ abstract final class NoteChartReader {
     return run.finish();
   }
 
-  /// A read of [text] for [scan]'s series that advances by lines (§16 DP),
-  /// so a caller on the UI isolate can give the turn back inside one long
-  /// note and not only between notes.
+  /// A read of [text] for [scan]'s series that advances by whole lines, a
+  /// budget of characters at a time (§16 DP), so a caller on the UI isolate
+  /// can give the turn back inside one long note and not only between notes.
   static NoteChartRun start(
     NoteChartScan scan, {
     required String noteId,
@@ -327,7 +327,7 @@ final class NoteChartRun {
   final List<_SeriesScan> _scans;
 
   /// The series not yet stopped: none left ends the read early.
-  int _running = 0;
+  int _running;
 
   /// Whether line 0's `---` opens front matter: the chunker's own rule, read
   /// lazily — only a closer below the first property makes it an opener,
@@ -343,29 +343,54 @@ final class NoteChartRun {
   int _index = 0;
   bool _done;
 
-  NoteChartRun._(NoteChartScan scan, this._noteId, this._text)
-    : _format = scan.format,
-      _scans = [for (final one in scan._matchers) _SeriesScan(one)],
-      _frontMatter =
-          _text.isNotEmpty &&
+  /// A text with nothing to read — empty, or every key with a problem — is
+  /// finished before it starts: no front-matter probe, no line read.
+  factory NoteChartRun._(NoteChartScan scan, String noteId, String text) {
+    final scans = [for (final one in scan._matchers) _SeriesScan(one)];
+    var running = 0;
+    for (final one in scans) {
+      if (!one.stopped) running++;
+    }
+    final done = text.isEmpty || running == 0;
+    return NoteChartRun._of(
+      noteId,
+      text,
+      scan.format,
+      scans,
+      running: running,
+      frontMatter:
+          !done &&
           MarkdownChunker.frontMatterEnd(
                 NoteChartReader._unbounded,
-                NoteChartReader._lineReader(_text),
+                NoteChartReader._lineReader(text),
               ) >
               0,
-      _done = _text.isEmpty {
-    for (final one in _scans) {
-      if (!one.stopped) _running++;
-    }
-    if (_running == 0) _done = true;
+      done: done,
+    );
   }
 
-  /// Reads up to [lines] more lines; true once the note is finished — its
-  /// last line read, or every series stopped.
-  bool advance(int lines) {
+  NoteChartRun._of(
+    this._noteId,
+    this._text,
+    this._format,
+    this._scans, {
+    required int running,
+    required bool frontMatter,
+    required bool done,
+  }) : _running = running,
+       _frontMatter = frontMatter,
+       _done = done;
+
+  /// Reads whole lines until the characters passed, line breaks included,
+  /// reach [chars] — always at least one line; true once the note is
+  /// finished: its last line read, or every series stopped. Counted in
+  /// characters and not lines (§16 DP), because a few lines of long prose
+  /// can be a whole note under the isolate threshold.
+  bool advance(int chars) {
     final text = _text;
     final format = _format;
-    for (var step = 0; step < lines && !_done; step++) {
+    final stop = _at + chars;
+    for (var first = true; !_done && (first || _at < stop); first = false) {
       final index = _index;
       final br = text.indexOf('\n', _at);
       final raw = br < 0 ? text.substring(_at) : text.substring(_at, br);
