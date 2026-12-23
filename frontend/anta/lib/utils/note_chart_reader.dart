@@ -225,13 +225,13 @@ abstract final class NoteChartReader {
   /// [folded] with every date span blanked, so a year is never a weight and
   /// `13.12.2026 92.5kg (06.12.2026: 93.1kg)` does not lend a second day's
   /// digits. Blanks, not a cut: every offset stays the offset of the folded
-  /// line — and [NoteChartNumbers.dateBlank], which still says a date stood
+  /// line — and [NoteChartNumbers.blank], which still says a date stood
   /// there to a minus glued to it.
   static String _withDatesBlanked(String folded, List<NoteChartDate> dates) {
     if (dates.isEmpty) return folded;
     final units = folded.codeUnits.toList(growable: false);
     for (final date in dates) {
-      units.fillRange(date.start, date.end, NoteChartNumbers.dateBlank);
+      units.fillRange(date.start, date.end, NoteChartNumbers.blank);
     }
     return String.fromCharCodes(units);
   }
@@ -288,12 +288,16 @@ abstract final class NoteChartReader {
     return spans;
   }
 
-  /// [text] with each `start, end` pair of [spans] blanked.
-  static String _blanked(String text, List<int> spans) {
+  /// [text] with each `start, end` pair of [spans] blanked with [unit] — a
+  /// space, except where numbers are read: there [NoteChartNumbers.blank]
+  /// tells what is glued to hidden text from what stands after a space. A
+  /// date and a pattern are found on the spaced line, since a break changes
+  /// what a `.` matches.
+  static String _blanked(String text, List<int> spans, {int unit = _blank}) {
     if (spans.isEmpty) return text;
     final units = text.codeUnits.toList(growable: false);
     for (var i = 0; i < spans.length; i += 2) {
-      units.fillRange(spans[i], spans[i + 1], _blank);
+      units.fillRange(spans[i], spans[i + 1], unit);
     }
     return String.fromCharCodes(units);
   }
@@ -428,15 +432,21 @@ final class NoteChartRun {
           // A value written after a second date is that day's, not this
           // line's, and one line never feeds two days (BV).
           final secondDate = NoteChartReader._secondDate(found, dateLike);
+          String? marked;
           String? dateless;
           String? kept;
+          String numbers() => marked ??= NoteChartReader._blanked(
+            line,
+            spans,
+            unit: NoteChartNumbers.blank,
+          );
           for (final one in _scans) {
             if (one.stopped) continue;
             if (one.skips(folded)) {
               one.leaveOut(
                 day,
                 () => dateless ??= NoteChartReader._withDatesBlanked(
-                  line,
+                  numbers(),
                   dateLike,
                 ),
               );
@@ -446,7 +456,7 @@ final class NoteChartRun {
               case ChartSeriesMode.label:
                 one.readLabel(
                   dateless ??= NoteChartReader._withDatesBlanked(
-                    line,
+                    numbers(),
                     dateLike,
                   ),
                   index,
@@ -456,6 +466,7 @@ final class NoteChartRun {
               case ChartSeriesMode.pattern:
                 one.readPattern(
                   kept ??= NoteChartReader._patternLine(raw, spans, line),
+                  numbers(),
                   dateLike,
                   index,
                   day,
@@ -489,7 +500,8 @@ final class _SeriesMatcher {
 
   /// Label mode: the folded label and the expression it reads with — the
   /// checks' own over a chart's numbers ([NoteChartNumbers.source]), so a
-  /// chart and a check find a value alike and only the chart signs it.
+  /// chart and a check find a label alike and differ only in a value that
+  /// opens with a sign or a full stop.
   final String? label;
   final RegExp? expression;
 
@@ -661,8 +673,11 @@ final class _SeriesScan {
   /// Pattern mode on [blanked] — the line with its hidden spans gone but its
   /// dates in place, so a pattern may anchor on the date — dropping a value
   /// whose digits lie inside one, or start at or after [secondDate] (BV).
+  /// Its numbers are read off [numbers], the same line to the offset, which
+  /// still tells hidden text from a space.
   void readPattern(
     String blanked,
+    String numbers,
     List<NoteChartDate> dates,
     int line,
     int? day,
@@ -680,7 +695,7 @@ final class _SeriesScan {
     }
     var any = false;
     for (final match in scan.matches) {
-      final number = _numberOf(program, blanked, match);
+      final number = _numberOf(program, numbers, match);
       if (number == null) continue;
       final value = number.value.toDouble();
       if (!_isReading(value)) continue;

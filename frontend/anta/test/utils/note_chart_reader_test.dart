@@ -55,7 +55,7 @@ void main() {
     test("§4.4's pinned readings", () {
       expect(onLine(':92.500kg'), [92500], reason: 'the grouping rule (U)');
       expect(onLine('bench 3x10 kg 60'), [10]);
-      expect(onLine('.5kg'), [0.5], reason: 'DY: a leading decimal mark');
+      expect(onLine('.5kg'), [0.5], reason: 'DY: a leading full stop');
       expect(onLine('kg 1,2,3'), [1.2]);
       expect(onLine('80kg x 5, 85kg x 3'), [
         80,
@@ -256,38 +256,64 @@ curls 3/12/20 kg 20''', labelled('kg'));
     });
   });
 
-  group('a sign and a leading decimal mark (DX, DY)', () {
-    void reads(Map<String, List<double>> lines) {
+  group('a sign and a leading full stop (DX, DY)', () {
+    void reads(Map<String, List<double>> lines, {String key = 'kg'}) {
       lines.forEach((line, values) {
-        expect(onLine(line), values, reason: line);
+        expect(onLine(line, key: key), values, reason: line);
       });
     }
 
-    test('a minus glued to a number is its sign', () {
+    test('a minus that opens is the sign of the number it is glued to', () {
       reads({
         '-5kg': [-5],
         '-5 kg': [-5],
         '−5kg': [-5],
         'kg -5': [-5],
+        'kg −5': [-5],
         'kg: -5': [-5],
+        'kg: −5': [-5],
         'kg:-5': [-5],
         'kg = -5': [-5],
-        'kg −5': [-5],
-        'kg: −5': [-5],
+        'kg=-5': [-5],
         '(-5kg)': [-5],
+        '[-5kg]': [-5],
+        '{-5kg}': [-5],
         '| -5 kg |': [-5],
+        '|-5kg|': [-5],
         '**-5kg**': [-5],
+        '_-5kg_': [-5],
+        '(**-5kg**)': [-5],
+        '> -5kg': [-5],
         '- [x] -5kg': [-5],
         '-.5kg': [-0.5],
+        '-0.5 kg': [-0.5],
         '-0,5 kg': [-0.5],
         'kg -.5': [-0.5],
+        'kg: -.5': [-0.5],
         '-92.500kg': [-92500],
         '-80kg x 5, 85kg x 3': [-80, 85],
       });
+      expect(
+        valuesOf(readOne('## 13.12.2026\n-5kg\n**-6kg**', labelled('kg'))),
+        [-5, -6],
+        reason: 'the start of a line opens',
+      );
     });
 
-    test('a bullet, a spaced dash, a hyphen, a range and a long dash are no '
-        'sign', () {
+    test('a full stop that opens begins a number, which is all decimals', () {
+      reads({
+        '.5kg': [0.5],
+        'kg .5': [0.5],
+        'kg: .5': [0.5],
+        'kg:.5': [0.5],
+        '(.5kg)': [0.5],
+        '**.5kg**': [0.5],
+        '.500kg': [0.5],
+        '.05 kg': [0.05],
+      });
+    });
+
+    test('a minus anywhere else is a bullet, a hyphen or a range', () {
       reads({
         '- 5 kg': [5],
         'kg - 5': [5],
@@ -299,38 +325,106 @@ curls 3/12/20 kg 20''', labelled('kg'));
         'kg –5': [5],
         'kg–5': [5],
         '—5kg': [5],
+        '>-5kg': [5],
+        '{x}-5kg': [5],
+        '*3*-5kg': [5],
+        '**5kg**-10kg': [5, 10],
+        'kg --5': [],
+      });
+      reads({
+        '20%-30%': [20, 30],
+      }, key: '%');
+      reads({
+        '5€-10€': [5, 10],
+      }, key: '€');
+      reads({
+        '5°-10°': [5, 10],
+        '°-5': [5],
+      }, key: '°');
+    });
+
+    test('a full stop anywhere else, and every comma, is punctuation', () {
+      reads({
+        ',5kg': [5],
+        'approx.5kg': [5],
+        'x.5kg': [5],
+        '..5kg': [5],
+        'kg ,80': [],
+        'kg: ,5': [],
+        'kg. 5': [],
+        '80kg (x5),85kg (x3)': [80, 85],
+        '5x(80kg),90kg': [80, 90],
+        '**80kg**,85kg': [80, 85],
+        '80kg@80%,85kg': [80, 85],
+        '80kg ,85kg': [80, 85],
+        '80kg,5kg': [80, 5],
+      });
+      reads({
+        '20%,30%': [20, 30],
+      }, key: '%');
+      reads({
+        '5€,10€': [5, 10],
+      }, key: '€');
+    });
+
+    test('a number that opens with neither reads as before', () {
+      reads({
+        '0.500kg': [500],
+        '92.500kg': [92500],
+        'kg 1,2,3': [1.2],
+        '80kg x 5, 85kg x 3': [80, 85],
       });
     });
 
-    test('a minus or a mark glued to a date is none, whatever the format', () {
+    test('a date never opens, whatever the format and the emphasis', () {
       // A hyphen and a digit after a year make it no date
       // (`NoteChartDates.findIn`), so the heading dates that line.
-      for (final (text, value) in [
-        ('## 13.12.2026\n13.12.2026-5kg', 5.0),
-        ('13.12.2026−5kg', 5.0),
-        ('13.12.2026,5kg', 5.0),
-        ('13.12.2026,500kg', 500.0),
-        ('13.12.2026 -5kg', -5.0),
-        ('13.12.2026 ,5kg', 0.5),
+      for (final (line, values) in <(String, List<double>)>[
+        ('13.12.2026-5kg', [5]),
+        ('13.12.2026−5kg', [5]),
+        ('**13.12.2026**-5kg', [5]),
+        ('_13.12.2026_-5kg', [5]),
+        ('**13.12.2026**.5kg', [5]),
+        ('13.12.2026,5kg', [5]),
+        ('13.12.2026,500kg', [500]),
+        ('13.12.2026 ,5kg', [5]),
+        ('kg 13.12.2026,5', []),
+        ('kg 13.12.2026−5', []),
+        ('13.12.2026 -5kg', [-5]),
+        ('13.12.2026: -5kg', [-5]),
       ]) {
         for (final format in [null, 'dd.MM.yyyy']) {
-          expect(valuesOf(readOne(text, labelled('kg'), format: format)), [
-            value,
-          ], reason: '$text, $format');
+          expect(
+            valuesOf(
+              readOne('## 13.12.2026\n$line', labelled('kg'), format: format),
+            ),
+            values,
+            reason: '$line, $format',
+          );
         }
-      }
-      for (final text in ['kg 13.12.2026,5', 'kg 13.12.2026−5']) {
-        expect(
-          valuesOf(readOne(text, labelled('kg'))),
-          isEmpty,
-          reason: '$text: neither a number of its own nor a separator',
-        );
       }
     });
 
-    test('a label that ends in a symbol keeps the sign after it', () {
-      expect(onLine('°-5', key: '°'), [-5]);
-      expect(onLine('°C-5', key: '°C'), [5]);
+    test('hidden text never opens, and a space after it does', () {
+      reads({
+        '~~80~~-85kg': [85],
+        '~~80kg~~,85kg': [85],
+        '~~80~~.5kg': [5],
+        '%%80%%-85kg': [85],
+        '~~80~~ -85kg': [-85],
+        '%%80%% .5kg': [0.5],
+      });
+      reads({
+        '`80`-85kg': [85],
+        '**`80`**-85kg': [85],
+      });
+      final read = readOne('13.12.2026 ~~80~~.5kg', patterned(r'~*([.\d]+)kg'));
+      expect(valuesOf(read), [5], reason: 'nor in a pattern');
+      expect(
+        valuesOf(readOne('13.12.2026 a ~~80~~-85kg', patterned(r'a.*-\d+kg'))),
+        [85],
+        reason: 'which still matches across it',
+      );
     });
 
     test('zero has no sign', () {
@@ -339,32 +433,6 @@ curls 3/12/20 kg 20''', labelled('kg'));
         expect(value, 0, reason: line);
         expect(value.isNegative, isFalse, reason: line);
       }
-    });
-
-    test('a number may begin with its decimal mark', () {
-      reads({
-        '.5kg': [0.5],
-        ',5kg': [0.5],
-        'kg .5': [0.5],
-        'kg: ,5': [0.5],
-        '(.5kg)': [0.5],
-        '.500kg': [0.5],
-        '.05 kg': [0.05],
-      });
-    });
-
-    test('a mark after a letter, a digit or a mark is punctuation, and every '
-        'other number reads as before', () {
-      reads({
-        'approx.5kg': [5],
-        '..5kg': [5],
-        '80kg,5kg': [80, 5],
-        '0.500kg': [500],
-        '92.500kg': [92500],
-        'kg 1,2,3': [1.2],
-        '80kg x 5, 85kg x 3': [80, 85],
-        'kg. 5': [],
-      });
     });
 
     test('a pattern signs what it captured, and nothing it left out', () {
@@ -390,6 +458,11 @@ curls 3/12/20 kg 20''', labelled('kg'));
       expect(matched('t .5', r't ([.,]?\d+)'), [0.5]);
       expect(matched('t -.5', r't (-?[.,]?\d+)'), [-0.5]);
       expect(matched('t .5', r't \.(\d+)'), [5]);
+      expect(matched('t -.5', r't -(\.\d+)'), [0.5]);
+      expect(matched('x-.5', r'(-\.\d+)'), [
+        -0.5,
+      ], reason: 'the sign the capture opens with opens the mark');
+      expect(matched('t ,5', r't (,\d+)'), [5]);
       expect(matched('92.5kg', r'(\.\d+)kg'), [
         5,
       ], reason: 'the decimals of a number, not a number of its own');

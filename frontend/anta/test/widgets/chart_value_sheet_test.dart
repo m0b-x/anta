@@ -343,6 +343,61 @@ void main() {
       expect(outcome.result!.goal, isA<int>());
     });
 
+    testWidgets('a minus takes none of the length', (tester) async {
+      final digits = '9' * ChartMetrics.goalMaxLength;
+      final outcome = await open(tester, preview: _FakePreview());
+      final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
+      await type(tester, SemanticsIds.chartValueGoal, digits);
+      await type(tester, SemanticsIds.chartValueGoal, '-$digits');
+      expect(goal.text, '-$digits');
+      await type(tester, SemanticsIds.chartValueGoal, '-${digits}9');
+      expect(goal.text, '-$digits');
+      await type(tester, SemanticsIds.chartValueGoal, digits);
+      expect(goal.text, digits);
+      await type(tester, SemanticsIds.chartValueGoal, '−$digits');
+      await done(tester);
+      expect(outcome.result!.goal, -999999999999999);
+    });
+
+    testWidgets('a long stored goal below zero can be edited to its last '
+        'digit', (tester) async {
+      final outcome = await open(
+        tester,
+        initial: const ChartSeries(
+          name: 'Change',
+          key: 'kg',
+          goal: -999999999999,
+        ),
+        preview: _FakePreview(),
+      );
+      final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
+      expect(goal.text, '-999,999,999,999');
+      await type(tester, SemanticsIds.chartValueGoal, '-999,999,999,998');
+      await done(tester);
+      expect(outcome.result!.goal, -999999999998);
+    });
+
+    testWidgets('a goal that rounds to nothing opens as 0 and is kept', (
+      tester,
+    ) async {
+      for (final stored in [-0.004, 0.004, -0.0]) {
+        final series = ChartSeries(name: 'Change', key: 'kg', goal: stored);
+        final outcome = await open(
+          tester,
+          initial: series,
+          preview: _FakePreview(),
+        );
+        expect(
+          controllerOf(tester, SemanticsIds.chartValueGoal).text,
+          '0',
+          reason: '$stored',
+        );
+        await type(tester, SemanticsIds.chartValueName, 'Renamed');
+        await done(tester);
+        expect(outcome.result!.goal, stored, reason: '$stored');
+      }
+    });
+
     testWidgets('a stored goal opens in the locale\'s number format', (
       tester,
     ) async {

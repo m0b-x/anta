@@ -361,7 +361,8 @@ abstract final class CheckNumbers {
   /// [CheckNumberReader]'s caches — a note chart's
   /// (`docs/note-charts-roadmap.md` §4.4) — still finds a label exactly as
   /// a check does. [number] is what counts as a number beside it, a source
-  /// with no group of its own: a chart's also takes a sign, a check's never.
+  /// with no group of its own: a chart's also takes a sign and a leading full
+  /// stop, a check's neither.
   static RegExp? labelExpression(
     String folded, {
     String number = numberSource,

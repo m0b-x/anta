@@ -225,12 +225,17 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
 
   /// A stored goal as the field shows it: the app's number format in the
   /// sheet's locale — its decimal mark, at most two decimals, never an
-  /// exponent — which the field reads back as the same number (U).
+  /// exponent — which the field reads back as the same number (U). Rounded
+  /// first, as [ChartNumbers] does, so a goal that shows as nothing opens as
+  /// `0` and never as `-0`.
   static String _goalText(num? goal, String locale) {
     if (goal == null || !goal.isFinite) return '';
-    return (NumberFormat.decimalPattern(
-      locale,
-    )..maximumFractionDigits = ChartMetrics.valueDecimals).format(goal);
+    final rounded = double.parse(
+      goal.toStringAsFixed(ChartMetrics.valueDecimals),
+    );
+    return (NumberFormat.decimalPattern(locale)
+          ..maximumFractionDigits = ChartMetrics.valueDecimals)
+        .format(rounded == 0 ? 0 : rounded);
   }
 
   /// The goal field read as a value in a note is (U, DZ): `10,000` is ten
@@ -363,8 +368,8 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
 
   /// Turns the key to [mode]'s. A pattern never typed starts from the label
   /// as `CheckPattern.seedFrom` writes it — the checks' seed, which reads
-  /// what the label read (`kg` still finds `92.5kg`) but for a sign, which
-  /// no check has, and compiles nothing.
+  /// what the label read (`kg` still finds `92.5kg`) but for a sign and a
+  /// leading full stop, which no check has, and compiles nothing.
   void _setMode(ChartSeriesMode mode) {
     if (mode == _mode) return;
     final leaving = _key.text;
@@ -585,7 +590,6 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                           decimal: true,
                         ),
                         autocorrect: false,
-                        maxLength: ChartMetrics.goalMaxLength,
                         inputFormatters: [_goalFormatter],
                         textInputAction: TextInputAction.done,
                         identifier: SemanticsIds.chartValueGoal,
@@ -611,13 +615,21 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
 
 /// Keeps a goal to digits, the two marks a number is written with and the
 /// minus that may lead it (DZ): a change that would leave anything else is
-/// refused whole.
-final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction(
-  (oldValue, newValue) =>
-      _goalShape.hasMatch(newValue.text) ? newValue : oldValue,
-);
+/// refused whole. The length is capped here and not by the row, whose cap
+/// would count the minus and refuse it in front of a number already at
+/// [ChartMetrics.goalMaxLength].
+final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction((
+  oldValue,
+  newValue,
+) {
+  final shape = _goalShape.firstMatch(newValue.text);
+  if (shape == null) return oldValue;
+  return LengthLimitingTextInputFormatter(
+    ChartMetrics.goalMaxLength + shape.group(1)!.length,
+  ).formatEditUpdate(oldValue, newValue);
+});
 
-final RegExp _goalShape = RegExp(r'^[\-\u2212]?[\d.,]*$');
+final RegExp _goalShape = RegExp(r'^([\-\u2212]?)[\d.,]*$');
 
 /// Refuses a change to the leave-out phrases that would leave more of them
 /// than [ChartLimits.maxSkipPhrases], one past
