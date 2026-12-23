@@ -64,8 +64,8 @@ abstract final class ChartMetrics {
   static const double plotInsetTop = 12;
   static const double plotInsetBottom = 8;
 
-  /// Room inside the plot before the first day and after today; the end
-  /// holds the latest mark's halo.
+  /// Room inside the plot before the first day and after the last; the end
+  /// holds the latest mark's halo or a later value's ring.
   static const double plotInsetStart = 4;
   static const double plotInsetEnd = 12;
 
@@ -147,6 +147,22 @@ abstract final class ChartMetrics {
   static const double latestRingWidth = 2;
   static const double latestHaloRadius = 10;
   static const double latestHaloAlpha = 0.18;
+
+  /// A value dated after today (CK): a ring in the series ink around the
+  /// card's ground. Larger than a measured dot because a hollow dot needs a
+  /// hole to read as hollow, and a 1.5 ring around 4 would leave one pixel.
+  static const double laterDotDiameter = 6;
+  static const double laterDotStroke = 1.5;
+
+  /// Closer than this to a later neighbour, a later day has no ring and the
+  /// dashed line carries it: two rings closer would touch and read as one
+  /// shape.
+  static const double laterDotSpacing = 8;
+
+  /// A later ring's corner in slots 2 and 4: small, so the 6 dp ring reads
+  /// square. The shape is the channel that tells two slots apart where their
+  /// hues do not (`plot.md` §6); a rounder corner drew a circle.
+  static const double laterSquareCorner = 0.5;
 
   /// What a square mark (slots 2 and 4, L13) gives up on each side against
   /// a round one of the same radius, so the two read as the same size; and

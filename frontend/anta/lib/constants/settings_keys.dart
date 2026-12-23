@@ -157,6 +157,10 @@ class SettingsKeys {
   /// grid filter is active.
   static const String calendarShowFilterChips = 'calendar_show_filter_chips';
 
+  /// How many runs of saved-filter chips the Filters sheet draws at its top.
+  static const String calendarSavedFilterChipRows =
+      'calendar_saved_filter_chip_rows';
+
   /// Recently used custom event colors (comma-separated ARGB ints,
   /// most-recent-first). **Retired** in favour of [calendarCustomColors]:
   /// `CalendarPaletteService` reads it once to fold the colors a user had
@@ -806,6 +810,20 @@ class SettingsKeys {
   /// so it costs nothing until then, and it is the one visible sign that a
   /// month is missing events because of a filter rather than a deletion.
   static const bool defaultCalendarShowFilterChips = true;
+
+  /// Two: what the Filters sheet drew before the rows were a setting — its
+  /// four chips never took more than two runs.
+  static const int defaultCalendarSavedFilterChipRows = 2;
+
+  /// Zero shows no chips at all; the saved filters stay one tap away in the
+  /// Saved filter row's list.
+  static const int minCalendarSavedFilterChipRows = 0;
+
+  /// Four runs are 192 dp; past them the chips push every filter axis off a
+  /// 360 × 780 phone's first screen, and the rest of the saved filters stay
+  /// one tap away in the list.
+  static const int maxCalendarSavedFilterChipRows = 4;
+
   static const bool defaultCalendarShowRecurrenceLabels = true;
 
   /// Missed occurrences stay visible by default: a mark the user just made

@@ -45,10 +45,28 @@ enum ChartRange {
   static const List<ChartRange> presets = [m1, m3, m6, y1, all];
 }
 
+/// How a chart treats a value dated after today (§13.6 CO). A note may hold
+/// a plan — next month's target — as well as what was measured, and only the
+/// person knows which one a later date means.
+enum ChartLater {
+  /// Drawn apart, on a dashed line with hollow dots, and left out of every
+  /// fact (CH to CN): a plan beside the record. What a chart without the
+  /// field reads as.
+  apart,
+
+  /// Ordinary in everything, the facts included (CP): for a note whose later
+  /// dates are as real as its earlier ones, so the chart has no today.
+  alike,
+
+  /// Never folded (CQ): a note's planned numbers, or one mistyped year, stay
+  /// off the chart, and All ends today. The preview still counts them.
+  hidden,
+}
+
 /// A window of days a chart draws (§12 CA): [firstDay] to [lastDay], both
 /// counted in, as days from the epoch — the resolution of
-/// `chart_series_data.dart`. It may end after today; the days after today
-/// hold nothing (W).
+/// `chart_series_data.dart`. It may end after today; a value of a day after
+/// today is drawn there, never measured (CH, CI).
 ///
 /// Here beside [ChartRange] rather than beside the data, so the payload can
 /// hold one without the model reaching for the maths that steps it.
@@ -223,6 +241,11 @@ class SavedChart extends Equatable {
   /// optional goal line, so the create path seeds it true.
   final bool average;
 
+  /// What the chart makes of a value after today. A view (CS): stored only
+  /// when it is not [ChartLater.apart], so a chart that never chose one
+  /// keeps the bytes it was saved with.
+  final ChartLater later;
+
   /// One to [ChartMetrics.maxSeries]; empty only on an unreadable row.
   final List<ChartSeries> series;
 
@@ -256,6 +279,7 @@ class SavedChart extends Equatable {
     this.range = defaultRange,
     this.span,
     this.average = false,
+    this.later = ChartLater.apart,
     this.series = const [],
     this.sortOrder = 0,
     required this.createdAt,
@@ -278,6 +302,7 @@ class SavedChart extends Equatable {
     ChartRange? range,
     ChartSpan? span,
     bool? average,
+    ChartLater? later,
     List<ChartSeries>? series,
     int? sortOrder,
     DateTime? createdAt,
@@ -295,6 +320,7 @@ class SavedChart extends Equatable {
       range: opens,
       span: opens == ChartRange.custom ? window : null,
       average: average ?? this.average,
+      later: later ?? this.later,
       series: series ?? this.series,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
@@ -321,6 +347,9 @@ class SavedChart extends Equatable {
   static const String _from = 'from';
   static const String _to = 'to';
   static const String _average = 'average';
+
+  /// Written only for [ChartLater.alike] and [ChartLater.hidden] (CS).
+  static const String _later = 'later';
   static const String _series = 'series';
   static const String _name = 'name';
   static const String _mode = 'mode';
@@ -367,6 +396,7 @@ class SavedChart extends Equatable {
         _to: _dayText(span.lastDay),
       },
       _average: average,
+      if (later != ChartLater.apart) _later: later.name,
       _series: [for (final one in series) _encodeSeries(one)],
     });
   }
@@ -415,7 +445,8 @@ class SavedChart extends Equatable {
   ///   `goal` none, its `colour` the first slot, `ids` nothing read
   ///   (a chart whose page asks for a note), `dates` "Any date" — or
   ///   `MM/dd/yyyy` where an older payload's `monthFirst` is true (BZ) —
-  ///   a series' `skip` none, `average` false, `range` [defaultRange]. The
+  ///   a series' `skip` none, `average` false, `later` [ChartLater.apart],
+  ///   `range` [defaultRange]. The
   ///   fields without a default — `v`,
   ///   `kind`, `source` and its `type`, `series`, and per series `mode`,
   ///   `key` and `fold` — are required, and a missing one is the next case.
@@ -436,9 +467,10 @@ class SavedChart extends Equatable {
   ///   other (CC) — with no [span]; a `from` or `to` beside a preset is
   ///   ignored; a `skip` that is no list reads as none, and its
   ///   entries that are no string or blank are dropped, past
-  ///   [ChartMetrics.maxSkipPhrases] too; `average`, an older `monthFirst`,
-  ///   a series' `name` and its `colour` are views, so a damaged one of
-  ///   those falls back to
+  ///   [ChartMetrics.maxSkipPhrases] too; `average`, `later`, an older
+  ///   `monthFirst`, a series' `name` and its `colour` are views, so a
+  ///   damaged one of those — `later` no string or a name this build does
+  ///   not know — falls back to
   ///   its default rather than hiding the definition behind it; a `colour`
   ///   outside the palette is taken modulo [ChartSeries.colourSlots]; a
   ///   blank id is dropped and duplicate ids are read once, keeping the
@@ -473,6 +505,7 @@ class SavedChart extends Equatable {
         range: range,
         span: span,
         average: _viewOnly<bool>(json[_average], false),
+        later: _viewEnum(ChartLater.values, json[_later], ChartLater.apart),
         series: List.unmodifiable(rawSeries.map(_decodeSeries)),
         sortOrder: sortOrder,
         createdAt: createdAt,
@@ -623,6 +656,15 @@ class SavedChart extends Equatable {
   /// one costs its own default and nothing else.
   static T _viewOnly<T>(Object? raw, T fallback) => raw is T ? raw : fallback;
 
+  /// [_viewOnly] for an enum stored by name: an unknown name — a later
+  /// build's fourth choice — is a view this build does not have, not a fault.
+  static T _viewEnum<T extends Enum>(List<T> values, Object? raw, T fallback) {
+    for (final value in values) {
+      if (value.name == raw) return value;
+    }
+    return fallback;
+  }
+
   @override
   List<Object?> get props => [
     id,
@@ -632,6 +674,7 @@ class SavedChart extends Equatable {
     range,
     span,
     average,
+    later,
     series,
     sortOrder,
     createdAt,

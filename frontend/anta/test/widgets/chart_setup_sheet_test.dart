@@ -848,6 +848,87 @@ void main() {
     }
   });
 
+  group('After today (record §13.6)', () {
+    String laterValue(WidgetTester tester) => tester
+        .widget<FormPickerRow>(
+          find.ancestor(
+            of: byId(SemanticsIds.chartSetupLater),
+            matching: find.byType(FormPickerRow),
+          ),
+        )
+        .value!;
+
+    testWidgets('the last of the options, right under Opens on, Dashed for '
+        'a chart that never chose (CU)', (tester) async {
+      await open(tester, initial: _stored);
+      final later = byId(SemanticsIds.chartSetupLater);
+      await tester.ensureVisible(later);
+      await tester.pumpAndSettle();
+      expect(laterValue(tester), 'Dashed');
+      final range = tester.getRect(byId(SemanticsIds.chartSetupRange));
+      final row = tester.getRect(later);
+      expect(row.top, moreOrLessEquals(range.bottom, epsilon: 1));
+      expect(
+        tester.getRect(byId(SemanticsIds.chartSetupHint)).top,
+        greaterThanOrEqualTo(row.bottom),
+      );
+      expect(row.height, 48);
+    });
+
+    testWidgets('the menu lists the three in order, and a choice is saved', (
+      tester,
+    ) async {
+      final outcome = await open(tester, initial: _stored);
+      await tap(tester, byId(SemanticsIds.chartSetupLater));
+      final tops = [
+        for (final later in ChartLater.values)
+          tester
+              .getRect(byId(SemanticsIds.chartSetupLaterItem(later.name)))
+              .top,
+      ];
+      expect(tops, orderedEquals([...tops]..sort()));
+      expect(find.text('Like the rest'), findsOneWidget);
+      expect(find.text('Not drawn'), findsOneWidget);
+      await tester.tap(byId(SemanticsIds.chartSetupLaterItem('hidden')));
+      await tester.pumpAndSettle();
+      expect(laterValue(tester), 'Not drawn');
+
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result, _stored.copyWith(later: ChartLater.hidden));
+    });
+
+    testWidgets('a chart opens on its own choice; picking it again leaves '
+        'the form clean, another marks it dirty', (tester) async {
+      final alike = _stored.copyWith(later: ChartLater.alike);
+      final outcome = await open(tester, initial: alike);
+      expect(laterValue(tester), 'Like the rest');
+
+      await pick(tester, SemanticsIds.chartSetupLater, 'Like the rest');
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(outcome.returned, isTrue);
+
+      final again = await open(tester, initial: alike);
+      await pick(tester, SemanticsIds.chartSetupLater, 'Dashed');
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Keep editing').last);
+      await tester.pumpAndSettle();
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(again.result, _stored);
+    });
+
+    testWidgets('speaks its label and its choice', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester, initial: _stored.copyWith(later: ChartLater.hidden));
+      expect(
+        find.bySemanticsLabel(RegExp(r'^After today\s+Not drawn$')),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+  });
+
   group('Dates (dates.md §2)', () {
     testWidgets('the row shows Any date and each example, at one height, '
         'and the rows under it stay put', (tester) async {
@@ -1223,6 +1304,37 @@ void main() {
           heights['$dates'] = tester
               .getSize(byId(SemanticsIds.chartSetupDates))
               .height;
+        }
+        expect(
+          heights.values.toSet(),
+          hasLength(1),
+          reason: '${locale.languageCode}: $heights',
+        );
+      }
+    });
+
+    testWidgets('at 2.0 on 360 × 780 the After today row shows each choice '
+        'whole, at one height, in en, de and ro (§13.6)', (tester) async {
+      for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+        final heights = <ChartLater, double>{};
+        for (final later in ChartLater.values) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          final errors = await layoutErrorsDuring(() async {
+            await open(
+              tester,
+              initial: _stored.copyWith(later: later),
+              locale: locale,
+              scale: 2.0,
+              surface: const Size(360, 780),
+            );
+          });
+          final reason = '${locale.languageCode} ${later.name}';
+          expect(errors, isEmpty, reason: reason);
+          final row = byId(SemanticsIds.chartSetupLater);
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          expect(textCuts(tester, row), isEmpty, reason: reason);
+          heights[later] = tester.getSize(row).height;
         }
         expect(
           heights.values.toSet(),

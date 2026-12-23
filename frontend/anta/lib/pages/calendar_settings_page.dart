@@ -438,6 +438,38 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
             },
           ),
         ),
+        SettingsEntry(
+          title: l10n.calendarSavedFilterChipRows,
+          description: l10n.calendarSavedFilterChipRowsDesc(
+            _appearance.savedFilterChipRows,
+          ),
+          identifier: SemanticsIds.calendarSavedFilterChipRows,
+          builder: (context, title, description) => SliderSettingRow(
+            title: title,
+            description: description,
+            value: _appearance.savedFilterChipRows,
+            min: SettingsKeys.minCalendarSavedFilterChipRows,
+            max: SettingsKeys.maxCalendarSavedFilterChipRows,
+            divisions:
+                SettingsKeys.maxCalendarSavedFilterChipRows -
+                SettingsKeys.minCalendarSavedFilterChipRows,
+            captionStyle: TextStyle(
+              fontSize: 12,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            draftCaption: (draft) =>
+                l10n.calendarSavedFilterChipRowsDesc(draft),
+            onCommit: (value) async {
+              _onHapticFeedback();
+              setState(
+                () => _appearance = _appearance.copyWith(
+                  savedFilterChipRows: value,
+                ),
+              );
+              await _settings?.setCalendarSavedFilterChipRows(value);
+            },
+          ),
+        ),
       ],
     );
   }

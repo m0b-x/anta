@@ -2,7 +2,7 @@
 # id, each sub-sheet, a preset loaded from the sheet, Apply, then Reset.
 tap id:calendar-filter-open
 wait id:filter-apply
-expect "SAVED FILTERS" id:filter-saved-chip-0 id:filter-saved-chip-1 id:filter-saved-filter id:filter-categories id:filter-priority id:filter-repeat id:filter-time id:filter-only-show id:filter-holidays id:filter-fasting id:filter-money id:filter-panel-all id:filter-reset
+expect "SAVED FILTERS" id:filter-saved-chip-none id:filter-saved-chip-0 id:filter-saved-chip-1 id:filter-saved-filter id:filter-categories id:filter-priority id:filter-repeat id:filter-time id:filter-only-show id:filter-holidays id:filter-fasting id:filter-money id:filter-panel-all id:filter-reset
 shot 09_filters
 tap id:filter-priority
 wait id:filter-list-done

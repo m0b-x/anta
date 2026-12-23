@@ -320,13 +320,6 @@ void main() {
         'Edit chart',
       ),
       (
-        'only values after today',
-        chart,
-        chartDataOf([empty], afterToday: const [3]),
-        'No values yet',
-        'Edit chart',
-      ),
-      (
         'no values yet',
         chart,
         chartDataOf([empty]),
@@ -344,12 +337,6 @@ void main() {
 
         expect(find.text(title), findsWidgets);
         expect(find.text('—'), findsNWidgets(4));
-        if (what == 'only values after today') {
-          expect(
-            find.text('Every value found is dated after today.'),
-            findsOneWidget,
-          );
-        }
         final button = robot.byId(SemanticsIds.chartPlotAction);
         expect(
           find.descendant(of: button, matching: find.text(action)),
@@ -514,6 +501,181 @@ void main() {
       lessThan(30),
     );
     expect(days.length, greaterThan(300));
+  });
+
+  group('values after today (record §13)', () {
+    final measured = chartSeriesOf(
+      [chartToday - 9, chartToday - 2, chartToday],
+      [92, 91, 90],
+    );
+    final withLater = chartSeriesOf(
+      [chartToday - 9, chartToday - 2, chartToday, chartToday + 5],
+      [92, 91, 90, 88],
+    );
+
+    testWidgets('Values lists a later day where the window holds it, and All '
+        'ends on it', (tester) async {
+      final robot = ChartPageRobot(tester);
+      final data = chartDataOf([withLater]);
+      await open(tester, state: readyOf(chart, data, range: ChartRange.all));
+
+      expect(robot.valueRow(chartToday + 5), findsOneWidget);
+      expect(robot.valueRow(chartToday), findsOneWidget);
+      expect(
+        tester.widget<SeriesPlot>(find.byType(SeriesPlot)).endDay,
+        chartToday + 5,
+      );
+
+      chartBloc.show(readyOf(chart, data, range: ChartRange.m1));
+      await flush(tester);
+      expect(robot.valueRow(chartToday + 5), findsNothing);
+      expect(robot.valueRow(chartToday), findsOneWidget);
+      expect(
+        tester.widget<SeriesPlot>(find.byType(SeriesPlot)).endDay,
+        chartToday,
+      );
+    });
+
+    testWidgets('only later values: All draws them, a preset says none in '
+        'range, and ► goes toward them', (tester) async {
+      final robot = ChartPageRobot(tester);
+      final data = chartDataOf([
+        chartSeriesOf([chartToday + 3, chartToday + 6], [90, 91]),
+      ]);
+      await open(tester, state: readyOf(chart, data, range: ChartRange.all));
+
+      expect(find.byType(SeriesPlotMessage), findsNothing);
+      expect(find.text('No values in this range'), findsNothing);
+      expect(find.text('No values yet'), findsNothing);
+
+      chartBloc.show(readyOf(chart, data, range: ChartRange.m1));
+      await flush(tester);
+      expect(find.text('No values in this range'), findsOneWidget);
+      expect(robot.byId(SemanticsIds.chartPlotAction), findsNothing);
+      expect(robot.enabled(robot.next), isTrue);
+    });
+
+    testWidgets('the sentence adds "1 after today." where the window draws '
+        'one, and is unchanged where it draws none', (tester) async {
+      String sentenceOf() =>
+          tester.widget<SeriesPlot>(find.byType(SeriesPlot)).semanticsLabel;
+
+      await open(
+        tester,
+        state: readyOf(chart, chartDataOf([measured]), range: ChartRange.all),
+      );
+      final all = sentenceOf();
+      chartBloc.show(
+        readyOf(chart, chartDataOf([measured]), range: ChartRange.m1),
+      );
+      await flush(tester);
+      final month = sentenceOf();
+      expect(all, isNot(contains('after today')));
+
+      chartBloc.show(
+        readyOf(chart, chartDataOf([withLater]), range: ChartRange.all),
+      );
+      await flush(tester);
+      expect(sentenceOf(), '$all 1 after today.');
+      chartBloc.show(
+        readyOf(chart, chartDataOf([withLater]), range: ChartRange.m1),
+      );
+      await flush(tester);
+      expect(sentenceOf(), month);
+    });
+
+    testWidgets('Like the rest: the later value is an ordinary one — no '
+        '"after today" in the sentence, and the readout at rest names it '
+        'under All (§13.6 CP)', (tester) async {
+      final alike = chart.copyWith(later: ChartLater.alike);
+      final data = chartDataOf([withLater], later: ChartLater.alike);
+      await open(tester, state: readyOf(alike, data, range: ChartRange.all));
+
+      final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+      expect(plot.semanticsLabel, isNot(contains('after today')));
+      expect(plot.endDay, chartToday + 5);
+      expect(plot.series.single.data.laterFrom, 4);
+      expect(ChartPageRobot(tester).valueRow(chartToday + 5), findsOneWidget);
+      final later = DateFormat.yMMMd(
+        'en',
+      ).format(chartDateOfDay(chartToday + 5));
+      expect(
+        find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: find.textContaining(
+            RegExp('^Latest.*${RegExp.escape(later)}'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: find.text('88'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Not drawn: the later value is neither drawn nor listed, and '
+        'All ends today (§13.6 CQ)', (tester) async {
+      final hidden = chart.copyWith(later: ChartLater.hidden);
+      final data = chartDataOf([withLater], later: ChartLater.hidden);
+      await open(tester, state: readyOf(hidden, data, range: ChartRange.all));
+
+      final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+      expect(plot.endDay, chartToday);
+      expect(plot.series.single.data.days, isNot(contains(chartToday + 5)));
+      expect(plot.semanticsLabel, isNot(contains('after today')));
+      final robot = ChartPageRobot(tester);
+      expect(robot.valueRow(chartToday + 5), findsNothing);
+      expect(robot.valueRow(chartToday), findsOneWidget);
+    });
+
+    testWidgets('► steps towards a later value under Dashed and has nothing '
+        'to step to under Not drawn (§13.6 CQ)', (tester) async {
+      final robot = ChartPageRobot(tester);
+      await open(
+        tester,
+        state: readyOf(chart, chartDataOf([withLater]), range: ChartRange.m1),
+      );
+      expect(robot.enabled(robot.next), isTrue);
+
+      final hidden = chart.copyWith(later: ChartLater.hidden);
+      chartBloc.show(
+        readyOf(
+          hidden,
+          chartDataOf([withLater], later: ChartLater.hidden),
+          range: ChartRange.m1,
+        ),
+      );
+      await flush(tester);
+      expect(robot.enabled(robot.next), isFalse);
+    });
+
+    testWidgets('Not drawn on a chart whose every value is after today says '
+        'so, where "lines with a date and a value show here" would be '
+        'untrue (§13.6 CQ)', (tester) async {
+      final hidden = chart.copyWith(later: ChartLater.hidden);
+      final onlyLater = chartSeriesOf(
+        [chartToday + 5, chartToday + 12],
+        [88, 87],
+      );
+      final data = chartDataOf([onlyLater], later: ChartLater.hidden);
+      expect(data.series.single.reading.data.days, isEmpty);
+      expect(data.series.single.reading.afterToday, 2);
+      await open(tester, state: readyOf(hidden, data, range: ChartRange.all));
+
+      expect(find.text('No values yet'), findsOneWidget);
+      expect(
+        find.text('Every value found is dated after today.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Lines with a date and a value show here.'),
+        findsNothing,
+      );
+    });
   });
 
   testWidgets('a month\'s label is a level-2 heading of its own that speaks '

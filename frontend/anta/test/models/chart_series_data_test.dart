@@ -16,12 +16,16 @@ void main() {
   /// Facts and the window read no average, so these fixtures carry a zero
   /// one; the average is proved where it is computed
   /// (`chart_note_readings_test.dart`).
-  ChartSeriesData dataOf(List<int> days, List<double> values) =>
-      ChartSeriesData(
-        days: Int32List.fromList(days),
-        values: Float64List.fromList(values),
-        average: Float64List(days.length),
-      );
+  ChartSeriesData dataOf(
+    List<int> days,
+    List<double> values, {
+    int? laterFrom,
+  }) => ChartSeriesData(
+    days: Int32List.fromList(days),
+    values: Float64List.fromList(values),
+    average: Float64List(days.length),
+    laterFrom: laterFrom,
+  );
 
   group('the day number', () {
     test('counts the epoch day of a civil date', () {
@@ -228,6 +232,58 @@ void main() {
       expect(y1.change, 30);
       expect(y1.average, 75);
     });
+
+    group('with values after today (§13.6 CR)', () {
+      final days = [today - 2, today, today + 3, today + 9];
+      final values = <double>[70, 80, 90, 100];
+
+      test('all reaches the last value where they are measured', () {
+        final facts = dataOf(
+          days,
+          values,
+        ).factsFor(ChartRange.all, today: today);
+        expect(facts.firstIndex, 0);
+        expect(facts.count, 4);
+        expect(facts.latest, 100);
+        expect(facts.latestDay, today + 9);
+        expect(facts.change, 30);
+        expect(facts.high, 100);
+      });
+
+      test('all stops at today where they are only drawn', () {
+        final facts = dataOf(
+          days,
+          values,
+          laterFrom: 2,
+        ).factsFor(ChartRange.all, today: today);
+        expect(facts.count, 2);
+        expect(facts.latest, 80);
+        expect(facts.latestDay, today);
+        expect(facts.change, 10);
+        expect(facts.high, 80);
+      });
+
+      test('a preset still ends today, measured or not', () {
+        for (final laterFrom in [2, 4]) {
+          final facts = dataOf(
+            days,
+            values,
+            laterFrom: laterFrom,
+          ).factsFor(ChartRange.m1, today: today);
+          expect(facts.count, 2, reason: 'laterFrom $laterFrom');
+          expect(facts.latest, 80, reason: 'laterFrom $laterFrom');
+        }
+      });
+
+      test('all over values that all lie before today still ends today', () {
+        final facts = dataOf(
+          [today - 5, today - 1],
+          [1, 2],
+        ).factsFor(ChartRange.all, today: today);
+        expect(facts.count, 2);
+        expect(facts.latestDay, today - 1);
+      });
+    });
   });
 
   // §12: a window of days, its steps, its arrows and its shortcuts.
@@ -285,6 +341,51 @@ void main() {
         throwsArgumentError,
       );
       expect(chartRangeFirstDay(ChartRange.custom, today), isNull);
+    });
+
+    test('all ends on the last value where it lies after today (CJ)', () {
+      final later = today + 40;
+      expect(
+        chartWindowOf(
+          ChartRange.all,
+          today: today,
+          firstValueDay: dayOf(2020, 1, 1),
+          lastValueDay: later,
+        ),
+        ChartSpan(firstDay: dayOf(2020, 1, 1), lastDay: later),
+      );
+      expect(
+        chartWindowOf(
+          ChartRange.all,
+          today: today,
+          firstValueDay: dayOf(2020, 1, 1),
+          lastValueDay: today - 5,
+        ),
+        ChartSpan(firstDay: dayOf(2020, 1, 1), lastDay: today),
+        reason: 'a last value before today still ends on today',
+      );
+      for (final range in ChartRange.presets.where(
+        (range) => range != ChartRange.all,
+      )) {
+        expect(
+          chartWindowOf(range, today: today, lastValueDay: later),
+          chartWindowOf(range, today: today),
+          reason: '$range still ends today',
+        );
+      }
+    });
+
+    test('the last value is the latest of every series', () {
+      expect(chartLastValueDay(const []), isNull);
+      expect(chartLastValueDay([ChartSeriesData.empty]), isNull);
+      expect(
+        chartLastValueDay([
+          dataOf([20, 30], [1, 2]),
+          ChartSeriesData.empty,
+          dataOf([10, 40], [1, 2], laterFrom: 1),
+        ]),
+        40,
+      );
     });
 
     test('the first value is the earliest of every series', () {
@@ -407,13 +508,34 @@ void main() {
       ChartSpan window, {
       ChartRange range = ChartRange.custom,
       int? firstValueDay,
+      int? lastValueDay,
     }) => chartWindowCanStep(
       direction,
       range: range,
       window: window,
       today: today,
       firstValueDay: firstValueDay,
+      lastValueDay: lastValueDay,
     );
+
+    test('later goes on past today while a later value lies ahead (CJ)', () {
+      final toToday = ChartSpan(firstDay: today - 6, lastDay: today);
+      final later = today + 20;
+      expect(can(1, toToday, lastValueDay: later), isTrue);
+      expect(can(1, toToday, lastValueDay: today), isFalse);
+      expect(can(1, toToday, lastValueDay: today - 3), isFalse);
+      final toLater = ChartSpan(firstDay: later - 6, lastDay: later);
+      expect(can(1, toLater, lastValueDay: later), isFalse);
+      final pastLater = ChartSpan(firstDay: later - 2, lastDay: later + 4);
+      expect(can(1, pastLater, lastValueDay: later), isFalse);
+      final beforeLater = ChartSpan(firstDay: later - 7, lastDay: later - 1);
+      expect(can(1, beforeLater, lastValueDay: later), isTrue);
+      expect(
+        can(1, toToday, range: ChartRange.m1, lastValueDay: later),
+        isTrue,
+        reason: 'a preset steps later toward a later value',
+      );
+    });
 
     test('later stops at a window that holds today or a later day', () {
       expect(can(1, november, firstValueDay: first), isTrue);
@@ -734,6 +856,63 @@ void main() {
       expect(facts.count, 2);
       expect(facts.latest, 92);
       expect(facts.latestDay, today);
+    });
+
+    test('later values change no fact of any window (CI)', () {
+      final measuredDays = [
+        dayOf(2025, 1, 1),
+        dayOf(2026, 9, 20),
+        dayOf(2026, 12, 1),
+        dayOf(2026, 12, 15),
+        today,
+      ];
+      final measuredValues = <double>[1, 2, 3, 4, 5];
+      final alone = dataOf(measuredDays, measuredValues);
+      final withLater = dataOf(
+        [...measuredDays, today + 1, today + 4, today + 90],
+        [...measuredValues, 500, -500, 9000],
+        laterFrom: measuredDays.length,
+      );
+      for (final range in ChartRange.presets) {
+        expect(
+          withLater.factsFor(range, today: today, goal: 3),
+          alone.factsFor(range, today: today, goal: 3),
+          reason: '$range',
+        );
+      }
+      for (final span in [
+        week,
+        spanOf(DateTime.utc(2026, 9, 1), DateTime.utc(2027, 6, 30)),
+        spanOf(DateTime.utc(2026, 12, 16), DateTime.utc(2026, 12, 16)),
+      ]) {
+        expect(
+          custom(withLater, span, goal: 3),
+          custom(alone, span, goal: 3),
+          reason: '$span',
+        );
+      }
+    });
+
+    test('a window wholly after today has no fact, however many measured '
+        'values come before it', () {
+      final data = dataOf(
+        [dayOf(2026, 12, 1), dayOf(2026, 12, 15), today + 2, today + 3],
+        [88, 90, 91, 92],
+        laterFrom: 2,
+      );
+      final facts = custom(
+        data,
+        ChartSpan(firstDay: today + 1, lastDay: today + 10),
+        goal: 80,
+      );
+      expect(facts.count, 0);
+      expect(facts.latest, isNull);
+      expect(facts.latestDay, isNull);
+      expect(facts.change, isNull);
+      expect(facts.low, isNull);
+      expect(facts.high, isNull);
+      expect(facts.average, isNull);
+      expect(facts.goalDistance, isNull);
     });
 
     test('a custom range asks for its window', () {

@@ -332,10 +332,12 @@ void main() {
       inCard('calendar', SemanticsIds.calendarRemovedHolidaysOpen),
       findsOneWidget,
     );
-    expect(
-      inCard('filtering', SemanticsIds.calendarShowFilterChips),
-      findsOneWidget,
-    );
+    for (final id in const [
+      SemanticsIds.calendarShowFilterChips,
+      SemanticsIds.calendarSavedFilterChipRows,
+    ]) {
+      expect(inCard('filtering', id), findsOneWidget, reason: id);
+    }
     for (final id in const [
       SemanticsIds.calendarEventTemplatesOpen,
       SemanticsIds.calendarDescriptionLimit,

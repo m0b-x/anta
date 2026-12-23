@@ -54,8 +54,9 @@ class SeriesPlot extends StatefulWidget {
   /// In the chart's order: the first is drawn on top.
   final List<SeriesPlotSeries> series;
 
-  /// The range's first day and its last — today (§4.5); for All the page
-  /// passes the first value's day.
+  /// The range's first day and its last (§4.5): a preset ends today, All
+  /// runs from the first value's day to today or a later last value (CJ),
+  /// a custom window is its span.
   final int startDay;
   final int endDay;
 

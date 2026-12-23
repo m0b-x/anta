@@ -206,15 +206,64 @@ void main() {
       expect(ChartDataService.noteReads, 2, reason: 'each note read once');
     });
 
-    test('a value dated after today is dropped and counted (W)', () async {
+    test('a value dated after today is kept as later and counted', () async {
       final noteId = await seedNote('''
 13.12.2026 92.5kg
 20.12.2026 91.0kg
 ''');
       final data = await build().read(chartOf([noteId]));
 
-      expect(valuesOf(data), [92.5]);
+      expect(valuesOf(data), [92.5, 91.0]);
+      expect(data.series.single.reading.data.laterFrom, 1);
       expect(data.series.single.reading.afterToday, 1);
+    });
+
+    test('the chart says what a value after today becomes (§13.6)', () async {
+      final noteId = await seedNote('''
+13.12.2026 92.5kg
+20.12.2026 91.0kg
+''');
+      final service = build();
+      final chart = chartOf([noteId]);
+
+      final apart = await service.read(chart);
+      expect(valuesOf(apart), [92.5, 91.0]);
+      expect(apart.series.single.reading.data.laterFrom, 1);
+
+      final alike = await service.read(chart.copyWith(later: ChartLater.alike));
+      expect(valuesOf(alike), [92.5, 91.0]);
+      expect(alike.series.single.reading.data.laterFrom, 2);
+      expect(alike.series.single.reading.afterToday, 1);
+
+      final hidden = await service.read(
+        chart.copyWith(later: ChartLater.hidden),
+      );
+      expect(valuesOf(hidden), [92.5]);
+      expect(hidden.series.single.reading.data.laterFrom, 1);
+      expect(hidden.series.single.reading.afterToday, 1);
+
+      expect(
+        ChartDataService.noteReads,
+        1,
+        reason: 'a refold reads the remembered readings, never the note',
+      );
+    });
+
+    test('two asks in flight under two choices are two answers', () async {
+      final noteId = await seedNote('''
+13.12.2026 92.5kg
+20.12.2026 91.0kg
+''');
+      final service = build();
+      final chart = chartOf([noteId]);
+
+      final pending = [
+        service.read(chart),
+        service.read(chart.copyWith(later: ChartLater.hidden)),
+      ];
+      final answers = await Future.wait(pending);
+      expect(valuesOf(answers[0]), [92.5, 91.0]);
+      expect(valuesOf(answers[1]), [92.5]);
     });
 
     test(
@@ -888,6 +937,43 @@ before breakfast: 93.4kg
         );
       },
     );
+
+    test('the preview reads as Dashed whatever the page chose (CT)', () async {
+      const text = '''
+12.12.2026 92.6kg
+13.12.2026 92.5kg
+20.12.2026 91.0kg
+''';
+      Future<ChartPreview> previewAfter(ChartLater? later) async {
+        ChartDataService.resetInstance();
+        final noteId = await seedNote(text);
+        final service = build();
+        if (later != null) {
+          await service.read(chartOf([noteId]).copyWith(later: later));
+        }
+        return service.preview(
+          const ChartSeries(key: 'kg'),
+          NotesChartSource(noteIds: [noteId]),
+        );
+      }
+
+      final alone = await previewAfter(null);
+      expect(
+        alone,
+        ChartPreviewFound(
+          readings: [
+            ChartPreviewReading(day: DateTime(2026, 12, 13), value: 92.5),
+            ChartPreviewReading(day: DateTime(2026, 12, 12), value: 92.6),
+          ],
+          values: 2,
+          undated: 0,
+          afterToday: 1,
+        ),
+      );
+      for (final later in ChartLater.values) {
+        expect(await previewAfter(later), alone, reason: later.name);
+      }
+    });
 
     test('the preview counts the lines a phrase left out (L41)', () async {
       final noteId = await seedNote('''

@@ -31,13 +31,14 @@ final class ChartPreviewFound extends ChartPreview {
   /// Newest first, at most `ChartMetrics.previewRows`, none after today.
   final List<ChartPreviewReading> readings;
 
-  /// The days with a value up to today — what the chart draws.
+  /// The days with a value up to today — what the chart measures.
   final int values;
 
   /// Lines that hold the value but no date in force (B, V).
   final int undated;
 
-  /// Values dated after today, which the chart leaves out (W).
+  /// Values dated after today: the chart draws them but measures none, so
+  /// they are counted beside the rows rather than listed (CN).
   final int afterToday;
 
   /// Lines whose value one of the series' phrases left out (BW, L41).

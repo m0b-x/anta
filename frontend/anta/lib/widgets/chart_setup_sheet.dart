@@ -24,6 +24,7 @@ import 'charts/chart_words.dart'
         ChartNumbers,
         chartDatesExample,
         chartDatesExampleDay,
+        chartLaterLabel,
         chartRangeShort,
         chartRangeSpoken,
         chartWindowLabel,
@@ -138,6 +139,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   late String? _dates;
   late List<ChartSeries> _series;
   late bool _average;
+  late ChartLater _later;
   late ChartRange _range;
 
   /// The saved window, set exactly while [_range] is custom.
@@ -193,6 +195,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _dates = source.dates;
     _series = List.of(base.series);
     _average = base.average;
+    _later = base.later;
     _range = base.range;
     _span = base.span;
     _resolve();
@@ -214,6 +217,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     range: _range,
     span: _span,
     average: _average,
+    later: _later,
     series: List.unmodifiable(_series),
   );
 
@@ -429,6 +433,33 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         ),
       ],
       onSelected: (range) => _pickRange(range),
+    );
+  }
+
+  /// The After today row (§13.6 CU): last of the options, so choosing it
+  /// moves no row above it. Its templates are the three words, so the row
+  /// keeps one height whichever is chosen.
+  Widget _buildLater(AppLocalizations l10n) {
+    final value = chartLaterLabel(l10n, _later);
+    return FormMenuRow<ChartLater>(
+      glyph: Icons.update_rounded,
+      label: l10n.chartLater,
+      value: value,
+      valueTemplates: [
+        for (final later in ChartLater.values) chartLaterLabel(l10n, later),
+      ],
+      selected: _later,
+      menuWidth: FormMetrics.menuWidth,
+      identifier: SemanticsIds.chartSetupLater,
+      items: [
+        for (final later in ChartLater.values)
+          FormMenuItem(
+            value: later,
+            label: chartLaterLabel(l10n, later),
+            identifier: SemanticsIds.chartSetupLaterItem(later.name),
+          ),
+      ],
+      onSelected: (later) => setState(() => _later = later),
     );
   }
 
@@ -751,6 +782,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         identifier: SemanticsIds.chartSetupDates,
                       ),
                       _buildOpensOn(l10n),
+                      _buildLater(l10n),
                     ],
                   ),
                   _buildHint(l10n, colorScheme),

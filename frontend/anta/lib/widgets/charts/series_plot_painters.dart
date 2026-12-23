@@ -80,6 +80,19 @@ final class _LinePaints {
         ..strokeCap = StrokeCap.butt
         ..strokeWidth = ChartMetrics.bridgeWidth
         ..color = ink.withValues(alpha: ChartMetrics.bridgeAlpha),
+      // Full ink, unlike the bridge: in a dense run with no rings the line is
+      // the only mark, and at the bridge's alpha it reads under 3:1. A round
+      // join, so a dash that turns a vertex never spikes.
+      later = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.butt
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = ChartMetrics.bridgeWidth
+        ..color = ink,
+      laterRing = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = ChartMetrics.laterDotStroke
+        ..color = ink,
       dot = Paint()
         ..strokeCap = line.series.square ? StrokeCap.square : StrokeCap.round
         ..strokeWidth = line.series.square
@@ -101,6 +114,8 @@ final class _LinePaints {
   final Paint goal;
   final Paint measured;
   final Paint bridge;
+  final Paint later;
+  final Paint laterRing;
   final Paint dot;
   final Paint hero;
   final Paint halo;
@@ -108,8 +123,9 @@ final class _LinePaints {
 }
 
 /// The plot's layer: gridlines, then each series from the last to the
-/// first — goal, the measured line under the average, bridges, dots, the
-/// hero line, the latest mark (`plot.md` §2).
+/// first — goal, the measured line under the average, bridges and the later
+/// line, dots and the later rings, the hero line, the latest mark
+/// (`plot.md` §2, record §13.2).
 ///
 /// It strokes what [geometry] holds and allocates nothing in [paint]; no
 /// text, `saveLayer`, gradient, blur or clip (§4.7 rules 4 and 6).
@@ -137,8 +153,16 @@ class SeriesPlotPainter extends CustomPainter {
       if (line.goalY != null) canvas.drawPath(line.goal, paints.goal);
       canvas.drawPath(line.measured, paints.measured);
       canvas.drawPath(line.bridges, paints.bridge);
+      if (line.laterVertices.isNotEmpty) {
+        canvas.drawPath(line.later, paints.later);
+      }
       if (line.dots.isNotEmpty) {
         canvas.drawRawPoints(ui.PointMode.points, line.dots, paints.dot);
+      }
+      if (line.laterDotCentres.isNotEmpty) {
+        canvas
+          ..drawPath(line.laterDots, _ground)
+          ..drawPath(line.laterDots, paints.laterRing);
       }
       canvas.drawPath(line.hero, paints.hero);
       final latest = line.latest;
@@ -185,6 +209,13 @@ class SeriesCursorPainter extends CustomPainter {
          for (final line in geometry.lines)
            Paint()..color = inks.of(line.series.slot),
        ],
+       _rings = [
+         for (final line in geometry.lines)
+           Paint()
+             ..style = PaintingStyle.stroke
+             ..strokeWidth = ChartMetrics.cursorRingWidth
+             ..color = inks.of(line.series.slot),
+       ],
        super(repaint: cursor);
 
   final SeriesPlotGeometry geometry;
@@ -195,6 +226,9 @@ class SeriesCursorPainter extends CustomPainter {
   final Paint _hairline;
   final Paint _ground;
   final List<Paint> _fills;
+
+  /// The ring of a later day's mark: hollow, as the plot draws that day.
+  final List<Paint> _rings;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -216,6 +250,31 @@ class SeriesCursorPainter extends CustomPainter {
       }
       final at = Offset(geometry.xOf(day), geometry.yOf(data.values[i]));
       const outer = ChartMetrics.cursorDotRadius + ChartMetrics.cursorRingWidth;
+      // A later day keeps its hollow look under the cursor (CK): the ground
+      // filled to the mark's outer extent, the ring's outer edge on it.
+      if (i >= data.laterFrom) {
+        const inset = ChartMetrics.cursorRingWidth / 2;
+        if (line.series.square) {
+          canvas
+            ..drawRRect(
+              squareMark(at, outer, ChartMetrics.squareRingCorner),
+              _ground,
+            )
+            ..drawRRect(
+              squareMark(
+                at,
+                outer - inset,
+                ChartMetrics.squareRingCorner - inset,
+              ),
+              _rings[index],
+            );
+        } else {
+          canvas
+            ..drawCircle(at, outer, _ground)
+            ..drawCircle(at, outer - inset, _rings[index]);
+        }
+        continue;
+      }
       if (line.series.square) {
         canvas
           ..drawRRect(

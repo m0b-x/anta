@@ -199,6 +199,7 @@ mixin _CalendarFilters on _CalendarPrewarm {
       context,
       filters: state.filters,
       partnerLook: _partnerLook,
+      chipRows: _appearance.savedFilterChipRows,
     );
     if (filters == null || !context.mounted) return;
     _applyFilters(context, filters);

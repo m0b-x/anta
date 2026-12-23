@@ -3348,6 +3348,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Show a row of active filters above the grid';
 
   @override
+  String get calendarSavedFilterChipRows => 'Quick filter rows';
+
+  @override
+  String calendarSavedFilterChipRowsDesc(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Up to $count rows of saved filters as chips at the top of Filters',
+      one: 'Up to one row of saved filters as chips at the top of Filters',
+      zero: 'No saved filters as chips at the top of Filters',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String publicHolidayObserved(String name) {
     return '$name (observed)';
   }
@@ -4260,6 +4276,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartOpensOn => 'Opens on';
 
   @override
+  String get chartLater => 'After today';
+
+  @override
+  String get chartLaterApart => 'Dashed';
+
+  @override
+  String get chartLaterAlike => 'Like the rest';
+
+  @override
+  String get chartLaterHidden => 'Not drawn';
+
+  @override
   String get chartRange1M => '1M';
 
   @override
@@ -4528,6 +4556,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String chartSpokenEmpty(String name, String range) {
     return '$name, $range. No values.';
+  }
+
+  @override
+  String chartSpokenOnlyLater(String name, String range, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$name, $range. $countString after today.',
+      one: '$name, $range. $countString after today.',
+    );
+    return '$_temp0';
   }
 
   @override

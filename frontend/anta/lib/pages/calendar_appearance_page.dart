@@ -848,9 +848,10 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
 
   /// Resets **only** the appearance keys whose rows are on this page.
   ///
-  /// `calendarShowFilterChips` is part of the same [CalendarAppearance] bundle
-  /// but its row lives on the calendar settings page's Filtering section, so
-  /// it is deliberately left alone: resetting a key whose control the user
+  /// `calendarShowFilterChips` and `calendarSavedFilterChipRows` are part of
+  /// the same [CalendarAppearance] bundle but their rows live on the calendar
+  /// settings page's Filtering section, so they are deliberately left alone:
+  /// resetting a key whose control the user
   /// cannot see from here is worse than not offering it. The page above keeps
   /// its own reset, which still covers everything.
   Future<void> _resetToDefaults() async {
@@ -890,10 +891,11 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
 
     if (!mounted) return;
     setState(() {
-      // The one field of the bundle this page does not own keeps its stored
-      // value, so the preview and the page above stay in agreement.
+      // The two fields of the bundle this page does not own keep their
+      // stored values, so the preview and the page above stay in agreement.
       _appearance = defaults.copyWith(
         showFilterChips: _appearance.showFilterChips,
+        savedFilterChipRows: _appearance.savedFilterChipRows,
       );
     });
 

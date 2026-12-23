@@ -1019,6 +1019,15 @@
   "calendarFilteringSection": "Filtrare",
   "calendarShowFilterChips": "Etichete de filtrare",
   "calendarShowFilterChipsDesc": "Afișează filtrele active pe un rând deasupra grilei",
+  "calendarSavedFilterChipRows": "Rânduri de filtre rapide",
+  "calendarSavedFilterChipRowsDesc": "{count, plural, =0{Nicio etichetă de filtru salvat sus în Filtre} =1{Cel mult un rând de etichete cu filtre salvate, sus în Filtre} few{Cel mult {count} rânduri de etichete cu filtre salvate, sus în Filtre} other{Cel mult {count} de rânduri de etichete cu filtre salvate, sus în Filtre}}",
+  "@calendarSavedFilterChipRowsDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "publicHolidayObserved": "{name} (zi compensatorie)",
   "@publicHolidayObserved": {
     "placeholders": {
@@ -1242,6 +1251,10 @@
   "chartDatesHintLine": "Scrie rândurile așa: {line}",
   "chartDatesHintDate": "Scrie datele așa: {date}",
   "chartOpensOn": "Se deschide cu",
+  "chartLater": "După azi",
+  "chartLaterApart": "Linie întreruptă",
+  "chartLaterAlike": "Ca restul",
+  "chartLaterHidden": "Ascunse",
   "chartRange1M": "1L",
   "chartRange3M": "3L",
   "chartRange6M": "6L",
@@ -1307,6 +1320,7 @@
   "chartSpokenFacts": "Schimbare {change}. Minim {low}. Maxim {high}. Medie {average}.",
   "chartSpokenGoal": "Țintă {goal}, mai sunt {distance}.",
   "chartSpokenEmpty": "{name}, {range}. Nicio valoare.",
+  "chartSpokenOnlyLater": "{count, plural, one{{name}, {range}. {count} după azi.} few{{name}, {range}. {count} după azi.} other{{name}, {range}. {count} după azi.}}",
   "chartNewFull": "Cel mult {count} de grafice",
   "chartActions": "Acțiuni pentru grafic",
   "chartReorder": "Reordonează {name}",

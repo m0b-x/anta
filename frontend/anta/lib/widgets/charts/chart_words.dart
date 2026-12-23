@@ -90,6 +90,9 @@ SeriesPlotSpeech chartSpeechOf(AppLocalizations l10n, String spoken) {
     facts: l10n.chartSpokenFacts,
     goal: l10n.chartSpokenGoal,
     empty: (name) => l10n.chartSpokenEmpty(name, spoken),
+    onlyLater: (name, count) => l10n.chartSpokenOnlyLater(name, spoken, count),
+    // The preview's own words: one count of later values, one phrasing.
+    later: l10n.chartPreviewAfterToday,
   );
 }
 
@@ -115,6 +118,15 @@ String chartRangeSpoken(AppLocalizations l10n, ChartRange range) =>
       ChartRange.y1 => l10n.chartRangeSpoken1Y,
       ChartRange.all => l10n.chartRangeSpokenAll,
       ChartRange.custom => throw StateError('a custom range has no word'),
+    };
+
+/// What a chart makes of a value after today, as the setup's row and its
+/// menu name it (§13.6).
+String chartLaterLabel(AppLocalizations l10n, ChartLater later) =>
+    switch (later) {
+      ChartLater.apart => l10n.chartLaterApart,
+      ChartLater.alike => l10n.chartLaterAlike,
+      ChartLater.hidden => l10n.chartLaterHidden,
     };
 
 /// A window as the window line, its templates and the setup's Opens on

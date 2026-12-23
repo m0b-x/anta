@@ -1,0 +1,79 @@
+# The After today option (record §13.6, S13b): a chart of Targets, made
+# as 10_after_today makes it, then edited three times through its setup's
+# last row. Not drawn: All ends today and Values holds no later day. Like
+# the rest: All's facts reach the last value, so the latest is the later
+# 92 and the sentence says nothing "after today". Dashed again at the end:
+# the way back is a path of its own.
+# - The presets end today in all three (CR), so each choice is read on All.
+# - The later rows are `{{epochday+5}}` and `{{epochday+12}}`, today's
+#   `{{epochday}}`; Values lists the newest first.
+# - The row is the setup's last option. A tap brings it on screen itself;
+#   each edit waits for the row first, since a scroll-to sent before the
+#   sheet is up would swipe the page under it.
+wait "Body log"
+tap "Body log"
+wait id:create-note
+wait "Targets"
+longpress "Targets"
+wait id:row-action-select
+tap id:note-row-chart --settle 700
+wait id:chart-setup-note-0 --timeout 10
+tap id:chart-setup-add-value --settle 700
+wait id:chart-value-name
+tap id:chart-value-name
+type "Target"
+tap id:chart-value-key
+type "kg"
+expect "3 values" "2 after today" --timeout 10
+tap id:chart-value-done
+wait id:chart-value-done --gone
+wait id:chart-setup-value-0
+wait id:chart-setup-later
+text id:chart-setup-later --match 'Dashed'
+tap id:chart-setup-save --settle 700
+wait id:chart-plot --timeout 15
+tap id:chart-range-all
+expect "All time." "2 after today." --timeout 5
+tap id:chart-edit --settle 700
+wait id:chart-setup-later
+tap id:chart-setup-later
+wait id:chart-setup-later-hidden
+tap id:chart-setup-later-hidden
+text id:chart-setup-later --match 'Not drawn'
+shot 11_not_drawn_row
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+tap id:chart-range-all
+expect "All time." "Latest 93 on {{shortdate}}." --absent "after today" --timeout 5
+scroll-to id:chart-value-{{epochday}} --in id:chart-body
+expect id:chart-value-{{epochday}} --absent id:chart-value-{{epochday+5}} --absent id:chart-value-{{epochday+12}}
+shot 11_not_drawn
+tap id:chart-edit --settle 700
+wait id:chart-setup-later
+tap id:chart-setup-later
+wait id:chart-setup-later-alike
+tap id:chart-setup-later-alike
+text id:chart-setup-later --match 'Like the rest'
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+tap id:chart-range-all
+expect "All time." "Latest 92 on {{shortdate+12}}." --absent "after today" --timeout 5
+scroll-to id:chart-value-{{epochday+12}} --in id:chart-body
+expect id:chart-value-{{epochday+12}} id:chart-value-{{epochday+5}} id:chart-value-{{epochday}}
+shot 11_like_the_rest
+tap id:chart-range-3m
+expect "3 months. Latest 93 on {{shortdate}}." --timeout 5
+tap id:chart-edit --settle 700
+wait id:chart-setup-later
+tap id:chart-setup-later
+wait id:chart-setup-later-apart
+tap id:chart-setup-later-apart
+text id:chart-setup-later --match 'Dashed'
+tap id:chart-setup-save --settle 700
+wait id:chart-setup-save --gone
+wait id:chart-plot
+tap id:chart-range-all
+expect "All time." "2 after today." --timeout 5
+errors

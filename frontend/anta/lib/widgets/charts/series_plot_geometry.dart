@@ -63,18 +63,20 @@ final Expando<double> _gapSpacings = Expando('chart gap spacing');
 /// The spacing in days past which [data] is split by a gap (L4): the larger
 /// of [ChartMetrics.gapDays] and [ChartMetrics.gapCadenceFactor] times the
 /// median of its day differences — the whole series', never a range's, so a
-/// stretch splits the same way under every chip.
+/// stretch splits the same way under every chip. Only the measured days
+/// count, those before [ChartSeriesData.laterFrom]: a plan written ahead
+/// never changes how what was logged splits (CI).
 ///
 /// One sort per data instance, kept beside it: `ChartSeriesData` stays as
 /// it is and a chip never sorts again (`plot.md` §9 rule 5).
 double seriesGapSpacing(ChartSeriesData data) =>
-    _gapSpacings[data] ??= _gapSpacingOf(data.days);
+    _gapSpacings[data] ??= _gapSpacingOf(data.days, data.laterFrom);
 
-double _gapSpacingOf(Int32List days) {
+double _gapSpacingOf(Int32List days, int count) {
   const floor = ChartMetrics.gapDays * 1.0;
-  if (days.length < 2) return floor;
-  final spacings = Int32List(days.length - 1);
-  for (var i = 1; i < days.length; i++) {
+  if (count < 2) return floor;
+  final spacings = Int32List(count - 1);
+  for (var i = 1; i < count; i++) {
     spacings[i - 1] = days[i] - days[i - 1];
   }
   spacings.sort();
@@ -117,8 +119,9 @@ final class SeriesAxisFit {
   bool get isEmpty => ticks.isEmpty;
 
   /// The fit of [series] between [startDay] and [endDay], both included;
-  /// with [average] the 7-day averages join the values, so the hero line is
-  /// never cut by the box.
+  /// with [average] the 7-day averages of the measured days join the
+  /// values, so the hero line is never cut by the box. A later day's value
+  /// counts, its average does not: no line draws it (CK).
   factory SeriesAxisFit.of(
     List<SeriesPlotSeries> series, {
     required int startDay,
@@ -140,7 +143,7 @@ final class SeriesAxisFit {
         if (value < vMin) vMin = value;
         if (value > vMax) vMax = value;
         final mean = data.average[i];
-        if (average && mean.isFinite) {
+        if (average && i < data.laterFrom && mean.isFinite) {
           if (mean < vMin) vMin = mean;
           if (mean > vMax) vMax = mean;
         }
@@ -295,11 +298,15 @@ final class SeriesPlotLine {
     required this.hero,
     required this.measured,
     required this.bridges,
+    required this.later,
+    required this.laterDots,
     required this.goal,
     required this.dots,
+    required this.laterDotCentres,
     required this.heroVertices,
     required this.measuredVertices,
     required this.bridgeEnds,
+    required this.laterVertices,
     required this.firstIndex,
     required this.endIndex,
     required this.days,
@@ -321,28 +328,45 @@ final class SeriesPlotLine {
   /// The dashed bridges across the gaps, dashes laid out here.
   final Path bridges;
 
+  /// The values dated after today (CK): one line in the bridge's dashes at
+  /// full ink, with one dash phase along it, from the latest mark's value —
+  /// or the window's first later value where it holds no measured one —
+  /// through each later value; dashes, because nothing was measured there.
+  final Path later;
+
+  /// The later days' rings, filled with the card's ground and stroked in
+  /// the ink: circles, or rounded squares for a square slot.
+  final Path laterDots;
+
   /// The goal's dashed line, when the goal is in reach.
   final Path goal;
 
   /// Dot centres, x and y in turn: one `drawRawPoints`.
   final Float32List dots;
 
-  /// The vertices of [hero] and [measured], x and y in turn, and the bridges'
-  /// ends (four numbers each): what the bound on vertices is checked against.
+  /// The centres of [laterDots], x and y in turn: a later day closer than
+  /// [ChartMetrics.laterDotSpacing] to a later neighbour has none, but for
+  /// the window's last, which ends the line.
+  final Float32List laterDotCentres;
+
+  /// The vertices of [hero], [measured] and [later], x and y in turn, and
+  /// the bridges' ends (four numbers each): what the bound on vertices is
+  /// checked against.
   final Float32List heroVertices;
   final Float32List measuredVertices;
   final Float32List bridgeEnds;
+  final Float32List laterVertices;
 
   /// The window of the series' data the range holds.
   final int firstIndex;
   final int endIndex;
 
-  /// The window's days that hold a finite value, ascending: what the plot
-  /// draws and the cursor may rest on.
+  /// The window's days that hold a finite value, ascending, later days
+  /// included: what the plot draws and the cursor may rest on (CL).
   final Int32List days;
 
-  /// The latest measured value of the range (L3), null when it holds none;
-  /// for a square slot, the mark's dot and ring.
+  /// The latest measured value of the range (L3) — never a later one (CI) —
+  /// null when it holds none; for a square slot, the mark's dot and ring.
   final Offset? latest;
   final RRect? latestSquare;
   final RRect? latestSquareRing;
@@ -530,6 +554,8 @@ final class SeriesPlotGeometry {
     final heroPath = Path();
     final measuredPath = Path();
     final bridgePath = Path();
+    final laterPath = Path();
+    final laterDotPath = Path();
     final goalPath = Path();
     final width = geometry.size.width;
     final goal = series.goal;
@@ -556,17 +582,23 @@ final class SeriesPlotGeometry {
       List<double> measured = const [],
       List<double> dots = const [],
       List<double> bridgeEnds = const [],
+      List<double> later = const [],
+      List<double> laterDots = const [],
       Offset? latest,
     }) => SeriesPlotLine._(
       series: series,
       hero: heroPath,
       measured: measuredPath,
       bridges: bridgePath,
+      later: laterPath,
+      laterDots: laterDotPath,
       goal: goalPath,
       dots: Float32List.fromList(dots),
+      laterDotCentres: Float32List.fromList(laterDots),
       heroVertices: Float32List.fromList(hero),
       measuredVertices: Float32List.fromList(measured),
       bridgeEnds: Float32List.fromList(bridgeEnds),
+      laterVertices: Float32List.fromList(later),
       firstIndex: from,
       endIndex: to,
       days: Int32List.fromList(days),
@@ -590,13 +622,19 @@ final class SeriesPlotGeometry {
     if (from >= to) return lineOf();
 
     final data = series.data;
-    // The days the plot draws: a value that is not a finite number is no
-    // value — no vertex, no dot, no day for the cursor.
+    // The days the plot draws, measured and later apart (CI): a value that
+    // is not a finite number is no value — no vertex, no dot, no day for
+    // the cursor.
+    final split = math.max(from, math.min(to, data.laterFrom));
     final plotted = <int>[
-      for (var i = from; i < to; i++)
+      for (var i = from; i < split; i++)
         if (data.values[i].isFinite) i,
     ];
-    if (plotted.isEmpty) return lineOf();
+    final laterPlotted = <int>[
+      for (var i = split; i < to; i++)
+        if (data.values[i].isFinite) i,
+    ];
+    if (plotted.isEmpty && laterPlotted.isEmpty) return lineOf();
 
     final days = data.days;
     final average = geometry.average;
@@ -690,14 +728,80 @@ final class SeriesPlotGeometry {
       runStart = p;
     }
 
-    final last = plotted.last;
+    final latest = plotted.isEmpty
+        ? null
+        : Offset(
+            geometry.xOf(days[plotted.last]),
+            geometry.yOf(data.values[plotted.last]),
+          );
+    final later = <double>[];
+    final laterDots = <double>[];
+    if (laterPlotted.isNotEmpty) {
+      final start = latest == null ? 0 : 1;
+      final count = laterPlotted.length + start;
+      final xs = Float64List(count);
+      final ys = Float64List(count);
+      if (latest != null) {
+        xs[0] = latest.dx;
+        ys[0] = latest.dy;
+      }
+      for (var k = 0; k < laterPlotted.length; k++) {
+        final i = laterPlotted[k];
+        xs[start + k] = geometry.xOf(days[i]);
+        ys[start + k] = geometry.yOf(data.values[i]);
+      }
+      later.addAll(_vertices(xs, ys));
+      _dashAlong(
+        laterPath,
+        later,
+        ChartMetrics.bridgeDash,
+        ChartMetrics.bridgeDashGap,
+      );
+      // A ring needs room for its hole: closer than the spacing to a later
+      // neighbour, the dashed line carries the day. The last one always has
+      // its ring, since a dash phase that ends in a gap leaves the line's end
+      // unmarked.
+      const radius =
+          (ChartMetrics.laterDotDiameter - ChartMetrics.laterDotStroke) / 2;
+      for (var k = start; k < count; k++) {
+        final last = k == count - 1;
+        if (!last &&
+            k > start &&
+            xs[k] - xs[k - 1] < ChartMetrics.laterDotSpacing) {
+          continue;
+        }
+        if (!last && xs[k + 1] - xs[k] < ChartMetrics.laterDotSpacing) {
+          continue;
+        }
+        final centre = Offset(xs[k], ys[k]);
+        laterDots.addAll([centre.dx, centre.dy]);
+        if (series.square) {
+          // No inset: the stroke's outer edge spans the ring's diameter, as
+          // the circle's does.
+          laterDotPath.addRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCircle(center: centre, radius: radius),
+              const Radius.circular(ChartMetrics.laterSquareCorner),
+            ),
+          );
+        } else {
+          laterDotPath.addOval(Rect.fromCircle(center: centre, radius: radius));
+        }
+      }
+    }
+
     return lineOf(
-      days: [for (final i in plotted) days[i]],
+      days: [
+        for (final i in plotted) days[i],
+        for (final i in laterPlotted) days[i],
+      ],
       hero: hero,
       measured: average ? measured : hero,
       dots: dots,
       bridgeEnds: bridgeEnds,
-      latest: Offset(geometry.xOf(days[last]), geometry.yOf(data.values[last])),
+      later: later,
+      laterDots: laterDots,
+      latest: latest,
     );
   }
 
@@ -764,5 +868,54 @@ void _dash(
     into
       ..moveTo(x0 + ux * at, y0 + uy * at)
       ..lineTo(x0 + ux * end, y0 + uy * end);
+  }
+}
+
+/// Dashes of [on] with gaps of [off] along the polyline [points] (x and y
+/// in turn), laid out once into [into]. One phase runs along the whole
+/// line and a dash turns a vertex unbroken: restarted per segment, as
+/// [_dash] is, two close vertices would draw a solid stretch.
+void _dashAlong(Path into, List<double> points, double on, double off) {
+  final period = on + off;
+  var phase = 0.0;
+  var penDown = false;
+  for (var k = 2; k + 1 < points.length; k += 2) {
+    final x0 = points[k - 2];
+    final y0 = points[k - 1];
+    final dx = points[k] - x0;
+    final dy = points[k + 1] - y0;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length <= 0) continue;
+    final ux = dx / length;
+    final uy = dy / length;
+    var at = 0.0;
+    // Each pass ends a dash or a gap, or the segment: the phase is set, not
+    // summed, where one ends, so rounding never stalls the walk.
+    while (at < length) {
+      final rest = length - at;
+      if (phase < on) {
+        if (!penDown) into.moveTo(x0 + ux * at, y0 + uy * at);
+        final room = on - phase;
+        if (room <= rest) {
+          at += room;
+          phase = on;
+          penDown = false;
+        } else {
+          at = length;
+          phase += rest;
+          penDown = true;
+        }
+        into.lineTo(x0 + ux * at, y0 + uy * at);
+      } else {
+        final room = period - phase;
+        if (room <= rest) {
+          at += room;
+          phase = 0;
+        } else {
+          at = length;
+          phase += rest;
+        }
+      }
+    }
   }
 }

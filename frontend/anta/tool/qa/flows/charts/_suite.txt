@@ -4,8 +4,9 @@
 # — the folder "Body log" with Weight (335 daily lines over a year,
 # `- [x] dd.mm.yyyy :NN.Nkg`, the newest today at 92.5, then 92.9, 93.1, a
 # missed day, 92.8, 92.7), Measurements (twenty `chest … waist …` lines
-# over six months, the newest two days ago: chest 101, waist 88) and
-# No numbers (prose); the charts Weight (kg, goal 90, the 7-day average,
+# over six months, the newest two days ago: chest 101, waist 88),
+# No numbers (prose) and Targets (`- dd.mm.yyyy :NNkg`, three up to today
+# and two after it, read by no seeded chart); the charts Weight (kg, goal 90, the 7-day average,
 # opens on 1Y) and Measurements (Chest and Waist, no goal, opens on 6M) —
 # so it needs no prelude and shards.
 # - The note lines are written with `{{dmy-N}}`, resolved on the day the

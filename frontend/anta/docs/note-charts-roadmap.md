@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6)
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12)
 
 ## 1. How to run this
 
@@ -55,7 +55,7 @@ A note already holds the series — a line a day, written in the middle of somet
 | T | **The plot is a kit that knows nothing of notes** (§4.7): it takes `ChartSeriesData` and options, and nothing outside it knows how it draws. The notes are its first producer. | A plot written against the note reader's types: every later source, and any later package, would mean rewriting it. |
 | U | **A number is the checks' number, grouping included**: `10,000` is ten thousand in a check and in a chart, so `92.500` is ninety-two thousand five hundred in both. The setup's preview is where that shows. | The review's "a lone `.ddd` is a decimal": it would make `10,000 steps` ten, and one text would read two ways in one app. |
 | V | **A date above reaches only as far as its block** (the review's footer case: `Scale: accuracy 0.1kg` under the log became the last day's weight). A heading's date covers its section; any other line's date covers the lines under it up to the next blank line (§4.3). | A date that runs to the end of the note. |
-| W | **A value dated after today is not drawn**; the preview counts it. A chart shows what was measured. | Drawing planned values: a plan line would become "latest". |
+| W | **A value dated after today is not drawn**; the preview counts it. A chart shows what was measured. *Replaced by CH (§13): it is drawn, and the facts keep to what was measured.* | Drawing planned values: a plan line would become "latest". |
 | X (S1) | **The row stamps stay out of `SavedChart`**, which carries `id`, `name`, `sortOrder`, `createdAt` and the payload — `updatedAt`, the CRDT block, `deletedAt` and `ownerId` are the table's and the DAO's, as on the twin `CalendarCheck`. §4.1's "the row stamps" is read that way. | All eight on the model: every in-memory draft would carry a clock it cannot stamp. |
 | Y (S1) | **§4.1's refusal list is closed.** A wrong-typed `average`, `monthFirst`, series `name` or `colour` falls back to its default, and a blank note id is dropped as a duplicate is — the reason the list tolerates an unknown `range` ("it is only a view") covers these too. `v`, `kind`, source `type`, `mode`, `fold`, `key`, the ids' type and the series list refuse exactly as written. | Refusing them: a whole chart lost to one cosmetic field. |
 | Z (S1) | **The codec keeps "never written back" itself**: `encodePayload` throws a `StateError` on an unreadable chart, and asserts the series and note bounds in debug only. | Throwing on the bounds too: in release a crash on save is worse than a row that lists as made by a newer version, and S7's setup is where a user meets the limits. |
@@ -392,7 +392,7 @@ The owner: "make it possible to set a custom timeframe on charts, like to have c
 | CB | **On the chart a window is a view** (BA stands): the Custom chip opens the Timeframe sheet, the window lives in the page's `ChartBloc`, is forgotten when the page is left and is not restored at launch. | The chip remembering its last window per chart (offered to the owner, not chosen): a write and a sync per pick. |
 | CC | **The setup's "Opens on" can save a window**: payload `"range":"custom"` with `"from"` and `"to"` as `yyyy-MM-dd`. Additive, `v` stays 1. A build from before this section reads the unknown range as the default (Y, "it is only a view"); so does this build for a `custom` whose days are missing, unreadable, outside the reader's years or reversed. The days are fixed, not rolling. | A rolling "last 7 days" or "this week" (§12.5); epoch days in the payload: unreadable in a backup. |
 | CD | **A line under the chips always names the window shown** (for a preset too), between ◄ and ►. It is always there, so no chip moves the plot. The owner was told the arrows "appear only while a custom window is shown": they are shown always and work from a preset too — 1M stepped back is the month before, as a custom window. The line's label is the Custom chip itself (L45): a sixth chip in the row, which the owner was offered, wraps at 360 dp. | A row that appears with Custom: the plot would jump under the finger. Arrows disabled under a preset: a second press to do the obvious. |
-| CE | **An arrow moves the window by its own length**: by its count of whole months when it starts on a month's first day and ends on a month's last (a month, a quarter, a year — February and a leap year stay whole), otherwise by its count of days. ► is disabled when the window holds today or a later day; ◄ is disabled when the window starts at or before the first value of every series, and when there is no value; both are disabled under All. A step is a view (CB), also on a chart that opens on a saved window. | Stepping into windows where nothing can be; a step that rewrites the saved window. |
+| CE | **An arrow moves the window by its own length**: by its count of whole months when it starts on a month's first day and ends on a month's last (a month, a quarter, a year — February and a leap year stay whole), otherwise by its count of days. ► is disabled when the window holds today or a later day (*since CJ, §13: while a later value lies beyond it, it steps*); ◄ is disabled when the window starts at or before the first value of every series, and when there is no value; both are disabled under All. A step is a view (CB), also on a chart that opens on a saved window. | Stepping into windows where nothing can be; a step that rewrites the saved window. |
 | CF | **The Timeframe sheet is From, To and six shortcuts**: This week, Last week, This month, Last month, This year, Last year. A week starts where the calendar's does (`CalendarWeekStart`, the app's one week setting). A From after the To moves the To to it, and the other way round: there is no error state. The same sheet serves the chip and the setup's row. | Material's range picker (not the app's language); weeks numbered; a second week setting. |
 | CG | **The facts, the Values list and the spoken sentence read the window**; the facts' latest is the window's last value. What the readout says at rest under a window that does not hold the chart's latest (L9) is the look's to answer: the window's latest, and the chart's where the window holds none (L51). | — |
 
@@ -424,7 +424,80 @@ One `implementer` per slice, one `reviewer` over both, the `design-reviewer` on 
 
 - A rolling window ("last 7 days", "this week" that follows the calendar): a saved window is fixed days.
 - The readout at rest falls back to the chart's latest when the window's last day holds a total that is not finite (`SeriesReadout._restIndex` refuses it), where L51 wants the window's latest finite value.
+- `chart_setup_sheet_test`'s "the rows under it stay put" taps `chart-dates-custom` below its 600 px surface: the tap misses with a warning and the test passes (seen 2026-12-22, older than §13.6).
 - A label that wraps (2.0) is left-aligned inside its centred chip: `FormChip`'s text has no alignment, and the primitive was not grown for it.
 - The outlined chip's edge and the selected fill stand under 3:1 against the page in light (1.48 and 1.13): `FormChip` app-wide, not this line's; the words and the semantics carry the state.
 - Around midnight the sheet's shortcuts count from the clock and the page's arrows from the day the data was read, until a note changes (§9's "a chart left open across midnight").
 - A step announces nothing to a screen reader: no live region, since one would speak on every chip.
+
+## 13. Values after today (issue #12, 2026-12-21)
+
+**Status: DONE #12.** Branch `feature/12-chart-values-after-today`, cut from `main` at `02f04c0d`. S13: `d35b6823`. One `reviewer` and the `design-reviewer` on it found no data loss and no change to a chart without later values; what they changed is in CK, CL and CM (the line's ink, the last dot, the hollow cursor mark, the square dot, the "—" readout, the sentence) and in §13.5 — fixed in `d0937bc5`, on which `dart analyze lib test` is clean and the whole suite is **24,553 passing, 21 skipped**, with two timing tests outside the change (`undo_baseline_test`, `calendar_check_number_sheet_test`) red in their chunk and green rerun alone. The device pass is green on that commit (`emulator-5556`, 2026-12-21): `qa pass charts` 10 of 10 with the new `10_after_today`, `qa errors` clean. For the owner: the look on the phone (the rings at the phone's density, dark, TalkBack on a chart of later values), his word on §13.5's first line, and the merge.
+
+The owner, after trying the charts: "I can't draw values that are later than today … I should be able to draw values that are later than today." Offered two readings, he asked for them drawn. CH is his; CI to CN are the lead's readings, each with the option not taken.
+
+### 13.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| CH | **A value dated after today is drawn**, apart from what was measured. W is replaced; its reason is kept by CI. | W as it stood. |
+| CI | **The facts keep to the days up to today**: latest, change, low, high, average, the distance to the goal, the readout at rest and the latest mark. A window that lies after today has no fact and reads "—". For a chart with no value after today every number and every pixel is what it was. | A later value as an ordinary one: a number written for March would be "latest", and change would be measured against it. |
+| CJ | **All ends on the last value's day** where that is after today; the presets still end today; a custom window is as it is. ► steps while the window ends before today or before the last value (CE's other stops stand). | Presets that stretch to the last value: "3M" would no longer be three months. |
+| CK | **A later day is a hollow dot, joined by a dashed line** from the latest measured value on: dashes already say "nothing measured here" (AS). The line is in the full series ink, where a gap's bridge is faint: in a dense run it stands without dots, and the bridge's ink is under 3:1 on the card in light (the look review). The line's last value always has its dot. No average line after today. No rule at today. | A fainter solid line: colour alone. A vertical rule at today: it reads as the cursor, and it is chrome. |
+| CL | **The cursor rests on a later day** with a hollow mark, and the readout reads its date and value, never a 7-day average there. | Later days the cursor skips: drawn and unreadable. The filled mark: a later value under the finger would look measured. |
+| CM | **Values lists the later days of the window**, as it lists what the plot draws; the spoken sentence adds "{n} after today" per series that draws any, and a series that draws nothing else is "{name}, {range}. {n} after today." A row is not marked beyond its date. At rest the readout of a series with later values and no measured one reads "—". | A list that stops at today under a plot that does not. "No values. 1 after today." |
+| CN | **The preview in a value's sheet is unchanged**: its rows and its count are up to today, "{n} after today" beside them. The message "Every value found is dated after today" is retired: such a chart draws under All, and a preset says "No values in this range". | — |
+
+### 13.2 The spec
+
+**The data** — `ChartSeriesReading.fold` keeps a reading after today; `afterToday` still counts them. `ChartSeriesData.laterFrom` is the index of the first day after the day the series was read on, `days.length` where there is none: the one boundary the facts, the gap spacing, the plot and the readout read, so none of them asks for a today of its own. `factsBetween` stops before `laterFrom`. The gap spacing (AS) is the median of the days before `laterFrom`. The 7-day average of a day up to today looks back only, so it is untouched.
+
+**The maths** — `chartLastValueDay` beside `chartFirstValueDay`; `chartWindowOf` and `chartWindowCanStep` take it (CJ).
+
+**The plot** (`ChartMetrics` carries the numbers):
+
+| Element | Token | Value |
+| --- | --- | --- |
+| Later line | series ink, full; a paint of its own with round joins | `bridgeWidth`, dash `bridgeDash` / `bridgeDashGap`, one dash phase along the whole line; from the latest mark's centre (the measured value, not its average) through each later value; where the window holds no measured value, from its first later one |
+| Later dot | ring in the series ink, filled with the card's ground | `laterDotDiameter` 6 across, `laterDotStroke` 1.5; slots 2 and 4 a square of the same extent, corner `laterSquareCorner` 0.5 (the shape tells two slots apart where their hues do not); none on a day with a later neighbour closer than `laterDotSpacing` 8, where the line carries it — but always on the window's last later value |
+| Cursor mark on a later day | the card's ground, ring in the series ink | the cursor mark's extent, ring `cursorRingWidth` |
+| Axis | — | a later value in the window counts in the fit; a later day's average does not |
+
+Paint order: the later line with the bridges, the later dots after the dots, both under the hero and the latest mark. The later line's vertices are bounded as a run's are (§4.7 rule 2).
+
+**The page** — the window per CJ; Values from the window drawn, not from the facts' window; the sentence per CM, with the words of `chartPreviewAfterToday`; `chartOnlyFutureLine` leaves the three ARBs.
+
+### 13.3 Must not change
+
+§5, §11.3 and §12.3 whole, but for CA's "the days after today stay empty". A chart with no value after today: its goldens, its facts and its sentence, bit for bit. A day up to today on a chart that has later values: its fold, its average, its facts. The preview's rows and counts. Nothing stored, synced or exported changes; `v` stays 1. The kit imports nothing of notes.
+
+### 13.4 Slice
+
+S13, one `implementer`: the data, the maths, the plot, the readout, the page, the words, the suites and goldens, the QA flow. One `reviewer` on the commit, the `design-reviewer` on the plot, `qa pass charts`. The session leads (Fable 5.2 at `high`).
+
+### 13.5 Deferred
+
+- A chart that opens on a preset shows no sign of its later values beyond an enabled ►: the presets end today (CJ) and "No values in this range" has no second line. The owner's to weigh; a new chart opens on 3M.
+- One mistyped year after today (2062 for 2026) stretches All to it, as one before today already did; before this section it was dropped and counted in the preview.
+- The sentence counts the later days drawn, the preview's "{n} after today" the later readings: two values written for one later day read 1 and 2.
+- A dense later run that alternates far up and down draws as hatching.
+
+### 13.6 The option (asked 2026-12-22)
+
+**Status: DONE.** S13b: `8f2768af`, on the same branch and pull request — `dart analyze lib test` clean, the whole suite **24,584 passing, 21 skipped**, no golden changed. One `reviewer` on it found nothing that loses data or changes a chart without the field; what it changed is CQ's last sentence, a test of ► that held under any choice, and the new flow's waits — `f9dd4835`, gated on the suites it reaches. The device pass is green on `d5e2ca88` (`emulator-5556`, 2026-12-22): `qa pass charts` 11 of 11 with the new `11_after_today_option`, `qa errors` clean. For the owner: the look of the row on the phone, the German and Romanian words, and the merge.
+
+The owner, on the built branch: "make it an option to display dates after today in a different way." Offered four readings, he took three choices per chart. CO is his; CP to CU are the lead's readings.
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| CO | **A chart says how its values after today are treated**: *Dashed* (CH to CN as built, and what a chart without the field reads as), *Like the rest*, *Not drawn*. | A switch of two: no way to leave out a note's planned numbers, or §13.5's one mistyped year. |
+| CP | **Like the rest is ordinary in everything**: the solid line, the dots, the average, every fact, the latest mark, the readout at rest and the sentence take a later value as a measured one — such a chart has no today. | A look only, the facts still stopping at today: the line would say measured where "Latest" does not. |
+| CQ | **Not drawn is not folded**: the later readings leave the series as W had it, so All ends today and ► has nothing to step to. The preview still counts them, and a chart that finds nothing else says "Every value found is dated after today" (`chartOnlyFutureLine`, back from CN's retirement for this one case). | Folded and skipped by the plot: All would stretch over days that draw nothing. |
+| CR | **The windows stay CJ's in all three**: a preset ends today. Under *Like the rest* All's facts reach its last value, as its plot does. | Presets that end on the last value under *Like the rest*: "3M" would no longer be three months. |
+| CS | **Stored as a view**: `"later"` in the payload, `alike` or `hidden`, absent for *Dashed*; an absent or unknown one reads as *Dashed*; `v` stays 1. A build without the option draws as it does, and a save there drops the field. | `v` 2: every chart that carries the option would be "made by a newer version", only deletable, on a phone not yet updated. |
+| CT | **A value's preview does not follow it**: CN stands in all three — the sheet tries one way of writing and reads through a chart of its own. | — |
+| CU | **The row is the last of the setup's options**, under Opens on: a menu row "After today". | Beside the average switch: every row below it would move. |
+
+**The spec** — `ChartLater { apart, alike, hidden }` as `SavedChart.later`. `ChartSeriesReading.fold(later:)` is the only place that branches: `hidden` counts a reading after today and drops it, `alike` leaves `laterFrom` at the length. The plot, the facts, the readout and the page read `laterFrom` as before. `factsFor` under All ends on the later of today and the series' last day — clipped by `laterFrom`, so *Dashed* reads as it did. An edit of the option refolds without a scan (`ChartBloc._readsDiffer`). Words `chartLater`, `chartLaterApart`, `chartLaterAlike`, `chartLaterHidden`; ids `chart-setup-later` and `chart-setup-later-<name>`.
+
+**Must not change** — §13.3 whole. A chart without the field: its payload's bytes, its plot, its facts and its sentence, bit for bit. The preview's rows and counts in all three.

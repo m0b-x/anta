@@ -238,6 +238,12 @@ class CalendarAppearance extends Equatable {
   /// too quiet for a first-time user.
   final bool showFilterChips;
 
+  /// How many runs of saved-filter chips the Filters sheet draws above its
+  /// rows; 0 draws none. A count of rows rather than of chips, because what
+  /// costs the sheet is the height the chips take, and short names fit more
+  /// to a run than long ones.
+  final int savedFilterChipRows;
+
   /// Maximum bar/dot markers per day cell before the "+N" overflow chip.
   final int maxDayBars;
 
@@ -300,6 +306,7 @@ class CalendarAppearance extends Equatable {
     this.highlightWeekends = false,
     this.showWeekNumbers = false,
     this.showFilterChips = true,
+    this.savedFilterChipRows = 2,
     this.maxDayBars = 3,
     this.showRecurrenceLabels = true,
     this.missedDisplay = CalendarMissedDisplay.faded,
@@ -333,6 +340,7 @@ class CalendarAppearance extends Equatable {
     bool? highlightWeekends,
     bool? showWeekNumbers,
     bool? showFilterChips,
+    int? savedFilterChipRows,
     int? maxDayBars,
     bool? showRecurrenceLabels,
     CalendarMissedDisplay? missedDisplay,
@@ -354,6 +362,7 @@ class CalendarAppearance extends Equatable {
       highlightWeekends: highlightWeekends ?? this.highlightWeekends,
       showWeekNumbers: showWeekNumbers ?? this.showWeekNumbers,
       showFilterChips: showFilterChips ?? this.showFilterChips,
+      savedFilterChipRows: savedFilterChipRows ?? this.savedFilterChipRows,
       maxDayBars: maxDayBars ?? this.maxDayBars,
       showRecurrenceLabels: showRecurrenceLabels ?? this.showRecurrenceLabels,
       missedDisplay: missedDisplay ?? this.missedDisplay,
@@ -376,6 +385,7 @@ class CalendarAppearance extends Equatable {
     highlightWeekends,
     showWeekNumbers,
     showFilterChips,
+    savedFilterChipRows,
     maxDayBars,
     showRecurrenceLabels,
     missedDisplay,

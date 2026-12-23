@@ -10,6 +10,16 @@ int _decodeCalendarMaxDayBars(String? raw) {
   );
 }
 
+// Calendar - how many runs of saved-filter chips the Filters sheet draws.
+// Clamped on read, `maxDayBars`' shape: the settings page hands the stored
+// value straight to a `Slider`, and the sheet lays out that many runs.
+int _decodeCalendarSavedFilterChipRows(String? raw) {
+  return _decodeInt(raw, SettingsKeys.defaultCalendarSavedFilterChipRows).clamp(
+    SettingsKeys.minCalendarSavedFilterChipRows,
+    SettingsKeys.maxCalendarSavedFilterChipRows,
+  );
+}
+
 // Calendar appearance - today highlight style.
 CalendarTodayStyle _decodeCalendarTodayStyle(String? raw) =>
     CalendarTodayStyle.fromName(raw ?? SettingsKeys.defaultCalendarTodayStyle);
@@ -79,6 +89,7 @@ const List<String> _calendarAppearanceKeys = [
   SettingsKeys.calendarHighlightWeekends,
   SettingsKeys.calendarShowWeekNumbers,
   SettingsKeys.calendarShowFilterChips,
+  SettingsKeys.calendarSavedFilterChipRows,
   SettingsKeys.calendarMaxDayBars,
   SettingsKeys.calendarShowRecurrenceLabels,
   SettingsKeys.calendarMissedDisplay,
@@ -114,6 +125,9 @@ CalendarAppearance _decodeCalendarAppearance(Map<String, String> values) {
     showFilterChips: _decodeBool(
       values[SettingsKeys.calendarShowFilterChips],
       SettingsKeys.defaultCalendarShowFilterChips,
+    ),
+    savedFilterChipRows: _decodeCalendarSavedFilterChipRows(
+      values[SettingsKeys.calendarSavedFilterChipRows],
     ),
     maxDayBars: _decodeCalendarMaxDayBars(
       values[SettingsKeys.calendarMaxDayBars],
@@ -300,6 +314,25 @@ mixin _CalendarAppearanceSettings on _EditorSettings {
 
   Future<void> setCalendarShowFilterChips(bool value) async {
     await _setBool(SettingsKeys.calendarShowFilterChips, value);
+  }
+
+  // Calendar - runs of saved-filter chips in the Filters sheet.
+  Future<int> getCalendarSavedFilterChipRows() async {
+    return _decodeCalendarSavedFilterChipRows(
+      await _db.userSettingsDao.getValue(
+        SettingsKeys.calendarSavedFilterChipRows,
+      ),
+    );
+  }
+
+  Future<void> setCalendarSavedFilterChipRows(int value) async {
+    await _setInt(
+      SettingsKeys.calendarSavedFilterChipRows,
+      value.clamp(
+        SettingsKeys.minCalendarSavedFilterChipRows,
+        SettingsKeys.maxCalendarSavedFilterChipRows,
+      ),
+    );
   }
 
   Future<bool> getCalendarShowRecurrenceLabels() async {

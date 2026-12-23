@@ -44,6 +44,16 @@
       "createdAt": "2026-01-01T09:05:00.000",
       "updatedAt": "2026-01-01T09:05:00.000",
       "label": "none"
+    },
+    {
+      "id": "qa-note-targets",
+      "folderId": "qa-folder-body",
+      "title": "Targets",
+      "content": "Goals for the weeks ahead.\n\n- {{dmy-20}} :94kg\n- {{dmy-10}} :93.5kg\n- {{dmy-0}} :93kg\n- {{dmy+5}} :92.5kg\n- {{dmy+12}} :92kg\n",
+      "preview": "Goals for the weeks ahead.",
+      "createdAt": "2026-01-01T09:04:00.000",
+      "updatedAt": "2026-01-01T09:04:00.000",
+      "label": "none"
     }
   ],
   "settings": {},

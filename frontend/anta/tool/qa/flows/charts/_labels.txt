@@ -9,3 +9,4 @@
 Body log
 Weight
 No numbers
+Targets

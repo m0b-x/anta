@@ -386,6 +386,80 @@ void main() {
     });
   });
 
+  group('what a value after today becomes (§13.6 CS)', () {
+    test('the names are frozen, Dashed first', () {
+      expect(ChartLater.values.map((e) => e.name), [
+        'apart',
+        'alike',
+        'hidden',
+      ]);
+      expect(full.later, ChartLater.apart);
+    });
+
+    test('each choice round-trips, v still 1', () {
+      for (final later in ChartLater.values) {
+        final chart = full.copyWith(later: later);
+        expect(roundTrip(chart), chart);
+        expect(roundTrip(chart).later, later);
+        final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+        expect(json['v'], 1);
+      }
+    });
+
+    test('alike and hidden are written by name, Dashed not at all', () {
+      Map<String, dynamic> jsonOf(ChartLater later) =>
+          jsonDecode(full.copyWith(later: later).encodePayload())
+              as Map<String, dynamic>;
+      expect(jsonOf(ChartLater.alike)['later'], 'alike');
+      expect(jsonOf(ChartLater.hidden)['later'], 'hidden');
+      expect(jsonOf(ChartLater.apart).containsKey('later'), isFalse);
+    });
+
+    test('a chart saved before it decodes as Dashed and re-encodes byte for '
+        'byte', () {
+      const before =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1","n2"],'
+          '"dates":"dd.MM.yyyy"},"range":"y1","average":true,"series":[{'
+          '"name":"Weight","mode":"label","key":"kg","fold":"last","goal":85,'
+          '"colour":0},{"name":"","mode":"pattern","key":"(\\\\d+) reps",'
+          '"fold":"total","colour":3,"skip":["warm-up"]}]}';
+      final chart = decode(before);
+      expect(chart.isReadable, isTrue);
+      expect(chart.later, ChartLater.apart);
+      expect(chart.encodePayload(), before);
+      expect(chart.copyWith(later: ChartLater.apart).encodePayload(), before);
+    });
+
+    test('the field sits after average', () {
+      expect(
+        full.copyWith(later: ChartLater.hidden).encodePayload(),
+        contains('"average":true,"later":"hidden","series":'),
+      );
+    });
+
+    for (final (what, raw) in [
+      ('an unknown name', 'later'),
+      ('a number', 3),
+      ('a list', ['alike']),
+      ('null', null),
+    ]) {
+      test('$what reads as Dashed and the chart stays readable', () {
+        final chart = decode(payloadWith({'later': raw}));
+        expect(chart.isReadable, isTrue);
+        expect(chart.later, ChartLater.apart);
+        expect(chart.series.single.key, 'kg');
+      });
+    }
+
+    test('is part of equality', () {
+      expect(full.copyWith(later: ChartLater.alike), isNot(full));
+      expect(
+        full.copyWith(later: ChartLater.hidden).copyWith(name: 'x').later,
+        ChartLater.hidden,
+      );
+    });
+  });
+
   group('what is refused', () {
     void refuses(String what, String payload) {
       test(what, () {

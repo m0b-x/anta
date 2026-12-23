@@ -77,9 +77,10 @@ final class _ChartView {
   /// nothing was read.
   final int today;
 
-  /// The window drawn — a preset's days to [today], All's from its first
-  /// value, a custom window as it is — and the line's words for it: its
-  /// days, or All's words while All has nothing read to start from.
+  /// The window drawn (a preset's days to [today], All's from its first
+  /// value to today or to a later last value, a custom window as it is) and
+  /// the line's words for it, which are All's while All has nothing read to
+  /// start from.
   final ChartSpan window;
   final String windowLabel;
   final String windowSpoken;
@@ -90,7 +91,7 @@ final class _ChartView {
   final bool canStepForward;
 
   /// Per series, the day the readout names at rest: the window's latest
-  /// value (L51); null while nothing was read.
+  /// measured value (L51, CI); null while nothing was read.
   final List<int?>? restingDays;
 
   final DateFormat dayLabel;
@@ -233,11 +234,13 @@ final class _ChartView {
     final shownFacts = facts.sublist(0, count);
     final today = data.today;
     final firstValueDay = chartFirstValueDay(shown.map((one) => one.data));
+    final lastValueDay = chartLastValueDay(shown.map((one) => one.data));
     final window = chartWindowOf(
       range,
       today: today,
       span: span,
       firstValueDay: firstValueDay,
+      lastValueDay: lastValueDay,
     );
     bool canStep(int direction) => chartWindowCanStep(
       direction,
@@ -245,7 +248,16 @@ final class _ChartView {
       window: window,
       today: today,
       firstValueDay: firstValueDay,
+      lastValueDay: lastValueDay,
     );
+    // Per series, the window's days as two indices of its data (CM).
+    final windows = [
+      for (final one in shown)
+        (
+          chartDayLowerBound(one.data.days, window.firstDay),
+          chartDayLowerBound(one.data.days, window.lastDay + 1),
+        ),
+    ];
     final windowSpoken = chartWindowSpoken(l10n, window, today: today);
     final notices = _noticesOf(chart, data, l10n);
     return _ChartView._(
@@ -260,7 +272,7 @@ final class _ChartView {
       loading: false,
       message: _messageOf(chart, data, shown, l10n),
       notices: notices,
-      values: _valuesOf(shown, shownFacts),
+      values: _valuesOf(shown, windows),
       sentence: seriesPlotSentence(
         series: shown,
         facts: shownFacts,
@@ -271,6 +283,13 @@ final class _ChartView {
               ? windowSpoken
               : chartRangeSpoken(l10n, range),
         ),
+        later: [
+          for (final (at, one) in shown.indexed)
+            math.max(
+              0,
+              windows[at].$2 - math.max(windows[at].$1, one.data.laterFrom),
+            ),
+        ],
       ),
       today: today,
       window: window,
@@ -334,8 +353,12 @@ final class _ChartView {
   }
 
   /// The plot's message, decided in this order: no note named; every named
-  /// note left out; nothing read but values after today; nothing at all. A
-  /// range that only holds no value needs none: the plot says so itself.
+  /// note left out; nothing at all. A range that only holds no value needs
+  /// none: the plot says so itself — so a chart of only later values draws
+  /// them under All and says "No values in this range" under a preset (CN).
+  /// A chart that does not draw its later values (CQ) and found nothing
+  /// else says that they are there: "Lines with a date and a value show
+  /// here" would be untrue of a note that holds such lines.
   static _PlotMessage? _messageOf(
     SavedChart chart,
     ChartData data,
@@ -364,32 +387,32 @@ final class _ChartView {
       );
     }
     if (series.any((one) => one.data.days.isNotEmpty)) return null;
-    final afterToday = data.series.any((one) => one.reading.afterToday > 0);
+    final onlyLater =
+        chart.later == ChartLater.hidden &&
+        data.series.any((one) => one.reading.afterToday > 0);
     return (
       title: l10n.chartNoValuesTitle,
-      line: afterToday ? l10n.chartOnlyFutureLine : l10n.chartNoValuesLine,
+      line: onlyLater ? l10n.chartOnlyFutureLine : l10n.chartNoValuesLine,
       action: l10n.chartEdit,
       retry: false,
     );
   }
 
-  /// Values' flat index: the range's days with a value in any series,
-  /// newest first, each month under its label with its count (L21). Built
-  /// once per data and range, so the list builds a row by index and nothing
-  /// else.
+  /// Values' flat index: the days the plot draws with a value in any
+  /// series — the later ones too, as the plot draws them (CM) — newest
+  /// first, each month under its label with its count (L21). [windows] is
+  /// per series the window's first index and the index past its last.
+  /// Built once per data and range, so the list builds a row by index and
+  /// nothing else.
   static List<_ValuesEntry> _valuesOf(
     List<SeriesPlotSeries> series,
-    List<ChartRangeFacts> facts,
+    List<(int, int)> windows,
   ) {
     final days = <int>{};
     for (var at = 0; at < series.length; at++) {
       final all = series[at].data.days;
-      final window = facts[at];
-      for (
-        var i = window.firstIndex;
-        i < window.firstIndex + window.count;
-        i++
-      ) {
+      final (from, to) = windows[at];
+      for (var i = from; i < to; i++) {
         days.add(all[i]);
       }
     }

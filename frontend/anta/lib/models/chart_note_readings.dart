@@ -43,10 +43,13 @@ final class ChartSeriesReading {
   /// One entry per day of `data.days`, in its order.
   final List<ChartValueSource> sources;
 
-  /// Readings the fold left out because they are dated after today (W).
-  /// Counted here because this is the only place that sees them: the
-  /// preview's count line says how many a key found beyond today, and a
-  /// plot that simply ends early would not explain itself.
+  /// Readings dated after today, whatever the chart makes of them (CO):
+  /// under [ChartLater.apart] they are in [data] from its
+  /// [ChartSeriesData.laterFrom] on, drawn but never measured (CH, CI);
+  /// under [ChartLater.alike] they are ordinary days of it, and under
+  /// [ChartLater.hidden] not in it at all. Counted here, where every reading
+  /// is seen, because the preview lists only the days up to today and its
+  /// count line says how many lie beyond.
   final int afterToday;
 
   const ChartSeriesReading._({
@@ -58,13 +61,19 @@ final class ChartSeriesReading {
   /// Folds the readings of [notes] into one series: a day's values are
   /// ordered by the chart's note order, then by line, then by the order the
   /// reader found them on that line, and folded by [fold] (K), with every
-  /// match on a line a value. A value dated after [today] is left out (W)
-  /// and counted in [afterToday], and the 7-day average is computed here,
-  /// once, with the data.
+  /// match on a line a value. A value dated after [today] is counted in
+  /// [afterToday] and then treated as [later] says (CO): kept from
+  /// [ChartSeriesData.laterFrom] on ([ChartLater.apart], CH), kept as an
+  /// ordinary day with `laterFrom` at the end ([ChartLater.alike], CP), or
+  /// left out ([ChartLater.hidden], CQ). This is the one place the option
+  /// branches: everything downstream reads `laterFrom`. The 7-day average is
+  /// computed here, once, with the data — it looks back only, so a later
+  /// value never moves a day up to today.
   factory ChartSeriesReading.fold({
     required List<ChartNoteReadings> notes,
     required ChartFold fold,
     required int today,
+    ChartLater later = ChartLater.apart,
   }) {
     final entries = <_FoldEntry>[];
     var afterToday = 0;
@@ -74,7 +83,7 @@ final class ChartSeriesReading {
         final reading = note.readings[seq];
         if (reading.day > today) {
           afterToday++;
-          continue;
+          if (later == ChartLater.hidden) continue;
         }
         entries.add(
           _FoldEntry(
@@ -130,11 +139,18 @@ final class ChartSeriesReading {
 
     final dayList = Int32List.fromList(days);
     final valueList = Float64List.fromList(values);
+    var laterFrom = dayList.length;
+    while (later == ChartLater.apart &&
+        laterFrom > 0 &&
+        dayList[laterFrom - 1] > today) {
+      laterFrom--;
+    }
     return ChartSeriesReading._(
       data: ChartSeriesData(
         days: dayList,
         values: valueList,
         average: _averageOf(dayList, valueList),
+        laterFrom: laterFrom,
       ),
       sources: List.unmodifiable(sources),
       afterToday: afterToday,

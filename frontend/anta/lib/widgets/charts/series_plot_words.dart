@@ -68,6 +68,8 @@ final class SeriesPlotSpeech {
     required this.facts,
     required this.goal,
     required this.empty,
+    required this.later,
+    required this.onlyLater,
   });
 
   /// "{name}, {range}. Latest {value} on {date}."
@@ -82,17 +84,28 @@ final class SeriesPlotSpeech {
 
   /// "{name}, {range}. No values."
   final String Function(String name) empty;
+
+  /// "{count} after today", without its full stop: the values the window
+  /// draws after today, which no fact counts (CM).
+  final String Function(int count) later;
+
+  /// "{name}, {range}. {count} after today.": a window that draws only
+  /// later values, which "No values" would deny.
+  final String Function(String name, int count) onlyLater;
 }
 
 /// The plot's spoken sentence: per series the range's latest, its facts with
 /// two values or more, and its goal; or that it holds no value. [facts] is
 /// the range's per series, in the chart's order — the page has them for its
-/// facts block already, so nothing is walked twice.
+/// facts block already, so nothing is walked twice. [later] is per series
+/// the count of days the window draws after today, said last (CM); a series
+/// with none, or a list without it, says what it said before.
 String seriesPlotSentence({
   required List<SeriesPlotSeries> series,
   required List<ChartRangeFacts> facts,
   required SeriesPlotWords words,
   required SeriesPlotSpeech speech,
+  List<int> later = const [],
 }) {
   assert(facts.length == series.length, 'one ChartRangeFacts per series');
   final parts = <String>[];
@@ -101,8 +114,13 @@ String seriesPlotSentence({
     final f = facts[index];
     final latest = f.latest;
     final latestDay = f.latestDay;
+    final laterCount = index < later.length ? later[index] : 0;
     if (f.count == 0 || latest == null || latestDay == null) {
-      parts.add(speech.empty(s.name));
+      parts.add(
+        laterCount > 0
+            ? speech.onlyLater(s.name, laterCount)
+            : speech.empty(s.name),
+      );
       continue;
     }
     parts.add(
@@ -136,6 +154,7 @@ String seriesPlotSentence({
     if (goal != null) {
       parts.add(speech.goal(words.value(goal), words.signed(goal - latest)));
     }
+    if (laterCount > 0) parts.add('${speech.later(laterCount)}.');
   }
   return parts.join(' ');
 }

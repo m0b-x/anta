@@ -157,17 +157,26 @@ int? _indexOf(ChartSeriesData data, int day) {
       : null;
 }
 
-/// The index of [data]'s latest finite value, or null when it has none: the
-/// chart's latest, whatever the range (L9).
+/// The index of [data]'s latest finite measured value, or null when it has
+/// none: the chart's latest, whatever the range (L9), and never a value
+/// dated after today (CI).
 int? _latestIndex(ChartSeriesData data) {
-  for (var i = data.values.length - 1; i >= 0; i--) {
+  for (var i = data.laterFrom - 1; i >= 0; i--) {
     if (data.values[i].isFinite) return i;
   }
   return null;
 }
 
+final Expando<bool> _holdsValues = Expando('chart holds a value');
+
+/// Whether [data] holds any finite value, a later one included: what the
+/// cursor can read (CL) and what a cell is sized for. Kept per data
+/// instance, as [_widestValue] is: the readout rebuilds on every cursor move.
+bool _holdsValue(ChartSeriesData data) =>
+    _holdsValues[data] ??= data.values.any((value) => value.isFinite);
+
 /// The index the readout names at rest: [restingDay]'s value where it has
-/// one, else [data]'s latest; null only when [data] has no value at all.
+/// one, else [data]'s latest; null only when [data] has no measured value.
 int? _restIndex(ChartSeriesData data, int? restingDay) =>
     (restingDay == null ? null : _indexOf(data, restingDay)) ??
     _latestIndex(data);
@@ -207,9 +216,10 @@ class _OneSeries extends StatelessWidget {
 
   /// The reading caption of [day], its value at [index]; the template for
   /// the caption block's height is the same caption for the range's last day.
+  /// A later day is its date alone: no average is drawn there (CL).
   String _readingCaption(int day, int? index) {
     final date = words.date(day);
-    final mean = !average || index == null
+    final mean = !average || index == null || index >= series.data.laterFrom
         ? null
         : _dayAverage(series.data, index);
     return mean == null ? date : words.readingAverage(date, words.value(mean));
@@ -222,7 +232,9 @@ class _OneSeries extends StatelessWidget {
     final data = series.data;
     final latestIndex = _restIndex(data, restingDay);
     final hasValue = latestIndex != null;
-    final day = hasValue ? this.day : null;
+    // A chart of only later values has nothing to name at rest, and is
+    // still read under the cursor (CL).
+    final day = hasValue || _holdsValue(data) ? this.day : null;
     final reading = day != null;
     final index = day == null ? null : _indexOf(data, day);
     final latest = hasValue ? data.values[latestIndex] : null;
@@ -231,8 +243,12 @@ class _OneSeries extends StatelessWidget {
     final String value;
     if (day != null) {
       value = index == null ? '—' : words.value(data.values[index]);
+    } else if (latest != null) {
+      value = words.value(latest);
     } else {
-      value = latest == null ? '' : words.value(latest);
+      // Only later values: nothing measured to name, said as a fact with no
+      // value is, rather than a blank band over a drawn line.
+      value = _holdsValue(data) ? '—' : '';
     }
     final toGoal = !reading && goal != null && latest != null
         ? words.signed(goal - latest)
@@ -505,10 +521,9 @@ class _SeveralSeries extends StatelessWidget {
             scaler.scale(ChartMetrics.legendMarkSize) +
             ChartMetrics.legendMarkGap;
         final fits = series.every((s) {
-          final latest = _latestIndex(s.data);
-          final value = latest == null
-              ? '—'
-              : words.value(_widestValue(s.data));
+          final value = _holdsValue(s.data)
+              ? words.value(_widestValue(s.data))
+              : '—';
           return measure(value, valueStyle) <= across &&
               markRoom + measure(s.name, caption) <= across;
         });

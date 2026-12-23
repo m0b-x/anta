@@ -3400,6 +3400,24 @@ class AppLocalizationsRo extends AppLocalizations {
       'Afișează filtrele active pe un rând deasupra grilei';
 
   @override
+  String get calendarSavedFilterChipRows => 'Rânduri de filtre rapide';
+
+  @override
+  String calendarSavedFilterChipRowsDesc(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Cel mult $count de rânduri de etichete cu filtre salvate, sus în Filtre',
+      few:
+          'Cel mult $count rânduri de etichete cu filtre salvate, sus în Filtre',
+      one: 'Cel mult un rând de etichete cu filtre salvate, sus în Filtre',
+      zero: 'Nicio etichetă de filtru salvat sus în Filtre',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String publicHolidayObserved(String name) {
     return '$name (zi compensatorie)';
   }
@@ -4334,6 +4352,18 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartOpensOn => 'Se deschide cu';
 
   @override
+  String get chartLater => 'După azi';
+
+  @override
+  String get chartLaterApart => 'Linie întreruptă';
+
+  @override
+  String get chartLaterAlike => 'Ca restul';
+
+  @override
+  String get chartLaterHidden => 'Ascunse';
+
+  @override
   String get chartRange1M => '1L';
 
   @override
@@ -4607,6 +4637,22 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String chartSpokenEmpty(String name, String range) {
     return '$name, $range. Nicio valoare.';
+  }
+
+  @override
+  String chartSpokenOnlyLater(String name, String range, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$name, $range. $countString după azi.',
+      few: '$name, $range. $countString după azi.',
+      one: '$name, $range. $countString după azi.',
+    );
+    return '$_temp0';
   }
 
   @override

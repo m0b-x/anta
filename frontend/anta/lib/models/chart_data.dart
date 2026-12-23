@@ -28,8 +28,8 @@ typedef ChartNoteLeftOut = ({
 /// One series of a chart as its source answered it: the folded points, and
 /// what the preview's count line says beside their number (§4.8).
 final class ChartSeriesResult extends Equatable {
-  /// The plot's data, where each day came from, and the values dated after
-  /// today the fold dropped (W).
+  /// The plot's data, where each day came from, and how many values are
+  /// dated after today — drawn, never measured (CH, CI).
   final ChartSeriesReading reading;
 
   /// Lines of every note read on which the key found a value but which

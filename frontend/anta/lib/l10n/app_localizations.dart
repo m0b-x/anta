@@ -5707,6 +5707,18 @@ abstract class AppLocalizations {
   /// **'Show a row of active filters above the grid'**
   String get calendarShowFilterChipsDesc;
 
+  /// Slider title in Calendar settings > Filtering: how many rows of saved-filter chips (quick filters) the Filters sheet shows at its top
+  ///
+  /// In en, this message translates to:
+  /// **'Quick filter rows'**
+  String get calendarSavedFilterChipRows;
+
+  /// Slider caption for the quick filter rows setting; count is the number of chip rows, 0 to 4
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No saved filters as chips at the top of Filters} =1{Up to one row of saved filters as chips at the top of Filters} other{Up to {count} rows of saved filters as chips at the top of Filters}}'**
+  String calendarSavedFilterChipRowsDesc(int count);
+
   /// Label for a substitute day off given because a holiday fell on a weekend (UK bank holidays, US federal observance)
   ///
   /// In en, this message translates to:
@@ -7261,6 +7273,30 @@ abstract class AppLocalizations {
   /// **'Opens on'**
   String get chartOpensOn;
 
+  /// Chart setup: menu row choosing how values dated after today are drawn
+  ///
+  /// In en, this message translates to:
+  /// **'After today'**
+  String get chartLater;
+
+  /// Chart setup, After today: values after today drawn apart, on a dashed line and left out of the facts (the default)
+  ///
+  /// In en, this message translates to:
+  /// **'Dashed'**
+  String get chartLaterApart;
+
+  /// Chart setup, After today: values after today drawn and counted like every other value
+  ///
+  /// In en, this message translates to:
+  /// **'Like the rest'**
+  String get chartLaterAlike;
+
+  /// Chart setup, After today: values after today left off the chart
+  ///
+  /// In en, this message translates to:
+  /// **'Not drawn'**
+  String get chartLaterHidden;
+
   /// Chart range chip, one month
   ///
   /// In en, this message translates to:
@@ -7453,7 +7489,7 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{{count} line without a date} other{{count} lines without a date}}'**
   String chartPreviewNoDate(int count);
 
-  /// Value sheet preview count line: values dated after today, which are not drawn
+  /// Value sheet preview count line: values dated after today, drawn on the chart but not listed here; also said after a series in the chart's spoken sentence, followed by a full stop
   ///
   /// In en, this message translates to:
   /// **'{count, plural, =1{{count} after today} other{{count} after today}}'**
@@ -7661,6 +7697,12 @@ abstract class AppLocalizations {
   /// **'{name}, {range}. No values.'**
   String chartSpokenEmpty(String name, String range);
 
+  /// Chart plot, spoken: a value whose range holds only values dated after today, drawn but not measured
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{name}, {range}. {count} after today.} other{{name}, {range}. {count} after today.}}'**
+  String chartSpokenOnlyLater(String name, String range, int count);
+
   /// Charts page: tooltip of the disabled add button when the list is full
   ///
   /// In en, this message translates to:
@@ -7727,7 +7769,7 @@ abstract class AppLocalizations {
   /// **'Lines with a date and a value show here.'**
   String get chartNoValuesLine;
 
-  /// Chart page: the line under No values yet when every value is dated after today
+  /// Chart page: the line under No values yet when the chart does not draw values after today and every value found is dated after today
   ///
   /// In en, this message translates to:
   /// **'Every value found is dated after today.'**

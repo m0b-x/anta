@@ -248,6 +248,59 @@ void main() {
       );
     });
 
+    test('the quick filter rows default to two, are clamped on both sides '
+        'and reach both pages\' one statement', () async {
+      expect(
+        (await settings.getCalendarAppearance()).savedFilterChipRows,
+        SettingsKeys.defaultCalendarSavedFilterChipRows,
+      );
+      expect(
+        await settings.getCalendarSavedFilterChipRows(),
+        SettingsKeys.defaultCalendarSavedFilterChipRows,
+      );
+
+      // A restore or a sync from a build with other bounds: the settings
+      // row's `Slider` asserts its range, and the sheet lays out that many
+      // runs.
+      await db.userSettingsDao.setValue(
+        SettingsKeys.calendarSavedFilterChipRows,
+        '9',
+      );
+      expect(
+        (await settings.getCalendarPageSettings())
+            .appearance
+            .savedFilterChipRows,
+        SettingsKeys.maxCalendarSavedFilterChipRows,
+      );
+      expect(
+        (await settings.getCalendarOverviewSettings(
+          today: DateTime(2026, 12, 21),
+        )).appearance.savedFilterChipRows,
+        SettingsKeys.maxCalendarSavedFilterChipRows,
+      );
+      await db.userSettingsDao.setValue(
+        SettingsKeys.calendarSavedFilterChipRows,
+        '-3',
+      );
+      expect(
+        await settings.getCalendarSavedFilterChipRows(),
+        SettingsKeys.minCalendarSavedFilterChipRows,
+      );
+
+      await settings.setCalendarSavedFilterChipRows(7);
+      expect(
+        await db.userSettingsDao.getValue(
+          SettingsKeys.calendarSavedFilterChipRows,
+        ),
+        '${SettingsKeys.maxCalendarSavedFilterChipRows}',
+      );
+      await settings.setCalendarSavedFilterChipRows(-1);
+      expect(
+        (await settings.getCalendarAppearance()).savedFilterChipRows,
+        SettingsKeys.minCalendarSavedFilterChipRows,
+      );
+    });
+
     test('an unknown rail style falls back to off', () async {
       // Forward compatibility, and the direction matters: a style this build
       // cannot draw must leave the grid exactly as it was, not paint garbage.
