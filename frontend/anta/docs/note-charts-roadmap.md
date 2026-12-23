@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole · §16 A clean-up pass (issue #16)
 
 ## 1. How to run this
 
@@ -599,3 +599,46 @@ By design, and each can read as a fault on the phone: a weekly or monthly chart 
 - While a weekly chart loads, its window is widened on Monday; under another first day the line's label moves by a day when the read lands. The page's Timeframe sheet reads the calendar's look once, as the page opens.
 - A backup restore encodes each readable chart again, so a `later` or a `range` a newer build wrote comes back as this build's default (CS covers a save; a restore is not one).
 - The readout's month template picks the longest name by characters, not by width; the cursor's reading is never spoken (the plot's sentence is).
+
+## 16. A clean-up pass (issue #16, 2026-12-23)
+
+**Status: IN PROGRESS.** Branch `feature/16-chart-cleanup`, stacked on `feature/14-chart-buckets-bars`. Nothing built yet.
+
+The owner, on the lead's list of what the feature still owed: "Please fix the tech debt and performance, use fable for harder decisions." DM to DW are the lead's readings.
+
+### 16.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| DM | **A save lands on the chart as stored, field by field** — the checks' EH. The setup hands over the chart it opened with; what the person left takes the stored value, what they changed is written. One unit each: the name, the kind, the notes, the date format, Opens on (range and window), the average, After today, Group by, and the values as one list. | The last write wins, as it was. A refusal that asks: a second sheet about a merge the person never saw. A merge per value: the stored list may have been cut or reordered, and a value has no identity to match by. |
+| DN | **What a payload holds that this build does not read is kept**: an unknown key of the chart, of its source or of a value, and a `later` or a `range` whose name it does not know. It is written back after this build's own keys — a `range` in its place — so a payload that holds none encodes to the bytes it does today. A field edited here is written as edited. §4.1's rule for `v` stands: a definition still bumps it. | A `v` per view (CS's reason). Keeping the stored text and patching it: two truths of one chart. Keeping a view of the wrong type: that is damage, not a newer build's value. |
+| DO | **Readings are remembered per value**: the note, its text's length and hash, the value's mode, key and phrases, the date format. A pass scans a note only for the values not remembered, so a second value added does not read the first again and a value's preview shares the page's readings. `readingCacheSize` 256. | Per list of values, as it was. |
+| DP | **A read on the UI isolate gives the turn back inside a note**: the reader is a run that advances by lines, and the clock is asked every few lines. `isolateThresholdChars` stays. | A lower threshold: the cliff moves, and a hop costs a short note more than its scan. |
+| DQ | **The fold merges and does not sort**: a note's readings are remembered ordered by day; the fold merges at most eight ordered runs and folds each bucket as it passes, with no object per reading. A note handed over unordered is ordered on the way in. Its answers are the old fold's, pinned against it over seeded inputs. | Typed columns for a note's readings: every suite that builds one would change for a gain the merge already takes. A remembered fold per chart: a reopen would still load the texts to know they had not moved. |
+| DR | **Today moves when the chart is back in front**: resumed or uncovered, it reads again if the day it was read on is past — no scan, the readings are remembered by content. The Report's rule (`askAgain`). | A timer to midnight: a pending timer in every open chart, for a page that is watched over midnight. |
+| DS | **The bloc knows no source**: whether changed notes touch a chart is the data service's answer. Every other `switch` on the source stays — sealed and exhaustive, it is the compiler's list of the places a second source must visit. | A reader interface with one implementation: it would hide that list before there is a second source to shape it. |
+| DT | **The week start is known before the read lands**: the bloc asks it with the kept view, for a weekly chart only, and the loading state carries it, so the window is widened once. The page reads the calendar's look again each time it is back in front; the Timeframe sheet still waits for one read. | The sheet reading the look as it opens: a tap would wait on a read (`timeframe.md` §2). |
+| DU | **Values is merged, and the readout measures once**: the index is a merge of the values' ordered days from their ends, a section's bounds found once per section; the readout keeps each template's width per text, style, scale and bold setting. | — |
+| DV | **A kept view goes with its chart wherever it was deleted**: after each load of the list the store drops the `chart_view_` rows of charts it does not list. A failure costs nothing (§15.3). | A sweep at launch only: a pull's delete would wait for a restart. |
+| DW | **Files by job**: the read pass and its scheduler leave `chart_data_service.dart`; the payload codec is a part of the model; the axis fit and the line builder are parts of the geometry, as the bars are; what bounds the data's work is `ChartLimits`, apart from `ChartMetrics`' dp. Lines moved, nothing else. The two sheets and the page stay whole: under the 1,500 lines `flutter-principles` §1 cuts at, and a State with a long `build` is cut as a base and mixins, which costs more than it gives at 900. | — |
+
+The large QA fixture gains a chart read by a pattern, so §9's "only reasoned" is measured by `charts_large`.
+
+### 16.2 Must not change
+
+§15.3's whole, and through it §14.3, §13.3, §12.3, §11.3 and §5. A payload that holds nothing unread: its bytes. The fold's answers — days, values, sources, `laterFrom`, `afterToday` — for every input. A value's readings of a note, whatever other values are read beside it. Nothing is read while a chart is not in front. `ChartService.rename`, `reorder` and `delete` as they are; a chart this build cannot read is still never written.
+
+### 16.3 Slices
+
+| Slice | What |
+| --- | --- |
+| S16a — the store | DM, DN, DV; the codec as a part (DW) |
+| S16b — the read | DO, DP, DQ; the read pass in its own file (DW) |
+| S16c — the page | DR, DS, DT, DU |
+| S16d — structure and the fixture | DW's geometry parts and `ChartLimits`; the pattern chart in `charts_large` |
+
+Each: one `implementer`, then one `reviewer` on its commit; the reviews' findings are answered in one fix pass after S16d, then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+
+### 16.4 Deferred
+
+- Written when the pass closes.
