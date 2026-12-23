@@ -15,8 +15,8 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_preview.dart';
 import '../models/saved_chart.dart';
-import '../utils/calendar_check_numbers.dart' show CheckNumbers;
 import '../utils/calendar_check_pattern.dart';
+import '../utils/note_chart_numbers.dart';
 import 'automation_id.dart';
 import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
 import 'charts/chart_words.dart' show ChartNumbers, chartPatternProblemText;
@@ -233,18 +233,15 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     )..maximumFractionDigits = ChartMetrics.valueDecimals).format(goal);
   }
 
-  static final RegExp _goalNumber = RegExp('^${CheckNumbers.numberSource}\$');
-
-  /// The goal field read as a value in a note is (U): `10,000` is ten
-  /// thousand, `92,5` and `92.5` are 92.5. Null for an empty field, and
-  /// for text that reads as no finite number — which holds Done rather
-  /// than being dropped while its digits show.
+  /// The goal field read as a value in a note is (U, DZ): `10,000` is ten
+  /// thousand, `92,5` and `92.5` are 92.5, `-5` is below zero. Null for an
+  /// empty field, and for text that reads as no finite number — which holds
+  /// Done rather than being dropped while its digits show.
   num? get _goalValue {
     final text = _goal.text.trim();
     if (text == _goalShownAtOpen) return widget.initial?.goal;
-    if (!_goalNumber.hasMatch(text)) return null;
-    final value = CheckNumbers.parse(text);
-    if (!value.isFinite) return null;
+    final value = NoteChartNumbers.parse(text);
+    if (value == null || !value.isFinite) return null;
     if (value is int) {
       return value.abs() < ChartMetrics.goalWholeLimit
           ? value
@@ -366,7 +363,8 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
 
   /// Turns the key to [mode]'s. A pattern never typed starts from the label
   /// as `CheckPattern.seedFrom` writes it — the checks' seed, which reads
-  /// what the label read (`kg` still finds `92.5kg`) and compiles nothing.
+  /// what the label read (`kg` still finds `92.5kg`) but for a sign, which
+  /// no check has, and compiles nothing.
   void _setMode(ChartSeriesMode mode) {
     if (mode == _mode) return;
     final leaving = _key.text;
@@ -583,6 +581,7 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
                         controller: _goal,
                         hint: l10n.chartGoal,
                         keyboardType: const TextInputType.numberWithOptions(
+                          signed: true,
                           decimal: true,
                         ),
                         autocorrect: false,
@@ -610,15 +609,15 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   }
 }
 
-/// Keeps a goal to digits and the two marks a number is written with: a
-/// value carries no sign (§4.4), so a minus is refused, and a change that
-/// would leave anything else is refused whole.
+/// Keeps a goal to digits, the two marks a number is written with and the
+/// minus that may lead it (DZ): a change that would leave anything else is
+/// refused whole.
 final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction(
   (oldValue, newValue) =>
       _goalShape.hasMatch(newValue.text) ? newValue : oldValue,
 );
 
-final RegExp _goalShape = RegExp(r'^[\d.,]*$');
+final RegExp _goalShape = RegExp(r'^[\-\u2212]?[\d.,]*$');
 
 /// Refuses a change to the leave-out phrases that would leave more of them
 /// than [ChartLimits.maxSkipPhrases], one past

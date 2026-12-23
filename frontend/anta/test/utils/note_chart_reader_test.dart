@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_check_metrics.dart';
+import 'package:anta/models/calendar_check.dart';
 import 'package:anta/models/chart_note_readings.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
@@ -54,7 +55,7 @@ void main() {
     test("§4.4's pinned readings", () {
       expect(onLine(':92.500kg'), [92500], reason: 'the grouping rule (U)');
       expect(onLine('bench 3x10 kg 60'), [10]);
-      expect(onLine('.5kg'), [5]);
+      expect(onLine('.5kg'), [0.5], reason: 'DY: a leading decimal mark');
       expect(onLine('kg 1,2,3'), [1.2]);
       expect(onLine('80kg x 5, 85kg x 3'), [
         80,
@@ -253,6 +254,183 @@ curls 3/12/20 kg 20''', labelled('kg'));
       // carried, not a reachable reading.
       expect(CheckNumbers.labelExpression('\uD800'), isNotNull);
     });
+  });
+
+  group('a sign and a leading decimal mark (DX, DY)', () {
+    void reads(Map<String, List<double>> lines) {
+      lines.forEach((line, values) {
+        expect(onLine(line), values, reason: line);
+      });
+    }
+
+    test('a minus glued to a number is its sign', () {
+      reads({
+        '-5kg': [-5],
+        '-5 kg': [-5],
+        '−5kg': [-5],
+        'kg -5': [-5],
+        'kg: -5': [-5],
+        'kg:-5': [-5],
+        'kg = -5': [-5],
+        'kg −5': [-5],
+        'kg: −5': [-5],
+        '(-5kg)': [-5],
+        '| -5 kg |': [-5],
+        '**-5kg**': [-5],
+        '- [x] -5kg': [-5],
+        '-.5kg': [-0.5],
+        '-0,5 kg': [-0.5],
+        'kg -.5': [-0.5],
+        '-92.500kg': [-92500],
+        '-80kg x 5, 85kg x 3': [-80, 85],
+      });
+    });
+
+    test('a bullet, a spaced dash, a hyphen, a range and a long dash are no '
+        'sign', () {
+      reads({
+        '- 5 kg': [5],
+        'kg - 5': [5],
+        'kg-5': [5],
+        'x-5kg': [5],
+        '3-5kg': [5],
+        ')-5kg': [5],
+        ']-5kg': [5],
+        'kg –5': [5],
+        'kg–5': [5],
+        '—5kg': [5],
+      });
+    });
+
+    test('a minus or a mark glued to a date is none, whatever the format', () {
+      // A hyphen and a digit after a year make it no date
+      // (`NoteChartDates.findIn`), so the heading dates that line.
+      for (final (text, value) in [
+        ('## 13.12.2026\n13.12.2026-5kg', 5.0),
+        ('13.12.2026−5kg', 5.0),
+        ('13.12.2026,5kg', 5.0),
+        ('13.12.2026,500kg', 500.0),
+        ('13.12.2026 -5kg', -5.0),
+        ('13.12.2026 ,5kg', 0.5),
+      ]) {
+        for (final format in [null, 'dd.MM.yyyy']) {
+          expect(valuesOf(readOne(text, labelled('kg'), format: format)), [
+            value,
+          ], reason: '$text, $format');
+        }
+      }
+      for (final text in ['kg 13.12.2026,5', 'kg 13.12.2026−5']) {
+        expect(
+          valuesOf(readOne(text, labelled('kg'))),
+          isEmpty,
+          reason: '$text: neither a number of its own nor a separator',
+        );
+      }
+    });
+
+    test('a label that ends in a symbol keeps the sign after it', () {
+      expect(onLine('°-5', key: '°'), [-5]);
+      expect(onLine('°C-5', key: '°C'), [5]);
+    });
+
+    test('zero has no sign', () {
+      for (final line in ['-0kg', 'kg: -0.0', '-.0kg']) {
+        final value = onLine(line).single;
+        expect(value, 0, reason: line);
+        expect(value.isNegative, isFalse, reason: line);
+      }
+    });
+
+    test('a number may begin with its decimal mark', () {
+      reads({
+        '.5kg': [0.5],
+        ',5kg': [0.5],
+        'kg .5': [0.5],
+        'kg: ,5': [0.5],
+        '(.5kg)': [0.5],
+        '.500kg': [0.5],
+        '.05 kg': [0.05],
+      });
+    });
+
+    test('a mark after a letter, a digit or a mark is punctuation, and every '
+        'other number reads as before', () {
+      reads({
+        'approx.5kg': [5],
+        '..5kg': [5],
+        '80kg,5kg': [80, 5],
+        '0.500kg': [500],
+        '92.500kg': [92500],
+        'kg 1,2,3': [1.2],
+        '80kg x 5, 85kg x 3': [80, 85],
+        'kg. 5': [],
+      });
+    });
+
+    test('a pattern signs what it captured, and nothing it left out', () {
+      List<double> matched(String line, String pattern) =>
+          valuesOf(readOne('13.12.2026 $line', patterned(pattern)));
+      expect(matched('t -5', r't (-?\d+)'), [-5]);
+      expect(matched('t −5', r't ([-−]?\d+)'), [-5]);
+      expect(matched('t-5', r't(-?\d+)'), [-5]);
+      expect(matched('-5', r'(\d+)'), [
+        5,
+      ], reason: 'the capture does not hold the minus');
+      expect(matched('x-5', r'-\d+'), [-5]);
+      expect(matched('-0', r'-\d+').single.isNegative, isFalse);
+      expect(matched('kg-5', r'kg-\d+'), [
+        5,
+      ], reason: 'inside the capture the minus follows a letter');
+      expect(matched('3-5 reps', r'\d-\d reps'), [3]);
+    });
+
+    test('a pattern reads a leading mark as the line writes it', () {
+      List<double> matched(String line, String pattern) =>
+          valuesOf(readOne('13.12.2026 $line', patterned(pattern)));
+      expect(matched('t .5', r't ([.,]?\d+)'), [0.5]);
+      expect(matched('t -.5', r't (-?[.,]?\d+)'), [-0.5]);
+      expect(matched('t .5', r't \.(\d+)'), [5]);
+      expect(matched('92.5kg', r'(\.\d+)kg'), [
+        5,
+      ], reason: 'the decimals of a number, not a number of its own');
+    });
+
+    test('a signed value obeys the dates and the bound as any other', () {
+      expect(
+        valuesOf(readOne('13.12.2026 -5kg (06.12.2026: -7kg)', labelled('kg'))),
+        [-5],
+      );
+      expect(
+        valuesOf(readOne('2026-12-13 t', patterned(r'(-\d\d)'))),
+        isEmpty,
+        reason: 'the digits lie inside the date',
+      );
+      expect(
+        valuesOf(readOne('13.12.2026 -5 06.12.2026 -7', patterned(r' (-\d)'))),
+        [-5],
+      );
+      const text = '''
+13.12.2026 -1000000000000000kg
+14.12.2026 -999999999999999kg
+-1000000000000000kg''';
+      for (final series in [labelled('kg'), patterned(r'(-\d+)kg')]) {
+        final read = readOne(text, series);
+        expect(valuesOf(read), [-999999999999999.0], reason: series.mode.name);
+        expect(read.linesWithoutDate, 0, reason: series.mode.name);
+      }
+    });
+
+    test(
+      'a check reads the same lines without a sign and without the mark',
+      () {
+        num? checked(String text) => CheckNumberReader(
+          const CheckNumber(mode: CheckNumberMode.label, key: 'kg'),
+        ).valueOf(text);
+        expect(checked('weight -3 kg'), 3);
+        expect(checked('kg -5'), 5);
+        expect(checked('.5kg'), 5);
+      },
+    );
   });
 
   group('pattern mode', () {

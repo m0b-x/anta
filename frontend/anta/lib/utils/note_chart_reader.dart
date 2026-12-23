@@ -13,6 +13,7 @@ import 'markdown_color_syntax.dart';
 import 'markdown_inline_grammar.dart';
 import 'note_chart_date_format.dart';
 import 'note_chart_dates.dart';
+import 'note_chart_numbers.dart';
 
 /// What one note's text gave one series of a chart
 /// (`docs/note-charts-roadmap.md` §4.4): the readings
@@ -224,12 +225,13 @@ abstract final class NoteChartReader {
   /// [folded] with every date span blanked, so a year is never a weight and
   /// `13.12.2026 92.5kg (06.12.2026: 93.1kg)` does not lend a second day's
   /// digits. Blanks, not a cut: every offset stays the offset of the folded
-  /// line.
+  /// line — and [NoteChartNumbers.dateBlank], which still says a date stood
+  /// there to a minus glued to it.
   static String _withDatesBlanked(String folded, List<NoteChartDate> dates) {
     if (dates.isEmpty) return folded;
     final units = folded.codeUnits.toList(growable: false);
     for (final date in dates) {
-      units.fillRange(date.start, date.end, _blank);
+      units.fillRange(date.start, date.end, NoteChartNumbers.dateBlank);
     }
     return String.fromCharCodes(units);
   }
@@ -486,7 +488,8 @@ final class _SeriesMatcher {
   final ChartSeriesMode mode;
 
   /// Label mode: the folded label and the expression it reads with — the
-  /// checks' own, so a chart and a check read a line alike.
+  /// checks' own over a chart's numbers ([NoteChartNumbers.source]), so a
+  /// chart and a check find a value alike and only the chart signs it.
   final String? label;
   final RegExp? expression;
 
@@ -529,7 +532,10 @@ final class _SeriesMatcher {
     if (label.isEmpty) {
       return _SeriesMatcher._(series.mode, problem: CheckPatternProblem.empty);
     }
-    final expression = CheckNumbers.labelExpression(label);
+    final expression = CheckNumbers.labelExpression(
+      label,
+      number: NoteChartNumbers.source,
+    );
     if (expression == null) {
       return _SeriesMatcher._(
         series.mode,
@@ -616,10 +622,10 @@ final class _SeriesScan {
   /// Label mode on [blanked] — the line with its dates and its hidden spans
   /// gone — where every match is a value (K), not a sum as a check's rule
   /// takes them. A digit run too long to be finite (`num.parse` answers
-  /// infinity for it), or one past [ChartLimits.valueMaxMagnitude], is no
-  /// value in either mode, nor a line without a date: no axis can place it
-  /// honestly, and the checks' parser stays as it is. A value whose digits
-  /// start at or after [secondDate] is dropped (BV).
+  /// infinity for it), or one past [ChartLimits.valueMaxMagnitude] on either
+  /// side of zero, is no value in either mode, nor a line without a date: no
+  /// axis can place it honestly, and the checks' parser stays as it is. A
+  /// value whose digits start at or after [secondDate] is dropped (BV).
   void readLabel(String blanked, int line, int? day, int? secondDate) {
     final expression = _matcher.expression!;
     if (!blanked.contains(_matcher.label!)) return;
@@ -633,7 +639,11 @@ final class _SeriesScan {
           ? match.end - labelFirst.length
           : match.start;
       if (secondDate != null && start >= secondDate) continue;
-      final value = CheckNumbers.parse(digits).toDouble();
+      final value = NoteChartNumbers.read(
+        blanked,
+        start,
+        start + digits.length,
+      ).toDouble();
       if (!_isReading(value)) continue;
       any = true;
       if (day != null) _readings.add((day: day, value: value, line: line));
@@ -671,13 +681,13 @@ final class _SeriesScan {
     var any = false;
     for (final match in scan.matches) {
       final number = _numberOf(program, blanked, match);
-      if (number == null || !_isReading(number.value)) continue;
+      if (number == null) continue;
+      final value = number.value.toDouble();
+      if (!_isReading(value)) continue;
       if (_inDate(dates, number.start, number.end)) continue;
       if (secondDate != null && number.start >= secondDate) continue;
       any = true;
-      if (day != null) {
-        _readings.add((day: day, value: number.value, line: line));
-      }
+      if (day != null) _readings.add((day: day, value: value, line: line));
     }
     _account(any, day);
   }
@@ -694,7 +704,7 @@ final class _SeriesScan {
 
   /// A match's value and where its digits lie: the first capture group that
   /// took part and holds a number (the checks' rule), else the whole match.
-  static ({int start, int end, double value})? _numberOf(
+  static ({int start, int end, num value})? _numberOf(
     CheckPatternProgram program,
     String text,
     CheckPatternMatch match,
@@ -703,21 +713,11 @@ final class _SeriesScan {
       final from = match.startOf(group);
       final to = match.endOf(group);
       if (from < 0 || to < from) continue;
-      final found = _number.firstMatch(text.substring(from, to));
-      if (found != null) return _spanOf(found, from);
+      final found = NoteChartNumbers.firstIn(text, from, to);
+      if (found != null) return found;
     }
-    final whole = _number.firstMatch(text.substring(match.start, match.end));
-    return whole == null ? null : _spanOf(whole, match.start);
+    return NoteChartNumbers.firstIn(text, match.start, match.end);
   }
-
-  static ({int start, int end, double value}) _spanOf(
-    RegExpMatch match,
-    int offset,
-  ) => (
-    start: offset + match.start,
-    end: offset + match.end,
-    value: CheckNumbers.parse(match.group(0)!).toDouble(),
-  );
 
   static bool _inDate(List<NoteChartDate> dates, int start, int end) {
     for (final date in dates) {
@@ -725,8 +725,4 @@ final class _SeriesScan {
     }
     return false;
   }
-
-  /// The number grammar as label mode compiles it — the published source, so
-  /// a chart and a check read `92.500` the same (U).
-  static final RegExp _number = RegExp(CheckNumbers.numberSource);
 }

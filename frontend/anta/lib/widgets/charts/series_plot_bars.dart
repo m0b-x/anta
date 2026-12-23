@@ -25,9 +25,10 @@ final class SeriesPlotBars extends SeriesPlotMarks {
     super.goalY,
   }) : super._();
 
-  /// The measured bars, one rounded rectangle each from the baseline up; in
-  /// the dense form, the columns' outline to fill — or, of several series,
-  /// the line through them ([stroked]).
+  /// The measured bars, one rounded rectangle each from the baseline up, or
+  /// down for a value below zero (L62); in the dense form, the columns'
+  /// outline to fill — or, of several series, the line through them
+  /// ([stroked]).
   final Path bars;
 
   /// Whether [bars] is the dense form (DD).
@@ -52,8 +53,8 @@ final class SeriesPlotBars extends SeriesPlotMarks {
   final Float32List laterRects;
 
   /// The dense form's columns, x and y in turn — a column's centre and its
-  /// highest value — and its later columns' (with the last measured column
-  /// first where there is one); the average's vertices.
+  /// value farthest from zero — and its later columns' (with the last
+  /// measured column first where there is one); the average's vertices.
   final Float32List vertices;
   final Float32List laterVertices;
   final Float32List averageVertices;
@@ -213,8 +214,10 @@ SeriesPlotBars _barsOf(
       final value = data.values[i];
       // A zero has no length to stand; the baseline's snapped centre is no
       // test of it, since it may stand half a pixel off zero's y.
-      if (!value.isFinite || !(value > 0)) continue;
-      final top = math.min(geometry.yOf(value), zeroY);
+      if (!value.isFinite || value == 0) continue;
+      final y = geometry.yOf(value);
+      final top = value > 0 ? math.min(y, zeroY) : zeroY;
+      final bottom = value > 0 ? zeroY : math.max(y, zeroY);
       final left = geometry.snap(
         geometry.xOf(data.days[i]) -
             group / 2 +
@@ -225,23 +228,27 @@ SeriesPlotBars _barsOf(
         final corner = Radius.circular(
           math.min(
             ChartMetrics.barCornerRadius,
-            math.min(width / 2, zeroY - top),
+            math.min(width / 2, bottom - top),
           ),
         );
+        final above = value > 0 ? corner : Radius.zero;
+        final below = value > 0 ? Radius.zero : corner;
         bars.addRRect(
           RRect.fromLTRBAndCorners(
             left,
             top,
             right,
-            zeroY,
-            topLeft: corner,
-            topRight: corner,
+            bottom,
+            topLeft: above,
+            topRight: above,
+            bottomLeft: below,
+            bottomRight: below,
           ),
         );
-        barRects.addAll([left, top, right, zeroY]);
+        barRects.addAll([left, top, right, bottom]);
       } else {
-        _laterBar(later, left, top, right, zeroY);
-        laterRects.addAll([left, top, right, zeroY]);
+        _laterBar(later, left, value > 0 ? top : bottom, right, zeroY);
+        laterRects.addAll([left, top, right, bottom]);
       }
     }
   } else {
@@ -283,23 +290,26 @@ SeriesPlotBars _barsOf(
   );
 }
 
-/// A later bar's dashed outline (L63): inset by half the stroke so its
-/// outer edge is the bar's, no bottom edge — the baseline closes it — and
-/// the dash phase starting on the baseline at the leading side. Narrower
-/// than [ChartMetrics.laterBarMinHollow], one dashed stroke up its centre.
-void _laterBar(Path into, double left, double top, double right, double zeroY) {
+/// A later bar's dashed outline (L63), from the baseline to its [far] end
+/// on either side of it: inset by half the stroke so its outer edge is the
+/// bar's, no edge on the baseline — which closes it — and the dash phase
+/// starting there at the leading side. Narrower than
+/// [ChartMetrics.laterBarMinHollow], one dashed stroke along its centre.
+void _laterBar(Path into, double left, double far, double right, double zeroY) {
   const half = ChartMetrics.laterBarStroke / 2;
   if (right - left < ChartMetrics.laterBarMinHollow) {
     final x = left + (right - left) / 2;
     _dashAlong(
       into,
-      [x, zeroY, x, top],
+      [x, zeroY, x, far],
       ChartMetrics.bridgeDash,
       ChartMetrics.bridgeDashGap,
     );
     return;
   }
-  final inner = math.min(top + half, zeroY);
+  final inner = far <= zeroY
+      ? math.min(far + half, zeroY)
+      : math.max(far - half, zeroY);
   _dashAlong(
     into,
     [
@@ -318,11 +328,12 @@ void _laterBar(Path into, double left, double top, double right, double zeroY) {
 }
 
 /// The dense form (DD, L67): per plot column — one logical pixel — the
-/// highest value of the days whose slot centre falls in it, one walk of the
-/// window. One series fills its columns from the baseline as one outline
-/// per run; an empty column between two filled ones takes the lower of
-/// their heights, so a missing day never shows as a seam that comes and
-/// goes with where it lands. Several draw a line through the columns' tops.
+/// value farthest from zero (L62) of the days whose slot centre falls in it,
+/// one walk of the window. One series fills its columns from the baseline as
+/// one outline per run; an empty column between two filled ones takes the
+/// lower of their heights, so a missing day never shows as a seam that comes
+/// and goes with where it lands — or none between two on either side of
+/// zero. Several draw a line through the columns' values.
 /// Both break where the series is split (L4). The later columns are the
 /// later line's (L68), from the last measured column on.
 void _denseOf(
@@ -342,6 +353,7 @@ void _denseOf(
   int? runEnd;
   double? previousX;
   double? previousY;
+  double? previousValue;
   int? previousDay;
 
   void column(int column, double value, int firstDay, int lastDay) {
@@ -354,8 +366,12 @@ void _denseOf(
     if (filled) {
       if (runEnd != null && !splits) {
         if (runEnd! < column) {
-          // y grows downwards: the lower height is the larger y.
-          final bridge = math.max(previousY!, y);
+          final before = previousValue!;
+          final bridge = before.sign * value.sign < 0
+              ? zeroY
+              : value.abs() < before.abs()
+              ? y
+              : previousY!;
           into
             ..lineTo(runEnd!.toDouble(), bridge)
             ..lineTo(column.toDouble(), bridge);
@@ -382,6 +398,7 @@ void _denseOf(
     }
     previousX = x;
     previousY = y;
+    previousValue = value;
     previousDay = lastDay;
     vertices.addAll([x, y]);
   }
@@ -416,8 +433,8 @@ void _denseOf(
 }
 
 /// Walks `data[from, to)` once and hands [emit] each plot column that holds
-/// a finite value: the column, its highest value, and its first and last
-/// day.
+/// a finite value: the column, its value farthest from zero (the earliest of
+/// two as far), and its first and last day.
 void _columns(
   SeriesPlotGeometry geometry,
   ChartSeriesData data,
@@ -426,7 +443,7 @@ void _columns(
   void Function(int column, double value, int firstDay, int lastDay) emit,
 ) {
   int? current;
-  var highest = 0.0;
+  var farthest = 0.0;
   var firstDay = 0;
   var lastDay = 0;
   for (var i = from; i < to; i++) {
@@ -435,16 +452,16 @@ void _columns(
     final day = data.days[i];
     final column = geometry.xOf(day).floor();
     if (column != current) {
-      if (current != null) emit(current, highest, firstDay, lastDay);
+      if (current != null) emit(current, farthest, firstDay, lastDay);
       current = column;
-      highest = value;
+      farthest = value;
       firstDay = day;
-    } else if (value > highest) {
-      highest = value;
+    } else if (value.abs() > farthest.abs()) {
+      farthest = value;
     }
     lastDay = day;
   }
-  if (current != null) emit(current, highest, firstDay, lastDay);
+  if (current != null) emit(current, farthest, firstDay, lastDay);
 }
 
 /// The 7-day average over daily bars (DB): through the slot centres of the

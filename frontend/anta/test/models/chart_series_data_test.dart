@@ -822,6 +822,22 @@ void main() {
       expect(facts.goalDistance, 4.5);
     });
 
+    test('on both sides of zero and wholly below it', () {
+      final days = [for (var d = 14; d <= 16; d++) dayOf(2026, 12, d)];
+      final mixed = custom(dataOf(days, [4, -6, -1]), week, goal: -3);
+      expect(mixed.low, -6);
+      expect(mixed.high, 4);
+      expect(mixed.change, -5);
+      expect(mixed.average, -1);
+      expect(mixed.goalDistance, -2);
+      final below = custom(dataOf(days, [-7, -2, -3]), week, goal: 0);
+      expect(below.low, -7);
+      expect(below.high, -2);
+      expect(below.change, 4);
+      expect(below.average, -4);
+      expect(below.goalDistance, 3);
+    });
+
     test('with many values read only the window, its latest its last', () {
       final data = dataOf(
         [

@@ -199,6 +199,106 @@ void main() {
       expect(fit.lo, lessThan(-0.5));
     });
 
+    group('below zero (EA)', () {
+      SeriesAxisFit fitOf(
+        List<double> values, {
+        double? goal,
+        bool fromZero = false,
+      }) => SeriesAxisFit.of(
+        [
+          plain(
+            [for (var d = 0; d < values.length; d++) d],
+            values,
+            goal: goal,
+          ),
+        ],
+        startDay: 0,
+        endDay: 9,
+        average: false,
+        fromZero: fromZero,
+      );
+
+      test('values all below zero mirror the same ones above it: the axis '
+          'stops at zero at the top', () {
+        for (final values in [
+          [0.1],
+          [0.1, 1.5],
+          [0.2, 9.0],
+          [0.0, 5.0],
+        ]) {
+          final above = fitOf(values);
+          final below = fitOf([for (final v in values) -v]);
+          expect(above.lo, 0, reason: '$values');
+          expect(below.hi, 0, reason: '$values');
+          expect(below.lo, closeTo(-above.hi, 1e-9), reason: '$values');
+          expect(below.ticks, [
+            for (final t in above.ticks.reversed) closeTo(-t, 1e-9),
+          ], reason: '$values');
+        }
+      });
+
+      test('values far below zero stay as far from it as they were', () {
+        final fit = fitOf([-92.5, -90]);
+        expect(fit.hi, lessThan(-85));
+        expect(fit.ticks.length, greaterThanOrEqualTo(3));
+      });
+
+      test('a goal above zero in reach takes the axis over it', () {
+        final fit = fitOf([-3, -1], goal: 0.5);
+        expect(fit.goals, [SeriesGoalPlace.inReach]);
+        expect(fit.hi, greaterThan(0.5));
+      });
+
+      test('a goal below zero in reach of values below it is on the axis', () {
+        final fit = fitOf([-3, -1], goal: -4);
+        expect(fit.goals, [SeriesGoalPlace.inReach]);
+        expect(fit.lo, lessThan(-4));
+        expect(fit.hi, inInclusiveRange(-1, 0));
+        final geometry = geometryOf(
+          [
+            plain([0, 1], [-3, -1], goal: -4),
+          ],
+          startDay: 0,
+          endDay: 9,
+        );
+        expect(
+          geometry.lines.single.goalY,
+          closeTo(geometry.yOf(-4), 1),
+          reason: 'and its dashed line is drawn',
+        );
+      });
+
+      test('values on both sides keep zero a line', () {
+        for (final values in [
+          [-3.0, 5.0],
+          [-0.1, 92.5],
+          [-1184.0, 20.0],
+        ]) {
+          for (final fromZero in [false, true]) {
+            final fit = fitOf(values, fromZero: fromZero);
+            expect(fit.ticks, contains(0), reason: '$values');
+            expect(fit.lo, lessThan(values.first), reason: '$values');
+            expect(fit.hi, greaterThan(values.last), reason: '$values');
+          }
+        }
+      });
+
+      test('values all zero keep a span, zero at its foot', () {
+        for (final values in [
+          [0.0],
+          [0.0, 0.0],
+          [-0.0, 0.0],
+        ]) {
+          for (final fromZero in [false, true]) {
+            final fit = fitOf(values, fromZero: fromZero);
+            expect(fit.lo, 0);
+            expect(fit.hi, greaterThan(0));
+            expect(fit.ticks.length, greaterThanOrEqualTo(3));
+          }
+        }
+      });
+    });
+
     test('values a hundredth apart or less get lines a hundredth apart, each '
         'printing its own number', () {
       for (final values in [
@@ -1692,6 +1792,175 @@ void main() {
           );
         }
       }
+    });
+
+    group('below zero (L62)', () {
+      final months = slotDays(yearFrom, yearTo, ChartBucket.month);
+      SeriesPlotGeometry monthly(List<SeriesPlotSeries> series) => slotted(
+        series,
+        startDay: yearFrom,
+        endDay: yearTo,
+        bucket: ChartBucket.month,
+      );
+      double zeroOf(SeriesPlotGeometry geometry) =>
+          geometry.baseline!.getBounds().center.dy;
+
+      test('a bar hangs from the baseline to its value, its far end rounded '
+          'and the end on the baseline square', () {
+        final geometry = monthly([
+          plain(months.sublist(0, 3), [-40, 25, -10]),
+        ]);
+        final bars = barsOf(geometry);
+        final rects = bars.barRects;
+        final zero = zeroOf(geometry);
+        expect(rects.length ~/ 4, 3);
+        for (final (at, value) in [(0, -40.0), (2, -10.0)]) {
+          expect(rects[at * 4 + 1], closeTo(zero, 1e-4));
+          expect(rects[at * 4 + 3], closeTo(geometry.yOf(value), 1e-4));
+        }
+        expect(rects[5], closeTo(geometry.yOf(25), 1e-4));
+        expect(rects[7], closeTo(zero, 1e-4));
+
+        const hair = 0.2;
+        bool inked(int at, {required bool far, required bool hanging}) {
+          final y = far == hanging ? rects[at * 4 + 3] : rects[at * 4 + 1];
+          return bars.bars.contains(
+            Offset(rects[at * 4] + hair, y + (far == hanging ? -hair : hair)),
+          );
+        }
+
+        for (final (at, hanging) in [(0, true), (1, false)]) {
+          expect(inked(at, far: true, hanging: hanging), isFalse);
+          expect(inked(at, far: false, hanging: hanging), isTrue);
+        }
+      });
+
+      test('a chart wholly below zero hangs from the plot\'s top', () {
+        final geometry = monthly([
+          plain(months.sublist(0, 3), [-40, -25, -10]),
+        ]);
+        expect(geometry.fit.hi, 0);
+        expect(
+          geometry.yOf(0),
+          ChartMetrics.plotInsetTop,
+          reason: 'zero is the top of the box',
+        );
+        final rects = barsOf(geometry).barRects;
+        for (var at = 0; at < 3; at++) {
+          expect(rects[at * 4 + 1], closeTo(zeroOf(geometry), 1e-4));
+          expect(rects[at * 4 + 3], greaterThan(rects[at * 4 + 1]));
+        }
+      });
+
+      test('grouped bars keep their places on either side of zero', () {
+        final geometry = monthly([
+          plain(months.sublist(0, 2), [-40, 30]),
+          plain(months.sublist(0, 2), [20, -10]),
+        ]);
+        final first = barsOf(geometry).barRects;
+        final second = barsOf(geometry, 1).barRects;
+        final zero = zeroOf(geometry);
+        for (var at = 0; at < 2; at++) {
+          expect(
+            second[at * 4],
+            closeTo(first[at * 4 + 2] + ChartMetrics.barInnerGap, 1.0),
+          );
+        }
+        expect(first[3], greaterThan(zero));
+        expect(second[3], closeTo(zero, 1e-4));
+        expect(first[7], closeTo(zero, 1e-4));
+        expect(second[7], greaterThan(zero));
+      });
+
+      test('a later bar\'s outline hangs from the baseline too', () {
+        final geometry = monthly([
+          SeriesPlotSeries(
+            data: chartSeriesOf(months.sublist(0, 3), [
+              40,
+              30,
+              -20,
+            ], laterFrom: 2),
+          ),
+        ]);
+        final bars = barsOf(geometry);
+        final zero = zeroOf(geometry);
+        expect(bars.laterRects.length ~/ 4, 1);
+        expect(bars.laterRects[1], closeTo(zero, 1e-4));
+        expect(bars.laterRects[3], closeTo(geometry.yOf(-20), 1e-4));
+        final bounds = bars.later.getBounds();
+        expect(bounds.top, closeTo(zero, 1e-4));
+        expect(
+          bounds.bottom,
+          closeTo(geometry.yOf(-20) - ChartMetrics.laterBarStroke / 2, 1e-4),
+        );
+      });
+
+      test('the dense form keeps a column\'s value farthest from zero', () {
+        // Two days a column: 3 beside -5, then 6 beside -2, and so on.
+        final all = [for (var d = 399; d >= 0; d--) chartToday - d];
+        const values = [3.0, -5.0, 6.0, -2.0];
+        SeriesPlotGeometry denseOf(int count) => slotted(
+          [
+            for (var s = 0; s < count; s++)
+              plain(all, [
+                for (var i = 0; i < all.length; i++) values[i % values.length],
+              ]),
+          ],
+          startDay: all.first,
+          endDay: all.last,
+          width: insets + all.length / 2,
+        );
+        for (final count in [1, 2]) {
+          final geometry = denseOf(count);
+          final bars = barsOf(geometry);
+          expect(bars.dense, isTrue);
+          expect(bars.stroked, count > 1);
+          expect(ysOf(bars.vertices).toSet(), {
+            for (final value in [-5.0, 6.0])
+              Float32List.fromList([geometry.yOf(value)]).single,
+          }, reason: '$count series');
+        }
+      });
+
+      test('the dense fill hangs below zero, and an empty column between two '
+          'sides of it stays empty', () {
+        final all = [for (var d = 365; d >= 0; d--) chartToday - d];
+        // Below zero before day 100 and above it from day 101 on; days 50,
+        // 100 and 150 hold nothing.
+        final kept = [
+          for (var i = 0; i < all.length; i++)
+            if (i != 50 && i != 100 && i != 150) i,
+        ];
+        double valueAt(int i) => i < 100
+            ? i == 49
+                  ? -4.0
+                  : -6.0
+            : 5.0;
+        final geometry = slotted(
+          [
+            plain(
+              [for (final i in kept) all[i]],
+              [for (final i in kept) valueAt(i)],
+            ),
+          ],
+          startDay: all.first,
+          endDay: all.last,
+          width: insets + all.length,
+        );
+        final fill = barsOf(geometry).bars;
+        bool inked(int i, double value, double nudge) => fill.contains(
+          Offset(geometry.xOf(all[i]), geometry.yOf(value) + nudge),
+        );
+        expect(inked(10, -6, -1), isTrue);
+        expect(inked(10, -6, 1), isFalse);
+        expect(inked(10, 0, -3), isFalse, reason: 'nothing rises');
+        expect(inked(50, -4, -1), isTrue, reason: 'the lower neighbour');
+        expect(inked(50, -4, 1), isFalse);
+        expect(inked(100, 0, 3), isFalse);
+        expect(inked(100, 0, -3), isFalse);
+        expect(inked(150, 5, 1), isTrue);
+        expect(inked(150, 5, -1), isFalse);
+      });
     });
 
     group('later bars (L63)', () {

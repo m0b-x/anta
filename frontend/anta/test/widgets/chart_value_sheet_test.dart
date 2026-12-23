@@ -297,6 +297,14 @@ void main() {
         ('92.5', 92.5),
         ('92.500', 92500),
         ('85', 85),
+        ('.5', 0.5),
+        (',500', 0.5),
+        ('-5', -5),
+        ('−5', -5),
+        ('-92,5', -92.5),
+        ('-10,000', -10000),
+        ('-.5', -0.5),
+        ('-0', 0),
         ('', null),
       ]) {
         final outcome = await open(tester, preview: _FakePreview());
@@ -309,16 +317,19 @@ void main() {
       }
     });
 
-    testWidgets('refuses a minus and a letter, stops at its length, and '
-        'holds Done while it reads as no number', (tester) async {
+    testWidgets('takes a minus only in front and refuses a letter, stops at '
+        'its length, and holds Done while it reads as no number', (
+      tester,
+    ) async {
       final outcome = await open(tester, preview: _FakePreview());
       final goal = controllerOf(tester, SemanticsIds.chartValueGoal);
-      await type(tester, SemanticsIds.chartValueGoal, '12.5');
       await type(tester, SemanticsIds.chartValueGoal, '-12.5');
-      await type(tester, SemanticsIds.chartValueGoal, '12a');
-      expect(goal.text, '12.5');
+      for (final refused in ['--5', '5-', '1-2', '- 5', '–5', '12a']) {
+        await type(tester, SemanticsIds.chartValueGoal, refused);
+        expect(goal.text, '-12.5', reason: refused);
+      }
 
-      for (final unread in ['92,', '1,2,3', '.']) {
+      for (final unread in ['92,', '1,2,3', '.', '-', '-.', '..5']) {
         await type(tester, SemanticsIds.chartValueGoal, unread);
         expect(goal.text, unread);
         expect(doneEnabled(tester), isFalse, reason: unread);
@@ -342,6 +353,24 @@ void main() {
         preview: _FakePreview(),
       );
       expect(controllerOf(tester, SemanticsIds.chartValueGoal).text, '92,5');
+    });
+
+    testWidgets('a goal below zero reopens as text that reads back as it, in '
+        'every language', (tester) async {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final outcome = await open(
+          tester,
+          initial: const ChartSeries(name: 'Change', key: 'kg', goal: -1250.5),
+          locale: locale,
+          preview: _FakePreview(),
+        );
+        final shown = controllerOf(tester, SemanticsIds.chartValueGoal).text;
+        // Typed anew, so the field is read and not the stored goal kept.
+        await type(tester, SemanticsIds.chartValueGoal, '');
+        await type(tester, SemanticsIds.chartValueGoal, '${shown}0');
+        await done(tester);
+        expect(outcome.result!.goal, -1250.5, reason: '$locale: $shown');
+      }
     });
   });
 

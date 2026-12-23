@@ -129,6 +129,9 @@ final class SeriesAxisFit {
     // Nothing drawn is below zero, so the axis does not go there either: a
     // first weigh-in of 0.1 would otherwise stand over a line named "−0.5".
     final floored = lo >= 0;
+    // Nor above it where nothing drawn is (EA). Not both: values that are
+    // all zero still need a span, and take the floor's.
+    final capped = !floored && hi <= 0;
     if (_isFlat(lo, hi)) {
       final centre = lo / 2 + hi / 2;
       lo = centre - span / 2;
@@ -138,6 +141,7 @@ final class SeriesAxisFit {
     lo -= pad;
     hi += pad;
     if (floored && lo < 0) lo = 0;
+    if (capped && hi > 0) hi = 0;
     if (!lo.isFinite || !hi.isFinite || !(hi - lo).isFinite) return null;
 
     // The smallest round step that leaves at most four lines inside — and
@@ -170,12 +174,12 @@ final class SeriesAxisFit {
       if (last - first + 1 <= ChartMetrics.gridLinesMax) break;
     }
     // Too few lines inside: the nearer side widens until a third and the
-    // pad fit.
+    // pad fit — never the side that stops at zero.
     final size = valueOf(1, step);
     while (last - first + 1 < ChartMetrics.gridLinesMin) {
       final up = (last + 1) * size + pad - hi;
       final down = lo - ((first - 1) * size - pad);
-      if (up <= down || floored && first <= 0) {
+      if (!(capped && last >= 0) && (up <= down || floored && first <= 0)) {
         hi += up;
         last++;
       } else {
@@ -184,6 +188,7 @@ final class SeriesAxisFit {
       }
     }
     if (floored && lo < 0) lo = 0;
+    if (capped && hi > 0) hi = 0;
     if (!lo.isFinite || !hi.isFinite) return null;
     // An in-reach goal's own value is no gridline: its dashed line and its
     // flagged label stand there.
