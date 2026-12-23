@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../services/folder_search_service.dart';
 import '../utils/note_chart_date_format.dart';
 import '../utils/note_chart_dates.dart';
+
+part 'saved_chart_codec.dart';
 
 /// What a chart draws. Every enum of this file is stored by name: the names
 /// are frozen and values are only ever appended
@@ -136,7 +138,7 @@ sealed class ChartSource extends Equatable {
 /// Notes read line by line, in [noteIds] order — which is also the order a
 /// day's values are folded in (§4.5).
 final class NotesChartSource extends ChartSource {
-  /// At most [ChartMetrics.maxNotes], each read once. Empty is a readable
+  /// At most [ChartLimits.maxNotes], each read once. Empty is a readable
   /// chart whose page asks for a note.
   final List<String> noteIds;
 
@@ -194,7 +196,7 @@ final class ChartSeries extends Equatable {
   /// Phrases a line is left out of this series by (§11, BW): a line that
   /// holds one, case and accents folded, gives this series no value and
   /// still dates the lines under it and feeds the other series. Trimmed, no
-  /// empties, at most [ChartMetrics.maxSkipPhrases].
+  /// empties, at most [ChartLimits.maxSkipPhrases].
   final List<String> skip;
 
   /// The series' entries this build does not read ([SavedChart.unread]).
@@ -204,7 +206,7 @@ final class ChartSeries extends Equatable {
   /// of one chart need share a colour. A decoded slot outside the palette is
   /// taken modulo it rather than refused — a newer build's fifth colour is
   /// only a look.
-  static const int colourSlots = ChartMetrics.maxSeries;
+  static const int colourSlots = ChartLimits.maxSeries;
 
   const ChartSeries({
     this.name = '',
@@ -295,7 +297,7 @@ class SavedChart extends Equatable {
   /// week or a month is written at `v` 2 ([writtenVersion]).
   final ChartBucket bucket;
 
-  /// One to [ChartMetrics.maxSeries]; empty only on an unreadable row.
+  /// One to [ChartLimits.maxSeries]; empty only on an unreadable row.
   final List<ChartSeries> series;
 
   /// Display position: appended on create.
@@ -470,45 +472,6 @@ class SavedChart extends Equatable {
     );
   }
 
-  static const String _v = 'v';
-  static const String _kind = 'kind';
-  static const String _source = 'source';
-  static const String _type = 'type';
-  static const String _notesType = 'notes';
-  static const String _ids = 'ids';
-  static const String _dates = 'dates';
-
-  /// Read and never written (BZ): a chart saved before `dates` that read
-  /// month first reads as `MM/dd/yyyy`.
-  static const String _monthFirst = 'monthFirst';
-  static const String _monthFirstFormat = 'MM/dd/yyyy';
-  static const String _range = 'range';
-
-  /// A custom range's days, as `yyyy-MM-dd` (CC): an epoch day would be
-  /// unreadable in a backup. Written only beside `"range":"custom"`, and
-  /// kept as stored beside a kept `range` (DN): that range's own.
-  static const String _from = 'from';
-  static const String _to = 'to';
-
-  /// A kept `range` and the `from` and `to` kept beside it: one unit, kept
-  /// and written together (DN).
-  static const Set<String> _rangeKeys = {_range, _from, _to};
-  static const String _average = 'average';
-
-  /// Written only for [ChartLater.alike] and [ChartLater.hidden] (CS).
-  static const String _later = 'later';
-
-  /// Written only for [ChartBucket.week] and [ChartBucket.month] (DE).
-  static const String _bucket = 'bucket';
-  static const String _series = 'series';
-  static const String _name = 'name';
-  static const String _mode = 'mode';
-  static const String _key = 'key';
-  static const String _fold = 'fold';
-  static const String _goal = 'goal';
-  static const String _colour = 'colour';
-  static const String _skip = 'skip';
-
   /// The stored blob (§4.1): everything but the row's own columns. A
   /// whole-number goal is written as an int so `85` never reads back as
   /// `85.0` on another platform; a goal that is not set, or one that is not
@@ -526,50 +489,13 @@ class SavedChart extends Equatable {
   /// unreadable, which lists the row as made by a newer version, and in a
   /// release that is a better answer than a crash on a save. The user's
   /// limits are held by the sheet that edits a chart.
-  String encodePayload() {
-    if (!isReadable) {
-      throw StateError('chart $id was made by a newer version');
-    }
-    assert(
-      series.isNotEmpty && series.length <= ChartMetrics.maxSeries,
-      '${series.length} series',
-    );
-    assert(switch (source) {
-      NotesChartSource(:final noteIds) =>
-        noteIds.toSet().length <= ChartMetrics.maxNotes,
-    }, 'too many notes');
-    final keepsRange =
-        unread.containsKey(_range) && range == defaultRange && span == null;
-    return jsonEncode({
-      _v: writtenVersion,
-      _kind: kind.name,
-      _source: _encodeSource(source),
-      if (keepsRange) ...{
-        for (final key in _rangeKeys)
-          if (unread.containsKey(key)) key: unread[key],
-      } else
-        ...encodeRange(range, span),
-      _average: average,
-      if (later != ChartLater.apart) _later: later.name,
-      if (bucket != ChartBucket.day) _bucket: bucket.name,
-      _series: [for (final one in series) _encodeSeries(one)],
-      for (final MapEntry(:key, :value) in unread.entries)
-        if (!_rangeKeys.contains(key) &&
-            (key != _later || later == ChartLater.apart))
-          key: value,
-    });
-  }
+  String encodePayload() => _encodePayload(this);
 
   /// The `range` entry and, beside a [span], its `from` and `to`, in the
   /// order [encodePayload] writes them: one spelling for a chart's payload
   /// and for anything else that keeps a range of it (`ChartViewMemory`).
-  static Map<String, Object> encodeRange(ChartRange range, ChartSpan? span) => {
-    _range: range.name,
-    if (span case final span?) ...{
-      _from: _dayText(span.firstDay),
-      _to: _dayText(span.lastDay),
-    },
-  };
+  static Map<String, Object> encodeRange(ChartRange range, ChartSpan? span) =>
+      _encodeRange(range, span);
 
   /// [encodeRange]'s entries read back strictly: null for an unknown or
   /// absent `range` and for a `custom` one without a window it can draw,
@@ -577,59 +503,7 @@ class SavedChart extends Equatable {
   /// beside a preset is ignored, as there.
   static ({ChartRange range, ChartSpan? span})? decodeRange(
     Map<Object?, Object?> json,
-  ) {
-    final raw = json[_range];
-    if (raw == ChartRange.custom.name) {
-      final first = _decodeDay(json[_from]);
-      final last = _decodeDay(json[_to]);
-      if (first == null || last == null || first > last) return null;
-      return (
-        range: ChartRange.custom,
-        span: ChartSpan(firstDay: first, lastDay: last),
-      );
-    }
-    for (final value in ChartRange.presets) {
-      if (value.name == raw) return (range: value, span: null);
-    }
-    return null;
-  }
-
-  static String _dayText(int day) {
-    final date = DateTime.fromMillisecondsSinceEpoch(
-      day * Duration.millisecondsPerDay,
-      isUtc: true,
-    );
-    return '${date.year.toString().padLeft(4, '0')}-'
-        '${date.month.toString().padLeft(2, '0')}-'
-        '${date.day.toString().padLeft(2, '0')}';
-  }
-
-  static Map<String, Object?> _encodeSource(ChartSource source) =>
-      switch (source) {
-        NotesChartSource(:final noteIds, :final dates, :final unread) => {
-          _type: _notesType,
-          _ids: noteIds,
-          _dates: ?dates,
-          ...unread,
-        },
-      };
-
-  static Map<String, Object?> _encodeSeries(ChartSeries series) => {
-    _name: series.name,
-    _mode: series.mode.name,
-    _key: series.key,
-    _fold: series.fold.name,
-    if (series.goal case final goal? when goal.isFinite)
-      _goal: _wholeAsInt(goal),
-    _colour: series.colour % ChartSeries.colourSlots,
-    if (series.skip.isNotEmpty) _skip: series.skip,
-    ...series.unread,
-  };
-
-  static num _wholeAsInt(num value) =>
-      value is double && value.isFinite && value == value.truncateToDouble()
-      ? value.toInt()
-      : value;
+  ) => _decodeKnownRange(json);
 
   /// Reads [encodePayload]'s output and **never throws**, so one bad blob
   /// cannot hide the other charts.
@@ -651,8 +525,8 @@ class SavedChart extends Equatable {
   ///   [isReadable] false, never read or written back, deletable. So are a
   ///   `v` outside `1..payloadVersion`, an unknown `kind` or source `type`,
   ///   an `ids` entry that is not a string, more than
-  ///   [ChartMetrics.maxNotes] of them, no series or more than
-  ///   [ChartMetrics.maxSeries], a `goal` that is not a finite number, a
+  ///   [ChartLimits.maxNotes] of them, no series or more than
+  ///   [ChartLimits.maxSeries], a `goal` that is not a finite number, a
   ///   `dates` that is not a format this build compiles (BZ), and a `bucket`
   ///   that is no name this build knows — it is the definition, not a view
   ///   (DE): daily values drawn in its place would be another chart. §4.1's
@@ -666,7 +540,7 @@ class SavedChart extends Equatable {
   ///   other (CC) — with no [span]; a `from` or `to` beside a preset is
   ///   ignored; a `skip` that is no list reads as none, and its
   ///   entries that are no string or blank are dropped, past
-  ///   [ChartMetrics.maxSkipPhrases] too; `average`, `later`, an older
+  ///   [ChartLimits.maxSkipPhrases] too; `average`, `later`, an older
   ///   `monthFirst`, a series' `name` and its `colour` are views, so a
   ///   damaged one of those — `later` no string or a name this build does
   ///   not know — falls back to
@@ -689,271 +563,13 @@ class SavedChart extends Equatable {
     required String payload,
     int sortOrder = 0,
     required DateTime createdAt,
-  }) {
-    try {
-      final json = jsonDecode(payload);
-      if (json is! Map) throw const _Unreadable('not an object');
-      final v = json[_v];
-      if (v is! int || v < 1 || v > payloadVersion) {
-        throw _Unreadable('version $v');
-      }
-      final rawSeries = json[_series];
-      if (rawSeries is! List ||
-          rawSeries.isEmpty ||
-          rawSeries.length > ChartMetrics.maxSeries) {
-        throw const _Unreadable('series');
-      }
-      final (range, span) = _decodeRange(json);
-      final storedRange = json[_range];
-      final keepsRange =
-          storedRange is String &&
-          !ChartRange.values.any((e) => e.name == storedRange);
-      return SavedChart(
-        id: id,
-        name: name,
-        kind: _enum(ChartKind.values, json[_kind]),
-        source: _decodeSource(json[_source]),
-        range: range,
-        span: span,
-        average: _viewOnly<bool>(json[_average], false),
-        later: _viewEnum(ChartLater.values, json[_later], ChartLater.apart),
-        bucket: json[_bucket] == null
-            ? ChartBucket.day
-            : _enum(ChartBucket.values, json[_bucket]),
-        series: List.unmodifiable(rawSeries.map(_decodeSeries)),
-        sortOrder: sortOrder,
-        createdAt: createdAt,
-        unread: _unreadOf(
-          json,
-          _chartKeys,
-          (key, value) => switch (key) {
-            _later =>
-              value is String && !ChartLater.values.any((e) => e.name == value),
-            _range || _from || _to => keepsRange,
-            _ => false,
-          },
-        ),
-      );
-    } catch (e, st) {
-      debugPrint('[SavedChart] Unreadable payload of $id: $e\n$st');
-      return SavedChart(
-        id: id,
-        name: name,
-        sortOrder: sortOrder,
-        createdAt: createdAt,
-        isReadable: false,
-      );
-    }
-  }
-
-  static ChartSource _decodeSource(Object? raw) {
-    if (raw is! Map) throw const _Unreadable('source');
-    final type = raw[_type];
-    if (type != _notesType) throw _Unreadable('source type $type');
-    final rawIds = raw[_ids] ?? const [];
-    if (rawIds is! List) throw const _Unreadable('ids');
-    final ids = <String>{};
-    for (final id in rawIds) {
-      if (id is! String) throw _Unreadable('note $id');
-      if (id.isNotEmpty) ids.add(id);
-    }
-    if (ids.length > ChartMetrics.maxNotes) {
-      throw _Unreadable('${ids.length} notes');
-    }
-    return NotesChartSource(
-      noteIds: List.unmodifiable(ids),
-      dates: _decodeDates(raw),
-      unread: _unreadOf(raw, _sourceKeys),
-    );
-  }
-
-  /// The keys each level of the payload reads; any other is kept (DN).
-  static const Set<String> _chartKeys = {
-    _v,
-    _kind,
-    _source,
-    _range,
-    _from,
-    _to,
-    _average,
-    _later,
-    _bucket,
-    _series,
-  };
-  static const Set<String> _sourceKeys = {_type, _ids, _dates, _monthFirst};
-  static const Set<String> _seriesKeys = {
-    _name,
-    _mode,
-    _key,
-    _fold,
-    _goal,
-    _colour,
-    _skip,
-  };
-
-  /// [raw]'s entries whose key is not in [reads], and those [keepsRead]
-  /// keeps of the ones that are, in stored order, each frozen whole
-  /// ([_frozen]) so equality and the hash cannot move under a chart.
-  static Map<String, Object?> _unreadOf(
-    Map<Object?, Object?> raw,
-    Set<String> reads, [
-    bool Function(String key, Object? value)? keepsRead,
-  ]) {
-    final unread = <String, Object?>{};
-    for (final MapEntry(:key, :value) in raw.entries) {
-      if (key is! String) continue;
-      if (reads.contains(key) && !(keepsRead?.call(key, value) ?? false)) {
-        continue;
-      }
-      final frozen = _frozen(value);
-      if (!identical(frozen, _unwritable)) unread[key] = frozen;
-    }
-    return unread.isEmpty ? const {} : Map.unmodifiable(unread);
-  }
-
-  /// What [_frozen] answers for a value `jsonEncode` would refuse.
-  static const Object _unwritable = Object();
-
-  /// [value] with every map and list in it unmodifiable, or [_unwritable]
-  /// when it holds a double that is not finite at any depth.
-  static Object? _frozen(Object? value) {
-    switch (value) {
-      case double() when !value.isFinite:
-        return _unwritable;
-      case Map():
-        final frozen = <String, Object?>{};
-        for (final MapEntry(:key, value: entry) in value.entries) {
-          final kept = _frozen(entry);
-          if (identical(kept, _unwritable)) return _unwritable;
-          frozen['$key'] = kept;
-        }
-        return Map<String, Object?>.unmodifiable(frozen);
-      case List():
-        final frozen = <Object?>[];
-        for (final entry in value) {
-          final kept = _frozen(entry);
-          if (identical(kept, _unwritable)) return _unwritable;
-          frozen.add(kept);
-        }
-        return List<Object?>.unmodifiable(frozen);
-      default:
-        return value;
-    }
-  }
-
-  /// A format this build cannot read makes the chart unreadable, never "Any
-  /// date" (BZ): its points would move to other days without a word. With
-  /// no `dates`, a chart saved before them reads as it did.
-  ///
-  /// A format is held as it compiles, so ` dd.MM.yyyy ` is the premade
-  /// `dd.MM.yyyy` and the Dates sheet ticks it.
-  static String? _decodeDates(Map<Object?, Object?> raw) {
-    final dates = raw[_dates];
-    if (dates == null) {
-      return _viewOnly<bool>(raw[_monthFirst], false)
-          ? _monthFirstFormat
-          : null;
-    }
-    if (dates is! String) throw const _Unreadable('dates');
-    final format = NoteChartDateFormat.compile(dates).format;
-    if (format == null) throw _Unreadable('dates $dates');
-    return format.source;
-  }
-
-  /// [raw] as a series' phrases (BW): no list reads as none, and an entry
-  /// that is no string, or blank, is dropped — a phrase only narrows what a
-  /// series reads, so a damaged one costs itself and not the chart. A phrase
-  /// that repeats an earlier one, folded as the reader folds it, is dropped
-  /// too: it would take a place under the cap and leave nothing more out.
-  static List<String> _decodeSkip(Object? raw) {
-    if (raw is! List) return const [];
-    final phrases = <String>[];
-    final folded = <String>{};
-    for (final entry in raw) {
-      if (entry is! String) continue;
-      final phrase = entry.trim();
-      if (phrase.isEmpty) continue;
-      if (!folded.add(normalizeForSearch(phrase))) continue;
-      phrases.add(phrase);
-      if (phrases.length == ChartMetrics.maxSkipPhrases) break;
-    }
-    return phrases.isEmpty ? const [] : List.unmodifiable(phrases);
-  }
-
-  static ChartSeries _decodeSeries(Object? raw) {
-    if (raw is! Map) throw const _Unreadable('a series');
-    final key = raw[_key];
-    if (key is! String) throw const _Unreadable('a series key');
-    final goal = raw[_goal];
-    if (goal != null && (goal is! num || !goal.isFinite)) {
-      throw _Unreadable('goal $goal');
-    }
-    return ChartSeries(
-      name: _viewOnly<String>(raw[_name], ''),
-      mode: _enum(ChartSeriesMode.values, raw[_mode]),
-      key: key,
-      fold: _enum(ChartFold.values, raw[_fold]),
-      goal: goal as num?,
-      colour: _viewOnly<int>(raw[_colour], 0) % ChartSeries.colourSlots,
-      skip: _decodeSkip(raw[_skip]),
-      unread: _unreadOf(raw, _seriesKeys),
-    );
-  }
-
-  /// An unknown or absent range is no fault of the row's: it is where the
-  /// chart opens, and the setup sheet writes a known one the next time the
-  /// chart is saved — a chip on the page only changes the view. A custom
-  /// range without a window it can draw is the same: a range, never a fault.
-  static (ChartRange, ChartSpan?) _decodeRange(Map<Object?, Object?> json) {
-    final decoded = decodeRange(json);
-    if (decoded == null) return (defaultRange, null);
-    return (decoded.range, decoded.span);
-  }
-
-  /// Exactly four, two and two ASCII digits: `2026-1-5` is not a day this
-  /// build wrote, and a looser reading could take a typo for another date.
-  static final RegExp _dayPattern = RegExp(
-    r'^([0-9]{4})-([0-9]{2})-([0-9]{2})$',
+  }) => _chartFromRow(
+    id: id,
+    name: name,
+    payload: payload,
+    sortOrder: sortOrder,
+    createdAt: createdAt,
   );
-
-  /// [raw]'s epoch day, or null where it is not a real calendar day of the
-  /// reader's years.
-  static int? _decodeDay(Object? raw) {
-    if (raw is! String) return null;
-    final match = _dayPattern.firstMatch(raw);
-    if (match == null) return null;
-    final year = int.parse(match.group(1)!);
-    final month = int.parse(match.group(2)!);
-    final day = int.parse(match.group(3)!);
-    if (year < NoteChartDates.minYear || year > NoteChartDates.maxYear) {
-      return null;
-    }
-    if (month < DateTime.january || month > DateTime.december) return null;
-    // `DateTime.utc(y, m + 1, 0)` is the last day of month `m`.
-    if (day < 1 || day > DateTime.utc(year, month + 1, 0).day) return null;
-    return _epochDayOf(year, month, day);
-  }
-
-  static T _enum<T extends Enum>(List<T> values, Object? raw) {
-    for (final value in values) {
-      if (value.name == raw) return value;
-    }
-    throw _Unreadable('enum $raw');
-  }
-
-  /// [raw] when it has type [T], else [fallback]: for a field that is only a
-  /// look, which §4.1's closed list never refuses a chart over — a damaged
-  /// one costs its own default and nothing else.
-  static T _viewOnly<T>(Object? raw, T fallback) => raw is T ? raw : fallback;
-
-  /// [_viewOnly] for an enum stored by name: an unknown name — a later
-  /// build's fourth choice — is a view this build does not have, not a fault.
-  static T _viewEnum<T extends Enum>(List<T> values, Object? raw, T fallback) {
-    for (final value in values) {
-      if (value.name == raw) return value;
-    }
-    return fallback;
-  }
 
   @override
   List<Object?> get props => [
@@ -971,14 +587,4 @@ class SavedChart extends Equatable {
     createdAt,
     unread,
   ];
-}
-
-/// Why [SavedChart.fromRow] gave up; caught there, never thrown out.
-class _Unreadable implements Exception {
-  final String what;
-
-  const _Unreadable(this.what);
-
-  @override
-  String toString() => 'unreadable: $what';
 }

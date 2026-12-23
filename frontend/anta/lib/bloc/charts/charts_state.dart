@@ -27,7 +27,7 @@ final class ChartsFailed extends ChartsState {
 final class ChartsReady extends ChartsState {
   final List<SavedChart> charts;
 
-  /// The store holds `ChartMetrics.maxCharts`: the bar's + is disabled.
+  /// The store holds `ChartLimits.maxCharts`: the bar's + is disabled.
   final bool full;
 
   const ChartsReady({required this.charts, required this.full});

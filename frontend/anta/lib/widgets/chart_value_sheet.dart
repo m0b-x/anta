@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/calendar_check_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/saved_list_name.dart';
@@ -620,8 +621,8 @@ final TextInputFormatter _goalFormatter = TextInputFormatter.withFunction(
 final RegExp _goalShape = RegExp(r'^[\d.,]*$');
 
 /// Refuses a change to the leave-out phrases that would leave more of them
-/// than [ChartMetrics.maxSkipPhrases], one past
-/// [ChartMetrics.skipPhraseMaxLength], or more than
+/// than [ChartLimits.maxSkipPhrases], one past
+/// [ChartLimits.skipPhraseMaxLength], or more than
 /// [ChartMetrics.skipFieldMaxLength] characters (L40): refused whole as
 /// typed, so nothing is cut at Done without the person seeing it — and the
 /// field's own length limit, which would cut a long paste, never has to.
@@ -634,10 +635,10 @@ final TextInputFormatter _skipFormatter = TextInputFormatter.withFunction((
   for (final part in newValue.text.split(',')) {
     final phrase = part.trim();
     if (phrase.isEmpty) continue;
-    if (phrase.length > ChartMetrics.skipPhraseMaxLength) return oldValue;
+    if (phrase.length > ChartLimits.skipPhraseMaxLength) return oldValue;
     phrases++;
   }
-  return phrases > ChartMetrics.maxSkipPhrases ? oldValue : newValue;
+  return phrases > ChartLimits.maxSkipPhrases ? oldValue : newValue;
 });
 
 /// Found in your notes (L25): five reading rows and a count slot of two
@@ -707,7 +708,7 @@ class _PreviewBox extends StatelessWidget {
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < ChartMetrics.previewRows; i++)
+        for (var i = 0; i < ChartLimits.previewRows; i++)
           SizedBox(
             height: rowHeight,
             child: i < readings.length

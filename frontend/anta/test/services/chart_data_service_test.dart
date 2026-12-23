@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_constants.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/chart_data.dart';
@@ -15,7 +15,6 @@ import 'package:anta/models/item_label.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/chart_data_service.dart';
-import 'package:anta/services/chart_read_pass.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 
@@ -647,7 +646,7 @@ before breakfast: 93.4kg
 
     test('texts totalling the threshold go off the UI isolate', () async {
       final filler = 'a line of prose\n' * 4500;
-      expect(filler.length, greaterThan(ChartMetrics.isolateThresholdChars));
+      expect(filler.length, greaterThan(ChartLimits.isolateThresholdChars));
       final noteId = await seedNote('13.12.2026 92.5kg\n$filler');
       final seams = recorder();
       final data = await build(
@@ -660,7 +659,7 @@ before breakfast: 93.4kg
 
     test('several notes totalling the threshold go off together', () async {
       final filler = 'a line of prose\n' * 1000;
-      expect(filler.length, lessThan(ChartMetrics.isolateThresholdChars));
+      expect(filler.length, lessThan(ChartLimits.isolateThresholdChars));
       final notes = [
         for (var i = 0; i < 5; i++)
           await seedNote('13.12.2026 9$i.0kg\n$filler'),
@@ -759,7 +758,7 @@ before breakfast: 93.4kg
       var ticks = 0;
       // Every look at the clock is a slice past the budget.
       final seams = recorder(
-        elapsed: () => ChartMetrics.readSliceBudget * ++ticks,
+        elapsed: () => ChartLimits.readSliceBudget * ++ticks,
       );
       final data = await build(scheduler: seams.scheduler).read(chartOf(notes));
 
@@ -779,9 +778,9 @@ before breakfast: 93.4kg
           '0$i.11.2026 8$i.5kg ${'a line of prose ' * 800}',
       ];
       final text = lines.join('\n');
-      expect(text.length, lessThan(ChartMetrics.isolateThresholdChars));
+      expect(text.length, lessThan(ChartLimits.isolateThresholdChars));
       for (final line in lines) {
-        expect(line.length, greaterThan(ChartMetrics.readSliceChars));
+        expect(line.length, greaterThan(ChartLimits.readSliceChars));
       }
       final noteId = await seedNote(text);
       final chart = chartOf(
@@ -795,7 +794,7 @@ before breakfast: 93.4kg
 
       var ticks = 0;
       final seams = recorder(
-        elapsed: () => ChartMetrics.readSliceBudget * ++ticks,
+        elapsed: () => ChartLimits.readSliceBudget * ++ticks,
       );
       final sliced = await build(scheduler: seams.scheduler).read(chart);
 

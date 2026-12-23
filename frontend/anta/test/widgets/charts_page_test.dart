@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/saved_list_name.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -375,12 +375,11 @@ void main() {
     expect(addButton(tester).tooltip, en.chartNew);
 
     await relist(robot, [
-      for (var i = 0; i < ChartMetrics.maxCharts; i++)
-        weightChart(id: 'full$i'),
+      for (var i = 0; i < ChartLimits.maxCharts; i++) weightChart(id: 'full$i'),
     ]);
 
     expect(addButton(tester).onPressed, isNull);
-    expect(addButton(tester).tooltip, en.chartNewFull(ChartMetrics.maxCharts));
+    expect(addButton(tester).tooltip, en.chartNewFull(ChartLimits.maxCharts));
     expect(tester.getRect(robot.byId(SemanticsIds.chartsAdd)), rect);
   });
 

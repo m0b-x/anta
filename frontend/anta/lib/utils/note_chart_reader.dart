@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../constants/calendar_check_metrics.dart';
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../models/chart_note_readings.dart';
 import '../models/saved_chart.dart';
 import '../services/folder_search_service.dart';
@@ -616,7 +616,7 @@ final class _SeriesScan {
   /// Label mode on [blanked] — the line with its dates and its hidden spans
   /// gone — where every match is a value (K), not a sum as a check's rule
   /// takes them. A digit run too long to be finite (`num.parse` answers
-  /// infinity for it), or one past [ChartMetrics.valueMaxMagnitude], is no
+  /// infinity for it), or one past [ChartLimits.valueMaxMagnitude], is no
   /// value in either mode, nor a line without a date: no axis can place it
   /// honestly, and the checks' parser stays as it is. A value whose digits
   /// start at or after [secondDate] is dropped (BV).
@@ -646,7 +646,7 @@ final class _SeriesScan {
   }
 
   static bool _isReading(double value) =>
-      value.abs() < ChartMetrics.valueMaxMagnitude;
+      value.abs() < ChartLimits.valueMaxMagnitude;
 
   /// Pattern mode on [blanked] — the line with its hidden spans gone but its
   /// dates in place, so a pattern may anchor on the date — dropping a value

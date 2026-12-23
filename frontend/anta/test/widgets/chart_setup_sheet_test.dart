@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -385,11 +386,11 @@ void main() {
 
     testWidgets('a note\'s long title is cut to the name\'s limit by whole '
         'characters, and leaving still asks nothing', (tester) async {
-      final title = '${'a' * (ChartMetrics.nameMaxLength - 1)}👍🏽 log';
+      final title = '${'a' * (ChartLimits.nameMaxLength - 1)}👍🏽 log';
       final outcome = await open(tester, fromNote: (id: 'a', title: title));
       final name = nameField(tester).controller.text;
-      expect(name.characters.length, ChartMetrics.nameMaxLength);
-      expect(name, '${'a' * (ChartMetrics.nameMaxLength - 1)}👍🏽');
+      expect(name.characters.length, ChartLimits.nameMaxLength);
+      expect(name, '${'a' * (ChartLimits.nameMaxLength - 1)}👍🏽');
 
       await tap(tester, byId(SemanticsIds.chartSetupClose));
       expect(find.byType(AlertDialog), findsNothing);
@@ -612,14 +613,14 @@ void main() {
       );
     });
 
-    testWidgets('Add note is disabled in place at ${ChartMetrics.maxNotes}, '
-        'Add value at ${ChartMetrics.maxSeries}', (tester) async {
+    testWidgets('Add note is disabled in place at ${ChartLimits.maxNotes}, '
+        'Add value at ${ChartLimits.maxSeries}', (tester) async {
       final full = _stored.copyWith(
         source: NotesChartSource(
-          noteIds: [for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i'],
+          noteIds: [for (var i = 0; i < ChartLimits.maxNotes; i++) 'n$i'],
         ),
         series: [
-          for (var i = 0; i < ChartMetrics.maxSeries; i++)
+          for (var i = 0; i < ChartLimits.maxSeries; i++)
             ChartSeries(name: 'V$i', key: 'k$i', colour: i),
         ],
       );

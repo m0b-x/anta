@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/saved_list_name.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
@@ -646,7 +646,7 @@ void main() {
       payloadWith({
         'source': {
           'type': 'notes',
-          'ids': [for (var i = 0; i <= ChartMetrics.maxNotes; i++) 'n$i'],
+          'ids': [for (var i = 0; i <= ChartLimits.maxNotes; i++) 'n$i'],
         },
       }),
     );
@@ -656,7 +656,7 @@ void main() {
       'more series than the limit',
       payloadWith({
         'series': [
-          for (var i = 0; i <= ChartMetrics.maxSeries; i++)
+          for (var i = 0; i <= ChartLimits.maxSeries; i++)
             {'mode': 'label', 'key': 'kg', 'fold': 'last'},
         ],
       }),
@@ -684,13 +684,13 @@ void main() {
       final chart = decode(
         payloadWith({
           'series': [
-            for (var i = 0; i < ChartMetrics.maxSeries; i++)
+            for (var i = 0; i < ChartLimits.maxSeries; i++)
               {'mode': 'label', 'key': 'kg', 'fold': 'last'},
           ],
         }),
       );
       expect(chart.isReadable, isTrue);
-      expect(chart.series, hasLength(ChartMetrics.maxSeries));
+      expect(chart.series, hasLength(ChartLimits.maxSeries));
     });
 
     test('exactly the notes limit is read', () {
@@ -698,14 +698,14 @@ void main() {
         payloadWith({
           'source': {
             'type': 'notes',
-            'ids': [for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i'],
+            'ids': [for (var i = 0; i < ChartLimits.maxNotes; i++) 'n$i'],
           },
         }),
       );
       expect(chart.isReadable, isTrue);
       expect(
         (chart.source as NotesChartSource).noteIds,
-        hasLength(ChartMetrics.maxNotes),
+        hasLength(ChartLimits.maxNotes),
       );
     });
   });
@@ -790,17 +790,14 @@ void main() {
         payloadWith({
           'source': {
             'type': 'notes',
-            'ids': [
-              for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i',
-              'n0',
-            ],
+            'ids': [for (var i = 0; i < ChartLimits.maxNotes; i++) 'n$i', 'n0'],
           },
         }),
       );
       expect(chart.isReadable, isTrue);
       expect(
         (chart.source as NotesChartSource).noteIds,
-        hasLength(ChartMetrics.maxNotes),
+        hasLength(ChartLimits.maxNotes),
       );
     });
 
@@ -932,14 +929,14 @@ void main() {
             '   ',
             7,
             null,
-            for (var i = 0; i < ChartMetrics.maxSkipPhrases; i++) 'p$i',
+            for (var i = 0; i < ChartLimits.maxSkipPhrases; i++) 'p$i',
           ],
         }),
       );
       expect(chart.isReadable, isTrue);
       expect(chart.series.single.skip, [
         'goal',
-        for (var i = 0; i < ChartMetrics.maxSkipPhrases - 1; i++) 'p$i',
+        for (var i = 0; i < ChartLimits.maxSkipPhrases - 1; i++) 'p$i',
       ]);
     });
 
@@ -963,14 +960,14 @@ void main() {
             'goal',
             ' wärm ',
             'WARM',
-            for (var i = 0; i < ChartMetrics.maxSkipPhrases - 2; i++) 'p$i',
+            for (var i = 0; i < ChartLimits.maxSkipPhrases - 2; i++) 'p$i',
           ],
         }),
       );
       expect(chart.series.single.skip, [
         'warm',
         'goal',
-        for (var i = 0; i < ChartMetrics.maxSkipPhrases - 2; i++) 'p$i',
+        for (var i = 0; i < ChartLimits.maxSkipPhrases - 2; i++) 'p$i',
       ]);
       expect(roundTrip(chart), chart);
     });
@@ -1026,7 +1023,7 @@ void main() {
         full
             .copyWith(
               series: [
-                for (var i = 0; i <= ChartMetrics.maxSeries; i++)
+                for (var i = 0; i <= ChartLimits.maxSeries; i++)
                   const ChartSeries(key: 'kg'),
               ],
             )
@@ -1041,7 +1038,7 @@ void main() {
             .copyWith(
               source: NotesChartSource(
                 noteIds: [
-                  for (var i = 0; i <= ChartMetrics.maxNotes; i++) 'n$i',
+                  for (var i = 0; i <= ChartLimits.maxNotes; i++) 'n$i',
                 ],
               ),
             )
@@ -1053,7 +1050,7 @@ void main() {
             .copyWith(
               source: NotesChartSource(
                 noteIds: [
-                  for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i',
+                  for (var i = 0; i < ChartLimits.maxNotes; i++) 'n$i',
                   'n0',
                 ],
               ),
@@ -1594,17 +1591,17 @@ void main() {
 
   group('the limits', () {
     test('a format, the phrases and a phrase (§11.2)', () {
-      expect(ChartMetrics.dateFormatMaxLength, 24);
-      expect(ChartMetrics.maxSkipPhrases, 8);
-      expect(ChartMetrics.skipPhraseMaxLength, 32);
+      expect(ChartLimits.dateFormatMaxLength, 24);
+      expect(ChartLimits.maxSkipPhrases, 8);
+      expect(ChartLimits.skipPhraseMaxLength, 32);
     });
 
     test('a name is as long as a saved list\'s', () {
-      expect(ChartMetrics.nameMaxLength, kSavedListNameMaxLength);
+      expect(ChartLimits.nameMaxLength, kSavedListNameMaxLength);
     });
 
     test('the palette holds one slot per series', () {
-      expect(ChartSeries.colourSlots, ChartMetrics.maxSeries);
+      expect(ChartSeries.colourSlots, ChartLimits.maxSeries);
     });
   });
 }

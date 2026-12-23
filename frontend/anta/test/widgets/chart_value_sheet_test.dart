@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -766,7 +767,7 @@ void main() {
         reason: 'an empty ninth is no phrase',
       );
 
-      final long = 'x' * ChartMetrics.skipPhraseMaxLength;
+      final long = 'x' * ChartLimits.skipPhraseMaxLength;
       await type(tester, SemanticsIds.chartValueSkip, long);
       expect(skip(tester).text, long);
       await type(tester, SemanticsIds.chartValueSkip, '${long}y');
@@ -780,8 +781,8 @@ void main() {
       await type(tester, SemanticsIds.chartValueSkip, 'goal');
       // Eight phrases of 32, each allowed, spaced past the field's 270.
       final paste = [
-        for (var i = 0; i < ChartMetrics.maxSkipPhrases; i++)
-          String.fromCharCode(0x61 + i) * ChartMetrics.skipPhraseMaxLength,
+        for (var i = 0; i < ChartLimits.maxSkipPhrases; i++)
+          String.fromCharCode(0x61 + i) * ChartLimits.skipPhraseMaxLength,
       ].join(',   ');
       expect(paste.length, greaterThan(ChartMetrics.skipFieldMaxLength));
       await type(tester, SemanticsIds.chartValueSkip, paste);

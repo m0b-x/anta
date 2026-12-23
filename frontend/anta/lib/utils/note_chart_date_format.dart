@@ -1,4 +1,4 @@
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import 'note_chart_dates.dart';
 
 /// Why a chart's date format is not read (`docs/note-charts-roadmap.md` §11,
@@ -66,7 +66,7 @@ final class NoteChartDateFormat {
     if (text.isEmpty) {
       return (format: null, problem: NoteChartDateProblem.empty);
     }
-    if (text.length > ChartMetrics.dateFormatMaxLength) {
+    if (text.length > ChartLimits.dateFormatMaxLength) {
       return (format: null, problem: NoteChartDateProblem.tooLong);
     }
     final parts = <_Part>[];

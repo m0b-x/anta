@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
 import '../constants/app_constants.dart';
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../database/database.dart';
 import '../database/database_lifecycle.dart';
 import '../models/chart_data.dart';
@@ -17,12 +18,12 @@ import '../models/chart_series_data.dart';
 import '../models/saved_chart.dart';
 import '../repositories/note_repository.dart';
 import '../utils/calendar_check_pattern.dart';
+import '../utils/lru_cache.dart';
 import '../utils/note_chart_date_format.dart';
 import '../utils/note_chart_reader.dart';
-import 'chart_read_pass.dart';
 import 'settings_service.dart';
 
-export 'chart_read_pass.dart' show ChartReadScheduler;
+part 'chart_read_pass.dart';
 
 /// The one door between a saved chart and its numbers
 /// (`docs/note-charts-roadmap.md` §4.6): it switches on the chart's source
@@ -82,22 +83,17 @@ class ChartDataService {
   /// How many note texts this isolate scanned, so a suite can pin a path
   /// that must not read a note — the list (N), a launch, a save
   /// (`BodyCut.cutCount`'s trick). The read pass's count and the date
-  /// counts' together.
+  /// counts' together; a note scanned for several values at once is one.
   @visibleForTesting
-  static int get noteReads => ChartReadPass.noteReads;
-
-  @visibleForTesting
-  static set noteReads(int value) => ChartReadPass.noteReads = value;
+  static int noteReads = 0;
 
   /// How many heavy passes or counts the runner refused, each read on this
-  /// isolate instead ([ChartReadPass.isolateFallbacks]); the suite pins it
-  /// at zero.
+  /// isolate instead. Never above zero on a sound build: a closure that
+  /// captures more than its inputs cannot be sent, and the suite pins this
+  /// at zero so such a regression fails the gate rather than costing a
+  /// frame.
   @visibleForTesting
-  static int get isolateFallbacks => ChartReadPass.isolateFallbacks;
-
-  @visibleForTesting
-  static set isolateFallbacks(int value) =>
-      ChartReadPass.isolateFallbacks = value;
+  static int isolateFallbacks = 0;
 
   static Future<ChartDataService> getInstance() async {
     final existing = _instance;
@@ -375,7 +371,7 @@ class ChartDataService {
     // The rows and their count keep to the days up to today (CN); the later
     // ones are the count line's "after today".
     final measured = reading.data.laterFrom;
-    final oldest = math.max(0, measured - ChartMetrics.previewRows);
+    final oldest = math.max(0, measured - ChartLimits.previewRows);
     return ChartPreviewFound(
       readings: List.unmodifiable([
         for (var i = measured - 1; i >= oldest; i--)
@@ -568,7 +564,7 @@ class ChartDataService {
     noteReads += texts.length;
     final chars = texts.fold<int>(0, (sum, text) => sum + text.length);
     List<List<int>>? perNote;
-    if (chars >= ChartMetrics.isolateThresholdChars) {
+    if (chars >= ChartLimits.isolateThresholdChars) {
       try {
         perNote = await _countOffThread(_scheduler.run, texts);
       } catch (e, st) {
@@ -599,7 +595,7 @@ class ChartDataService {
   });
 
   /// [texts] counted on this isolate, a turn given back every
-  /// [ChartMetrics.readSliceBudget], as the read pass's sliced read does.
+  /// [ChartLimits.readSliceBudget], as the read pass's sliced read does.
   Future<List<List<int>>> _countSliced(List<String> texts) async {
     final formats = _premadeFormats();
     final counts = <List<int>>[];
@@ -608,7 +604,7 @@ class ChartDataService {
       counts.add(NoteChartReader.countDates(texts[at], formats));
       final last = at == texts.length - 1;
       if (!last &&
-          _scheduler.elapsed() - since >= ChartMetrics.readSliceBudget) {
+          _scheduler.elapsed() - since >= ChartLimits.readSliceBudget) {
         await _scheduler.betweenSlices();
         since = _scheduler.elapsed();
       }

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/controllers/chart_setup_flow.dart';
 import 'package:anta/controllers/note_chart_door.dart';
@@ -221,7 +221,7 @@ void main() {
 
       expect(setup.opened, isEmpty);
       expect(pushed, isEmpty);
-      expect(find.text(l10n.chartNewFull(ChartMetrics.maxCharts)), findsOne);
+      expect(find.text(l10n.chartNewFull(ChartLimits.maxCharts)), findsOne);
       expectClosed();
     });
   });
@@ -321,7 +321,7 @@ void main() {
         ),
       );
       expect(tile.enabled, isFalse);
-      expect(find.text(l10n.chartNewFull(ChartMetrics.maxCharts)), findsOne);
+      expect(find.text(l10n.chartNewFull(ChartLimits.maxCharts)), findsOne);
     });
 
     testWidgets('dismissed, it opens nothing', (tester) async {

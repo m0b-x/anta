@@ -483,7 +483,7 @@ void _averageOf(
         xs[k] = geometry.xOf(data.days[i]);
         ys[k] = geometry.yOf(data.average[i]);
       }
-      final run = SeriesPlotGeometry._vertices(xs, ys);
+      final run = _vertices(xs, ys);
       into.moveTo(run[0], run[1]);
       for (var k = 2; k < run.length; k += 2) {
         into.lineTo(run[k], run[k + 1]);

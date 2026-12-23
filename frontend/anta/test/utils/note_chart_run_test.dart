@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_check_metrics.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/utils/calendar_check_pattern.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
@@ -109,7 +109,7 @@ void main() {
       ].join('\n'),
     };
     for (final MapEntry(key: name, value: body) in texts.entries) {
-      for (final step in [1, 100, ChartMetrics.readSliceChars]) {
+      for (final step in [1, 100, ChartLimits.readSliceChars]) {
         test('$name, $step characters a step, answers the whole read', () {
           final scan = NoteChartReader.prepare(series);
           final run = NoteChartReader.start(scan, noteId: 'note-1', text: body);

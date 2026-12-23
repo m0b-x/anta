@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 
 import '../../constants/calendar_check_metrics.dart';
+import '../../constants/chart_limits.dart';
 import '../../constants/chart_metrics.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/chart_series_data.dart';
@@ -417,7 +418,7 @@ String chartDateProblemText(
 ) => switch (problem) {
   NoteChartDateProblem.empty => l10n.chartDateFormatEmpty,
   NoteChartDateProblem.tooLong => l10n.chartDateFormatTooLong(
-    ChartMetrics.dateFormatMaxLength,
+    ChartLimits.dateFormatMaxLength,
   ),
   NoteChartDateProblem.unknownLetter => l10n.chartDateFormatLetter,
   NoteChartDateProblem.missingDay => l10n.chartDateFormatNoDay,

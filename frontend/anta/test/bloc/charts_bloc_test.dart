@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_data_service.dart';
@@ -46,7 +46,7 @@ class _FakeChartService implements ChartService {
   List<SavedChart> get charts => listed;
 
   @override
-  bool get isFull => listed.length >= ChartMetrics.maxCharts;
+  bool get isFull => listed.length >= ChartLimits.maxCharts;
 
   @override
   Future<SavedChart?> create(SavedChart draft) async {
@@ -177,7 +177,7 @@ void main() {
 
   test('a full store disables the bar\'s +', () async {
     service.listed = [
-      for (var i = 0; i < ChartMetrics.maxCharts; i++) chartOf('c$i'),
+      for (var i = 0; i < ChartLimits.maxCharts; i++) chartOf('c$i'),
     ];
     expect((await open()).full, isTrue);
   });

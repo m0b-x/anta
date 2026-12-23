@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../constants/json_keys.dart';
 import '../database/daos/chart_dao.dart';
 import '../database/database.dart';
@@ -138,7 +138,7 @@ class ChartService {
   /// how it can be deleted (Z).
   List<SavedChart> get charts => _cache;
 
-  bool get isFull => _cache.length >= ChartMetrics.maxCharts;
+  bool get isFull => _cache.length >= ChartLimits.maxCharts;
 
   /// Fires once each time [charts] was re-read and published: after a write
   /// here that wrote ([create], a [save] that wrote, [delete], [reorder],
@@ -225,7 +225,7 @@ class ChartService {
   /// the display order and made now; the draft's own id, position and
   /// creation time are ignored.
   ///
-  /// Returns `null` when the table already holds [ChartMetrics.maxCharts],
+  /// Returns `null` when the table already holds [ChartLimits.maxCharts],
   /// or when [draft] cannot be stored as a payload this build reads back —
   /// refusals the caller reports. What is stored and listed is the
   /// normalised chart ([_normalised]), not the draft.

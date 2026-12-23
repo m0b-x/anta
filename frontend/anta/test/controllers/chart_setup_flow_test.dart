@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/controllers/chart_setup_flow.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -37,7 +37,7 @@ class _FakeChartService implements ChartService {
   List<SavedChart> get charts => listed;
 
   @override
-  bool get isFull => listed.length >= ChartMetrics.maxCharts;
+  bool get isFull => listed.length >= ChartLimits.maxCharts;
 
   @override
   Future<SavedChart?> create(SavedChart draft) async {

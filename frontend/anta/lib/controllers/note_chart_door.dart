@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../bloc/charts/charts_bloc.dart';
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_note_entry.dart';
@@ -149,7 +149,7 @@ class NoteChartDoor {
     if (full) {
       CustomSnackbar.show(
         context,
-        AppLocalizations.of(context)!.chartNewFull(ChartMetrics.maxCharts),
+        AppLocalizations.of(context)!.chartNewFull(ChartLimits.maxCharts),
       );
       return;
     }
@@ -190,7 +190,7 @@ class NoteChartDoor {
           label: l10n.chartNew,
           identifier: SemanticsIds.chartChooserNew,
           enabled: !full,
-          caption: full ? l10n.chartNewFull(ChartMetrics.maxCharts) : null,
+          caption: full ? l10n.chartNewFull(ChartLimits.maxCharts) : null,
           onSelected: () => startNew = true,
         ),
       ],

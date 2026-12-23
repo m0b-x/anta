@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -113,14 +113,14 @@ void main() {
   });
 
   test('create refuses at the cap', () async {
-    for (var i = 0; i < ChartMetrics.maxCharts; i++) {
+    for (var i = 0; i < ChartLimits.maxCharts; i++) {
       await save(weight.copyWith(name: 'Chart $i'));
     }
 
-    expect(ChartMetrics.maxCharts, 50);
+    expect(ChartLimits.maxCharts, 50);
     expect(service.isFull, isTrue);
     expect(await service.create(weight), isNull);
-    expect(service.charts, hasLength(ChartMetrics.maxCharts));
+    expect(service.charts, hasLength(ChartLimits.maxCharts));
   });
 
   test('save writes in place, keeping the position and created_at', () async {

@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -327,7 +328,7 @@ void main() {
     await open(tester, state: readyOf(chart, one, range: ChartRange.all));
 
     final plot = tester.widget<SeriesPlot>(find.byType(SeriesPlot));
-    expect(plot.startDay, chartToday - ChartMetrics.allRangeMinDays);
+    expect(plot.startDay, chartToday - ChartLimits.allRangeMinDays);
     expect(plot.endDay, chartToday);
   });
 

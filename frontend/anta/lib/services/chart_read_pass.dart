@@ -1,14 +1,4 @@
-import 'dart:convert';
-import 'dart:isolate';
-
-import 'package:flutter/foundation.dart';
-
-import '../constants/chart_metrics.dart';
-import '../models/chart_note_readings.dart';
-import '../models/saved_chart.dart';
-import '../utils/lru_cache.dart';
-import '../utils/note_chart_date_format.dart';
-import '../utils/note_chart_reader.dart';
+part of 'chart_data_service.dart';
 
 /// Where a chart's read computes and what it waits on between its slices —
 /// injected so a suite reads inline, with no isolate and no timer
@@ -33,8 +23,8 @@ class ChartReadScheduler {
   }) : elapsed = elapsed ?? _stopwatch();
 
   /// Everything on the calling isolate, in one slice, with no wait: what a
-  /// test reads with, and what `ChartDataService.forTesting` defaults to —
-  /// which, in another library, is why this carries no `@visibleForTesting`.
+  /// test reads with, and what `ChartDataService.forTesting` defaults to.
+  @visibleForTesting
   ChartReadScheduler.inline({Duration Function()? elapsed})
     : run = _runInline,
       betweenSlices = _noWait,
@@ -70,20 +60,7 @@ class ChartReadPass {
   final LruCache<_ReadKey, NoteChartSeriesRead> _readings;
 
   ChartReadPass(this._scheduler)
-    : _readings = LruCache(maxSize: ChartMetrics.readingCacheSize);
-
-  /// How many note texts this isolate scanned, so a suite can pin a path
-  /// that must not read a note; a note scanned for several values at once
-  /// is one. Read through `ChartDataService.noteReads`, which the date
-  /// counts add to — so not `@visibleForTesting` here.
-  static int noteReads = 0;
-
-  /// How many heavy passes the runner refused, each read on this isolate
-  /// instead. Never above zero on a sound build: a closure that captures
-  /// more than its inputs cannot be sent, and the suite pins this at zero
-  /// so such a regression fails the gate rather than costing a frame. Read
-  /// through `ChartDataService.isolateFallbacks`, as [noteReads] is.
-  static int isolateFallbacks = 0;
+    : _readings = LruCache(maxSize: ChartLimits.readingCacheSize);
 
   /// Forgets every reading: a database switch, or a service let go.
   void clear() => _readings.clear();
@@ -96,7 +73,7 @@ class ChartReadPass {
   /// values alone, and a read's passes make at most one hop: all of them
   /// leave the UI isolate in one call where they would hold a frame — when
   /// every text the chart draws from, the remembered ones included, totals
-  /// [ChartMetrics.isolateThresholdChars] (a chart of eight long notes is a
+  /// [ChartLimits.isolateThresholdChars] (a chart of eight long notes is a
   /// chart of eight long notes however many of them are still read), or
   /// when a value any pass reads is a pattern, whose cost no length bounds —
   /// and all of them stay here, sliced, otherwise. A hop per pass would
@@ -191,7 +168,7 @@ class ChartReadPass {
   /// The isolate is handed plain values and builds its expressions inside —
   /// a compiled `RegExp` crosses no port. An isolate that fails falls back
   /// to the sliced read rather than leaving the chart without its numbers;
-  /// [isolateFallbacks] counts that, because reading a long text inline is
+  /// [ChartDataService.isolateFallbacks] counts that, because reading a long text inline is
   /// exactly the stall the hand-off exists to prevent.
   Future<List<List<List<NoteChartSeriesRead>>>> _readPasses(
     List<_Pass> passes,
@@ -199,10 +176,10 @@ class ChartReadPass {
     required int chars,
   }) async {
     for (final pass in passes) {
-      noteReads += pass.texts.length;
+      ChartDataService.noteReads += pass.texts.length;
     }
     final heavy =
-        chars >= ChartMetrics.isolateThresholdChars ||
+        chars >= ChartLimits.isolateThresholdChars ||
         passes.any(
           (pass) =>
               pass.series.any((one) => one.mode == ChartSeriesMode.pattern),
@@ -211,7 +188,7 @@ class ChartReadPass {
       try {
         return await _readOffThread(_scheduler.run, passes, dates);
       } catch (e, st) {
-        isolateFallbacks++;
+        ChartDataService.isolateFallbacks++;
         debugPrint('[ChartReadPass] Isolate read failed: $e\n$st');
       }
     }
@@ -252,9 +229,9 @@ class ChartReadPass {
     return reads;
   }
 
-  /// [passes] read on this isolate, [ChartMetrics.readSliceChars] characters
+  /// [passes] read on this isolate, [ChartLimits.readSliceChars] characters
   /// of whole lines at a time, giving the turn back once
-  /// [ChartMetrics.readSliceBudget] has passed so a chip tapped meanwhile is
+  /// [ChartLimits.readSliceBudget] has passed so a chip tapped meanwhile is
   /// handled within a frame — inside a long note too (§16 DP), never after
   /// the last line of the last note of the last pass.
   Future<List<List<List<NoteChartSeriesRead>>>> _readSliced(
@@ -277,9 +254,9 @@ class ChartReadPass {
           text: one.text,
         );
         while (true) {
-          final done = run.advance(ChartMetrics.readSliceChars);
+          final done = run.advance(ChartLimits.readSliceChars);
           if (done && last) break;
-          if (_scheduler.elapsed() - since >= ChartMetrics.readSliceBudget) {
+          if (_scheduler.elapsed() - since >= ChartLimits.readSliceBudget) {
             await _scheduler.betweenSlices();
             since = _scheduler.elapsed();
           }
