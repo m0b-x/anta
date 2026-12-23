@@ -1524,4 +1524,8 @@ class _FakeViewMemory implements ChartViewMemory {
     forgotten.add(chartId);
     kept = null;
   }
+
+  @override
+  Future<void> sweep(Set<String> liveIds) =>
+      throw UnsupportedError('the store sweeps, never the page');
 }

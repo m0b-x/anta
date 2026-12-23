@@ -218,8 +218,15 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     super.dispose();
   }
 
-  NotesChartSource get _source =>
-      NotesChartSource(noteIds: List.unmodifiable(_noteIds), dates: _dates);
+  /// The source as edited, with what this build does not read in it as it
+  /// opened (DN).
+  NotesChartSource get _source => NotesChartSource(
+    noteIds: List.unmodifiable(_noteIds),
+    dates: _dates,
+    unread: switch (_initialDraft.source) {
+      NotesChartSource(:final unread) => unread,
+    },
+  );
 
   SavedChart _buildDraft() => _initialDraft.copyWith(
     name: _name.text.trim(),

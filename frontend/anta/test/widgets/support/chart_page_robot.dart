@@ -70,7 +70,7 @@ class FakeChartService implements ChartService {
   Future<SavedChart?> create(SavedChart draft) async => null;
 
   @override
-  Future<ChartWriteOutcome> save(SavedChart chart) async {
+  Future<ChartWriteOutcome> save(SavedChart chart, {SavedChart? base}) async {
     if (failWrites) throw StateError('no store');
     listed = [for (final one in listed) one.id == chart.id ? chart : one];
     return ChartWriteOutcome.written;

@@ -2272,6 +2272,9 @@ class _KeptViews implements ChartViewMemory {
 
   @override
   Future<void> forget(String chartId) async => kept = null;
+
+  @override
+  Future<void> sweep(Set<String> liveIds) async {}
 }
 
 /// The reader, counting: how many reads the page's bloc asked for, and the

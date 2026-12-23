@@ -177,6 +177,47 @@ void main() {
     expect(chart.series, hasLength(1), reason: 'the rest of it is restored');
   });
 
+  test('what this build does not read survives a restore whose note ids are '
+      'mapped (§16 DN)', () async {
+    const archived =
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n-5"],'
+        '"tag":"x"},"range":"rolling7","average":true,"later":"faded",'
+        '"series":[{"name":"","mode":"label","key":"weight","fold":"last",'
+        '"colour":0,"unit":"kg"}],"stack":true}';
+
+    await restore(
+      withNotes(
+        {'n-5': 'Newer views'},
+        {
+          'charts': [chartRow(archived)],
+        },
+      ),
+    );
+
+    final chart = (await restoredCharts()).single;
+    final noteId = (await restoredNote('Newer views')).id;
+    final source = chart.source as NotesChartSource;
+    expect(source.noteIds, [noteId]);
+    expect(source.unread, {'tag': 'x'});
+    expect(chart.unread, {
+      'range': 'rolling7',
+      'later': 'faded',
+      'stack': true,
+    });
+    expect(chart.series.single.unread, {'unit': 'kg'});
+    final db = await AppDatabase.getInstance();
+    final stored = await (db.select(
+      db.charts,
+    )..where((t) => t.id.equals('restored'))).getSingle();
+    expect(
+      stored.payload,
+      '{"v":1,"kind":"line","source":{"type":"notes","ids":["$noteId"],'
+      '"tag":"x"},"range":"rolling7","average":true,"series":[{"name":"",'
+      '"mode":"label","key":"weight","fold":"last","colour":0,"unit":"kg"}],'
+      '"later":"faded","stack":true}',
+    );
+  });
+
   test('a payload this build cannot read is imported as it is', () async {
     const future = '{"v":2,"series":[],"ids":["n-4"]}';
 

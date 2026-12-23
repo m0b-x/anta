@@ -136,6 +136,20 @@ class ChartViewMemory {
   /// Opens on.
   Future<void> forget(String chartId) => _settings.deleteValue(_keyOf(chartId));
 
+  /// Drops what is kept for every chart whose id is not in [liveIds] — the
+  /// store's whole list, unreadable charts included — so a chart deleted on
+  /// the other phone, or by a pick whose write landed after its delete, takes
+  /// its row with it (§16 DV).
+  Future<void> sweep(Set<String> liveIds) async {
+    const prefix = SettingsKeys.chartViewPrefix;
+    final keys = await _settings.getKeysWithPrefix(prefix);
+    for (final key in keys) {
+      if (!liveIds.contains(key.substring(prefix.length))) {
+        await _settings.deleteValue(key);
+      }
+    }
+  }
+
   static ({ChartView shown, ChartView over})? _decode(String stored) {
     final Object? json;
     try {

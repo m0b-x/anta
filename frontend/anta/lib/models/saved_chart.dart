@@ -145,7 +145,14 @@ final class NotesChartSource extends ChartSource {
   /// date is read in this chart (BS). Month first is `MM/dd/yyyy`.
   final String? dates;
 
-  const NotesChartSource({this.noteIds = const [], this.dates});
+  /// The source's entries this build does not read ([SavedChart.unread]).
+  final Map<String, Object?> unread;
+
+  const NotesChartSource({
+    this.noteIds = const [],
+    this.dates,
+    this.unread = const {},
+  });
 
   /// [clearDates] sets [dates] back to "Any date", which a null [dates]
   /// cannot say.
@@ -157,11 +164,12 @@ final class NotesChartSource extends ChartSource {
     return NotesChartSource(
       noteIds: noteIds ?? this.noteIds,
       dates: clearDates ? null : (dates ?? this.dates),
+      unread: unread,
     );
   }
 
   @override
-  List<Object?> get props => [noteIds, dates];
+  List<Object?> get props => [noteIds, dates, unread];
 }
 
 /// One line of a chart: what is looked for on a note's line, what a day's
@@ -189,6 +197,9 @@ final class ChartSeries extends Equatable {
   /// empties, at most [ChartMetrics.maxSkipPhrases].
   final List<String> skip;
 
+  /// The series' entries this build does not read ([SavedChart.unread]).
+  final Map<String, Object?> unread;
+
   /// The palette's slots: one per series a chart may hold, so no two series
   /// of one chart need share a colour. A decoded slot outside the palette is
   /// taken modulo it rather than refused — a newer build's fifth colour is
@@ -203,6 +214,7 @@ final class ChartSeries extends Equatable {
     this.goal,
     this.colour = 0,
     this.skip = const [],
+    this.unread = const {},
   });
 
   ChartSeries copyWith({
@@ -223,11 +235,21 @@ final class ChartSeries extends Equatable {
       goal: clearGoal ? null : (goal ?? this.goal),
       colour: colour ?? this.colour,
       skip: skip ?? this.skip,
+      unread: unread,
     );
   }
 
   @override
-  List<Object?> get props => [name, mode, key, fold, goal, colour, skip];
+  List<Object?> get props => [
+    name,
+    mode,
+    key,
+    fold,
+    goal,
+    colour,
+    skip,
+    unread,
+  ];
 }
 
 /// A saved chart over the lines of notes (`docs/note-charts-roadmap.md`
@@ -281,6 +303,17 @@ class SavedChart extends Equatable {
 
   final DateTime createdAt;
 
+  /// The payload's entries this build does not read, in stored order, so a
+  /// save or a restore here writes back what a newer build put there (§16
+  /// DN): an unknown key, and a `later` or a `range` that names a choice
+  /// this build does not have. [encodePayload] writes them after its own
+  /// keys — a `range` in its own place — and only while the field is still
+  /// at the default this build read it as, so a field edited here is written
+  /// as edited. [NotesChartSource.unread] and [ChartSeries.unread] are the
+  /// same at their level. Unmodifiable as decoded; empty for a chart made
+  /// here.
+  final Map<String, Object?> unread;
+
   /// False when [SavedChart.fromRow] could not read the stored payload and
   /// fell back to placeholders. Never stored and not part of equality: it is
   /// how this build read the row. Such a chart is listed as made by a newer
@@ -290,10 +323,11 @@ class SavedChart extends Equatable {
   final bool isReadable;
 
   /// The highest payload version this build reads. A field a later build
-  /// adds bumps it whenever this build would drop the field on a save — a
-  /// series that names its own notes is such a field — so a chart this build
-  /// cannot keep whole it never writes back. A chart is written at the
-  /// lowest version that holds it ([writtenVersion], DE).
+  /// adds bumps it whenever it is part of the definition — a series that
+  /// names its own notes is such a field — so a chart this build would draw
+  /// as another one it never writes back; a field it only keeps ([unread])
+  /// cannot stop it editing the rest. A chart is written at the lowest
+  /// version that holds it ([writtenVersion], DE).
   static const int payloadVersion = 2;
 
   /// The version [encodePayload] writes: 2 for a [bucket] other than a day,
@@ -323,6 +357,7 @@ class SavedChart extends Equatable {
     this.series = const [],
     this.sortOrder = 0,
     required this.createdAt,
+    this.unread = const {},
     this.isReadable = true,
   }) : assert(
          (range == ChartRange.custom) == (span != null),
@@ -366,7 +401,68 @@ class SavedChart extends Equatable {
       series: series ?? this.series,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
+      unread: unread,
       isReadable: isReadable,
+    );
+  }
+
+  /// This chart, a draft its setup sheet opened on [from], landed unit by
+  /// unit on [stored], the chart as the table holds it now (§16 DM, the
+  /// checks' EH): a unit the person left as it opened takes [stored]'s
+  /// value, so an edit pulled from the other phone while the sheet stood
+  /// open is kept, and a unit they changed is this draft's. Both sides
+  /// changed one unit: this draft's, the edit made last. The units are the
+  /// name, the kind, the notes, the date format, Opens on ([range] and
+  /// [span] together), [average], [later], [bucket] and the values as one
+  /// list — a value has no identity to match by, and the stored list may
+  /// have been cut or reordered.
+  ///
+  /// The id, position, creation time and what this build does not read are
+  /// [stored]'s: [unread] less a kept `later` when [later] was changed here
+  /// and less a kept `range` when Opens on was, so the edit is what is
+  /// written. Each value carries its own.
+  ///
+  /// Every field is named here, edited or kept, through the constructor and
+  /// never a `copyWith`: a field the model gains must be put on one side,
+  /// or the count in `saved_chart_test.dart` fails.
+  SavedChart landOn(SavedChart stored, {required SavedChart from}) {
+    final keepsOpens = range == from.range && span == from.span;
+    final keepsLater = later == from.later;
+    return SavedChart(
+      id: stored.id,
+      name: name == from.name ? stored.name : name,
+      kind: kind == from.kind ? stored.kind : kind,
+      source: switch ((source, from.source, stored.source)) {
+        (
+          final NotesChartSource mine,
+          final NotesChartSource opened,
+          final NotesChartSource kept,
+        ) =>
+          NotesChartSource(
+            noteIds: listEquals(mine.noteIds, opened.noteIds)
+                ? kept.noteIds
+                : mine.noteIds,
+            dates: mine.dates == opened.dates ? kept.dates : mine.dates,
+            unread: kept.unread,
+          ),
+      },
+      range: keepsOpens ? stored.range : range,
+      span: keepsOpens ? stored.span : span,
+      average: average == from.average ? stored.average : average,
+      later: keepsLater ? stored.later : later,
+      bucket: bucket == from.bucket ? stored.bucket : bucket,
+      series: listEquals(series, from.series) ? stored.series : series,
+      sortOrder: stored.sortOrder,
+      createdAt: stored.createdAt,
+      unread: keepsOpens && keepsLater
+          ? stored.unread
+          : Map.unmodifiable({
+              for (final MapEntry(:key, :value) in stored.unread.entries)
+                if ((key != _later || keepsLater) &&
+                    (key != _range || keepsOpens))
+                  key: value,
+            }),
+      isReadable: stored.isReadable,
     );
   }
 
@@ -408,7 +504,9 @@ class SavedChart extends Equatable {
   /// whole-number goal is written as an int so `85` never reads back as
   /// `85.0` on another platform; a goal that is not set, or one that is not
   /// finite — a field can be typed `Infinity` — is left out rather than
-  /// written, and a colour is written as the slot it reads back as.
+  /// written, and a colour is written as the slot it reads back as. What
+  /// this build does not read ([unread]) follows its own keys, so a chart
+  /// that holds none keeps the bytes it was written with before DN.
   ///
   /// **Throws a [StateError] on a chart this build could not read**: a
   /// placeholder's empty series would be written over a newer build's
@@ -431,15 +529,20 @@ class SavedChart extends Equatable {
       NotesChartSource(:final noteIds) =>
         noteIds.toSet().length <= ChartMetrics.maxNotes,
     }, 'too many notes');
+    final keepsRange =
+        unread.containsKey(_range) && range == defaultRange && span == null;
     return jsonEncode({
       _v: writtenVersion,
       _kind: kind.name,
       _source: _encodeSource(source),
-      ...encodeRange(range, span),
+      if (keepsRange) _range: unread[_range] else ...encodeRange(range, span),
       _average: average,
       if (later != ChartLater.apart) _later: later.name,
       if (bucket != ChartBucket.day) _bucket: bucket.name,
       _series: [for (final one in series) _encodeSeries(one)],
+      for (final MapEntry(:key, :value) in unread.entries)
+        if (key != _range && (key != _later || later == ChartLater.apart))
+          key: value,
     });
   }
 
@@ -489,10 +592,11 @@ class SavedChart extends Equatable {
 
   static Map<String, Object?> _encodeSource(ChartSource source) =>
       switch (source) {
-        NotesChartSource(:final noteIds, :final dates) => {
+        NotesChartSource(:final noteIds, :final dates, :final unread) => {
           _type: _notesType,
           _ids: noteIds,
           _dates: ?dates,
+          ...unread,
         },
       };
 
@@ -505,6 +609,7 @@ class SavedChart extends Equatable {
       _goal: _wholeAsInt(goal),
     _colour: series.colour % ChartSeries.colourSlots,
     if (series.skip.isNotEmpty) _skip: series.skip,
+    ...series.unread,
   };
 
   static num _wholeAsInt(num value) =>
@@ -554,8 +659,13 @@ class SavedChart extends Equatable {
   ///   its default rather than hiding the definition behind it; a `colour`
   ///   outside the palette is taken modulo [ChartSeries.colourSlots]; a
   ///   blank id is dropped and duplicate ids are read once, keeping the
-  ///   first's place, both counting once against the notes limit. An unknown
-  ///   key is ignored.
+  ///   first's place, both counting once against the notes limit.
+  /// - **kept** (DN) → a key this build does not read at the top level, in
+  ///   the source or in a series goes to that level's `unread`, whatever it
+  ///   holds, and so do a `later` and a `range` that are a string naming no
+  ///   choice this build has, beside the fallback above. A view of the wrong
+  ///   type is damage and is not kept, nor are `monthFirst` and a `from` or
+  ///   `to` beside a preset, which this build reads.
   factory SavedChart.fromRow({
     required String id,
     required String name,
@@ -592,6 +702,17 @@ class SavedChart extends Equatable {
         series: List.unmodifiable(rawSeries.map(_decodeSeries)),
         sortOrder: sortOrder,
         createdAt: createdAt,
+        unread: _unreadOf(
+          json,
+          _chartKeys,
+          (key, value) =>
+              value is String &&
+              switch (key) {
+                _later => !ChartLater.values.any((e) => e.name == value),
+                _range => !ChartRange.values.any((e) => e.name == value),
+                _ => false,
+              },
+        ),
       );
     } catch (e, st) {
       debugPrint('[SavedChart] Unreadable payload of $id: $e\n$st');
@@ -622,7 +743,48 @@ class SavedChart extends Equatable {
     return NotesChartSource(
       noteIds: List.unmodifiable(ids),
       dates: _decodeDates(raw),
+      unread: _unreadOf(raw, _sourceKeys),
     );
+  }
+
+  /// The keys each level of the payload reads; any other is kept (DN).
+  static const Set<String> _chartKeys = {
+    _v,
+    _kind,
+    _source,
+    _range,
+    _from,
+    _to,
+    _average,
+    _later,
+    _bucket,
+    _series,
+  };
+  static const Set<String> _sourceKeys = {_type, _ids, _dates, _monthFirst};
+  static const Set<String> _seriesKeys = {
+    _name,
+    _mode,
+    _key,
+    _fold,
+    _goal,
+    _colour,
+    _skip,
+  };
+
+  /// [raw]'s entries whose key is not in [reads], and those [keepsRead]
+  /// keeps of the ones that are, in stored order.
+  static Map<String, Object?> _unreadOf(
+    Map<Object?, Object?> raw,
+    Set<String> reads, [
+    bool Function(String key, Object? value)? keepsRead,
+  ]) {
+    final unread = <String, Object?>{
+      for (final MapEntry(:key, :value) in raw.entries)
+        if (key is String &&
+            (!reads.contains(key) || (keepsRead?.call(key, value) ?? false)))
+          key: value,
+    };
+    return unread.isEmpty ? const {} : Map.unmodifiable(unread);
   }
 
   /// A format this build cannot read makes the chart unreadable, never "Any
@@ -680,6 +842,7 @@ class SavedChart extends Equatable {
       goal: goal as num?,
       colour: _viewOnly<int>(raw[_colour], 0) % ChartSeries.colourSlots,
       skip: _decodeSkip(raw[_skip]),
+      unread: _unreadOf(raw, _seriesKeys),
     );
   }
 
@@ -752,6 +915,7 @@ class SavedChart extends Equatable {
     series,
     sortOrder,
     createdAt,
+    unread,
   ];
 }
 

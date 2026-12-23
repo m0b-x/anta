@@ -1087,6 +1087,358 @@ void main() {
     });
   });
 
+  group('what this build does not read is kept (§16 DN)', () {
+    const seriesTail =
+        '"series":[{"name":"W","mode":"label","key":"kg","fold":"last",'
+        '"colour":0';
+
+    test('an unknown key at each level round-trips byte for byte', () {
+      const stored =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"],'
+          '"tag":"x"},"range":"y1","average":true,$seriesTail,'
+          '"unit":{"a":[1,2]}}],"stack":true,"z":null}';
+      final chart = decode(stored);
+      expect(chart.isReadable, isTrue);
+      expect(chart.unread, {'stack': true, 'z': null});
+      expect((chart.source as NotesChartSource).unread, {'tag': 'x'});
+      expect(chart.series.single.unread, {
+        'unit': {
+          'a': [1, 2],
+        },
+      });
+      expect(chart.encodePayload(), stored);
+      expect(roundTrip(chart), chart);
+    });
+
+    test('an unknown key is written after this build\'s own, in stored '
+        'order', () {
+      final chart = decode(
+        '{"b":1,"v":1,"kind":"line","source":{"tag":"x","type":"notes",'
+        '"ids":[]},"a":2,"range":"y1","average":false,$seriesTail}]}',
+      );
+      expect(
+        chart.encodePayload(),
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":[],"tag":"x"},'
+        '"range":"y1","average":false,$seriesTail}],"b":1,"a":2}',
+      );
+    });
+
+    test('a later this build has no name for is kept while After today is '
+        'left as it read', () {
+      final chart = decode(payloadWith({'later': 'faded'}));
+      expect(chart.later, ChartLater.apart);
+      expect(chart.unread, {'later': 'faded'});
+      final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+      expect(json['later'], 'faded');
+      expect(roundTrip(chart), chart);
+
+      final edited = chart.copyWith(later: ChartLater.hidden);
+      final written =
+          jsonDecode(edited.encodePayload()) as Map<String, dynamic>;
+      expect(written['later'], 'hidden');
+      expect(roundTrip(edited).unread, isEmpty);
+    });
+
+    test('a range this build has no name for is kept in its place while '
+        'Opens on is left as it read', () {
+      const stored =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},'
+          '"range":"rolling7","average":true,$seriesTail}]}';
+      final chart = decode(stored);
+      expect(chart.range, SavedChart.defaultRange);
+      expect(chart.span, isNull);
+      expect(chart.unread, {'range': 'rolling7'});
+      expect(chart.encodePayload(), stored);
+
+      final preset = chart.copyWith(range: ChartRange.y1);
+      expect(preset.encodePayload(), contains('"range":"y1","average"'));
+      expect(roundTrip(preset).unread, isEmpty);
+
+      final window = chart.copyWith(
+        span: const ChartSpan(firstDay: 20000, lastDay: 20010),
+      );
+      final json = jsonDecode(window.encodePayload()) as Map<String, dynamic>;
+      expect(json['range'], 'custom');
+      expect(json.containsKey('from'), isTrue);
+      expect(roundTrip(window).unread, isEmpty);
+    });
+
+    test('a view of the wrong type, monthFirst and stray days beside a '
+        'preset are not kept', () {
+      expect(decode(payloadWith({'later': 3})).unread, isEmpty);
+      expect(decode(payloadWith({'range': 5})).unread, isEmpty);
+      expect(
+        decode(payloadWith({'range': 'custom', 'from': 'x'})).unread,
+        isEmpty,
+      );
+      expect(
+        decode(
+          payloadWith({
+            'range': 'y1',
+            'from': '2026-01-01',
+            'to': '2026-02-01',
+          }),
+        ).unread,
+        isEmpty,
+      );
+      final source = decode(payloadWith()).source as NotesChartSource;
+      expect(source.unread, isEmpty, reason: 'monthFirst is read');
+    });
+
+    test('nothing unread is today\'s bytes, and empty at every level', () {
+      final chart = roundTrip(full);
+      expect(chart.unread, isEmpty);
+      expect((chart.source as NotesChartSource).unread, isEmpty);
+      expect(chart.series.every((s) => s.unread.isEmpty), isTrue);
+      expect(chart.encodePayload(), full.encodePayload());
+    });
+
+    test('is part of equality, carried by each copyWith and unmodifiable', () {
+      final chart = decode(
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":[],"t":1},'
+        '"range":"y1","average":false,$seriesTail,"u":1}],"s":1}',
+      );
+      final bare = SavedChart(
+        id: chart.id,
+        name: chart.name,
+        source: chart.source,
+        range: chart.range,
+        series: chart.series,
+        sortOrder: chart.sortOrder,
+        createdAt: chart.createdAt,
+      );
+      expect(chart, isNot(bare));
+      expect(chart.copyWith(name: 'x').unread, chart.unread);
+      final source = chart.source as NotesChartSource;
+      expect(source.copyWith(noteIds: ['n1']).unread, source.unread);
+      final series = chart.series.single;
+      expect(series.copyWith(key: 'lb').unread, series.unread);
+      expect(series, isNot(ChartSeries(name: 'W', key: 'kg')));
+      expect(() => chart.unread['s'] = 2, throwsUnsupportedError);
+    });
+  });
+
+  group('a save lands on the chart as stored (§16 DM)', () {
+    ChartSeries value(String key) => ChartSeries(key: key);
+
+    final stored = SavedChart(
+      id: 'g1',
+      name: 'Remote',
+      kind: ChartKind.bar,
+      source: const NotesChartSource(
+        noteIds: ['r1'],
+        dates: 'dd.MM.yyyy',
+        unread: {'tag': 'remote'},
+      ),
+      range: ChartRange.y1,
+      average: true,
+      later: ChartLater.hidden,
+      bucket: ChartBucket.week,
+      series: [value('remote')],
+      sortOrder: 2,
+      createdAt: DateTime(2025),
+      unread: const {'stack': true},
+    );
+    final opened = SavedChart(
+      id: 'g1',
+      name: 'Opened',
+      kind: ChartKind.bar,
+      source: const NotesChartSource(noteIds: ['o1']),
+      range: ChartRange.m6,
+      average: true,
+      later: ChartLater.apart,
+      bucket: ChartBucket.day,
+      series: [value('opened')],
+      sortOrder: 5,
+      createdAt: DateTime(2026),
+    );
+    const span = ChartSpan(firstDay: 20000, lastDay: 20030);
+    final changed = SavedChart(
+      id: 'g1',
+      name: 'Mine',
+      kind: ChartKind.line,
+      source: const NotesChartSource(
+        noteIds: ['m1', 'm2'],
+        dates: 'MM/dd/yyyy',
+      ),
+      range: ChartRange.custom,
+      span: span,
+      average: false,
+      later: ChartLater.alike,
+      bucket: ChartBucket.month,
+      series: [value('mine'), value('more')],
+      sortOrder: 9,
+      createdAt: DateTime(2027),
+    );
+
+    // [SavedChart.props] in order. The edited units are the setup sheet's,
+    // the kept fields everything it never shows.
+    const fields = [
+      'id',
+      'name',
+      'kind',
+      'source',
+      'range',
+      'span',
+      'average',
+      'later',
+      'bucket',
+      'series',
+      'sortOrder',
+      'createdAt',
+      'unread',
+    ];
+    const edited = {
+      'name',
+      'kind',
+      'source',
+      'range',
+      'span',
+      'average',
+      'later',
+      'bucket',
+      'series',
+    };
+    const kept = {'id', 'sortOrder', 'createdAt', 'unread'};
+
+    test('every field is named, edited or kept: a field the model gains '
+        'fails here until landOn puts it on one side', () {
+      expect(
+        stored.props,
+        hasLength(fields.length),
+        reason:
+            'SavedChart gained a field: name it in landOn, edited or kept, '
+            'and in these lists',
+      );
+      expect({...edited, ...kept}, fields.toSet());
+      expect(edited.intersection(kept), isEmpty);
+      for (var i = 1; i < fields.length; i++) {
+        expect(
+          changed.props[i],
+          isNot(stored.props[i]),
+          reason: '${fields[i]} tells the two sides apart',
+        );
+      }
+
+      final landed = changed.landOn(stored, from: opened);
+      for (var i = 0; i < fields.length; i++) {
+        if (fields[i] == 'source') continue;
+        expect(
+          landed.props[i],
+          edited.contains(fields[i]) ? changed.props[i] : stored.props[i],
+          reason: fields[i],
+        );
+      }
+      // The notes and the date format are the draft's; what this build
+      // does not read of the source is the store's.
+      expect(
+        landed.source,
+        const NotesChartSource(
+          noteIds: ['m1', 'm2'],
+          dates: 'MM/dd/yyyy',
+          unread: {'tag': 'remote'},
+        ),
+      );
+      expect(landed.isReadable, isTrue);
+    });
+
+    test('an untouched draft lands as the store holds it', () {
+      expect(opened.landOn(stored, from: opened), stored);
+    });
+
+    group('each unit is the draft\'s when changed, the store\'s when not', () {
+      final storedSource = stored.source as NotesChartSource;
+      final units = <String, (SavedChart, SavedChart)>{
+        'the name': (
+          opened.copyWith(name: 'Mine'),
+          stored.copyWith(name: 'Mine'),
+        ),
+        'the kind': (
+          opened.copyWith(kind: ChartKind.line),
+          stored.copyWith(kind: ChartKind.line),
+        ),
+        'the notes': (
+          opened.copyWith(source: const NotesChartSource(noteIds: ['m1'])),
+          stored.copyWith(source: storedSource.copyWith(noteIds: ['m1'])),
+        ),
+        'the date format': (
+          opened.copyWith(
+            source: const NotesChartSource(
+              noteIds: ['o1'],
+              dates: 'yyyy-MM-dd',
+            ),
+          ),
+          stored.copyWith(source: storedSource.copyWith(dates: 'yyyy-MM-dd')),
+        ),
+        'Opens on': (opened.copyWith(span: span), stored.copyWith(span: span)),
+        'the average': (
+          opened.copyWith(average: false),
+          stored.copyWith(average: false),
+        ),
+        'After today': (
+          opened.copyWith(later: ChartLater.alike),
+          stored.copyWith(later: ChartLater.alike),
+        ),
+        'Group by': (
+          opened.copyWith(bucket: ChartBucket.month),
+          stored.copyWith(bucket: ChartBucket.month),
+        ),
+        'the values': (
+          opened.copyWith(series: [value('mine')]),
+          stored.copyWith(series: [value('mine')]),
+        ),
+      };
+      for (final MapEntry(key: unit, value: (draft, expected))
+          in units.entries) {
+        test(unit, () {
+          expect(draft.landOn(stored, from: opened), expected);
+        });
+      }
+    });
+
+    test('a unit changed on both sides is the draft\'s', () {
+      final landed = opened
+          .copyWith(name: 'Mine', series: [value('mine')])
+          .landOn(stored, from: opened);
+      expect(landed.name, 'Mine');
+      expect(landed.series, [value('mine')]);
+      expect(landed.kind, stored.kind);
+    });
+
+    test('a later this build cannot name is kept unless After today is '
+        'edited here, and is then written as edited', () {
+      final faded = decode(payloadWith({'later': 'faded'}));
+      expect(faded.later, ChartLater.apart);
+
+      final renamed = faded.copyWith(name: 'x').landOn(faded, from: faded);
+      expect(renamed.unread, {'later': 'faded'});
+      expect(renamed.encodePayload(), contains('"later":"faded"'));
+
+      final edited = faded
+          .copyWith(later: ChartLater.hidden)
+          .landOn(faded, from: faded);
+      expect(edited.unread, isEmpty);
+      expect(edited.encodePayload(), contains('"later":"hidden"'));
+    });
+
+    test('a range this build cannot name is kept unless Opens on is edited '
+        'here, and is then written as edited', () {
+      final rolling = decode(payloadWith({'range': 'rolling7', 'x': 1}));
+
+      final renamed = rolling
+          .copyWith(name: 'x')
+          .landOn(rolling, from: rolling);
+      expect(renamed.unread, {'range': 'rolling7', 'x': 1});
+      expect(renamed.encodePayload(), contains('"range":"rolling7"'));
+
+      final edited = rolling
+          .copyWith(range: ChartRange.y1)
+          .landOn(rolling, from: rolling);
+      expect(edited.unread, {'x': 1});
+      expect(edited.encodePayload(), contains('"range":"y1"'));
+    });
+  });
+
   group('the limits', () {
     test('a format, the phrases and a phrase (§11.2)', () {
       expect(ChartMetrics.dateFormatMaxLength, 24);

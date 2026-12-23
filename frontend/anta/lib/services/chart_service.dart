@@ -185,6 +185,12 @@ class ChartService {
   /// Nor does a read of an instance a [reset] or a database switch has
   /// retired: a write chain of the old instance that lands after the switch
   /// would otherwise refill a list the switch had just dropped.
+  ///
+  /// The views this phone kept are swept against a published list (§16 DV)
+  /// the first time this instance lists, and whenever a chart the last list
+  /// held is gone from it — a delete here, a pull's, a restore's — and never
+  /// on a load that lost nothing. A sweep that fails is logged and costs the
+  /// load nothing (§15.3).
   Future<void> _load() async {
     final List<ChartRow> rows;
     try {
@@ -197,9 +203,23 @@ class ChartService {
         _bornInLifecycle != DatabaseLifecycle.generation) {
       return;
     }
+    final previous = _listedOnce ? _cache : null;
     _cache = List.unmodifiable(rows.map(_rowToChart));
+    _listedOnce = true;
     _changes.add(null);
+    final liveIds = {for (final chart in _cache) chart.id};
+    if (previous == null || previous.any((c) => !liveIds.contains(c.id))) {
+      try {
+        await _views.sweep(liveIds);
+      } catch (e, st) {
+        debugPrint('[ChartService] Views not swept: $e\n$st');
+      }
+    }
   }
+
+  /// Whether [_load] has published a list from this instance yet: its first
+  /// one sweeps whatever the views held before it.
+  bool _listedOnce = false;
 
   /// Saves [draft] as a new chart under a fresh id, appended to the end of
   /// the display order and made now; the draft's own id, position and
@@ -228,17 +248,30 @@ class ChartService {
     });
   }
 
-  /// Writes [chart] in place — an edit. `created_at` and the position stay
-  /// the row's, and the name is trimmed as [create] trims it.
+  /// Writes [draft] in place — an edit. With [base], the chart its setup
+  /// sheet opened with, it lands unit by unit on the chart as the table
+  /// holds it ([SavedChart.landOn], §16 DM); with none it is written whole —
+  /// every unit the draft holds over whatever landed since its copy was
+  /// taken, so a pulled rename or value is put back unseen. The setup's Save
+  /// always hands a base; a caller leaves it out only for a draft that is
+  /// the stored chart as it means to write it whole, as the suites do.
+  /// Either way `created_at` and the position stay the row's, and the name
+  /// is trimmed as [create] trims it.
   ///
   /// Refused for a chart gone, deleted or unreadable in the table — the
   /// sheet may stand open over a pull that took it, and the write would
-  /// bring it back or flatten a newer build's payload (Z) — and for a chart
-  /// that cannot be stored readable. One equal to the row is
+  /// bring it back or flatten a newer build's payload (Z) — and for a
+  /// landing that cannot be stored readable. A landing equal to the row is
   /// [ChartWriteOutcome.unchanged] and writes nothing: a stamped no-op could
   /// win a merge over a real edit made on another device.
-  Future<ChartWriteOutcome> save(SavedChart chart) {
-    return _rewrite(chart.id, (stored) => _payloadWrite(stored, chart));
+  Future<ChartWriteOutcome> save(SavedChart draft, {SavedChart? base}) {
+    return _rewrite(
+      draft.id,
+      (stored) => _payloadWrite(
+        stored,
+        base == null ? draft : draft.landOn(stored, from: base),
+      ),
+    );
   }
 
   /// The Charts list's rename: the chart is built from the row as the table
@@ -254,7 +287,7 @@ class ChartService {
 
   /// The one write allowed on an unreadable row. The view this phone kept
   /// for the chart goes with it, here so that every caller drops it; one
-  /// deleted on the other phone leaves its small row behind.
+  /// deleted on the other phone goes at the next load's sweep ([_load]).
   Future<void> delete(String id) {
     return _serialize(() async {
       await _dao.softDeleteById(id);

@@ -273,6 +273,7 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
     goal: _goalValue,
     colour: _colour,
     skip: _skipPhrases(_skip.text),
+    unread: widget.initial?.unread ?? const {},
   );
 
   /// The leave-out field read as phrases: split at its commas, trimmed, the

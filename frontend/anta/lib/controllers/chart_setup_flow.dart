@@ -111,7 +111,7 @@ class ChartSetupFlow {
     final edited = await _show(context, initial: chart);
     if (edited == null || charts.isClosed) return null;
     final done = Completer<ChartWriteOutcome?>();
-    charts.add(ChartsSaveRequested(edited, done: done));
+    charts.add(ChartsSaveRequested(edited, base: chart, done: done));
     final outcome = await done.future;
     switch (outcome) {
       case ChartWriteOutcome.written:

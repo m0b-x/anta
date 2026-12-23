@@ -68,4 +68,25 @@ class UserSettingsDao extends DatabaseAccessor<AppDatabase>
     )..where((s) => s.key.isIn(wanted))).get();
     return {for (final s in rows) s.key: s.value};
   }
+
+  /// The keys that start with [prefix], for a store that keeps a row per
+  /// thing (`ChartViewMemory.sweep`). Compared as a range of the key rather
+  /// than by `LIKE`: a prefix such as `chart_view_` holds `_`, which `LIKE`
+  /// reads as any character, and the range is what the key's index serves.
+  Future<List<String>> getKeysWithPrefix(String prefix) async {
+    if (prefix.isEmpty) {
+      throw ArgumentError.value(prefix, 'prefix', 'must not be empty');
+    }
+    final last = prefix.codeUnitAt(prefix.length - 1);
+    final upper =
+        prefix.substring(0, prefix.length - 1) + String.fromCharCode(last + 1);
+    final query = selectOnly(userSettings)
+      ..addColumns([userSettings.key])
+      ..where(
+        userSettings.key.isBiggerOrEqualValue(prefix) &
+            userSettings.key.isSmallerThanValue(upper),
+      );
+    final rows = await query.get();
+    return [for (final row in rows) row.read(userSettings.key)!];
+  }
 }

@@ -173,6 +173,37 @@ void main() {
       expect(await row('c2'), isNotNull);
       expect(await memory.recall(chartOf()), isNull);
     });
+
+    test('sweep drops the rows of charts not in the set and nothing else '
+        '(§16 DV)', () async {
+      final settings = db.userSettingsDao;
+      await settings.setValues({
+        '${SettingsKeys.chartViewPrefix}c1': 'kept',
+        '${SettingsKeys.chartViewPrefix}gone': 'dropped',
+        // `_` is a LIKE wildcard: a prefix read by LIKE would take these.
+        'chartXviewYgone': 'other',
+        'chart_viewXgone': 'other',
+        'chart_view': 'other',
+      });
+
+      await memory.sweep({'c1', 'c2'});
+
+      expect(
+        await settings.getValuesFor([
+          '${SettingsKeys.chartViewPrefix}c1',
+          '${SettingsKeys.chartViewPrefix}gone',
+          'chartXviewYgone',
+          'chart_viewXgone',
+          'chart_view',
+        ]),
+        {
+          '${SettingsKeys.chartViewPrefix}c1': 'kept',
+          'chartXviewYgone': 'other',
+          'chart_viewXgone': 'other',
+          'chart_view': 'other',
+        },
+      );
+    });
   });
 
   /// `getInstance` publishes only a whole memory and rebinds after a
