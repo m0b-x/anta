@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import 'saved_chart.dart';
 
 /// The day the civil date of [date] falls on, counted from the epoch: the
@@ -40,7 +40,7 @@ int? chartRangeFirstDay(ChartRange range, int today) => switch (range) {
 
 /// The days the plot draws for [range] on [today] (§12.2): a preset from
 /// [chartRangeFirstDay] to [today]; All from [firstValueDay], but at least
-/// [ChartMetrics.allRangeMinDays] back (BN), to [today] or to
+/// [ChartLimits.allRangeMinDays] back (BN), to [today] or to
 /// [lastValueDay] where that lies later (CJ); a custom range its [span] as
 /// it is — which must be given for it, and may end after today.
 ///
@@ -66,10 +66,7 @@ ChartSpan chartWindowOf(
     window = ChartSpan(
       firstDay:
           first ??
-          math.min(
-            firstValueDay ?? today,
-            today - ChartMetrics.allRangeMinDays,
-          ),
+          math.min(firstValueDay ?? today, today - ChartLimits.allRangeMinDays),
       lastDay: first == null ? math.max(today, lastValueDay ?? today) : today,
     );
   }

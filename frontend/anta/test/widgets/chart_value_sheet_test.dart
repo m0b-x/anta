@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -247,6 +248,29 @@ void main() {
       expect(controllerOf(tester, SemanticsIds.chartValueGoal).text, '92.56');
       await done(tester);
       expect(identical(outcome.result, stored), isTrue);
+    });
+
+    testWidgets('Done on an edited value hands back what this build does '
+        'not read of it (§16 DN)', (tester) async {
+      const stored = ChartSeries(
+        name: 'Weight',
+        key: 'kg',
+        unread: {
+          'unit': {
+            'a': [1],
+          },
+        },
+      );
+      final outcome = await open(
+        tester,
+        initial: stored,
+        preview: _FakePreview()..answer = _found(5),
+      );
+      await type(tester, SemanticsIds.chartValueName, 'Body weight');
+      await tester.pumpAndSettle();
+      await done(tester);
+      expect(outcome.result!.name, 'Body weight');
+      expect(outcome.result!.unread, stored.unread);
     });
 
     for (final (how, leave) in <(String, Future<void> Function(WidgetTester))>[
@@ -743,7 +767,7 @@ void main() {
         reason: 'an empty ninth is no phrase',
       );
 
-      final long = 'x' * ChartMetrics.skipPhraseMaxLength;
+      final long = 'x' * ChartLimits.skipPhraseMaxLength;
       await type(tester, SemanticsIds.chartValueSkip, long);
       expect(skip(tester).text, long);
       await type(tester, SemanticsIds.chartValueSkip, '${long}y');
@@ -757,8 +781,8 @@ void main() {
       await type(tester, SemanticsIds.chartValueSkip, 'goal');
       // Eight phrases of 32, each allowed, spaced past the field's 270.
       final paste = [
-        for (var i = 0; i < ChartMetrics.maxSkipPhrases; i++)
-          String.fromCharCode(0x61 + i) * ChartMetrics.skipPhraseMaxLength,
+        for (var i = 0; i < ChartLimits.maxSkipPhrases; i++)
+          String.fromCharCode(0x61 + i) * ChartLimits.skipPhraseMaxLength,
       ].join(',   ');
       expect(paste.length, greaterThan(ChartMetrics.skipFieldMaxLength));
       await type(tester, SemanticsIds.chartValueSkip, paste);

@@ -197,22 +197,58 @@ void main() {
     });
   });
 
-  test('charts_large.json holds 300,000 characters and 400 dated values '
-      'under one chart', () {
-    final fixture = load('charts_large.json');
-    final chart = chartOf(
-      (fixture['charts'] as List).single as Map<String, dynamic>,
-    );
-    final text = contentOf(fixture, 'qa-note-long-log');
+  group('charts_large.json', () {
+    late Map<String, dynamic> fixture;
+    late List<SavedChart> charts;
+    late String text;
 
-    expect(chart.isReadable, isTrue);
-    expect(text.length, greaterThan(300000));
-    final read = NoteChartReader.readOnce(
-      noteId: 'qa-note-long-log',
-      text: text,
-      series: chart.series,
-    ).single;
-    expect(read.readings.readings, hasLength(400));
-    expect(read.readings.readings.last.day, today);
+    setUp(() {
+      fixture = load('charts_large.json');
+      charts = [
+        for (final row in fixture['charts'] as List)
+          chartOf(row as Map<String, dynamic>),
+      ];
+      text = contentOf(fixture, 'qa-note-long-log');
+    });
+
+    test('holds 300,000 characters and 400 dated values under the label '
+        'chart', () {
+      final chart = charts.first;
+      expect(chart.id, 'qa-chart-long-log');
+      expect(chart.isReadable, isTrue);
+      expect(text.length, greaterThan(300000));
+      final read = NoteChartReader.readOnce(
+        noteId: 'qa-note-long-log',
+        text: text,
+        series: chart.series,
+      ).single;
+      expect(read.readings.readings, hasLength(400));
+      expect(read.readings.readings.last.day, today);
+    });
+
+    // The device pass times this chart's open: a pattern that read fewer
+    // lines than the label would time a lighter read than the one it names.
+    test('its pattern chart reads the same note to the same 400 values', () {
+      expect(
+        [for (final c in charts) c.id],
+        ['qa-chart-long-log', 'qa-chart-long-log-pattern'],
+      );
+      final [label, pattern] = charts;
+      expect(pattern.isReadable, isTrue);
+      expect(pattern.source, label.source);
+      expect(pattern.series.single.mode, ChartSeriesMode.pattern);
+      expect(pattern.series.single.key, r'load (\d+[.,]\d)kg');
+
+      List<({int day, double value, int line})> readingsOf(SavedChart chart) =>
+          NoteChartReader.readOnce(
+            noteId: 'qa-note-long-log',
+            text: text,
+            series: chart.series,
+          ).single.readings.readings;
+      final byPattern = readingsOf(pattern);
+      expect(byPattern, hasLength(readingsOf(label).length));
+      expect(byPattern.last.day, today);
+      expect(byPattern.last.value, 76.7);
+    });
   });
 }

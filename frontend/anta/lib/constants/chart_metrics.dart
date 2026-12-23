@@ -1,58 +1,10 @@
-import 'saved_list_name.dart';
+import 'chart_limits.dart';
 
-/// The limits and the named numbers of note charts
-/// (`docs/note-charts-roadmap.md` §4.10): what the store, the codec and the
-/// reading of a note's text bound. A chart owns no data — the note stays the
-/// only place its values live — so every number here bounds work, never
-/// storage.
+/// The named numbers of note charts' surfaces: the plot's, the page's and
+/// the sheets' dp and look. A new constant that sizes or draws a surface
+/// belongs here; one that bounds what is stored, read or computed belongs to
+/// [ChartLimits].
 abstract final class ChartMetrics {
-  /// Charts a database may hold; the service refuses past it, a restore does
-  /// not, as the checks' store does.
-  static const int maxCharts = 50;
-
-  /// Notes one chart reads. Every read scans each note whole, so the count
-  /// is the cost of opening a chart.
-  static const int maxNotes = 8;
-
-  /// Series one chart draws; a payload with more decodes unreadable.
-  static const int maxSeries = 4;
-
-  /// A chart's name, as long as a saved list's.
-  static const int nameMaxLength = kSavedListNameMaxLength;
-
-  /// The characters of one line a value is read from. A chart reads a line a
-  /// day, not a document: past this the line is prose that happens to hold
-  /// digits.
-  static const int lineScanMaxChars = 2000;
-
-  /// The characters from which a read leaves the UI isolate. Below it the
-  /// hand-off costs more than the scan.
-  static const int isolateThresholdChars = 65536;
-
-  /// How long a surface reads before it lets a frame draw: a quarter of a
-  /// 60 Hz frame, so a chip tapped meanwhile is handled within a frame.
-  static const Duration readSliceBudget = Duration(milliseconds: 4);
-
-  /// Readings kept, one entry per note read — holding every series of that
-  /// pass, since a chart's notes are all read with the same compiled keys
-  /// (§4.6). A chart of eight notes is eight entries, so a step between
-  /// ranges re-reads nothing and several charts stay read at once.
-  static const int readingCacheSize = 64;
-
-  /// Rows a series sheet's preview lists, so what a key finds is shown
-  /// before it is saved.
-  static const int previewRows = 5;
-
-  /// A chart's date format (§11, BT): the longest premade one is 12, so 24
-  /// holds any order a person writes with room for words between the parts.
-  static const int dateFormatMaxLength = 24;
-
-  /// The phrases a series leaves lines out by (BW), and the characters of
-  /// one: each is a substring test on every line that holds a value, so the
-  /// count bounds work, and a phrase is a marker, not a sentence.
-  static const int maxSkipPhrases = 8;
-  static const int skipPhraseMaxLength = 32;
-
   // ── The plot (`docs/note-charts-specs/plot.md`) ───────────────────────
 
   /// The painted plot's height, the same at every text scale: the labels
@@ -195,12 +147,6 @@ abstract final class ChartMetrics {
   /// months; past the second it names years.
   static const int dateLabelDaysSpan = 45;
   static const int dateLabelMonthsSpan = 800;
-
-  /// The fewest days back from today an All range starts: a chart whose
-  /// first value is days old would otherwise draw it on the plot's leading
-  /// edge, under a date row with nothing to name. Two weeks always hold one
-  /// of the days that row names.
-  static const int allRangeMinDays = 13;
 
   // ── Bars and buckets (`docs/note-charts-specs/bars.md`) ────────────────
 
@@ -355,7 +301,8 @@ abstract final class ChartMetrics {
   /// comma and a blank between each two, so the field's own cap never
   /// cuts what the phrases' formatter would let through.
   static const int skipFieldMaxLength =
-      maxSkipPhrases * skipPhraseMaxLength + (maxSkipPhrases - 1) * 2;
+      ChartLimits.maxSkipPhrases * ChartLimits.skipPhraseMaxLength +
+      (ChartLimits.maxSkipPhrases - 1) * 2;
 
   /// The value the setup's hint line writes after the day
   /// (`dates.md` L39): a weight, with a decimal so the app language's mark
@@ -372,12 +319,6 @@ abstract final class ChartMetrics {
   /// A value as the sheets write it — the preview's readings, a stored goal:
   /// the app's number format keeps at most two decimals (§4.9).
   static const int valueDecimals = 2;
-
-  /// The magnitude from which a number on a note's line is not a reading:
-  /// beyond it a double no longer holds two decimals, and a sum of such
-  /// values overflows or cancels the small ones beside it — a chart would
-  /// draw and average numbers the note never held.
-  static const double valueMaxMagnitude = 1e15;
 
   /// What a goal can be typed to: fifteen digits stay under 2^53, so a
   /// whole goal is always an exact int.

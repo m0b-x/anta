@@ -89,6 +89,13 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// soon as it is.
   bool _stale = false;
 
+  /// The first day of the chart's weeks as last learned — asked with the
+  /// kept view for a weekly chart or as a chart turns weekly, then taken
+  /// from every weekly read — so a loading or failed state widens its window
+  /// as the read will (§16 DT). Null while none was learned: a read of days
+  /// or months answers Monday for every calendar.
+  int? _weekStart;
+
   int _stamp = 0;
 
   /// The service this bloc listens to now, so a reader that replaced it is
@@ -112,10 +119,11 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     }
     if (_closing) return data;
     if (!identical(data, _data)) {
-      await _notesSub?.cancel();
-      // [close] may have run during the cancel, and it cancelled only what
-      // was held then.
-      if (_closing) return data;
+      // Swapped with no await between the test and the listen: two resolves
+      // that resume in one flush would otherwise both pass the test and
+      // subscribe twice, and a [close] in a gap would miss what is
+      // subscribed after it. The old subscription is cancelled afterwards.
+      final old = _notesSub;
       _data = data;
       _notesSub = data.notesChanged.listen(
         (notes) {
@@ -129,6 +137,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           if (!isClosed) add(const ChartOpened());
         },
       );
+      await old?.cancel();
     }
     return data;
   }
@@ -172,6 +181,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
             previous: previous == null
                 ? null
                 : _readyOf(previous.data, previous.chart),
+            weekStart: _weekStart,
           ),
         );
       case ChartFailed():
@@ -179,8 +189,13 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     }
   }
 
-  ChartFailed _failed() =>
-      ChartFailed(chart: _chart, range: _range, span: _span, stamp: ++_stamp);
+  ChartFailed _failed() => ChartFailed(
+    chart: _chart,
+    range: _range,
+    span: _span,
+    stamp: ++_stamp,
+    weekStart: _weekStart,
+  );
 
   Future<void> _onEvent(ChartEvent event, Emitter<ChartState> emit) async {
     if (!_recalled) {
@@ -208,6 +223,13 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           unawaited(_withMemory((memory) => memory.forget(chart.id)));
         }
         if (_readsDiffer(before, chart)) {
+          // A chart turned weekly with no week start learned asks it first,
+          // as the recall does, so its loading window is widened once (DT).
+          if (chart.bucket == ChartBucket.week && _weekStart == null) {
+            final data = await _resolve();
+            _weekStart = await data?.currentWeekStart();
+            if (emit.isDone) return;
+          }
           // Shown at once, even where the read waits for the front: the
           // page's title and its Edit both start from [state.chart]. A held
           // read is folded for the view taken over, so the chips and the
@@ -221,6 +243,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
               previous: moved && drawn != null
                   ? _readyOf(drawn.data, drawn.chart)
                   : drawn,
+              weekStart: _weekStart,
             ),
           );
           await _refold(emit);
@@ -241,6 +264,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
                   previous: moved && previous != null
                       ? _readyOf(previous.data, previous.chart)
                       : previous,
+                  weekStart: _weekStart,
                 ),
               );
             case ChartFailed():
@@ -250,9 +274,11 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       case ChartVisibilityChanged(:final inFront):
         _inFront = inFront;
         if (!inFront) return;
-        if (_stale || await _weekStartMoved()) await _read(emit);
+        if (_stale || _dayMoved() || await _weekStartMoved()) {
+          await _read(emit);
+        }
       case ChartNotesChanged(:final noteIds):
-        if (!_reads(noteIds)) return;
+        if (!ChartDataService.concerns(_chart, noteIds)) return;
         await _refold(emit);
     }
   }
@@ -260,14 +286,37 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// The view kept for the chart, shown before anything is read — unless a
   /// pick was taken while it was looked up. A memory that fails costs the
   /// chart nothing: it opens on its Opens on.
+  ///
+  /// A weekly chart asks the calendar's first day of the week beside it, so
+  /// the loading state already widens its window as the read will (DT); a
+  /// chart of days or months awaits nothing more than it did.
   Future<void> _recall(Emitter<ChartState> emit) async {
-    if (_memory == null) return;
     final chart = _chart;
-    final view = await _withMemory((memory) => memory.recall(chart));
-    if (view == null || _picked || emit.isDone) return;
-    _range = view.range;
-    _span = view.span;
-    emit(ChartLoading(chart: _chart, range: _range, span: _span));
+    final asked = _memory == null
+        ? null
+        : _withMemory((memory) => memory.recall(chart));
+    final before = _weekStart;
+    if (chart.bucket == ChartBucket.week) {
+      final data = await _resolve();
+      _weekStart = await data?.currentWeekStart() ?? _weekStart;
+    }
+    final view = asked == null ? null : await asked;
+    if (emit.isDone) return;
+    final recalled = view != null && !_picked;
+    if (recalled) {
+      _range = view.range;
+      _span = view.span;
+    }
+    // `Bloc.emit` hands on a first state equal to the initial one.
+    if (!recalled && _weekStart == before) return;
+    emit(
+      ChartLoading(
+        chart: _chart,
+        range: _range,
+        span: _span,
+        weekStart: _weekStart,
+      ),
+    );
   }
 
   /// [use] on the memory, after every use started before it; its answer, or
@@ -314,6 +363,22 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     }
   }
 
+  /// Whether the held read was folded on another day than the reader's
+  /// today: a chart left open over midnight moves its today when it is back
+  /// in front, never by a timer (DR, the Report's `askAgain`). The readings
+  /// are remembered by content, so the read that follows scans no note.
+  ///
+  /// Synchronous: a held read came from [_data], so its clock is asked
+  /// directly, and a chart of days or months awaits nothing on the way back
+  /// in front — a cover arriving in such a gap would let a read start under
+  /// it.
+  bool _dayMoved() {
+    final held = _drawnOf(state);
+    final data = _data;
+    if (held == null || data == null) return false;
+    return data.currentDay() != held.data.today;
+  }
+
   /// Whether a weekly chart's held read was folded on another first day of
   /// the week than the calendar's now: Settings may have moved it while the
   /// page was under them, and no note change would say so. Any other chart
@@ -350,10 +415,14 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         range: _range,
         span: _span,
         previous: _drawnOf(state),
+        weekStart: _weekStart,
       ),
     );
     try {
-      _emitReady(emit, await data.read(_chart));
+      final chart = _chart;
+      final read = await data.read(chart);
+      if (chart.bucket == ChartBucket.week) _weekStart = read.weekStart;
+      _emitReady(emit, read);
     } catch (e, st) {
       debugPrint('[ChartBloc] Read error: $e\n$st');
       emit(_failed());
@@ -436,9 +505,4 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     }
     return false;
   }
-
-  /// Whether this chart reads any of [noteIds].
-  bool _reads(Set<String> noteIds) => switch (_chart.source) {
-    NotesChartSource(noteIds: final mine) => mine.any(noteIds.contains),
-  };
 }

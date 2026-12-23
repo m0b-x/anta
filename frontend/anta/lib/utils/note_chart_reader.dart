@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../constants/calendar_check_metrics.dart';
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../models/chart_note_readings.dart';
 import '../models/saved_chart.dart';
 import '../services/folder_search_service.dart';
@@ -76,102 +76,27 @@ abstract final class NoteChartReader {
     for (final one in series) _SeriesMatcher.of(one),
   ], format);
 
-  /// [text] read for [scan]'s series, in their order, as the note [noteId].
+  /// [text] read for [scan]'s series, in their order, as the note [noteId]:
+  /// a [start]ed run taken to its end, so a whole read and a run advanced in
+  /// steps are one implementation and can never differ.
   static List<NoteChartSeriesRead> read(
     NoteChartScan scan, {
     required String noteId,
     required String text,
   }) {
-    final scans = [for (final one in scan._matchers) _SeriesScan(one)];
-    var running = 0;
-    for (final one in scans) {
-      if (!one.stopped) running++;
-    }
-    if (text.isEmpty || running == 0) {
-      return [for (final one in scans) one.result(noteId)];
-    }
-    final format = scan.format;
-    // Front matter is the chunker's own rule, read lazily: only a closer
-    // below the first property makes line 0's `---` an opener, which to a
-    // one-line step is a rule — so the block it opens is seeded on the
-    // transition at line 0, as the editor's line index seeds it.
-    final frontMatter =
-        MarkdownChunker.frontMatterEnd(_unbounded, _lineReader(text)) > 0;
-    var block = MarkdownChunker.outsideBlock;
-    final dates = NoteChartDateState();
-    for (var at = 0, index = 0; at <= text.length; index++) {
-      if (running == 0) break;
-      final br = text.indexOf('\n', at);
-      final raw = br < 0 ? text.substring(at) : text.substring(at, br);
-      final folded = NoteChartDates.fold(raw);
-      final before = block;
-      block = index == 0 && frontMatter
-          ? MarkdownChunker.insideFrontMatter
-          : MarkdownChunker.blockStateAfter(folded, block);
-      final reads =
-          before == MarkdownChunker.outsideBlock &&
-          block == MarkdownChunker.outsideBlock;
-      if (!reads) {
-        // A fenced, commented or front-matter line is literal: the inline
-        // grammar does not reach it, so its dates are the plain folded
-        // line's, and they move the heading slots alone.
-        dates.lineDay(
-          folded,
-          NoteChartDates.findIn(folded, format: format),
-          reads: false,
-        );
-      } else {
-        final spans = _hiddenSpans(folded);
-        // A date the note does not show as text dates nothing (§4.4's rule,
-        // which covers a date at least as much as a value), so the dates are
-        // read off the blanked line and never off `folded`.
-        final line = _blanked(folded, spans);
-        final found = NoteChartDates.findIn(line, format: format);
-        final day = dates.lineDay(line, found, reads: true, shape: folded);
-        if (_hasDigit(line)) {
-          final dateLike = format == null
-              ? found
-              : _dateLike(found, NoteChartDates.findIn(line));
-          // A value written after a second date is that day's, not this
-          // line's, and one line never feeds two days (BV).
-          final secondDate = _secondDate(found, dateLike);
-          String? dateless;
-          String? kept;
-          for (final one in scans) {
-            if (one.stopped) continue;
-            if (one.skips(folded)) {
-              one.leaveOut(
-                day,
-                () => dateless ??= _withDatesBlanked(line, dateLike),
-              );
-              continue;
-            }
-            switch (one.mode) {
-              case ChartSeriesMode.label:
-                one.readLabel(
-                  dateless ??= _withDatesBlanked(line, dateLike),
-                  index,
-                  day,
-                  secondDate,
-                );
-              case ChartSeriesMode.pattern:
-                one.readPattern(
-                  kept ??= _patternLine(raw, spans, line),
-                  dateLike,
-                  index,
-                  day,
-                  secondDate,
-                );
-            }
-            if (one.stopped) running--;
-          }
-        }
-      }
-      if (br < 0) break;
-      at = br + 1;
-    }
-    return [for (final one in scans) one.result(noteId)];
+    final run = start(scan, noteId: noteId, text: text);
+    while (!run.advance(_unbounded)) {}
+    return run.finish();
   }
+
+  /// A read of [text] for [scan]'s series that advances by whole lines, a
+  /// budget of characters at a time (§16 DP), so a caller on the UI isolate
+  /// can give the turn back inside one long note and not only between notes.
+  static NoteChartRun start(
+    NoteChartScan scan, {
+    required String noteId,
+    required String text,
+  }) => NoteChartRun._(scan, noteId, text);
 
   /// One note read for [series] — [prepare] and [read] in one call, for a
   /// caller with a single note to read.
@@ -391,6 +316,171 @@ final class NoteChartScan {
   int get length => _matchers.length;
 }
 
+/// One note's read in progress (§16 DP): [advance] it until it answers true,
+/// then [finish] it. Every line first moves the block and the date state,
+/// whatever is skipped afterwards (§4.4), so where a step ends changes
+/// nothing a line gives.
+final class NoteChartRun {
+  final String _noteId;
+  final String _text;
+  final NoteChartDateFormat? _format;
+  final List<_SeriesScan> _scans;
+
+  /// The series not yet stopped: none left ends the read early.
+  int _running;
+
+  /// Whether line 0's `---` opens front matter: the chunker's own rule, read
+  /// lazily — only a closer below the first property makes it an opener,
+  /// which to a one-line step is a rule — so the block it opens is seeded on
+  /// the transition at line 0, as the editor's line index seeds it.
+  final bool _frontMatter;
+
+  int _block = MarkdownChunker.outsideBlock;
+  final NoteChartDateState _dates = NoteChartDateState();
+
+  /// Where the next line starts in the text, and its index.
+  int _at = 0;
+  int _index = 0;
+  bool _done;
+
+  /// A text with nothing to read — empty, or every key with a problem — is
+  /// finished before it starts: no front-matter probe, no line read.
+  factory NoteChartRun._(NoteChartScan scan, String noteId, String text) {
+    final scans = [for (final one in scan._matchers) _SeriesScan(one)];
+    var running = 0;
+    for (final one in scans) {
+      if (!one.stopped) running++;
+    }
+    final done = text.isEmpty || running == 0;
+    return NoteChartRun._of(
+      noteId,
+      text,
+      scan.format,
+      scans,
+      running: running,
+      frontMatter:
+          !done &&
+          MarkdownChunker.frontMatterEnd(
+                NoteChartReader._unbounded,
+                NoteChartReader._lineReader(text),
+              ) >
+              0,
+      done: done,
+    );
+  }
+
+  NoteChartRun._of(
+    this._noteId,
+    this._text,
+    this._format,
+    this._scans, {
+    required int running,
+    required bool frontMatter,
+    required bool done,
+  }) : _running = running,
+       _frontMatter = frontMatter,
+       _done = done;
+
+  /// Reads whole lines until the characters passed, line breaks included,
+  /// reach [chars] — always at least one line; true once the note is
+  /// finished: its last line read, or every series stopped. Counted in
+  /// characters and not lines (§16 DP), because a few lines of long prose
+  /// can be a whole note under the isolate threshold.
+  bool advance(int chars) {
+    final text = _text;
+    final format = _format;
+    final stop = _at + chars;
+    for (var first = true; !_done && (first || _at < stop); first = false) {
+      final index = _index;
+      final br = text.indexOf('\n', _at);
+      final raw = br < 0 ? text.substring(_at) : text.substring(_at, br);
+      final folded = NoteChartDates.fold(raw);
+      final before = _block;
+      _block = index == 0 && _frontMatter
+          ? MarkdownChunker.insideFrontMatter
+          : MarkdownChunker.blockStateAfter(folded, _block);
+      final reads =
+          before == MarkdownChunker.outsideBlock &&
+          _block == MarkdownChunker.outsideBlock;
+      if (!reads) {
+        // A fenced, commented or front-matter line is literal: the inline
+        // grammar does not reach it, so its dates are the plain folded
+        // line's, and they move the heading slots alone.
+        _dates.lineDay(
+          folded,
+          NoteChartDates.findIn(folded, format: format),
+          reads: false,
+        );
+      } else {
+        final spans = NoteChartReader._hiddenSpans(folded);
+        // A date the note does not show as text dates nothing (§4.4's rule,
+        // which covers a date at least as much as a value), so the dates are
+        // read off the blanked line and never off `folded`.
+        final line = NoteChartReader._blanked(folded, spans);
+        final found = NoteChartDates.findIn(line, format: format);
+        final day = _dates.lineDay(line, found, reads: true, shape: folded);
+        if (NoteChartReader._hasDigit(line)) {
+          final dateLike = format == null
+              ? found
+              : NoteChartReader._dateLike(found, NoteChartDates.findIn(line));
+          // A value written after a second date is that day's, not this
+          // line's, and one line never feeds two days (BV).
+          final secondDate = NoteChartReader._secondDate(found, dateLike);
+          String? dateless;
+          String? kept;
+          for (final one in _scans) {
+            if (one.stopped) continue;
+            if (one.skips(folded)) {
+              one.leaveOut(
+                day,
+                () => dateless ??= NoteChartReader._withDatesBlanked(
+                  line,
+                  dateLike,
+                ),
+              );
+              continue;
+            }
+            switch (one.mode) {
+              case ChartSeriesMode.label:
+                one.readLabel(
+                  dateless ??= NoteChartReader._withDatesBlanked(
+                    line,
+                    dateLike,
+                  ),
+                  index,
+                  day,
+                  secondDate,
+                );
+              case ChartSeriesMode.pattern:
+                one.readPattern(
+                  kept ??= NoteChartReader._patternLine(raw, spans, line),
+                  dateLike,
+                  index,
+                  day,
+                  secondDate,
+                );
+            }
+            if (one.stopped) _running--;
+          }
+        }
+      }
+      _index++;
+      if (br < 0 || _running == 0) {
+        _done = true;
+      } else {
+        _at = br + 1;
+      }
+    }
+    return _done;
+  }
+
+  /// What the note gave each series, in [NoteChartScan]'s order: the whole
+  /// read once [advance] has answered true.
+  List<NoteChartSeriesRead> finish() => [
+    for (final one in _scans) one.result(_noteId),
+  ];
+}
+
 /// One series' matcher, compiled once for a whole chart.
 final class _SeriesMatcher {
   final ChartSeriesMode mode;
@@ -526,7 +616,7 @@ final class _SeriesScan {
   /// Label mode on [blanked] — the line with its dates and its hidden spans
   /// gone — where every match is a value (K), not a sum as a check's rule
   /// takes them. A digit run too long to be finite (`num.parse` answers
-  /// infinity for it), or one past [ChartMetrics.valueMaxMagnitude], is no
+  /// infinity for it), or one past [ChartLimits.valueMaxMagnitude], is no
   /// value in either mode, nor a line without a date: no axis can place it
   /// honestly, and the checks' parser stays as it is. A value whose digits
   /// start at or after [secondDate] is dropped (BV).
@@ -556,7 +646,7 @@ final class _SeriesScan {
   }
 
   static bool _isReading(double value) =>
-      value.abs() < ChartMetrics.valueMaxMagnitude;
+      value.abs() < ChartLimits.valueMaxMagnitude;
 
   /// Pattern mode on [blanked] — the line with its hidden spans gone but its
   /// dates in place, so a pattern may anchor on the date — dropping a value

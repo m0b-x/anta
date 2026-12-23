@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/settings_keys.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
@@ -113,14 +113,14 @@ void main() {
   });
 
   test('create refuses at the cap', () async {
-    for (var i = 0; i < ChartMetrics.maxCharts; i++) {
+    for (var i = 0; i < ChartLimits.maxCharts; i++) {
       await save(weight.copyWith(name: 'Chart $i'));
     }
 
-    expect(ChartMetrics.maxCharts, 50);
+    expect(ChartLimits.maxCharts, 50);
     expect(service.isFull, isTrue);
     expect(await service.create(weight), isNull);
-    expect(service.charts, hasLength(ChartMetrics.maxCharts));
+    expect(service.charts, hasLength(ChartLimits.maxCharts));
   });
 
   test('save writes in place, keeping the position and created_at', () async {
@@ -305,6 +305,222 @@ void main() {
       expect((await row(id)).isDeleted, isTrue);
       expect((await row('future')).payload, future.payload);
       expect((await row('future')).version, future.version);
+    });
+  });
+
+  group('a save with the chart the sheet opened on (§16 DM)', () {
+    /// The other phone's edit, merged behind the list as a pull writes it.
+    Future<void> pull(String id, {String? name, SavedChart? chart}) async {
+      await db.chartDao.rewriteLive(
+        id,
+        (_) => (
+          write: ChartsCompanion(
+            name: name == null ? const Value.absent() : Value(name),
+            payload: chart == null
+                ? const Value.absent()
+                : Value(chart.encodePayload()),
+          ),
+          answer: null,
+        ),
+      );
+    }
+
+    test('lands on the row as stored: a pulled rename is kept while the '
+        'goal set here is written', () async {
+      final id = await save();
+      final opened = listed(id);
+      await pull(id, name: 'Pulled');
+      final draft = opened.copyWith(
+        series: [opened.series.single.copyWith(goal: 80)],
+      );
+
+      expect(
+        await service.save(draft, base: opened),
+        ChartWriteOutcome.written,
+      );
+
+      expect((await row(id)).name, 'Pulled');
+      expect(listed(id).name, 'Pulled');
+      expect(listed(id).series.single.goal, 80);
+    });
+
+    test('a landing equal to the row writes nothing and bumps no '
+        'version', () async {
+      final id = await save();
+      final opened = listed(id);
+      final goal = opened.copyWith(
+        series: [opened.series.single.copyWith(goal: 80)],
+      );
+      await pull(id, name: 'Pulled', chart: goal);
+      final before = await row(id);
+
+      expect(
+        await service.save(goal, base: opened),
+        ChartWriteOutcome.unchanged,
+      );
+      expect(
+        await service.save(opened, base: opened),
+        ChartWriteOutcome.unchanged,
+      );
+
+      final after = await row(id);
+      expect(after.version, before.version);
+      expect(after.hlcTimestamp, before.hlcTimestamp);
+      expect(after.name, 'Pulled');
+    });
+
+    test('without a base the draft is written whole', () async {
+      final id = await save();
+      final opened = listed(id);
+      await pull(id, name: 'Pulled');
+
+      expect(
+        await service.save(opened.copyWith(average: false)),
+        ChartWriteOutcome.written,
+      );
+      expect((await row(id)).name, 'Weight');
+    });
+  });
+
+  group('what a newer build put in the payload (§16 DN)', () {
+    /// [id]'s payload as a newer build's pull writes it, then read here.
+    Future<void> store(String id, String payload) async {
+      await db.chartDao.rewriteLive(
+        id,
+        (_) => (write: ChartsCompanion(payload: Value(payload)), answer: null),
+      );
+      await service.reload();
+    }
+
+    const newer =
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"],'
+        '"tag":"x"},"range":"m3","average":true,"series":[{"name":"",'
+        '"mode":"label","key":"weight","fold":"last","colour":0,'
+        '"unit":{"a":[1]}}],"stack":true}';
+
+    test('saved untouched is unchanged and bumps no version', () async {
+      final id = await save();
+      await store(id, newer);
+      final before = await row(id);
+      expect(listed(id).unread, {'stack': true});
+
+      expect(await service.save(listed(id)), ChartWriteOutcome.unchanged);
+      expect(
+        await service.save(listed(id), base: listed(id)),
+        ChartWriteOutcome.unchanged,
+      );
+
+      final after = await row(id);
+      expect(after.version, before.version);
+      expect(after.payload, newer);
+    });
+
+    test('a rename keeps it in the row', () async {
+      final id = await save();
+      await store(id, newer);
+
+      expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
+
+      expect((await row(id)).name, 'Body');
+      expect((await row(id)).payload, newer);
+    });
+
+    test('a number too large to write back costs only itself: the chart '
+        'still saves and renames', () async {
+      final id = await save();
+      await store(
+        id,
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"],'
+        '"y":1e400,"tag":"x"},"range":"m3","average":true,"series":[{'
+        '"name":"","mode":"label","key":"weight","fold":"last","colour":0,'
+        '"z":{"w":[-1e400]},"unit":"kg"}],"x":1e400,"stack":true}',
+      );
+      final chart = listed(id);
+      expect(chart.isReadable, isTrue);
+
+      expect(
+        await service.save(
+          chart.copyWith(series: [chart.series.single.copyWith(goal: 80)]),
+          base: chart,
+        ),
+        ChartWriteOutcome.written,
+      );
+      expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
+
+      final written = (await row(id)).payload;
+      expect(written, contains('"tag":"x"'));
+      expect(written, contains('"unit":"kg"'));
+      expect(written, contains('"stack":true'));
+      expect(written, isNot(contains('"x":')));
+      expect(written, isNot(contains('"y":')));
+      expect(written, isNot(contains('"z":')));
+      expect(listed(id).name, 'Body');
+      expect(listed(id).series.single.goal, 80);
+    });
+  });
+
+  group('the views kept for charts gone are swept (§16 DV)', () {
+    String keyOf(String id) => '${SettingsKeys.chartViewPrefix}$id';
+
+    Future<String?> view(String id) => db.userSettingsDao.getValue(keyOf(id));
+
+    test('on the first list an instance publishes', () async {
+      final id = await save();
+      await db.userSettingsDao.setValues({
+        keyOf(id): 'live',
+        keyOf('gone'): 'stale',
+      });
+      await storeUnreadable('future');
+      await db.userSettingsDao.setValue(keyOf('future'), 'unreadable');
+
+      ChartService.reset();
+      await ChartService.forTesting(db);
+
+      expect(await view(id), 'live');
+      expect(await view('future'), 'unreadable', reason: 'it is listed');
+      expect(await view('gone'), isNull);
+    });
+
+    test('when a chart the last list held is gone from the new one', () async {
+      final id = await save();
+      final other = await save(weight.copyWith(name: 'Other'));
+      await db.userSettingsDao.setValues({
+        keyOf(id): 'deleted elsewhere',
+        keyOf(other): 'live',
+      });
+      // The other phone's delete, merged by a pull; its apply hook reloads.
+      await db.chartDao.softDeleteById(id);
+
+      await service.reload();
+
+      expect(await view(id), isNull);
+      expect(await view(other), 'live');
+    });
+
+    test('and not on a load that lost nothing', () async {
+      await save();
+      await db.userSettingsDao.setValue(keyOf('ghost'), 'stale');
+
+      await service.reload();
+      await save(weight.copyWith(name: 'Other'));
+
+      expect(await view('ghost'), 'stale');
+    });
+
+    test('a sweep that fails leaves the load whole', () async {
+      final id = await save();
+      final other = await save(weight.copyWith(name: 'Other'));
+      await db.customStatement('DROP TABLE user_settings');
+      var published = 0;
+      final subscription = service.changes.listen((_) => published++);
+      addTearDown(subscription.cancel);
+      await db.chartDao.softDeleteById(id);
+
+      await service.reload();
+      await pumpEventQueue();
+
+      expect([for (final chart in service.charts) chart.id], [other]);
+      expect(published, 1);
     });
   });
 

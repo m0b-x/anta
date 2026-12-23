@@ -189,8 +189,8 @@ class ChartsBloc extends Bloc<ChartsEvent, ChartsState> {
       ):
         final reordered = await _reorder(service, id, oldIndex, newIndex, emit);
         _answer(done, reordered);
-      case ChartsSaveRequested(:final chart, :final done):
-        final outcome = await _guard(() => service.save(chart));
+      case ChartsSaveRequested(:final chart, :final base, :final done):
+        final outcome = await _guard(() => service.save(chart, base: base));
         _answer(done, outcome);
     }
     // An equal list emits nothing: `Bloc.emit` drops a state equal to the

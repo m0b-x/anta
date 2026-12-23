@@ -30,15 +30,22 @@ sealed class ChartState extends Equatable {
 final class ChartLoading extends ChartState {
   final ChartReady? previous;
 
+  /// The first day of the chart's weeks as the bloc last learned it, a
+  /// `DateTime` weekday; null while it knows none. The page widens the
+  /// window it shows with it, so a weekly chart's label does not move when
+  /// the read lands (§16 DT).
+  final int? weekStart;
+
   const ChartLoading({
     required super.chart,
     required super.range,
     super.span,
     this.previous,
+    this.weekStart,
   });
 
   @override
-  List<Object?> get props => [...super.props, previous];
+  List<Object?> get props => [...super.props, previous, weekStart];
 }
 
 /// The read failed outright: the page says so and keeps its chips live.
@@ -49,15 +56,19 @@ final class ChartFailed extends ChartState {
   /// attempt would say it once.
   final int stamp;
 
+  /// As [ChartLoading.weekStart]: the window a failed read still shows.
+  final int? weekStart;
+
   const ChartFailed({
     required super.chart,
     required super.range,
     super.span,
     required this.stamp,
+    this.weekStart,
   });
 
   @override
-  List<Object?> get props => [...super.props, stamp];
+  List<Object?> get props => [...super.props, stamp, weekStart];
 }
 
 /// The chart's numbers, as of the day they were folded against.

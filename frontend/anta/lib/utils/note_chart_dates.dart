@@ -1,4 +1,4 @@
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../models/chart_series_data.dart';
 import '../services/folder_search_service.dart';
 import 'markdown_callout_syntax.dart';
@@ -35,7 +35,7 @@ abstract final class NoteChartDates {
   /// this keeps is everything else a class or a literal could depend on.
   static String foldKeepingCase(String line) => _cut(removeDiacritics(line));
 
-  /// [text] cut to [ChartMetrics.lineScanMaxChars] — past that a line is
+  /// [text] cut to [ChartLimits.lineScanMaxChars] — past that a line is
   /// prose that happens to hold digits, and a date in it is no more a day's
   /// heading than a number in it is a weight.
   ///
@@ -43,8 +43,8 @@ abstract final class NoteChartDates {
   /// read as a value of 92, and an invented value is worse than a dropped
   /// one.
   static String _cut(String text) {
-    if (text.length <= ChartMetrics.lineScanMaxChars) return text;
-    var end = ChartMetrics.lineScanMaxChars;
+    if (text.length <= ChartLimits.lineScanMaxChars) return text;
+    var end = ChartLimits.lineScanMaxChars;
     if (_isNumberUnit(text.codeUnitAt(end))) {
       while (end > 0 && _isNumberUnit(text.codeUnitAt(end - 1))) {
         end--;

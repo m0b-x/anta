@@ -9,7 +9,7 @@ import '../bloc/charts/charts_bloc.dart';
 import '../constants/app_bar_metrics.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
-import '../constants/chart_metrics.dart';
+import '../constants/chart_limits.dart';
 import '../constants/row_metrics.dart';
 import '../constants/saved_list_name.dart';
 import '../constants/semantics_ids.dart';
@@ -284,7 +284,7 @@ class _ChartsPageState extends State<ChartsPage> {
               identifier: SemanticsIds.chartsAdd,
               child: IconButton(
                 tooltip: full == true
-                    ? l10n.chartNewFull(ChartMetrics.maxCharts)
+                    ? l10n.chartNewFull(ChartLimits.maxCharts)
                     : l10n.chartNew,
                 iconSize: AppBarMetrics.glyphSize,
                 icon: const Icon(Icons.add_rounded),

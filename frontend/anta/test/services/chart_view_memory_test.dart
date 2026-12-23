@@ -173,6 +173,41 @@ void main() {
       expect(await row('c2'), isNotNull);
       expect(await memory.recall(chartOf()), isNull);
     });
+
+    test('sweep drops the rows of charts not in the set and nothing else '
+        '(§16 DV)', () async {
+      final settings = db.userSettingsDao;
+      await settings.setValues({
+        '${SettingsKeys.chartViewPrefix}c1': 'kept',
+        '${SettingsKeys.chartViewPrefix}gone': 'dropped',
+        // `_` is a LIKE wildcard: a prefix read by LIKE would take these.
+        'chartXviewYgone': 'other',
+        'chart_viewXgone': 'other',
+        'chart_view': 'other',
+        // Sorts just above the range: `a` follows the bumped `_`, a backtick.
+        'chart_viewa1': 'other',
+      });
+
+      await memory.sweep({'c1', 'c2'});
+
+      expect(
+        await settings.getValuesFor([
+          '${SettingsKeys.chartViewPrefix}c1',
+          '${SettingsKeys.chartViewPrefix}gone',
+          'chartXviewYgone',
+          'chart_viewXgone',
+          'chart_view',
+          'chart_viewa1',
+        ]),
+        {
+          '${SettingsKeys.chartViewPrefix}c1': 'kept',
+          'chartXviewYgone': 'other',
+          'chart_viewXgone': 'other',
+          'chart_view': 'other',
+          'chart_viewa1': 'other',
+        },
+      );
+    });
   });
 
   /// `getInstance` publishes only a whole memory and rebinds after a

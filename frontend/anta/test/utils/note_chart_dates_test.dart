@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/utils/note_chart_dates.dart';
@@ -140,7 +140,7 @@ void main() {
     });
 
     test('the scan cut never leaves half a number behind', () {
-      const limit = ChartMetrics.lineScanMaxChars;
+      const limit = ChartLimits.lineScanMaxChars;
       expect(
         datesIn('${'a' * limit} 13.12.2026'),
         isEmpty,

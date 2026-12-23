@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/charts/chart_bloc.dart';
 import 'package:anta/bloc/charts/charts_bloc.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/controllers/chart_setup_flow.dart';
 import 'package:anta/models/chart_data.dart';
@@ -64,13 +64,13 @@ class FakeChartService implements ChartService {
   List<SavedChart> get charts => listed;
 
   @override
-  bool get isFull => listed.length >= ChartMetrics.maxCharts;
+  bool get isFull => listed.length >= ChartLimits.maxCharts;
 
   @override
   Future<SavedChart?> create(SavedChart draft) async => null;
 
   @override
-  Future<ChartWriteOutcome> save(SavedChart chart) async {
+  Future<ChartWriteOutcome> save(SavedChart chart, {SavedChart? base}) async {
     if (failWrites) throw StateError('no store');
     listed = [for (final one in listed) one.id == chart.id ? chart : one];
     return ChartWriteOutcome.written;

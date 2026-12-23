@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_constants.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/chart_data.dart';
@@ -124,6 +124,17 @@ void main() {
         1,
         reason: 'the mark never reads: the page in front does',
       );
+    });
+
+    test('whether changed notes concern a chart is the service\'s answer '
+        '(§16 DS)', () {
+      final chart = chartOf(['a', 'b']);
+      expect(ChartDataService.concerns(chart, {'b', 'z'}), isTrue);
+      expect(ChartDataService.concerns(chart, {'a'}), isTrue);
+      expect(ChartDataService.concerns(chart, {'z'}), isFalse);
+      expect(ChartDataService.concerns(chart, const {}), isFalse);
+      expect(ChartDataService.concerns(chartOf(const []), {'a'}), isFalse);
+      expect(ChartDataService.noteReads, 0);
     });
 
     test('one burst of changes is announced once, with every note', () async {
@@ -635,7 +646,7 @@ before breakfast: 93.4kg
 
     test('texts totalling the threshold go off the UI isolate', () async {
       final filler = 'a line of prose\n' * 4500;
-      expect(filler.length, greaterThan(ChartMetrics.isolateThresholdChars));
+      expect(filler.length, greaterThan(ChartLimits.isolateThresholdChars));
       final noteId = await seedNote('13.12.2026 92.5kg\n$filler');
       final seams = recorder();
       final data = await build(
@@ -648,7 +659,7 @@ before breakfast: 93.4kg
 
     test('several notes totalling the threshold go off together', () async {
       final filler = 'a line of prose\n' * 1000;
-      expect(filler.length, lessThan(ChartMetrics.isolateThresholdChars));
+      expect(filler.length, lessThan(ChartLimits.isolateThresholdChars));
       final notes = [
         for (var i = 0; i < 5; i++)
           await seedNote('13.12.2026 9$i.0kg\n$filler'),
@@ -747,7 +758,7 @@ before breakfast: 93.4kg
       var ticks = 0;
       // Every look at the clock is a slice past the budget.
       final seams = recorder(
-        elapsed: () => ChartMetrics.readSliceBudget * ++ticks,
+        elapsed: () => ChartLimits.readSliceBudget * ++ticks,
       );
       final data = await build(scheduler: seams.scheduler).read(chartOf(notes));
 
@@ -757,6 +768,51 @@ before breakfast: 93.4kg
         reason: 'between the notes, never after the last',
       );
       expect(valuesOf(data), isNotEmpty);
+    });
+
+    test('a note of a few very long lines under the threshold gives the '
+        'turn back inside itself (§16 DP)', () async {
+      // Four lines, each past a slice's characters: four slices, one note.
+      final lines = [
+        for (var i = 1; i <= 4; i++)
+          '0$i.11.2026 8$i.5kg ${'a line of prose ' * 800}',
+      ];
+      final text = lines.join('\n');
+      expect(text.length, lessThan(ChartLimits.isolateThresholdChars));
+      for (final line in lines) {
+        expect(line.length, greaterThan(ChartLimits.readSliceChars));
+      }
+      final noteId = await seedNote(text);
+      final chart = chartOf(
+        [noteId],
+        series: const [
+          ChartSeries(key: 'kg'),
+          ChartSeries(key: 'kg', fold: ChartFold.total),
+        ],
+      );
+      final whole = await build().read(chart);
+
+      var ticks = 0;
+      final seams = recorder(
+        elapsed: () => ChartLimits.readSliceBudget * ++ticks,
+      );
+      final sliced = await build(scheduler: seams.scheduler).read(chart);
+
+      expect(seams.runs, isEmpty, reason: 'under the threshold');
+      expect(
+        seams.yields,
+        hasLength(3),
+        reason: 'after each slice of the note but its last',
+      );
+      for (var at = 0; at < 2; at++) {
+        expect(daysOf(sliced, at), daysOf(whole, at));
+        expect(valuesOf(sliced, at), valuesOf(whole, at));
+        expect(
+          sliced.series[at].reading.sources,
+          whole.series[at].reading.sources,
+        );
+      }
+      expect(valuesOf(whole), [81.5, 82.5, 83.5, 84.5]);
     });
   });
 
@@ -882,6 +938,187 @@ before breakfast: 93.4kg
 
       await build().read(chartOf([noteId]));
       expect(ChartDataService.noteReads, 2);
+    });
+  });
+
+  group('remembered per value (§16 DO)', () {
+    const kg = ChartSeries(key: 'kg');
+    const hours = ChartSeries(key: 'h');
+    const pattern = ChartSeries(
+      mode: ChartSeriesMode.pattern,
+      key: r'(\d+\.\d+)kg',
+    );
+
+    test('a second value added scans nothing for the first', () async {
+      final noteId = await seedNote('13.12.2026 92.5kg 8h');
+      final runs = <int>[];
+      final service = build(
+        scheduler: ChartReadScheduler(
+          run: <R>(R Function() work) async {
+            runs.add(runs.length);
+            return work();
+          },
+          betweenSlices: () async {},
+          elapsed: () => Duration.zero,
+        ),
+      );
+      await service.read(chartOf([noteId], series: const [pattern]));
+      expect(runs, hasLength(1), reason: 'a pattern is read off the isolate');
+
+      final both = await service.read(
+        chartOf([noteId], series: const [pattern, hours]),
+      );
+      expect(
+        runs,
+        hasLength(1),
+        reason: 'the pass reads the label alone, so it stays on this isolate',
+      );
+      expect(ChartDataService.noteReads, 2);
+      expect(valuesOf(both, 0), [92.5]);
+      expect(valuesOf(both, 1), [8]);
+
+      await service.read(chartOf([noteId], series: const [hours, pattern]));
+      expect(ChartDataService.noteReads, 2, reason: 'both remembered');
+    });
+
+    test('two values with one reader are read once and agree', () async {
+      const total = ChartSeries(key: 'kg', fold: ChartFold.total);
+      const text = '13.12.2026 92.5kg\n12.12.2026 93kg';
+      // The pass itself, where the one reading both values share is seen.
+      final reads = await ChartReadPass(
+        ChartReadScheduler.inline(),
+      ).read([(noteId: 'note-1', text: text)], const [kg, total], null);
+      expect(
+        identical(reads.single[0], reads.single[1]),
+        isTrue,
+        reason: 'one reading, handed to both values',
+      );
+
+      final noteId = await seedNote(text);
+      final data = await build().read(
+        chartOf([noteId], series: const [kg, total]),
+      );
+      expect(valuesOf(data, 0), valuesOf(data, 1));
+    });
+
+    test("a preview after the page's read scans nothing", () async {
+      final first = await seedNote('13.12.2026 92.5kg 8h');
+      final second = await seedNote('12.12.2026 92.8kg 7h');
+      final service = build();
+      await service.read(chartOf([first, second], series: const [kg, hours]));
+      expect(ChartDataService.noteReads, 2);
+
+      final preview = await service.preview(
+        hours,
+        NotesChartSource(noteIds: [first, second]),
+      );
+      expect(ChartDataService.noteReads, 2);
+      expect((preview as ChartPreviewFound).values, 2);
+    });
+
+    test('a note remembered for every value is not scanned again', () async {
+      final first = await seedNote('13.12.2026 92.5kg 8h');
+      final second = await seedNote('12.12.2026 92.8kg 7h');
+      final service = build();
+      await service.read(chartOf([first], series: const [kg, hours]));
+      await service.read(chartOf([second], series: const [kg]));
+      expect(ChartDataService.noteReads, 2);
+
+      final data = await service.read(
+        chartOf([first, second], series: const [kg, hours]),
+      );
+      expect(
+        ChartDataService.noteReads,
+        3,
+        reason: 'the second note, for its hours alone',
+      );
+      expect(valuesOf(data, 0), [92.8, 92.5]);
+      expect(valuesOf(data, 1), [7, 8]);
+    });
+
+    test('a changed note is scanned again and the one kept is not', () async {
+      final changed = await seedNote('13.12.2026 92.5kg 8h');
+      final kept = await seedNote('12.12.2026 92.8kg 7h');
+      final service = build();
+      final chart = chartOf([changed, kept], series: const [kg, hours]);
+      await service.read(chart);
+      expect(ChartDataService.noteReads, 2);
+
+      await repository.updateNote(id: changed, content: '13.12.2026 91kg 6h');
+      final again = await service.read(chart);
+      expect(
+        ChartDataService.noteReads,
+        3,
+        reason: 'the changed note once, for both values; the other not',
+      );
+      expect(valuesOf(again, 0), [92.8, 91]);
+      expect(valuesOf(again, 1), [7, 6]);
+    });
+
+    group('notes that miss different values', () {
+      const hoursPattern = ChartSeries(
+        mode: ChartSeriesMode.pattern,
+        key: r'(\d+\.\d+)h',
+      );
+
+      /// Three notes read for [kg]; the third edited; [added] then asked
+      /// beside it — two notes miss [added] alone, the edited one both.
+      Future<ChartData> readMixed(
+        ChartSeries added,
+        ChartReadScheduler scheduler,
+      ) async {
+        final first = await seedNote('13.12.2026 92.5kg 8.5h');
+        final second = await seedNote('12.12.2026 92.8kg 7.5h');
+        final edited = await seedNote('11.12.2026 93kg 6.5h');
+        final service = build(scheduler: scheduler);
+        final notes = [first, second, edited];
+        await service.read(chartOf(notes, series: const [kg]));
+        expect(ChartDataService.noteReads, 3);
+
+        await repository.updateNote(
+          id: edited,
+          content: '11.12.2026 93.4kg 6.25h',
+        );
+        final data = await service.read(chartOf(notes, series: [kg, added]));
+        expect(
+          ChartDataService.noteReads,
+          6,
+          reason: 'two notes for the added value, the edited one for both',
+        );
+        expect(valuesOf(data, 0), [93.4, 92.8, 92.5]);
+        expect(valuesOf(data, 1), [6.25, 7.5, 8.5]);
+        for (var at = 0; at < 2; at++) {
+          expect(
+            [
+              for (final source in data.series[at].reading.sources)
+                source.noteId,
+            ],
+            [edited, second, first],
+          );
+        }
+        return data;
+      }
+
+      ChartReadScheduler counting(List<int> runs) => ChartReadScheduler(
+        run: <R>(R Function() work) async {
+          runs.add(runs.length);
+          return work();
+        },
+        betweenSlices: () async {},
+        elapsed: () => Duration.zero,
+      );
+
+      test('a heavy read makes one hop for all its passes', () async {
+        final runs = <int>[];
+        await readMixed(hoursPattern, counting(runs));
+        expect(runs, hasLength(1), reason: 'two passes, one hop');
+      });
+
+      test('a light read reads all its passes here', () async {
+        final runs = <int>[];
+        await readMixed(hours, counting(runs));
+        expect(runs, isEmpty);
+      });
     });
   });
 

@@ -164,10 +164,11 @@ class _ChartPageState extends State<ChartPage>
   /// What the shown state draws, computed once per state and language.
   _ChartView? _view;
 
-  /// The calendar's look, read once when the page opens (`timeframe.md`
-  /// §2): never after a sheet opens, and a label tapped before it lands
-  /// waits for this one read.
-  late final Future<CalendarAppearance> _appearance;
+  /// The calendar's look, read when the page opens and again each time it
+  /// is back in front (§16 DT), so a week start moved in Settings reaches
+  /// the Timeframe sheet; never after a sheet opens, and a label tapped
+  /// before a read lands waits for that one read.
+  late Future<CalendarAppearance> _appearance;
 
   /// The Timeframe sheet is opening or open: a second tap opens nothing.
   bool _sheetOpen = false;
@@ -178,13 +179,7 @@ class _ChartPageState extends State<ChartPage>
   @override
   void initState() {
     super.initState();
-    _appearance = widget._calendarAppearance().catchError((
-      Object e,
-      StackTrace st,
-    ) {
-      debugPrint('[ChartPage] Calendar look not read: $e\n$st');
-      return const CalendarAppearance();
-    });
+    _appearance = _readAppearance();
     final chartBloc = widget._chartBloc;
     final chartsBloc = widget._chartsBloc;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -242,7 +237,18 @@ class _ChartPageState extends State<ChartPage>
     if (inFront == _toldInFront || _chart.isClosed) return;
     _toldInFront = inFront;
     _chart.add(ChartVisibilityChanged(inFront));
+    if (inFront) _appearance = _readAppearance(kept: _appearance);
   }
+
+  /// The calendar's look; where it cannot be read, the look [kept] from the
+  /// read before — the default only for the first read: the sheet still
+  /// opens, and one failed return does not undo a good read.
+  Future<CalendarAppearance> _readAppearance({
+    Future<CalendarAppearance>? kept,
+  }) => widget._calendarAppearance().catchError((Object e, StackTrace st) {
+    debugPrint('[ChartPage] Calendar look not read: $e\n$st');
+    return kept ?? Future.value(const CalendarAppearance());
+  });
 
   /// `didPushNext` reaches only a page already subscribed, and a page built
   /// under a route pushed in the same frame never hears it: whether it is

@@ -4,7 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/services/chart_data_service.dart';
@@ -16,6 +16,9 @@ import '../database/support/db_test_support.dart';
 class _FakeChartService implements ChartService {
   final List<SavedChart> created = [];
   final List<SavedChart> saved = [];
+
+  /// The base each [save] was handed, in step with [saved].
+  final List<SavedChart?> bases = [];
   final List<({String id, String name})> renamed = [];
   final List<String> deleted = [];
   final List<List<String>> reordered = [];
@@ -43,7 +46,7 @@ class _FakeChartService implements ChartService {
   List<SavedChart> get charts => listed;
 
   @override
-  bool get isFull => listed.length >= ChartMetrics.maxCharts;
+  bool get isFull => listed.length >= ChartLimits.maxCharts;
 
   @override
   Future<SavedChart?> create(SavedChart draft) async {
@@ -56,8 +59,9 @@ class _FakeChartService implements ChartService {
   }
 
   @override
-  Future<ChartWriteOutcome> save(SavedChart chart) async {
+  Future<ChartWriteOutcome> save(SavedChart chart, {SavedChart? base}) async {
     saved.add(chart);
+    bases.add(base);
     if (failure != null) throw failure!;
     if (saveAnswer == ChartWriteOutcome.written) {
       listed = [for (final one in listed) one.id == chart.id ? chart : one];
@@ -173,7 +177,7 @@ void main() {
 
   test('a full store disables the bar\'s +', () async {
     service.listed = [
-      for (var i = 0; i < ChartMetrics.maxCharts; i++) chartOf('c$i'),
+      for (var i = 0; i < ChartLimits.maxCharts; i++) chartOf('c$i'),
     ];
     expect((await open()).full, isTrue);
   });
@@ -509,6 +513,24 @@ void main() {
         );
       });
     }
+
+    test('hands the chart the sheet opened on to the store (§16 DM)', () async {
+      await open();
+      final done = Completer<ChartWriteOutcome?>();
+      final opened = chartOf('c1');
+
+      bloc.add(
+        ChartsSaveRequested(
+          chartOf('c1', name: 'Body weight'),
+          base: opened,
+          done: done,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(await done.future, ChartWriteOutcome.written);
+      expect(service.bases.single, opened);
+    });
 
     test('that throws answers null', () async {
       await open();

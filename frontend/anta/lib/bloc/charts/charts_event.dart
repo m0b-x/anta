@@ -53,12 +53,16 @@ final class ChartsRenameRequested extends ChartsEvent {
 /// and both from a failure.
 final class ChartsSaveRequested extends ChartsEvent {
   final SavedChart chart;
+
+  /// The chart the sheet opened with, so the edit lands on the chart as
+  /// stored ([ChartService.save], §16 DM); null writes [chart] whole.
+  final SavedChart? base;
   final Completer<ChartWriteOutcome?>? done;
 
-  const ChartsSaveRequested(this.chart, {this.done});
+  const ChartsSaveRequested(this.chart, {this.base, this.done});
 
   @override
-  List<Object?> get props => [chart];
+  List<Object?> get props => [chart, base];
 }
 
 /// A row moved — dragged, or Move up / Move down from its menu or from a

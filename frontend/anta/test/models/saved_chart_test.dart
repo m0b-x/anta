@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/saved_list_name.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
@@ -646,7 +646,7 @@ void main() {
       payloadWith({
         'source': {
           'type': 'notes',
-          'ids': [for (var i = 0; i <= ChartMetrics.maxNotes; i++) 'n$i'],
+          'ids': [for (var i = 0; i <= ChartLimits.maxNotes; i++) 'n$i'],
         },
       }),
     );
@@ -656,7 +656,7 @@ void main() {
       'more series than the limit',
       payloadWith({
         'series': [
-          for (var i = 0; i <= ChartMetrics.maxSeries; i++)
+          for (var i = 0; i <= ChartLimits.maxSeries; i++)
             {'mode': 'label', 'key': 'kg', 'fold': 'last'},
         ],
       }),
@@ -684,13 +684,13 @@ void main() {
       final chart = decode(
         payloadWith({
           'series': [
-            for (var i = 0; i < ChartMetrics.maxSeries; i++)
+            for (var i = 0; i < ChartLimits.maxSeries; i++)
               {'mode': 'label', 'key': 'kg', 'fold': 'last'},
           ],
         }),
       );
       expect(chart.isReadable, isTrue);
-      expect(chart.series, hasLength(ChartMetrics.maxSeries));
+      expect(chart.series, hasLength(ChartLimits.maxSeries));
     });
 
     test('exactly the notes limit is read', () {
@@ -698,14 +698,14 @@ void main() {
         payloadWith({
           'source': {
             'type': 'notes',
-            'ids': [for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i'],
+            'ids': [for (var i = 0; i < ChartLimits.maxNotes; i++) 'n$i'],
           },
         }),
       );
       expect(chart.isReadable, isTrue);
       expect(
         (chart.source as NotesChartSource).noteIds,
-        hasLength(ChartMetrics.maxNotes),
+        hasLength(ChartLimits.maxNotes),
       );
     });
   });
@@ -790,17 +790,14 @@ void main() {
         payloadWith({
           'source': {
             'type': 'notes',
-            'ids': [
-              for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i',
-              'n0',
-            ],
+            'ids': [for (var i = 0; i < ChartLimits.maxNotes; i++) 'n$i', 'n0'],
           },
         }),
       );
       expect(chart.isReadable, isTrue);
       expect(
         (chart.source as NotesChartSource).noteIds,
-        hasLength(ChartMetrics.maxNotes),
+        hasLength(ChartLimits.maxNotes),
       );
     });
 
@@ -932,14 +929,14 @@ void main() {
             '   ',
             7,
             null,
-            for (var i = 0; i < ChartMetrics.maxSkipPhrases; i++) 'p$i',
+            for (var i = 0; i < ChartLimits.maxSkipPhrases; i++) 'p$i',
           ],
         }),
       );
       expect(chart.isReadable, isTrue);
       expect(chart.series.single.skip, [
         'goal',
-        for (var i = 0; i < ChartMetrics.maxSkipPhrases - 1; i++) 'p$i',
+        for (var i = 0; i < ChartLimits.maxSkipPhrases - 1; i++) 'p$i',
       ]);
     });
 
@@ -963,14 +960,14 @@ void main() {
             'goal',
             ' wärm ',
             'WARM',
-            for (var i = 0; i < ChartMetrics.maxSkipPhrases - 2; i++) 'p$i',
+            for (var i = 0; i < ChartLimits.maxSkipPhrases - 2; i++) 'p$i',
           ],
         }),
       );
       expect(chart.series.single.skip, [
         'warm',
         'goal',
-        for (var i = 0; i < ChartMetrics.maxSkipPhrases - 2; i++) 'p$i',
+        for (var i = 0; i < ChartLimits.maxSkipPhrases - 2; i++) 'p$i',
       ]);
       expect(roundTrip(chart), chart);
     });
@@ -1026,7 +1023,7 @@ void main() {
         full
             .copyWith(
               series: [
-                for (var i = 0; i <= ChartMetrics.maxSeries; i++)
+                for (var i = 0; i <= ChartLimits.maxSeries; i++)
                   const ChartSeries(key: 'kg'),
               ],
             )
@@ -1041,7 +1038,7 @@ void main() {
             .copyWith(
               source: NotesChartSource(
                 noteIds: [
-                  for (var i = 0; i <= ChartMetrics.maxNotes; i++) 'n$i',
+                  for (var i = 0; i <= ChartLimits.maxNotes; i++) 'n$i',
                 ],
               ),
             )
@@ -1053,7 +1050,7 @@ void main() {
             .copyWith(
               source: NotesChartSource(
                 noteIds: [
-                  for (var i = 0; i < ChartMetrics.maxNotes; i++) 'n$i',
+                  for (var i = 0; i < ChartLimits.maxNotes; i++) 'n$i',
                   'n0',
                 ],
               ),
@@ -1087,19 +1084,524 @@ void main() {
     });
   });
 
+  group('what this build does not read is kept (§16 DN)', () {
+    const seriesTail =
+        '"series":[{"name":"W","mode":"label","key":"kg","fold":"last",'
+        '"colour":0';
+
+    test('an unknown key at each level round-trips byte for byte', () {
+      const stored =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"],'
+          '"tag":"x"},"range":"y1","average":true,$seriesTail,'
+          '"unit":{"a":[1,2]}}],"stack":true,"z":null}';
+      final chart = decode(stored);
+      expect(chart.isReadable, isTrue);
+      expect(chart.unread, {'stack': true, 'z': null});
+      expect((chart.source as NotesChartSource).unread, {'tag': 'x'});
+      expect(chart.series.single.unread, {
+        'unit': {
+          'a': [1, 2],
+        },
+      });
+      expect(chart.encodePayload(), stored);
+      expect(roundTrip(chart), chart);
+    });
+
+    test('an unknown key is written after this build\'s own, in stored '
+        'order', () {
+      final chart = decode(
+        '{"b":1,"v":1,"kind":"line","source":{"tag":"x","type":"notes",'
+        '"ids":[]},"a":2,"range":"y1","average":false,$seriesTail}]}',
+      );
+      expect(
+        chart.encodePayload(),
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":[],"tag":"x"},'
+        '"range":"y1","average":false,$seriesTail}],"b":1,"a":2}',
+      );
+    });
+
+    test('a later this build has no name for is kept while After today is '
+        'left as it read', () {
+      final chart = decode(payloadWith({'later': 'faded'}));
+      expect(chart.later, ChartLater.apart);
+      expect(chart.unread, {'later': 'faded'});
+      final json = jsonDecode(chart.encodePayload()) as Map<String, dynamic>;
+      expect(json['later'], 'faded');
+      expect(roundTrip(chart), chart);
+
+      final edited = chart.copyWith(later: ChartLater.hidden);
+      final written =
+          jsonDecode(edited.encodePayload()) as Map<String, dynamic>;
+      expect(written['later'], 'hidden');
+      expect(roundTrip(edited).unread, isEmpty);
+    });
+
+    test('a range this build has no name for is kept in its place while '
+        'Opens on is left as it read', () {
+      const stored =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},'
+          '"range":"rolling7","average":true,$seriesTail}]}';
+      final chart = decode(stored);
+      expect(chart.range, SavedChart.defaultRange);
+      expect(chart.span, isNull);
+      expect(chart.unread, {'range': 'rolling7'});
+      expect(chart.encodePayload(), stored);
+
+      final preset = chart.copyWith(range: ChartRange.y1);
+      expect(preset.encodePayload(), contains('"range":"y1","average"'));
+      expect(roundTrip(preset).unread, isEmpty);
+
+      final window = chart.copyWith(
+        span: const ChartSpan(firstDay: 20000, lastDay: 20010),
+      );
+      final json = jsonDecode(window.encodePayload()) as Map<String, dynamic>;
+      expect(json['range'], 'custom');
+      expect(json.containsKey('from'), isTrue);
+      expect(roundTrip(window).unread, isEmpty);
+    });
+
+    test('a view of the wrong type, monthFirst and stray days beside a '
+        'preset are not kept', () {
+      expect(decode(payloadWith({'later': 3})).unread, isEmpty);
+      expect(decode(payloadWith({'range': 5})).unread, isEmpty);
+      expect(
+        decode(payloadWith({'range': 'custom', 'from': 'x'})).unread,
+        isEmpty,
+      );
+      expect(
+        decode(
+          payloadWith({
+            'range': 'y1',
+            'from': '2026-01-01',
+            'to': '2026-02-01',
+          }),
+        ).unread,
+        isEmpty,
+      );
+      final source = decode(payloadWith()).source as NotesChartSource;
+      expect(source.unread, isEmpty, reason: 'monthFirst is read');
+    });
+
+    test('nothing unread is today\'s bytes, and empty at every level', () {
+      final chart = roundTrip(full);
+      expect(chart.unread, isEmpty);
+      expect((chart.source as NotesChartSource).unread, isEmpty);
+      expect(chart.series.every((s) => s.unread.isEmpty), isTrue);
+      expect(chart.encodePayload(), full.encodePayload());
+    });
+
+    test('is part of equality, carried by each copyWith and unmodifiable', () {
+      final chart = decode(
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":[],"t":1},'
+        '"range":"y1","average":false,$seriesTail,"u":1}],"s":1}',
+      );
+      final bare = SavedChart(
+        id: chart.id,
+        name: chart.name,
+        source: chart.source,
+        range: chart.range,
+        series: chart.series,
+        sortOrder: chart.sortOrder,
+        createdAt: chart.createdAt,
+      );
+      expect(chart, isNot(bare));
+      expect(chart.copyWith(name: 'x').unread, chart.unread);
+      final source = chart.source as NotesChartSource;
+      expect(source.copyWith(noteIds: ['n1']).unread, source.unread);
+      final series = chart.series.single;
+      expect(series.copyWith(key: 'lb').unread, series.unread);
+      expect(series, isNot(ChartSeries(name: 'W', key: 'kg')));
+      expect(() => chart.unread['s'] = 2, throwsUnsupportedError);
+    });
+
+    test('a nested map or list kept is unmodifiable too', () {
+      final chart = decode(
+        '{"v":1,"kind":"line","source":{"type":"notes","ids":[],'
+        '"t":{"a":[1]}},"range":"y1","average":false,$seriesTail,'
+        '"u":[{"b":2}]}],"s":{"c":[3]}}',
+      );
+      final top = chart.unread['s'] as Map;
+      expect(() => top['d'] = 4, throwsUnsupportedError);
+      expect(() => (top['c'] as List).add(4), throwsUnsupportedError);
+      final source = (chart.source as NotesChartSource).unread['t'] as Map;
+      expect(() => (source['a'] as List)[0] = 2, throwsUnsupportedError);
+      final series = chart.series.single.unread['u'] as List;
+      expect(() => series.add(1), throwsUnsupportedError);
+      expect(() => (series[0] as Map)['b'] = 3, throwsUnsupportedError);
+      expect(roundTrip(chart), chart);
+    });
+
+    group('a number too large for a double is not kept, and costs only '
+        'its own entry', () {
+      final levels = {
+        'at the top level': (String n) =>
+            '{"v":1,"kind":"line","source":{"type":"notes","ids":[]},'
+            '"range":"y1","average":false,$seriesTail}],"x":$n,"k":1}',
+        'in the source': (String n) =>
+            '{"v":1,"kind":"line","source":{"type":"notes","ids":[],'
+            '"x":{"m":[$n]},"k":1},"range":"y1","average":false,'
+            '$seriesTail}]}',
+        'in a series': (String n) =>
+            '{"v":1,"kind":"line","source":{"type":"notes","ids":[]},'
+            '"range":"y1","average":false,$seriesTail,"x":[{"m":$n}],'
+            '"k":1}]}',
+      };
+      for (final MapEntry(key: level, value: payload) in levels.entries) {
+        for (final n in ['1e400', '-1e400']) {
+          test('$n $level', () {
+            final chart = decode(payload(n));
+            expect(chart.isReadable, isTrue);
+            final unread = [
+              chart.unread,
+              (chart.source as NotesChartSource).unread,
+              chart.series.single.unread,
+            ];
+            expect(unread.where((u) => u.containsKey('x')), isEmpty);
+            expect(unread.where((u) => u.containsKey('k')), hasLength(1));
+            final written = chart.encodePayload();
+            expect(written, contains('"k":1'));
+            expect(written, isNot(contains('"x"')));
+          });
+        }
+      }
+    });
+
+    test('a range this build has no name for keeps its from and to, and '
+        'loses all three once Opens on is edited here', () {
+      const stored =
+          '{"v":1,"kind":"line","source":{"type":"notes","ids":["n1"]},'
+          '"range":"since","from":"2026-01-01","to":5,"average":true,'
+          '$seriesTail}],"k":1}';
+      final chart = decode(stored);
+      expect(chart.range, SavedChart.defaultRange);
+      expect(chart.unread, {
+        'range': 'since',
+        'from': '2026-01-01',
+        'to': 5,
+        'k': 1,
+      });
+      expect(chart.encodePayload(), stored);
+      expect(roundTrip(chart), chart);
+
+      // Written in this build's place for them, whatever order they came in.
+      expect(
+        decode(
+          '{"from":"2026-01-01","v":1,"kind":"line","source":{"type":"notes",'
+          '"ids":["n1"]},"range":"since","average":true,$seriesTail}]}',
+        ).encodePayload(),
+        contains('"range":"since","from":"2026-01-01","average"'),
+      );
+
+      for (final edited in [
+        chart.copyWith(range: ChartRange.y1),
+        chart.copyWith(range: ChartRange.y1).landOn(chart, from: chart),
+        chart
+            .copyWith(span: const ChartSpan(firstDay: 20000, lastDay: 20010))
+            .landOn(chart, from: chart),
+      ]) {
+        final json = jsonDecode(edited.encodePayload()) as Map<String, dynamic>;
+        expect(json['range'], isNot('since'));
+        expect(json['to'], isNot(5));
+        expect(json['k'], 1);
+        expect(roundTrip(edited).unread, {'k': 1});
+      }
+    });
+  });
+
+  group('a save lands on the chart as stored (§16 DM)', () {
+    ChartSeries value(String key) => ChartSeries(key: key);
+
+    // Every field away from its default, so a kept field that landOn
+    // silently defaults fails the guard — `isReadable` too, which no
+    // equality sees.
+    final stored = SavedChart(
+      id: 'g1',
+      name: 'Remote',
+      kind: ChartKind.bar,
+      source: const NotesChartSource(
+        noteIds: ['r1'],
+        dates: 'dd.MM.yyyy',
+        unread: {'tag': 'remote'},
+      ),
+      range: ChartRange.custom,
+      span: const ChartSpan(firstDay: 19000, lastDay: 19010),
+      average: true,
+      later: ChartLater.hidden,
+      bucket: ChartBucket.week,
+      series: [value('remote')],
+      sortOrder: 2,
+      createdAt: DateTime(2025),
+      unread: const {'stack': true},
+      isReadable: false,
+    );
+    final opened = SavedChart(
+      id: 'g1',
+      name: 'Opened',
+      kind: ChartKind.bar,
+      source: const NotesChartSource(noteIds: ['o1']),
+      range: ChartRange.m6,
+      average: true,
+      later: ChartLater.apart,
+      bucket: ChartBucket.day,
+      series: [value('opened')],
+      sortOrder: 5,
+      createdAt: DateTime(2026),
+    );
+    const span = ChartSpan(firstDay: 20000, lastDay: 20030);
+    final changed = SavedChart(
+      id: 'g1',
+      name: 'Mine',
+      kind: ChartKind.line,
+      source: const NotesChartSource(
+        noteIds: ['m1', 'm2'],
+        dates: 'MM/dd/yyyy',
+      ),
+      range: ChartRange.y1,
+      average: false,
+      later: ChartLater.alike,
+      bucket: ChartBucket.month,
+      series: [value('mine'), value('more')],
+      sortOrder: 9,
+      createdAt: DateTime(2027),
+    );
+
+    // [SavedChart.props] in order. The edited units are the setup sheet's,
+    // the kept fields everything it never shows.
+    const fields = [
+      'id',
+      'name',
+      'kind',
+      'source',
+      'range',
+      'span',
+      'average',
+      'later',
+      'bucket',
+      'series',
+      'sortOrder',
+      'createdAt',
+      'unread',
+    ];
+    const edited = {
+      'name',
+      'kind',
+      'source',
+      'range',
+      'span',
+      'average',
+      'later',
+      'bucket',
+      'series',
+    };
+    const kept = {'id', 'sortOrder', 'createdAt', 'unread'};
+
+    // [NotesChartSource.props] in order, split the same way.
+    const sourceFields = ['noteIds', 'dates', 'unread'];
+    const sourceEdited = {'noteIds', 'dates'};
+    const sourceKept = {'unread'};
+
+    test('every field is named, edited or kept: a field the model gains '
+        'fails here until landOn puts it on one side', () {
+      final defaults = SavedChart(id: '', createdAt: DateTime(1970));
+      expect(
+        stored.props,
+        hasLength(fields.length),
+        reason:
+            'SavedChart gained a field: name it in landOn, edited or kept, '
+            'and in these lists',
+      );
+      expect({...edited, ...kept}, fields.toSet());
+      expect(edited.intersection(kept), isEmpty);
+      for (var i = 0; i < fields.length; i++) {
+        expect(
+          stored.props[i],
+          isNot(defaults.props[i]),
+          reason: 'the store holds ${fields[i]} away from its default',
+        );
+        if (i == 0) continue;
+        expect(
+          changed.props[i],
+          isNot(stored.props[i]),
+          reason: '${fields[i]} tells the two sides apart',
+        );
+      }
+
+      final storedSource = stored.source as NotesChartSource;
+      final changedSource = changed.source as NotesChartSource;
+      expect(
+        storedSource.props,
+        hasLength(sourceFields.length),
+        reason:
+            'NotesChartSource gained a field: name it in landOn, edited or '
+            'kept, and in these lists',
+      );
+      expect({...sourceEdited, ...sourceKept}, sourceFields.toSet());
+      expect(sourceEdited.intersection(sourceKept), isEmpty);
+      for (var i = 0; i < sourceFields.length; i++) {
+        expect(
+          storedSource.props[i],
+          isNot(const NotesChartSource().props[i]),
+          reason: 'the store holds ${sourceFields[i]} away from its default',
+        );
+        expect(
+          changedSource.props[i],
+          isNot(storedSource.props[i]),
+          reason: '${sourceFields[i]} tells the two sides apart',
+        );
+      }
+
+      final landed = changed.landOn(stored, from: opened);
+      for (var i = 0; i < fields.length; i++) {
+        if (fields[i] == 'source') continue;
+        expect(
+          landed.props[i],
+          edited.contains(fields[i]) ? changed.props[i] : stored.props[i],
+          reason: fields[i],
+        );
+      }
+      final landedSource = landed.source as NotesChartSource;
+      for (var i = 0; i < sourceFields.length; i++) {
+        expect(
+          landedSource.props[i],
+          sourceEdited.contains(sourceFields[i])
+              ? changedSource.props[i]
+              : storedSource.props[i],
+          reason: 'source ${sourceFields[i]}',
+        );
+      }
+      expect(landed.isReadable, isFalse, reason: 'isReadable is kept');
+
+      // A draft left as it opened takes every field from the store: a
+      // field landOn defaults would show here as the default.
+      final untouched = opened.landOn(stored, from: opened);
+      for (var i = 0; i < fields.length; i++) {
+        expect(untouched.props[i], stored.props[i], reason: fields[i]);
+      }
+      expect((untouched.source as NotesChartSource).props, storedSource.props);
+    });
+
+    test('an untouched draft lands as the store holds it', () {
+      expect(opened.landOn(stored, from: opened), stored);
+    });
+
+    test('a name the sheet only trimmed is not an edit: a pulled rename '
+        'wins', () {
+      // A restore keeps an archived name raw; the sheet holds it trimmed.
+      final raw = opened.copyWith(name: '  Opened ');
+      final landed = opened.landOn(stored, from: raw);
+      expect(landed.name, stored.name);
+      expect(
+        opened.copyWith(name: 'Mine').landOn(stored, from: raw).name,
+        'Mine',
+      );
+    });
+
+    group('each unit is the draft\'s when changed, the store\'s when not', () {
+      final storedSource = stored.source as NotesChartSource;
+      final units = <String, (SavedChart, SavedChart)>{
+        'the name': (
+          opened.copyWith(name: 'Mine'),
+          stored.copyWith(name: 'Mine'),
+        ),
+        'the kind': (
+          opened.copyWith(kind: ChartKind.line),
+          stored.copyWith(kind: ChartKind.line),
+        ),
+        'the notes': (
+          opened.copyWith(source: const NotesChartSource(noteIds: ['m1'])),
+          stored.copyWith(source: storedSource.copyWith(noteIds: ['m1'])),
+        ),
+        'the date format': (
+          opened.copyWith(
+            source: const NotesChartSource(
+              noteIds: ['o1'],
+              dates: 'yyyy-MM-dd',
+            ),
+          ),
+          stored.copyWith(source: storedSource.copyWith(dates: 'yyyy-MM-dd')),
+        ),
+        'Opens on': (opened.copyWith(span: span), stored.copyWith(span: span)),
+        'the average': (
+          opened.copyWith(average: false),
+          stored.copyWith(average: false),
+        ),
+        'After today': (
+          opened.copyWith(later: ChartLater.alike),
+          stored.copyWith(later: ChartLater.alike),
+        ),
+        'Group by': (
+          opened.copyWith(bucket: ChartBucket.month),
+          stored.copyWith(bucket: ChartBucket.month),
+        ),
+        'the values': (
+          opened.copyWith(series: [value('mine')]),
+          stored.copyWith(series: [value('mine')]),
+        ),
+      };
+      for (final MapEntry(key: unit, value: (draft, expected))
+          in units.entries) {
+        test(unit, () {
+          expect(draft.landOn(stored, from: opened), expected);
+        });
+      }
+    });
+
+    test('a unit changed on both sides is the draft\'s', () {
+      final landed = opened
+          .copyWith(name: 'Mine', series: [value('mine')])
+          .landOn(stored, from: opened);
+      expect(landed.name, 'Mine');
+      expect(landed.series, [value('mine')]);
+      expect(landed.kind, stored.kind);
+    });
+
+    test('a later this build cannot name is kept unless After today is '
+        'edited here, and is then written as edited', () {
+      final faded = decode(payloadWith({'later': 'faded'}));
+      expect(faded.later, ChartLater.apart);
+
+      final renamed = faded.copyWith(name: 'x').landOn(faded, from: faded);
+      expect(renamed.unread, {'later': 'faded'});
+      expect(renamed.encodePayload(), contains('"later":"faded"'));
+
+      final edited = faded
+          .copyWith(later: ChartLater.hidden)
+          .landOn(faded, from: faded);
+      expect(edited.unread, isEmpty);
+      expect(edited.encodePayload(), contains('"later":"hidden"'));
+    });
+
+    test('a range this build cannot name is kept unless Opens on is edited '
+        'here, and is then written as edited', () {
+      final rolling = decode(payloadWith({'range': 'rolling7', 'x': 1}));
+
+      final renamed = rolling
+          .copyWith(name: 'x')
+          .landOn(rolling, from: rolling);
+      expect(renamed.unread, {'range': 'rolling7', 'x': 1});
+      expect(renamed.encodePayload(), contains('"range":"rolling7"'));
+
+      final edited = rolling
+          .copyWith(range: ChartRange.y1)
+          .landOn(rolling, from: rolling);
+      expect(edited.unread, {'x': 1});
+      expect(edited.encodePayload(), contains('"range":"y1"'));
+    });
+  });
+
   group('the limits', () {
     test('a format, the phrases and a phrase (§11.2)', () {
-      expect(ChartMetrics.dateFormatMaxLength, 24);
-      expect(ChartMetrics.maxSkipPhrases, 8);
-      expect(ChartMetrics.skipPhraseMaxLength, 32);
+      expect(ChartLimits.dateFormatMaxLength, 24);
+      expect(ChartLimits.maxSkipPhrases, 8);
+      expect(ChartLimits.skipPhraseMaxLength, 32);
     });
 
     test('a name is as long as a saved list\'s', () {
-      expect(ChartMetrics.nameMaxLength, kSavedListNameMaxLength);
+      expect(ChartLimits.nameMaxLength, kSavedListNameMaxLength);
     });
 
     test('the palette holds one slot per series', () {
-      expect(ChartSeries.colourSlots, ChartMetrics.maxSeries);
+      expect(ChartSeries.colourSlots, ChartLimits.maxSeries);
     });
   });
 }

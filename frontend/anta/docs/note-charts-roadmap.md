@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-13: "an analytics module for notes, where I ha
 
 Decisions A–E are the owner's answers of that day. Every other lettered decision is the lead's default; each names the option not taken, so it can be overturned in one line.
 
-Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole
+Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec (§4.1 the model, §4.2 storage, backup and sync, §4.3 a date in the text, §4.4 a value in the text, §4.5 from values to a series, §4.6 the data path, §4.7 the chart and its painter, §4.8 the surfaces, §4.9 words, §4.10 limits) · §5 Must not change · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred · §10 For the owner · §11 Date formats and what a value leaves out (issue #4) · §12 A custom timeframe (issue #6) · §13 Values after today (issue #12) · §14 Buckets and bars (issue #14) · §15 The view a chart was left on, and a review of the whole · §16 A clean-up pass (issue #16)
 
 ## 1. How to run this
 
@@ -89,7 +89,7 @@ A note already holds the series — a line a day, written in the middle of somet
 | BB (B) | **A Values row opens its note, not its line** (§9), and the row keeps the line it came from for the day the editor can. | Waiting for a line jump. |
 | BC (B) | **A chart just made opens at once**, from the list's add and from a note's door. | Staying on the list: he made it to look at it. |
 | BD (B) | **A chart that is not in front reads nothing, at birth included**: a launch restore builds a chart's page under one of its notes, and that page reads when the note is popped. A range chip moves in the frame it was picked, beside the read queue, and a running read lands on the chip picked last. | Reading as the page is built (§5's typing path); a chip waiting behind a read. |
-| BE (B) | **A plotted value is under 1e15 in size** (`ChartMetrics.valueMaxMagnitude`); the reader drops the rest, and a mean that would overflow divides first. | Any finite number: one absurd line made a day's total infinite and the facts wrong. |
+| BE (B) | **A plotted value is under 1e15 in size** (`ChartLimits.valueMaxMagnitude`); the reader drops the rest, and a mean that would overflow divides first. | Any finite number: one absurd line made a day's total infinite and the facts wrong. |
 | BF (B) | **Several series' facts are one aligned table** — name, Change, Low, High, Average, "To goal" under its series — where the widest name fits beside the numbers, and a line of facts per series where it does not (German at 200 %). A Values row names only the series measured that day. Amends L22. | A sentence per series at every scale; a dash per series not measured. |
 | BG (B) | **A chart that leaves the store takes its page and the sheets over it**; a page above it (a note opened from Values) stays, and the chart's route is removed beneath it. | `popUntil`: it would close the note he is reading. |
 | BH (B) | **A reorder deals the named rows the positions they already hold**, so only a row whose position changes is written and a row not named keeps its place; the event names the chart it moves and is refused when the list changed under it. | Renumbering from zero, the Vocabularies' way (§9): every row after a gap rewritten, each a row another device's edit can lose to. |
@@ -98,7 +98,7 @@ A note already holds the series — a line a day, written in the middle of somet
 | BK (B) | **Two primitives grew for it**: `FormChip.minWidth` (a range chip is 48 dp wide, "1Y" measured 45) and `FormPickerRow.captionSpan` / `FormCaption.span` (a Values row's names in caption ink, its numbers in `onSurface`). `showRowActionSheet` is content-tall under the 0.92 clamp: Chart made a note's sheet six actions and Delete fell off a 360 × 780 screen. | Chips and a sheet of the page's own. |
 | BL (B) | **Left as they are, on purpose**: a chart is "in front" by its route alone — a sheet over it does not pause it; the gap's bridge at alpha 0.55 is under 3:1 in light, its dash being the cue; the Chart action on a note never saved says "Note not found", as Share and Move do. | A route-and-sheet visibility model; a heavier bridge that reads as data. |
 | BM (B) | **A short date row's first label names its month** where it is a day of the month — "Nov 15 · 22 · Dec · 8" (`SeriesPlotWords.monthDay`, `MMMd`). | Day numbers alone until the next 1st: the final review read "15 22 Dec 8" as two days in no month. |
-| BN (B) | **An All range starts at least `ChartMetrics.allRangeMinDays` (13) before today**, so a first value days old stands inside the plot, over a date row that names something; the facts still count from the first value. | Starting at the first value: a lone dot on the plot's leading edge. |
+| BN (B) | **An All range starts at least `ChartLimits.allRangeMinDays` (13) before today**, so a first value days old stands inside the plot, over a date row that names something; the facts still count from the first value. | Starting at the first value: a lone dot on the plot's leading edge. |
 | BO (B) | **Where nothing drawn is below zero the axis stops at zero**, and it widens upward; **no gridline is finer than the last decimal a value is shown to** — 0.01, in whole steps there. | The symmetric pad: a line named "−0.5" under a first value of 0.1. Steps to any power of ten: three lines that all print "92.5". |
 | BP (B) | **After a database switch a chart in front reads again** through the new reader; a covered one is marked and reads when it is in front. | Waiting for the new database's first note change with the other database's values drawn. |
 | BQ (B) | **Kept from the final review, on purpose**: one value shows a dash for each fact (a fact needs two); a reorder refused because the list changed says the save message, which is why the drag did not stick; a series' facts line keeps each entry whole ("To goal −1"), the value sheet's count line does not — under its line cap a held entry could be cut. | A lone value's own number repeated four times; a silent refusal; held entries everywhere. |
@@ -153,7 +153,7 @@ The app's own twelve formats (`shortcut_editor_page.dart`) are always written wi
 
 `lib/utils/note_chart_reader.dart`, pure, one pass.
 
-**Every line first moves the state, whatever is skipped afterwards**: the block state (`MarkdownChunker.blockStateAfter`; front matter by the chunker's own rule, its lines read lazily) and the date state of §4.3. A line inside a fence, a `%%` block or front matter gives nothing. Only then the skips: a value is looked for on a line that holds a digit and has a date, and in label mode holds the folded label; a line is read up to `ChartMetrics.lineScanMaxChars`.
+**Every line first moves the state, whatever is skipped afterwards**: the block state (`MarkdownChunker.blockStateAfter`; front matter by the chunker's own rule, its lines read lazily) and the date state of §4.3. A line inside a fence, a `%%` block or front matter gives nothing. Only then the skips: a value is looked for on a line that holds a digit and has a date, and in label mode holds the folded label; a line is read up to `ChartLimits.lineScanMaxChars`.
 
 **What is blanked before the search.** Every date on the line, so a year is never a weight and `13.12.2026 92.5kg (06.12.2026: 93.1kg)` does not lend a second day's digits. And what the note does not show as text: on a line that holds `%%`, `~~` or a backtick, the spans `MarkdownInlineGrammar.tokenize` marks as comment, struck or code — never a scanner of its own — so `~~93.5kg~~ 92.5kg` reads 92.5.
 
@@ -185,8 +185,8 @@ Computed once with the data, never per range and never in paint:
 - **Only on demand, and only for the page in front.** A note is read when a chart that names it is the current route or the setup's preview asks. Nothing runs at launch, on a save or on the typing path, and the Charts list reads nothing (N). `NoteRepository.noteChanges` only marks a chart stale: it refolds `AppConstants.ledgerRefoldDebounce` later if its route is current and the app resumed, else when it is next in front — a chart under the editor never re-reads a note being typed.
 - **Which notes.** The rows first (`getNotesByIds`): a missing or deleted row is "Note not found"; a partner's (the share census, `isPartner(ownerId)`) is never read (M); a row whose text cannot be loaded yet is named by its title as not available. The chart draws from the rest.
 - **One pass, no split.** The reader walks the text line by line by `indexOf('\n')` and makes a substring only of a line that passed the skips of §4.4. All series of a chart are read in the same pass.
-- **Where it runs.** Through an injected runner of the shape of `BodyIndexScheduler.run`, so a test runs it inline (a widget test's clock never completes an `Isolate.run`). Texts totalling `ChartMetrics.isolateThresholdChars` or more, and any chart with a pattern series, are read off the UI isolate — the reader takes and returns plain values and builds its expressions inside. On the UI isolate, and as the fallback when the isolate fails, the pass is resumable and gives the turn back every `ChartMetrics.readSliceBudget` (4 ms, the checks' slice).
-- **Remembered by content.** One `LruCache` entry per (note id, the text's length and hash, the readers' key) holds every series of that pass; the readers' key covers each series' mode and key and the source's `monthFirst`. The note's `hlcTimestamp` is not the key: it moves on a label or a move, and a merged body can arrive after its row. Content comes through `NoteRepository.loadContentForNotes`, so its weighted cache is the only copy of a text.
+- **Where it runs.** Through an injected runner of the shape of `BodyIndexScheduler.run`, so a test runs it inline (a widget test's clock never completes an `Isolate.run`). Texts totalling `ChartLimits.isolateThresholdChars` or more, and any read with a pattern among the values it scans, are read off the UI isolate, in one hop — the reader takes and returns plain values and builds its expressions inside. On the UI isolate, and as the fallback when the isolate fails, the pass is resumable and gives the turn back every `ChartLimits.readSliceBudget` (4 ms, the checks' slice), inside a note too since §16 (DP).
+- **Remembered by content.** One `LruCache` entry per (note id, the text's length and hash, one value's reader key — its mode, key and phrases and the source's date format) holds that value's readings of the note, ordered by day; a pass scans a note only for the values not remembered (§16 DO — until then an entry held every series of a pass). The note's `hlcTimestamp` is not the key: it moves on a label or a move, and a merged body can arrive after its row. Content comes through `NoteRepository.loadContentForNotes`, so its weighted cache is the only copy of a text.
 
 `ChartsBloc` (the list: load, create, rename, reorder, delete) and `ChartBloc` (one chart: its data per series, the range, loading and problem states) stay thin; states are `Equatable` and hold the typed data by reference, never spans or paths.
 
@@ -224,7 +224,7 @@ English, German and Romanian together (`l10n`): Charts / Diagramme / Grafice; Ch
 
 ### 4.10 Limits
 
-`ChartMetrics`: `maxCharts` 50 · `maxNotes` 8 per chart · `maxSeries` 4 · name 60 (`kSavedListNameMaxLength`) · `lineScanMaxChars` 2,000 · `isolateThresholdChars` 65,536 · `readSliceBudget` 4 ms · `readingCacheSize` 64 · `previewRows` 5 · `minDotSpacing` set by the designer's spec.
+`ChartLimits` (`lib/constants/chart_limits.dart`, apart from `ChartMetrics`' dp since §16 DW): `maxCharts` 50 · `maxNotes` 8 per chart · `maxSeries` 4 · name 60 (`kSavedListNameMaxLength`) · `lineScanMaxChars` 2,000 · `isolateThresholdChars` 65,536 · `readSliceBudget` 4 ms · `readSliceChars` 4,096 · `readingCacheSize` 256 · `previewRows` 5. `ChartMetrics`: `minDotSpacing` set by the designer's spec.
 
 ## 5. Must not change
 
@@ -285,22 +285,22 @@ Every line of §5 re-read against `main..HEAD`; the gate green on the branch's h
 - Opening a note at the line a value came from — the editor opens at a heading only.
 - A folder or a tag as a source; weekly or monthly buckets; a chart's export as an image.
 - A topic in the notes guide.
-- A reading cache per series: AO's shared pass serves the page and a preview only for a one-series chart, so a several-series chart's value sheet reads its notes again (`ChartDataService.preview`).
+- Closed by §16 (DO), as it stood before: a reading cache per series: AO's shared pass serves the page and a preview only for a one-series chart, so a several-series chart's value sheet reads its notes again (`ChartDataService.preview`).
 - `VocabularyDao.reorderVocabularies` still renumbers from zero — what BH took out of the charts' reorder; older than this branch and not touched by it.
 - The note's text is decoded (base64 + gzip) on the calling isolate inside `ContentChunkDao`, before the chart's read picks its runner. §8's measurement found no frame of its own for it on a 306 K note, so the hop into the DAO (§5 forbids a second copy of the text) stays unbuilt.
 - `ChartService.create` reads `maxCharts` against its own cache, so a pull that merges charts in the same window can take the table past 50 live rows until the apply hook reloads (the twin does the same; the cost is a list of 51).
-- The pattern matcher's speed on a large note is still only reasoned: the large fixture reads by a label, not a pattern.
+- Closed by §16, as it stood before: the pattern matcher's speed on a large note is still only reasoned: the large fixture reads by a label, not a pattern. Measured on the emulator, a debug build: `charts_large/08_large_pattern` opens the 306 K note's pattern chart with a slowest build frame of 149 ms, against 201 ms for the label chart's open in `07_large`.
 - `.5kg` reads as 5: a number begins with a digit, as in the checks' grammar, which §5 keeps unforked. It goes with the negative number.
 - Closed by §11 (BU), as it stood before: `13.12.26` — dots and a two-digit year — is no date; `13/12/26` and `13.12.2026` are (§4.3). A dotted triple is also how a version and a set are written; if German and Romanian short dates are wanted, read it only where it opens a line (`NoteChartDates._dayFirstAt`). Asked in §10.
-- A note under `ChartMetrics.isolateThresholdChars` (65,536) read by a label is scanned on the calling isolate in one piece — some 17 ms for 60 K characters on the desktop in the final review's probe. Lower the threshold or slice the scan if a phone shows a hitch on opening a chart.
+- Closed by §16 (DP), as it stood before: a note under `ChartMetrics.isolateThresholdChars` (65,536) read by a label is scanned on the calling isolate in one piece — some 17 ms for 60 K characters on the desktop in the final review's probe. Lower the threshold or slice the scan if a phone shows a hitch on opening a chart.
 - A `RepaintBoundary` around the readout: unmeasured, so not added.
 
 From the review before the merge (2026-12-14) — found, judged able to follow the merge, and not fixed:
 
 - **A second date on a line** — closed by §11 (BV): the later value is left out.
 - **Dates the spec reads as written.** Closed by §11: `3/12/20` mid-line is no date under "Any date" (BU), a date in bold opens its block, and a chosen format reads nothing else (BS). Still open: under "Any date" a four-digit-year date inside a URL, or mentioned in passing, becomes the line's own; a date in a wiki link opens no block; a `# comment` inside a fence clears the heading slots (§4.4's "every line moves the state"); a pattern without a group whose first number lies inside the date reads nothing.
-- **A save over a pulled edit.** A save or a rename writes the caller's whole payload (`ChartService._payloadWrite`), so an edit pulled while the sheet was open is written over; the twin rebases with `landOn`. A definition's edit, never a note's data.
-- **The data path.** A chart in front during a database switch reads inside the switch window (`ChartBloc`'s `onDone`, since `1f0883ef`) — every switch in the UI covers the chart, so it cannot be reached today. A chart left open across midnight keeps yesterday as today until a note changes. `ChartDataService` stays subscribed to `noteChanges` from its first use: a set add and a timer per save, no read. `toChart` looks only at the top route, so chart → note → chart can stack.
+- **A save over a pulled edit.** Closed by §16 (DM), as it stood before: a save or a rename writes the caller's whole payload (`ChartService._payloadWrite`), so an edit pulled while the sheet was open is written over; the twin rebases with `landOn`. A definition's edit, never a note's data.
+- **The data path.** A chart in front during a database switch reads inside the switch window (`ChartBloc`'s `onDone`, since `1f0883ef`) — every switch in the UI covers the chart, so it cannot be reached today. A chart left open across midnight kept yesterday as today until a note changed — closed by §16 (DR): it moves when the chart is back in front. `ChartDataService` stays subscribed to `noteChanges` from its first use: a set add and a timer per save, no read. `toChart` looks only at the top route, so chart → note → chart can stack.
 - **The Charts list.** A relist under a lifted row moves the chart now in that slot (the Vocabularies page's pattern, older than this branch), and a reorder refused for that says "could not be saved".
 - **The chart's page.** The facts' fold is decided on the loaded values, so the facts can still change the card's height when they land, and a mean of four digits or more can still add a caption line; with the system's bold text the facts table clips; two goals close together overlap their labels; the readout measures its unchanging text again on every cursor day.
 - **Small.** `_wholeAsInt` has no 2^53 bound (a goal of 1e20 arriving by sync); a pattern's step budget is per line, with none per note; a `FormSectionLabel` without a count still speaks its capitals; German `Tief` / `Hoch` and Romanian `Ziua întâi` could read better.
@@ -352,7 +352,7 @@ The owner, after the review: "we have many ways to define dates, the user does n
 
 **The surfaces** — the setup's Dates row opens the Dates sheet (`lib/widgets/chart_dates_sheet.dart`): "Any date", the seven as the example day written in each with its count under it, and "Custom" with a field for the format, the example it writes or the problem it has, and one line of help on the letters. Under the setup's rows, one line that says what is read, with the example day in the chart's format and the first value's label: `14.12.2026 92.5 kg`. In a value's sheet, a row for the phrases to leave out, above the preview, which follows it as it follows the key. Their exact look is `docs/note-charts-specs/dates.md`.
 
-**Limits** in `ChartMetrics`: a format's 24 characters, eight phrases, 32 characters a phrase.
+**Limits** in `ChartLimits` (`ChartMetrics` until §16): a format's 24 characters, eight phrases, 32 characters a phrase.
 
 ### 11.3 Must not change
 
@@ -427,7 +427,7 @@ One `implementer` per slice, one `reviewer` over both, the `design-reviewer` on 
 - `chart_setup_sheet_test`'s "the rows under it stay put" taps `chart-dates-custom` below its 600 px surface: the tap misses with a warning and the test passes (seen 2026-12-22, older than §13.6).
 - A label that wraps (2.0) is left-aligned inside its centred chip: `FormChip`'s text has no alignment, and the primitive was not grown for it.
 - The outlined chip's edge and the selected fill stand under 3:1 against the page in light (1.48 and 1.13): `FormChip` app-wide, not this line's; the words and the semantics carry the state.
-- Around midnight the sheet's shortcuts count from the clock and the page's arrows from the day the data was read, until a note changes (§9's "a chart left open across midnight").
+- Around midnight the sheet's shortcuts count from the clock and the page's arrows from the day the data was read, until a note changes or the chart is back in front (§16 DR).
 - A step announces nothing to a screen reader: no live region, since one would speak on every chip.
 
 ## 13. Values after today (issue #12, 2026-12-21)
@@ -593,9 +593,58 @@ By design, and each can read as a fault on the phone: a weekly or monthly chart 
 ### 15.4 Deferred
 
 - The chips name the Opens on for the first frame or two of a page whose kept view is still being read: a cache warmed with the store's list would end it.
-- A row is left behind by a chart deleted on the other device, and by a pick whose write lands after a delete.
+- Closed by §16 (DV), as it stood before: a row is left behind by a chart deleted on the other device, and by a pick whose write lands after a delete. The sweep takes both at the store's next load.
 - A page handed a stale copy of its chart drops a row picked over the newer Opens on; no route hands one today.
 - On a weekly chart ◄ cannot reach the first week of 1970, nor ► the last of 2100: the widened window is clamped to the reader's years and its step leaves them.
-- While a weekly chart loads, its window is widened on Monday; under another first day the line's label moves by a day when the read lands. The page's Timeframe sheet reads the calendar's look once, as the page opens.
-- A backup restore encodes each readable chart again, so a `later` or a `range` a newer build wrote comes back as this build's default (CS covers a save; a restore is not one).
+- Closed by §16 (DT), as it stood before: while a weekly chart loads, its window is widened on Monday; under another first day the line's label moves by a day when the read lands. The page's Timeframe sheet reads the calendar's look once, as the page opens.
+- Closed by §16 (DN), as it stood before: a backup restore encodes each readable chart again, so a `later` or a `range` a newer build wrote comes back as this build's default (CS covers a save; a restore is not one).
 - The readout's month template picks the longest name by characters, not by width; the cursor's reading is never spoken (the plot's sentence is).
+
+## 16. A clean-up pass (issue #16, 2026-12-23)
+
+**Status: DONE #16.** Branch `feature/16-chart-cleanup`, stacked on `feature/14-chart-buckets-bars`; its pull request is the owner's to merge, after #13 and #15. S16a `e0ba5b52`, S16b `15f9f796` and S16c `c31ea6c4`, each read by one `reviewer`; their findings answered in `e0e80f2e`; the fixture `694e6721`; the structure `2defa6ee`, on which the whole suite is **25,253 passing, 21 skipped** and `qa pass charts` (12 of 12) and `charts_large` (2 of 2) are green on `emulator-5556`. Open, the owner's: DM to DW are the lead's readings; the phone look.
+
+The owner, on the lead's list of what the feature still owed: "Please fix the tech debt and performance, use fable for harder decisions." DM to DW are the lead's readings.
+
+### 16.1 Decisions
+
+| | Decision | Not taken |
+| --- | --- | --- |
+| DM | **A save lands on the chart as stored, field by field** — the checks' EH. The setup hands over the chart it opened with; what the person left takes the stored value, what they changed is written. One unit each: the name, the kind, the notes, the date format, Opens on (range and window), the average, After today, Group by, and the values as one list. | The last write wins, as it was. A refusal that asks: a second sheet about a merge the person never saw. A merge per value: the stored list may have been cut or reordered, and a value has no identity to match by. |
+| DN | **What a payload holds that this build does not read is kept**: an unknown key of the chart, of its source or of a value, and a `later` or a `range` whose name it does not know — such a `range` with the `from` and `to` beside it. An entry that could not be written back (a number past a double's reach) is not kept: it would refuse every save. It is written back after this build's own keys — a `range` in its place — so a payload that holds none encodes to the bytes it does today. A field edited here is written as edited. §4.1's rule for `v` stands: a definition still bumps it. | A `v` per view (CS's reason). Keeping the stored text and patching it: two truths of one chart. Keeping a view of the wrong type: that is damage, not a newer build's value. |
+| DO | **Readings are remembered per value**: the note, its text's length and hash, the value's mode, key and phrases, the date format. A pass scans a note only for the values not remembered, so a second value added does not read the first again and a value's preview shares the page's readings. `readingCacheSize` 256. | Per list of values, as it was. |
+| DP | **A read on the UI isolate gives the turn back inside a note**: the reader is a run that advances whole lines up to a budget of characters (`readSliceChars` 4,096 — sixty-four lines of prose can be a whole note), and the clock is asked after each step. A read makes at most one hop: off the isolate when its texts reach `isolateThresholdChars` or one of its passes reads a pattern, otherwise here, sliced. | A lower threshold: the cliff moves, and a hop costs a short note more than its scan. A budget in lines. |
+| DQ | **The fold merges and does not sort**: a note's readings are remembered ordered by day; the fold merges at most eight ordered runs and folds each bucket as it passes, with no object per reading. A note handed over unordered is ordered on the way in. Its answers are the old fold's, pinned against it over seeded inputs. | Typed columns for a note's readings: every suite that builds one would change for a gain the merge already takes. A remembered fold per chart: a reopen would still load the texts to know they had not moved. |
+| DR | **Today moves when the chart is back in front**: resumed or uncovered, it reads again if the day it was read on is past — no scan, the readings are remembered by content. The Report's rule (`askAgain`). | A timer to midnight: a pending timer in every open chart, for a page that is watched over midnight. |
+| DS | **The bloc knows no source**: whether changed notes touch a chart is the data service's answer. Every other `switch` on the source stays — sealed and exhaustive, it is the compiler's list of the places a second source must visit. | A reader interface with one implementation: it would hide that list before there is a second source to shape it. |
+| DT | **The week start is known before the read lands**: the bloc asks it with the kept view, for a weekly chart only — and when an edit makes a chart weekly — and the loading state carries it, so the window is widened once; a read of days or months teaches it nothing. The page reads the calendar's look again each time it is back in front, keeping the last one when a re-read fails; the Timeframe sheet still waits for one read. | The sheet reading the look as it opens: a tap would wait on a read (`timeframe.md` §2). |
+| DU | **Values is merged, and the readout measures once**: the index is a merge of the values' ordered days from their ends, a section's bounds found once per section; the readout keeps each template's width per text, style, scale and bold setting. | — |
+| DV | **A kept view goes with its chart wherever it was deleted**: after each load of the list the store drops the `chart_view_` rows of charts it does not list. A failure costs nothing (§15.3). | A sweep at launch only: a pull's delete would wait for a restart. |
+| DW | **Files by job**: the read pass and its scheduler leave `chart_data_service.dart`; the payload codec is a part of the model; the axis fit and the line builder are parts of the geometry, as the bars are; what bounds the data's work is `ChartLimits`, apart from `ChartMetrics`' dp. Lines moved, nothing else. The two sheets and the page stay whole: under the 1,500 lines `flutter-principles` §1 cuts at, and a State with a long `build` is cut as a base and mixins, which costs more than it gives at 900. | — |
+
+The large QA fixture gains a chart read by a pattern, so §9's "only reasoned" is measured by `charts_large`.
+
+### 16.2 Must not change
+
+§15.3's whole, and through it §14.3, §13.3, §12.3, §11.3 and §5. A payload that holds nothing unread: its bytes. The fold's answers — days, values, sources, `laterFrom`, `afterToday` — for every input. A value's readings of a note, whatever other values are read beside it. Nothing is read while a chart is not in front. `ChartService.rename`, `reorder` and `delete` as they are; a chart this build cannot read is still never written.
+
+### 16.3 Slices
+
+| Slice | What |
+| --- | --- |
+| S16a — the store | DM, DN, DV |
+| S16b — the read | DO, DP, DQ; the read pass in its own file (DW) |
+| S16c — the page | DR, DS, DT, DU |
+| the fix pass | what the three reviews found |
+| S16d — structure and the fixture | DW's parts — the codec, the geometry, the read pass — and `ChartLimits`, moved last so that nothing but lines moves; the pattern chart in `charts_large` |
+
+S16a to S16c: one `implementer`, then one `reviewer` on its commit, their findings answered in the one fix pass. S16d's moves are checked by the gate and a count of the lines moved. Then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+
+### 16.4 Deferred
+
+- DM's unit is the list: a value or a note removed on the other phone while the setup stood open comes back when the person edits that list here.
+- The Dates sheet's counts still read a note in one piece between turns (`ChartDataService._countSliced`); DP sliced the chart's read only.
+- A weekly chart's first frame is still widened on Monday, until the recall lands; a pick taken inside that recall moves a custom window's label by a day once. Its kept view waits for the week start (one state for both), and an open asks the setting twice.
+- A cover that lands while a weekly or a stale chart's return is still waiting lets that one read start under it — the bloc hears the cover after the event in hand. Older than this pass; a daily chart awaits nothing there.
+- A failed chart back in front on a later day is not read again (DR reads over a held read), and `_ChartView._empty` takes its today from the clock, not from the reader.
+- A system font change leaves the readout's measures until its next rebuild.

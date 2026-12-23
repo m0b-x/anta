@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/utils/note_chart_date_format.dart';
 import 'package:anta/utils/note_chart_dates.dart';
@@ -54,7 +54,7 @@ void main() {
       final cases = {
         '': NoteChartDateProblem.empty,
         '   ': NoteChartDateProblem.empty,
-        'dd.MM.yyyy${'-' * (ChartMetrics.dateFormatMaxLength - 9)}':
+        'dd.MM.yyyy${'-' * (ChartLimits.dateFormatMaxLength - 9)}':
             NoteChartDateProblem.tooLong,
         'dd.MM.yyyy HH': NoteChartDateProblem.unknownLetter,
         'dd.mm.yyyy': NoteChartDateProblem.unknownLetter,
@@ -81,7 +81,7 @@ void main() {
 
     test('the problems answer in their order', () {
       expect(
-        problemOf('x' * (ChartMetrics.dateFormatMaxLength + 1)),
+        problemOf('x' * (ChartLimits.dateFormatMaxLength + 1)),
         NoteChartDateProblem.tooLong,
       );
       expect(problemOf('ddMM'), NoteChartDateProblem.missingYear);
@@ -93,8 +93,8 @@ void main() {
     test('exactly the limit compiles, and the outer blanks are no part of '
         'it', () {
       final atLimit =
-          'dd.MM.yyyy${'-' * (ChartMetrics.dateFormatMaxLength - 10)}';
-      expect(atLimit.length, ChartMetrics.dateFormatMaxLength);
+          'dd.MM.yyyy${'-' * (ChartLimits.dateFormatMaxLength - 10)}';
+      expect(atLimit.length, ChartLimits.dateFormatMaxLength);
       expect(problemOf(atLimit), isNull);
       expect(formatOf('  dd.MM.yyyy  ').source, 'dd.MM.yyyy');
     });

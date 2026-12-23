@@ -28,7 +28,7 @@ final class ChartPreviewReading extends Equatable {
 /// What was found: the newest readings and the three counts of the count
 /// line. No reading at all is "Nothing found yet".
 final class ChartPreviewFound extends ChartPreview {
-  /// Newest first, at most `ChartMetrics.previewRows`, none after today.
+  /// Newest first, at most `ChartLimits.previewRows`, none after today.
   final List<ChartPreviewReading> readings;
 
   /// The days with a value up to today — what the chart measures.

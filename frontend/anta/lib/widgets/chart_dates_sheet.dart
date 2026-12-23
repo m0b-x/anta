@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
+import '../constants/chart_limits.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -342,7 +343,7 @@ class _ChartDatesSheetState extends State<ChartDatesSheet> {
                         focusNode: _fieldFocus,
                         hint: l10n.chartDatesCustomHint,
                         hintMaxLines: ChartMetrics.keyHintMaxLines,
-                        maxLength: ChartMetrics.dateFormatMaxLength,
+                        maxLength: ChartLimits.dateFormatMaxLength,
                         autocorrect: false,
                         textInputAction: TextInputAction.done,
                         scrollPadding: EdgeInsets.zero,

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../constants/chart_limits.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
@@ -178,7 +179,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
               : note.title
                     .trim()
                     .characters
-                    .take(ChartMetrics.nameMaxLength)
+                    .take(ChartLimits.nameMaxLength)
                     .toString()
                     .trimRight(),
           source: NotesChartSource(noteIds: [?note?.id]),
@@ -218,8 +219,15 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     super.dispose();
   }
 
-  NotesChartSource get _source =>
-      NotesChartSource(noteIds: List.unmodifiable(_noteIds), dates: _dates);
+  /// The source as edited, with what this build does not read in it as it
+  /// opened (DN).
+  NotesChartSource get _source => NotesChartSource(
+    noteIds: List.unmodifiable(_noteIds),
+    dates: _dates,
+    unread: switch (_initialDraft.source) {
+      NotesChartSource(:final unread) => unread,
+    },
+  );
 
   SavedChart _buildDraft() => _initialDraft.copyWith(
     name: _name.text.trim(),
@@ -297,7 +305,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     }
     if (picked == null || !mounted) return;
     if (_noteIds.contains(picked.id) ||
-        _noteIds.length >= ChartMetrics.maxNotes) {
+        _noteIds.length >= ChartLimits.maxNotes) {
       return;
     }
     setState(() {
@@ -341,7 +349,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     if (result == null || !mounted) return;
     setState(() {
       if (index == null) {
-        if (_series.length < ChartMetrics.maxSeries) _series.add(result!);
+        if (_series.length < ChartLimits.maxSeries) _series.add(result!);
       } else {
         _series[index] = result!;
       }
@@ -787,7 +795,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         ),
                         controller: _name,
                         hint: l10n.chartNameHint,
-                        maxLength: ChartMetrics.nameMaxLength,
+                        maxLength: ChartLimits.nameMaxLength,
                         counterFrom: ChartMetrics.nameCounterFrom,
                         counterLabel: l10n.eventTitleCount,
                         autofocus: !_isEditing,
@@ -805,7 +813,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         glyph: Icons.add_rounded,
                         label: l10n.chartAddNote,
                         identifier: SemanticsIds.chartSetupAddNote,
-                        onTap: _noteIds.length < ChartMetrics.maxNotes
+                        onTap: _noteIds.length < ChartLimits.maxNotes
                             ? _addNote
                             : null,
                       ),
@@ -820,7 +828,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         glyph: Icons.add_rounded,
                         label: l10n.chartAddValue,
                         identifier: SemanticsIds.chartSetupAddValue,
-                        onTap: _series.length < ChartMetrics.maxSeries
+                        onTap: _series.length < ChartLimits.maxSeries
                             ? () => _openValue(null)
                             : null,
                       ),

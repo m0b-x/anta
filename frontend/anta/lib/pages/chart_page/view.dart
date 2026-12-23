@@ -195,13 +195,20 @@ final class _ChartView {
     required bool loading,
   }) {
     final today = chartDayOfDate(DateTime.now());
-    // Widened by the chart's bucket, so a monthly chart's label holds when
-    // its read lands. The week start comes with the read: Monday until then.
+    // Widened by the chart's bucket, so a chart's label holds when its read
+    // lands: a weekly one on the week start the bloc learned with the kept
+    // view (§16 DT), Monday while it knows none.
+    final weekStart = switch (state) {
+      ChartLoading(:final weekStart) ||
+      ChartFailed(:final weekStart) => weekStart,
+      ChartReady() => null,
+    };
     final window = chartWindowOf(
       state.range,
       today: today,
       span: state.span,
       bucket: state.chart.bucket,
+      weekStart: weekStart ?? DateTime.monday,
     );
     // All starts at its first value, which nothing has read yet.
     final all = state.range == ChartRange.all;
@@ -426,35 +433,50 @@ final class _ChartView {
   /// series the window's first index and the index past its last. Built
   /// once per data and range, so the list builds a row by index and nothing
   /// else.
+  ///
+  /// Each series' window is already ordered by day, so the days are merged
+  /// from the windows' ends, newest first, a day held by several series
+  /// taken once — no set and no sort; and a section's first day is found
+  /// once per section, not a date per day (§16 DU).
   static List<_ValuesEntry> _valuesOf(
     List<SeriesPlotSeries> series,
     List<(int, int)> windows,
     ChartBucket bucket,
   ) {
-    final days = <int>{};
-    for (var at = 0; at < series.length; at++) {
-      final all = series[at].data.days;
-      final (from, to) = windows[at];
-      for (var i = from; i < to; i++) {
-        days.add(all[i]);
+    final ends = [for (final (_, to) in windows) to];
+    final newest = <int>[];
+    while (true) {
+      int? next;
+      for (var at = 0; at < series.length; at++) {
+        if (ends[at] <= windows[at].$1) continue;
+        final day = series[at].data.days[ends[at] - 1];
+        if (next == null || day > next) next = day;
       }
+      if (next == null) break;
+      for (var at = 0; at < series.length; at++) {
+        final all = series[at].data.days;
+        while (ends[at] > windows[at].$1 && all[ends[at] - 1] == next) {
+          ends[at]--;
+        }
+      }
+      newest.add(next);
     }
-    if (days.isEmpty) return const [];
-    final newest = days.toList()..sort((a, b) => b.compareTo(a));
+    if (newest.isEmpty) return const [];
     final byDay = bucket == ChartBucket.day;
-    int sectionOf(int day) {
+    // The first day of [day]'s month — or its year, over weeks or months.
+    int sectionStartOf(int day) {
       final date = chartDateOfDay(day);
-      return byDay
-          ? date.year * DateTime.monthsPerYear + date.month
-          : date.year;
+      return chartDayOfDate(
+        DateTime.utc(date.year, byDay ? date.month : DateTime.january),
+      );
     }
 
     final entries = <_ValuesEntry>[];
     var from = 0;
     while (from < newest.length) {
-      final section = sectionOf(newest[from]);
+      final start = sectionStartOf(newest[from]);
       var to = from + 1;
-      while (to < newest.length && sectionOf(newest[to]) == section) {
+      while (to < newest.length && newest[to] >= start) {
         to++;
       }
       entries.add((

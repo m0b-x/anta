@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/constants/app_theme.dart';
-import 'package:anta/constants/chart_metrics.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/controllers/chart_setup_flow.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -21,6 +21,9 @@ class _FakeChartService implements ChartService {
   final List<SavedChart> created = [];
   final List<SavedChart> saved = [];
 
+  /// The base each [save] was handed, in step with [saved].
+  final List<SavedChart?> bases = [];
+
   List<SavedChart> listed = const [];
 
   /// Whether [create] refuses, as a full store or an unreadable draft does.
@@ -34,7 +37,7 @@ class _FakeChartService implements ChartService {
   List<SavedChart> get charts => listed;
 
   @override
-  bool get isFull => listed.length >= ChartMetrics.maxCharts;
+  bool get isFull => listed.length >= ChartLimits.maxCharts;
 
   @override
   Future<SavedChart?> create(SavedChart draft) async {
@@ -46,8 +49,9 @@ class _FakeChartService implements ChartService {
   }
 
   @override
-  Future<ChartWriteOutcome> save(SavedChart chart) async {
+  Future<ChartWriteOutcome> save(SavedChart chart, {SavedChart? base}) async {
     saved.add(chart);
+    bases.add(base);
     if (saveAnswer == ChartWriteOutcome.written) {
       listed = [for (final one in listed) one.id == chart.id ? chart : one];
     }
@@ -231,6 +235,32 @@ void main() {
     expect(service.saved.single, _stored.copyWith(name: 'Body'));
     expect(answer, _stored.copyWith(name: 'Body'));
     expect(find.text("Couldn't save the chart"), findsNothing);
+  });
+
+  testWidgets('an edit hands the chart it opened on as the base, and keeps '
+      'what this build does not read (§16 DM, DN)', (tester) async {
+    final newer = SavedChart.fromRow(
+      id: _stored.id,
+      name: _stored.name,
+      payload: _stored
+          .encodePayload()
+          .replaceFirst('"ids":', '"tag":"x","ids":')
+          .replaceFirst('"fold":', '"unit":"kg","fold":')
+          .replaceFirst(RegExp(r'}$'), ',"stack":true}'),
+      sortOrder: _stored.sortOrder,
+      createdAt: _stored.createdAt,
+    );
+    expect(newer.unread, {'stack': true});
+    service.listed = [newer];
+    await open(tester, editing: newer);
+    await type(tester, SemanticsIds.chartSetupName, 'Body');
+    await tap(tester, byId(SemanticsIds.chartSetupSave));
+
+    expect(service.bases.single, same(newer));
+    final draft = service.saved.single;
+    expect(draft, newer.copyWith(name: 'Body'));
+    expect((draft.source as NotesChartSource).unread, {'tag': 'x'});
+    expect(draft.series.first.unread, {'unit': 'kg'});
   });
 
   testWidgets('an unchanged edit answers the chart; a refused one null', (

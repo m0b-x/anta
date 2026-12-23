@@ -35,6 +35,14 @@
       "sortOrder": 0,
       "createdAtMs": "{{now}}",
       "updatedAtMs": "{{now}}"
+    },
+    {
+      "id": "qa-chart-long-log-pattern",
+      "name": "Long log pattern",
+      "payload": "{\"v\":1,\"kind\":\"line\",\"source\":{\"type\":\"notes\",\"ids\":[\"qa-note-long-log\"],\"monthFirst\":false},\"range\":\"y1\",\"average\":true,\"series\":[{\"name\":\"Load\",\"mode\":\"pattern\",\"key\":\"load (\\\\d+[.,]\\\\d)kg\",\"fold\":\"last\",\"colour\":0}]}",
+      "sortOrder": 1,
+      "createdAtMs": "{{now}}",
+      "updatedAtMs": "{{now}}"
     }
   ]
 }
