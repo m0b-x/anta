@@ -1053,10 +1053,6 @@ void main() {
       expect([for (final s in samples) s.kind], ComputedLineKind.values);
       final primary = AppTheme.light().colorScheme.primary;
       expect([for (final s in samples) s.ink], everyElement(primary));
-      expect(
-        samples.first.bandInk,
-        primary.withValues(alpha: ChartMetrics.trendBandAlpha),
-      );
       expect(robot.daysRow.label, 'Days smoothed');
       expect(robot.days, '7');
     });

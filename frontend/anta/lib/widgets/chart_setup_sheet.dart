@@ -856,13 +856,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final byDay = _bucket == ChartBucket.day;
     final days = _averageDays;
     const widest = '${ChartLimits.averageDaysMax}';
-    Widget sample(ComputedLineKind kind) => ComputedLineSample.glyph(
-      kind: kind,
-      ink: colorScheme.primary,
-      bandInk: colorScheme.primary.withValues(
-        alpha: ChartMetrics.trendBandAlpha,
-      ),
-    );
+    Widget sample(ComputedLineKind kind) =>
+        ComputedLineSample.glyph(kind: kind, ink: colorScheme.primary);
     FormSwitchRow flat(
       ChartStat stat,
       ComputedLineKind kind, {

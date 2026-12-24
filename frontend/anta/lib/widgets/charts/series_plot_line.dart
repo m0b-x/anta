@@ -20,19 +20,27 @@ final class SeriesPlotLine extends SeriesPlotMarks {
     required super.days,
     required super.average,
     required super.averageVertices,
-    required super.lifted,
-    required super.banded,
     required super.levels,
+    required super.levelDots,
     required super.levelYs,
+    required this.dense,
     this.latest,
     this.latestSquare,
     this.latestSquareRing,
     super.goalY,
   }) : super._();
 
+  @override
+  bool get filled => false;
+
   /// The line through the measured days, the same with the trend on as with
   /// it off (§18 ER).
   final Path measured;
+
+  /// Whether [measured] takes [ChartMetrics.denseLineWidth]: the plot's one
+  /// series, its measured days closer on average than
+  /// [ChartMetrics.denseLineSpacing] (L103).
+  final bool dense;
 
   /// The dashed bridges across the gaps, dashes laid out here.
   final Path bridges;
@@ -69,8 +77,8 @@ final class SeriesPlotLine extends SeriesPlotMarks {
   final RRect? latestSquareRing;
 }
 
-/// [series]' marks; [alone] where the plot draws no other, which its trend is
-/// lifted and banded by (L80).
+/// [series]' marks; [alone] where the plot draws no other, whose line alone
+/// may be a [SeriesPlotLine.dense] one.
 SeriesPlotLine _lineOf(
   SeriesPlotGeometry geometry,
   SeriesPlotSeries series,
@@ -87,7 +95,7 @@ SeriesPlotLine _lineOf(
     series,
     goalPlace,
   );
-  final (levels, levelYs) = SeriesPlotGeometry._levelsOf(geometry, series);
+  final levels = SeriesPlotGeometry._levelsOf(geometry, series);
   final averagePath = Path();
   final average = <double>[];
   final (from, to) = window;
@@ -99,7 +107,7 @@ SeriesPlotLine _lineOf(
     List<double> later = const [],
     List<double> laterDots = const [],
     Offset? latest,
-    bool lifted = false,
+    bool dense = false,
   }) => SeriesPlotLine._(
     series: series,
     measured: measuredPath,
@@ -117,10 +125,10 @@ SeriesPlotLine _lineOf(
     days: Int32List.fromList(days),
     average: averagePath,
     averageVertices: Float32List.fromList(average),
-    lifted: lifted,
-    banded: alone || !lifted,
-    levels: levels,
-    levelYs: levelYs,
+    levels: levels.dashes,
+    levelDots: levels.dots,
+    levelYs: levels.ys,
+    dense: dense,
     latest: latest,
     latestSquare: latest != null && series.square
         ? squareMark(
@@ -302,18 +310,11 @@ SeriesPlotLine _lineOf(
     later: later,
     laterDots: laterDots,
     latest: latest,
-    lifted:
-        average.isNotEmpty &&
-        dots.length ~/ 2 <= ChartMetrics.trendLiftDotShare * plotted.length &&
-        _swingsWide(
-          geometry,
-          data,
-          from,
-          to,
-          over: alone
-              ? ChartMetrics.trendLiftSwingAlone
-              : ChartMetrics.trendLiftSwing,
-        ),
+    dense:
+        alone &&
+        plotted.length > 1 &&
+        geometry.xOf(days[plotted.last]) - geometry.xOf(days[plotted.first]) <
+            ChartMetrics.denseLineSpacing * (plotted.length - 1),
   );
 }
 

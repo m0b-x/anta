@@ -542,11 +542,11 @@ class _SeriesPlotState extends State<SeriesPlot> {
                     ink: single
                         ? inks.computedOf(widget.series.first.slot)
                         : scheme.onSurfaceVariant,
-                    bandInk:
-                        (single
-                                ? inks.of(widget.series.first.slot)
-                                : scheme.onSurfaceVariant)
-                            .withValues(alpha: ChartMetrics.trendBandAlpha),
+                    trendInk: !single
+                        ? scheme.onSurfaceVariant
+                        : SeriesPlotGeometry.fillsAlone(widget.kind)
+                        ? inks.strongOf(widget.series.first.slot)
+                        : inks.trendOf(widget.series.first.slot),
                     style: caption,
                   ),
                 ),
@@ -559,7 +559,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
                     value: widget.words.value,
                     width: width,
                     markSize: glyphSize,
-                    ink: inks.reference,
+                    ink: inks.referenceOn(geometry),
                     nameStyle: caption,
                     numberStyle: goalStyle,
                   ),
@@ -681,15 +681,17 @@ class _ComputedKey extends StatelessWidget {
     required this.days,
     required this.words,
     required this.ink,
-    required this.bandInk,
+    required this.trendInk,
     required this.style,
   });
 
   final List<ComputedLineKind> kinds;
   final int days;
   final SeriesPlotWords words;
+
+  /// The flat lines' ink, and the trend's, each as the plot draws it.
   final Color ink;
-  final Color bandInk;
+  final Color trendInk;
   final TextStyle style;
 
   @override
@@ -711,8 +713,7 @@ class _ComputedKey extends StatelessWidget {
             children: [
               ComputedLineSample(
                 kind: kind,
-                ink: ink,
-                bandInk: bandInk,
+                ink: kind == ComputedLineKind.trend ? trendInk : ink,
                 scale: scale,
               ),
               const SizedBox(width: ChartMetrics.legendMarkGap),
@@ -737,7 +738,7 @@ class _ComputedKey extends StatelessWidget {
 }
 
 /// The reference lines' names and numbers under the date row, the highest
-/// first (§17 EJ): each with a piece of its dashed line, or an arrow where
+/// first (§17 EJ): each with a piece of its solid line, or an arrow where
 /// the line stands above or below the plot.
 ///
 /// Its height follows the chart, the width and the text scale and never the
@@ -771,12 +772,9 @@ class _ReferenceKey extends StatelessWidget {
   final TextStyle nameStyle;
   final TextStyle numberStyle;
 
-  static const double _dashes =
-      2 * ChartMetrics.goalDash + ChartMetrics.goalDashGap;
-
   /// Every mark's box: the glyph's, which follows the text, and never
-  /// narrower than the dashes at a scale of 1.0.
-  double get _markWidth => math.max(markSize, _dashes);
+  /// narrower than at a scale of 1.0.
+  double get _markWidth => math.max(markSize, ChartMetrics.goalGlyphSize);
 
   @override
   Widget build(BuildContext context) {
@@ -841,9 +839,9 @@ class _ReferenceKey extends StatelessWidget {
     );
   }
 
-  /// Two dashes of the line as boxes: an icon's one rule beside "95" would
-  /// read as a minus. They grow with their box, or at 2.0 they would be
-  /// specks in it.
+  /// A piece of the line across the whole box: shorter, it would read as a
+  /// minus beside "95". Its thickness grows with the box, or at 2.0 it would
+  /// be a hair in it.
   Widget _mark(SeriesGoalPlace place) {
     final arrow = switch (place) {
       SeriesGoalPlace.above => Icons.north_rounded,
@@ -851,19 +849,12 @@ class _ReferenceKey extends StatelessWidget {
       SeriesGoalPlace.inReach || SeriesGoalPlace.none => null,
     };
     if (arrow != null) return Icon(arrow, size: markSize, color: ink);
-    final scale = _markWidth / ChartMetrics.goalGlyphSize;
-    final dash = SizedBox(
-      width: ChartMetrics.goalDash * scale,
-      height: ChartMetrics.referenceKeyDashHeight * scale,
+    return SizedBox(
+      height:
+          ChartMetrics.referenceKeyDashHeight *
+          _markWidth /
+          ChartMetrics.goalGlyphSize,
       child: ColoredBox(color: ink),
-    );
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        dash,
-        SizedBox(width: ChartMetrics.goalDashGap * scale),
-        dash,
-      ],
     );
   }
 }

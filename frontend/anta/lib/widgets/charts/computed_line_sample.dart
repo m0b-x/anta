@@ -1,29 +1,30 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
-import '../../constants/app_colors.dart';
 import '../../constants/chart_metrics.dart';
 import '../../constants/form_metrics.dart';
 import 'series_plot_geometry.dart';
 
 /// The lines a chart works out itself, one stroke each and in the order they
-/// are listed (`lines.md` L81): the low and the high share one, as they share
+/// are listed (`polish.md` L93): the low and the high share one, as they share
 /// a switch (§18 FB).
 enum ComputedLineKind { trend, mean, median, extremes }
 
 /// A piece of a computed line's stroke in a small box: what the key under the
 /// plot sets beside the line's name and the setup beside its switch
 /// ([ComputedLineSample.glyph]), so a line is known by its shape and not by a
-/// colour, which already names the value (`lines.md` L81, L83, L86).
+/// colour, which already names the value (`polish.md` L93, `lines.md` L86).
 ///
 /// The patterns are the plot's own, drawn for a box
 /// [ChartMetrics.computedKeyMarkWidth] wide and scaled with [size] from there,
-/// so every size shows the same dashes.
+/// so every size shows the same dashes and the same dots.
 class ComputedLineSample extends StatelessWidget {
   const ComputedLineSample({
     super.key,
     required this.kind,
     required this.ink,
-    required this.bandInk,
     this.size = const Size(
       ChartMetrics.computedKeyMarkWidth,
       ChartMetrics.computedKeyMarkHeight,
@@ -40,7 +41,6 @@ class ComputedLineSample extends StatelessWidget {
     super.key,
     required this.kind,
     required this.ink,
-    required this.bandInk,
   }) : size = const Size.square(FormMetrics.glyphSize),
        strokeWidth = ChartMetrics.setupSampleStroke,
        scale = 1,
@@ -48,12 +48,10 @@ class ComputedLineSample extends StatelessWidget {
        trendRise = ChartMetrics.setupTrendRise;
 
   final ComputedLineKind kind;
-
-  /// The stroke's ink, and the trend's soft band's.
   final Color ink;
-  final Color bandInk;
 
-  /// The box and the stroke at a scale of 1.
+  /// The box and the stroke at a scale of 1; the low's and the high's dots are
+  /// as wide as the stroke.
   final Size size;
   final double strokeWidth;
 
@@ -72,8 +70,6 @@ class ComputedLineSample extends StatelessWidget {
     painter: _SamplePainter(
       kind: kind,
       ink: ink,
-      bandInk: bandInk,
-      ground: Theme.of(context).colorScheme.rowGroup,
       size: size,
       strokeWidth: strokeWidth,
       scale: scale,
@@ -89,30 +85,28 @@ class _SamplePainter extends CustomPainter {
   _SamplePainter({
     required this.kind,
     required this.ink,
-    required this.bandInk,
-    required this.ground,
     required this.size,
     required this.strokeWidth,
     required this.scale,
     required this.extremesOffset,
     required this.trendRise,
-  }) : _path = _pathOf(
+  }) : _path = _pathOf(kind, size * scale, trendRise: trendRise * scale),
+       _dots = _dotsOf(
          kind,
          size * scale,
+         dot: strokeWidth * scale,
          extremesOffset: extremesOffset * scale,
-         trendRise: trendRise * scale,
        ),
-       _line = _stroke(strokeWidth * scale, ink),
-       _band = _stroke(ChartMetrics.trendBandWidth * scale, bandInk),
-       _casing = _stroke(
-         (strokeWidth + 2 * ChartMetrics.trendLineCasing) * scale,
-         ground,
-       );
+       _line = Paint()
+         ..style = PaintingStyle.stroke
+         ..strokeCap = kind == ComputedLineKind.extremes
+             ? StrokeCap.round
+             : StrokeCap.butt
+         ..strokeWidth = strokeWidth * scale
+         ..color = ink;
 
   final ComputedLineKind kind;
   final Color ink;
-  final Color bandInk;
-  final Color ground;
   final Size size;
   final double strokeWidth;
   final double scale;
@@ -120,32 +114,25 @@ class _SamplePainter extends CustomPainter {
   final double trendRise;
 
   final Path _path;
-  final Paint _line;
-  final Paint _band;
-  final Paint _casing;
 
-  static Paint _stroke(double width, Color color) => Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeCap = StrokeCap.butt
-    ..strokeWidth = width
-    ..color = color;
+  /// The low's and the high's dots, x and y in turn; empty for the others.
+  final Float32List _dots;
+  final Paint _line;
+
+  /// What the plot's patterns grow by in a box [width] wide.
+  static double _patternScale(double width) =>
+      width / ChartMetrics.computedKeyMarkWidth;
 
   static Path _pathOf(
     ComputedLineKind kind,
     Size size, {
-    required double extremesOffset,
     required double trendRise,
   }) {
     final path = Path();
     final width = size.width;
     final middle = size.height / 2;
-    void dash(double y, List<double> pattern) => dashLevel(
-      path,
-      width,
-      y,
-      pattern,
-      scale: width / ChartMetrics.computedKeyMarkWidth,
-    );
+    void dash(List<double> pattern) =>
+        dashLevel(path, width, middle, pattern, scale: _patternScale(width));
     switch (kind) {
       case ComputedLineKind.trend:
         final low = middle + trendRise;
@@ -157,32 +144,50 @@ class _SamplePainter extends CustomPainter {
           path.cubicTo(.35 * width, low, .45 * width, high, width, high);
         }
       case ComputedLineKind.mean:
-        dash(middle, ChartMetrics.meanDashes);
+        dash(ChartMetrics.meanDashes);
       case ComputedLineKind.median:
-        dash(middle, ChartMetrics.medianDashes);
+        dash(ChartMetrics.medianDashes);
       case ComputedLineKind.extremes:
-        dash(middle - extremesOffset, ChartMetrics.extremesDashes);
-        dash(middle + extremesOffset, ChartMetrics.extremesDashes);
+        break;
     }
     return path;
   }
 
+  static Float32List _dotsOf(
+    ComputedLineKind kind,
+    Size size, {
+    required double dot,
+    required double extremesOffset,
+  }) {
+    final dots = <double>[];
+    if (kind == ComputedLineKind.extremes) {
+      final middle = size.height / 2;
+      for (final y in [middle - extremesOffset, middle + extremesOffset]) {
+        dotLevel(
+          dots,
+          size.width,
+          y,
+          dot: dot,
+          pitch: ChartMetrics.extremesDotPitch * _patternScale(size.width),
+        );
+      }
+    }
+    return Float32List.fromList(dots);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    if (kind == ComputedLineKind.trend) {
-      canvas
-        ..drawPath(_path, _band)
-        ..drawPath(_path, _casing);
+    if (kind == ComputedLineKind.extremes) {
+      canvas.drawRawPoints(ui.PointMode.points, _dots, _line);
+    } else {
+      canvas.drawPath(_path, _line);
     }
-    canvas.drawPath(_path, _line);
   }
 
   @override
   bool shouldRepaint(_SamplePainter oldDelegate) =>
       oldDelegate.kind != kind ||
       oldDelegate.ink != ink ||
-      oldDelegate.bandInk != bandInk ||
-      oldDelegate.ground != ground ||
       oldDelegate.size != size ||
       oldDelegate.strokeWidth != strokeWidth ||
       oldDelegate.scale != scale ||

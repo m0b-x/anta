@@ -12,7 +12,8 @@ part 'series_plot_bars.dart';
 part 'series_plot_line.dart';
 
 /// Which figure of the period shown a flat line stands at (§18 EV): each has
-/// its own stroke, [low] and [high] one between them (L81).
+/// its own stroke, [low] and [high] one between them (L93), and where two
+/// strokes would lie on one pixel row the first in this order is drawn.
 enum SeriesPlotLevelKind { mean, median, low, high }
 
 /// A flat line across the plot at a figure of its series (§18 EV). The kit
@@ -152,16 +153,19 @@ sealed class SeriesPlotMarks {
     required this.days,
     required this.average,
     required this.averageVertices,
-    required this.lifted,
-    required this.banded,
     required this.levels,
+    required this.levelDots,
     required List<double> levelYs,
     this.goalY,
   }) : levelYs = List.unmodifiable(levelYs);
 
   final SeriesPlotSeries series;
 
-  /// The goal's dashed line, when the goal is in reach.
+  /// Whether the marks are filled areas, over which a line takes the strong
+  /// ink (L92) and which would hide one under them, rather than strokes.
+  bool get filled;
+
+  /// The goal's line, when the goal is in reach.
   final Path goal;
 
   /// The window of the series' data the range holds.
@@ -175,29 +179,26 @@ sealed class SeriesPlotMarks {
   /// The goal line's y when it is in reach, the centre of its snapped line.
   final double? goalY;
 
-  /// The trend through the measured days, one path its band and its line are
-  /// both stroked along; empty without it. Its vertices, x and y in turn.
+  /// The trend through the measured days, one stroke; empty without it. Its
+  /// vertices, x and y in turn.
   final Path average;
   final Float32List averageVertices;
 
   /// Whether [average] holds anything to draw.
   bool get hasAverage => averageVertices.length >= 4;
 
-  /// Whether the trend's thin line stands over the values rather than under
-  /// them (L80): they are a dense mass that swings wider than the band.
-  final bool lifted;
-
-  /// Whether the trend's soft band is drawn under its line (L79). Not for a
-  /// lifted series among several, where two bands over noisy values are a
-  /// tangle, nor over one series' dense fill, whose tops it would hide.
-  final bool banded;
-
-  /// The dashes of every flat line of the series, one path for all kinds;
-  /// null where it has none.
+  /// The dashes of the average's and the median's flat lines, one path for
+  /// both; null where neither is drawn.
   final Path? levels;
 
+  /// The centres of the low's and the high's round dots, x and y in turn: one
+  /// `drawRawPoints`. Null where neither is drawn.
+  final Float32List? levelDots;
+
   /// Each flat line's y, the centre of its snapped line, in the order of
-  /// [SeriesPlotSeries.levels] without those at no finite number.
+  /// [SeriesPlotSeries.levels] without those at no finite number — one that
+  /// gives way to another on its pixel row included, since it is named all
+  /// the same.
   final List<double> levelYs;
 }
 
@@ -282,18 +283,23 @@ final class SeriesPlotGeometry {
   /// Per series, in the chart's order.
   final List<SeriesPlotMarks> marks;
 
-  /// The dashed lines of every reference line in reach, one path for all of
-  /// them, but for those of [stripReferencePath]; null where none is.
+  /// Every reference line in reach, one path for all of them, but for those
+  /// of [stripReferencePath]; null where none is.
   final Path? referencePath;
 
   /// Per reference line as given, the centre of its snapped line; null out
   /// of reach.
   final List<double?> referenceYs;
 
-  /// Whether the reference lines stand over the marks, each on a casing —
-  /// over bars, which would hide them (L66) — rather than under them. The
-  /// builder's answer, so the painter never asks the kind.
+  /// Whether the reference lines stand over the marks — over bars, which would
+  /// hide them, each on a casing where the bars are [filled] (L66) — rather
+  /// than under them. The builder's answer, so the painter never asks the
+  /// kind.
   final bool referencesOverMarks;
+
+  /// Whether the marks are filled bars, standing or dense. Every series of a
+  /// chart takes one form, so the first answers for all.
+  bool get filled => marks.isNotEmpty && marks.first.filled;
 
   /// The strips of ground the average and the median lines of every series
   /// stand on over filled bars (L82), empty where none has one. Null where
@@ -301,10 +307,9 @@ final class SeriesPlotGeometry {
   /// strokes, under which the flat lines are painted.
   final Path? levelStrips;
 
-  /// The dashed lines of the reference lines that lie on [levelStrips], and
-  /// the indices in [marks] of the goals that do: near a strip, a casing in a
-  /// line's own dashes would cut the flat line on it. Null and empty where
-  /// none does.
+  /// The reference lines that lie on [levelStrips], and the indices in [marks]
+  /// of the goals that do: near a strip, a line's own casing would cut the
+  /// flat line on it. Null and empty where none does.
   final Path? stripReferencePath;
   final Set<int> stripGoals;
 
@@ -352,6 +357,14 @@ final class SeriesPlotGeometry {
   /// the fit is made before the geometry, to measure the labels' column, so
   /// the builder answers for its kind here (DC).
   static bool fitsFromZero(ChartKind kind) => switch (kind) {
+    ChartKind.line => false,
+    ChartKind.bar => true,
+  };
+
+  /// Whether a lone series of [kind] is drawn as filled bars: the ink its
+  /// trend and the trend's mark in the key take, which the key asks before
+  /// there is a geometry.
+  static bool fillsAlone(ChartKind kind) => switch (kind) {
     ChartKind.line => false,
     ChartKind.bar => true,
   };
@@ -570,8 +583,8 @@ final class SeriesPlotGeometry {
     );
   }
 
-  /// The goal's dashed line across the plot when it is in reach, and its
-  /// y: a line's and a bar chart's alike.
+  /// The goal's line across the plot when it is in reach, and its y: a line's
+  /// and a bar chart's alike.
   static (Path, double?) _goalOf(
     SeriesPlotGeometry geometry,
     SeriesPlotSeries series,
@@ -595,11 +608,15 @@ final class SeriesPlotGeometry {
   ) => [
     for (final (at, reference) in references.indexed)
       geometry.fit.references[at] == SeriesGoalPlace.inReach
-          ? _levelYOf(geometry, reference.value, ChartMetrics.goalLineWidth)
+          ? _levelYOf(
+              geometry,
+              reference.value,
+              ChartMetrics.referenceLineWidth,
+            )
           : null,
   ];
 
-  /// The dashed lines at those of [ys] there are, in one path; null for none.
+  /// The lines at those of [ys] there are, in one path; null for none.
   static Path? _referencePathOf(
     SeriesPlotGeometry geometry,
     Iterable<double?> ys,
@@ -611,18 +628,12 @@ final class SeriesPlotGeometry {
     return path;
   }
 
-  /// A dashed line across the plot at [y], laid out into [into]: a goal's and
-  /// a reference line's alike.
+  /// A solid line across the plot at [y], laid out into [into]: a goal's and
+  /// a reference line's alike, both set by the person (L93).
   static void _levelInto(Path into, SeriesPlotGeometry geometry, double y) =>
-      _dash(
-        into,
-        0,
-        y,
-        geometry.size.width,
-        y,
-        ChartMetrics.goalDash,
-        ChartMetrics.goalDashGap,
-      );
+      into
+        ..moveTo(0, y)
+        ..lineTo(geometry.size.width, y);
 
   /// The centre of a level line of [width] at [value], placed so the edges of
   /// its snapped stroke stand on device pixels.
@@ -635,40 +646,57 @@ final class SeriesPlotGeometry {
     return geometry.snap(geometry.yOf(value) - thickness / 2) + thickness / 2;
   }
 
-  /// The dashes of every flat line of [series] in one path — they share an
-  /// ink and a width (L81) — and each one's y; no path where it has none. The
-  /// median's start [ChartMetrics.medianDashShift] later, but on the
-  /// average's own pixel row, where in step they cover each other's gaps.
-  static (Path?, List<double>) _levelsOf(
+  /// The flat lines of [series]: the average's and the median's dashes in one
+  /// path, the low's and the high's dots in one list — each pair shares an ink
+  /// and a width (L93) — and every one's y.
+  ///
+  /// On one pixel row one pattern is drawn, the first of
+  /// [SeriesPlotLevelKind]: two there would close into a solid line, and a
+  /// solid one is a goal's.
+  static ({Path? dashes, Float32List? dots, List<double> ys}) _levelsOf(
     SeriesPlotGeometry geometry,
     SeriesPlotSeries series,
   ) {
-    final placed = [
-      for (final SeriesPlotLevel(:kind, :value) in series.levels)
-        if (value.isFinite)
-          (kind, _levelYOf(geometry, value, ChartMetrics.statLineWidth)),
-    ];
-    if (placed.isEmpty) return (null, const []);
-    final path = Path();
-    for (final (kind, y) in placed) {
-      dashLevel(
-        path,
-        geometry.size.width,
-        y,
-        switch (kind) {
-          SeriesPlotLevelKind.mean => ChartMetrics.meanDashes,
-          SeriesPlotLevelKind.median => ChartMetrics.medianDashes,
-          SeriesPlotLevelKind.low ||
-          SeriesPlotLevelKind.high => ChartMetrics.extremesDashes,
-        },
-        shift:
-            kind == SeriesPlotLevelKind.median &&
-                !placed.contains((SeriesPlotLevelKind.mean, y))
-            ? ChartMetrics.medianDashShift
-            : 0,
-      );
+    final ys = <double>[];
+    final placed = <({SeriesPlotLevelKind kind, double row, double y})>[];
+    for (final SeriesPlotLevel(:kind, :value) in series.levels) {
+      if (!value.isFinite) continue;
+      final row = _levelYOf(geometry, value, ChartMetrics.statLineWidth);
+      // Snapped at its own width, a dot's edges stand on pixels as a dash's
+      // do; the row two patterns would share is the thinner stroke's.
+      final y = switch (kind) {
+        SeriesPlotLevelKind.mean || SeriesPlotLevelKind.median => row,
+        SeriesPlotLevelKind.low || SeriesPlotLevelKind.high => _levelYOf(
+          geometry,
+          value,
+          ChartMetrics.extremesDotWidth,
+        ),
+      };
+      ys.add(y);
+      placed.add((kind: kind, row: row, y: y));
     }
-    return (path, [for (final (_, y) in placed) y]);
+    placed.sort((a, b) => a.kind.index.compareTo(b.kind.index));
+
+    final width = geometry.size.width;
+    final rows = <double>{};
+    final dots = <double>[];
+    Path? dashes;
+    for (final (:kind, :row, :y) in placed) {
+      if (!rows.add(row)) continue;
+      switch (kind) {
+        case SeriesPlotLevelKind.mean:
+          dashLevel(dashes ??= Path(), width, y, ChartMetrics.meanDashes);
+        case SeriesPlotLevelKind.median:
+          dashLevel(dashes ??= Path(), width, y, ChartMetrics.medianDashes);
+        case SeriesPlotLevelKind.low || SeriesPlotLevelKind.high:
+          dotLevel(dots, width, y);
+      }
+    }
+    return (
+      dashes: dashes,
+      dots: dots.isEmpty ? null : Float32List.fromList(dots),
+      ys: ys,
+    );
   }
 }
 
@@ -710,27 +738,44 @@ void _dash(
 
 /// [pattern]'s dashes and gaps in turn, each [scale] times its length, from
 /// x = 0 to [width] at [y], laid out once into [into] as [_dash]'s are: a flat
-/// line's on the plot and its sample's in the key. The pattern starts at
-/// [shift], within one period, and runs back from there to 0.
+/// line's on the plot and its sample's in the key.
 void dashLevel(
   Path into,
   double width,
   double y,
   List<double> pattern, {
   double scale = 1,
-  double shift = 0,
 }) {
-  var at = shift == 0
-      ? 0.0
-      : shift - pattern.fold(0.0, (sum, part) => sum + part) * scale;
+  var at = 0.0;
   for (var k = 0; at < width; k = (k + 1) % pattern.length) {
     final end = math.min(at + pattern[k] * scale, width);
-    if (k.isEven && end > 0) {
+    if (k.isEven) {
       into
-        ..moveTo(math.max(at, 0), y)
+        ..moveTo(at, y)
         ..lineTo(end, y);
     }
     at = end;
+  }
+}
+
+/// The centres of round dots [dot] wide along [y], x and y in turn, added to
+/// [into]: a whole one at each edge of [width] and the rest as near to [pitch]
+/// apart as that leaves them, so no edge cuts a dot. The low's and the high's
+/// line on the plot and its sample's in the key.
+void dotLevel(
+  List<double> into,
+  double width,
+  double y, {
+  double dot = ChartMetrics.extremesDotWidth,
+  double pitch = ChartMetrics.extremesDotPitch,
+}) {
+  final room = width - dot;
+  if (room <= 0) return;
+  final count = math.max(1, (room / pitch).round());
+  for (var k = 0; k <= count; k++) {
+    into
+      ..add(dot / 2 + k * room / count)
+      ..add(y);
   }
 }
 
