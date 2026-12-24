@@ -2168,7 +2168,19 @@ abstract final class SemanticsIds {
   static String chartSetupLineRemove(int index) =>
       'chart-setup-line-remove-$index';
   static const String chartSetupAddLine = 'chart-setup-add-line';
+
+  /// The setup's Lines group (`docs/note-charts-specs/lines.md` §9): the
+  /// trend's switch, its days' field with the two buttons, and a switch per
+  /// flat line.
   static const String chartSetupAverage = 'chart-setup-average';
+  static const String chartSetupAverageDays = 'chart-setup-average-days';
+  static const String chartSetupAverageDaysLess =
+      'chart-setup-average-days-less';
+  static const String chartSetupAverageDaysMore =
+      'chart-setup-average-days-more';
+  static const String chartSetupStatMean = 'chart-setup-stat-mean';
+  static const String chartSetupStatMedian = 'chart-setup-stat-median';
+  static const String chartSetupStatExtremes = 'chart-setup-stat-extremes';
   static const String chartSetupDates = 'chart-setup-dates';
   static const String chartSetupRange = 'chart-setup-range';
   static const String chartSetupHint = 'chart-setup-hint';

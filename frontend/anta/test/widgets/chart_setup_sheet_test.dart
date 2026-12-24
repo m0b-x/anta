@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsData;
@@ -25,10 +26,12 @@ import 'package:anta/widgets/chart_timeframe_sheet.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
 import 'package:anta/widgets/charts/chart_words.dart'
     show chartDatesExample, chartWindowLabel;
+import 'package:anta/widgets/charts/computed_line_sample.dart';
 import 'package:anta/widgets/form_rows.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/chart_line_robot.dart';
+import 'support/chart_setup_lines_robot.dart';
 import 'support/layout_errors.dart';
 import 'support/text_cuts.dart';
 
@@ -287,6 +290,19 @@ void main() {
       )
       .onTap;
 
+  /// The tap-target guideline, which may name the name field's node alone:
+  /// that node is its one text line, and the title row around it focuses
+  /// the field from anywhere in its 56 dp, so the row is the target.
+  Future<void> targetsAre48(WidgetTester tester) async {
+    final name = tester.getSemantics(byId(SemanticsIds.chartSetupName));
+    final targets = await androidTapTargetGuideline.evaluate(tester);
+    final named = RegExp(
+      r'SemanticsNode#(\d+)\(',
+    ).allMatches(targets.reason ?? '').map((match) => match.group(1));
+    expect(targets.passed || named.isNotEmpty, isTrue);
+    expect(named.toSet(), everyElement('${name.id}'));
+  }
+
   /// Adds a value through its sheet.
   Future<void> addValue(WidgetTester tester, String name, String key) async {
     await tap(tester, byId(SemanticsIds.chartSetupAddValue));
@@ -311,7 +327,7 @@ void main() {
 
   group('Save', () {
     testWidgets('a new chart: held until it has a name and a value, then '
-        'the draft with its average on', (tester) async {
+        'the draft with no computed line on (§18 ET)', (tester) async {
       final outcome = await open(tester);
       expect(find.text('New chart'), findsOneWidget);
       expect(nameField(tester).focusNode.hasFocus, isTrue);
@@ -334,7 +350,9 @@ void main() {
       final chart = outcome.result!;
       expect(chart.id, '');
       expect(chart.name, 'Weight');
-      expect(chart.average, isTrue);
+      expect(chart.average, isFalse);
+      expect(chart.averageDays, ChartLimits.averageDaysDefault);
+      expect(chart.stats, isEmpty);
       expect(chart.range, SavedChart.defaultRange);
       expect(chart.source, const NotesChartSource());
       expect(chart.series, const [ChartSeries(name: 'Weight', key: 'kg')]);
@@ -988,6 +1006,338 @@ void main() {
     });
   });
 
+  group('Lines (lines.md §9)', () {
+    /// A chart by day with its trend over a fortnight.
+    final trended = _stored.copyWith(averageDays: 14);
+
+    testWidgets('its five rows stand between Values and Reference lines, '
+        'each switch with its own stroke for a glyph', (tester) async {
+      await open(tester, initial: _stored);
+      final robot = ChartSetupLinesRobot(tester);
+      final rects = robot.rects;
+      final label = tester.getRect(find.text('LINES'));
+      expect(
+        label.top,
+        greaterThan(
+          tester.getRect(byId(SemanticsIds.chartSetupAddValue)).bottom,
+        ),
+      );
+      expect(rects.first.top, greaterThan(label.bottom));
+      for (var i = 1; i < rects.length; i++) {
+        expect(
+          rects[i].top,
+          moreOrLessEquals(rects[i - 1].bottom, epsilon: 1),
+          reason: 'row $i',
+        );
+      }
+      expect(
+        tester.getRect(byId(SemanticsIds.chartSetupAddLine)).top,
+        greaterThan(rects.last.bottom),
+      );
+      expect(
+        [
+          for (final id in ChartSetupLinesRobot.switches)
+            (robot.switchRow(id).label, robot.switchRow(id).subtitle),
+        ],
+        [
+          ('Trend', 'Smooths the ups and downs'),
+          ('Average', 'Flat line at the average'),
+          ('Median', 'Flat line, half above, half below'),
+          ('Low and high', 'Flat lines at the lowest and highest'),
+        ],
+      );
+      expect([
+        for (final id in ChartSetupLinesRobot.switches)
+          (robot.switchRow(id).leading! as ComputedLineSample).kind,
+      ], ComputedLineKind.values);
+      expect(robot.daysRow.label, 'Days smoothed');
+      expect(robot.days, '7');
+    });
+
+    for (final (id, changed) in [
+      (SemanticsIds.chartSetupAverage, _stored.copyWith(average: false)),
+      (
+        SemanticsIds.chartSetupStatMean,
+        _stored.copyWith(stats: {ChartStat.mean}),
+      ),
+      (
+        SemanticsIds.chartSetupStatMedian,
+        _stored.copyWith(stats: {ChartStat.median}),
+      ),
+      (
+        SemanticsIds.chartSetupStatExtremes,
+        _stored.copyWith(stats: {ChartStat.extremes}),
+      ),
+    ]) {
+      testWidgets('$id: one tap is saved and marks the form dirty, a second '
+          'leaves it clean', (tester) async {
+        final outcome = await open(tester, initial: _stored);
+        final robot = ChartSetupLinesRobot(tester);
+        final before = robot.switchRow(id).value;
+        await robot.tap(id);
+        expect(robot.switchRow(id).value, !before);
+        await tap(tester, byId(SemanticsIds.chartSetupSave));
+        expect(outcome.result, changed);
+
+        final again = await open(tester, initial: _stored);
+        await robot.tap(id);
+        await tap(tester, byId(SemanticsIds.chartSetupClose));
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(byId(SemanticsIds.unsavedKeepEditing));
+        await tester.pumpAndSettle();
+        await robot.tap(id);
+        await tap(tester, byId(SemanticsIds.chartSetupClose));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(again.returned, isTrue);
+      });
+    }
+
+    testWidgets('the days: a number typed applies at once, − and + step it, '
+        'and it is saved', (tester) async {
+      final outcome = await open(tester, initial: _stored);
+      final robot = ChartSetupLinesRobot(tester);
+      await robot.typeDays('30');
+      expect(robot.daysFocused, isTrue);
+      await robot.more();
+      await robot.more();
+      expect(robot.days, '32');
+      await robot.less();
+      expect(robot.days, '31');
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result, _stored.copyWith(averageDays: 31));
+    });
+
+    testWidgets('the days changed mark the form dirty, and changed back '
+        'leave it clean', (tester) async {
+      final outcome = await open(tester, initial: _stored);
+      final robot = ChartSetupLinesRobot(tester);
+      await robot.more();
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(byId(SemanticsIds.unsavedKeepEditing));
+      await tester.pumpAndSettle();
+      await robot.less();
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(outcome.returned, isTrue);
+    });
+
+    testWidgets('digits alone and three at most; the buttons stop at 2 and '
+        'at 365, also for two taps in one frame', (tester) async {
+      await open(tester, initial: _stored);
+      final robot = ChartSetupLinesRobot(tester);
+      await robot.typeDays('1a.2');
+      expect(robot.days, '12');
+      await robot.typeDays('1234');
+      expect(robot.days, '123');
+
+      await robot.typeDays('3');
+      expect(robot.daysRow.onDecrement, isNotNull);
+      final less = byId(SemanticsIds.chartSetupAverageDaysLess);
+      await tester.tap(less);
+      await tester.tap(less);
+      await tester.pumpAndSettle();
+      expect(robot.days, '2');
+      expect(robot.daysRow.onDecrement, isNull);
+      expect(robot.daysRow.onIncrement, isNotNull);
+
+      await robot.typeDays('364');
+      final more = byId(SemanticsIds.chartSetupAverageDaysMore);
+      await tester.tap(more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(robot.days, '365');
+      expect(robot.daysRow.onIncrement, isNull);
+      expect(robot.daysRow.onDecrement, isNotNull);
+    });
+
+    for (final (typed, left, minus, plus) in [
+      ('', 14, 13, 15),
+      ('0', 2, 2, 3),
+      ('1', 2, 2, 3),
+      ('007', 7, 6, 8),
+      ('366', 365, 364, 365),
+      ('999', 365, 364, 365),
+    ]) {
+      for (final (how, leave, days)
+          in <(String, Future<void> Function(ChartSetupLinesRobot), int)>[
+            (
+              'a tap elsewhere',
+              (r) => r.tester.tap(find.text('Days smoothed')),
+              left,
+            ),
+            ('Done', (r) => r.keyboardDone(), left),
+            ('a switch', (r) => r.tap(SemanticsIds.chartSetupStatMean), left),
+            (
+              'a switch by a screen reader',
+              (r) async =>
+                  r.switchRow(SemanticsIds.chartSetupStatMean).onChanged!(true),
+              left,
+            ),
+            ('−', (r) => r.less(), minus),
+            ('+', (r) => r.more(), plus),
+          ]) {
+        testWidgets('the days left at "$typed" by $how read $days', (
+          tester,
+        ) async {
+          final outcome = await open(tester, initial: trended);
+          final robot = ChartSetupLinesRobot(tester);
+          await robot.typeDays(typed);
+          expect(robot.days, typed);
+          await leave(robot);
+          await tester.pumpAndSettle();
+          expect(robot.days, '$days');
+          await tap(tester, byId(SemanticsIds.chartSetupSave));
+          expect(outcome.result!.averageDays, days);
+        });
+      }
+
+      testWidgets('Save over the days at "$typed" stores $left', (
+        tester,
+      ) async {
+        final outcome = await open(tester, initial: trended);
+        final robot = ChartSetupLinesRobot(tester);
+        await robot.typeDays(typed);
+        // The button's own call, so no tap has blurred the field first.
+        tester
+            .widget<FilledButton>(
+              find.descendant(
+                of: byId(SemanticsIds.chartSetupSave),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed!();
+        await tester.pumpAndSettle();
+        expect(outcome.result, _stored.copyWith(averageDays: left));
+        expect(outcome.result!.encodePayload, returnsNormally);
+      });
+    }
+
+    testWidgets('an emptied field left again is no change', (tester) async {
+      final outcome = await open(tester, initial: trended);
+      await ChartSetupLinesRobot(tester).typeDays('');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(outcome.returned, isTrue);
+      expect(outcome.result, isNull);
+    });
+
+    testWidgets('with the trend off its days stay in place, keep their '
+        'number and take neither a tap nor text', (tester) async {
+      final outcome = await open(tester, initial: trended);
+      final robot = ChartSetupLinesRobot(tester);
+      expect(robot.daysRow.enabled, isTrue);
+      final rects = robot.rects;
+      await robot.tap(SemanticsIds.chartSetupAverage);
+      expect(robot.daysRow.enabled, isFalse);
+      expect(
+        [for (final r in robot.rects) r.size],
+        [for (final r in rects) r.size],
+      );
+      await robot.more();
+      await robot.tap(SemanticsIds.chartSetupAverageDays);
+      expect(robot.daysFocused, isFalse);
+      expect(robot.days, '14');
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result, trended.copyWith(average: false));
+    });
+
+    testWidgets('under a week or a month the trend says why it is off and '
+        'its days are disabled; the draft keeps both, and Day brings them '
+        'back (L72, L88)', (tester) async {
+      final outcome = await open(tester, initial: trended);
+      final robot = ChartSetupLinesRobot(tester);
+      final heights = [for (final r in robot.rects) r.height];
+      for (final bucket in ['week', 'month']) {
+        await robot.groupBy(bucket);
+        final trend = robot.switchRow(SemanticsIds.chartSetupAverage);
+        expect(trend.value, isFalse);
+        expect(trend.onChanged, isNull);
+        expect(trend.subtitle, 'Only when grouped by day');
+        expect(robot.daysRow.enabled, isFalse);
+        expect(robot.days, '14');
+        expect([for (final r in robot.rects) r.height], heights);
+        // The flat lines are drawn over any bucket (EY).
+        expect(
+          robot.switchRow(SemanticsIds.chartSetupStatMean).onChanged,
+          isNotNull,
+        );
+      }
+      await robot.groupBy('day');
+      final trend = robot.switchRow(SemanticsIds.chartSetupAverage);
+      expect(trend.value, isTrue);
+      expect(trend.subtitle, 'Smooths the ups and downs');
+      expect(robot.daysRow.enabled, isTrue);
+
+      await robot.groupBy('month');
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(outcome.result, trended.copyWith(bucket: ChartBucket.month));
+    });
+
+    testWidgets('an edit of the name carries the lines through, a later '
+        'build\'s names and days included', (tester) async {
+      for (final (days, extra) in [
+        ('"averageDays":30', ''),
+        ('"averageDays":900', ',"later":"faded"'),
+      ]) {
+        final chart = SavedChart.fromRow(
+          id: 'c1',
+          name: 'Weight',
+          payload:
+              '{"v":1,"kind":"line","source":{"type":"notes","ids":["a"]},'
+              '"range":"y1","average":true,$days,'
+              '"stats":["median","extremes","quartiles"]$extra,'
+              '"series":[{"name":"Weight","mode":"label","key":"kg",'
+              '"fold":"last","colour":0}]}',
+          createdAt: DateTime(2026, 12, 1),
+        );
+        expect(chart.unread['stats'], ['quartiles']);
+        final outcome = await open(tester, initial: chart);
+        await tester.enterText(
+          find.descendant(
+            of: byId(SemanticsIds.chartSetupName),
+            matching: find.byType(EditableText),
+          ),
+          'Body',
+        );
+        await tester.pump();
+        await tap(tester, byId(SemanticsIds.chartSetupSave));
+        expect(outcome.result, chart.copyWith(name: 'Body'));
+        expect(outcome.result!.stats, {ChartStat.median, ChartStat.extremes});
+        expect(outcome.result!.encodePayload(), chart.encodePayload());
+        expect(outcome.result!.encodePayload(), contains(days));
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('a switch is one node with its caption and state, its glyph '
+        'unspoken; the days are a labelled field between two named buttons; '
+        'every target is 48 dp', (tester) async {
+      final handle = tester.ensureSemantics();
+      // Tall enough that no row is cut by the header, which the guideline
+      // would measure as a small target.
+      await open(tester, initial: _stored, surface: const Size(360, 1600));
+      final robot = ChartSetupLinesRobot(tester);
+      SemanticsData node(String id) =>
+          tester.getSemantics(robot.byId(id)).getSemanticsData();
+      final trend = node(SemanticsIds.chartSetupAverage);
+      expect(trend.label, 'Trend\nSmooths the ups and downs');
+      expect(trend.flagsCollection.isToggled, Tristate.isTrue);
+      final days = node(SemanticsIds.chartSetupAverageDays);
+      expect((days.label, days.value), ('Days smoothed', '7'));
+      expect(days.flagsCollection.isTextField, isTrue);
+      expect(
+        node(SemanticsIds.chartSetupAverageDaysLess).tooltip,
+        'Less smooth',
+      );
+      expect(node(SemanticsIds.chartSetupAverageDaysMore).tooltip, 'Smoother');
+      await targetsAre48(tester);
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      handle.dispose();
+    });
+  });
+
   testWidgets('the switch, the Dates sheet and the range menu write the '
       'draft', (tester) async {
     final outcome = await open(tester, initial: _stored);
@@ -1251,8 +1601,8 @@ void main() {
       ),
     );
 
-    testWidgets('the first two options, above the average, Line and Day for '
-        'a chart that never chose (L71)', (tester) async {
+    testWidgets('the first two options, Line and Day for a chart that never '
+        'chose (L71)', (tester) async {
       await open(tester, initial: _stored);
       final kind = byId(SemanticsIds.chartSetupKind);
       await tester.ensureVisible(kind);
@@ -1262,7 +1612,6 @@ void main() {
       final ids = [
         SemanticsIds.chartSetupKind,
         SemanticsIds.chartSetupBucket,
-        SemanticsIds.chartSetupAverage,
         SemanticsIds.chartSetupDates,
         SemanticsIds.chartSetupRange,
         SemanticsIds.chartSetupLater,
@@ -1275,11 +1624,11 @@ void main() {
           reason: '${ids[i]} under ${ids[i - 1]}',
         );
       }
-      // The first row of its own group, under the values' Add value.
+      // The first row of its own group, under the reference lines' Add line.
       expect(
         rects.first.top,
         greaterThan(
-          tester.getRect(byId(SemanticsIds.chartSetupAddValue)).bottom,
+          tester.getRect(byId(SemanticsIds.chartSetupAddLine)).bottom,
         ),
       );
       expect(rects[0].height, 48);
@@ -1667,19 +2016,6 @@ void main() {
     expect(nameField(tester).focusNode.hasFocus, isFalse);
   });
 
-  /// The tap-target guideline, which may name the name field's node alone:
-  /// that node is its one text line, and the title row around it focuses
-  /// the field from anywhere in its 56 dp, so the row is the target.
-  Future<void> targetsAre48(WidgetTester tester) async {
-    final name = tester.getSemantics(byId(SemanticsIds.chartSetupName));
-    final targets = await androidTapTargetGuideline.evaluate(tester);
-    final named = RegExp(
-      r'SemanticsNode#(\d+)\(',
-    ).allMatches(targets.reason ?? '').map((match) => match.group(1));
-    expect(targets.passed || named.isNotEmpty, isTrue);
-    expect(named.toSet(), everyElement('${name.id}'));
-  }
-
   testWidgets('targets are 48 dp, labelled, and their text reads', (
     tester,
   ) async {
@@ -1897,5 +2233,51 @@ void main() {
         );
       }
     });
+
+    // The last caption is longer than the one the spec measured, so its row
+    // takes one line more than §9 says.
+    for (final (locale, scale, expected) in const [
+      ('en', 1.0, [62.0, 48.0, 62.0, 62.0, 76.0]),
+      ('ro', 1.3, [92.0, 48.0, 69.0, 92.0, 92.0]),
+      ('de', 2.0, [132.0, 100.0, 132.0, 168.0, 244.0]),
+    ]) {
+      testWidgets('$locale at $scale on 360: the Lines group is one height '
+          'with the trend on, off and under Month, with nothing cut '
+          '(lines.md §9)', (tester) async {
+        final states = <List<Rect>>[];
+        for (final chart in [
+          _stored,
+          _stored.copyWith(average: false),
+          _stored.copyWith(bucket: ChartBucket.month),
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          final errors = await layoutErrorsDuring(() async {
+            await open(
+              tester,
+              initial: chart,
+              locale: Locale(locale),
+              scale: scale,
+              surface: const Size(360, 780),
+            );
+          });
+          expect(errors, isEmpty);
+          final robot = ChartSetupLinesRobot(tester);
+          states.add(robot.rects);
+          for (final id in ChartSetupLinesRobot.switches) {
+            expect(textCuts(tester, robot.byId(id)), isEmpty, reason: id);
+          }
+        }
+        expect(states[1], states[0]);
+        expect(states[2], states[0]);
+        final heights = [for (final rect in states[0]) rect.height];
+        for (var i = 0; i < expected.length; i++) {
+          expect(
+            heights[i],
+            moreOrLessEquals(expected[i], epsilon: 1),
+            reason: 'row $i of $heights',
+          );
+        }
+      });
+    }
   });
 }

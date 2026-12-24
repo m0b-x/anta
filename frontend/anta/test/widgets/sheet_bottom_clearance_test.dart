@@ -1322,24 +1322,27 @@ void main() {
     expect(find.byType(CalendarCheckEditorSheet), findsNothing);
   });
 
-  Future<SavedChart?> openChartSetup(BuildContext context) =>
-      ChartSetupSheet.show(
-        context,
-        initial: SavedChart(
-          id: 'c',
-          name: 'Weight',
-          source: const NotesChartSource(noteIds: ['a']),
-          series: const [ChartSeries(name: 'Weight', key: 'kg')],
-          createdAt: DateTime(2026, 12, 1),
-        ),
-        resolveNotes: (ids) async => [
-          for (final id in ids) ChartNoteEntry(id: id, title: 'Log'),
-        ],
-        pickNote: (_) async => null,
-        readPreview: (_, _) async => const ChartPreviewFound(),
-        countDates: (_) async => const {},
-        calendarAppearance: () async => const CalendarAppearance(),
-      );
+  Future<SavedChart?> openChartSetup(
+    BuildContext context, {
+    bool average = false,
+  }) => ChartSetupSheet.show(
+    context,
+    initial: SavedChart(
+      id: 'c',
+      name: 'Weight',
+      source: const NotesChartSource(noteIds: ['a']),
+      average: average,
+      series: const [ChartSeries(name: 'Weight', key: 'kg')],
+      createdAt: DateTime(2026, 12, 1),
+    ),
+    resolveNotes: (ids) async => [
+      for (final id in ids) ChartNoteEntry(id: id, title: 'Log'),
+    ],
+    pickNote: (_) async => null,
+    readPreview: (_, _) async => const ChartPreviewFound(),
+    countDates: (_) async => const {},
+    calendarAppearance: () async => const CalendarAppearance(),
+  );
 
   Future<({String? dates})?> openChartDates(BuildContext context) =>
       ChartDatesSheet.show(
@@ -1434,6 +1437,28 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier(SemanticsIds.chartSetupClose));
     await tester.pumpAndSettle();
     expect(find.byType(ChartSetupSheet), findsNothing);
+  });
+
+  testWidgets('the chart setup\'s trend days stand above the keyboard they '
+      'raise, and the form back over the bar when it goes', (tester) async {
+    sizeSurfaceWithNavBar(tester);
+    await openFrom(tester, (context) => openChartSetup(context, average: true));
+    final days = find.bySemanticsIdentifier(SemanticsIds.chartSetupAverageDays);
+    await tester.tap(days);
+    // Taller than what is left under the field, so it has to move.
+    const keyboard = 800.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await tester.pumpAndSettle();
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(keyboard));
+    expect(
+      tester.getRect(days).bottom,
+      lessThanOrEqualTo(surface.height - keyboard),
+    );
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
+    expect(scrollBottomPadding(tester), lessThan(keyboard));
   });
 
   testWidgets('a chart value\'s sheet clears the navigation bar', (

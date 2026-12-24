@@ -197,6 +197,17 @@ abstract final class ChartMetrics {
   /// Between the two dotted rows of the low and high lines' mark.
   static const double extremesMarkGap = 6;
 
+  /// A line's sample as its switch's glyph in the setup (L86): the stroke
+  /// that weighs as much as the icons of the rows around it.
+  static const double setupSampleStroke = 1.75;
+
+  /// The low's and the high's dots there, each this far from the centre.
+  static const double setupSampleOffset = 5;
+
+  /// How far the trend's curve there starts under the centre and ends over
+  /// it: in a square a level band reads as a bar.
+  static const double setupTrendRise = 4;
+
   // ── Bars and buckets (`docs/note-charts-specs/bars.md`) ────────────────
 
   /// A bucket's bars' share of its slot (L59): the rest is the air that

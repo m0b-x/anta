@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../constants/app_colors.dart';
 import '../../constants/chart_metrics.dart';
+import '../../constants/form_metrics.dart';
 import 'series_plot_geometry.dart';
 
 /// The lines a chart works out itself, one stroke each and in the order they
@@ -10,8 +11,9 @@ import 'series_plot_geometry.dart';
 enum ComputedLineKind { trend, mean, median, extremes }
 
 /// A piece of a computed line's stroke in a small box: what the key under the
-/// plot sets beside the line's name, so a line is known by its shape and not
-/// by a colour, which already names the value (`lines.md` L81, L83).
+/// plot sets beside the line's name and the setup beside its switch
+/// ([ComputedLineSample.glyph]), so a line is known by its shape and not by a
+/// colour, which already names the value (`lines.md` L81, L83, L86).
 ///
 /// The patterns are the plot's own, drawn for a box
 /// [ChartMetrics.computedKeyMarkWidth] wide and scaled with [size] from there,
@@ -28,7 +30,22 @@ class ComputedLineSample extends StatelessWidget {
     ),
     this.strokeWidth = ChartMetrics.computedKeyStroke,
     this.scale = 1,
-  });
+  }) : extremesOffset = ChartMetrics.extremesMarkGap / 2,
+       trendRise = 0;
+
+  /// The sample as a form row's glyph, in a glyph's box and as fixed in size
+  /// (L86): square, so the low and the high stand further apart and the trend
+  /// is a rising curve.
+  const ComputedLineSample.glyph({
+    super.key,
+    required this.kind,
+    required this.ink,
+    required this.bandInk,
+  }) : size = const Size.square(FormMetrics.glyphSize),
+       strokeWidth = ChartMetrics.setupSampleStroke,
+       scale = 1,
+       extremesOffset = ChartMetrics.setupSampleOffset,
+       trendRise = ChartMetrics.setupTrendRise;
 
   final ComputedLineKind kind;
 
@@ -44,6 +61,11 @@ class ComputedLineSample extends StatelessWidget {
   /// a sample that stands between words, 1 for one that does not follow it.
   final double scale;
 
+  /// The low's and the high's distance from the box's centre, and the
+  /// trend's at its two ends — 0 draws it level.
+  final double extremesOffset;
+  final double trendRise;
+
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: size * scale,
@@ -55,6 +77,8 @@ class ComputedLineSample extends StatelessWidget {
       size: size,
       strokeWidth: strokeWidth,
       scale: scale,
+      extremesOffset: extremesOffset,
+      trendRise: trendRise,
     ),
   );
 }
@@ -70,7 +94,14 @@ class _SamplePainter extends CustomPainter {
     required this.size,
     required this.strokeWidth,
     required this.scale,
-  }) : _path = _pathOf(kind, size, scale),
+    required this.extremesOffset,
+    required this.trendRise,
+  }) : _path = _pathOf(
+         kind,
+         size * scale,
+         extremesOffset: extremesOffset * scale,
+         trendRise: trendRise * scale,
+       ),
        _line = _stroke(strokeWidth * scale, ink),
        _band = _stroke(ChartMetrics.trendBandWidth * scale, bandInk),
        _casing = _stroke(
@@ -85,6 +116,8 @@ class _SamplePainter extends CustomPainter {
   final Size size;
   final double strokeWidth;
   final double scale;
+  final double extremesOffset;
+  final double trendRise;
 
   final Path _path;
   final Paint _line;
@@ -97,10 +130,15 @@ class _SamplePainter extends CustomPainter {
     ..strokeWidth = width
     ..color = color;
 
-  static Path _pathOf(ComputedLineKind kind, Size size, double scale) {
+  static Path _pathOf(
+    ComputedLineKind kind,
+    Size size, {
+    required double extremesOffset,
+    required double trendRise,
+  }) {
     final path = Path();
-    final width = size.width * scale;
-    final middle = size.height * scale / 2;
+    final width = size.width;
+    final middle = size.height / 2;
     void dash(double y, List<double> pattern) => dashLevel(
       path,
       width,
@@ -110,17 +148,21 @@ class _SamplePainter extends CustomPainter {
     );
     switch (kind) {
       case ComputedLineKind.trend:
-        path
-          ..moveTo(0, middle)
-          ..lineTo(width, middle);
+        final low = middle + trendRise;
+        final high = middle - trendRise;
+        path.moveTo(0, low);
+        if (trendRise == 0) {
+          path.lineTo(width, high);
+        } else {
+          path.cubicTo(.35 * width, low, .45 * width, high, width, high);
+        }
       case ComputedLineKind.mean:
         dash(middle, ChartMetrics.meanDashes);
       case ComputedLineKind.median:
         dash(middle, ChartMetrics.medianDashes);
       case ComputedLineKind.extremes:
-        final apart = ChartMetrics.extremesMarkGap * scale / 2;
-        dash(middle - apart, ChartMetrics.extremesDashes);
-        dash(middle + apart, ChartMetrics.extremesDashes);
+        dash(middle - extremesOffset, ChartMetrics.extremesDashes);
+        dash(middle + extremesOffset, ChartMetrics.extremesDashes);
     }
     return path;
   }
@@ -143,5 +185,7 @@ class _SamplePainter extends CustomPainter {
       oldDelegate.ground != ground ||
       oldDelegate.size != size ||
       oldDelegate.strokeWidth != strokeWidth ||
-      oldDelegate.scale != scale;
+      oldDelegate.scale != scale ||
+      oldDelegate.extremesOffset != extremesOffset ||
+      oldDelegate.trendRise != trendRise;
 }

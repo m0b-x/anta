@@ -8192,6 +8192,56 @@ void main() {
         handle.dispose();
       });
 
+      testWidgets('leading stands in the glyph\'s place and box, at any text '
+          'scale, unspoken and dimmed with the row; the two are never both', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        const mark = Key('mark');
+        FormSwitchRow row({
+          IconData? glyph,
+          Widget? leading,
+          bool enabled = true,
+        }) => FormSwitchRow(
+          glyph: glyph,
+          leading: leading,
+          label: 'Trend',
+          subtitle: 'On',
+          subtitleTemplates: const ['On', 'Off'],
+          value: false,
+          identifier: 'chart-setup-average',
+          onChanged: enabled ? (_) {} : null,
+        );
+        const drawn = Text('stroke', key: mark);
+        for (final scale in const [1.0, 2.0]) {
+          await pumpRows(tester, [
+            row(glyph: Icons.tune_rounded),
+          ], scale: scale);
+          final glyph = tester.getRect(find.byIcon(Icons.tune_rounded));
+          final label = tester.getRect(find.text('Trend'));
+          await pumpRows(tester, [row(leading: drawn)], scale: scale);
+          expect(tester.getRect(find.byKey(mark)), glyph);
+          expect(glyph.size, const Size.square(FormMetrics.glyphSize));
+          expect(tester.getRect(find.text('Trend')), label);
+        }
+        expect(dimmed(find.byKey(mark), FormMetrics.disabledOpacity), isFalse);
+        expect(
+          tester
+              .getSemantics(find.bySemanticsIdentifier('chart-setup-average'))
+              .getSemanticsData()
+              .label,
+          'Trend\nOn',
+        );
+
+        await pumpRows(tester, [row(leading: drawn, enabled: false)]);
+        expect(dimmed(find.byKey(mark), FormMetrics.disabledOpacity), isTrue);
+        expect(
+          () => row(glyph: Icons.tune_rounded, leading: drawn),
+          throwsAssertionError,
+        );
+        handle.dispose();
+      });
+
       testWidgets('a row that passes neither keeps today\'s shape: no slot, '
           'and disabled it dims whole, subtitle included', (tester) async {
         await pumpRows(tester, [

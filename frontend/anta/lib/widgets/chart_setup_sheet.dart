@@ -17,6 +17,7 @@ import '../utils/note_chart_date_format.dart';
 import '../utils/note_chart_reader.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
+import 'calendar_check_sheet_parts.dart' show CheckKeyboardReveal;
 import 'chart_dates_sheet.dart';
 import 'chart_line_sheet.dart';
 import 'chart_timeframe_sheet.dart';
@@ -33,6 +34,7 @@ import 'charts/chart_words.dart'
         chartRangeSpoken,
         chartWindowLabel,
         chartWindowSpoken;
+import 'charts/computed_line_sample.dart';
 import 'charts/series_plot_painters.dart' show SeriesPlotInks;
 import 'form_rows.dart';
 
@@ -50,10 +52,11 @@ typedef ChartDateCounter =
 typedef ChartCalendarAppearance = Future<CalendarAppearance> Function();
 
 /// The form a chart is made or changed in (`docs/note-charts-specs/sheets.md`
-/// §2, `dates.md` §2, `bars.md` §8): its name, the notes it reads, its
-/// values, its reference lines, whether it draws a line or bars and by day,
-/// week or month, the 7-day average, how its dates are written and the range
-/// it opens on.
+/// §2, `dates.md` §2, `bars.md` §8, `lines.md` §9): its name, the notes it
+/// reads, its values, the lines it works out beside them — a trend over a
+/// number of days, flat ones at the average, the median, the lowest and the
+/// highest — its reference lines, whether it draws a line or bars and by day,
+/// week or month, how its dates are written and the range it opens on.
 ///
 /// Writes nothing and reads no note: it hands back the draft, and the notes'
 /// titles, the picker, a value's preview and the dates' counts come in
@@ -159,6 +162,21 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// The person's choice, kept and saved as chosen while a week or a month
   /// shows the switch off (L72): it returns with Day.
   late bool _average;
+
+  /// The trend's days as typed, which may be no number the chart can hold:
+  /// [_averageDays] is what the draft reads.
+  late final TextEditingController _days;
+  final FocusNode _daysFocus = FocusNode();
+  final GlobalKey _daysRow = GlobalKey();
+
+  /// The days stand halfway down the form, where the keyboard they raise
+  /// would cover them.
+  final CheckKeyboardReveal _reveal = CheckKeyboardReveal();
+
+  /// The last number within bounds the field held: what an emptied field
+  /// goes back to.
+  late int _lastDays;
+  late Set<ChartStat> _stats;
   late ChartLater _later;
   late ChartRange _range;
 
@@ -181,8 +199,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   void initState() {
     super.initState();
     final note = widget.fromNote;
-    // A new chart is drawn as E describes it: with its 7-day average. A
-    // note's title is cut to the name's limit by whole characters.
+    // A new chart starts with no computed line (§18 ET), the model's own
+    // default. A note's title is cut to the name's limit by whole characters.
     final base =
         widget.initial ??
         SavedChart(
@@ -196,7 +214,6 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                     .toString()
                     .trimRight(),
           source: NotesChartSource(noteIds: [?note?.id]),
-          average: true,
           createdAt: DateTime.now(),
         );
     final source = switch (base.source) {
@@ -220,6 +237,11 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _kind = base.kind;
     _bucket = base.bucket;
     _average = base.average;
+    _lastDays = base.averageDays;
+    _days = TextEditingController(text: '$_lastDays')
+      ..addListener(_onDaysChanged);
+    _daysFocus.addListener(_onDaysFocus);
+    _stats = Set.of(base.stats);
     _later = base.later;
     _range = base.range;
     _span = base.span;
@@ -227,8 +249,19 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reveal.insetChanged(context, _daysFocus.hasFocus ? _daysRow : null);
+  }
+
+  @override
   void dispose() {
     _name.dispose();
+    _days.removeListener(_onDaysChanged);
+    _daysFocus.removeListener(_onDaysFocus);
+    _days.dispose();
+    _daysFocus.dispose();
+    _reveal.dispose();
     _hairline.dispose();
     super.dispose();
   }
@@ -251,6 +284,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     kind: _kind,
     bucket: _bucket,
     average: _average,
+    averageDays: _averageDays,
+    stats: Set.unmodifiable(_stats),
     later: _later,
     series: List.unmodifiable(_series),
     lines: List.unmodifiable(_lines),
@@ -299,6 +334,60 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   void _onSave() {
     if (!_canSave) return;
     Navigator.of(context).pop(_buildDraft());
+  }
+
+  // --- The computed lines --------------------------------------------------
+
+  static int _boundedDays(int days) =>
+      days.clamp(ChartLimits.averageDaysMin, ChartLimits.averageDaysMax);
+
+  /// The trend's days as the field will read once it is left: the number in
+  /// it, brought within bounds, or the last one that was when it is empty.
+  /// The draft and the two buttons read this and never the text, so a Save
+  /// over a field half typed stores what leaving it would have shown — a
+  /// draft must not hold a number the payload cannot.
+  int get _averageDays => switch (int.tryParse(_days.text)) {
+    final int typed => _boundedDays(typed),
+    null => _lastDays,
+  };
+
+  void _onDaysChanged() {
+    final typed = int.tryParse(_days.text);
+    if (typed != null && typed == _boundedDays(typed)) _lastDays = typed;
+    setState(() {});
+  }
+
+  void _onDaysFocus() {
+    if (_daysFocus.hasFocus) {
+      _reveal.afterFrame(context, _daysRow);
+    } else {
+      _writeDays(_averageDays);
+    }
+  }
+
+  void _writeDays(int days) {
+    final text = '$days';
+    if (_days.text == text) return;
+    _days.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  /// Bounded here too: two taps in one frame both land on a button the first
+  /// has yet to disable.
+  void _stepDays(int by) => _writeDays(_boundedDays(_averageDays + by));
+
+  /// A switch leaves the days' field as any tap does — written out here,
+  /// since a screen reader's tap lands with no pointer to blur the field.
+  void _setAverage(bool on) {
+    _writeDays(_averageDays);
+    setState(() => _average = on);
+  }
+
+  void _setStat(ChartStat stat, bool on) {
+    _writeDays(_averageDays);
+    setState(() => on ? _stats.add(stat) : _stats.remove(stat));
   }
 
   // --- Notes, values and choices -------------------------------------------
@@ -534,8 +623,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     );
   }
 
-  /// The Type row (`bars.md` §8, L71): first of the options, above the
-  /// average its neighbour can disable. Its templates are both words.
+  /// The Type row (`bars.md` §8, L71): first of the options. Its templates
+  /// are both words.
   Widget _buildKind(AppLocalizations l10n) {
     return FormMenuRow<ChartKind>(
       glyph: Icons.insert_chart_outlined_rounded,
@@ -559,8 +648,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     );
   }
 
-  /// The Group by row, right above the average switch it disables under a
-  /// week or a month (DB). Its templates are the three words.
+  /// The Group by row, whose week and month disable the trend's rows in the
+  /// Lines group above (DB, L88). Its templates are the three words.
   Widget _buildBucket(AppLocalizations l10n) {
     return FormMenuRow<ChartBucket>(
       glyph: Icons.workspaces_outlined,
@@ -755,6 +844,92 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     );
   }
 
+  /// The Lines group (`lines.md` §9): always its five rows, each switch with
+  /// its own stroke for a glyph (L86). A week or a month draws no trend (DB):
+  /// its switch shows off and says why (L88) and its days stay in place,
+  /// while [_average] and the number are kept for Day.
+  Widget _buildComputedLines(AppLocalizations l10n, ColorScheme colorScheme) {
+    final byDay = _bucket == ChartBucket.day;
+    final days = _averageDays;
+    const widest = '${ChartLimits.averageDaysMax}';
+    Widget sample(ComputedLineKind kind) => ComputedLineSample.glyph(
+      kind: kind,
+      ink: colorScheme.primary,
+      bandInk: colorScheme.primary.withValues(
+        alpha: ChartMetrics.trendBandAlpha,
+      ),
+    );
+    FormSwitchRow flat(
+      ChartStat stat,
+      ComputedLineKind kind, {
+      required String label,
+      required String hint,
+      required String identifier,
+    }) => FormSwitchRow(
+      leading: sample(kind),
+      label: label,
+      subtitle: hint,
+      value: _stats.contains(stat),
+      identifier: identifier,
+      onChanged: (on) => _setStat(stat, on),
+    );
+    return FormRowGroup(
+      children: [
+        FormSwitchRow(
+          leading: sample(ComputedLineKind.trend),
+          label: l10n.chartTrend,
+          subtitle: byDay ? l10n.chartTrendHint : l10n.chartTrendByDayOnly,
+          subtitleTemplates: [l10n.chartTrendHint, l10n.chartTrendByDayOnly],
+          value: byDay && _average,
+          identifier: SemanticsIds.chartSetupAverage,
+          onChanged: byDay ? _setAverage : null,
+        ),
+        FormStepperRow(
+          key: _daysRow,
+          label: l10n.chartTrendDays,
+          value: _days.text,
+          widestValue: widest,
+          controller: _days,
+          focusNode: _daysFocus,
+          maxDigits: widest.length,
+          enabled: byDay && _average,
+          fieldIdentifier: SemanticsIds.chartSetupAverageDays,
+          decrementTooltip: l10n.chartTrendDaysLess,
+          incrementTooltip: l10n.chartTrendDaysMore,
+          decrementIdentifier: SemanticsIds.chartSetupAverageDaysLess,
+          incrementIdentifier: SemanticsIds.chartSetupAverageDaysMore,
+          onDecrement: days > ChartLimits.averageDaysMin
+              ? () => _stepDays(-1)
+              : null,
+          onIncrement: days < ChartLimits.averageDaysMax
+              ? () => _stepDays(1)
+              : null,
+        ),
+        flat(
+          ChartStat.mean,
+          ComputedLineKind.mean,
+          label: l10n.chartFactAverage,
+          hint: l10n.chartAverageLineHint,
+          identifier: SemanticsIds.chartSetupStatMean,
+        ),
+        flat(
+          ChartStat.median,
+          ComputedLineKind.median,
+          label: l10n.chartMedian,
+          hint: l10n.chartMedianLineHint,
+          identifier: SemanticsIds.chartSetupStatMedian,
+        ),
+        flat(
+          ChartStat.extremes,
+          ComputedLineKind.extremes,
+          label: l10n.chartExtremes,
+          hint: l10n.chartExtremesLineHint,
+          identifier: SemanticsIds.chartSetupStatExtremes,
+        ),
+      ],
+    );
+  }
+
   /// A line without a name is known by its number, which then stands once,
   /// as the label; a stored name of spaces is none, as on the plot. Spoken
   /// as the plot's sentence names it, since a bare "82.5" says nothing of
@@ -791,7 +966,6 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     final colorScheme = Theme.of(context).colorScheme;
     final inks = SeriesPlotInks.of(colorScheme);
     final dates = _datesValue(l10n);
-    final byDay = _bucket == ChartBucket.day;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body (`sheet_bottom_clearance_test.dart`).
     final clearance = math.max(
@@ -843,6 +1017,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         Expanded(
           child: _hairline.watch(
             child: SingleChildScrollView(
+              controller: _reveal.controller,
               padding: EdgeInsets.fromLTRB(
                 RowMetrics.groupInset,
                 FormMetrics.bodyTop,
@@ -913,6 +1088,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                       ),
                     ],
                   ),
+                  FormSectionLabel(text: l10n.chartLines),
+                  _buildComputedLines(l10n, colorScheme),
                   FormSectionLabel(text: l10n.chartReferenceLines),
                   FormRowGroup(
                     children: [
@@ -933,17 +1110,6 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                     children: [
                       _buildKind(l10n),
                       _buildBucket(l10n),
-                      // Off and disabled in place under a week or a month
-                      // (DB, L72); [_average] keeps the choice.
-                      FormSwitchRow(
-                        glyph: Icons.ssid_chart_rounded,
-                        label: l10n.chartTrend,
-                        value: byDay && _average,
-                        identifier: SemanticsIds.chartSetupAverage,
-                        onChanged: byDay
-                            ? (value) => setState(() => _average = value)
-                            : null,
-                      ),
                       FormPickerRow(
                         glyph: Icons.event_outlined,
                         label: l10n.chartDates,

@@ -2643,6 +2643,73 @@ void main() {
       }
     });
 
+    testWidgets('as a switch\'s glyph: a glyph\'s box at any text scale, the '
+        'trend a rising curve and the two dotted lines 5 from the centre '
+        '(L86)', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Row(
+            children: [
+              for (final kind in ComputedLineKind.values)
+                Center(
+                  child: ComputedLineSample.glyph(
+                    kind: kind,
+                    ink: Colors.black,
+                    bandInk: Colors.black26,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      for (final mark in find.byType(ComputedLineSample).evaluate()) {
+        final kind = (mark.widget as ComputedLineSample).kind;
+        final box = find.byWidget(mark.widget);
+        expect(tester.getSize(box), const Size.square(FormMetrics.glyphSize));
+        final canvas = _RecordingCanvas();
+        tester
+            .widget<CustomPaint>(
+              find.descendant(of: box, matching: find.byType(CustomPaint)),
+            )
+            .painter!
+            .paint(canvas, const Size.square(FormMetrics.glyphSize));
+        expect(canvas.calls.toSet(), {#drawPath}, reason: '$kind');
+        expect([
+          for (final paint in canvas.paints) paint.strokeWidth,
+        ], kind == ComputedLineKind.trend ? [6, 3.75, 1.75] : [1.75]);
+        final path = canvas.arguments.first.first! as Path;
+        final bounds = path.getBounds();
+        expect(bounds.center.dy, 11, reason: '$kind');
+        expect(bounds.height, switch (kind) {
+          ComputedLineKind.trend => 8,
+          ComputedLineKind.extremes => 10,
+          _ => 0,
+        }, reason: '$kind');
+        final first = path.computeMetrics().first;
+        if (kind == ComputedLineKind.trend) {
+          expect(first.getTangentForOffset(0)!.position, const Offset(0, 15));
+          final end = first.getTangentForOffset(first.length)!.position;
+          expect(end.dx, moreOrLessEquals(22, epsilon: 1e-3));
+          expect(end.dy, moreOrLessEquals(7, epsilon: 1e-3));
+        } else {
+          expect(
+            first.length,
+            moreOrLessEquals(switch (kind) {
+              ComputedLineKind.extremes => 2 * 22 / 32,
+              _ => 12 * 22 / 32,
+            }, epsilon: 1e-3),
+            reason: '$kind',
+          );
+        }
+      }
+    });
+
     testWidgets('the key is no node: the plot\'s sentence names the lines', (
       tester,
     ) async {

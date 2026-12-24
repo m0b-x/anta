@@ -2,6 +2,12 @@ part of '../form_rows.dart';
 
 class FormSwitchRow extends FormDividedRow {
   final IconData? glyph;
+
+  /// Drawn in [glyph]'s place and in its box, for a mark no icon font has —
+  /// the chart setup's strokes (`docs/note-charts-specs/lines.md` L86). As
+  /// decorative as the glyph: dimmed with it, unspoken, and one size at
+  /// every text scale.
+  final Widget? leading;
   final String label;
   final String? subtitle;
   final bool value;
@@ -50,6 +56,7 @@ class FormSwitchRow extends FormDividedRow {
   const FormSwitchRow({
     super.key,
     this.glyph,
+    this.leading,
     required this.label,
     this.subtitle,
     required this.value,
@@ -61,7 +68,7 @@ class FormSwitchRow extends FormDividedRow {
     this.onDisabledTap,
     this.onDisabledTapHint,
     this.semanticsHint,
-  });
+  }) : assert(glyph == null || leading == null, 'one mark before the label');
 
   /// The most lines any of [templates] wraps to at [width], as a [Text] in
   /// [style] would draw it here — at least one.
@@ -178,6 +185,17 @@ class FormSwitchRow extends FormDividedRow {
           children: [
             if (glyph case final icon?) ...[
               dim(FormGlyph(icon: icon)),
+              const SizedBox(width: FormMetrics.gap),
+            ],
+            if (leading case final mark?) ...[
+              dim(
+                ExcludeSemantics(
+                  child: SizedBox.square(
+                    dimension: FormMetrics.glyphSize,
+                    child: mark,
+                  ),
+                ),
+              ),
               const SizedBox(width: FormMetrics.gap),
             ],
             Expanded(child: text),

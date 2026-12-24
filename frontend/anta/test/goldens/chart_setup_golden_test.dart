@@ -15,10 +15,10 @@ import '../widgets/support/layout_errors.dart';
 import 'support/golden_matrix.dart';
 
 /// A chart's setup in the plain cell and the hardest: as bars by month
-/// (`docs/note-charts-specs/bars.md` §8, §13), Type and Group by over the
-/// 7-day average, off and disabled in place, scrolled to the options; and
+/// (`docs/note-charts-specs/bars.md` §8, §13), scrolled to the options;
 /// with its reference lines (`docs/note-charts-roadmap.md` §17.3), one of
-/// them without a name.
+/// them without a name; and its Lines group (`docs/note-charts-specs/lines.md`
+/// §9) with the trend on, off, and off for the month the chart groups by.
 void main() {
   final chart = SavedChart(
     id: 'c1',
@@ -108,5 +108,40 @@ void main() {
       expect(errors, isEmpty);
       await expectGolden('chart_setup_lines', cell);
     });
+
+    for (final (state, bucket, average) in const [
+      ('on', ChartBucket.day, true),
+      ('off', ChartBucket.day, false),
+      ('month', ChartBucket.month, true),
+    ]) {
+      testWidgets('chart setup, the Lines group, trend $state, '
+          '${cell.label}', (tester) async {
+        setGoldenSurface(tester, cell);
+        final errors = await layoutErrorsDuring(() async {
+          await openSetup(
+            tester,
+            cell,
+            chart.copyWith(
+              kind: ChartKind.line,
+              bucket: bucket,
+              average: average,
+              averageDays: 14,
+              stats: const {ChartStat.median},
+            ),
+          );
+          // The trend's row near the top: in the hardest cell the group is
+          // taller than the sheet.
+          await Scrollable.ensureVisible(
+            tester.element(
+              find.bySemanticsIdentifier(SemanticsIds.chartSetupAverage),
+            ),
+          );
+          await tester.pumpAndSettle();
+        });
+
+        expect(errors, isEmpty);
+        await expectGolden('chart_setup_trend_$state', cell);
+      });
+    }
   }
 }
