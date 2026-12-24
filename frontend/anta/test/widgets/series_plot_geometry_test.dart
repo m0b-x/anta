@@ -1824,6 +1824,10 @@ void main() {
       expect(edgesOf([under(0.1), under(30)], kind: bar), [false, true]);
       expect(edgesOf([under(30)], kind: bar), [false], reason: 'filled');
       expect(edgesOf(swinging, kind: bar, days: 30), [false, false]);
+      expect(edgesOf(swinging, kind: bar, days: 91), [
+        false,
+        false,
+      ], reason: 'strokes 2.6 apart: dense, and still not a mass');
       for (final kind in ChartKind.values) {
         expect(edgesOf(swinging, kind: kind, average: false), [false, false]);
       }
@@ -2644,6 +2648,45 @@ void main() {
         for (final label in of(geometry, SeriesPlotLabelRole.level))
           kinds[label.index],
       ], kinds);
+    });
+
+    test('a mean that rounding leaves a hair off zero stands at zero: over '
+        'bars the average is named above "0" from either side of it', () {
+      for (final mean in [5.5e-17, -5.5e-17]) {
+        final series = [
+          SeriesPlotSeries(
+            data: chartSeriesOf(
+              [for (var d = 0; d < 10; d++) d],
+              [for (var d = 0; d < 10; d++) d.isEven ? 12 : -12],
+            ),
+            levels: [SeriesPlotLevel(kind: kinds.first, value: mean)],
+          ),
+        ];
+        final geometry = SeriesPlotGeometry.build(
+          ChartKind.bar,
+          series: series,
+          fit: SeriesAxisFit.of(
+            series,
+            startDay: 0,
+            endDay: 9,
+            average: false,
+            fromZero: true,
+          ),
+          startDay: 0,
+          endDay: 9,
+          size: size,
+          average: false,
+          devicePixelRatio: 3,
+        );
+        expect(
+          [
+            for (final label in geometry.labels)
+              if (label.role != SeriesPlotLabelRole.tick) label.role,
+          ],
+          [SeriesPlotLabelRole.level, SeriesPlotLabelRole.zero],
+          reason: '$mean',
+        );
+      }
     });
 
     test('lines a spike presses onto one row are named in their values\' '

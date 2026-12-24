@@ -107,9 +107,12 @@ const double _distanceNoise = 1e-6;
 const double _clearGapNoise = 1e-3;
 
 /// Whether [a] and [b] are one number but for what a mean's rounding leaves:
-/// thirty days of 92.1 have a mean of 92.09999999999995.
-bool _sameNumber(double a, double b) =>
-    (a - b).abs() <= math.max(a.abs(), b.abs()) * ChartMetrics.spanNoiseShare;
+/// thirty days of 92.1 have a mean of 92.09999999999995. Measured against
+/// [among], the largest number they stand with, as well as against
+/// themselves: a mean of 5.5e-17 beside values of 12 is zero.
+bool _sameNumber(double a, double b, {double among = 0}) =>
+    (a - b).abs() <=
+    math.max(math.max(a.abs(), b.abs()), among) * ChartMetrics.spanNoiseShare;
 
 /// The first index of [days] whose day is [day] or later; `days.length`
 /// when every day is earlier. A range's window is two of these (§4.7 rule 3).

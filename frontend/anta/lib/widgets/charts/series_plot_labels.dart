@@ -94,7 +94,13 @@ int seriesPlotLineLabels(
         ),
   ];
 
-  final labels = _placed(wanted, labelPitch, size.height);
+  // The axis's own numbers say how large a number is here: a mean a rounding
+  // away from zero has nothing else of its size to be held against.
+  var among = 0.0;
+  for (final tick in fit.ticks) {
+    among = math.max(among, tick.abs().toDouble());
+  }
+  final labels = _placed(wanted, labelPitch, size.height, among: among);
   Path? leaders;
   // Strokes of two widths snap apart by a part of a device pixel, which may turn
   // two lines at one value over: a leader never starts above the one before it.
@@ -168,8 +174,9 @@ List<_WantedLabel> _levelLabelsOf(
 List<SeriesPlotLabel> _placed(
   List<_WantedLabel> wanted,
   double pitch,
-  double height,
-) {
+  double height, {
+  required double among,
+}) {
   final ranked = [for (var at = 0; at < wanted.length; at++) at]
     ..sort((a, b) {
       final byValue = wanted[b].value.compareTo(wanted[a].value);
@@ -177,7 +184,11 @@ List<SeriesPlotLabel> _placed(
     });
   for (var from = 0, to = 1; from < ranked.length; from = to++) {
     while (to < ranked.length &&
-        _sameNumber(wanted[ranked[to]].value, wanted[ranked[to - 1]].value)) {
+        _sameNumber(
+          wanted[ranked[to]].value,
+          wanted[ranked[to - 1]].value,
+          among: among,
+        )) {
       to++;
     }
     ranked.setRange(from, to, ranked.sublist(from, to)..sort());

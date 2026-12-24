@@ -397,11 +397,13 @@ SeriesPlotBars _barsOf(
     laterStroke: laterStroke,
     average: averagePath,
     averageVertices: Float32List.fromList(averageVertices),
-    // A dense plot's columns always stand closer than the edge asks for; over
-    // filled bars it would cut them (L90).
+    // Over filled bars the edge would cut them (L90), and so it would the
+    // strokes of a dense plot that still stand apart: a quarter of two values
+    // is dense at 2.6 a slot, and a line chart of the same days has no edge.
     averageEdged:
         stroked &&
         geometry.average &&
+        geometry.slotWidth < ChartMetrics.denseLineSpacing &&
         _swingsWide(geometry, data, [
           for (var i = from; i < math.min(to, data.laterFrom); i++)
             if (data.values[i].isFinite) i,
