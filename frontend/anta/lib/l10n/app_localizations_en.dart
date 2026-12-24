@@ -4194,7 +4194,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartMedian => 'Median';
 
   @override
-  String get chartMedianLineHint => 'Flat line, half above, half below';
+  String get chartMedianLineHint => 'Flat line at the middle value';
 
   @override
   String get chartExtremes => 'Low and high';

@@ -2364,7 +2364,7 @@
   "chartTrendDaysMore": "Glatter",
   "chartAverageLineHint": "Gerade Linie beim Schnitt",
   "chartMedian": "Median",
-  "chartMedianLineHint": "Gerade Linie, halb darüber, halb darunter",
+  "chartMedianLineHint": "Gerade Linie beim mittleren Wert",
   "chartExtremes": "Tief und Hoch",
   "chartExtremesLineHint": "Gerade Linien bei Tief und Hoch",
   "chartDates": "Datumsformat",

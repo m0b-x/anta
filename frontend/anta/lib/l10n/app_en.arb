@@ -5229,7 +5229,7 @@
   "@chartMedian": {
     "description": "The middle one of the range's values: the median line's switch in the chart's setup, its entry in the chart's key, and the chart fact"
   },
-  "chartMedianLineHint": "Flat line, half above, half below",
+  "chartMedianLineHint": "Flat line at the middle value",
   "@chartMedianLineHint": {
     "description": "Chart setup: caption of the median line's switch"
   },

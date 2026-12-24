@@ -4230,7 +4230,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartMedian => 'Median';
 
   @override
-  String get chartMedianLineHint => 'Gerade Linie, halb darüber, halb darunter';
+  String get chartMedianLineHint => 'Gerade Linie beim mittleren Wert';
 
   @override
   String get chartExtremes => 'Tief und Hoch';

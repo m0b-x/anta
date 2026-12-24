@@ -18,9 +18,11 @@ import 'support/golden_matrix.dart';
 /// three trips and a goal, the trend on; its last month, where the days
 /// stand apart as dots; and two series with a day being read. The computed
 /// lines (`lines.md`), all on and named in the key: a month of one series, a
-/// noisy year whose trend is lifted, a year of four and weekly bars; and the
-/// trend alone over a year of daily bars of two, which are strokes. Fixed
-/// seeds and a fixed today, so nothing reads the clock.
+/// noisy year whose trend is lifted, a year of four, weekly bars, a dense
+/// year of daily ones, and a month of them with a goal beside the median; and
+/// the trend alone over a calm year of one series, lifted too, and over a year
+/// of daily bars of two, which are strokes. Fixed seeds and a fixed today, so
+/// nothing reads the clock.
 void main() {
   late ValueNotifier<int?> cursor;
   late SeriesPlotSeries weight;
@@ -194,6 +196,17 @@ void main() {
       );
     });
 
+    testWidgets('a calm year with the trend alone, over the values, '
+        '${cell.label}', (tester) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed_trend',
+        series: [SeriesPlotSeries(data: weight.data, name: 'Weight')],
+        range: ChartRange.y1,
+      );
+    });
+
     testWidgets('a year of four with every line on, ${cell.label}', (
       tester,
     ) async {
@@ -342,15 +355,14 @@ void main() {
           d,
     ];
 
+    final distances = chartSeriesOf(
+      yearDays,
+      amounts(yearDays.length, seed: 4, low: 2, high: 16),
+    );
+
     /// A year of two daily amounts, whose bars are too narrow to stand.
     List<SeriesPlotSeries> denseTwo() => [
-      SeriesPlotSeries(
-        data: chartSeriesOf(
-          yearDays,
-          amounts(yearDays.length, seed: 4, low: 2, high: 16),
-        ),
-        name: 'Distance',
-      ),
+      SeriesPlotSeries(data: distances, name: 'Distance'),
       SeriesPlotSeries(
         data: chartSeriesOf(
           yearDays,
@@ -360,6 +372,20 @@ void main() {
         slot: 1,
       ),
     ];
+
+    final monthDays = [
+      for (var d = chartToday - 30; d <= chartToday; d++)
+        if (d % 9 != 4) d,
+    ];
+    final steps = chartSeriesOf(monthDays, [
+      for (final v in amounts(
+        monthDays.length,
+        seed: 2,
+        low: 3000,
+        high: 14000,
+      ))
+        v.roundToDouble(),
+    ]);
 
     Future<void> monthlyBars(WidgetTester tester, GoldenCell cell) => shootBars(
       tester,
@@ -450,6 +476,48 @@ void main() {
         );
       });
 
+      testWidgets('daily bars of a month under their flat lines, a goal '
+          'beside the median, ${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_computed_goal',
+          series: [
+            SeriesPlotSeries(
+              data: steps,
+              name: 'Steps',
+              // The median is 9873.5: a line less than 2 dp under it.
+              goal: 10000,
+              levels: levelsOf(steps, chartToday - 30),
+            ),
+          ],
+          startDay: chartToday - 30,
+          endDay: chartToday,
+          flatLines: everyFlat,
+        );
+      });
+
+      testWidgets('a year of daily bars with every line on, ${cell.label}', (
+        tester,
+      ) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_dense_computed',
+          series: [
+            SeriesPlotSeries(
+              data: distances,
+              name: 'Distance',
+              levels: levelsOf(distances, chartToday - 365),
+            ),
+          ],
+          startDay: chartToday - 365,
+          endDay: chartToday,
+          average: true,
+          flatLines: everyFlat,
+        );
+      });
+
       testWidgets('a year of daily bars of two with the trend, '
           '${cell.label}', (tester) async {
         await shootBars(
@@ -479,29 +547,11 @@ void main() {
 
       testWidgets('daily bars of a month with the average and a goal, '
           '${cell.label}', (tester) async {
-        final days = [
-          for (var d = chartToday - 30; d <= chartToday; d++)
-            if (d % 9 != 4) d,
-        ];
         await shootBars(
           tester,
           cell,
           'series_plot_bars_days',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(days, [
-                for (final v in amounts(
-                  days.length,
-                  seed: 2,
-                  low: 3000,
-                  high: 14000,
-                ))
-                  v.roundToDouble(),
-              ]),
-              name: 'Steps',
-              goal: 10000,
-            ),
-          ],
+          series: [SeriesPlotSeries(data: steps, name: 'Steps', goal: 10000)],
           startDay: chartToday - 30,
           endDay: chartToday,
           average: true,
@@ -513,15 +563,7 @@ void main() {
           tester,
           cell,
           'series_plot_bars_dense',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                yearDays,
-                amounts(yearDays.length, seed: 4, low: 2, high: 16),
-              ),
-              name: 'Distance',
-            ),
-          ],
+          series: [SeriesPlotSeries(data: distances, name: 'Distance')],
           startDay: chartToday - 365,
           endDay: chartToday,
         );

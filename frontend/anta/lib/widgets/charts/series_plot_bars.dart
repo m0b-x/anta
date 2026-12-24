@@ -2,8 +2,9 @@ part of 'series_plot_geometry.dart';
 
 /// A bar chart's marks (`bars.md` §2): the measured bars, the later ones as
 /// dashed outlines; the goal and, on daily bars, the trend stand over every
-/// series' bars, each with its casing (L66), and so do the flat lines, on
-/// their strips ([SeriesPlotGeometry.levelStrips]). Where a bar would be
+/// series' bars, each with its casing (L66), and so do the flat lines, the
+/// average's and the median's on their strips
+/// ([SeriesPlotGeometry.levelStrips]). Where a bar would be
 /// narrower than [ChartMetrics.barMinWidth], [bars] holds the dense form
 /// instead (DD, L67).
 final class SeriesPlotBars extends SeriesPlotMarks {
@@ -16,6 +17,7 @@ final class SeriesPlotBars extends SeriesPlotMarks {
     required super.average,
     required super.averageVertices,
     required super.lifted,
+    required super.banded,
     required super.levels,
     required super.levelYs,
     required this.bars,
@@ -153,10 +155,11 @@ SeriesPlotGeometry _barGeometry({
         filled: count == 1,
       ),
   ];
-  final (referencePath, referenceYs) = SeriesPlotGeometry._referencesOf(
-    frame,
-    references,
-  );
+  final referenceYs = SeriesPlotGeometry._referenceYsOf(frame, references);
+  final strips = marks.first.stroked
+      ? null
+      : _stripsOf(frame, marks, referenceYs, baseline.getBounds());
+  final onStrips = strips?.references ?? const <int>{};
   return SeriesPlotGeometry._(
     size: size,
     startDay: startDay,
@@ -172,67 +175,135 @@ SeriesPlotGeometry _barGeometry({
     slotted: true,
     baseline: baseline,
     barGroupWidth: group,
-    referencePath: referencePath,
+    referencePath: SeriesPlotGeometry._referencePathOf(frame, [
+      for (final (at, y) in referenceYs.indexed)
+        if (!onStrips.contains(at)) y,
+    ]),
     referenceYs: referenceYs,
     referencesOverMarks: true,
-    levelStrips: marks.first.stroked
-        ? null
-        : _stripsOf(frame, marks, baseline.getBounds()),
+    levelStrips: strips?.path,
+    stripReferencePath: SeriesPlotGeometry._referencePathOf(frame, [
+      for (final at in onStrips) referenceYs[at],
+    ]),
+    stripGoals: strips?.goals ?? const {},
   );
 }
 
-/// The ground under the flat lines of every one of [marks] (L82): solid
-/// strips across the plot, since a casing in a line's own dashes leaves bites
-/// in the bars that read as data. One path for all of them, painted before
-/// any flat line, so no strip cuts a neighbour; null where there is no line.
+/// The strips of ground over filled bars, one path for all of them, and the
+/// indices of the goals and of the reference lines that lie on one.
+typedef _Strips = ({Path path, Set<int> goals, Set<int> references});
+
+/// The ground under the average and the median lines of every one of [marks]
+/// (L82): solid strips across the plot, since a casing in a line's own dashes
+/// leaves bites in the bars that read as data. They are painted before any
+/// flat line, so no strip cuts a neighbour; null where there is no flat line.
+/// The low and the high have none: it would cut the lowest and the highest
+/// bar off their own lines.
 ///
 /// Strips closer than [ChartMetrics.statStripMergeGap] are one, and none
-/// touches the [baseline]: a low of zero would erase the zero line and the
-/// foot of every bar. So two either side of it stay two, however close, and
-/// the path is empty where every line lies on it.
-Path? _stripsOf(
+/// touches the [baseline]: an average of zero would erase the zero line and
+/// the foot of every bar. So two either side of it stay two, however close.
+///
+/// A goal, or a reference line at one of [referenceYs], whose cased band
+/// comes as near to a strip lies on it: the strip grows to hold the band, up
+/// to the zero line, and one within reach only of the grown strip joins as
+/// well, since that strip would cut its dashes. One on the zero line itself
+/// has no side to stand on and joins none, as a flat line there has no strip.
+_Strips? _stripsOf(
   SeriesPlotGeometry geometry,
   List<SeriesPlotBars> marks,
+  List<double?> referenceYs,
   Rect baseline,
 ) {
-  final ys = [for (final one in marks) ...one.levelYs]..sort();
-  if (ys.isEmpty) return null;
+  if (marks.every((one) => one.levelYs.isEmpty)) return null;
   // In whole device pixels, where two edges meet or do not: as fractions,
   // two on one pixel differ by a rounding.
   final ratio = geometry.devicePixelRatio;
   int pixel(double logical) => (logical * ratio).round();
   final height =
       geometry.snapWidth(ChartMetrics.statLineWidth) +
-      2 * ChartMetrics.lineCasing;
+      2 * ChartMetrics.statStripCasing;
+  final lineHeight = geometry.snapWidth(ChartMetrics.goalLineWidth);
+  final casing = (ChartMetrics.lineCasing * ratio).ceil();
   final baselineTop = pixel(baseline.top);
   final baselineBottom = pixel(baseline.bottom);
-  final strips = Path();
-  int? top;
-  var bottom = 0;
-  void close() {
-    if (top case final from?) {
-      strips.addRect(
-        Rect.fromLTRB(0, from / ratio, geometry.size.width, bottom / ratio),
-      );
-    }
-  }
 
-  for (final y in ys) {
+  // Every span that may be part of a strip, top down: a flat line's own, and
+  // a goal's or a reference line's band, which needs one of those near it.
+  final spans = <({int from, int to, int? goal, int? reference})>[];
+  void addFlat(double y) {
     final from = pixel(y - height / 2);
     final to = from + pixel(height);
-    if (from <= baselineBottom && to >= baselineTop) continue;
-    final joins =
-        top != null &&
-        (from - bottom) / ratio < ChartMetrics.statStripMergeGap &&
-        !(bottom < baselineTop && from > baselineBottom);
-    if (!joins) {
-      close();
-      top = from;
-    }
-    bottom = to;
+    if (from <= baselineBottom && to >= baselineTop) return;
+    spans.add((from: from, to: to, goal: null, reference: null));
   }
-  close();
-  return strips;
+
+  void addBand(double? y, {int? goal, int? reference}) {
+    if (y == null) return;
+    final top = pixel(y - lineHeight / 2);
+    if (top == baselineTop) return;
+    final from = top - casing;
+    final to = top + pixel(lineHeight) + casing;
+    final above = top < baselineTop;
+    spans.add((
+      from: above ? from : math.max(from, baselineBottom),
+      to: above ? math.min(to, baselineTop) : to,
+      goal: goal,
+      reference: reference,
+    ));
+  }
+
+  for (final (at, one) in marks.indexed) {
+    final levels = one.series.levels.where((level) => level.value.isFinite);
+    for (final (index, level) in levels.indexed) {
+      switch (level.kind) {
+        case SeriesPlotLevelKind.mean || SeriesPlotLevelKind.median:
+          addFlat(one.levelYs[index]);
+        case SeriesPlotLevelKind.low || SeriesPlotLevelKind.high:
+          break;
+      }
+    }
+    addBand(one.goalY, goal: at);
+  }
+  for (final (at, y) in referenceYs.indexed) {
+    addBand(y, reference: at);
+  }
+  spans.sort((a, b) => a.from.compareTo(b.from));
+
+  final path = Path();
+  final goals = <int>{};
+  final references = <int>{};
+  // Walks the spans in runs with less than the gap between two neighbours: a
+  // run that holds a flat line is one strip, one of bands alone is none.
+  for (var start = 0; start < spans.length;) {
+    var bottom = spans[start].to;
+    var end = start + 1;
+    while (end < spans.length) {
+      final next = spans[end];
+      final near =
+          (next.from - bottom) / ratio < ChartMetrics.statStripMergeGap;
+      if (!near || bottom <= baselineTop && next.from >= baselineBottom) break;
+      bottom = math.max(bottom, next.to);
+      end++;
+    }
+    final run = spans.sublist(start, end);
+    if (run.any((span) => span.goal == null && span.reference == null)) {
+      path.addRect(
+        Rect.fromLTRB(
+          0,
+          run.first.from / ratio,
+          geometry.size.width,
+          bottom / ratio,
+        ),
+      );
+      for (final span in run) {
+        if (span.goal case final at?) goals.add(at);
+        if (span.reference case final at?) references.add(at);
+      }
+    }
+    start = end;
+  }
+  return (path: path, goals: goals, references: references);
 }
 
 /// One series' bars, standing [place]-th in each bucket's group (L60): a
@@ -333,7 +404,14 @@ SeriesPlotBars _barsOf(
     _averageOf(geometry, data, from, to, averagePath, averageVertices);
   }
 
-  final stroked = width <= 0 && !filled;
+  final dense = width <= 0;
+  final stroked = dense && !filled;
+  // Over filled bars the trend stands on its casing, whatever the swing; the
+  // strokes are always of several series.
+  final lifted =
+      stroked &&
+      averageVertices.isNotEmpty &&
+      _swingsWide(geometry, data, from, to, over: ChartMetrics.trendLiftSwing);
   return SeriesPlotBars._(
     series: series,
     goal: goalPath,
@@ -342,16 +420,13 @@ SeriesPlotBars _barsOf(
     endIndex: to,
     days: Int32List.fromList(days),
     bars: bars,
-    dense: width <= 0,
+    dense: dense,
     stroked: stroked,
     later: later,
     average: averagePath,
     averageVertices: Float32List.fromList(averageVertices),
-    // Over filled bars the trend stands on its casing, whatever the swing.
-    lifted:
-        stroked &&
-        averageVertices.isNotEmpty &&
-        _swingsWide(geometry, data, from, to),
+    lifted: lifted,
+    banded: stroked ? !lifted : !dense,
     levels: levels,
     levelYs: levelYs,
     barRects: Float32List.fromList(barRects),
@@ -583,14 +658,15 @@ void _averageOf(
 }
 
 /// Whether the measured days of `data[from, to)` stand on average farther than
-/// [ChartMetrics.trendLiftSwing] from their trend (L80): there a dense mass of
-/// values buries it. One pass, when the geometry is built.
+/// [over] from their trend (L80): there a dense mass of values buries it. One
+/// pass, when the geometry is built.
 bool _swingsWide(
   SeriesPlotGeometry geometry,
   ChartSeriesData data,
   int from,
-  int to,
-) {
+  int to, {
+  required double over,
+}) {
   final end = math.max(from, math.min(to, data.laterFrom));
   var sum = 0.0;
   var count = 0;
@@ -601,7 +677,7 @@ bool _swingsWide(
     sum += (geometry.yOf(value) - geometry.yOf(mean)).abs();
     count++;
   }
-  return count > 0 && sum / count > ChartMetrics.trendLiftSwing;
+  return count > 0 && sum / count > over;
 }
 
 /// [day]'s bucket counted from the epoch's: the day itself, its week (a

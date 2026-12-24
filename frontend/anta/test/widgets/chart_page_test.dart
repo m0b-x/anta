@@ -354,7 +354,8 @@ void main() {
       }
 
       hasKey();
-      chartBloc.show(readyOf(lined, year, stamp: 2));
+      final monthly = chartDataOf([weightYear()], averageDays: 30);
+      chartBloc.show(readyOf(lined, monthly, stamp: 2));
       await flush(tester);
       expect(levelsOf(tester).single, hasLength(4));
       hasKey();
@@ -362,7 +363,7 @@ void main() {
       await robot.readAt(0.4);
       expect(robot.closeReading, findsOneWidget);
       expect(robot.cardRect, loading);
-      chartBloc.show(readyOf(lined, year, range: ChartRange.m1, stamp: 3));
+      chartBloc.show(readyOf(lined, monthly, range: ChartRange.m1, stamp: 3));
       await flush(tester);
       expect(robot.cardRect, loading);
 
@@ -379,10 +380,10 @@ void main() {
           .label;
       final few = chartDataOf([
         chartSeriesOf(
-          [chartToday - 3, chartToday - 2, chartToday],
+          [chartToday - 10, chartToday - 2, chartToday],
           [94, 93, 92.5],
         ),
-      ]);
+      ], averageDays: 14);
       final lined = chart.copyWith(averageDays: 14, stats: {ChartStat.median});
       await open(tester, state: readyOf(lined, few), shown: lined);
       expect(

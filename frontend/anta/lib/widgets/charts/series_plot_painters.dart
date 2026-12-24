@@ -130,12 +130,15 @@ sealed class _SeriesPaints {
   void paintMarks(Canvas canvas, Paint ground);
 
   /// What stands over every series' bars (`bars.md` §2): nothing on a line.
-  void paintLines(Canvas canvas);
+  /// Where [goalOnStrip], the goal lies on a flat line's strip and brings no
+  /// casing, which would cut that line (L82).
+  void paintLines(Canvas canvas, {required bool goalOnStrip});
 }
 
 /// The trend's paints (`lines.md` §3), a line's and a bar chart's alike: a
 /// soft band in the series' ink with a thin line of the computed ink in its
-/// middle (L79), all stroked along the one path of [marks].
+/// middle, on a stroke of the ground (L79), all stroked along the one path of
+/// [marks].
 final class _TrendPaints {
   _TrendPaints(SeriesPlotInks inks, this.marks)
     : _bandCasing = _stroke(
@@ -174,25 +177,28 @@ final class _TrendPaints {
   /// is lifted (L80).
   void paintUnder(Canvas canvas) {
     if (!marks.hasAverage) return;
-    canvas.drawPath(marks.average, _band);
-    if (!marks.lifted) canvas.drawPath(marks.average, _line);
+    if (marks.banded) canvas.drawPath(marks.average, _band);
+    if (!marks.lifted) _paintLine(canvas);
   }
 
-  /// The lifted line on its ground, over the series' values.
+  /// The lifted line, over the series' values.
   void paintLifted(Canvas canvas) {
-    if (!marks.lifted) return;
-    canvas
-      ..drawPath(marks.average, _lineCasing)
-      ..drawPath(marks.average, _line);
+    if (marks.lifted) _paintLine(canvas);
   }
 
-  /// The whole trend over filled bars, the band and the line each on their
-  /// ground (L66).
+  /// The whole trend over filled bars, the band on its ground too (L66).
   void paintOverBars(Canvas canvas) {
     if (!marks.hasAverage) return;
+    if (marks.banded) {
+      canvas
+        ..drawPath(marks.average, _bandCasing)
+        ..drawPath(marks.average, _band);
+    }
+    _paintLine(canvas);
+  }
+
+  void _paintLine(Canvas canvas) {
     canvas
-      ..drawPath(marks.average, _bandCasing)
-      ..drawPath(marks.average, _band)
       ..drawPath(marks.average, _lineCasing)
       ..drawPath(marks.average, _line);
   }
@@ -300,7 +306,7 @@ final class _LinePaints implements _SeriesPaints {
   }
 
   @override
-  void paintLines(Canvas canvas) {}
+  void paintLines(Canvas canvas, {required bool goalOnStrip}) {}
 }
 
 /// A bar chart's paints (`bars.md` §2): at most eight draw calls a series —
@@ -359,11 +365,10 @@ final class _BarPaints implements _SeriesPaints {
   }
 
   @override
-  void paintLines(Canvas canvas) {
+  void paintLines(Canvas canvas, {required bool goalOnStrip}) {
     if (bars.goalY != null) {
-      canvas
-        ..drawPath(bars.goal, goalCasing)
-        ..drawPath(bars.goal, goal);
+      if (!goalOnStrip) canvas.drawPath(bars.goal, goalCasing);
+      canvas.drawPath(bars.goal, goal);
     }
     if (!bars.stroked) trend.paintOverBars(canvas);
   }
@@ -374,8 +379,9 @@ final class _BarPaints implements _SeriesPaints {
 /// series' bars, in the same order (`plot.md` §2, `bars.md` §2). The
 /// reference lines stand between: under every mark on a line chart, over the
 /// bars on their casing on a bar chart (§17 EI). The flat lines stand under
-/// marks that are strokes, and over filled bars on their strips, above the
-/// reference lines (`lines.md` §5).
+/// marks that are strokes, and over filled bars above the reference lines,
+/// the average's and the median's on their strips; a reference line that lies
+/// on a strip follows the strips (`lines.md` §5).
 ///
 /// It strokes what [geometry] holds and allocates nothing in [paint]; no
 /// text, `saveLayer`, gradient, blur or clip (§4.7 rules 4 and 6).
@@ -442,10 +448,15 @@ class SeriesPlotPainter extends CustomPainter {
     }
     if (strips != null) {
       canvas.drawPath(strips, _ground);
+      final onStrips = geometry.stripReferencePath;
+      if (onStrips != null) canvas.drawPath(onStrips, _reference);
       _paintLevels(canvas);
     }
     for (var index = _series.length - 1; index >= 0; index--) {
-      _series[index].paintLines(canvas);
+      _series[index].paintLines(
+        canvas,
+        goalOnStrip: geometry.stripGoals.contains(index),
+      );
     }
   }
 

@@ -165,8 +165,8 @@ abstract final class ChartMetrics {
   static const double trendBandWidth = 6;
   static const double trendBandAlpha = 0.3;
 
-  /// The trend's line, and the ground on each side of it where it stands over
-  /// the values or over bars.
+  /// The trend's line, and the ground on each side of it: on the band's own
+  /// tint it would stand under 3:1 in three of the four slots.
   static const double trendLineWidth = 1;
   static const double trendLineCasing = 1;
 
@@ -174,6 +174,11 @@ abstract final class ChartMetrics {
   /// which the trend's line rises above them (L80): the band's own width,
   /// past which the values bury it.
   static const double trendLiftSwing = 6;
+
+  /// The same where the plot draws one series: a calm year of daily values
+  /// already hides most of the line, and there is no neighbour for a lifted
+  /// line's ground to cut.
+  static const double trendLiftSwingAlone = 2.5;
 
   /// The share of a period's measured days drawn as dots up to which its
   /// values are that dense mass (L80): a lone weigh-in inside a trip leaves a
@@ -183,8 +188,13 @@ abstract final class ChartMetrics {
   /// A flat line at a figure of the period shown.
   static const double statLineWidth = 1;
 
+  /// The ground each side of an average or a median line over bars (L82): a
+  /// pattern's own gaps would leave bites in the bars that read as data.
+  static const double statStripCasing = 1;
+
   /// The gap under which the strips of ground under two flat lines over bars
   /// are one (L82): the sliver of bar left between them would read as a line.
+  /// Nearer than this to a strip, a goal or a reference line lies on it too.
   static const double statStripMergeGap = 4;
 
   /// The flat lines' strokes, dash and gap in turn: a pattern per kind, since
@@ -193,6 +203,11 @@ abstract final class ChartMetrics {
   static const List<double> meanDashes = [12, 8];
   static const List<double> medianDashes = [12, 3, 2, 3];
   static const List<double> extremesDashes = [2, 3];
+
+  /// How far after the average's the median's pattern starts: half the period
+  /// they share, so that one's long dash lies beside the other's gap. In step,
+  /// two lines a dp apart read as one thick one.
+  static const double medianDashShift = 10;
 
   /// A computed line's mark in the key under the dates: wide enough for one
   /// period and a half of the longest pattern, which shows as a rhythm there
@@ -253,8 +268,7 @@ abstract final class ChartMetrics {
   static const double baselineWidth = 1;
 
   /// The card's ground each side of a line drawn over bars (L66), the
-  /// trend's band and a flat line's strip included, so a line in a bar's own
-  /// ink still reads over it.
+  /// trend's band included, so a line in a bar's own ink still reads over it.
   static const double lineCasing = 1.5;
 
   /// Between the read bucket's bars and the cursor's box (L65), the box's

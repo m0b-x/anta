@@ -7180,7 +7180,7 @@ abstract class AppLocalizations {
   /// Chart setup: caption of the median line's switch
   ///
   /// In en, this message translates to:
-  /// **'Flat line, half above, half below'**
+  /// **'Flat line at the middle value'**
   String get chartMedianLineHint;
 
   /// The lines at the range's lowest and highest value: their switch in the chart's setup and their entry in the chart's key

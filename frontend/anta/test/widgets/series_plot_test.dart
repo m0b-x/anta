@@ -1165,13 +1165,18 @@ void main() {
         }
         expect(first.paints[1].color, isSameColorAs(plot.inks.baseline));
 
-        // The goal is drawn twice, its casing first, and so are the trend's
-        // band and its line over filled bars.
+        // The goal is drawn twice, its casing first, but once where it lies
+        // on a strip; the trend's band and its line over filled bars are too.
         final ground = plot.inks.ground;
-        for (final marks in plot.geometry.marks.cast<SeriesPlotBars>()) {
+        for (final (index, one) in plot.geometry.marks.indexed) {
+          final marks = one as SeriesPlotBars;
           final ink = plot.inks.of(marks.series.slot);
+          if (plot.geometry.stripGoals.contains(index)) {
+            expect(callsOf(marks.goal), 1, reason: name);
+          }
           for (final (path, strokes) in [
-            if (marks.goalY != null)
+            if (marks.goalY != null &&
+                !plot.geometry.stripGoals.contains(index))
               (
                 marks.goal,
                 [(ChartMetrics.goalLineWidth, ink, ChartMetrics.lineCasing)],
@@ -2258,6 +2263,9 @@ void main() {
         }
         if (path is! Path) return null;
         if (identical(path, geometry.referencePath)) return 'references';
+        if (identical(path, geometry.stripReferencePath)) {
+          return 'references on strips';
+        }
         if (identical(path, geometry.levelStrips)) return 'strips';
         for (final (at, marks) in geometry.marks.indexed) {
           final name = identical(path, marks.levels)
@@ -2319,12 +2327,10 @@ void main() {
           'references',
           'levels 1',
           'levels 0',
-          'trend 1',
-          'trend 1',
+          for (var k = 0; k < 3; k++) 'trend 1',
           'values 1',
           for (var k = 0; k < 3; k++) 'end 1',
           'goal 0',
-          'trend 0',
           'values 0',
           'trend 0',
           'trend 0',
@@ -2339,8 +2345,13 @@ void main() {
           ChartMetrics.trendBandWidth,
           inks.of(1).withValues(alpha: ChartMetrics.trendBandAlpha),
         ),
-        (4, ChartMetrics.trendLineWidth, inks.computedOf(1)),
-        (5, ChartMetrics.measuredLineWidth, inks.of(1)),
+        (
+          4,
+          ChartMetrics.trendLineWidth + 2 * ChartMetrics.trendLineCasing,
+          inks.ground,
+        ),
+        (5, ChartMetrics.trendLineWidth, inks.computedOf(1)),
+        (6, ChartMetrics.measuredLineWidth, inks.of(1)),
         (11, ChartMetrics.measuredLineWidth, inks.of(0)),
         (
           12,
@@ -2391,6 +2402,7 @@ void main() {
                 'dots 0',
               ] else ...[
                 'trend 0',
+                'trend 0',
                 'dots 0',
                 'values 0',
               ],
@@ -2421,10 +2433,8 @@ void main() {
         [
           'levels 1',
           'levels 0',
-          'trend 1',
-          'trend 1',
+          for (var k = 0; k < 3; k++) 'trend 1',
           'values 1',
-          'trend 0',
           'values 0',
           'trend 0',
           'trend 0',
@@ -2441,7 +2451,12 @@ void main() {
       phone(tester);
       final robot = await pumpChart(
         tester,
-        series: two(),
+        series: two(
+          levels: const [
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 40),
+            SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 96),
+          ],
+        ),
         kind: ChartKind.bar,
         startDay: chartToday - 30,
         references: const [SeriesPlotReference(value: 95)],
@@ -2462,6 +2477,78 @@ void main() {
           for (var k = 0; k < 4; k++) 'trend 0',
         ],
       );
+    });
+
+    testWidgets('a goal and a reference line near a strip lie on it with no '
+        'casing: the reference line after the strips and under the flat '
+        'lines, the goal at its step (L82)', (tester) async {
+      phone(tester);
+      final robot = await pumpChart(
+        tester,
+        series: two(),
+        kind: ChartKind.bar,
+        startDay: chartToday - 30,
+        average: false,
+        references: const [
+          SeriesPlotReference(value: 95),
+          SeriesPlotReference(value: 40),
+        ],
+      );
+      final strokes = strokesOf(robot);
+      expect(
+        [for (final (name, _) in strokes) name],
+        [
+          'values 1',
+          'values 0',
+          'references',
+          'references',
+          'strips',
+          'references on strips',
+          'levels 1',
+          'levels 0',
+          'goal 0',
+        ],
+      );
+      final inks = plotPainter(robot).inks;
+      for (final (at, color) in [(5, inks.reference), (8, inks.of(0))]) {
+        expect(strokes[at].$2.color, isSameColorAs(color));
+        expect(strokes[at].$2.strokeWidth, ChartMetrics.goalLineWidth);
+      }
+    });
+
+    testWidgets('over one series\' dense fill the trend is its line on its '
+        'ground alone; over bars with air between them it has its band (L79)', (
+      tester,
+    ) async {
+      phone(tester);
+      const thin = [
+        ChartMetrics.trendLineWidth + 2 * ChartMetrics.trendLineCasing,
+        ChartMetrics.trendLineWidth,
+      ];
+      for (final (days, widths) in [
+        (365, thin),
+        (
+          30,
+          [
+            ChartMetrics.trendBandWidth + 2 * ChartMetrics.lineCasing,
+            ChartMetrics.trendBandWidth,
+            ...thin,
+          ],
+        ),
+      ]) {
+        final robot = await pumpChart(
+          tester,
+          series: two().sublist(1),
+          kind: ChartKind.bar,
+          startDay: chartToday - days,
+        );
+        final bars = plotPainter(robot).geometry.marks.single as SeriesPlotBars;
+        expect(bars.dense, days == 365);
+        expect([
+          for (final (name, paint) in strokesOf(robot))
+            if (name == 'trend 0') paint.strokeWidth,
+        ], widths);
+      }
     });
 
     testWidgets('a flat line on the baseline has no strip and still stands '

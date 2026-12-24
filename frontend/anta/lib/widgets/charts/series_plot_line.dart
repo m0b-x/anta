@@ -21,6 +21,7 @@ final class SeriesPlotLine extends SeriesPlotMarks {
     required super.average,
     required super.averageVertices,
     required super.lifted,
+    required super.banded,
     required super.levels,
     required super.levelYs,
     this.latest,
@@ -68,12 +69,15 @@ final class SeriesPlotLine extends SeriesPlotMarks {
   final RRect? latestSquareRing;
 }
 
+/// [series]' marks; [alone] where the plot draws no other, which its trend is
+/// lifted and banded by (L80).
 SeriesPlotLine _lineOf(
   SeriesPlotGeometry geometry,
   SeriesPlotSeries series,
   (int, int) window,
-  SeriesGoalPlace goalPlace,
-) {
+  SeriesGoalPlace goalPlace, {
+  required bool alone,
+}) {
   final measuredPath = Path();
   final bridgePath = Path();
   final laterPath = Path();
@@ -114,6 +118,7 @@ SeriesPlotLine _lineOf(
     average: averagePath,
     averageVertices: Float32List.fromList(average),
     lifted: lifted,
+    banded: alone || !lifted,
     levels: levels,
     levelYs: levelYs,
     latest: latest,
@@ -300,7 +305,15 @@ SeriesPlotLine _lineOf(
     lifted:
         average.isNotEmpty &&
         dots.length ~/ 2 <= ChartMetrics.trendLiftDotShare * plotted.length &&
-        _swingsWide(geometry, data, from, to),
+        _swingsWide(
+          geometry,
+          data,
+          from,
+          to,
+          over: alone
+              ? ChartMetrics.trendLiftSwingAlone
+              : ChartMetrics.trendLiftSwing,
+        ),
   );
 }
 

@@ -1042,7 +1042,7 @@ void main() {
         [
           ('Trend', 'Smooths the ups and downs'),
           ('Average', 'Flat line at the average'),
-          ('Median', 'Flat line, half above, half below'),
+          ('Median', 'Flat line at the middle value'),
           ('Low and high', 'Flat lines at the low and high'),
         ],
       );
