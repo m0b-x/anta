@@ -21,6 +21,18 @@ extension on SeriesPlotGeometry {
   List<SeriesPlotLine> get lines => marks.cast<SeriesPlotLine>();
 }
 
+/// The widest pitch at which every line of the plot has its label, as the
+/// widget sizes the column's text (`polish.md` L112).
+double _fullPitch(
+  ChartKind kind,
+  List<SeriesPlotSeries> series,
+  SeriesAxisFit fit,
+) => switch (seriesPlotLineLabels(kind, series, fit)) {
+  0 => double.infinity,
+  final count =>
+    (ChartMetrics.plotHeight + ChartMetrics.axisGap) / (count - 0.5),
+};
+
 /// The plot's geometry, built without a pump (`plot.md` §3, §10): the axis
 /// fit, the gaps, the dots, the decimation that bounds the vertices, the
 /// window found by search, and the date row's ladder.
@@ -1323,6 +1335,30 @@ void main() {
       expect(xsOf(line.laterDotCentres), near([geometry.xOf(chartToday + 8)]));
     });
 
+    test('later days exactly the spacing apart each have their ring', () {
+      for (var days = 3; days <= 60; days++) {
+        final geometry = geometryOf(
+          [
+            SeriesPlotSeries(
+              data: chartSeriesOf(
+                [for (var d = 0; d <= days; d++) d],
+                [for (var d = 0; d <= days; d++) 90],
+                laterFrom: 1,
+              ),
+            ),
+          ],
+          startDay: 0,
+          endDay: days,
+          width: insets + days * ChartMetrics.laterDotSpacing,
+        );
+        expect(
+          geometry.lines.single.laterDotCentres,
+          hasLength(2 * days),
+          reason: '$days days',
+        );
+      }
+    });
+
     test('the gap spacing is the measured days\' own', () {
       final measured = [chartToday - 4, chartToday - 2, chartToday];
       final later = [for (var k = 1; k <= 5; k++) chartToday + 30 * k];
@@ -1699,6 +1735,110 @@ void main() {
     });
   });
 
+  group('the trend\'s edge over noisy days (polish.md L111)', () {
+    /// A year of one value a day, 0 and 100 its first two, each other day's
+    /// trend [apart] dp under its value.
+    SeriesPlotSeries under(double apart, {int slot = 0, int days = 366}) {
+      final trend = Float64List(days);
+      final values = Float64List(days);
+      // 0 to 100 and a pad of 10 above stand on 180 dp.
+      for (var i = 0; i < days; i++) {
+        values[i] = i == 0
+            ? 0
+            : i == 1
+            ? 100
+            : 50;
+        trend[i] = i < 2 ? values[i] : 50 - apart / 180 * 110;
+      }
+      return SeriesPlotSeries(
+        data: ChartSeriesData(
+          days: Int32List.fromList([
+            for (var d = days - 1; d >= 0; d--) chartToday - d,
+          ]),
+          values: values,
+          average: trend,
+        ),
+        slot: slot,
+      );
+    }
+
+    List<bool> edgesOf(
+      List<SeriesPlotSeries> series, {
+      ChartKind kind = ChartKind.line,
+      int days = 365,
+      bool average = true,
+    }) {
+      final fit = SeriesAxisFit.of(
+        series,
+        startDay: chartToday - days,
+        endDay: chartToday,
+        average: average,
+        fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+      );
+      final geometry = SeriesPlotGeometry.build(
+        kind,
+        series: series,
+        fit: fit,
+        startDay: chartToday - days,
+        endDay: chartToday,
+        size: const Size(256.7, ChartMetrics.plotHeight),
+        average: average,
+      );
+      return [for (final marks in geometry.marks) marks.averageEdged];
+    }
+
+    test('it stands where the days swing wider than the edged stroke: 3.5 '
+        'for one series, 2 for several', () {
+      expect(SeriesPlotGeometry.edgedTrendWidth(several: false), 3.5);
+      expect(SeriesPlotGeometry.edgedTrendWidth(several: true), 2);
+      expect(edgesOf([under(3.4)]), [false]);
+      expect(edgesOf([under(3.6)]), [true]);
+      expect(edgesOf([under(1.9), under(2.1, slot: 1)]), [false, true]);
+    });
+
+    test('a noisy year has it, its own month and four calm lines have not', () {
+      SeriesPlotSeries noisy(int slot, {double swing = 6}) => SeriesPlotSeries(
+        data: chartSeriesOf(
+          [for (var d = 365; d >= 0; d--) chartToday - d],
+          [
+            for (var d = 365; d >= 0; d--)
+              90 + 10 * slot + swing * (d * 7 % 11 / 5 - 1),
+          ],
+        ),
+        slot: slot,
+      );
+      expect(edgesOf([noisy(0)]), [true]);
+      expect(edgesOf([noisy(0)], days: 30), [false], reason: '8 dp apart');
+      expect(edgesOf([noisy(0), noisy(1)]), [true, true]);
+      expect(
+        edgesOf([for (var slot = 0; slot < 4; slot++) noisy(slot, swing: 0.1)]),
+        [false, false, false, false],
+      );
+    });
+
+    test('on bars only where they are strokes, and never without a trend', () {
+      const bar = ChartKind.bar;
+      final swinging = [under(30), under(30, slot: 1)];
+      expect(edgesOf(swinging, kind: bar), [true, true]);
+      expect(edgesOf([under(0.1), under(30)], kind: bar), [false, true]);
+      expect(edgesOf([under(30)], kind: bar), [false], reason: 'filled');
+      expect(edgesOf(swinging, kind: bar, days: 30), [false, false]);
+      for (final kind in ChartKind.values) {
+        expect(edgesOf(swinging, kind: kind, average: false), [false, false]);
+      }
+    });
+
+    test('a year without values, and one of a single day, have none', () {
+      expect(edgesOf([plain(const [], const [])]), isEmpty);
+      expect(
+        edgesOf([
+          plain([chartToday], [5]),
+        ]),
+        [false],
+      );
+    });
+  });
+
   group('the flat lines (lines.md §4)', () {
     const width = 256.7;
     const every = [
@@ -1909,7 +2049,7 @@ void main() {
         // Apart, both are drawn, each from x = 0.
         final apart = build([
           weight(const [
-            SeriesPlotLevel(kind: median, value: 93),
+            SeriesPlotLevel(kind: median, value: 90),
             SeriesPlotLevel(kind: mean, value: 94),
           ]),
         ], kind: kind).marks.single;
@@ -1921,9 +2061,12 @@ void main() {
       }
     });
 
-    test('a flat line whose stroke would touch the goal, a reference line or '
-        'a flat line before it is drawn by that one alone, and both are where '
-        'they stand apart (polish.md §6)', () {
+    test('a flat line with less than 1.5 dp of ground to the goal, a reference '
+        'line or a flat line before it is drawn by that one alone, and both '
+        'are where they stand clear (polish.md L108)', () {
+      // The fewest whole device pixels that are 1.5 dp or more; 2.667 is how
+      // a device says 2 2/3, where four are 1.4998.
+      const clearFrom = [(1.0, 2), (2.0, 3), (2.625, 4), (2.667, 4), (3.0, 5)];
       const mean = SeriesPlotLevelKind.mean;
       const median = SeriesPlotLevelKind.median;
       const low = SeriesPlotLevelKind.low;
@@ -1936,7 +2079,7 @@ void main() {
         _ => ChartMetrics.statLineWidth,
       };
       for (final kind in ChartKind.values) {
-        for (final ratio in [1.0, 2.625, 3.0]) {
+        for (final (ratio, least) in clearFrom) {
           SeriesPlotGeometry holding(Map<Object, double> lines) => build(
             [
               SeriesPlotSeries(
@@ -1990,41 +2133,98 @@ void main() {
             (mean, low),
             (goal, low),
           ]) {
-            for (final apart in [0, 1, 2, 3, 4, 5, 9]) {
+            final clears = <int>{};
+            for (var apart = 0.0; apart <= 12; apart += 0.5) {
               final one = {first: valueAt(from)};
               final other = {second: valueAt(from + apart / ratio)};
               final firstY = yOf(holding(one), first);
               final alone = holding(other);
               final secondY = yOf(alone, second);
-              final overlap =
-                  (firstY - secondY).abs() <=
-                  (bare.snapWidth(widthOf(first)) +
-                              bare.snapWidth(widthOf(second))) /
-                          2 +
-                      1e-6;
+              // Whole device pixels of ground between the two strokes.
+              final clear =
+                  (((firstY - secondY).abs() -
+                              (bare.snapWidth(widthOf(first)) +
+                                      bare.snapWidth(widthOf(second))) /
+                                  2) *
+                          ratio)
+                      .round();
+              clears.add(clear);
+              final near = clear < least;
               final both = holding({...one, ...other});
               final reason =
-                  '${kind.name} at $ratio: $second $apart px from $first';
+                  '${kind.name} at $ratio: $second $clear px clear of $first';
               expect(both.fit.lo, bare.fit.lo, reason: reason);
               expect(yOf(both, first), closeTo(firstY, 1e-9), reason: reason);
               expect(
                 flatLinesOf(both),
-                (first is SeriesPlotLevelKind ? 1 : 0) + (overlap ? 0 : 1),
+                (first is SeriesPlotLevelKind ? 1 : 0) + (near ? 0 : 1),
                 reason: reason,
               );
               // Its label's line is the one there is.
               expect(
                 both.marks.single.levelYs.last,
-                closeTo(overlap ? firstY : secondY, 1e-9),
+                closeTo(near ? firstY : secondY, 1e-9),
                 reason: reason,
               );
-              // A dot of 2 pixels stands a half of one off its row.
-              if (apart == 0 || apart == 1 && second != low) {
-                expect(overlap, isTrue, reason: reason);
-              }
-              if (apart == 9) expect(overlap, isFalse, reason: reason);
             }
+            expect(clears, containsAll([0, least - 1, least]));
           }
+        }
+      }
+    });
+
+    test('a line that gives way stands at the nearest there is by value, '
+        'chosen once every one is drawn, so none turns their order over', () {
+      const mean = SeriesPlotLevelKind.mean;
+      const median = SeriesPlotLevelKind.median;
+      const high = SeriesPlotLevelKind.high;
+      for (final kind in ChartKind.values) {
+        final bare = build([weight(const [])], kind: kind, devicePixelRatio: 3);
+        final fit = bare.fit;
+        double valueAt(double y) =>
+            fit.hi - (y - ChartMetrics.plotInsetTop) / 180 * (fit.hi - fit.lo);
+        // The average is held against the goal before the median, which then
+        // stands nearer to it, is drawn; the high above it is held against both.
+        final marks = build(
+          [
+            SeriesPlotSeries(
+              data: weightYear(),
+              goal: valueAt(100),
+              levels: [
+                SeriesPlotLevel(kind: high, value: valueAt(102.3)),
+                SeriesPlotLevel(kind: mean, value: valueAt(102.5)),
+                SeriesPlotLevel(kind: median, value: valueAt(104)),
+              ],
+            ),
+          ],
+          kind: kind,
+          devicePixelRatio: 3,
+        ).marks.single;
+        final [highY, meanY, medianY] = marks.levelYs;
+        expect(medianY, closeTo(104, 0.4), reason: kind.name);
+        expect((highY, meanY), (medianY, medianY), reason: kind.name);
+
+        // Half-way between two, the upper one.
+        for (final (upper, lower) in [(97.8, 102.2), (102.2, 97.8)]) {
+          final between = build(
+            [
+              SeriesPlotSeries(
+                data: weightYear(),
+                goal: valueAt(upper),
+                levels: [
+                  SeriesPlotLevel(
+                    kind: mean,
+                    value: (valueAt(upper) + valueAt(lower)) / 2,
+                  ),
+                ],
+              ),
+            ],
+            kind: kind,
+            devicePixelRatio: 3,
+            references: [SeriesPlotReference(value: valueAt(lower))],
+          ).marks.single;
+          expect(between.levels, isNull);
+          expect(between.levelYs.single, closeTo(97.8, 0.4));
         }
       }
     });
@@ -2118,7 +2318,7 @@ void main() {
       expect(plain.filled, isTrue);
       final dashes = dashesOf(plain.marks.single.levels!);
       expect(dashes, hasLength(19), reason: 'one each 14 dp of 256.7');
-      for (final near in [51.0, 53.0]) {
+      for (final near in [53.0, 55.0]) {
         final crowded = overBars(
           const [50],
           goal: near,
@@ -2179,24 +2379,25 @@ void main() {
       final lines = [
         for (final value in references) SeriesPlotReference(value: value),
       ];
+      final fit = SeriesAxisFit.of(
+        series,
+        startDay: 0,
+        endDay: 9,
+        average: false,
+        references: lines,
+        fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+      );
       return SeriesPlotGeometry.build(
         kind,
         series: series,
-        fit: SeriesAxisFit.of(
-          series,
-          startDay: 0,
-          endDay: 9,
-          average: false,
-          references: lines,
-          fromZero: SeriesPlotGeometry.fitsFromZero(kind),
-        ),
+        fit: fit,
         startDay: 0,
         endDay: 9,
         size: size,
         average: false,
         references: lines,
         devicePixelRatio: ratio,
-        labelPitch: pitch,
+        labelPitch: math.min(pitch, _fullPitch(kind, series, fit)),
       );
     }
 
@@ -2224,26 +2425,59 @@ void main() {
     ];
 
     /// What holds of every column, whatever stands in it.
-    void check(SeriesPlotGeometry geometry, String reason) {
+    void check(
+      SeriesPlotGeometry geometry,
+      String reason, {
+      List<double> references = const [],
+    }) {
       final pitch = geometry.labelPitch;
       final lines = [
         for (final label in geometry.labels)
           if (label.role != SeriesPlotLabelRole.tick) label,
       ];
+      final series = [for (final marks in geometry.marks) marks.series];
+      expect(
+        lines,
+        hasLength(
+          seriesPlotLineLabels(
+            geometry.baseline == null ? ChartKind.line : ChartKind.bar,
+            series,
+            geometry.fit,
+          ),
+        ),
+        reason: reason,
+      );
+      double valueOf(SeriesPlotLabel label) => switch (label.role) {
+        SeriesPlotLabelRole.goal => series[label.index].goal!,
+        SeriesPlotLabelRole.level => series.single.levels[label.index].value,
+        SeriesPlotLabelRole.reference => references[label.index],
+        SeriesPlotLabelRole.zero ||
+        SeriesPlotLabelRole.tick => geometry.fit.ticks[label.index],
+      };
       for (final (at, label) in lines.indexed) {
+        // Its box ends where the date row begins at the latest (L113).
         expect(
           label.placedY,
-          inInclusiveRange(-1e-6, size.height + 1e-6),
+          inInclusiveRange(-1e-6, size.height + 4 - pitch / 2 + 1e-6),
           reason: reason,
         );
         if (at == 0) continue;
+        expect(
+          valueOf(label),
+          lessThanOrEqualTo(valueOf(lines[at - 1])),
+          reason: reason,
+        );
         expect(
           label.placedY - lines[at - 1].placedY,
           greaterThanOrEqualTo(pitch - 1e-6),
           reason: reason,
         );
-        // In the lines' own order, but for two on one pixel row.
-        expect(label.y - lines[at - 1].y, greaterThan(-1), reason: reason);
+        // As their lines stand, but for what the snap of two widths turns.
+        expect(
+          label.y - lines[at - 1].y,
+          greaterThanOrEqualTo(-1 / geometry.devicePixelRatio - 1e-6),
+          reason: reason,
+        );
       }
       final printed = printedOf(geometry);
       for (final y in printed) {
@@ -2269,7 +2503,11 @@ void main() {
       expect(leaders, hasLength(moved.length), reason: reason);
       for (final (at, (start, end)) in leaders.indexed) {
         expect(start.dx, closeTo(size.width, 1e-3), reason: reason);
-        expect(start.dy, closeTo(moved[at].y, 1), reason: reason);
+        expect(
+          start.dy,
+          closeTo(moved[at].y, 1 / geometry.devicePixelRatio + 1e-3),
+          reason: reason,
+        );
         // Fanned out or side by side, never crossed.
         if (at > 0) {
           expect(
@@ -2296,16 +2534,19 @@ void main() {
         final centre = some();
         double value() => close ? centre + (random.nextDouble() - 0.5) : some();
         final several = round % 5 == 4;
+        final references = [
+          for (var at = random.nextInt(7); at > 0; at--) value(),
+        ];
         final geometry = build(
           kind: round % 3 == 0 ? ChartKind.bar : ChartKind.line,
           low: round % 7 == 0 ? -20 : 10,
           goals: [for (var at = 0; at < (several ? 4 : 1); at++) value()],
           levels: [for (final _ in kinds) value()],
-          references: [for (var at = random.nextInt(7); at > 0; at--) value()],
+          references: references,
           pitch: round % 4 < 2 ? 18 : 18 * 1.3,
           ratio: [1.0, 2.625, 3.0][round % 3],
         );
-        check(geometry, 'round $round');
+        check(geometry, 'round $round', references: references);
         expect(
           of(geometry, SeriesPlotLabelRole.goal),
           hasLength(several ? 4 : 1),
@@ -2404,6 +2645,81 @@ void main() {
       ], kinds);
     });
 
+    test('lines a spike presses onto one row are named in their values\' '
+        'order: a goal of 60 under a median of 85 and a low of 70', () {
+      for (final kind in ChartKind.values) {
+        final series = [
+          SeriesPlotSeries(
+            data: chartSeriesOf(
+              [for (var d = 0; d < 10; d++) d],
+              [70, 80, 85, 90, 500000, 85, 85, 80, 90, 95],
+            ),
+            goal: 60,
+            levels: [
+              for (final (at, value) in [50075.0, 85.0, 70.0, 500000.0].indexed)
+                SeriesPlotLevel(kind: kinds[at], value: value),
+            ],
+          ),
+        ];
+        final geometry = SeriesPlotGeometry.build(
+          kind,
+          series: series,
+          fit: SeriesAxisFit.of(
+            series,
+            startDay: 0,
+            endDay: 9,
+            average: false,
+            fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+          ),
+          startDay: 0,
+          endDay: 9,
+          size: size,
+          average: false,
+          devicePixelRatio: 3,
+        );
+        expect(
+          [
+            for (final label in geometry.labels)
+              if (label.role == SeriesPlotLabelRole.level)
+                kinds[label.index].name
+              else if (label.role != SeriesPlotLabelRole.tick)
+                label.role.name,
+          ],
+          [
+            'high',
+            'mean',
+            'median',
+            'low',
+            'goal',
+            if (kind == ChartKind.bar) 'zero',
+          ],
+          reason: kind.name,
+        );
+        check(geometry, kind.name);
+      }
+    });
+
+    test('lines that give way send each leader from the nearest there is, on '
+        'the row it stands on, whatever the axis', () {
+      const references = [74.22];
+      var gave = 0;
+      for (var span = 20.0; span < 400; span *= 1.03) {
+        final geometry = build(
+          low: 75 - span,
+          high: 76,
+          goals: [75.93],
+          levels: [74.82, 75.342, 74.9, 75.356],
+          references: references,
+          ratio: 3,
+        );
+        check(geometry, '$span', references: references);
+        final [_, median, _, high] = geometry.marks.single.levelYs;
+        expect(high, lessThanOrEqualTo(median), reason: '$span');
+        if (geometry.marks.single.levels == null) gave++;
+      }
+      expect(gave, greaterThan(10));
+    });
+
     test('a label moved 2 has no leader, one moved 2.5 has', () {
       final fit = build().fit;
       double valueAt(double y) => fit.hi - (y - 12) / 180 * (fit.hi - fit.lo);
@@ -2444,8 +2760,8 @@ void main() {
       check(geometry, 'edge');
     });
 
-    test('reference lines past the plot\'s room have no label, the first '
-        'ones stored keep theirs, and every line is drawn', () {
+    test('the most lines there can be, twelve, all have their label, from '
+        'the plot\'s top to the date row (L112, L113)', () {
       final references = [12.0, 14.0, 11.0, 19.0, 17.0, 16.0];
       final geometry = build(
         kind: ChartKind.bar,
@@ -2454,17 +2770,27 @@ void main() {
         references: references,
         pitch: 18 * 1.3,
       );
-      // floor(200 / 23.4) + 1 is 9: the goal, four flat lines and zero first.
+      expect(geometry.labelPitch, closeTo(204 / 11.5, 1e-9));
+      final lines = [
+        for (final label in geometry.labels)
+          if (label.role != SeriesPlotLabelRole.tick) label,
+      ];
+      expect(lines, hasLength(12));
+      expect(lines.first.placedY, closeTo(0, 1e-6));
+      expect(
+        lines.last.placedY + geometry.labelPitch / 2,
+        closeTo(ChartMetrics.plotHeight + ChartMetrics.axisGap, 1e-6),
+      );
       expect(
         of(geometry, SeriesPlotLabelRole.reference).map((label) => label.index),
-        unorderedEquals([0, 1, 2]),
+        unorderedEquals([0, 1, 2, 3, 4, 5]),
       );
       expect(geometry.referenceYs, everyElement(isNotNull));
       expect(
         geometry.referencePath!.computeMetrics(),
         hasLength(references.length),
       );
-      check(geometry, 'full');
+      check(geometry, 'full', references: references);
     });
 
     test('zero is a label of a bar chart alone, and moves apart from a low '
@@ -3381,7 +3707,16 @@ void main() {
         expect(bounds.top, closeTo(zero, 1e-4));
         expect(
           bounds.bottom,
-          closeTo(geometry.yOf(-20) - ChartMetrics.laterBarStroke / 2, 1e-4),
+          closeTo(geometry.yOf(-20) - bars.laterStroke / 2, 1e-4),
+        );
+        final later = bars.laterBarOn(months[2])!;
+        expect(later.height, closeTo(geometry.yOf(-20) - zero, 1e-9));
+        // Its corners are at the far end, below.
+        final left = later.outline.getBounds().left;
+        expect(later.outline.contains(Offset(left + 0.2, zero + 1)), isTrue);
+        expect(
+          later.outline.contains(Offset(left + 0.2, bounds.bottom - 0.2)),
+          isFalse,
         );
       });
 
@@ -3453,11 +3788,134 @@ void main() {
       });
     });
 
-    group('later bars (L63)', () {
+    group('later bars (polish.md L115)', () {
       final months = slotDays(yearFrom, yearTo, ChartBucket.month);
       final values = [for (var i = 0; i < months.length; i++) 1000.0 + 20 * i];
 
-      test('a later bar is a dashed outline in its rect', () {
+      test('a later bar is one whole outline in its rect, with the measured '
+          'bar\'s corners; 1.5 thick, and 1 under 5 wide', () {
+        for (final ratio in [1.0, 2.625, 3.0]) {
+          for (final (count, width, stroke) in [
+            (1, 256.7, 1.5),
+            (3, 256.7, 1.0),
+            (2, 140.0, 1.0),
+          ]) {
+            final geometry = slotted(
+              [
+                for (var slot = 0; slot < count; slot++)
+                  SeriesPlotSeries(
+                    data: chartSeriesOf(months, values, laterFrom: 11),
+                    slot: slot,
+                  ),
+              ],
+              startDay: yearFrom,
+              endDay: yearTo,
+              bucket: ChartBucket.month,
+              width: width,
+              devicePixelRatio: ratio,
+            );
+            final reason = '$count over $width at $ratio';
+            for (var slot = 0; slot < count; slot++) {
+              final bars = barsOf(geometry, slot);
+              expect(bars.laterStroke, geometry.snapWidth(stroke));
+              final half = bars.laterStroke / 2;
+              final outlines = bars.later.computeMetrics().toList();
+              expect(outlines, hasLength(2), reason: reason);
+              final measured = bars.barOn(months[10])!;
+              expect(bars.barOn(months[11]), isNull);
+              expect(bars.laterBarOn(months[10]), isNull);
+              for (final at in [0, 1]) {
+                final [left, top, right, bottom] = bars.laterRects.sublist(
+                  at * 4,
+                  at * 4 + 4,
+                );
+                final later = bars.laterBarOn(months[11 + at])!;
+                expect(later.height, closeTo(bottom - top, 1e-3));
+                final bounds = later.outline.getBounds();
+                for (final (got, want) in [
+                  (bounds.left, left + half),
+                  (bounds.top, top + half),
+                  (bounds.right, right - half),
+                  (bounds.bottom, bottom),
+                  (right - left, measured.width),
+                ]) {
+                  expect(got, closeTo(want, 1e-3), reason: reason);
+                }
+                // From the baseline round to the baseline, unbroken.
+                final line = later.outline.computeMetrics().single;
+                expect(line.isClosed, isFalse);
+                final ends = [
+                  line.getTangentForOffset(0)!.position,
+                  line.getTangentForOffset(line.length)!.position,
+                ];
+                expect(ends[0].dy, closeTo(bottom, 1e-3));
+                expect(ends[1].dy, closeTo(bottom, 1e-3));
+                expect(outlines[at].length, closeTo(line.length, 1e-3));
+                // Each corner of the middle is a half stroke inside the bar's.
+                final turn = measured.tlRadiusX - half;
+                expect(turn, greaterThan(0.4), reason: reason);
+                for (final (x, side) in [
+                  (left + half + turn, -1),
+                  (right - half - turn, 1),
+                ]) {
+                  for (final (from, inside) in [(-0.1, true), (0.1, false)]) {
+                    final away = (turn + from) / math.sqrt2;
+                    expect(
+                      later.outline.contains(
+                        Offset(x + side * away, top + half + turn - away),
+                      ),
+                      inside,
+                      reason: reason,
+                    );
+                  }
+                }
+              }
+            }
+          }
+        }
+      });
+
+      test('a later bar 3 wide is hollow, one under it a dashed stroke whose '
+          'last dash ends at its value', () {
+        final days = [for (var d = 0; d < 20; d++) d];
+        for (final (wide, hollow) in [(3.0, true), (2.0, false)]) {
+          for (final value in [40.0, -40.0]) {
+            final geometry = slotted(
+              [
+                SeriesPlotSeries(
+                  data: chartSeriesOf(days, [
+                    for (final _ in days) value,
+                  ], laterFrom: 19),
+                ),
+              ],
+              startDay: 0,
+              endDay: 19,
+              width: insets + 20 * (wide + 0.1) / ChartMetrics.barGroupShare,
+            );
+            final bars = barsOf(geometry);
+            final reason = '$wide wide, $value';
+            expect(widthsOf(bars.laterRects).single, closeTo(wide, 1e-4));
+            expect(bars.laterBarOn(19) != null, hollow, reason: reason);
+            final strokes = bars.later.computeMetrics().toList();
+            if (hollow) {
+              expect(strokes, hasLength(1), reason: reason);
+              expect(bars.laterStroke, 1);
+              continue;
+            }
+            expect(bars.laterStroke, 1.5);
+            expect(strokes.length, greaterThan(5), reason: reason);
+            final dash = strokes.first;
+            expect(dash.length, closeTo(ChartMetrics.bridgeDash, 1e-3));
+            expect(
+              dash.getTangentForOffset(0)!.position.dy,
+              closeTo(geometry.yOf(value), 1e-3),
+              reason: reason,
+            );
+          }
+        }
+      });
+
+      test('a later bar stands in its rect', () {
         final bars = barsOf(
           slotted(
             [
@@ -3481,10 +3939,7 @@ void main() {
         // The outline's top is inset by half its stroke.
         expect(
           bounds.top,
-          closeTo(
-            math.min(rects[1], rects[5]) + ChartMetrics.laterBarStroke / 2,
-            1e-6,
-          ),
+          closeTo(math.min(rects[1], rects[5]) + bars.laterStroke / 2, 1e-6),
         );
       });
 
@@ -3506,6 +3961,7 @@ void main() {
             startDay: weeks.first,
             endDay: chartToday,
             bucket: ChartBucket.week,
+            width: 170,
           ),
         );
         final rects = bars.laterRects;

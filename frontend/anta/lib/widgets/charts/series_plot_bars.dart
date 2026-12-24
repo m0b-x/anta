@@ -1,10 +1,10 @@
 part of 'series_plot_geometry.dart';
 
 /// A bar chart's marks (`bars.md` §2): the measured bars, the later ones as
-/// dashed outlines; the flat lines, the goal and, on daily bars, the trend lie
-/// straight on every series' filled bars and cut none (L90). Where a bar would
-/// be narrower than [ChartMetrics.barMinWidth], [bars] holds the dense form
-/// instead (DD, L67).
+/// hollow outlines (L115); the flat lines, the goal and, on daily bars, the
+/// trend lie straight on every series' filled bars and cut none (L90). Where a
+/// bar would be narrower than [ChartMetrics.barMinWidth], [bars] holds the
+/// dense form instead (DD, L67).
 final class SeriesPlotBars extends SeriesPlotMarks {
   SeriesPlotBars._({
     required super.series,
@@ -14,6 +14,7 @@ final class SeriesPlotBars extends SeriesPlotMarks {
     required super.days,
     required super.average,
     required super.averageVertices,
+    required super.averageEdged,
     required super.levels,
     required super.levelDots,
     required super.levelYs,
@@ -21,14 +22,19 @@ final class SeriesPlotBars extends SeriesPlotMarks {
     required this.dense,
     required this.stroked,
     required this.later,
+    required this.laterStroke,
     required List<RRect> shapes,
     required Int32List shapeIndices,
+    required List<SeriesPlotLaterBar> laterShapes,
+    required Int32List laterShapeIndices,
     required this.laterRects,
     required this.vertices,
     required this.laterVertices,
     super.goalY,
   }) : _shapes = shapes,
        _shapeIndices = shapeIndices,
+       _laterShapes = laterShapes,
+       _laterShapeIndices = laterShapeIndices,
        super._();
 
   /// The measured bars, one rounded rectangle each from the baseline up, or
@@ -49,9 +55,13 @@ final class SeriesPlotBars extends SeriesPlotMarks {
   @override
   bool get filled => !stroked;
 
-  /// The later bars' dashed outlines (L63), or the dense form's later line
-  /// (L68); dashes laid out here, never per frame.
+  /// The later bars' outlines, whole and solid (L115) — one dashed stroke each
+  /// where a bar is under [ChartMetrics.laterBarMinHollow] wide — or the dense
+  /// form's later line (L68); dashes laid out here, never per frame.
   final Path later;
+
+  /// The stroke [later] takes, a hollow bar's in whole device pixels.
+  final double laterStroke;
 
   /// Each later bar's left, top, right and bottom in turn, as [barRects] are
   /// the measured ones'.
@@ -61,6 +71,10 @@ final class SeriesPlotBars extends SeriesPlotMarks {
   /// of its value in the series' data; none in the dense form.
   final List<RRect> _shapes;
   final Int32List _shapeIndices;
+
+  /// The same of each hollow later bar.
+  final List<SeriesPlotLaterBar> _laterShapes;
+  final Int32List _laterShapeIndices;
 
   /// Each measured bar's left, top, right and bottom in turn: what the widths
   /// and the bound on bars are checked against.
@@ -89,16 +103,25 @@ final class SeriesPlotBars extends SeriesPlotMarks {
   /// The measured bar of [day], which the cursor draws again in the strong ink
   /// (L106): two binary searches, since a drag asks for it at every bucket.
   /// Null where none stands — no value, a zero, a later bar, the dense form.
-  RRect? barOn(int day) {
+  RRect? barOn(int day) => _on(day, _shapes, _shapeIndices);
+
+  /// The hollow later bar of [day], which the cursor fills half-way (L116).
+  /// Null where none stands, a later bar too narrow to be hollow included.
+  SeriesPlotLaterBar? laterBarOn(int day) =>
+      _on(day, _laterShapes, _laterShapeIndices);
+
+  T? _on<T extends Object>(int day, List<T> shapes, Int32List indices) {
     final days = series.data.days;
     final index = chartDayLowerBound(days, day);
     if (index >= days.length || days[index] != day) return null;
-    final at = chartDayLowerBound(_shapeIndices, index);
-    return at < _shapeIndices.length && _shapeIndices[at] == index
-        ? _shapes[at]
-        : null;
+    final at = chartDayLowerBound(indices, index);
+    return at < indices.length && indices[at] == index ? shapes[at] : null;
   }
 }
+
+/// A hollow later bar as it is laid out: the middle of its outline, open at the
+/// baseline, and how high the bar stands, below zero too.
+typedef SeriesPlotLaterBar = ({Path outline, double height});
 
 /// [SeriesPlotGeometry.bar]'s body.
 SeriesPlotGeometry _barGeometry({
@@ -254,6 +277,18 @@ SeriesPlotBars _barsOf(
   final vertices = <double>[];
   final laterVertices = <double>[];
   final averageVertices = <double>[];
+  final laterShapes = <SeriesPlotLaterBar>[];
+  final laterShapeIndices = <int>[];
+  final hollow = width > ChartMetrics.laterBarMinHollow - _distanceNoise;
+  final laterStroke = width <= 0
+      ? ChartMetrics.bridgeWidth
+      : !hollow
+      ? ChartMetrics.laterBarStroke
+      : geometry.snapWidth(
+          width > ChartMetrics.laterBarThinBelow - _distanceNoise
+              ? ChartMetrics.laterBarStroke
+              : ChartMetrics.laterBarStrokeThin,
+        );
   // A value that is not a finite number is no value: no bar, no day for the
   // cursor.
   for (var i = from; i < to; i++) {
@@ -269,19 +304,19 @@ SeriesPlotBars _barsOf(
       final y = geometry.yOf(value);
       final top = value > 0 ? math.min(y, zeroY) : zeroY;
       final bottom = value > 0 ? zeroY : math.max(y, zeroY);
-      final left = geometry.snap(
-        geometry.xOf(data.days[i]) -
-            group / 2 +
-            place * (width + ChartMetrics.barInnerGap),
+      final left = geometry._barLeftOf(
+        data.days[i],
+        place,
+        width: width,
+        group: group,
       );
       final right = left + width;
+      final radius = math.min(
+        ChartMetrics.barCornerRadius,
+        math.min(width / 2, bottom - top),
+      );
       if (i < data.laterFrom) {
-        final corner = Radius.circular(
-          math.min(
-            ChartMetrics.barCornerRadius,
-            math.min(width / 2, bottom - top),
-          ),
-        );
+        final corner = Radius.circular(radius);
         final above = value > 0 ? corner : Radius.zero;
         final below = value > 0 ? Radius.zero : corner;
         final shape = RRect.fromLTRBAndCorners(
@@ -298,7 +333,32 @@ SeriesPlotBars _barsOf(
         shapes.add(shape);
         shapeIndices.add(i);
       } else {
-        _laterBar(later, left, value > 0 ? top : bottom, right, zeroY);
+        final far = value > 0 ? top : bottom;
+        if (hollow) {
+          final outline = _laterOutline(
+            left,
+            far,
+            right,
+            zeroY,
+            radius: radius,
+            stroke: laterStroke,
+          );
+          later.addPath(outline, Offset.zero);
+          laterShapes.add((outline: outline, height: bottom - top));
+          laterShapeIndices.add(i);
+        } else {
+          // From the far end, so that a whole dash stands at the value.
+          final x = left + width / 2;
+          _dash(
+            later,
+            x,
+            far,
+            x,
+            zeroY,
+            ChartMetrics.bridgeDash,
+            ChartMetrics.bridgeDashGap,
+          );
+        }
         laterRects.addAll([left, top, right, bottom]);
       }
     }
@@ -322,6 +382,7 @@ SeriesPlotBars _barsOf(
   }
 
   final dense = width <= 0;
+  final stroked = dense && !filled;
   return SeriesPlotBars._(
     series: series,
     goal: goalPath,
@@ -331,56 +392,62 @@ SeriesPlotBars _barsOf(
     days: Int32List.fromList(days),
     bars: bars,
     dense: dense,
-    stroked: dense && !filled,
+    stroked: stroked,
     later: later,
+    laterStroke: laterStroke,
     average: averagePath,
     averageVertices: Float32List.fromList(averageVertices),
+    // A dense plot's columns always stand closer than the edge asks for; over
+    // filled bars it would cut them (L90).
+    averageEdged:
+        stroked &&
+        geometry.average &&
+        _swingsWide(geometry, data, [
+          for (var i = from; i < math.min(to, data.laterFrom); i++)
+            if (data.values[i].isFinite) i,
+        ], several: true),
     levels: levels.dashes,
     levelDots: levels.dots,
     levelYs: levels.ys,
     shapes: shapes,
     shapeIndices: Int32List.fromList(shapeIndices),
+    laterShapes: laterShapes,
+    laterShapeIndices: Int32List.fromList(laterShapeIndices),
     laterRects: Float32List.fromList(laterRects),
     vertices: Float32List.fromList(vertices),
     laterVertices: Float32List.fromList(laterVertices),
   );
 }
 
-/// A later bar's dashed outline (L63), from the baseline to its [far] end
-/// on either side of it: inset by half the stroke so its outer edge is the
-/// bar's, no edge on the baseline — which closes it — and the dash phase
-/// starting there at the leading side. Narrower than
-/// [ChartMetrics.laterBarMinHollow], one dashed stroke along its centre.
-void _laterBar(Path into, double left, double far, double right, double zeroY) {
-  const half = ChartMetrics.laterBarStroke / 2;
-  if (right - left < ChartMetrics.laterBarMinHollow) {
-    final x = left + (right - left) / 2;
-    _dashAlong(
-      into,
-      [x, zeroY, x, far],
-      ChartMetrics.bridgeDash,
-      ChartMetrics.bridgeDashGap,
-    );
-    return;
-  }
-  final inner = far <= zeroY
-      ? math.min(far + half, zeroY)
-      : math.max(far - half, zeroY);
-  _dashAlong(
-    into,
-    [
-      left + half,
-      zeroY,
-      left + half,
-      inner,
-      right - half,
-      inner,
-      right - half,
-      zeroY,
-    ],
-    ChartMetrics.bridgeDash,
-    ChartMetrics.bridgeDashGap,
-  );
+/// A hollow later bar's outline (L115), from the baseline to its [far] end on
+/// either side of it and back: the middle of a [stroke] whose outer edge is the
+/// bar's, its far corners of [radius] too, and no edge on the baseline, which
+/// closes it.
+Path _laterOutline(
+  double left,
+  double far,
+  double right,
+  double zeroY, {
+  required double radius,
+  required double stroke,
+}) {
+  final half = stroke / 2;
+  final up = far <= zeroY;
+  final inner = up ? math.min(far + half, zeroY) : math.max(far - half, zeroY);
+  final turn = math.max(0.0, math.min(radius - half, (inner - zeroY).abs()));
+  final side = up ? inner + turn : inner - turn;
+  final corner = Radius.circular(turn);
+  return Path()
+    ..moveTo(left + half, zeroY)
+    ..lineTo(left + half, side)
+    ..arcToPoint(
+      Offset(left + half + turn, inner),
+      radius: corner,
+      clockwise: up,
+    )
+    ..lineTo(right - half - turn, inner)
+    ..arcToPoint(Offset(right - half, side), radius: corner, clockwise: up)
+    ..lineTo(right - half, zeroY);
 }
 
 /// The dense form (DD, L67): per plot column — one logical pixel — the
@@ -565,6 +632,25 @@ void _averageOf(
     }
     runStart = p;
   }
+}
+
+/// Whether the measured days of [data] at [indices] stand on average farther
+/// from their trend than its stroke with an edge is wide (L111): nearer, the
+/// edge would hide the values the line lies on.
+bool _swingsWide(
+  SeriesPlotGeometry geometry,
+  ChartSeriesData data,
+  List<int> indices, {
+  required bool several,
+}) {
+  var sum = 0.0;
+  var count = 0;
+  for (final i in indices) {
+    if (!data.average[i].isFinite) continue;
+    sum += (geometry.yOf(data.values[i]) - geometry.yOf(data.average[i])).abs();
+    count++;
+  }
+  return sum > count * SeriesPlotGeometry.edgedTrendWidth(several: several);
 }
 
 /// [day]'s bucket counted from the epoch's: the day itself, its week (a

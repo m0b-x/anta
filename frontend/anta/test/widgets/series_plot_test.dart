@@ -916,9 +916,9 @@ void main() {
       }
     });
 
-    testWidgets('where no measured bar stands, a later one or a zero or the '
-        'dense forms, the cursor is the tint, the hairline and the dot on the '
-        'value; beside a bar that is read it is not (L106)', (tester) async {
+    testWidgets('where no bar stands, a zero or the dense forms, the cursor is '
+        'the tint, the hairline and the dot on the value; beside a bar that is '
+        'read it is not (L106)', (tester) async {
       phone(tester);
       List<Symbol> callsOn(SeriesPlotRobot robot, int day) {
         cursor.value = day;
@@ -936,7 +936,7 @@ void main() {
         for (final arguments in canvas.arguments) {
           if (arguments case [final Offset at, final double _, Paint _]) {
             final data = painter.geometry.marks.first.series.data;
-            expect(at.dx, painter.geometry.xOf(day));
+            expect(at.dx, painter.geometry.markXOf(0, day));
             expect(
               at.dy,
               painter.geometry.yOf(data.values[data.days.indexOf(day)]),
@@ -957,7 +957,11 @@ void main() {
       ]);
       expect(callsOn(robot, months[0]), [#drawRRect, #drawRRect]);
       expect(callsOn(robot, months[1]), fallback, reason: 'a zero');
-      expect(callsOn(robot, months[3]), fallback, reason: 'a later bar');
+      expect(callsOn(robot, months[3]), [
+        #drawRRect,
+        #drawPath,
+        #drawPath,
+      ], reason: 'a later bar');
 
       robot = await pumpBars(tester, [
         weeks([5, 0, 4, 6]),
@@ -984,6 +988,124 @@ void main() {
           for (var slot = 0; slot < 2 * count; slot++) #drawCircle,
         ]);
       }
+    });
+
+    testWidgets(
+      'a later bar that is read fills half-way with the strong ink in '
+      'its outline drawn again, with no hairline and no dot (L116)',
+      (tester) async {
+        phone(tester);
+        final robot = await pumpBars(tester, [
+          monthly(laterFrom: 10),
+          monthly(slot: 1, laterFrom: 10),
+        ]);
+        cursor.value = months[11];
+        final painter = cursorPainterOf(robot);
+        final SeriesCursorPainter(:geometry, :inks) = painter;
+        final canvas = _RecordingCanvas();
+        painter.paint(canvas, geometry.size);
+        expect(canvas.calls, [
+          #drawRRect,
+          for (var call = 0; call < 4; call++) #drawPath,
+        ]);
+        for (final (at, slot) in [(1, 1), (3, 0)]) {
+          final bars = geometry.marks[slot] as SeriesPlotBars;
+          final outline = bars.laterBarOn(months[11])!.outline;
+          final [fill, stroke] = canvas.paints.sublist(at, at + 2);
+          for (final call in [at, at + 1]) {
+            expect(canvas.arguments[call].first, same(outline));
+          }
+          expect(fill.style, PaintingStyle.fill);
+          expect(
+            fill.color,
+            isSameColorAs(inks.strongOf(slot).withValues(alpha: 0.5)),
+          );
+          expect(stroke.style, PaintingStyle.stroke);
+          expect(stroke.strokeWidth, bars.laterStroke);
+          expect(stroke.color, isSameColorAs(inks.strongOf(slot)));
+        }
+        final again = _RecordingCanvas();
+        painter.paint(again, geometry.size);
+        for (final (at, paint) in canvas.paints.indexed) {
+          expect(again.paints[at], same(paint));
+        }
+      },
+    );
+
+    testWidgets('where the dots stay each stands on its own bar\'s middle, the '
+        'hairline between them: later bars under 3 wide, bars under 3 high '
+        '(L116)', (tester) async {
+      phone(tester);
+      Future<void> expectOwn(
+        SeriesPlotRobot robot,
+        int day, {
+        required bool later,
+      }) async {
+        cursor.value = day;
+        final painter = cursorPainterOf(robot);
+        final geometry = painter.geometry;
+        final canvas = _RecordingCanvas();
+        painter.paint(canvas, geometry.size);
+        final hairline = canvas.arguments.singleWhere(
+          (arguments) => arguments.length == 3 && arguments[1] is Offset,
+        );
+        expect(
+          (hairline.first! as Offset).dx,
+          geometry.snap(geometry.xOf(day)),
+        );
+        final dots = [
+          for (final arguments in canvas.arguments)
+            if (arguments case [final Offset at, final double _, Paint _])
+              at.dx,
+        ];
+        final own = [
+          for (final marks in geometry.marks.cast<SeriesPlotBars>())
+            if (later)
+              () {
+                final rects = marks.laterRects;
+                final from = rects.length - 4;
+                return (rects[from] + rects[from + 2]) / 2;
+              }()
+            else
+              marks.barOn(day)!.center.dx,
+        ];
+        // Two circles a mark, the last series first.
+        expect(dots, [
+          for (final x in own.reversed) ...[closeTo(x, 1e-3), closeTo(x, 1e-3)],
+        ]);
+        expect(own.toSet(), hasLength(own.length));
+      }
+
+      final weeks = [for (var d = 39; d >= 0; d--) dayOf(2026, 12, 7) - 7 * d];
+      var robot = await pumpBars(
+        tester,
+        [
+          for (final slot in [0, 2])
+            SeriesPlotSeries(
+              data: chartSeriesOf(weeks, [
+                for (final _ in weeks) 5.0,
+              ], laterFrom: weeks.length - 2),
+              slot: slot,
+            ),
+        ],
+        startDay: weeks.first,
+        endDay: weeks.last + 6,
+        bucket: ChartBucket.week,
+      );
+      expect(
+        (plotPainter(robot).geometry.marks.first as SeriesPlotBars).dense,
+        isFalse,
+      );
+      await expectOwn(robot, weeks.last, later: true);
+
+      robot = await pumpBars(tester, [
+        for (final slot in [0, 2])
+          SeriesPlotSeries(
+            data: chartSeriesOf(months.sublist(0, 2), [1, 1200]),
+            slot: slot,
+          ),
+      ]);
+      await expectOwn(robot, months[0], later: false);
     });
 
     testWidgets(
@@ -1304,8 +1426,10 @@ void main() {
     );
 
     testWidgets('paint draws at most four calls a series and two more for its '
-        'flat lines, with paints made before it and nothing in the ground: no '
-        'line cuts a bar (L90)', (tester) async {
+        'flat lines, with paints made before it and nothing in the ground but '
+        'the edge of a trend over strokes: no line cuts a bar (L90, L111)', (
+      tester,
+    ) async {
       phone(tester);
       final daily = weightYear();
       // The average and the low brought down the bars: on an axis from zero
@@ -1382,16 +1506,25 @@ void main() {
         for (final marks in plot.geometry.marks) {
           expect(callsOf(marks.levels), 1, reason: name);
         }
-        // The grid and the baseline, then six a series at most.
+        // The grid and the baseline, then six a series at most, and the edge.
+        final each = plot.geometry.filled ? 6 : 7;
         expect(
           first.calls.length,
-          lessThanOrEqualTo(2 + 6 * series.length),
+          lessThanOrEqualTo(2 + each * series.length),
           reason: name,
         );
-        for (final paint in first.paints) {
+        for (final [path, paint as Paint, ...] in first.arguments.where(
+          (arguments) => arguments.first is Path,
+        )) {
+          if (paint.color.toARGB32() != plot.inks.ground.toARGB32()) continue;
           expect(
-            paint.color,
-            isNot(isSameColorAs(plot.inks.ground)),
+            plot.geometry.marks.any(
+              (marks) =>
+                  !marks.filled &&
+                  marks.averageEdged &&
+                  identical(marks.average, path),
+            ),
+            isTrue,
             reason: name,
           );
         }
@@ -1428,7 +1561,9 @@ void main() {
           }
           expect(
             paintsOf(marks.average),
-            hasLength(marks.hasAverage ? 1 : 0),
+            hasLength(
+              (marks.hasAverage ? 1 : 0) + (marks.averageEdged ? 1 : 0),
+            ),
             reason: name,
           );
         }
@@ -2629,6 +2764,112 @@ void main() {
       },
     );
 
+    testWidgets(
+      'twelve lines on bars: every label stands, a line apart and in '
+      'the lines\' order, over the date row, at every text scale (L112, L113)',
+      (tester) async {
+        phone(tester);
+        const lines = [92.7, 94.5, 60.0, 30.0, 12.0, 75.0];
+        for (final locale in ['en', 'de', 'ro']) {
+          for (final scale in [1.0, 1.3, 2.0]) {
+            late SeriesPlotRobot robot;
+            final errors = await layoutErrorsDuring(() async {
+              robot = await pumpMonth(
+                tester,
+                [lined(goal: 92)],
+                textScale: scale,
+                locale: Locale(locale),
+                kind: ChartKind.bar,
+                references: [
+                  for (final value in lines) SeriesPlotReference(value: value),
+                ],
+              );
+            });
+            final reason = '$locale at $scale';
+            expect(errors, isEmpty, reason: reason);
+            final words = chartWords(locale);
+            final labels = column(robot);
+            final order = [
+              words.value(94.5),
+              '${words.high} ${words.value(93.5)}',
+              '${words.median} ${words.value(93.1)}',
+              '${words.average} ${words.value(93.1)}',
+              words.value(92.7),
+              '${words.low} ${words.value(92.5)}',
+              '92',
+              '75',
+              '60',
+              '30',
+              '12',
+              '0',
+            ];
+            expect(labels.keys, containsAll(order), reason: reason);
+            final centres = [for (final text in order) labels[text]!.center.dy];
+            for (var at = 1; at < centres.length; at++) {
+              expect(
+                centres[at] - centres[at - 1],
+                greaterThanOrEqualTo(204 / 11.5 - 0.01),
+                reason: '$reason, ${order[at]}',
+              );
+            }
+            expect(
+              labels[order.last]!.bottom,
+              lessThanOrEqualTo(tester.getRect(robot.plot).top + 204 + 0.01),
+              reason: reason,
+            );
+          }
+        }
+      },
+    );
+
+    testWidgets('past nine lines the column\'s text shrinks to fit, the date '
+        'row\'s and an out-of-reach goal\'s there do not (L112)', (
+      tester,
+    ) async {
+      phone(tester);
+      for (final (references, scale) in [
+        (3, 1.3),
+        (4, 1.3),
+        (5, 204 / 18 / 9.5),
+        (6, 204 / 18 / 10.5),
+      ]) {
+        final robot = await pumpMonth(
+          tester,
+          [lined(goal: 9000)],
+          textScale: 2,
+          kind: ChartKind.bar,
+          references: [
+            for (var at = 0; at < references; at++)
+              SeriesPlotReference(value: 10.5 + 11 * at),
+          ],
+        );
+        double scaleOf(Finder text) =>
+            tester.widget<Text>(text).textScaler!.scale(13) / 13;
+        for (final text in ['0', '10.5', 'Low 92.5']) {
+          expect(
+            // A reference line's number stands in the key too, after this one.
+            scaleOf(find.text(text).first),
+            closeTo(scale, 1e-9),
+            reason: '$text, $references',
+          );
+        }
+        expect(
+          tester.getSize(find.text('0')).height,
+          closeTo(18 * scale, 0.01),
+        );
+        final goal = find.text('9000');
+        expect(scaleOf(goal), closeTo(1.3, 1e-9));
+        expect(
+          tester.getCenter(goal).dy,
+          greaterThan(robot.plotRect.bottom + 4),
+        );
+        expect(
+          tester.widget<Icon>(find.byIcon(Icons.north_rounded)).size,
+          closeTo(18.2, 1e-9),
+        );
+      }
+    });
+
     testWidgets('where the numbers would take over 0.36 of the card the lines '
         'say their names alone', (tester) async {
       phone(tester);
@@ -2929,8 +3170,8 @@ void main() {
     ];
 
     /// Each path, row of dots and end mark the plot paints, by name, in the
-    /// order it is painted: the days' dots are two rows, their rings first,
-    /// and an end mark is two shapes. With [between] the bridges, the later
+    /// order it is painted: the days' dots are two rows, their rings first, an
+    /// end mark is two shapes and a trend's edge is its path in the ground. With [between] the bridges, the later
     /// line and its rings are named too.
     List<(String, Paint)> strokesOf(
       SeriesPlotRobot robot, {
@@ -2965,7 +3206,10 @@ void main() {
               : identical(path, marks.goal)
               ? 'goal'
               : identical(path, marks.average)
-              ? 'trend'
+              ? (call[1]! as Paint).color.toARGB32() ==
+                        plot.inks.ground.toARGB32()
+                    ? 'edge'
+                    : 'trend'
               : switch (marks) {
                   SeriesPlotLine() =>
                     identical(path, marks.measured)
@@ -3037,6 +3281,7 @@ void main() {
           'end 1',
           'goal 0',
           'values 0',
+          'edge 0',
           'trend 0',
           'end 0',
           'end 0',
@@ -3056,18 +3301,21 @@ void main() {
         ),
         (4, geometry.snapWidth(ChartMetrics.statLineWidth), inks.computedOf(0)),
         (5, ChartMetrics.measuredLineWidth, inks.of(1)),
-        (6, ChartMetrics.trendLineWidthSeveral, inks.trendOf(1)),
+        (6, ChartMetrics.trendLineWidthSeveral, inks.strongOf(1)),
         (9, geometry.snapWidth(ChartMetrics.goalLineWidth), inks.of(0)),
         (10, ChartMetrics.measuredLineWidth, inks.of(0)),
-        (11, ChartMetrics.trendLineWidthSeveral, inks.trendOf(0)),
+        (11, 2.0, inks.ground),
+        (12, ChartMetrics.trendLineWidthSeveral, inks.strongOf(0)),
       ]) {
         expect(strokes[at].$2.strokeWidth, width, reason: '$at');
         expect(strokes[at].$2.color, isSameColorAs(color), reason: '$at');
       }
       expect(strokes[3].$2.strokeCap, StrokeCap.round);
       expect(strokes[4].$2.strokeCap, StrokeCap.butt);
-      expect(strokes[11].$2.strokeCap, StrokeCap.butt);
-      expect(strokes[11].$2.strokeJoin, StrokeJoin.round);
+      for (final at in [11, 12]) {
+        expect(strokes[at].$2.strokeCap, StrokeCap.butt);
+        expect(strokes[at].$2.strokeJoin, StrokeJoin.round);
+      }
     });
 
     testWidgets('the trend lies on the values and under the dots and the end '
@@ -3095,7 +3343,16 @@ void main() {
             );
             expect(
               [for (final (name, _) in strokesOf(robot)) name],
-              ['values 0', 'trend 0', 'dots 0', 'dots 0', 'end 0', 'end 0'],
+              [
+                'values 0',
+                // The axis fits the values, so each year here is a noisy one.
+                if (days == year) 'edge 0',
+                'trend 0',
+                'dots 0',
+                'dots 0',
+                'end 0',
+                'end 0',
+              ],
               reason: 'slot $slot, ${days.length} days, low $low',
             );
           }
@@ -3257,6 +3514,7 @@ void main() {
           'trend 1',
           'goal 0',
           'values 0',
+          'edge 0',
           'trend 0',
           'references',
         ],
@@ -3266,13 +3524,14 @@ void main() {
         (3, inks.computedOf(0)),
         (6, inks.of(0)),
         (7, inks.of(0)),
-        (8, inks.trendOf(0)),
-        (9, inks.referenceOverBars),
+        (8, inks.ground),
+        (9, inks.strongOf(0)),
+        (10, inks.referenceOverBars),
       ]) {
         expect(strokes[at].$2.color, isSameColorAs(color), reason: '$at');
       }
       expect(strokes[7].$2.strokeWidth, ChartMetrics.measuredLineWidth);
-      expect(strokes[8].$2.strokeWidth, ChartMetrics.trendLineWidthSeveral);
+      expect(strokes[9].$2.strokeWidth, ChartMetrics.trendLineWidthSeveral);
     });
 
     testWidgets('over filled bars: every flat line, the reference lines, then '
@@ -3362,43 +3621,65 @@ void main() {
       );
     });
 
-    testWidgets('the trend is one solid stroke everywhere, in the strong ink '
-        'over filled bars and wider over those with air between them '
-        '(L92, L97)', (tester) async {
-      phone(tester);
-      for (final (kind, series, days, width) in [
-        (ChartKind.line, 1, 365, ChartMetrics.trendLineWidth),
-        (ChartKind.line, 2, 30, ChartMetrics.trendLineWidthSeveral),
-        (ChartKind.bar, 1, 365, ChartMetrics.trendLineWidth),
-        (ChartKind.bar, 2, 365, ChartMetrics.trendLineWidthSeveral),
-        (ChartKind.bar, 1, 30, ChartMetrics.trendOverBarsWidth),
-        (ChartKind.bar, 2, 30, ChartMetrics.trendOverBarsWidth),
-      ]) {
-        final robot = await pumpChart(
-          tester,
-          series: two().sublist(0, series),
-          kind: kind,
-          startDay: chartToday - days,
-        );
-        final reason = '${kind.name}, $series over $days';
-        final SeriesPlotPainter(:geometry, :inks) = plotPainter(robot);
-        expect(
-          geometry.filled,
-          kind == ChartKind.bar && !(series == 2 && days == 365),
-          reason: reason,
-        );
-        final paint = [
-          for (final (name, paint) in strokesOf(robot))
-            if (name == 'trend 0') paint,
-        ].single;
-        expect(paint.strokeWidth, width, reason: reason);
-        expect(
-          paint.color,
-          isSameColorAs(geometry.filled ? inks.strongOf(0) : inks.trendOf(0)),
-          reason: reason,
-        );
-      }
-    });
+    testWidgets(
+      'the trend is one solid stroke everywhere, in the strong ink of '
+      'either theme, on an edge of the ground over a noisy year\'s strokes '
+      'and wider over bars with air between them (L97, L110, L111)',
+      (tester) async {
+        phone(tester);
+        var dark = true;
+        for (final (kind, series, days, width, edge) in [
+          (ChartKind.line, 1, 365, 1.5, 3.5),
+          (ChartKind.line, 2, 365, 1.0, 2.0),
+          (ChartKind.line, 2, 30, 1.0, null),
+          (ChartKind.bar, 1, 365, 1.5, null),
+          (ChartKind.bar, 2, 365, 1.0, 2.0),
+          (ChartKind.bar, 1, 30, 2.0, null),
+          (ChartKind.bar, 2, 30, 2.0, null),
+        ].expand((one) => [one, one])) {
+          dark = !dark;
+          final robot = await pumpChart(
+            tester,
+            series: two().sublist(0, series),
+            kind: kind,
+            startDay: chartToday - days,
+            dark: dark,
+          );
+          final reason = '${kind.name}, $series over $days, dark $dark';
+          final SeriesPlotPainter(:geometry, :inks) = plotPainter(robot);
+          expect(
+            geometry.filled,
+            kind == ChartKind.bar && !(series == 2 && days == 365),
+            reason: reason,
+          );
+          final paint = [
+            for (final (name, paint) in strokesOf(robot))
+              if (name == 'trend 0') paint,
+          ].single;
+          expect(paint.strokeWidth, width, reason: reason);
+          expect(
+            paint.color,
+            isSameColorAs(
+              dark ? const Color(0xFFDFD5F0) : const Color(0xFF332B48),
+            ),
+            reason: reason,
+          );
+          expect(paint.color, isSameColorAs(inks.strongOf(0)), reason: reason);
+          final edges = [
+            for (final (name, paint) in strokesOf(robot))
+              if (name == 'edge 0') paint,
+          ];
+          expect(
+            [for (final paint in edges) paint.strokeWidth],
+            [?edge],
+            reason: reason,
+          );
+          for (final paint in edges) {
+            expect(paint.color, isSameColorAs(inks.ground), reason: reason);
+          }
+        }
+      },
+    );
 
     testWidgets('a flat line on the baseline stands over the bars too', (
       tester,
@@ -3717,18 +3998,12 @@ void main() {
         );
         final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
         final inks = SeriesPlotInks.of(scheme);
-        // Only in dark do the two inks differ, so only there is it told.
-        if (dark) expect(inks.strongOf(1), isNot(inks.trendOf(1)));
         final single = series.length == 1;
         expect(marks(tester), hasLength(single ? 1 : 4));
         for (final mark in marks(tester)) {
           expect(
             mark.ink,
-            !single
-                ? scheme.onSurfaceVariant
-                : kind == ChartKind.bar
-                ? inks.strongOf(1)
-                : inks.trendOf(1),
+            single ? inks.strongOf(1) : scheme.onSurfaceVariant,
             reason: '${kind.name}, ${mark.kind}',
           );
         }
@@ -3940,7 +4215,6 @@ void main() {
       Color computed = ink,
       Color strong = ink,
       Color bar = ink,
-      Color trend = ink,
       Color reference = ink,
       Color referenceOverBars = ink,
       Color leader = ink,
@@ -3949,7 +4223,6 @@ void main() {
       computed: [computed],
       strong: [strong],
       bars: [bar],
-      trends: [trend],
       grid: ink,
       ground: ink,
       cursor: ink,
@@ -3965,7 +4238,6 @@ void main() {
       inks(computed: changed),
       inks(strong: changed),
       inks(bar: changed),
-      inks(trend: changed),
       inks(reference: changed),
       inks(referenceOverBars: changed),
       inks(leader: changed),
@@ -3981,20 +4253,19 @@ void main() {
       return (high + 0.05) / (low + 0.05);
     }
 
-    /// Per slot, §2's table: the bar, the strong ink and the trend's on a
-    /// line chart.
+    /// Per slot, §2's table: the bar and the strong ink.
     const table = {
       Brightness.light: [
-        (0xFF836FB5, 0xFF332B48, 0xFF332B48),
-        (0xFFD27318, 0xFF53351E, 0xFF53351E),
-        (0xFFDA5391, 0xFF552B41, 0xFF552B41),
-        (0xFF1F9A9E, 0xFF1E4146, 0xFF1E4146),
+        (0xFF836FB5, 0xFF332B48),
+        (0xFFD27318, 0xFF53351E),
+        (0xFFDA5391, 0xFF552B41),
+        (0xFF1F9A9E, 0xFF1E4146),
       ],
       Brightness.dark: [
-        (0xFF7F739A, 0xFFDFD5F0, 0xFF7F739A),
-        (0xFF9A6B41, 0xFFEBCEBD, 0xFF9A6B41),
-        (0xFFA25880, 0xFFE9C1DA, 0xFFA25880),
-        (0xFF397E82, 0xFFB8D7DF, 0xFF397E82),
+        (0xFF7F739A, 0xFFDFD5F0),
+        (0xFF9A6B41, 0xFFEBCEBD),
+        (0xFFA25880, 0xFFE9C1DA),
+        (0xFF397E82, 0xFFB8D7DF),
       ],
     };
 
@@ -4015,19 +4286,17 @@ void main() {
           }
         }
 
-        for (final (slot, (bar, strong, trend))
-            in table[scheme.brightness]!.indexed) {
+        for (final (slot, (bar, strong)) in table[scheme.brightness]!.indexed) {
           isNear(inks.barOf(slot), bar, 'bar $slot');
           isNear(inks.strongOf(slot), strong, 'strong $slot');
-          isNear(inks.trendOf(slot), trend, 'trend $slot');
         }
         expect(inks.reference, scheme.outline);
         expect(inks.referenceOverBars, scheme.onSurface);
         expect(inks.leader, scheme.outline);
       });
 
-      test('a line over a bar holds 3.1:1 on it, and a bar and a trend 3:1 on '
-          'the card, $name', () {
+      test('a line over a bar holds 3.1:1 on it, a bar 3:1 on the card and the '
+          'trend 10:1 (L110), $name', () {
         final inks = SeriesPlotInks.of(scheme);
         for (var slot = 0; slot < inks.slots.length; slot++) {
           expect(
@@ -4035,10 +4304,13 @@ void main() {
             greaterThanOrEqualTo(ChartMetrics.barInkContrast),
             reason: 'strong on bar $slot',
           );
-          for (final ink in [inks.barOf(slot), inks.trendOf(slot)]) {
+          for (final (ink, least) in [
+            (inks.barOf(slot), 3),
+            (inks.strongOf(slot), 10),
+          ]) {
             expect(
               contrast(ink, scheme.rowGroup),
-              greaterThanOrEqualTo(3),
+              greaterThanOrEqualTo(least),
               reason: '$slot on the card',
             );
           }

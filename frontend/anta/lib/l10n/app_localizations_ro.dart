@@ -4673,9 +4673,6 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
-  String get chartToGoal => 'Până la țintă';
-
-  @override
   String get chartBackToLatest => 'Înapoi la ultima valoare';
 
   @override

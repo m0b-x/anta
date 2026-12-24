@@ -10,10 +10,16 @@ import 'package:material_ui/material_ui.dart';
 /// layout is not touched, and the child's transform says where it is painted,
 /// so a touch reaches what is seen.
 ///
-/// The shift belongs to where the child stands, so it is worked out again
-/// whenever this paints, when the route around it settles, when the list around
-/// it stops or jumps, and when the screen changes: a layer between them may
-/// move the child without painting this.
+/// The shift belongs to where the child stands, and a layer between them may
+/// move the child without painting this. So it is worked out again whenever this
+/// paints, when the nearest route settles — entering, or as one that covered it
+/// leaves — when the nearest list stops or jumps, and when the screen changes.
+///
+/// Nothing else is watched. The child may rest up to half a device pixel off
+/// where it is moved by what paints none of this: a sibling that resizes above
+/// a list item with a repaint boundary of its own, an outer route that slides a
+/// nested `Navigator`, an `AnimatedSlide` above a repaint boundary, a list
+/// whose overscroll stretch falls back to a `Transform`. No plot stands in one.
 class DevicePixelAligned extends StatefulWidget {
   const DevicePixelAligned({super.key, required this.child});
 

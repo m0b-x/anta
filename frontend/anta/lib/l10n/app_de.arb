@@ -2463,7 +2463,6 @@
   "chartKeyTrend": "{count, plural, =1{Trend, {count} Tag} other{Trend, {count} Tage}}",
   "chartReadingTrend": "{date} · Trend {value}",
   "chartToGoalOf": "bis Ziel {goal}",
-  "chartToGoal": "Bis Ziel",
   "chartBackToLatest": "Zurück zum letzten Wert",
   "chartNoneInRange": "Keine Werte in diesem Zeitraum",
   "chartSpokenLatest": "{name}, {range}. Zuletzt {value} am {date}.",

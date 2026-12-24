@@ -69,9 +69,8 @@ class SeriesPlot extends StatefulWidget {
   /// In the chart's order: the first is drawn on top.
   final List<SeriesPlotSeries> series;
 
-  /// The chart's reference lines, in the order they were added: where the
-  /// label column has no room left for every number, the earlier ones' stand
-  /// there and the key has the rest (`polish.md` L95).
+  /// The chart's reference lines, in the order they were added, which breaks a
+  /// tie between two at one number in the label column and in the key.
   final List<SeriesPlotReference> references;
 
   /// The range's first day and its last (§4.5): a preset ends today, All
@@ -298,18 +297,30 @@ class _SeriesPlotState extends State<SeriesPlot> {
     final measured = ambient.merge(caption).merge(bold);
     final measuredGoal = ambient.merge(goalStyle).merge(bold);
     final direction = Directionality.of(context);
-    final lineHeight = scaler.scale(FormMetrics.captionLineHeight);
-    final glyphSize = scaler.scale(ChartMetrics.goalGlyphSize);
-    final glyphBearing =
-        ChartMetrics.goalGlyphBearing * glyphSize / ChartMetrics.goalGlyphSize;
     final inks = SeriesPlotInks.of(scheme);
+    final fit = _currentFit;
 
-    // One layout per distinct text, words in the caption's style before a
-    // number in the goal's: the gutter, the fit pass and the placement pass
-    // read the same widths.
-    final widths = <(String, String), double>{};
-    double measure(String text, [String number = '']) =>
-        widths.putIfAbsent((text, number), () {
+    // Past nine lines the column's text shrinks until each has its label
+    // (L112); the date row under it keeps its size.
+    final lineLabels = seriesPlotLineLabels(widget.kind, widget.series, fit);
+    final columnScaler = lineLabels == 0
+        ? scaler
+        : scaler.clamp(
+            maxScaleFactor: math.min(
+              ChartMetrics.readoutMaxTextScale,
+              (ChartMetrics.plotHeight + ChartMetrics.axisGap) /
+                  (FormMetrics.captionLineHeight * (lineLabels - 0.5)),
+            ),
+          );
+    final lineHeight = scaler.scale(FormMetrics.captionLineHeight);
+    final labelHeight = columnScaler.scale(FormMetrics.captionLineHeight);
+
+    // One layout per distinct text and size, words in the caption's style
+    // before a number in the goal's: the gutter, the fit pass and the placement
+    // pass read the same widths.
+    final widths = <(TextScaler, String, String), double>{};
+    double widthOf(TextScaler scaler, String text, [String number = '']) =>
+        widths.putIfAbsent((scaler, text, number), () {
           final painter = TextPainter(
             text: TextSpan(
               text: text,
@@ -327,8 +338,13 @@ class _SeriesPlotState extends State<SeriesPlot> {
           painter.dispose();
           return width;
         });
+    double glyphOf(TextScaler scaler) =>
+        scaler.scale(ChartMetrics.goalGlyphSize);
+    double bearingOf(TextScaler scaler) =>
+        ChartMetrics.goalGlyphBearing *
+        glyphOf(scaler) /
+        ChartMetrics.goalGlyphSize;
 
-    final fit = _currentFit;
     final message =
         widget.message ??
         (fit.isEmpty && !widget.loading
@@ -365,17 +381,21 @@ class _SeriesPlotState extends State<SeriesPlot> {
     final levelNumbers = <String>[];
     if (!quiet) {
       for (final tick in fit.ticks) {
-        widest = math.max(widest, measure(widget.words.value(tick)));
+        widest = math.max(
+          widest,
+          widthOf(columnScaler, widget.words.value(tick)),
+        );
       }
       for (var i = 0; i < widget.series.length; i++) {
         final goal = widget.series[i].goal;
         final inReach = fit.goals[i] == SeriesGoalPlace.inReach;
         if (goal == null || !inReach && outside == null) continue;
+        final on = inReach ? columnScaler : scaler;
         final labelWidth =
-            glyphSize -
-            glyphBearing +
+            glyphOf(on) -
+            bearingOf(on) +
             ChartMetrics.goalGlyphGap +
-            measure('', widget.words.value(goal));
+            widthOf(on, '', widget.words.value(goal));
         if (inReach) {
           widest = math.max(widest, labelWidth);
         } else {
@@ -386,7 +406,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
         if (fit.references[at] != SeriesGoalPlace.inReach) continue;
         widest = math.max(
           widest,
-          measure('', widget.words.value(reference.value)),
+          widthOf(columnScaler, '', widget.words.value(reference.value)),
         );
       }
       if (single) {
@@ -399,8 +419,11 @@ class _SeriesPlotState extends State<SeriesPlot> {
           levelNumbers.add(number);
           if (!finite) continue;
           final name = _levelName(level.kind);
-          widestNames = math.max(widestNames, measure(name));
-          widestNumbered = math.max(widestNumbered, measure('$name ', number));
+          widestNames = math.max(widestNames, widthOf(columnScaler, name));
+          widestNumbered = math.max(
+            widestNumbered,
+            widthOf(columnScaler, '$name ', number),
+          );
         }
       }
     }
@@ -433,27 +456,32 @@ class _SeriesPlotState extends State<SeriesPlot> {
               : _geometryFor(
                   Size(plotWidth, ChartMetrics.plotHeight),
                   devicePixelRatio,
-                  lineHeight,
+                  labelHeight,
                 );
           final labels = <Widget>[];
           final dates = <Widget>[];
           if (geometry != null) {
-            Widget textOf(String text, TextStyle style) => Text(
-              text,
-              style: style,
-              textScaler: scaler,
-              maxLines: 1,
-              softWrap: false,
-            );
-            Widget goalOf(IconData icon, SeriesPlotSeries series) => _GoalLabel(
+            Widget textOf(TextScaler scaler, String text, TextStyle style) =>
+                Text(
+                  text,
+                  style: style,
+                  textScaler: scaler,
+                  maxLines: 1,
+                  softWrap: false,
+                );
+            Widget goalOf(
+              TextScaler scaler,
+              IconData icon,
+              SeriesPlotSeries series,
+            ) => _GoalLabel(
               icon: icon,
-              size: glyphSize,
+              size: glyphOf(scaler),
               ink: inks.of(series.slot),
-              text: textOf(widget.words.value(series.goal!), goalStyle),
+              text: textOf(scaler, widget.words.value(series.goal!), goalStyle),
             );
             Widget levelOf(int index) {
               final name = _levelName(widget.series.first.levels[index].kind);
-              if (!numbered) return textOf(name, caption);
+              if (!numbered) return textOf(columnScaler, name, caption);
               return Text.rich(
                 TextSpan(
                   text: '$name ',
@@ -465,7 +493,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   ],
                 ),
                 style: caption,
-                textScaler: scaler,
+                textScaler: columnScaler,
                 maxLines: 1,
                 softWrap: false,
               );
@@ -476,22 +504,28 @@ class _SeriesPlotState extends State<SeriesPlot> {
               labels.add(
                 Positioned(
                   left: role == SeriesPlotLabelRole.goal
-                      ? labelLeft - glyphBearing
+                      ? labelLeft - bearingOf(columnScaler)
                       : labelLeft,
-                  top: placedY - lineHeight / 2,
-                  height: lineHeight,
+                  top: placedY - labelHeight / 2,
+                  height: labelHeight,
                   child: switch (role) {
                     SeriesPlotLabelRole.goal => goalOf(
+                      columnScaler,
                       Icons.flag_rounded,
                       widget.series[index],
                     ),
                     SeriesPlotLabelRole.level => levelOf(index),
                     SeriesPlotLabelRole.reference => textOf(
+                      columnScaler,
                       widget.words.value(widget.references[index].value),
                       goalStyle,
                     ),
-                    SeriesPlotLabelRole.zero || SeriesPlotLabelRole.tick =>
-                      textOf(widget.words.value(fit.ticks[index]), caption),
+                    SeriesPlotLabelRole.zero ||
+                    SeriesPlotLabelRole.tick => textOf(
+                      columnScaler,
+                      widget.words.value(fit.ticks[index]),
+                      caption,
+                    ),
                   },
                 ),
               );
@@ -501,7 +535,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
               endDay: widget.endDay,
               width: plotWidth,
               xOf: geometry.xOf,
-              measure: measure,
+              measure: (text) => widthOf(scaler, text),
               month: widget.words.month,
               monthDay: widget.words.monthDay,
               bucket: widget.bucket,
@@ -517,7 +551,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   // hold shrinks the label rather than spill past it.
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: textOf(label.text, caption),
+                    child: textOf(scaler, label.text, caption),
                   ),
                 ),
               );
@@ -525,10 +559,11 @@ class _SeriesPlotState extends State<SeriesPlot> {
             if (outside != null) {
               dates.add(
                 Positioned(
-                  left: labelLeft - glyphBearing,
+                  left: labelLeft - bearingOf(scaler),
                   top: 0,
                   height: lineHeight,
                   child: goalOf(
+                    scaler,
                     outside == SeriesGoalPlace.below
                         ? Icons.south_rounded
                         : Icons.north_rounded,
@@ -605,11 +640,9 @@ class _SeriesPlotState extends State<SeriesPlot> {
                     words: widget.words,
                     // With several series a stroke names a kind alone, so it
                     // takes no series' ink.
-                    trendInk: !single
-                        ? scheme.onSurfaceVariant
-                        : SeriesPlotGeometry.fillsAlone(widget.kind)
+                    trendInk: single
                         ? inks.strongOf(widget.series.first.slot)
-                        : inks.trendOf(widget.series.first.slot),
+                        : scheme.onSurfaceVariant,
                     flatInk: scheme.onSurfaceVariant,
                     references: widget.references,
                     order: keyOrder,

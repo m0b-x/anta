@@ -14,8 +14,8 @@ part 'series_plot_labels.dart';
 part 'series_plot_line.dart';
 
 /// Which figure of the period shown a flat line stands at (§18 EV): each has
-/// its own stroke, [low] and [high] one between them (L93), and where two
-/// strokes would touch the first in this order is drawn.
+/// its own stroke, [low] and [high] one between them (L93), and of two too near
+/// each other the first in this order is drawn (L108).
 enum SeriesPlotLevelKind { mean, median, low, high }
 
 /// A flat line across the plot at a figure of its series (§18 EV). The kit
@@ -98,9 +98,18 @@ List<int> seriesReferenceOrder(List<SeriesPlotReference> references) =>
 enum SeriesGoalPlace { none, inReach, below, above }
 
 /// How far rounding may put a distance in dp off the one meant: days that
-/// stand exactly a limit apart, or two strokes edge to edge, must not fall on
-/// one side of it by the last bit.
+/// stand exactly a limit apart must not fall on one side of it by the last bit.
 const double _distanceNoise = 1e-6;
+
+/// The same for two strokes [ChartMetrics.levelClearGap] apart. Wider, since a
+/// device says its density to a few decimals: four of its pixels are then a
+/// hair under the gap they are meant to be.
+const double _clearGapNoise = 1e-3;
+
+/// Whether [a] and [b] are one number but for what a mean's rounding leaves:
+/// thirty days of 92.1 have a mean of 92.09999999999995.
+bool _sameNumber(double a, double b) =>
+    (a - b).abs() <= math.max(a.abs(), b.abs()) * ChartMetrics.spanNoiseShare;
 
 /// The first index of [days] whose day is [day] or later; `days.length`
 /// when every day is earlier. A range's window is two of these (§4.7 rule 3).
@@ -160,6 +169,7 @@ sealed class SeriesPlotMarks {
     required this.days,
     required this.average,
     required this.averageVertices,
+    required this.averageEdged,
     required this.levels,
     required this.levelDots,
     required List<double> levelYs,
@@ -191,6 +201,10 @@ sealed class SeriesPlotMarks {
   final Path average;
   final Float32List averageVertices;
 
+  /// Whether [average] lies on a thin edge of the card's ground (L111): over a
+  /// mass of noisy days no one ink stands out from the values and the card both.
+  final bool averageEdged;
+
   /// Whether [average] holds anything to draw.
   bool get hasAverage => averageVertices.length >= 4;
 
@@ -204,8 +218,8 @@ sealed class SeriesPlotMarks {
 
   /// Each flat line's y, the centre of its snapped line, in the order of
   /// [SeriesPlotSeries.levels] without those at no finite number. One that
-  /// gives way to a line it would touch has that line's, since it is named
-  /// all the same and its label belongs to the stroke there is.
+  /// gives way has the y of the line that stands for it, since it is named all
+  /// the same and its label belongs to a stroke there is.
   final List<double> levelYs;
 }
 
@@ -366,18 +380,20 @@ final class SeriesPlotGeometry {
     ChartKind.bar => true,
   };
 
-  /// Whether a lone series of [kind] is drawn as filled bars: the ink its trend
-  /// takes, and its mark in the key, which asks before there is a geometry.
-  static bool fillsAlone(ChartKind kind) => switch (kind) {
-    ChartKind.line => false,
-    ChartKind.bar => true,
-  };
-
   /// Whether [kind]'s reference lines stand over its marks, as they must over
   /// the marks of a kind that fills: the builders' [referencesOverMarks], and
   /// the ink of the lines' marks in the key, which is shown before there is a
   /// geometry.
-  static bool referencesOver(ChartKind kind) => fillsAlone(kind);
+  static bool referencesOver(ChartKind kind) => switch (kind) {
+    ChartKind.line => false,
+    ChartKind.bar => true,
+  };
+
+  /// The trend's stroke with its edge on both sides, among [several] series or
+  /// alone: what it hides of the values under it.
+  static double edgedTrendWidth({required bool several}) => several
+      ? ChartMetrics.trendLineWidthSeveral + 2 * ChartMetrics.trendEdgeSeveral
+      : ChartMetrics.trendLineWidth + 2 * ChartMetrics.trendEdge;
 
   double get _innerWidth =>
       size.width - ChartMetrics.plotInsetStart - ChartMetrics.plotInsetEnd;
@@ -580,6 +596,26 @@ final class SeriesPlotGeometry {
     labelPitch: labelPitch,
   );
 
+  /// Where the mark of [day] in the [index]-th of [marks] stands under the
+  /// cursor: the middle of its own bar's place, so no dot stands between two
+  /// bars (L116), and [xOf] where a day has no bar of its own.
+  double markXOf(int index, int day) {
+    final group = barGroupWidth ?? 0;
+    if (group <= 0) return xOf(day);
+    final count = marks.length;
+    final width = (group - (count - 1) * ChartMetrics.barInnerGap) / count;
+    return _barLeftOf(day, index, width: width, group: group) + width / 2;
+  }
+
+  /// The left edge of the [place]-th bar in the group of the bucket that holds
+  /// [day], on a device pixel.
+  double _barLeftOf(
+    int day,
+    int place, {
+    required double width,
+    required double group,
+  }) => snap(xOf(day) - group / 2 + place * (width + ChartMetrics.barInnerGap));
+
   /// The box the cursor tints behind the bars of the bucket that holds [day]
   /// (L106): the group's width and [ChartMetrics.barCursorPad] each side,
   /// [ChartMetrics.barCursorMinWidth] at least, the plot's full height, its
@@ -645,7 +681,7 @@ final class SeriesPlotGeometry {
       if (y != null)
         (
           y: y,
-          order: geometry.yOf(references[at].value),
+          value: references[at].value,
           thickness: geometry.snapWidth(ChartMetrics.referenceLineWidth),
         ),
   ];
@@ -684,11 +720,13 @@ final class SeriesPlotGeometry {
   /// path, the low's and the high's dots in one list — each pair shares an ink
   /// and a width (L93) — and every one's y.
   ///
-  /// Strokes that would touch are drawn once: a flat line gives way to the
-  /// series' goal at [goalY], to a reference line and to one before it in
+  /// Lines too near are drawn once (L108): a flat line gives way to the series'
+  /// goal at [goalY], to a reference line and to one drawn before it in
   /// [SeriesPlotLevelKind]'s order. Two patterns there would close into a
   /// ragged solid line, which reads as a goal, and one beside a goal makes the
-  /// goal look torn. Its y is then the line's that stands for it.
+  /// goal look torn. Its y is then that of the line that stands for it, chosen
+  /// among all there are once every one is drawn, so that the lines and the
+  /// ones that stand for them keep one order and no two leaders cross.
   static ({Path? dashes, Float32List? dots, List<double> ys}) _levelsOf(
     SeriesPlotGeometry geometry,
     SeriesPlotSeries series,
@@ -704,11 +742,11 @@ final class SeriesPlotGeometry {
         final byKind = levels[a].kind.index.compareTo(levels[b].kind.index);
         return byKind != 0 ? byKind : a.compareTo(b);
       });
-    final drawn = <_LevelStroke>[
+    final standing = <_LevelStroke>[
       if ((goalY, series.goal) case (final y?, final goal?))
         (
           y: y,
-          order: geometry.yOf(goal),
+          value: goal,
           thickness: geometry.snapWidth(ChartMetrics.goalLineWidth),
         ),
       ...referenceStrokes,
@@ -716,6 +754,7 @@ final class SeriesPlotGeometry {
 
     final width = geometry.size.width;
     final ys = List<double>.filled(levels.length, 0);
+    final gaveWay = <int>[];
     final dots = <double>[];
     Path? dashes;
     for (final at in ranked) {
@@ -728,13 +767,15 @@ final class SeriesPlotGeometry {
       };
       final line = (
         y: _levelYOf(geometry, value, stroke),
-        order: geometry.yOf(value),
+        value: value,
         thickness: geometry.snapWidth(stroke),
       );
-      final standIn = _touched(line, drawn);
-      ys[at] = (standIn ?? line).y;
-      if (standIn != null) continue;
-      drawn.add(line);
+      if (!standing.every((other) => _clearOf(line, other))) {
+        gaveWay.add(at);
+        continue;
+      }
+      ys[at] = line.y;
+      standing.add(line);
       switch (kind) {
         case SeriesPlotLevelKind.mean:
           dashLevel(dashes ??= Path(), width, line.y, ChartMetrics.meanDashes);
@@ -749,6 +790,9 @@ final class SeriesPlotGeometry {
           dotLevel(dots, width, line.y);
       }
     }
+    for (final at in gaveWay) {
+      ys[at] = _nearestOf(levels[at].value, standing).y;
+    }
     return (
       dashes: dashes,
       dots: dots.isEmpty ? null : Float32List.fromList(dots),
@@ -756,29 +800,31 @@ final class SeriesPlotGeometry {
     );
   }
 
-  /// The one of [drawn] that [line]'s stroke would touch, edge to edge
-  /// included, where a dash hangs on the other as a ragged rim: of several the
-  /// nearest by value, so that lines and the ones that stand for them keep one
-  /// order and no two labels' leaders cross. Null for none.
-  static _LevelStroke? _touched(_LevelStroke line, List<_LevelStroke> drawn) {
-    _LevelStroke? nearest;
-    for (final other in drawn) {
-      final apart = (other.thickness + line.thickness) / 2;
-      if ((other.y - line.y).abs() > apart + _distanceNoise) continue;
-      if (nearest == null ||
-          (other.order - line.order).abs() <
-              (nearest.order - line.order).abs()) {
-        nearest = other;
-      }
-    }
-    return nearest;
-  }
+  /// Whether [ChartMetrics.levelClearGap] of the ground lies between the two
+  /// strokes' edges.
+  static bool _clearOf(_LevelStroke line, _LevelStroke other) =>
+      (other.y - line.y).abs() - (other.thickness + line.thickness) / 2 >=
+      ChartMetrics.levelClearGap - _clearGapNoise;
+
+  /// The one of [standing] nearest to [value], the higher of two as near.
+  static _LevelStroke _nearestOf(double value, List<_LevelStroke> standing) =>
+      standing.reduce((best, other) {
+        final from = (best.value - value).abs();
+        final to = (other.value - value).abs();
+        final noise =
+            math.max(value.abs(), math.max(from, to)) *
+            ChartMetrics.spanNoiseShare;
+        final nearer = (to - from).abs() <= noise
+            ? other.value > best.value
+            : to < from;
+        return nearer ? other : best;
+      });
 }
 
 /// A line across the plot as another is held against it: the centre of its
-/// snapped stroke, that stroke's [thickness], and [order], its y before the
-/// snap, which two widths round differently.
-typedef _LevelStroke = ({double y, double order, double thickness});
+/// snapped stroke, that stroke's [thickness], and the [value] it stands at,
+/// which no snap and no spike in the axis brings level with another's.
+typedef _LevelStroke = ({double y, double value, double thickness});
 
 /// A rounded square mark of [radius] around [centre] (L13), a hair inside
 /// the circle of the same radius so the two shapes read as one size.

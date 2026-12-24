@@ -345,16 +345,20 @@ class _FiveFacts extends StatelessWidget {
   }
 }
 
-/// A series' distance to its goal as the facts say it — "To goal −1", the
-/// word held to the number — or null for a series without a goal.
+/// A series' distance to its goal as the facts say it — "−0.5 to goal 92", the
+/// goal's number said at full text scale as the plot's label is not (L114) — or
+/// null for a series without a goal. The words hold together; the space after
+/// the distance is where a narrow line may break.
 String? _toGoalOf(_ChartView view, int at) {
-  if (view.series[at].goal == null) return null;
+  final goal = view.series[at].goal;
+  if (goal == null) return null;
   final facts = view.facts;
   final distance = facts == null || at >= facts.length
       ? null
       : facts[at].goalDistance;
-  return '${view.l10n.chartToGoal}$_nbsp'
-      '${distance == null ? _noFact : view.words.signed(distance)}';
+  final words = view.l10n.chartToGoalOf(view.words.value(goal));
+  return '${distance == null ? _noFact : view.words.signed(distance)} '
+      '${words.replaceAll(' ', _nbsp)}';
 }
 
 TextStyle _seriesNameStyle(ColorScheme scheme) => TextStyle(
@@ -616,22 +620,22 @@ class _FactTable extends StatelessWidget {
 /// Several series where the table does not fit: per series under its own
 /// hairline, its mark and name over one caption line — "Change … · Low … ·
 /// High … · Average …", the median where the chart draws its line, and the
-/// distance to its goal — that wraps only after a dot.
+/// distance to its goal — that wraps only after a dot, or before the goal's
+/// words.
 class _FactLines extends StatelessWidget {
   const _FactLines({required this.view});
 
   final _ChartView view;
 
-  /// An entry's own spaces hold too ("To goal −1"), so the join's is the
-  /// line's only place to break.
+  /// A fact's own spaces hold too, so its line breaks after a dot alone.
   String _lineOf(int at) => [
     for (final (word, number) in [
       ..._factCells(view, at),
       ?_medianCell(view, at),
     ])
-      '$word$_nbsp$number',
+      '$word$_nbsp$number'.replaceAll(' ', _nbsp),
     ?_toGoalOf(view, at),
-  ].map((entry) => entry.replaceAll(' ', _nbsp)).join(_entryJoin);
+  ].join(_entryJoin);
 
   @override
   Widget build(BuildContext context) {

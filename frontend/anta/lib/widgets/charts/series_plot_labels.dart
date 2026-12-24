@@ -35,14 +35,31 @@ final class SeriesPlotLabel {
 }
 
 /// A label that asks for a place. [y] is its line's, or the one's that stands
-/// for a flat line not drawn; [order] is its own line before the snap to device
-/// pixels, so two lines on one pixel row are named in their values' order.
+/// for a flat line not drawn; [value] is its own line's, so two lines on one
+/// pixel row are named in their values' order.
 typedef _WantedLabel = ({
   SeriesPlotLabelRole role,
   int index,
   double y,
-  double order,
+  double value,
 });
+
+/// How many labels [kind]'s plot of [series] must show, the ticks not among
+/// them: what the column's text is sized by (`polish.md` L112), before there is
+/// a geometry to count them on.
+int seriesPlotLineLabels(
+  ChartKind kind,
+  List<SeriesPlotSeries> series,
+  SeriesAxisFit fit,
+) =>
+    [
+      ...fit.goals,
+      ...fit.references,
+    ].where((place) => place == SeriesGoalPlace.inReach).length +
+    (series.length == 1
+        ? series.single.levels.where((level) => level.value.isFinite).length
+        : 0) +
+    (SeriesPlotGeometry.fitsFromZero(kind) && fit.ticks.contains(0) ? 1 : 0);
 
 /// The plot's label column over [marks] and the lines at [referenceYs], each
 /// label [SeriesPlotGeometry.labelPitch] from the next at least; the leaders
@@ -60,39 +77,27 @@ typedef _WantedLabel = ({
   final wanted = <_WantedLabel>[
     for (final (index, one) in marks.indexed)
       if ((one.goalY, one.series.goal) case (final y?, final goal?))
-        (
-          role: SeriesPlotLabelRole.goal,
-          index: index,
-          y: y,
-          order: geometry.yOf(goal),
-        ),
+        (role: SeriesPlotLabelRole.goal, index: index, y: y, value: goal),
     // Several series' flat lines keep the key: their labels do not fit (L107).
     if (marks.length == 1) ..._levelLabelsOf(geometry, marks.single),
     if (zeroY != null)
       for (final (index, tick) in fit.ticks.indexed)
         if (tick == 0)
-          (
-            role: SeriesPlotLabelRole.zero,
-            index: index,
-            y: zeroY,
-            order: geometry.yOf(0),
-          ),
+          (role: SeriesPlotLabelRole.zero, index: index, y: zeroY, value: 0),
+    for (final (index, y) in referenceYs.indexed)
+      if (y != null)
+        (
+          role: SeriesPlotLabelRole.reference,
+          index: index,
+          y: y,
+          value: references[index].value,
+        ),
   ];
-  for (final (index, y) in referenceYs.indexed) {
-    // One past the plot's height keeps its line, and its number in the key.
-    if (y == null || wanted.length * labelPitch > size.height) continue;
-    wanted.add((
-      role: SeriesPlotLabelRole.reference,
-      index: index,
-      y: y,
-      order: geometry.yOf(references[index].value),
-    ));
-  }
 
   final labels = _placed(wanted, labelPitch, size.height);
   Path? leaders;
-  // Strokes of two widths snap apart by a part of a pixel, which may turn two
-  // lines at one value over: a leader never starts above the one before it.
+  // Strokes of two widths snap apart by a part of a device pixel, which may turn
+  // two lines at one value over: a leader never starts above the one before it.
   var from = 0.0;
   for (final label in labels) {
     from = math.max(from, label.y);
@@ -132,8 +137,7 @@ typedef _WantedLabel = ({
 }
 
 /// The labels of [marks]' flat lines, in [SeriesPlotLevelKind]'s order: one
-/// for each line there is, those that give way to a line they would touch
-/// included.
+/// for each line there is, those that give way to one too near included.
 List<_WantedLabel> _levelLabelsOf(
   SeriesPlotGeometry geometry,
   SeriesPlotMarks marks,
@@ -151,16 +155,16 @@ List<_WantedLabel> _levelLabelsOf(
             role: SeriesPlotLabelRole.level,
             index: index,
             y: marks.levelYs[at],
-            order: geometry.yOf(levels[index].value),
+            value: levels[index].value,
           ),
   ];
 }
 
 /// [wanted] in the column, moved apart by the least total squared distance
-/// that leaves [pitch] between any two and all of them on the plot (L95):
-/// pool-adjacent-violators over each one's y less its rank's pitches. Lines
-/// at one value, or nearer than [ChartMetrics.levelLabelTie], which is only how
-/// a mean of it was rounded, keep the order they were given in.
+/// that leaves [pitch] between any two, the first on the plot and the last above
+/// the date row (L95, L113): pool-adjacent-violators over each one's y less its
+/// rank's pitches. They stand in their values' order, which no snap and no spike
+/// in the axis blurs; those at one number keep the order they were given in.
 List<SeriesPlotLabel> _placed(
   List<_WantedLabel> wanted,
   double pitch,
@@ -168,13 +172,12 @@ List<SeriesPlotLabel> _placed(
 ) {
   final ranked = [for (var at = 0; at < wanted.length; at++) at]
     ..sort((a, b) {
-      final byOrder = wanted[a].order.compareTo(wanted[b].order);
-      return byOrder != 0 ? byOrder : a.compareTo(b);
+      final byValue = wanted[b].value.compareTo(wanted[a].value);
+      return byValue != 0 ? byValue : a.compareTo(b);
     });
   for (var from = 0, to = 1; from < ranked.length; from = to++) {
     while (to < ranked.length &&
-        wanted[ranked[to]].order - wanted[ranked[to - 1]].order <
-            ChartMetrics.levelLabelTie) {
+        _sameNumber(wanted[ranked[to]].value, wanted[ranked[to - 1]].value)) {
       to++;
     }
     ranked.setRange(from, to, ranked.sublist(from, to)..sort());
@@ -189,13 +192,16 @@ List<SeriesPlotLabel> _placed(
     }
     blocks.add(block);
   }
-  final lowest = math.max(0.0, height - (wanted.length - 1) * pitch);
+  final lowest = math.max(
+    0.0,
+    height + ChartMetrics.axisGap - pitch / 2 - (wanted.length - 1) * pitch,
+  );
   final labels = <SeriesPlotLabel>[];
   for (final (:sum, :count) in blocks) {
     final top = (sum / count).clamp(0.0, lowest);
     for (var k = 0; k < count; k++) {
       final rank = labels.length;
-      final (:role, :index, :y, order: _) = wanted[ranked[rank]];
+      final (:role, :index, :y, value: _) = wanted[ranked[rank]];
       labels.add(
         SeriesPlotLabel._(
           role: role,

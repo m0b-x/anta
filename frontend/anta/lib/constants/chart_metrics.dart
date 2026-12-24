@@ -35,10 +35,6 @@ abstract final class ChartMetrics {
   static const double levelLeaderWidth = 1;
   static const double levelLeaderInset = 2;
 
-  /// Two lines nearer than this stand at one number for their labels' order:
-  /// thirty days of 92.1 have a mean of 92.09999999999995.
-  static const double levelLabelTie = 0.01;
-
   /// The share of the card's content the label column's widest text may take
   /// with the flat lines' numbers in it: past it they say their names alone,
   /// and the facts under the plot give the numbers.
@@ -69,8 +65,8 @@ abstract final class ChartMetrics {
   static const double minDotSpacing = 12;
 
   /// The dashed bridge across a gap: present but quieter than a line, since
-  /// no day stands under it (L4). The later values' line and outlines share
-  /// its dashes.
+  /// no day stands under it (L4). The later values' line and the stroke of a
+  /// later bar too narrow to be hollow share its dashes.
   static const double bridgeWidth = 2;
   static const double bridgeAlpha = 0.55;
   static const double bridgeDash = 3;
@@ -213,8 +209,19 @@ abstract final class ChartMetrics {
   /// line up.
   static const double trendOverBarsWidth = 2;
 
+  /// The card's ground on each side of the trend over a mass of noisy days
+  /// (L111), where no one ink stands out from the bright values and the dark
+  /// card both; thinner among several series, as the line is.
+  static const double trendEdge = 1;
+  static const double trendEdgeSeveral = 0.5;
+
   /// A flat line at a figure of the period shown.
   static const double statLineWidth = 1;
+
+  /// The least ground between a flat line's edge and that of a line drawn
+  /// before it (L108): nearer, dashes hang on a goal as a torn edge and two
+  /// broken lines close into a ragged one, so it is not drawn.
+  static const double levelClearGap = 1.5;
 
   /// The flat lines' strokes, dash and gap in turn: broken, as the chart
   /// worked them out (L93), and long for the average, short for the median,
@@ -271,12 +278,15 @@ abstract final class ChartMetrics {
   /// as a finished one. The corners on the baseline stay square.
   static const double barCornerRadius = 4;
 
-  /// A later bar's dashed outline (L63).
+  /// A later bar's outline, whole and solid (L115); the thin one on a bar under
+  /// [laterBarThinBelow] wide, where the other would leave no hollow to see.
   static const double laterBarStroke = 1.5;
+  static const double laterBarStrokeThin = 1;
+  static const double laterBarThinBelow = 5;
 
   /// Under this width a later bar has no room for a hollow and is one
   /// dashed stroke up its centre.
-  static const double laterBarMinHollow = 5;
+  static const double laterBarMinHollow = 3;
 
   /// The zero line bars stand on, in place of zero's gridline (L61).
   static const double baselineWidth = 1;
@@ -290,6 +300,10 @@ abstract final class ChartMetrics {
   /// How much of the strong ink the tint takes: a soft ground, since the bar
   /// in full strong ink is what says which one is read.
   static const double barCursorTint = 0.10;
+
+  /// How much of it the inside of a later bar takes while it is read (L116):
+  /// changed like every read bar, and still not a measured one.
+  static const double laterReadFill = 0.5;
 
   /// Where no bar read is at least this high, the hairline and the dot of a
   /// line chart mark the value too: a 1 beside a 1200 is a bar nobody sees
@@ -305,7 +319,7 @@ abstract final class ChartMetrics {
   /// The readout's value line at scale 1.0, a 48 dp close button's height.
   static const double readoutValueHeight = 48;
 
-  /// A fact's number and the To goal figure beside the latest value.
+  /// A fact's number and the distance to the goal beside the latest value.
   static const double factValueSize = 17;
   static const double factValueLineHeight = 22;
 
