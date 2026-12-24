@@ -4240,7 +4240,40 @@ class AppLocalizationsRo extends AppLocalizations {
   String get chartNotAvailableYet => 'Încă indisponibilă';
 
   @override
-  String get chartAverage => 'Media pe 7 zile';
+  String get chartLines => 'Linii';
+
+  @override
+  String get chartTrend => 'Tendință';
+
+  @override
+  String get chartTrendHint => 'Netezește urcușurile și coborâșurile';
+
+  @override
+  String get chartTrendByDayOnly => 'Doar la gruparea după zi';
+
+  @override
+  String get chartTrendDays => 'Zile netezite';
+
+  @override
+  String get chartTrendDaysLess => 'Mai puțin netedă';
+
+  @override
+  String get chartTrendDaysMore => 'Mai netedă';
+
+  @override
+  String get chartAverageLineHint => 'Linie dreaptă la medie';
+
+  @override
+  String get chartMedian => 'Mediană';
+
+  @override
+  String get chartMedianLineHint => 'Linie dreaptă la mijlocul valorilor';
+
+  @override
+  String get chartExtremes => 'Minim și maxim';
+
+  @override
+  String get chartExtremesLineHint => 'Linii drepte la minim și maxim';
 
   @override
   String get chartDates => 'Formatul datei';
@@ -4618,8 +4651,20 @@ class AppLocalizationsRo extends AppLocalizations {
   }
 
   @override
-  String chartReadingAverage(String date, String value) {
-    return '$date · media pe 7 zile $value';
+  String chartKeyTrend(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Tendință, $count de zile',
+      few: 'Tendință, $count zile',
+      one: 'Tendință, $count zi',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chartReadingTrend(String date, String value) {
+    return '$date · tendință $value';
   }
 
   @override
@@ -4664,6 +4709,23 @@ class AppLocalizationsRo extends AppLocalizations {
     String average,
   ) {
     return 'Schimbare $change. Minim $low. Maxim $high. Medie $average.';
+  }
+
+  @override
+  String chartSpokenMedian(String median) {
+    return 'Mediană $median.';
+  }
+
+  @override
+  String chartSpokenTrend(String value, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Tendință $value, pe $count de zile.',
+      few: 'Tendință $value, pe $count zile.',
+      one: 'Tendință $value, pe $count zi.',
+    );
+    return '$_temp0';
   }
 
   @override

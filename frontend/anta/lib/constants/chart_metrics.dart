@@ -185,6 +185,18 @@ abstract final class ChartMetrics {
   static const List<double> medianDashes = [12, 3, 2, 3];
   static const List<double> extremesDashes = [2, 3];
 
+  /// A computed line's mark in the key under the dates: wide enough for one
+  /// period and a half of the longest pattern, which shows as a rhythm there
+  /// and not as a dash. It grows with the text up to [readoutMaxTextScale].
+  static const double computedKeyMarkWidth = 32;
+  static const double computedKeyMarkHeight = 12;
+
+  /// The mark's stroke: the plot's 1 dp would be a hair beside a word.
+  static const double computedKeyStroke = 1.5;
+
+  /// Between the two dotted rows of the low and high lines' mark.
+  static const double extremesMarkGap = 6;
+
   // ── Bars and buckets (`docs/note-charts-specs/bars.md`) ────────────────
 
   /// A bucket's bars' share of its slot (L59): the rest is the air that
@@ -241,6 +253,11 @@ abstract final class ChartMetrics {
   /// A fact's number and the To goal figure beside the latest value.
   static const double factValueSize = 17;
   static const double factValueLineHeight = 22;
+
+  /// The number one series' five facts, the median among them, are folded by:
+  /// a weight or a change of three digits. The data's own are not measured,
+  /// so the band has one height whatever the range holds (`lines.md` §7).
+  static const double factMedianTemplate = -888.8;
 
   /// Several series: a series' value in its readout cell.
   static const double multiValueSize = 22;

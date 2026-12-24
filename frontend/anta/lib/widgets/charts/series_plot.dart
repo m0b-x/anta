@@ -3,15 +3,18 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../constants/chart_limits.dart';
 import '../../constants/chart_metrics.dart';
 import '../../constants/form_metrics.dart';
 import '../../constants/row_metrics.dart';
 import '../../constants/semantics_ids.dart';
 import '../../models/saved_chart.dart' show ChartBucket, ChartKind;
+import 'computed_line_sample.dart';
 import 'series_plot_geometry.dart';
 import 'series_plot_painters.dart';
 import 'series_plot_words.dart';
 
+export 'computed_line_sample.dart' show ComputedLineKind;
 export 'series_plot_geometry.dart'
     show
         SeriesPlotLevel,
@@ -34,7 +37,7 @@ TextStyle seriesCaptionStyle(ColorScheme scheme) => TextStyle(
 /// The plot of a chart's series (`docs/note-charts-specs/plot.md`): the
 /// painted plot, the value labels' column and the date row, in a box of
 /// [ChartMetrics.plotHeight] plus one caption line at every text scale; a
-/// chart with [references] has their key under it.
+/// chart with computed lines or [references] has their keys under it.
 ///
 /// A kit that knows nothing of notes (T): it takes [ChartSeriesData]
 /// through [series], the range as two days and the words it shows. The
@@ -56,6 +59,8 @@ class SeriesPlot extends StatefulWidget {
     this.bucket = ChartBucket.day,
     this.weekStart = DateTime.monday,
     this.average = true,
+    this.averageDays = ChartLimits.averageDaysDefault,
+    this.flatLines = const {},
     this.loading = false,
     this.message,
   });
@@ -95,6 +100,16 @@ class SeriesPlot extends StatefulWidget {
   /// own beside the values (§18 ER); a daily chart's only (DB), so it is
   /// drawn under no bucket whatever the chart keeps.
   final bool average;
+
+  /// The days the trend means over, which its key entry names: the chart's
+  /// own, never the data's, since a series without values holds the default.
+  final int averageDays;
+
+  /// The flat lines the chart is defined with, named in the key under the
+  /// dates (`lines.md` L83) — also where [series] holds none of them, while
+  /// loading or over too few values, so the plot keeps one height. The trend
+  /// is [average]'s to name.
+  final Set<ComputedLineKind> flatLines;
 
   /// Data on its way: a spinner in the plot's box and nothing else.
   final bool loading;
@@ -274,6 +289,13 @@ class _SeriesPlotState extends State<SeriesPlot> {
     final quiet = widget.loading || message != null;
     final single = widget.series.length == 1;
     final keyOrder = seriesReferenceOrder(widget.references);
+    final computed = [
+      for (final kind in ComputedLineKind.values)
+        if (kind == ComputedLineKind.trend
+            ? _average
+            : widget.flatLines.contains(kind))
+          kind,
+    ];
 
     // The out-of-reach goal of a lone series stands on the date row (L5);
     // with several the readout and the facts carry it.
@@ -507,8 +529,28 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   child: Stack(clipBehavior: Clip.none, children: dates),
                 ),
               ),
-              if (keyOrder.isNotEmpty) ...[
+              if (computed.isNotEmpty || keyOrder.isNotEmpty)
                 const SizedBox(height: ChartMetrics.referenceKeyGap),
+              if (computed.isNotEmpty)
+                ExcludeSemantics(
+                  child: _ComputedKey(
+                    kinds: computed,
+                    days: widget.averageDays,
+                    words: widget.words,
+                    // With several series a stroke names a kind alone, so it
+                    // takes no series' ink.
+                    ink: single
+                        ? inks.computedOf(widget.series.first.slot)
+                        : scheme.onSurfaceVariant,
+                    bandInk:
+                        (single
+                                ? inks.of(widget.series.first.slot)
+                                : scheme.onSurfaceVariant)
+                            .withValues(alpha: ChartMetrics.trendBandAlpha),
+                    style: caption,
+                  ),
+                ),
+              if (keyOrder.isNotEmpty)
                 ExcludeSemantics(
                   child: _ReferenceKey(
                     references: widget.references,
@@ -522,7 +564,6 @@ class _SeriesPlotState extends State<SeriesPlot> {
                     numberStyle: goalStyle,
                   ),
                 ),
-              ],
             ],
           );
         },
@@ -626,6 +667,70 @@ class _GoalLabel extends StatelessWidget {
         Icon(icon, size: size, color: ink),
         const SizedBox(width: ChartMetrics.goalGlyphGap),
         Text(text, style: style, maxLines: 1, softWrap: false),
+      ],
+    );
+  }
+}
+
+/// The computed lines' names under the date row, each beside a piece of its
+/// stroke (`lines.md` §6). No number stands here: the data would size the key,
+/// and the facts under the plot have them under the same words (L83).
+class _ComputedKey extends StatelessWidget {
+  const _ComputedKey({
+    required this.kinds,
+    required this.days,
+    required this.words,
+    required this.ink,
+    required this.bandInk,
+    required this.style,
+  });
+
+  final List<ComputedLineKind> kinds;
+  final int days;
+  final SeriesPlotWords words;
+  final Color ink;
+  final Color bandInk;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    // The mark's own factor, from a size it is measured at: a scaler need not
+    // be linear.
+    final scale =
+        scaler
+            .clamp(maxScaleFactor: ChartMetrics.readoutMaxTextScale)
+            .scale(FormMetrics.captionSize) /
+        FormMetrics.captionSize;
+    return Wrap(
+      spacing: scaler.scale(ChartMetrics.referenceKeySpacing),
+      children: [
+        for (final kind in kinds)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ComputedLineSample(
+                kind: kind,
+                ink: ink,
+                bandInk: bandInk,
+                scale: scale,
+              ),
+              const SizedBox(width: ChartMetrics.legendMarkGap),
+              Flexible(
+                child: Text(
+                  switch (kind) {
+                    ComputedLineKind.trend => words.trendOver(days),
+                    ComputedLineKind.mean => words.average,
+                    ComputedLineKind.median => words.median,
+                    ComputedLineKind.extremes => words.extremes,
+                  },
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }

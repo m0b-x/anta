@@ -937,7 +937,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                       // (DB, L72); [_average] keeps the choice.
                       FormSwitchRow(
                         glyph: Icons.ssid_chart_rounded,
-                        label: l10n.chartAverage,
+                        label: l10n.chartTrend,
                         value: byDay && _average,
                         identifier: SemanticsIds.chartSetupAverage,
                         onChanged: byDay

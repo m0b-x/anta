@@ -94,7 +94,9 @@ final class ChartData extends Equatable {
 
   /// A chart that read nothing at all — no note to read, or none readable —
   /// with one empty result per series of [chart], so a page still indexes
-  /// its series against [series].
+  /// its series against [series]. The fold is not handed the chart's
+  /// `averageDays`: of no notes it is always the shared empty data, whose days
+  /// are the default, so a word for them reads the chart's own.
   factory ChartData.unread({
     required SavedChart chart,
     required int today,
@@ -108,7 +110,6 @@ final class ChartData extends Equatable {
             notes: const [],
             fold: one.fold,
             today: today,
-            averageDays: chart.averageDays,
           ),
           linesWithoutDate: 0,
           problem: null,

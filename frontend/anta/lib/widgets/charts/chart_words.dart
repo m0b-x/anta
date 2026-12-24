@@ -171,7 +171,11 @@ SeriesPlotWords _buildWords(
     noneInRange: l10n.chartNoneInRange,
     latest: l10n.chartLatest,
     latestOn: l10n.chartLatestOn,
-    readingAverage: l10n.chartReadingAverage,
+    readingTrend: l10n.chartReadingTrend,
+    trendOver: l10n.chartKeyTrend,
+    average: l10n.chartFactAverage,
+    median: l10n.chartMedian,
+    extremes: l10n.chartExtremes,
     toGoalOf: l10n.chartToGoalOf,
     backToLatest: l10n.chartBackToLatest,
   );
@@ -289,6 +293,8 @@ SeriesPlotSpeech chartSpeechOf(
         : (name, value, date) =>
               l10n.chartSpokenLatestBucket(name, spoken, value, date),
     facts: l10n.chartSpokenFacts,
+    median: l10n.chartSpokenMedian,
+    trend: l10n.chartSpokenTrend,
     goal: l10n.chartSpokenGoal,
     empty: (name) => l10n.chartSpokenEmpty(name, spoken),
     onlyLater: (name, count) => l10n.chartSpokenOnlyLater(name, spoken, count),

@@ -618,7 +618,7 @@ final class SeriesPlotGeometry {
     for (final SeriesPlotLevel(:kind, :value) in series.levels) {
       if (!value.isFinite) continue;
       final y = _levelYOf(geometry, value, ChartMetrics.statLineWidth);
-      _dashLevel(path ??= Path(), geometry.size.width, y, switch (kind) {
+      dashLevel(path ??= Path(), geometry.size.width, y, switch (kind) {
         SeriesPlotLevelKind.mean => ChartMetrics.meanDashes,
         SeriesPlotLevelKind.median => ChartMetrics.medianDashes,
         SeriesPlotLevelKind.low ||
@@ -666,12 +666,19 @@ void _dash(
   }
 }
 
-/// [pattern]'s dashes and gaps in turn from x = 0 to [width] at [y], laid out
-/// once into [into] as [_dash]'s are.
-void _dashLevel(Path into, double width, double y, List<double> pattern) {
+/// [pattern]'s dashes and gaps in turn, each [scale] times its length, from
+/// x = 0 to [width] at [y], laid out once into [into] as [_dash]'s are: a flat
+/// line's on the plot and its sample's in the key.
+void dashLevel(
+  Path into,
+  double width,
+  double y,
+  List<double> pattern, {
+  double scale = 1,
+}) {
   var at = 0.0;
   for (var k = 0; at < width; k = (k + 1) % pattern.length) {
-    final end = math.min(at + pattern[k], width);
+    final end = math.min(at + pattern[k] * scale, width);
     if (k.isEven) {
       into
         ..moveTo(at, y)

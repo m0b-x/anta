@@ -387,14 +387,13 @@ class SavedChart extends Equatable {
   /// save or a restore here writes back what a newer build put there (§16
   /// DN): an unknown key, a `later` or a `range` that names a choice this
   /// build does not have, and an `averageDays` outside its bounds.
-  /// [encodePayload] writes them after its own
-  /// keys — a `range` in its own place — and only while the field is still
-  /// at the default this build read it as, so a field edited here is written
-  /// as edited. [NotesChartSource.unread] and [ChartSeries.unread] are the
-  /// same at their level. Under `lines` and `stats` it holds only the
-  /// entries of that list this build does not read (§17 EE, §18 FA), written
-  /// after [lines] and [stats].
-  /// Unmodifiable as decoded; empty for a chart made here.
+  /// [encodePayload] writes them after its own keys — a `range` in its own
+  /// place — and only while the field is still at the default this build read
+  /// it as, so a field edited here is written as edited.
+  /// [NotesChartSource.unread] and [ChartSeries.unread] are the same at their
+  /// level. Under `lines` and `stats` it holds only the entries of that list
+  /// this build does not read (§17 EE, §18 FA), written after [lines] and
+  /// [stats]. Unmodifiable as decoded; empty for a chart made here.
   final Map<String, Object?> unread;
 
   /// False when [SavedChart.fromRow] could not read the stored payload and

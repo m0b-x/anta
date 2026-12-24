@@ -19,20 +19,21 @@ import 'package:anta/widgets/charts/series_readout.dart';
 /// The day the note charts' specs were measured on: Sunday, Dec 13, 2026.
 final int chartToday = chartDayOfDate(DateTime.utc(2026, 12, 13));
 
-/// [days] and [values] as the plot takes them, with the 7-day average the
-/// data path computes (§4.5); from [laterFrom] on, the days are dated after
-/// the day they were read on (record §13).
+/// [days] and [values] as the plot takes them, with the trend over
+/// [averageDays] the data path computes (§4.5, §18 EZ); from [laterFrom] on,
+/// the days are dated after the day they were read on (record §13).
 ChartSeriesData chartSeriesOf(
   List<int> days,
   List<double> values, {
   int? laterFrom,
+  int averageDays = ChartLimits.averageDaysDefault,
 }) {
   final average = Float64List(days.length);
   var from = 0;
   var sum = 0.0;
   for (var i = 0; i < days.length; i++) {
     sum += values[i];
-    while (days[from] < days[i] - (ChartLimits.averageDaysDefault - 1)) {
+    while (days[from] < days[i] - (averageDays - 1)) {
       sum -= values[from++];
     }
     average[i] = sum / (i - from + 1);
@@ -41,6 +42,7 @@ ChartSeriesData chartSeriesOf(
     days: Int32List.fromList(days),
     values: Float64List.fromList(values),
     average: average,
+    averageDays: averageDays,
     laterFrom: laterFrom,
   );
 }
@@ -78,7 +80,8 @@ final class _Walk {
 }
 
 /// A year of daily weigh-ins from 96.2 down to 92.5, with three trips away
-/// (the specs' main golden), the last value 92.5 on [chartToday].
+/// (the specs' main golden), the last value 92.5 on [chartToday]; each day
+/// stands within [swing] of the drift.
 ChartSeriesData weightYear({
   int daysBack = 365,
   List<(int, int)> trips = const [(58, 69), (150, 158), (246, 266)],
@@ -87,6 +90,7 @@ ChartSeriesData weightYear({
   int seed = 7,
   double skip = 0.06,
   double last = 92.5,
+  double swing = 0.45,
 }) {
   final walk = _Walk(seed);
   final days = <int>[];
@@ -95,7 +99,7 @@ ChartSeriesData weightYear({
   for (var i = 0; i <= daysBack; i++) {
     final t = i / daysBack;
     drift = (drift + (walk.next() - 0.5) * 0.12) * 0.97;
-    final noise = (walk.next() + walk.next() - 1) * 0.45;
+    final noise = (walk.next() + walk.next() - 1) * swing;
     final base = from + (to - from) * t + 0.5 * math.sin(t * math.pi * 3);
     final away =
         trips.any((trip) => i >= trip.$1 && i <= trip.$2) || walk.next() < skip;
@@ -113,27 +117,47 @@ ChartSeriesData weightYear({
 SeriesPlotWords chartWords([String locale = 'en']) {
   final number = NumberFormat('0.##', locale);
   String value(double v) => number.format(v);
-  final (latest, average, toGoal, back, none) = switch (locale) {
+  final (latest, trend, toGoal, back, none) = switch (locale) {
     'de' => (
       'Zuletzt',
-      '7-Tage-Schnitt',
+      'Trend',
       'bis Ziel',
       'Zurück zum letzten Wert',
       'Keine Werte in diesem Zeitraum',
     ),
     'ro' => (
       'Ultima',
-      'media pe 7 zile',
+      'tendință',
       'până la ținta',
       'Înapoi la ultima valoare',
       'Nicio valoare în acest interval',
     ),
     _ => (
       'Latest',
-      '7-day average',
+      'trend',
       'to goal',
       'Back to latest',
       'No values in this range',
+    ),
+  };
+  final (trendOver, average, median, extremes) = switch (locale) {
+    'de' => (
+      (int days) => 'Trend, $days Tage',
+      'Schnitt',
+      'Median',
+      'Tief und Hoch',
+    ),
+    'ro' => (
+      (int days) => 'Tendință, $days zile',
+      'Medie',
+      'Mediană',
+      'Minim și maxim',
+    ),
+    _ => (
+      (int days) => 'Trend, $days days',
+      'Average',
+      'Median',
+      'Low and high',
     ),
   };
   return SeriesPlotWords(
@@ -149,7 +173,11 @@ SeriesPlotWords chartWords([String locale = 'en']) {
     noneInRange: none,
     latest: latest,
     latestOn: (date) => '$latest · $date',
-    readingAverage: (date, value) => '$date · $average $value',
+    readingTrend: (date, value) => '$date · $trend $value',
+    trendOver: trendOver,
+    average: average,
+    median: median,
+    extremes: extremes,
     toGoalOf: (goal) => '$toGoal $goal',
     backToLatest: back,
   );
@@ -160,6 +188,8 @@ SeriesPlotSpeech chartSpeech(String range) => SeriesPlotSpeech(
   latest: (name, value, date) => '$name, $range. Latest $value on $date.',
   facts: (change, low, high, average) =>
       'Change $change. Low $low. High $high. Average $average.',
+  median: (median) => 'Median $median.',
+  trend: (value, days) => 'Trend $value, over $days days.',
   goal: (goal, distance) => 'Goal $goal, $distance to go.',
   empty: (name) => '$name, $range. No values.',
   later: (count) => '$count after today',
@@ -177,6 +207,8 @@ Widget chartHarness({
   required int startDay,
   int? endDay,
   bool average = true,
+  int averageDays = ChartLimits.averageDaysDefault,
+  Set<ComputedLineKind> flatLines = const {},
   bool loading = false,
   Widget? message,
   bool dark = false,
@@ -246,6 +278,8 @@ Widget chartHarness({
                         bucket: bucket,
                         weekStart: weekStart,
                         average: average,
+                        averageDays: averageDays,
+                        flatLines: flatLines,
                         loading: loading,
                         message: message,
                       ),

@@ -8,11 +8,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
+import 'package:anta/widgets/charts/computed_line_sample.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
 import 'package:anta/widgets/charts/series_plot_geometry.dart';
 import 'package:anta/widgets/charts/series_plot_painters.dart';
@@ -91,6 +93,8 @@ void main() {
     String semanticsLabel = 'chart',
     int? endDay,
     bool average = true,
+    int averageDays = ChartLimits.averageDaysDefault,
+    Set<ComputedLineKind> flatLines = const {},
     ChartKind kind = ChartKind.line,
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
@@ -103,6 +107,8 @@ void main() {
         startDay: startDay ?? yearStart,
         endDay: endDay,
         average: average,
+        averageDays: averageDays,
+        flatLines: flatLines,
         dark: dark,
         locale: locale,
         textScale: textScale,
@@ -145,7 +151,7 @@ void main() {
         tester,
       ) async {
         phone(tester);
-        final robot = await pumpChart(tester, textScale: scale);
+        final robot = await pumpChart(tester, textScale: scale, average: false);
         expect(tester.getSize(robot.plot).height, closeTo(height, 0.01));
         expect(robot.plotRect.height, closeTo(ChartMetrics.plotHeight, 1e-6));
       });
@@ -155,7 +161,7 @@ void main() {
       tester,
     ) async {
       phone(tester);
-      final robot = await pumpChart(tester, loading: true);
+      final robot = await pumpChart(tester, loading: true, average: false);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(robot.plotLayer, findsNothing);
       expect(tester.getSize(robot.plot).height, 222);
@@ -168,6 +174,7 @@ void main() {
       var edits = 0;
       final robot = await pumpChart(
         tester,
+        average: false,
         message: SeriesPlotMessage(
           title: 'No values yet',
           line: 'Lines with a date and a value show here.',
@@ -595,7 +602,11 @@ void main() {
           noneInRange: base.noneInRange,
           latest: base.latest,
           latestOn: base.latestOn,
-          readingAverage: base.readingAverage,
+          readingTrend: base.readingTrend,
+          trendOver: base.trendOver,
+          average: base.average,
+          median: base.median,
+          extremes: base.extremes,
           toGoalOf: base.toGoalOf,
           backToLatest: base.backToLatest,
         );
@@ -1207,7 +1218,7 @@ void main() {
         find.descendant(
           of: robot.readout,
           matching: find.textContaining(
-            '${chartWords().date(day)} \u00B7 7-day average ',
+            '${chartWords().date(day)} \u00B7 trend ',
           ),
         ),
         findsOneWidget,
@@ -1225,7 +1236,7 @@ void main() {
       expect(find.text('−2.5'), findsOneWidget);
     });
 
-    testWidgets('a later day reads its date and value, never an average; at '
+    testWidgets('a later day reads its date and value, never a trend; at '
         'rest the latest measured value stays (CL, CI)', (tester) async {
       phone(tester);
       final later = SeriesPlotSeries(
@@ -1263,7 +1274,7 @@ void main() {
       expect(
         find.descendant(
           of: robot.readout,
-          matching: find.textContaining('$date \u00B7 7-day average'),
+          matching: find.textContaining('$date \u00B7 trend'),
         ),
         findsNothing,
       );
@@ -1275,12 +1286,46 @@ void main() {
         find.descendant(
           of: robot.readout,
           matching: find.textContaining(
-            '${chartWords().date(chartToday)} \u00B7 7-day average ',
+            '${chartWords().date(chartToday)} \u00B7 trend ',
           ),
         ),
         findsOneWidget,
-        reason: 'a measured day keeps its average',
+        reason: 'a measured day keeps its trend',
       );
+    });
+
+    testWidgets('the trend is rounded by every day it means over, not by the '
+        'last week\'s (L12, §18 EZ)', (tester) async {
+      phone(tester);
+      // The one value of two decimals lies ten days back: inside a trend of
+      // fourteen days, outside one of seven.
+      ChartSeriesData over(int days) => chartSeriesOf(
+        [for (var i = 13; i >= 0; i--) chartToday - i],
+        [for (var i = 13; i >= 0; i--) i == 10 ? 90.25 : 92.5],
+        averageDays: days,
+      );
+      for (final (days, trend) in [(14, '92.34'), (7, '92.5')]) {
+        final robot = await pumpChart(
+          tester,
+          series: [SeriesPlotSeries(data: over(days), name: 'Weight')],
+          startDay: chartToday - 13,
+          averageDays: days,
+        );
+        cursor.value = chartToday - 1;
+        await tester.pump();
+        cursor.value = chartToday;
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: robot.readout,
+            matching: find.text('Dec 13, 2026 \u00B7 trend $trend'),
+          ),
+          findsWidgets,
+          reason: '$days days',
+        );
+        cursor.value = null;
+        await tester.pump();
+      }
     });
 
     testWidgets('only later values: "—" at rest with a blank caption, and the '
@@ -1639,6 +1684,7 @@ void main() {
           series: [weight, chest()],
           locale: const Locale('de'),
           textScale: 2,
+          average: false,
           references: const [
             SeriesPlotReference(value: 95.25, name: 'Ausgangsgewicht'),
             SeriesPlotReference(value: 93, name: 'Zwischenziel im Frühjahr'),
@@ -1675,6 +1721,7 @@ void main() {
       phone(tester);
       final robot = await pumpChart(
         tester,
+        average: false,
         references: const [
           SeriesPlotReference(value: 20, name: 'Low'),
           start,
@@ -1704,6 +1751,7 @@ void main() {
         final robot = await pumpChart(
           tester,
           textScale: scale,
+          average: false,
           references: const [start, SeriesPlotReference(value: 93)],
         );
         final reason = '$scale';
@@ -1764,6 +1812,7 @@ void main() {
       final robot = await pumpChart(
         tester,
         textScale: 2,
+        average: false,
         references: [SeriesPlotReference(value: 95.25, name: name)],
       );
       final [cut, number] = key(robot, scale: 2);
@@ -1838,11 +1887,16 @@ void main() {
     testWidgets('a line that moves builds a new axis and lets go of the read '
         'day; a new name keeps both', (tester) async {
       phone(tester);
-      final robot = await pumpChart(tester, references: const [start]);
+      final robot = await pumpChart(
+        tester,
+        average: false,
+        references: const [start],
+      );
       final geometry = plotPainter(robot).geometry;
       cursor.value = chartToday - 40;
       await pumpChart(
         tester,
+        average: false,
         references: const [SeriesPlotReference(value: 95, name: 'Limit')],
       );
       expect(plotPainter(robot).geometry, same(geometry));
@@ -1851,6 +1905,7 @@ void main() {
 
       await pumpChart(
         tester,
+        average: false,
         references: const [SeriesPlotReference(value: 94, name: 'Limit')],
       );
       expect(plotPainter(robot).geometry, isNot(same(geometry)));
@@ -2017,7 +2072,7 @@ void main() {
     testWidgets('a value that is not finite is not in the key, and a chart '
         'with no other line has no key', (tester) async {
       phone(tester);
-      final bare = await pumpChart(tester);
+      final bare = await pumpChart(tester, average: false);
       final height = tester.getSize(bare.plot).height;
       for (final value in [
         double.nan,
@@ -2025,13 +2080,17 @@ void main() {
         double.negativeInfinity,
       ]) {
         final far = SeriesPlotReference(value: value, name: 'Nowhere');
-        final robot = await pumpChart(tester, references: [far, start]);
+        final robot = await pumpChart(
+          tester,
+          average: false,
+          references: [far, start],
+        );
         expect(
           [for (final one in key(robot)) one.text],
           ['Start', '95'],
           reason: '$value',
         );
-        await pumpChart(tester, references: [far]);
+        await pumpChart(tester, average: false, references: [far]);
         expect(key(robot), isEmpty, reason: '$value');
         expect(tester.getSize(robot.plot).height, height, reason: '$value');
       }
@@ -2045,6 +2104,7 @@ void main() {
         robot = await pumpChart(
           tester,
           textScale: 0.85,
+          average: false,
           references: const [start, SeriesPlotReference(value: 200)],
         );
       });
@@ -2317,6 +2377,287 @@ void main() {
     });
   });
 
+  group('the key of the computed lines (lines.md §6)', () {
+    const every = {
+      ComputedLineKind.mean,
+      ComputedLineKind.median,
+      ComputedLineKind.extremes,
+    };
+
+    /// The marks the key draws, in its order.
+    List<ComputedLineSample> marks(WidgetTester tester) => tester
+        .widgetList<ComputedLineSample>(find.byType(ComputedLineSample))
+        .toList();
+
+    /// The key's names, in its order: the one text beside each mark.
+    List<String> names(WidgetTester tester) => [
+      for (final row
+          in find
+              .ancestor(
+                of: find.byType(ComputedLineSample),
+                matching: find.byType(Row),
+              )
+              .evaluate())
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byWidget(row.widget),
+                matching: find.byType(Text),
+              ),
+            )
+            .data!,
+    ];
+
+    testWidgets('an entry per line that is on, the trend first with the '
+        'chart\'s days; none on is no key', (tester) async {
+      phone(tester);
+      await pumpChart(tester, averageDays: 14, flatLines: every);
+      expect(names(tester), [
+        'Trend, 14 days',
+        'Average',
+        'Median',
+        'Low and high',
+      ]);
+      expect([
+        for (final mark in marks(tester)) mark.kind,
+      ], ComputedLineKind.values);
+
+      for (final (kind, name) in [
+        (ComputedLineKind.mean, 'Average'),
+        (ComputedLineKind.median, 'Median'),
+        (ComputedLineKind.extremes, 'Low and high'),
+      ]) {
+        await pumpChart(tester, average: false, flatLines: {kind});
+        expect(names(tester), [name]);
+      }
+
+      final robot = await pumpChart(tester, average: false);
+      expect(find.byType(ComputedLineSample), findsNothing);
+      expect(tester.getSize(robot.plot).height, 222);
+    });
+
+    testWidgets('a weekly chart draws no trend, so names none', (tester) async {
+      phone(tester);
+      await pumpChart(
+        tester,
+        series: [weightNoGoal],
+        bucket: ChartBucket.week,
+        flatLines: every,
+      );
+      expect(names(tester), ['Average', 'Median', 'Low and high']);
+      final robot = await pumpChart(
+        tester,
+        series: [weightNoGoal],
+        bucket: ChartBucket.week,
+      );
+      expect(find.byType(ComputedLineSample), findsNothing);
+      expect(tester.getSize(robot.plot).height, 222);
+    });
+
+    for (final (locale, scale, height) in [
+      ('en', 1.0, 36.0),
+      ('ro', 1.3, 69.0),
+      ('de', 2.0, 144.0),
+    ]) {
+      testWidgets('$locale at $scale on 360: all four are $height high, and '
+          'the plot and its card are as tall loading, under a message, over '
+          'another range and while a day is read', (tester) async {
+        phone(tester);
+        final heights = <(double, double)>{};
+        Future<SeriesPlotRobot> measure({
+          bool average = true,
+          Set<ComputedLineKind> flatLines = every,
+          bool loading = false,
+          Widget? message,
+          int? startDay,
+          List<SeriesPlotSeries>? series,
+        }) => pumpChart(
+          tester,
+          series: series,
+          locale: Locale(locale),
+          textScale: scale,
+          average: average,
+          flatLines: flatLines,
+          loading: loading,
+          message: message,
+          startDay: startDay,
+        );
+        void keep(SeriesPlotRobot robot) => heights.add((
+          tester.getSize(robot.plot).height,
+          tester.getRect(robot.plot).bottom,
+        ));
+
+        final bare = tester
+            .getSize((await measure(average: false, flatLines: const {})).plot)
+            .height;
+        keep(await measure(loading: true));
+        expect(names(tester), hasLength(4));
+        final loaded = await measure();
+        keep(loaded);
+        await loaded.tapAt(0.5);
+        expect(cursor.value, isNotNull);
+        keep(loaded);
+        keep(await measure(startDay: chartToday - 30));
+        keep(await measure(message: const SeriesPlotMessage(title: 'No')));
+        expect(names(tester), hasLength(4));
+        // A window of one value, where no line can be drawn.
+        keep(
+          await measure(
+            startDay: chartToday - 5,
+            series: [
+              SeriesPlotSeries(
+                data: chartSeriesOf(
+                  [chartToday - 90, chartToday - 1],
+                  [92, 93],
+                ),
+                goal: 90,
+              ),
+            ],
+          ),
+        );
+        expect(names(tester), hasLength(4));
+        expect(heights, hasLength(1));
+        expect(
+          heights.first.$1 - bare - ChartMetrics.referenceKeyGap,
+          closeTo(height, 1),
+        );
+      });
+    }
+
+    testWidgets('the reference key follows directly under it, one gap above '
+        'the two', (tester) async {
+      phone(tester);
+      const lines = [SeriesPlotReference(value: 95, name: 'Start')];
+      final robot = await pumpChart(tester, references: lines);
+      final trend = tester.getRect(find.text('Trend, 7 days'));
+      final start = tester.getRect(find.text('Start'));
+      expect(
+        trend.top,
+        closeTo(
+          tester.getRect(robot.plot).top + 222 + ChartMetrics.referenceKeyGap,
+          1e-3,
+        ),
+      );
+      expect(start.top, closeTo(trend.bottom, 1e-3));
+
+      final alone = await pumpChart(tester, average: false, references: lines);
+      expect(
+        tester.getRect(find.text('Start')).top,
+        closeTo(
+          tester.getRect(alone.plot).top + 222 + ChartMetrics.referenceKeyGap,
+          1e-3,
+        ),
+      );
+    });
+
+    testWidgets('one series\' marks wear its computed ink, several\' none\'s; '
+        'they grow with the text to 1.3', (tester) async {
+      phone(tester);
+      final square = SeriesPlotSeries(data: weightYear(), slot: 1);
+      for (final (series, scale, factor) in [
+        ([square], 1.0, 1.0),
+        ([weight, square], 2.0, 1.3),
+      ]) {
+        final robot = await pumpChart(
+          tester,
+          series: series,
+          textScale: scale,
+          flatLines: every,
+        );
+        final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
+        final inks = SeriesPlotInks.of(scheme);
+        final single = series.length == 1;
+        for (final mark in marks(tester)) {
+          expect(
+            mark.ink,
+            single ? inks.computedOf(1) : scheme.onSurfaceVariant,
+          );
+          expect(
+            mark.bandInk,
+            (single ? inks.of(1) : scheme.onSurfaceVariant).withValues(
+              alpha: ChartMetrics.trendBandAlpha,
+            ),
+          );
+        }
+        for (final mark in find.byType(ComputedLineSample).evaluate()) {
+          final size = tester.getSize(find.byWidget(mark.widget));
+          expect(
+            size.width,
+            closeTo(ChartMetrics.computedKeyMarkWidth * factor, 1e-3),
+          );
+          expect(
+            size.height,
+            closeTo(ChartMetrics.computedKeyMarkHeight * factor, 1e-3),
+          );
+        }
+      }
+    });
+
+    testWidgets('a mark is laid out before it is painted: strokes alone, in '
+        'the same paints and paths each time', (tester) async {
+      phone(tester);
+      await pumpChart(tester, flatLines: every);
+      for (final mark in find.byType(ComputedLineSample).evaluate()) {
+        final kind = (mark.widget as ComputedLineSample).kind;
+        final painter = tester
+            .widget<CustomPaint>(
+              find.descendant(
+                of: find.byWidget(mark.widget),
+                matching: find.byType(CustomPaint),
+              ),
+            )
+            .painter!;
+        final first = _RecordingCanvas();
+        final second = _RecordingCanvas();
+        painter.paint(first, const Size(32, 12));
+        painter.paint(second, const Size(32, 12));
+        expect(first.calls.toSet(), {#drawPath}, reason: '$kind');
+        // The trend: its band, its line's ground and its line.
+        expect(
+          first.calls,
+          hasLength(kind == ComputedLineKind.trend ? 3 : 1),
+          reason: '$kind',
+        );
+        for (var i = 0; i < first.arguments.length; i++) {
+          expect(second.arguments[i].first, same(first.arguments[i].first));
+          expect(second.paints[i], same(first.paints[i]));
+        }
+        final path = first.arguments.first.first! as Path;
+        final bounds = path.getBounds();
+        expect(bounds.left, 0, reason: '$kind');
+        expect(
+          bounds.height,
+          kind == ComputedLineKind.extremes ? ChartMetrics.extremesMarkGap : 0,
+          reason: '$kind',
+        );
+        expect(bounds.center.dy, 6, reason: '$kind');
+        final dashes = [
+          for (final metric in path.computeMetrics()) metric.length,
+        ];
+        expect(dashes.take(3), switch (kind) {
+          ComputedLineKind.trend => [32],
+          ComputedLineKind.mean => [12, 12],
+          ComputedLineKind.median => [12, 2, 12],
+          ComputedLineKind.extremes => [2, 2, 2],
+        }, reason: '$kind');
+      }
+    });
+
+    testWidgets('the key is no node: the plot\'s sentence names the lines', (
+      tester,
+    ) async {
+      phone(tester);
+      final handle = tester.ensureSemantics();
+      await pumpChart(tester, flatLines: every);
+      expect(find.text('Median'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Trend|Average|Median|Low')),
+        findsNothing,
+      );
+      handle.dispose();
+    });
+  });
+
   test('inks that differ in the reference lines\' or in the computed ones\' '
       'alone are other inks', () {
     const ink = Color(0xFF101010);
@@ -2401,6 +2742,81 @@ void main() {
         ),
         'Weight, 1 year. Latest 92.5 on Dec 13, 2026. Change −3.5. '
         'Low 92.5. High 96.7. Average 94.5. Goal 90, −2.5 to go.',
+      );
+    });
+
+    test('the lines the chart works out are said after the facts, before the '
+        'goal, where they are drawn (lines.md §11)', () {
+      final drawn = data([300, 13, 3, 2, 1, 0], [96, 95, 93.5, 93, 92.5, 92.5]);
+      String sentence(
+        ChartSeriesData data, {
+        int? trendDays,
+        Set<SeriesPlotLevelKind> on = const {},
+        ChartRange range = ChartRange.m1,
+      }) {
+        final facts = data.factsOver(range, today: chartToday);
+        return seriesPlotSentence(
+          series: [
+            SeriesPlotSeries(
+              data: data,
+              name: 'W',
+              goal: 90,
+              levels: [
+                if (facts.count > 1)
+                  for (final kind in on) SeriesPlotLevel(kind: kind, value: 93),
+              ],
+            ),
+          ],
+          facts: [facts],
+          words: words,
+          speech: chartSpeech('r'),
+          trendDays: trendDays,
+        );
+      }
+
+      const facts =
+          'W, r. Latest 92.5 on Dec 13, 2026. Change −2.5. Low 92.5. '
+          'High 95. Average 93.3. ';
+      const goal = 'Goal 90, −2.5 to go.';
+      expect(sentence(drawn), '$facts$goal');
+      expect(
+        sentence(drawn, on: SeriesPlotLevelKind.values.toSet(), trendDays: 7),
+        '${facts}Median 93. Trend 92.9, over 7 days. $goal',
+      );
+      expect(
+        sentence(
+          drawn,
+          on: {SeriesPlotLevelKind.mean, SeriesPlotLevelKind.low},
+        ),
+        '$facts$goal',
+        reason: 'the facts say those numbers already',
+      );
+      expect(
+        sentence(drawn, trendDays: 7),
+        '${facts}Trend 92.9, over 7 days. $goal',
+      );
+
+      // One value: neither line is drawn, and neither is said.
+      expect(
+        sentence(
+          data([100, 2], [94, 92.5]),
+          on: {SeriesPlotLevelKind.median},
+          trendDays: 7,
+        ),
+        'W, r. Latest 92.5 on Dec 11, 2026. Goal 90, −2.5 to go.',
+      );
+      // Two values a gap parts: a median, and no run for a trend.
+      expect(
+        sentence(
+          data(
+            [for (var i = 30; i > 20; i--) 100 + i, 28, 0],
+            [for (var i = 0; i < 10; i++) 94.0, 93, 92.5],
+          ),
+          on: {SeriesPlotLevelKind.median},
+          trendDays: 7,
+        ),
+        'W, r. Latest 92.5 on Dec 13, 2026. Change −0.5. Low 92.5. High 93. '
+        'Average 92.8. Median 92.8. $goal',
       );
     });
 

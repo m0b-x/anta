@@ -1,10 +1,9 @@
 @Tags(['golden'])
 library;
 
-import 'dart:ui' show Locale, Size;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/charts/charts_bloc.dart';
 import 'package:anta/models/chart_series_data.dart';
@@ -23,13 +22,15 @@ import 'support/golden_matrix.dart';
 /// page with four measurements: the facts' table, or a line per series
 /// where the table does not fit; and a window that runs four weeks past
 /// today, with values written ahead in a round and a square slot
-/// (record §13.2); in one cell, a chart of only values written ahead; and
-/// in two, monthly and weekly bars (§14).
+/// (record §13.2); the year with every computed line on, its key and its
+/// Median fact (`lines.md` §6, §7); in one cell, a chart of only values
+/// written ahead; and in two, monthly and weekly bars (§14).
 void main() {
   late FakeChartBloc chartBloc;
   late FakeChartBloc seriesBloc;
   late FakeChartBloc laterBloc;
   late FakeChartBloc onlyLaterBloc;
+  late FakeChartBloc linedBloc;
   late FakeChartService service;
   late ChartsBloc charts;
   final chart = weightChart();
@@ -59,6 +60,7 @@ void main() {
     kind: ChartKind.bar,
     bucket: ChartBucket.week,
   );
+  final lined = weightChart(id: 'c8').copyWith(stats: ChartStat.values.toSet());
   final weeklyYear = weekly.copyWith(id: 'c7', range: ChartRange.y1);
 
   /// A plan with nothing measured yet: three weeks a day from the day after
@@ -110,6 +112,7 @@ void main() {
     onlyLaterBloc = FakeChartBloc(
       readyOf(onlyLater, chartDataOf([onlyLaterData])),
     );
+    linedBloc = FakeChartBloc(readyOf(lined, chartDataOf([weightYear()])));
     service = FakeChartService([
       chart,
       measurements,
@@ -117,6 +120,7 @@ void main() {
       onlyLater,
       monthly,
       weekly,
+      lined,
     ]);
     charts = ChartsBloc(service: service, resolve: () => service)
       ..add(const ChartsOpened());
@@ -128,6 +132,7 @@ void main() {
     await seriesBloc.close();
     await laterBloc.close();
     await onlyLaterBloc.close();
+    await linedBloc.close();
     await charts.close();
     await service.dispose();
   });
@@ -181,6 +186,40 @@ void main() {
 
       expect(errors, isEmpty);
       await expectGolden('chart_page_series', cell);
+    });
+
+    // The computed lines: named in the key, the median's number a fact of its
+    // own. At 2.0 the page is scrolled to them.
+    testWidgets('chart page with every computed line, ${cell.label}', (
+      tester,
+    ) async {
+      setGoldenSurface(tester, cell);
+      final errors = await layoutErrorsDuring(() async {
+        await tester.pumpWidget(
+          goldenPushedApp(
+            cell,
+            page: ChartPage.forTesting(
+              chart: lined,
+              chartBloc: linedBloc,
+              chartsBloc: charts,
+              flow: FakeChartSetupFlow(),
+              openNote: (_, _) async => true,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        if (cell.textScale == 2.0) {
+          await tester.drag(
+            find.byType(CustomScrollView),
+            const Offset(0, -420),
+          );
+          await tester.pump();
+        }
+      });
+
+      expect(errors, isEmpty);
+      await expectGolden('chart_page_median', cell);
     });
 
     // Values after today: the dashed line from the latest mark, hollow

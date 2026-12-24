@@ -56,6 +56,14 @@ final class _ChartView {
          today: today,
          weekStart: data?.weekStart ?? DateTime.monday,
        ),
+       flatLines = Set.unmodifiable({
+         for (final stat in chart.stats)
+           switch (stat) {
+             ChartStat.mean => ComputedLineKind.mean,
+             ChartStat.median => ComputedLineKind.median,
+             ChartStat.extremes => ComputedLineKind.extremes,
+           },
+       }),
        dayLabel = DateFormat('EEE d', l10n.localeName),
        fullDate = DateFormat.yMMMMEEEEd(l10n.localeName),
        monthLabel = DateFormat.yMMMM(l10n.localeName),
@@ -68,6 +76,10 @@ final class _ChartView {
 
   /// The reference lines of the chart drawn, as [series] is of it.
   final List<SeriesPlotReference> references;
+
+  /// The flat lines the chart is defined with, drawn or not: what the plot's
+  /// key names, so it stands while nothing is read.
+  final Set<ComputedLineKind> flatLines;
   final int startDay;
   final int endDay;
 
@@ -357,6 +369,7 @@ final class _ChartView {
               : chartRangeSpoken(l10n, range),
           bucket: chart.bucket,
         ),
+        trendDays: chart.drawsAverage ? chart.averageDays : null,
         later: [
           for (final (at, one) in shown.indexed)
             math.max(

@@ -17,7 +17,8 @@ import 'support/golden_matrix.dart';
 /// The chart kit in its card (`plot.md` §10): a year of daily weigh-ins with
 /// three trips and a goal, the trend on; its last month, where the days
 /// stand apart as dots; and two series with a day being read. The computed
-/// lines (`lines.md`) have one of a line chart and one of weekly bars. Fixed
+/// lines (`lines.md`), all on and named in the key: a month of one series, a
+/// noisy year whose trend is lifted, a year of four and weekly bars. Fixed
 /// seeds and a fixed today, so nothing reads the clock.
 void main() {
   late ValueNotifier<int?> cursor;
@@ -36,6 +37,13 @@ void main() {
   });
 
   tearDown(() => cursor.dispose());
+
+  /// The flat lines a chart with every one on names in its key.
+  const everyFlat = {
+    ComputedLineKind.mean,
+    ComputedLineKind.median,
+    ComputedLineKind.extremes,
+  };
 
   /// [data]'s flat lines from [startDay] to today, at its figures there, as
   /// the page hands them.
@@ -56,6 +64,7 @@ void main() {
     required List<SeriesPlotSeries> series,
     required ChartRange range,
     int? reading,
+    Set<ComputedLineKind> flatLines = const {},
     List<SeriesPlotReference> references = const [],
   }) async {
     setGoldenSurface(tester, cell);
@@ -65,6 +74,7 @@ void main() {
           series: series,
           cursor: cursor,
           startDay: chartRangeFirstDay(range, chartToday)!,
+          flatLines: flatLines,
           references: references,
           dark: cell.dark,
           locale: cell.locale,
@@ -137,27 +147,81 @@ void main() {
         ],
       );
     });
-  }
 
-  testWidgets('a month with the trend and every flat line, '
-      '${goldenCells.first.label}', (tester) async {
-    await shoot(
-      tester,
-      goldenCells.first,
-      'series_plot_computed',
-      series: [
-        SeriesPlotSeries(
-          data: weight.data,
-          name: 'Weight',
-          levels: levelsOf(
-            weight.data,
-            chartRangeFirstDay(ChartRange.m1, chartToday)!,
+    testWidgets('a month with the trend, every flat line, a goal and a '
+        'reference line, ${cell.label}', (tester) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed',
+        series: [
+          SeriesPlotSeries(
+            data: weight.data,
+            name: 'Weight',
+            goal: 92,
+            levels: levelsOf(
+              weight.data,
+              chartRangeFirstDay(ChartRange.m1, chartToday)!,
+            ),
           ),
-        ),
-      ],
-      range: ChartRange.m1,
-    );
-  });
+        ],
+        range: ChartRange.m1,
+        flatLines: everyFlat,
+        references: const [SeriesPlotReference(value: 94.5, name: 'Start')],
+      );
+    });
+
+    testWidgets('a noisy year with every line on, its trend over the values, '
+        '${cell.label}', (tester) async {
+      final noisy = weightYear(seed: 17, swing: 2.4);
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed_noisy',
+        series: [
+          SeriesPlotSeries(
+            data: noisy,
+            name: 'Weight',
+            levels: levelsOf(
+              noisy,
+              chartRangeFirstDay(ChartRange.y1, chartToday)!,
+            ),
+          ),
+        ],
+        range: ChartRange.y1,
+        flatLines: everyFlat,
+      );
+    });
+
+    testWidgets('a year of four with every line on, ${cell.label}', (
+      tester,
+    ) async {
+      await shoot(
+        tester,
+        cell,
+        'series_plot_computed_four',
+        series: [
+          for (final (slot, (name, data)) in [
+            ('Chest', weightYear(from: 104.5, to: 101.2, last: 101, seed: 11)),
+            ('Waist', weightYear(from: 88.3, to: 83.6, last: 83.5, seed: 23)),
+            ('Hips', weightYear(from: 98.4, to: 95.1, last: 95, seed: 31)),
+            ('Thigh', weightYear(from: 60.2, to: 57.6, last: 57.5, seed: 43)),
+          ].indexed)
+            SeriesPlotSeries(
+              data: data,
+              name: name,
+              slot: slot,
+              levels: levelsOf(
+                data,
+                chartRangeFirstDay(ChartRange.y1, chartToday)!,
+              ),
+            ),
+        ],
+        range: ChartRange.y1,
+        flatLines: everyFlat,
+      );
+    });
+  }
 
   testWidgets('a line below zero throughout, zero on top, '
       '${goldenCells.first.label}', (tester) async {
@@ -236,6 +300,7 @@ void main() {
       ChartBucket bucket = ChartBucket.day,
       bool average = false,
       int? reading,
+      Set<ComputedLineKind> flatLines = const {},
       List<SeriesPlotReference> references = const [],
     }) async {
       setGoldenSurface(tester, cell);
@@ -249,6 +314,7 @@ void main() {
             average: average,
             kind: kind,
             bucket: bucket,
+            flatLines: flatLines,
             references: references,
             dark: cell.dark,
             locale: cell.locale,
@@ -338,28 +404,32 @@ void main() {
       await weeklyBars(tester, wide);
     });
 
-    testWidgets('weekly bars under their flat lines, '
-        '${goldenCells.first.label}', (tester) async {
-      final data = chartSeriesOf(
-        weeks,
-        amounts(weeks.length, low: 10, high: 42),
-      );
-      await shootBars(
+    for (final cell in goldenCells) {
+      testWidgets('weekly bars under their flat lines, ${cell.label}', (
         tester,
-        goldenCells.first,
-        'series_plot_bars_computed',
-        series: [
-          SeriesPlotSeries(
-            data: data,
-            name: 'Run',
-            levels: levelsOf(data, weeksFrom),
-          ),
-        ],
-        startDay: weeksFrom,
-        endDay: chartToday,
-        bucket: ChartBucket.week,
-      );
-    });
+      ) async {
+        final data = chartSeriesOf(
+          weeks,
+          amounts(weeks.length, low: 10, high: 42),
+        );
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_computed',
+          series: [
+            SeriesPlotSeries(
+              data: data,
+              name: 'Run',
+              levels: levelsOf(data, weeksFrom),
+            ),
+          ],
+          startDay: weeksFrom,
+          endDay: chartToday,
+          bucket: ChartBucket.week,
+          flatLines: everyFlat,
+        );
+      });
+    }
 
     for (final cell in goldenCells.where((cell) => cell.size.width == 360)) {
       testWidgets('monthly bars with a goal and two later, ${cell.label}', (
