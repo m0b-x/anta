@@ -547,7 +547,7 @@ void main() {
       expect(bridgesOf(line), 2);
       expect(xsOf(line.dots), contains(closeTo(geometry.xOf(30), 1e-3)));
       expect(
-        xsOf(line.heroVertices),
+        xsOf(line.measuredVertices),
         isNot(contains(closeTo(geometry.xOf(30), 1e-3))),
       );
     });
@@ -569,15 +569,16 @@ void main() {
       expect(pair(5).dots, isEmpty);
       expect(pair(5).measuredVertices.length, 4);
       expect(pair(6).dots.length, 4);
-      expect(pair(6).measuredVertices, isEmpty);
       expect(pair(7).dots.length, 4);
     });
 
-    test('with the average off the line joins them and the dots sit on its '
-        'vertices', () {
-      final line = pair(7, average: false);
-      expect(line.heroVertices.length, 4);
-      expect(line.dots, line.heroVertices);
+    test('the line joins the dots, which sit on its vertices, with the trend '
+        'on and off', () {
+      for (final average in [true, false]) {
+        final line = pair(7, average: average);
+        expect(line.measuredVertices.length, 4, reason: '$average');
+        expect(line.dots, line.measuredVertices, reason: '$average');
+      }
     });
   });
 
@@ -613,9 +614,10 @@ void main() {
           endDay: tenYears.last,
           average: average,
         ).lines.single;
-        expectBound(line.heroVertices);
         expectBound(line.measuredVertices);
-        expect(line.heroVertices.length ~/ 2, lessThan(3650));
+        expectBound(line.averageVertices);
+        expect(line.measuredVertices.length ~/ 2, lessThan(3650));
+        expect(line.hasAverage, average);
         expect(line.dots, isEmpty);
       });
     }
@@ -668,8 +670,8 @@ void main() {
         );
         final line = geometry.lines.single;
         expect(bridgesOf(line), 0);
-        expectBound(line.heroVertices);
         expectBound(line.measuredVertices);
+        expectBound(line.averageVertices);
         expect(
           ysOf(line.measuredVertices),
           contains(closeTo(geometry.yOf(99), 1e-3)),
@@ -694,7 +696,7 @@ void main() {
       expect(s.data.days[end - 1], chartToday);
       expect(end - first, 31);
       final line = geometryOf([s], startDay: from, average: false).lines.single;
-      expect(line.heroVertices.length ~/ 2, 31);
+      expect(line.measuredVertices.length ~/ 2, 31);
     });
 
     test('the lower bound answers the first day at or after', () {
@@ -735,8 +737,8 @@ void main() {
       expect(geometry.fit.ticks.every((t) => t.isFinite), isTrue);
       for (final line in geometry.lines) {
         for (final list in [
-          line.heroVertices,
           line.measuredVertices,
+          line.averageVertices,
           line.dots,
           line.bridgeEnds,
         ]) {
@@ -1201,8 +1203,8 @@ void main() {
       expect(line.laterVertices[0], closeTo(line.latest!.dx, 1e-3));
       expect(line.laterVertices[1], closeTo(line.latest!.dy, 1e-3));
       for (final x in [
-        ...xsOf(line.heroVertices),
         ...xsOf(line.measuredVertices),
+        ...xsOf(line.averageVertices),
         ...xsOf(line.dots),
       ]) {
         expect(x, lessThanOrEqualTo(today + 1e-3));
@@ -1226,7 +1228,9 @@ void main() {
       );
       final line = geometry.lines.single;
       expect(line.latest, isNull);
-      expect(line.heroVertices, isEmpty);
+      expect(line.measuredVertices, isEmpty);
+      expect(line.hasAverage, isFalse);
+      expect(line.lifted, isFalse);
       expect(
         xsOf(line.laterVertices),
         near([geometry.xOf(chartToday + 2), geometry.xOf(chartToday + 6)]),
@@ -1237,8 +1241,8 @@ void main() {
     test('the measured part draws as it does without later values', () {
       final a = around(alone).lines.single;
       final b = around(withLater).lines.single;
-      expect(b.heroVertices, a.heroVertices);
       expect(b.measuredVertices, a.measuredVertices);
+      expect(b.averageVertices, a.averageVertices);
       expect(b.dots, a.dots);
       expect(b.bridgeEnds, a.bridgeEnds);
       expect(b.latest, a.latest);
@@ -1459,6 +1463,392 @@ void main() {
       final geometry = around(withLater);
       expect(geometry.dayNearest(geometry.xOf(chartToday + 9)), chartToday + 9);
       expect(geometry.dayNearest(geometry.xOf(chartToday + 5)), chartToday + 4);
+    });
+  });
+
+  group('the trend (lines.md §3)', () {
+    test('the values are laid out as with it off (ER)', () {
+      // An axis of the test's own, the same for both: the trend joins the
+      // fit, and here only the values' marks are asked about.
+      final series = [
+        SeriesPlotSeries(data: weightYear(), goal: 90),
+        SeriesPlotSeries(
+          data: chartSeriesOf(
+            [chartToday - 9, chartToday - 2, chartToday, chartToday + 6],
+            [93, 92, 94, 95],
+            laterFrom: 3,
+          ),
+          slot: 1,
+        ),
+      ];
+      for (final (kind, days) in [
+        (ChartKind.line, 365),
+        (ChartKind.line, 30),
+        (ChartKind.bar, 365),
+        (ChartKind.bar, 30),
+      ]) {
+        final fit = SeriesAxisFit.of(
+          series,
+          startDay: chartToday - days,
+          endDay: chartToday + 10,
+          average: true,
+          fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+        );
+        SeriesPlotGeometry build(bool average) => SeriesPlotGeometry.build(
+          kind,
+          series: series,
+          fit: fit,
+          startDay: chartToday - days,
+          endDay: chartToday + 10,
+          size: const Size(300, ChartMetrics.plotHeight),
+          average: average,
+        );
+        final on = build(true);
+        final off = build(false);
+        for (var at = 0; at < series.length; at++) {
+          final reason = '${kind.name}, $days days, series $at';
+          final a = on.marks[at];
+          final b = off.marks[at];
+          expect(a.hasAverage, isTrue, reason: reason);
+          expect(b.hasAverage, isFalse, reason: reason);
+          expect(b.lifted, isFalse, reason: reason);
+          expect(a.goalY, b.goalY, reason: reason);
+          switch ((a, b)) {
+            case (final SeriesPlotLine a, final SeriesPlotLine b):
+              expect(a.measuredVertices, b.measuredVertices, reason: reason);
+              expect(
+                a.measured.getBounds(),
+                b.measured.getBounds(),
+                reason: reason,
+              );
+              expect(a.dots, b.dots, reason: reason);
+              expect(a.bridgeEnds, b.bridgeEnds, reason: reason);
+              expect(a.laterVertices, b.laterVertices, reason: reason);
+              expect(a.laterDotCentres, b.laterDotCentres, reason: reason);
+              expect(a.latest, b.latest, reason: reason);
+            case (final SeriesPlotBars a, final SeriesPlotBars b):
+              expect(a.stroked, days == 365, reason: reason);
+              expect(a.barRects, b.barRects, reason: reason);
+              expect(a.laterRects, b.laterRects, reason: reason);
+              expect(a.vertices, b.vertices, reason: reason);
+              expect(a.laterVertices, b.laterVertices, reason: reason);
+            default:
+              fail('the two builds differ in kind: $reason');
+          }
+        }
+      }
+    });
+
+    test('it runs through the averages, breaks at a gap with no bridge, and '
+        'needs two days for a run', () {
+      final days = [
+        for (var d = 0; d < 10; d++) d,
+        30,
+        for (var d = 50; d < 60; d++) d,
+      ];
+      final geometry = geometryOf(
+        [
+          plain(days, [for (final d in days) 90.0 + d % 4]),
+        ],
+        startDay: 0,
+        endDay: 59,
+        width: 300,
+      );
+      final line = geometry.lines.single;
+      expect(bridgesOf(line), 2);
+      expect(line.average.computeMetrics().length, 2);
+      final average = line.series.data.average;
+      final drawn = [
+        for (var i = 0; i < days.length; i++)
+          if (days[i] != 30) i,
+      ];
+      expect(xsOf(line.averageVertices), [
+        for (final i in drawn) closeTo(geometry.xOf(days[i]), 1e-3),
+      ]);
+      expect(ysOf(line.averageVertices), [
+        for (final i in drawn) closeTo(geometry.yOf(average[i]), 1e-3),
+      ]);
+    });
+
+    test('it ends at the last measured day, never on a later one', () {
+      final measured = [for (var d = 20; d >= 0; d -= 2) chartToday - d];
+      final geometry = geometryOf(
+        [
+          SeriesPlotSeries(
+            data: chartSeriesOf(
+              [...measured, chartToday + 4, chartToday + 9],
+              [for (final _ in measured) 90, 91, 92],
+              laterFrom: measured.length,
+            ),
+          ),
+        ],
+        startDay: chartToday - 20,
+        endDay: chartToday + 10,
+      );
+      final xs = xsOf(geometry.lines.single.averageVertices);
+      expect(xs.length, measured.length);
+      expect(xs.last, closeTo(geometry.xOf(chartToday), 1e-3));
+    });
+
+    test('an average that is not a finite number is left out', () {
+      final days = [0, 1, 2, 3];
+      final data = ChartSeriesData(
+        days: Int32List.fromList(days),
+        values: Float64List.fromList([90, 91, 92, 93]),
+        average: Float64List.fromList([90, double.nan, 91, 92]),
+      );
+      final geometry = geometryOf(
+        [SeriesPlotSeries(data: data)],
+        startDay: 0,
+        endDay: 3,
+        width: 100 + insets,
+      );
+      final line = geometry.lines.single;
+      expect(line.averageVertices.length ~/ 2, 3);
+      expect(line.averageVertices.every((v) => v.isFinite), isTrue);
+      expect(line.lifted, isFalse);
+    });
+
+    group('is lifted (L80)', () {
+      /// Days 0 to [last], [swing] up and down round 100, on an axis that a
+      /// value of 80 and one of 120 hold still.
+      SeriesPlotSeries swinging(double swing, {int last = 365, int slot = 0}) =>
+          SeriesPlotSeries(
+            slot: slot,
+            data: chartSeriesOf(
+              [for (var d = 0; d <= last; d++) d],
+              [
+                for (var d = 0; d <= last; d++)
+                  d == 0
+                      ? 80
+                      : d == last
+                      ? 120
+                      : d.isEven
+                      ? 100 + swing
+                      : 100 - swing,
+              ],
+            ),
+          );
+
+      double swingOf(SeriesPlotGeometry geometry) {
+        final data = geometry.marks.first.series.data;
+        var sum = 0.0;
+        for (var i = 0; i < data.days.length; i++) {
+          sum += (geometry.yOf(data.values[i]) - geometry.yOf(data.average[i]))
+              .abs();
+        }
+        return sum / data.days.length;
+      }
+
+      test('over a dense series that swings wider than its band, and not over '
+          'a calm one', () {
+        for (final (swing, lifted) in [(0.5, false), (4.0, true)]) {
+          final geometry = geometryOf(
+            [swinging(swing)],
+            startDay: 0,
+            endDay: 365,
+          );
+          final line = geometry.lines.single;
+          expect(line.dots, isEmpty);
+          expect(
+            swingOf(geometry) > ChartMetrics.trendLiftSwing,
+            lifted,
+            reason: '$swing',
+          );
+          expect(line.lifted, lifted, reason: '$swing');
+        }
+      });
+
+      test('never where the days are dots, however wide they swing', () {
+        final geometry = geometryOf(
+          [swinging(15, last: 30)],
+          startDay: 0,
+          endDay: 30,
+        );
+        expect(swingOf(geometry), greaterThan(ChartMetrics.trendLiftSwing));
+        final line = geometry.lines.single;
+        expect(line.dots, isNotEmpty);
+        expect(line.hasAverage, isTrue);
+        expect(line.lifted, isFalse);
+      });
+
+      test('never with the trend off', () {
+        final line = geometryOf(
+          [swinging(4)],
+          startDay: 0,
+          endDay: 365,
+          average: false,
+        ).lines.single;
+        expect(line.lifted, isFalse);
+      });
+
+      test('by the swing alone over the dense strokes of several, never over '
+          'one series\' fill', () {
+        SeriesPlotGeometry bars(List<SeriesPlotSeries> series) {
+          final fit = SeriesAxisFit.of(
+            series,
+            startDay: 0,
+            endDay: 365,
+            average: true,
+            fromZero: true,
+          );
+          return SeriesPlotGeometry.build(
+            ChartKind.bar,
+            series: series,
+            fit: fit,
+            startDay: 0,
+            endDay: 365,
+            size: const Size(256.7, ChartMetrics.plotHeight),
+            average: true,
+          );
+        }
+
+        final two = bars([swinging(15), swinging(0.5, slot: 1)]);
+        expect((two.marks.first as SeriesPlotBars).stroked, isTrue);
+        expect([for (final one in two.marks) one.lifted], [true, false]);
+        final one = bars([swinging(15)]).marks.single as SeriesPlotBars;
+        expect(one.dense, isTrue);
+        expect(one.hasAverage, isTrue);
+        expect(one.lifted, isFalse);
+      });
+    });
+  });
+
+  group('the flat lines (lines.md §4)', () {
+    const width = 256.7;
+    const every = [
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 93.37),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.median, value: 93.1),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.low, value: 91.2),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: 96.9),
+    ];
+
+    SeriesPlotGeometry build(
+      List<SeriesPlotSeries> series, {
+      ChartKind kind = ChartKind.line,
+      int days = 30,
+      double devicePixelRatio = 1,
+    }) {
+      final fit = SeriesAxisFit.of(
+        series,
+        startDay: chartToday - days,
+        endDay: chartToday,
+        average: false,
+        fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+      );
+      return SeriesPlotGeometry.build(
+        kind,
+        series: series,
+        fit: fit,
+        startDay: chartToday - days,
+        endDay: chartToday,
+        size: const Size(width, ChartMetrics.plotHeight),
+        average: false,
+        devicePixelRatio: devicePixelRatio,
+      );
+    }
+
+    SeriesPlotSeries weight(List<SeriesPlotLevel> levels, {int slot = 0}) =>
+        SeriesPlotSeries(data: weightYear(), slot: slot, levels: levels);
+
+    test('each stands at its value within a device pixel, its stroke\'s edges '
+        'on pixels', () {
+      for (final kind in ChartKind.values) {
+        for (final ratio in [1.0, 2.625, 3.0]) {
+          final geometry = build(
+            [weight(every)],
+            kind: kind,
+            devicePixelRatio: ratio,
+          );
+          final marks = geometry.marks.single;
+          expect(marks.levelYs, hasLength(every.length));
+          final half = geometry.snapWidth(ChartMetrics.statLineWidth) / 2;
+          for (final (at, level) in every.indexed) {
+            final y = marks.levelYs[at];
+            expect(
+              (y - geometry.yOf(level.value)).abs(),
+              lessThanOrEqualTo(1 / ratio),
+              reason: '${level.kind} at $ratio',
+            );
+            final edge = (y - half) * ratio;
+            expect(edge, closeTo(edge.roundToDouble(), 1e-6));
+          }
+        }
+      }
+    });
+
+    test('each kind has its own dashes, from x = 0 across the plot', () {
+      List<double> dashesOf(SeriesPlotLevelKind kind) {
+        final path = build([
+          weight([SeriesPlotLevel(kind: kind, value: 93)]),
+        ]).marks.single.levels!;
+        final bounds = path.getBounds();
+        expect(bounds.left, 0, reason: kind.name);
+        expect(
+          bounds.right,
+          inInclusiveRange(width - 8, width + 1e-3),
+          reason: kind.name,
+        );
+        return [
+          for (final dash in path.computeMetrics().take(4))
+            dash.length.roundToDouble(),
+        ];
+      }
+
+      expect(dashesOf(SeriesPlotLevelKind.mean), [12, 12, 12, 12]);
+      expect(dashesOf(SeriesPlotLevelKind.median), [12, 2, 12, 2]);
+      expect(dashesOf(SeriesPlotLevelKind.low), [2, 2, 2, 2]);
+      expect(dashesOf(SeriesPlotLevelKind.high), [2, 2, 2, 2]);
+    });
+
+    test('they leave the axis and the values alone, and none adds no path', () {
+      for (final kind in ChartKind.values) {
+        final without = build([weight(const [])], kind: kind);
+        final lined = build([weight(every)], kind: kind);
+        expect((lined.fit.lo, lined.fit.hi), (without.fit.lo, without.fit.hi));
+        expect(lined.fit.ticks, without.fit.ticks);
+        expect(lined.gridYs, without.gridYs);
+        expect(lined.marks.single.days, without.marks.single.days);
+        expect(lined.marks.single.levels, isNotNull);
+        expect(without.marks.single.levels, isNull);
+        expect(without.marks.single.levelYs, isEmpty);
+        expect(without.levelStrips, isNull);
+      }
+    });
+
+    test('one at no finite number is no line', () {
+      final marks = build([
+        weight(const [
+          SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: double.nan),
+        ]),
+      ]).marks.single;
+      expect(marks.levels, isNull);
+      expect(marks.levelYs, isEmpty);
+    });
+
+    test('over filled bars every line of every series stands on a strip of '
+        'ground; strokes need none (L82)', () {
+      final two = [weight(every), weight(every.sublist(0, 1), slot: 1)];
+      expect(build(two).levelStrips, isNull);
+      expect(build(two, kind: ChartKind.bar, days: 365).levelStrips, isNull);
+      final dense = build([two.first], kind: ChartKind.bar, days: 365);
+      expect((dense.marks.single as SeriesPlotBars).dense, isTrue);
+      expect(dense.levelStrips, isNotNull);
+
+      final bars = build(two, kind: ChartKind.bar);
+      final strips = bars.levelStrips!.computeMetrics().toList();
+      expect(strips, hasLength(5));
+      const height = ChartMetrics.statLineWidth + 2 * ChartMetrics.lineCasing;
+      for (final strip in strips) {
+        expect(strip.length, closeTo(2 * (width + height), 1e-2));
+      }
+      for (final marks in bars.marks) {
+        for (final y in marks.levelYs) {
+          for (final x in [1.0, width / 2, width - 1]) {
+            expect(bars.levelStrips!.contains(Offset(x, y)), isTrue);
+          }
+        }
+      }
     });
   });
 

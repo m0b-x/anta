@@ -249,6 +249,84 @@ void main() {
     handle.dispose();
   });
 
+  group('the flat lines (§18 EV, EW)', () {
+    List<List<(SeriesPlotLevelKind, double)>> levelsOf(WidgetTester tester) => [
+      for (final one
+          in tester.widget<SeriesPlot>(find.byType(SeriesPlot)).series)
+        [for (final level in one.levels) (level.kind, level.value)],
+    ];
+
+    testWidgets('each series stands its lines at its own facts of the window, '
+        'unrounded, for the figures the chart asks for', (tester) async {
+      final four = measurementsChart();
+      final data = measurementsYear();
+      final every = four.copyWith(stats: ChartStat.values.toSet());
+      final month = readyOf(every, data, range: ChartRange.m1);
+      await open(tester, state: month, shown: every);
+      expect(levelsOf(tester), [
+        for (final facts in month.facts)
+          [
+            (SeriesPlotLevelKind.mean, facts.average!),
+            (SeriesPlotLevelKind.median, facts.median!),
+            (SeriesPlotLevelKind.low, facts.low!),
+            (SeriesPlotLevelKind.high, facts.high!),
+          ],
+      ]);
+
+      // They follow the range.
+      final all = readyOf(every, data, range: ChartRange.all, stamp: 2);
+      chartBloc.show(all);
+      await flush(tester);
+      expect(all.facts.first.average, isNot(month.facts.first.average));
+      expect(levelsOf(tester).first.first, (
+        SeriesPlotLevelKind.mean,
+        all.facts.first.average!,
+      ));
+
+      final one = four.copyWith(stats: {ChartStat.median});
+      chartBloc.show(readyOf(one, data, range: ChartRange.m1, stamp: 3));
+      await flush(tester);
+      expect(levelsOf(tester), [
+        for (final facts in month.facts)
+          [(SeriesPlotLevelKind.median, facts.median!)],
+      ]);
+    });
+
+    testWidgets('a chart that asks for none, a series with one value in the '
+        'window, and a chart with nothing read have none', (tester) async {
+      final lined = chart.copyWith(stats: ChartStat.values.toSet());
+      final single = chartDataOf([
+        chartSeriesOf([chartToday - 200, chartToday - 3], [94, 92.5]),
+      ]);
+      for (final (name, state) in [
+        ('none asked for', readyOf(chart, year)),
+        ('one value', readyOf(lined, single, range: ChartRange.m1, stamp: 2)),
+        ('loading', ChartLoading(chart: lined, range: lined.range)),
+        ('failed', ChartFailed(chart: lined, range: lined.range, stamp: 3)),
+      ]) {
+        await open(tester, state: state, shown: state.chart);
+        await tester.pump();
+        expect(levelsOf(tester), [isEmpty], reason: name);
+      }
+      final both = readyOf(lined, single, range: ChartRange.y1, stamp: 4);
+      await open(tester, state: both, shown: lined);
+      expect(levelsOf(tester).single, hasLength(4));
+    });
+
+    testWidgets('they move neither the card nor the facts under it', (
+      tester,
+    ) async {
+      final robot = ChartPageRobot(tester);
+      await open(tester, state: readyOf(chart, year));
+      final without = robot.cardRect;
+      final lined = chart.copyWith(stats: ChartStat.values.toSet());
+      chartBloc.show(readyOf(lined, year, stamp: 2));
+      await flush(tester);
+      expect(levelsOf(tester).single, hasLength(4));
+      expect(robot.cardRect, without);
+    });
+  });
+
   testWidgets('a line whose name is only spaces is known by its number, in '
       'the key and in the sentence', (tester) async {
     final handle = tester.ensureSemantics();

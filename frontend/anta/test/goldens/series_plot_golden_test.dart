@@ -15,9 +15,10 @@ import '../widgets/support/series_plot_robot.dart';
 import 'support/golden_matrix.dart';
 
 /// The chart kit in its card (`plot.md` §10): a year of daily weigh-ins with
-/// three trips and a goal, the average on; its last month, where the days
-/// stand apart as dots; and two series with a day being read. Fixed seeds
-/// and a fixed today, so nothing reads the clock.
+/// three trips and a goal, the trend on; its last month, where the days
+/// stand apart as dots; and two series with a day being read. The computed
+/// lines (`lines.md`) have one of a line chart and one of weekly bars. Fixed
+/// seeds and a fixed today, so nothing reads the clock.
 void main() {
   late ValueNotifier<int?> cursor;
   late SeriesPlotSeries weight;
@@ -35,6 +36,18 @@ void main() {
   });
 
   tearDown(() => cursor.dispose());
+
+  /// [data]'s flat lines from [startDay] to today, at its figures there, as
+  /// the page hands them.
+  List<SeriesPlotLevel> levelsOf(ChartSeriesData data, int startDay) {
+    final facts = data.factsBetween(startDay, chartToday);
+    return [
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: facts.average!),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.median, value: facts.median!),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.low, value: facts.low!),
+      SeriesPlotLevel(kind: SeriesPlotLevelKind.high, value: facts.high!),
+    ];
+  }
 
   Future<void> shoot(
     WidgetTester tester,
@@ -125,6 +138,26 @@ void main() {
       );
     });
   }
+
+  testWidgets('a month with the trend and every flat line, '
+      '${goldenCells.first.label}', (tester) async {
+    await shoot(
+      tester,
+      goldenCells.first,
+      'series_plot_computed',
+      series: [
+        SeriesPlotSeries(
+          data: weight.data,
+          name: 'Weight',
+          levels: levelsOf(
+            weight.data,
+            chartRangeFirstDay(ChartRange.m1, chartToday)!,
+          ),
+        ),
+      ],
+      range: ChartRange.m1,
+    );
+  });
 
   testWidgets('a line below zero throughout, zero on top, '
       '${goldenCells.first.label}', (tester) async {
@@ -303,6 +336,29 @@ void main() {
       tester,
     ) async {
       await weeklyBars(tester, wide);
+    });
+
+    testWidgets('weekly bars under their flat lines, '
+        '${goldenCells.first.label}', (tester) async {
+      final data = chartSeriesOf(
+        weeks,
+        amounts(weeks.length, low: 10, high: 42),
+      );
+      await shootBars(
+        tester,
+        goldenCells.first,
+        'series_plot_bars_computed',
+        series: [
+          SeriesPlotSeries(
+            data: data,
+            name: 'Run',
+            levels: levelsOf(data, weeksFrom),
+          ),
+        ],
+        startDay: weeksFrom,
+        endDay: chartToday,
+        bucket: ChartBucket.week,
+      );
     });
 
     for (final cell in goldenCells.where((cell) => cell.size.width == 360)) {

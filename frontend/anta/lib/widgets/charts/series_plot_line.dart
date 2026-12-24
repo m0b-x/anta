@@ -1,11 +1,10 @@
 part of 'series_plot_geometry.dart';
 
-/// A line's marks (`plot.md` §2): the hero, the measured line, the
-/// bridges, the later line, the dots and the latest mark.
+/// A line's marks (`plot.md` §2): the measured line, the bridges, the later
+/// line, the dots and the latest mark.
 final class SeriesPlotLine extends SeriesPlotMarks {
   SeriesPlotLine._({
     required super.series,
-    required this.hero,
     required this.measured,
     required this.bridges,
     required this.later,
@@ -13,24 +12,25 @@ final class SeriesPlotLine extends SeriesPlotMarks {
     required super.goal,
     required this.dots,
     required this.laterDotCentres,
-    required this.heroVertices,
     required this.measuredVertices,
     required this.bridgeEnds,
     required this.laterVertices,
     required super.firstIndex,
     required super.endIndex,
     required super.days,
+    required super.average,
+    required super.averageVertices,
+    required super.lifted,
+    required super.levels,
+    required super.levelYs,
     this.latest,
     this.latestSquare,
     this.latestSquareRing,
     super.goalY,
   }) : super._();
 
-  /// The 7-day average with the average on, the measured days with it off.
-  final Path hero;
-
-  /// The measured days closer than [ChartMetrics.minDotSpacing], under the
-  /// average; empty with the average off, where the hero is that line.
+  /// The line through the measured days, the same with the trend on as with
+  /// it off (§18 ER).
   final Path measured;
 
   /// The dashed bridges across the gaps, dashes laid out here.
@@ -54,10 +54,9 @@ final class SeriesPlotLine extends SeriesPlotMarks {
   /// the window's last, which ends the line.
   final Float32List laterDotCentres;
 
-  /// The vertices of [hero], [measured] and [later], x and y in turn, and
-  /// the bridges' ends (four numbers each): what the bound on vertices is
+  /// The vertices of [measured] and [later], x and y in turn, and the
+  /// bridges' ends (four numbers each): what the bound on vertices is
   /// checked against.
-  final Float32List heroVertices;
   final Float32List measuredVertices;
   final Float32List bridgeEnds;
   final Float32List laterVertices;
@@ -75,7 +74,6 @@ SeriesPlotLine _lineOf(
   (int, int) window,
   SeriesGoalPlace goalPlace,
 ) {
-  final heroPath = Path();
   final measuredPath = Path();
   final bridgePath = Path();
   final laterPath = Path();
@@ -85,19 +83,21 @@ SeriesPlotLine _lineOf(
     series,
     goalPlace,
   );
+  final (levels, levelYs) = SeriesPlotGeometry._levelsOf(geometry, series);
+  final averagePath = Path();
+  final average = <double>[];
   final (from, to) = window;
   SeriesPlotLine lineOf({
     List<int> days = const [],
-    List<double> hero = const [],
     List<double> measured = const [],
     List<double> dots = const [],
     List<double> bridgeEnds = const [],
     List<double> later = const [],
     List<double> laterDots = const [],
     Offset? latest,
+    bool lifted = false,
   }) => SeriesPlotLine._(
     series: series,
-    hero: heroPath,
     measured: measuredPath,
     bridges: bridgePath,
     later: laterPath,
@@ -105,13 +105,17 @@ SeriesPlotLine _lineOf(
     goal: goalPath,
     dots: Float32List.fromList(dots),
     laterDotCentres: Float32List.fromList(laterDots),
-    heroVertices: Float32List.fromList(hero),
     measuredVertices: Float32List.fromList(measured),
     bridgeEnds: Float32List.fromList(bridgeEnds),
     laterVertices: Float32List.fromList(later),
     firstIndex: from,
     endIndex: to,
     days: Int32List.fromList(days),
+    average: averagePath,
+    averageVertices: Float32List.fromList(average),
+    lifted: lifted,
+    levels: levels,
+    levelYs: levelYs,
     latest: latest,
     latestSquare: latest != null && series.square
         ? squareMark(
@@ -147,14 +151,7 @@ SeriesPlotLine _lineOf(
   if (plotted.isEmpty && laterPlotted.isEmpty) return lineOf();
 
   final days = data.days;
-  final average = geometry.average;
-  double heroValue(int i) {
-    final mean = data.average[i];
-    return average && mean.isFinite ? mean : data.values[i];
-  }
-
   final spacing = seriesGapSpacing(data);
-  final hero = <double>[];
   final measured = <double>[];
   final dots = <double>[];
   final bridgeEnds = <double>[];
@@ -177,16 +174,13 @@ SeriesPlotLine _lineOf(
     if (p < plotted.length && !splits) continue;
     final count = p - runStart;
     final xs = Float64List(count);
-    final measuredYs = Float64List(count);
-    final heroYs = Float64List(count);
+    final ys = Float64List(count);
     for (var k = 0; k < count; k++) {
       final i = plotted[runStart + k];
       xs[k] = geometry.xOf(days[i]);
-      measuredYs[k] = geometry.yOf(data.values[i]);
-      heroYs[k] = geometry.yOf(heroValue(i));
+      ys[k] = geometry.yOf(data.values[i]);
     }
-    final runMeasured = _vertices(xs, measuredYs);
-    final runHero = average ? _vertices(xs, heroYs) : runMeasured;
+    final run = _vertices(xs, ys);
 
     if (previousX != null && previousY != null) {
       _dash(
@@ -194,54 +188,40 @@ SeriesPlotLine _lineOf(
         previousX,
         previousY,
         xs[0],
-        heroYs[0],
+        ys[0],
         ChartMetrics.bridgeDash,
         ChartMetrics.bridgeDashGap,
       );
-      bridgeEnds.addAll([previousX, previousY, xs[0], heroYs[0]]);
+      bridgeEnds.addAll([previousX, previousY, xs[0], ys[0]]);
     }
     previousX = xs[count - 1];
-    previousY = heroYs[count - 1];
+    previousY = ys[count - 1];
 
-    if (runHero.length >= 4) {
-      heroPath.moveTo(runHero[0], runHero[1]);
-      for (var k = 2; k < runHero.length; k += 2) {
-        heroPath.lineTo(runHero[k], runHero[k + 1]);
+    if (run.length >= 4) {
+      measuredPath.moveTo(run[0], run[1]);
+      for (var k = 2; k < run.length; k += 2) {
+        measuredPath.lineTo(run[k], run[k + 1]);
       }
-      hero.addAll(runHero);
+      measured.addAll(run);
     }
 
-    // A measured day is on a line when a neighbour is closer than the dot
-    // spacing, and a dot otherwise (L2): never both, never neither.
-    final points = runMeasured.length ~/ 2;
+    // A measured day is a dot where no neighbour is closer than the dot
+    // spacing (L2); a closer one is carried by the line alone.
+    final points = run.length ~/ 2;
     final onLine = List<bool>.filled(points, false);
-    var penDown = false;
     for (var k = 0; k + 1 < points; k++) {
-      final x0 = runMeasured[2 * k];
-      final y0 = runMeasured[2 * k + 1];
-      final x1 = runMeasured[2 * k + 2];
-      final y1 = runMeasured[2 * k + 3];
-      if (x1 - x0 < ChartMetrics.minDotSpacing) {
+      if (run[2 * k + 2] - run[2 * k] < ChartMetrics.minDotSpacing) {
         onLine[k] = onLine[k + 1] = true;
-        if (average) {
-          if (!penDown) {
-            measuredPath.moveTo(x0, y0);
-            measured.addAll([x0, y0]);
-          }
-          measuredPath.lineTo(x1, y1);
-          measured.addAll([x1, y1]);
-        }
-        penDown = true;
-      } else {
-        penDown = false;
       }
     }
     for (var k = 0; k < points; k++) {
-      if (!onLine[k]) {
-        dots.addAll([runMeasured[2 * k], runMeasured[2 * k + 1]]);
-      }
+      if (!onLine[k]) dots.addAll([run[2 * k], run[2 * k + 1]]);
     }
     runStart = p;
+  }
+
+  if (geometry.average) {
+    _averageOf(geometry, data, from, to, averagePath, average);
   }
 
   final latest = plotted.isEmpty
@@ -311,13 +291,16 @@ SeriesPlotLine _lineOf(
       for (final i in plotted) days[i],
       for (final i in laterPlotted) days[i],
     ],
-    hero: hero,
-    measured: average ? measured : hero,
+    measured: measured,
     dots: dots,
     bridgeEnds: bridgeEnds,
     later: later,
     laterDots: laterDots,
     latest: latest,
+    lifted:
+        average.isNotEmpty &&
+        dots.isEmpty &&
+        _swingsWide(geometry, data, from, to),
   );
 }
 

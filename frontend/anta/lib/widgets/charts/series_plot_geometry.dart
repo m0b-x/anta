@@ -11,8 +11,24 @@ part 'series_plot_axis.dart';
 part 'series_plot_bars.dart';
 part 'series_plot_line.dart';
 
+/// Which figure of the period shown a flat line stands at (§18 EV): each has
+/// its own stroke, [low] and [high] one between them (L81).
+enum SeriesPlotLevelKind { mean, median, low, high }
+
+/// A flat line across the plot at a figure of its series (§18 EV). The kit
+/// computes no fact: the page hands it the number, unrounded.
+@immutable
+final class SeriesPlotLevel {
+  const SeriesPlotLevel({required this.kind, required this.value});
+
+  final SeriesPlotLevelKind kind;
+
+  /// One that is not a finite number is no line.
+  final double value;
+}
+
 /// One series as the plot draws it: its values, the words that name it, its
-/// palette slot and its goal. The slot belongs to the series (L13), so a
+/// palette slot, its goal and its flat lines. The slot belongs to the series (L13), so a
 /// chart that loses one never repaints the others in new colours.
 @immutable
 final class SeriesPlotSeries {
@@ -21,6 +37,7 @@ final class SeriesPlotSeries {
     this.name = '',
     this.slot = 0,
     double? goal,
+    this.levels = const [],
   }) : _goal = goal;
 
   final ChartSeriesData data;
@@ -29,6 +46,9 @@ final class SeriesPlotSeries {
   /// `0..ChartLimits.maxSeries - 1`; slots 1 and 3 draw square marks.
   final int slot;
   final double? _goal;
+
+  /// Its flat lines, which lie within its values and so never move the axis.
+  final List<SeriesPlotLevel> levels;
 
   /// The goal, or null for none. A goal that is not a finite number is no
   /// goal: NaN would never equal itself, so it would rebuild the axis on
@@ -130,8 +150,13 @@ sealed class SeriesPlotMarks {
     required this.firstIndex,
     required this.endIndex,
     required this.days,
+    required this.average,
+    required this.averageVertices,
+    required this.lifted,
+    required this.levels,
+    required List<double> levelYs,
     this.goalY,
-  });
+  }) : levelYs = List.unmodifiable(levelYs);
 
   final SeriesPlotSeries series;
 
@@ -148,6 +173,26 @@ sealed class SeriesPlotMarks {
 
   /// The goal line's y when it is in reach, the centre of its snapped line.
   final double? goalY;
+
+  /// The trend through the measured days, one path its band and its line are
+  /// both stroked along; empty without it. Its vertices, x and y in turn.
+  final Path average;
+  final Float32List averageVertices;
+
+  /// Whether [average] holds anything to draw.
+  bool get hasAverage => averageVertices.length >= 4;
+
+  /// Whether the trend's thin line stands over the values rather than under
+  /// them (L80): they are a dense mass that swings wider than the band.
+  final bool lifted;
+
+  /// The dashes of every flat line of the series, one path for all kinds;
+  /// null where it has none.
+  final Path? levels;
+
+  /// Each flat line's y, the centre of its snapped line, in the order of
+  /// [SeriesPlotSeries.levels] without those at no finite number.
+  final List<double> levelYs;
 }
 
 /// The plot's geometry for one data · range · size · option (§4.7 rule 1):
@@ -176,6 +221,7 @@ final class SeriesPlotGeometry {
     this.referencePath,
     List<double?> referenceYs = const [],
     this.referencesOverMarks = false,
+    this.levelStrips,
   }) : gridYs = List.unmodifiable(gridYs),
        marks = List.unmodifiable(marks),
        referenceYs = List.unmodifiable(referenceYs),
@@ -240,6 +286,11 @@ final class SeriesPlotGeometry {
   /// over bars, which would hide them (L66) — rather than under them. The
   /// builder's answer, so the painter never asks the kind.
   final bool referencesOverMarks;
+
+  /// The strips of ground the flat lines of every series stand on over filled
+  /// bars (L82). Null where they need none — no flat line, or marks that are
+  /// strokes, under which the flat lines are painted.
+  final Path? levelStrips;
 
   /// [kind]'s geometry, over buckets of [bucket].
   factory SeriesPlotGeometry.build(
@@ -532,9 +583,7 @@ final class SeriesPlotGeometry {
     SeriesPlotGeometry geometry,
     double value,
   ) {
-    final thickness = geometry.snapWidth(ChartMetrics.goalLineWidth);
-    final y =
-        geometry.snap(geometry.yOf(value) - thickness / 2) + thickness / 2;
+    final y = _levelYOf(geometry, value, ChartMetrics.goalLineWidth);
     _dash(
       into,
       0,
@@ -545,6 +594,39 @@ final class SeriesPlotGeometry {
       ChartMetrics.goalDashGap,
     );
     return y;
+  }
+
+  /// The centre of a level line of [width] at [value], placed so the edges of
+  /// its snapped stroke stand on device pixels.
+  static double _levelYOf(
+    SeriesPlotGeometry geometry,
+    double value,
+    double width,
+  ) {
+    final thickness = geometry.snapWidth(width);
+    return geometry.snap(geometry.yOf(value) - thickness / 2) + thickness / 2;
+  }
+
+  /// The dashes of every flat line of [series] in one path — they share an
+  /// ink and a width (L81) — and each one's y; no path where it has none.
+  static (Path?, List<double>) _levelsOf(
+    SeriesPlotGeometry geometry,
+    SeriesPlotSeries series,
+  ) {
+    Path? path;
+    final ys = <double>[];
+    for (final SeriesPlotLevel(:kind, :value) in series.levels) {
+      if (!value.isFinite) continue;
+      final y = _levelYOf(geometry, value, ChartMetrics.statLineWidth);
+      _dashLevel(path ??= Path(), geometry.size.width, y, switch (kind) {
+        SeriesPlotLevelKind.mean => ChartMetrics.meanDashes,
+        SeriesPlotLevelKind.median => ChartMetrics.medianDashes,
+        SeriesPlotLevelKind.low ||
+        SeriesPlotLevelKind.high => ChartMetrics.extremesDashes,
+      });
+      ys.add(y);
+    }
+    return (path, ys);
   }
 }
 
@@ -581,6 +663,21 @@ void _dash(
     into
       ..moveTo(x0 + ux * at, y0 + uy * at)
       ..lineTo(x0 + ux * end, y0 + uy * end);
+  }
+}
+
+/// [pattern]'s dashes and gaps in turn from x = 0 to [width] at [y], laid out
+/// once into [into] as [_dash]'s are.
+void _dashLevel(Path into, double width, double y, List<double> pattern) {
+  var at = 0.0;
+  for (var k = 0; at < width; k = (k + 1) % pattern.length) {
+    final end = math.min(at + pattern[k], width);
+    if (k.isEven) {
+      into
+        ..moveTo(at, y)
+        ..lineTo(end, y);
+    }
+    at = end;
   }
 }
 

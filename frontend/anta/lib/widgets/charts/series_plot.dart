@@ -12,7 +12,12 @@ import 'series_plot_geometry.dart';
 import 'series_plot_painters.dart';
 import 'series_plot_words.dart';
 
-export 'series_plot_geometry.dart' show SeriesPlotReference, SeriesPlotSeries;
+export 'series_plot_geometry.dart'
+    show
+        SeriesPlotLevel,
+        SeriesPlotLevelKind,
+        SeriesPlotReference,
+        SeriesPlotSeries;
 export 'series_plot_words.dart'
     show SeriesPlotSpeech, SeriesPlotWords, seriesPlotSentence;
 
@@ -86,8 +91,9 @@ class SeriesPlot extends StatefulWidget {
   final ChartBucket bucket;
   final int weekStart;
 
-  /// The 7-day average as the hero line (L1); a daily chart's only (DB), so
-  /// it is drawn under no bucket whatever the chart keeps.
+  /// Whether the trend is drawn, [ChartSeriesData.average] as a line of its
+  /// own beside the values (§18 ER); a daily chart's only (DB), so it is
+  /// drawn under no bucket whatever the chart keeps.
   final bool average;
 
   /// Data on its way: a spinner in the plot's box and nothing else.
@@ -126,12 +132,12 @@ class _SeriesPlotState extends State<SeriesPlot> {
     });
   }
 
-  /// Whether the axis of [a] and [b] is the same: the data by identity,
-  /// the goals, the reference lines' values, slots, range and options by
-  /// value. The week start moves only a week's slots, so it counts under
-  /// [ChartBucket.week] alone; a line's name moves nothing but the key. Two
-  /// lines at no finite number are the same one, off the axis: compared by
-  /// `==` alone, NaN would build the axis again on every update.
+  /// Whether [a] and [b] are laid out alike: the data by identity, the
+  /// goals, the flat lines, the reference lines' values, slots, range and
+  /// options by value. The flat lines move no axis, but a kept fit keeps the
+  /// geometry their dashes are part of. The week start moves only a week's
+  /// slots, so it counts under [ChartBucket.week] alone; a line's name moves
+  /// nothing but the key.
   static bool _sameFit(SeriesPlot a, SeriesPlot b) {
     if (a.startDay != b.startDay ||
         a.endDay != b.endDay ||
@@ -146,19 +152,34 @@ class _SeriesPlotState extends State<SeriesPlot> {
     for (var i = 0; i < a.series.length; i++) {
       final x = a.series[i];
       final y = b.series[i];
-      if (!identical(x.data, y.data) || x.goal != y.goal || x.slot != y.slot) {
+      if (!identical(x.data, y.data) ||
+          x.goal != y.goal ||
+          x.slot != y.slot ||
+          x.levels.length != y.levels.length) {
         return false;
+      }
+      for (var k = 0; k < x.levels.length; k++) {
+        if (x.levels[k].kind != y.levels[k].kind ||
+            !_sameLine(x.levels[k].value, y.levels[k].value)) {
+          return false;
+        }
       }
     }
     for (var i = 0; i < a.references.length; i++) {
-      final x = a.references[i].value;
-      final y = b.references[i].value;
-      if (x != y && (x.isFinite || y.isFinite)) return false;
+      if (!_sameLine(a.references[i].value, b.references[i].value)) {
+        return false;
+      }
     }
     return true;
   }
 
-  /// The 7-day average where it is drawn: on a daily chart (DB).
+  /// Whether two lines stand at one number. Two at no finite number are the
+  /// same one, off the axis: compared by `==` alone, NaN would build the axis
+  /// again on every update.
+  static bool _sameLine(double x, double y) =>
+      x == y || !x.isFinite && !y.isFinite;
+
+  /// The trend where it is drawn: on a daily chart (DB).
   bool get _average => widget.average && widget.bucket == ChartBucket.day;
 
   SeriesAxisFit get _currentFit => _fit ??= SeriesAxisFit.of(

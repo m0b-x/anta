@@ -30,16 +30,9 @@ abstract final class ChartMetrics {
   /// Between the plot and the date row.
   static const double axisGap = 4;
 
-  /// The 7-day average, the hero line when the average is on (L1).
-  static const double averageLineWidth = 2.5;
-
-  /// The line through the measured days when the average is off.
+  /// The line through the measured days: the chart's main line whether the
+  /// trend is on or off (§18 ER).
   static const double measuredLineWidth = 1.5;
-
-  /// The measured days under the average: thin and quiet, since the average
-  /// and the dots carry the same days at full contrast (L2).
-  static const double measuredUnderWidth = 1;
-  static const double measuredUnderAlpha = 0.4;
 
   /// A measured day that stands apart: full ink, so it holds 3:1 in every
   /// slot (L1).
@@ -160,6 +153,38 @@ abstract final class ChartMetrics {
   static const int dateLabelDaysSpan = 45;
   static const int dateLabelMonthsSpan = 800;
 
+  // ── The computed lines (`docs/note-charts-specs/lines.md`) ────────────
+
+  /// The way from a series' ink to `outline` where the ink of what the chart
+  /// worked out stands (L78): one rule tells it from what the person wrote in
+  /// every slot, and holds 3:1 in both themes.
+  static const double computedInkShift = 0.5;
+
+  /// The trend's soft band (L79): it carries the look, the thin line in its
+  /// middle the contrast.
+  static const double trendBandWidth = 6;
+  static const double trendBandAlpha = 0.3;
+
+  /// The trend's line, and the ground on each side of it where it stands over
+  /// the values or over bars.
+  static const double trendLineWidth = 1;
+  static const double trendLineCasing = 1;
+
+  /// The mean distance between a dense series' values and its trend over
+  /// which the trend's line rises above them (L80): the band's own width,
+  /// past which the values bury it.
+  static const double trendLiftSwing = 6;
+
+  /// A flat line at a figure of the period shown.
+  static const double statLineWidth = 1;
+
+  /// The flat lines' strokes, dash and gap in turn: a pattern per kind, since
+  /// the colour already names the series (L81). The first two share a period,
+  /// so two lines a dp apart keep their own rhythm.
+  static const List<double> meanDashes = [12, 8];
+  static const List<double> medianDashes = [12, 3, 2, 3];
+  static const List<double> extremesDashes = [2, 3];
+
   // ── Bars and buckets (`docs/note-charts-specs/bars.md`) ────────────────
 
   /// A bucket's bars' share of its slot (L59): the rest is the air that
@@ -195,8 +220,9 @@ abstract final class ChartMetrics {
   /// The zero line bars stand on, in place of zero's gridline (L61).
   static const double baselineWidth = 1;
 
-  /// The card's ground each side of a line drawn over bars (L66), so a line
-  /// in a bar's own ink still reads over it.
+  /// The card's ground each side of a line drawn over bars (L66), the
+  /// trend's band and a flat line's strip included, so a line in a bar's own
+  /// ink still reads over it.
   static const double lineCasing = 1.5;
 
   /// Between the read bucket's bars and the cursor's box (L65), the box's

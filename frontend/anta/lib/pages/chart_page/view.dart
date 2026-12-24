@@ -178,19 +178,48 @@ final class _ChartView {
   }
 
   /// The series as the chart defines them, holding [data] where it was read
-  /// and nothing where it was not.
-  static List<SeriesPlotSeries> _seriesOf(SavedChart chart, ChartData? data) =>
-      List.unmodifiable([
-        for (var at = 0; at < chart.series.length; at++)
-          SeriesPlotSeries(
-            data: data != null && at < data.series.length
-                ? data.series[at].reading.data
-                : ChartSeriesData.empty,
-            name: chartSeriesName(chart.series[at]),
-            slot: chart.series[at].colour,
-            goal: chart.series[at].goal?.toDouble(),
-          ),
-      ]);
+  /// and nothing where it was not, and the flat lines [facts] give them.
+  static List<SeriesPlotSeries> _seriesOf(
+    SavedChart chart,
+    ChartData? data,
+    List<ChartRangeFacts>? facts,
+  ) => List.unmodifiable([
+    for (var at = 0; at < chart.series.length; at++)
+      SeriesPlotSeries(
+        data: data != null && at < data.series.length
+            ? data.series[at].reading.data
+            : ChartSeriesData.empty,
+        name: chartSeriesName(chart.series[at]),
+        slot: chart.series[at].colour,
+        goal: chart.series[at].goal?.toDouble(),
+        levels: facts != null && at < facts.length
+            ? _levelsOf(chart.stats, facts[at])
+            : const [],
+      ),
+  ]);
+
+  /// The flat lines of one series, at its figures of the window unrounded, so
+  /// a line stands where its values put it (§18 EV); none over fewer than two
+  /// values, where the facts say "—" too (EW).
+  static List<SeriesPlotLevel> _levelsOf(
+    Set<ChartStat> stats,
+    ChartRangeFacts facts,
+  ) {
+    if (facts.count < 2) return const [];
+    return List.unmodifiable([
+      for (final stat in ChartStat.values)
+        if (stats.contains(stat))
+          for (final (kind, value) in switch (stat) {
+            ChartStat.mean => [(SeriesPlotLevelKind.mean, facts.average)],
+            ChartStat.median => [(SeriesPlotLevelKind.median, facts.median)],
+            ChartStat.extremes => [
+              (SeriesPlotLevelKind.low, facts.low),
+              (SeriesPlotLevelKind.high, facts.high),
+            ],
+          })
+            if (value != null) SeriesPlotLevel(kind: kind, value: value),
+    ]);
+  }
 
   /// A stored name is read as it is, so one made of spaces reaches here: the
   /// kit is handed it trimmed, and knows such a line by its number.
@@ -232,7 +261,7 @@ final class _ChartView {
       state: state,
       chart: state.chart,
       l10n: l10n,
-      series: _seriesOf(state.chart, null),
+      series: _seriesOf(state.chart, null, null),
       references: _referencesOf(state.chart),
       startDay: window.firstDay,
       endDay: window.lastDay,
@@ -271,7 +300,7 @@ final class _ChartView {
     AppLocalizations l10n,
   ) {
     final ChartReady(:chart, :data, :facts, :range, :window) = drawn;
-    final series = _seriesOf(chart, data);
+    final series = _seriesOf(chart, data, facts);
     final references = _referencesOf(chart);
     final count = math.min(series.length, facts.length);
     final shown = series.sublist(0, count);
