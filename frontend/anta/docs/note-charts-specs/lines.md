@@ -157,7 +157,7 @@ Between Values and Reference lines: `FormSectionLabel` "Lines", one `FormRowGrou
 
 **The glyph (L86).** `FormSwitchRow` gains `leading` (`Widget?`), used in place of `glyph` in the same 22 dp slot (`RowMetrics` as `glyph`), dimmed with it when disabled, excluded from semantics; at most one of the two (assert). It is a 22 × 22 `ComputedLineSample` in `primary`: stroke `setupSampleStroke` 1.75; patterns × 22/32; low and high at ±`setupSampleOffset` 5 from the centre; the trend a rising curve from `(0, cy + 4)` to `(22, cy − 4)` (`cubicTo(.35w, cy + 4, .45w, cy − 4, w, cy − 4)`), its band 6 at 0.3, its ground stroke 3.75. It does not grow with text, as `glyph` does not. The days' row has no glyph; its divider starts at the text edge as `FormStepperRow`'s does.
 
-Row heights at 360, equal with the trend on, off and disabled: en 1.0 62 / 48 / 62 / 62 / 62; ro 1.3 92 / 48 / 69 / 92 / 69; de 2.0 132 / 100 / 132 / 168 / 208.
+Row heights at 360, equal with the trend on, off and disabled: en 1.0 62 / 48 / 62 / 62 / 62; ro 1.3 92 / 48 / 69 / 92 / 92 (as built: the low and high caption takes two lines there); de 2.0 132 / 100 / 132 / 168 / 208.
 
 **Ids**: `chart-setup-average` (kept, the trend's switch), `chart-setup-average-days`, `-days-less`, `-days-more`, `chart-setup-stat-mean`, `-median`, `-extremes`.
 
