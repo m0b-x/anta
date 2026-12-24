@@ -1,5 +1,7 @@
 # Note charts — setup, a value's sheet and the doors (S7)
 
+**Amended by `lines.md` §9 (issue #20, 2026-12-24):** the setup's 7-day average switch is the trend's row of a Lines group between Values and Reference lines, and a new chart starts with every computed line off.
+
 For `docs/note-charts-roadmap.md` §4.8. Both sheets speak grouped form rows on the sheet chrome (`ui-language`); every row is an existing primitive of `form_rows.dart`, and no new primitive is proposed. Numbers are `FormMetrics` unless `ChartMetrics` is named; tolerance ±1 dp where no test pins a value. Decisions L1–L18 are in `plot.md`, L19–L23 in `pages.md`. Renders named below are the prototype's (2026-12-13).
 
 ## 1. Decisions taken by default
