@@ -24,8 +24,21 @@ abstract final class ChartMetrics {
   /// A gridline, snapped to the device's pixels so it stays one crisp line.
   static const double gridLineWidth = 1;
 
-  /// Between the plot's end and the widest value label of the gutter.
+  /// Between the plot's end and the label column, whose labels all start there
+  /// (L101): each touches its line but for this.
   static const double gutterGap = 8;
+
+  /// How far a label may stand off its line before a leader ties the two
+  /// (L95): nearer, the eye still joins them. The leader's stroke, and the
+  /// room it leaves before its label.
+  static const double levelLabelShift = 2;
+  static const double levelLeaderWidth = 1;
+  static const double levelLeaderInset = 2;
+
+  /// The share of the card's content the label column's widest text may take
+  /// with the flat lines' numbers in it: past it they say their names alone,
+  /// and the facts under the plot give the numbers.
+  static const double levelGutterShare = 0.36;
 
   /// Between the plot and the date row.
   static const double axisGap = 4;
@@ -72,17 +85,22 @@ abstract final class ChartMetrics {
   static const double goalGlyphSize = 14;
   static const double goalGlyphGap = 2;
 
-  /// The key of the reference lines under the date row: the room above it,
-  /// between two entries — nearer, a line without a name read as the end of
-  /// a range the entry before it began — and between a name and its number,
-  /// a word space. The last two are scaled with the text.
+  /// The air before the pole inside the flag's box at [goalGlyphSize], which
+  /// that box gives back to the left, so the pole stands where the label
+  /// column's text begins.
+  static const double goalGlyphBearing = 2.5;
+
+  /// The key under the date row: the room above it, between two entries —
+  /// nearer, a line without a name read as the end of a range the entry before
+  /// it began — and between a name and its number, a word space. The last two are scaled with the text.
   static const double referenceKeyGap = 8;
   static const double referenceKeySpacing = 20;
   static const double referenceKeyNumberGap = 4;
 
-  /// The thickness of a key entry's mark: the line's own 1 dp would be a hair
-  /// beside a word. It grows with the mark's box.
-  static const double referenceKeyDashHeight = 2;
+  /// The stroke of a reference line's mark there: the line's own 1 dp would be
+  /// a hair beside a word, and the computed lines' weight would make it more
+  /// than a line that asks nothing. It grows with the mark's box.
+  static const double referenceKeyStroke = 1.5;
 
   /// How far past the values, in spans of them, a goal still joins the axis
   /// (L5): beyond it the values would be pressed into a band of the plot.
@@ -205,24 +223,18 @@ abstract final class ChartMetrics {
   static const double extremesDotWidth = 1.5;
   static const double extremesDotPitch = 4;
 
-  /// A computed line's mark in the key under the dates: wide enough for one
-  /// period and a half of the longest pattern, which shows as a rhythm there
-  /// and not as a dash. It grows with the text up to [readoutMaxTextScale].
-  static const double computedKeyMarkWidth = 32;
+  /// A line's mark in the key under the dates: wide enough for two dashes of
+  /// the longest pattern and the gap between them, which show as a rhythm and
+  /// not as a dash. It grows with the text up to [readoutMaxTextScale].
+  static const double computedKeyMarkWidth = 24;
   static const double computedKeyMarkHeight = 12;
 
   /// The mark's stroke: the plot's 1 dp would be a hair beside a word.
-  static const double computedKeyStroke = 1.5;
-
-  /// Between the two dotted rows of the low and high lines' mark.
-  static const double extremesMarkGap = 6;
+  static const double computedKeyStroke = 2;
 
   /// A line's sample as its switch's glyph in the setup (L86): the stroke
   /// that weighs as much as the icons of the rows around it.
   static const double setupSampleStroke = 1.75;
-
-  /// The low's and the high's dots there, each this far from the centre.
-  static const double setupSampleOffset = 5;
 
   /// How far the trend's curve there starts under the centre and ends over
   /// it: in a square a level line reads as a bar.
@@ -274,8 +286,10 @@ abstract final class ChartMetrics {
   /// in full strong ink is what says which one is read.
   static const double barCursorTint = 0.10;
 
-  /// The text scale the readout's large number stops following (L15): at
-  /// 2.0 it would take the card.
+  /// The text scale the readout's large number stops following (L15), and the
+  /// plot's label column and date row (L104): at 2.0 the first would take the
+  /// card and the others the plot. The same numbers stand at full scale in the
+  /// facts, the key and the Values list.
   static const double readoutMaxTextScale = 1.3;
 
   /// The readout's value line at scale 1.0, a 48 dp close button's height.

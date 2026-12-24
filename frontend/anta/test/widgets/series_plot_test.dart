@@ -43,21 +43,20 @@ class _RecordingCanvas implements Canvas {
   }
 }
 
-/// A sample whose two shape numbers are set one at a time, which its own
-/// constructors only do together with its box and its stroke.
+/// A sample whose trend rises by itself, which its own constructors only do
+/// together with its box and its stroke.
 class _ReshapedSample extends ComputedLineSample {
-  const _ReshapedSample({required this.offset, required this.rise})
+  const _ReshapedSample({required this.rise})
     : super(kind: ComputedLineKind.trend, ink: Colors.black);
 
-  final double offset;
   final double rise;
-
-  @override
-  double get extremesOffset => offset;
 
   @override
   double get trendRise => rise;
 }
+
+/// What [text] says, in one style or in two.
+String _wordsOf(Text text) => text.data ?? text.textSpan!.toPlainText();
 
 /// `SeriesPlot` and `SeriesReadout` (`plot.md` §10): the box at every text
 /// scale, no text in paint, the cursor's touch and its layer, a readout of
@@ -163,7 +162,7 @@ void main() {
   );
 
   group('the box', () {
-    for (final (scale, height) in [(1.0, 222.0), (1.3, 227.4), (2.0, 240.0)]) {
+    for (final (scale, height) in [(1.0, 222.0), (1.3, 227.4), (2.0, 227.4)]) {
       testWidgets('is the plot height and one caption line at $scale', (
         tester,
       ) async {
@@ -624,6 +623,8 @@ void main() {
           trendOver: base.trendOver,
           average: base.average,
           median: base.median,
+          low: base.low,
+          high: base.high,
           extremes: base.extremes,
           toGoalOf: base.toGoalOf,
           backToLatest: base.backToLatest,
@@ -1810,7 +1811,7 @@ void main() {
               .evaluate())
         if (robot.tester.getRect(find.byElementPredicate((e) => e == element))
             case final rect when holds(rect))
-          (text: (element.widget as Text).data!, rect: rect),
+          (text: _wordsOf(element.widget as Text), rect: rect),
     ];
 
     /// The labels' column: the texts beside the painted plot.
@@ -1831,13 +1832,13 @@ void main() {
           robot.tester.getTopLeft(robot.plot).dy +
           ChartMetrics.plotHeight +
           ChartMetrics.axisGap +
-          FormMetrics.captionLineHeight * scale;
+          FormMetrics.captionLineHeight *
+              math.min(scale, ChartMetrics.readoutMaxTextScale);
       return textsWhere(robot, (rect) => rect.top >= top);
     }
 
-    testWidgets('a goal\'s number is printed over a line\'s, an earlier '
-        'line\'s over a later one\'s, and any over a gridline\'s; every line '
-        'is drawn (EK)', (tester) async {
+    testWidgets('a goal\'s number and each line\'s near it are all printed, '
+        'moved apart, and any goes over a gridline\'s (L95)', (tester) async {
       phone(tester);
       final robot = await pumpChart(
         tester,
@@ -1851,21 +1852,23 @@ void main() {
       expect(geometry.fit.ticks, contains(96));
       expect(geometry.referenceYs, everyElement(isNotNull));
       final texts = [for (final one in column(robot)) one.text];
-      expect(texts, containsAll(['90', '95.9']));
-      for (final hidden in ['90.1', '96.1', '96']) {
-        expect(texts, isNot(contains(hidden)), reason: hidden);
-      }
+      expect(texts, containsAll(['90', '90.1', '95.9', '96.1']));
+      expect(texts, isNot(contains('96')));
+      expect(geometry.leaders!.computeMetrics(), hasLength(4));
     });
 
-    testWidgets('of two goals too close to print both, the first series\' is '
-        'printed (EK)', (tester) async {
+    testWidgets('of two goals side by side both are printed, the higher one '
+        'above (L95)', (tester) async {
       phone(tester);
       SeriesPlotSeries of(int slot, double goal) =>
           SeriesPlotSeries(data: weight.data, slot: slot, goal: goal);
       final robot = await pumpChart(tester, series: [of(0, 91), of(1, 91.1)]);
-      final texts = [for (final one in column(robot)) one.text];
-      expect(texts, contains('91'));
-      expect(texts, isNot(contains('91.1')));
+      final [upper] = column(robot).where((one) => one.text == '91.1').toList();
+      final [lower] = column(robot).where((one) => one.text == '91').toList();
+      expect(
+        lower.rect.top - upper.rect.top,
+        greaterThanOrEqualTo(FormMetrics.captionLineHeight - 1e-6),
+      );
       final marks = plotPainter(robot).geometry.marks;
       expect(marks.map((one) => one.goalY), everyElement(isNotNull));
 
@@ -1906,7 +1909,10 @@ void main() {
       for (var i = 1; i < centres.length; i++) {
         expect(
           centres[i] - centres[i - 1],
-          greaterThanOrEqualTo(FormMetrics.captionLineHeight * 2 - 1e-6),
+          greaterThanOrEqualTo(
+            FormMetrics.captionLineHeight * ChartMetrics.readoutMaxTextScale -
+                1e-6,
+          ),
         );
       }
       final plot = tester.getRect(robot.plot);
@@ -1975,12 +1981,12 @@ void main() {
         for (final mark in marks) {
           expect(
             mark.width,
-            closeTo(ChartMetrics.goalGlyphSize * grown, 1e-3),
+            closeTo(ChartMetrics.computedKeyMarkWidth * grown, 1e-3),
             reason: reason,
           );
           expect(
             mark.height,
-            closeTo(ChartMetrics.referenceKeyDashHeight * grown, 1e-3),
+            closeTo(ChartMetrics.referenceKeyStroke * grown, 1e-3),
             reason: reason,
           );
         }
@@ -2326,8 +2332,8 @@ void main() {
       }
     });
 
-    testWidgets('under a small text scale the key\'s marks keep their box, '
-        'and an arrow\'s is as wide', (tester) async {
+    testWidgets('under a small text scale an arrow\'s box is as wide as a '
+        'line\'s mark', (tester) async {
       phone(tester);
       late SeriesPlotRobot robot;
       final errors = await layoutErrorsDuring(() async {
@@ -2344,7 +2350,10 @@ void main() {
       final plot = tester.getRect(robot.plot);
       expect(
         entries.first.rect.left - plot.left,
-        closeTo(ChartMetrics.goalGlyphSize + ChartMetrics.legendMarkGap, 1e-6),
+        closeTo(
+          ChartMetrics.computedKeyMarkWidth * 0.85 + ChartMetrics.legendMarkGap,
+          1e-3,
+        ),
       );
     });
 
@@ -2356,6 +2365,299 @@ void main() {
       await pumpChart(tester, references: const [start]);
       expect(find.text('Start'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Start')), findsNothing);
+      handle.dispose();
+    });
+  });
+
+  group('the label column (polish.md §7)', () {
+    const kinds = SeriesPlotLevelKind.values;
+
+    /// A month of days with a goal and the four flat lines at its own figures,
+    /// as the page hands them.
+    SeriesPlotSeries lined({
+      ChartSeriesData? data,
+      double? goal = 92,
+      int slot = 0,
+    }) {
+      final shown = data ?? weight.data;
+      final facts = shown.factsBetween(chartToday - 30, chartToday);
+      return SeriesPlotSeries(
+        data: shown,
+        name: 'Weight',
+        goal: goal,
+        slot: slot,
+        levels: [
+          for (final (at, value) in [
+            facts.average!,
+            facts.median!,
+            facts.low!,
+            facts.high!,
+          ].indexed)
+            SeriesPlotLevel(kind: kinds[at], value: value),
+        ],
+      );
+    }
+
+    Future<SeriesPlotRobot> pumpMonth(
+      WidgetTester tester,
+      List<SeriesPlotSeries> series, {
+      double textScale = 1,
+      Locale locale = const Locale('en'),
+      ChartKind kind = ChartKind.line,
+      List<SeriesPlotReference> references = const [],
+    }) => pumpChart(
+      tester,
+      series: series,
+      startDay: chartToday - 30,
+      textScale: textScale,
+      locale: locale,
+      kind: kind,
+      references: references,
+    );
+
+    /// The column's texts, each with its box.
+    Map<String, Rect> column(SeriesPlotRobot robot) => {
+      for (final element
+          in find
+              .descendant(of: robot.plot, matching: find.byType(Text))
+              .evaluate())
+        if (robot.tester.getRect(find.byElementPredicate((e) => e == element))
+            case final rect
+            when rect.left >= robot.plotRect.right &&
+                rect.top < robot.plotRect.bottom + 4)
+          _wordsOf(element.widget as Text): rect,
+    };
+
+    testWidgets('one value\'s flat lines each say their name and their number, '
+        'rounded as the facts are, from 8 after the plot (L94, L101)', (
+      tester,
+    ) async {
+      phone(tester);
+      for (final kind in ChartKind.values) {
+        final robot = await pumpMonth(tester, [lined()], kind: kind);
+        final labels = column(robot);
+        final facts = weight.data.factsBetween(chartToday - 30, chartToday);
+        expect(facts.average, isNot(93.1), reason: 'it has more decimals');
+        expect(
+          labels.keys,
+          containsAll([
+            'Average 93.1',
+            'Median 93.1',
+            'Low 92.5',
+            'High 93.5',
+            '92',
+          ]),
+          reason: kind.name,
+        );
+        final left = robot.plotRect.right + 8;
+        for (final MapEntry(key: text, value: rect) in labels.entries) {
+          // The flag's pole stands where the texts begin.
+          expect(
+            rect.left,
+            closeTo(text == '92' ? left - 2.5 + 14 + 2 : left, 1e-3),
+            reason: text,
+          );
+        }
+        expect(
+          tester.getRect(find.byIcon(Icons.flag_rounded)).left,
+          closeTo(left - 2.5, 1e-3),
+        );
+        final number =
+            (tester.widget<Text>(find.text('Low 92.5')).textSpan! as TextSpan)
+                .children!
+                .single;
+        final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
+        expect(number.style!.color, isSameColorAs(scheme.onSurface));
+        expect(number.style!.fontWeight, FontWeight.w500);
+        // The widest ends at the card's content.
+        expect(
+          labels.values.map((rect) => rect.right).reduce(math.max),
+          closeTo(tester.getRect(robot.plot).right, 0.01),
+        );
+      }
+    });
+
+    testWidgets(
+      'six lines at 1.3: every one has its label, a line apart and on '
+      'the plot (L95)',
+      (tester) async {
+        phone(tester);
+        for (final locale in ['en', 'de', 'ro']) {
+          late SeriesPlotRobot robot;
+          final errors = await layoutErrorsDuring(() async {
+            robot = await pumpMonth(
+              tester,
+              [lined(goal: 93)],
+              textScale: 1.3,
+              locale: Locale(locale),
+              references: const [SeriesPlotReference(value: 93.2)],
+            );
+          });
+          expect(errors, isEmpty);
+          final words = chartWords(locale);
+          final labels = column(robot);
+          expect(
+            labels.keys,
+            containsAll([
+              '${words.average} ${words.value(93.1)}',
+              '${words.median} ${words.value(93.1)}',
+              '${words.low} ${words.value(92.5)}',
+              '${words.high} ${words.value(93.5)}',
+              '93',
+              words.value(93.2),
+            ]),
+            reason: locale,
+          );
+          final centres = [for (final rect in labels.values) rect.center.dy]
+            ..sort();
+          for (var i = 1; i < centres.length; i++) {
+            expect(centres[i] - centres[i - 1], greaterThan(23.4 - 1e-3));
+          }
+          expect(centres.first, greaterThan(robot.plotRect.top - 1e-3));
+          expect(centres.last, lessThan(robot.plotRect.bottom + 1e-3));
+        }
+      },
+    );
+
+    testWidgets('where the numbers would take over 0.36 of the card the lines '
+        'say their names alone', (tester) async {
+      phone(tester);
+      final steps = chartSeriesOf(
+        [for (var d = 30; d >= 0; d--) chartToday - d],
+        [for (var d = 30; d >= 0; d--) 9000.0 + 10 * (d % 11) + d / 10],
+      );
+      final names = ['Average', 'Median', 'Low', 'High'];
+      for (final (scale, numbered) in [(1.0, true), (1.3, false)]) {
+        final robot = await pumpMonth(tester, [
+          lined(data: steps, goal: null),
+        ], textScale: scale);
+        final labels = column(robot).keys;
+        for (final name in names) {
+          expect(
+            labels.where((text) => text.startsWith('$name ')),
+            hasLength(numbered ? 1 : 0),
+            reason: '$name at $scale',
+          );
+          expect(labels.contains(name), !numbered, reason: '$name at $scale');
+        }
+        final plot = tester.getRect(robot.plot);
+        expect(
+          plot.right - robot.plotRect.right - 8,
+          lessThanOrEqualTo(plot.width * ChartMetrics.levelGutterShare + 1e-3),
+        );
+      }
+    });
+
+    testWidgets('several values have no label at their flat lines (L107)', (
+      tester,
+    ) async {
+      phone(tester);
+      for (final kind in ChartKind.values) {
+        final robot = await pumpMonth(tester, [
+          lined(),
+          lined(goal: 94, slot: 1),
+        ], kind: kind);
+        final labels = column(robot).keys;
+        expect(labels, containsAll(['92', '94']));
+        expect(labels.where((text) => text.contains(RegExp('[A-Z]'))), isEmpty);
+      }
+    });
+
+    testWidgets('the column and the date row stop growing at 1.3, the key does '
+        'not (L104)', (tester) async {
+      phone(tester);
+      Future<(double, double, double)> heights(double scale) async {
+        await pumpMonth(tester, [lined()], textScale: scale);
+        double heightOf(String text) => tester
+            .renderObject<RenderBox>(
+              find.descendant(
+                of: find.text(text),
+                matching: find.byType(RichText),
+              ),
+            )
+            .size
+            .height;
+        return (
+          heightOf('Low 92.5'),
+          heightOf('Dec'),
+          heightOf('Trend, 7 days'),
+        );
+      }
+
+      final large = await heights(1.3);
+      final largest = await heights(2);
+      expect(large.$1, closeTo(18 * 1.3, 0.5));
+      expect(largest.$1, large.$1);
+      expect(largest.$2, large.$2);
+      expect(largest.$3, closeTo(36, 0.5));
+    });
+
+    testWidgets('with bold text the widest label still ends inside the card', (
+      tester,
+    ) async {
+      phone(tester);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      Future<double> widest() async {
+        final robot = await pumpMonth(tester, [lined()]);
+        final right = column(
+          robot,
+        ).values.map((rect) => rect.right).reduce(math.max);
+        expect(right, closeTo(tester.getRect(robot.plot).right, 0.01));
+        return robot.plotRect.width;
+      }
+
+      final regular = await widest();
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(boldText: true);
+      expect(await widest(), lessThan(regular));
+    });
+
+    testWidgets('a new text scale lays the plot out again, a day read does '
+        'not', (tester) async {
+      phone(tester);
+      SeriesPlotGeometry geometry(SeriesPlotRobot robot) =>
+          plotPainter(robot).geometry;
+      final series = [lined()];
+      final robot = await pumpMonth(tester, series);
+      final first = geometry(robot);
+      expect(first.labelPitch, 18);
+      await robot.dragAcross(0.2, 0.8);
+      expect(cursor.value, isNotNull);
+      expect(geometry(robot), same(first));
+      expect(geometry(await pumpMonth(tester, series)), same(first));
+      final grown = geometry(await pumpMonth(tester, series, textScale: 1.3));
+      expect(grown, isNot(same(first)));
+      expect(grown.labelPitch, closeTo(18 * 1.3, 1e-9));
+      final largest = geometry(await pumpMonth(tester, series, textScale: 2));
+      expect(largest, same(grown), reason: 'its text stopped growing');
+    });
+
+    testWidgets('the leaders are the last stroke, 1 thick with round caps in '
+        'their own ink, and none where no label moved', (tester) async {
+      phone(tester);
+      for (final kind in ChartKind.values) {
+        final robot = await pumpMonth(tester, [lined()], kind: kind);
+        final SeriesPlotPainter(:geometry, :inks) = plotPainter(robot);
+        final canvas = _RecordingCanvas();
+        plotPainter(robot).paint(canvas, geometry.size);
+        expect(canvas.arguments.last.first, same(geometry.leaders));
+        final paint = canvas.arguments.last[1]! as Paint;
+        expect(paint.color, isSameColorAs(inks.leader));
+        expect(paint.strokeWidth, 1);
+        expect(paint.strokeCap, StrokeCap.round);
+      }
+      final bare = await pumpMonth(tester, [weightNoGoal]);
+      expect(plotPainter(bare).geometry.leaders, isNull);
+    });
+
+    testWidgets('no label is a node of its own (§13)', (tester) async {
+      phone(tester);
+      final handle = tester.ensureSemantics();
+      await pumpMonth(tester, [lined()]);
+      expect(find.text('Low 92.5'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Average|Median|Low')), findsNothing);
       handle.dispose();
     });
   });
@@ -2854,7 +3156,7 @@ void main() {
     });
   });
 
-  group('the key of the computed lines (lines.md §6)', () {
+  group('the key (polish.md §10)', () {
     const every = {
       ComputedLineKind.mean,
       ComputedLineKind.median,
@@ -2885,10 +3187,25 @@ void main() {
             .data!,
     ];
 
-    testWidgets('an entry per line that is on, the trend first with the '
-        'chart\'s days; none on is no key', (tester) async {
+    List<SeriesPlotSeries> two() => [weight, chest()];
+
+    testWidgets('one value: the trend with the chart\'s days, then the '
+        'reference lines, and nothing for its flat lines (L96)', (
+      tester,
+    ) async {
       phone(tester);
       await pumpChart(tester, averageDays: 14, flatLines: every);
+      expect(names(tester), ['Trend, 14 days']);
+
+      final robot = await pumpChart(tester, average: false, flatLines: every);
+      expect(find.byType(ComputedLineSample), findsNothing);
+      expect(tester.getSize(robot.plot).height, 222);
+    });
+
+    testWidgets('several values: an entry per line that is on, the trend first '
+        'with the chart\'s days; none on is no key', (tester) async {
+      phone(tester);
+      await pumpChart(tester, series: two(), averageDays: 14, flatLines: every);
       expect(names(tester), [
         'Trend, 14 days',
         'Average',
@@ -2904,11 +3221,16 @@ void main() {
         (ComputedLineKind.median, 'Median'),
         (ComputedLineKind.extremes, 'Low and high'),
       ]) {
-        await pumpChart(tester, average: false, flatLines: {kind});
+        await pumpChart(
+          tester,
+          series: two(),
+          average: false,
+          flatLines: {kind},
+        );
         expect(names(tester), [name]);
       }
 
-      final robot = await pumpChart(tester, average: false);
+      final robot = await pumpChart(tester, series: two(), average: false);
       expect(find.byType(ComputedLineSample), findsNothing);
       expect(tester.getSize(robot.plot).height, 222);
     });
@@ -2917,14 +3239,14 @@ void main() {
       phone(tester);
       await pumpChart(
         tester,
-        series: [weightNoGoal],
+        series: two(),
         bucket: ChartBucket.week,
         flatLines: every,
       );
       expect(names(tester), ['Average', 'Median', 'Low and high']);
       final robot = await pumpChart(
         tester,
-        series: [weightNoGoal],
+        series: two(),
         bucket: ChartBucket.week,
       );
       expect(find.byType(ComputedLineSample), findsNothing);
@@ -2933,8 +3255,8 @@ void main() {
 
     for (final (locale, scale, height) in [
       ('en', 1.0, 36.0),
-      ('ro', 1.3, 69.0),
-      ('de', 2.0, 144.0),
+      ('ro', 1.3, 46.0),
+      ('de', 2.0, 108.0),
     ]) {
       testWidgets('$locale at $scale on 360: all four are $height high, and '
           'the plot and its card are as tall loading, under a message, over '
@@ -2950,7 +3272,7 @@ void main() {
           List<SeriesPlotSeries>? series,
         }) => pumpChart(
           tester,
-          series: series,
+          series: series ?? two(),
           locale: Locale(locale),
           textScale: scale,
           average: average,
@@ -2987,8 +3309,10 @@ void main() {
                   [chartToday - 90, chartToday - 1],
                   [92, 93],
                 ),
+                name: 'Weight',
                 goal: 90,
               ),
+              chest(),
             ],
           ),
         );
@@ -3001,8 +3325,8 @@ void main() {
       });
     }
 
-    testWidgets('the reference key follows directly under it, one gap above '
-        'the two', (tester) async {
+    testWidgets('the reference lines follow in the same run, one gap above '
+        'it', (tester) async {
       phone(tester);
       const lines = [SeriesPlotReference(value: 95, name: 'Start')];
       final robot = await pumpChart(tester, references: lines);
@@ -3015,7 +3339,16 @@ void main() {
           1e-3,
         ),
       );
-      expect(start.top, closeTo(trend.bottom, 1e-3));
+      expect(start.top, closeTo(trend.top, 1e-3));
+      expect(
+        start.left - trend.right,
+        closeTo(
+          ChartMetrics.referenceKeySpacing +
+              ChartMetrics.computedKeyMarkWidth +
+              ChartMetrics.legendMarkGap,
+          1e-3,
+        ),
+      );
 
       final alone = await pumpChart(tester, average: false, references: lines);
       expect(
@@ -3027,8 +3360,8 @@ void main() {
       );
     });
 
-    testWidgets('one series\' marks wear the inks its lines have, several\' '
-        'none\'s; they grow with the text to 1.3', (tester) async {
+    testWidgets('one series\' trend mark wears the ink its line has, several\' '
+        'marks none\'s; they grow with the text to 1.3', (tester) async {
       phone(tester);
       final square = SeriesPlotSeries(data: weightYear(), slot: 1);
       for (final (kind, series, scale, factor) in [
@@ -3047,6 +3380,7 @@ void main() {
         final scheme = Theme.of(tester.element(robot.plot)).colorScheme;
         final inks = SeriesPlotInks.of(scheme);
         final single = series.length == 1;
+        expect(marks(tester), hasLength(single ? 1 : 4));
         for (final mark in marks(tester)) {
           expect(
             mark.ink,
@@ -3054,9 +3388,7 @@ void main() {
                 ? scheme.onSurfaceVariant
                 : kind == ChartKind.bar
                 ? inks.strongOf(1)
-                : mark.kind == ComputedLineKind.trend
-                ? inks.trendOf(1)
-                : inks.computedOf(1),
+                : inks.trendOf(1),
             reason: '${kind.name}, ${mark.kind}',
           );
         }
@@ -3077,7 +3409,7 @@ void main() {
     testWidgets('a mark is laid out before it is painted: strokes alone, in '
         'the same paints and paths each time', (tester) async {
       phone(tester);
-      await pumpChart(tester, flatLines: every);
+      await pumpChart(tester, series: two(), flatLines: every);
       for (final mark in find.byType(ComputedLineSample).evaluate()) {
         final kind = (mark.widget as ComputedLineSample).kind;
         final painter = tester
@@ -3090,9 +3422,10 @@ void main() {
             .painter!;
         final first = _RecordingCanvas();
         final second = _RecordingCanvas();
-        painter.paint(first, const Size(32, 12));
-        painter.paint(second, const Size(32, 12));
+        painter.paint(first, const Size(24, 12));
+        painter.paint(second, const Size(24, 12));
         // One stroke each: the trend has no band and no ground (L97).
+        expect(first.paints.single.strokeWidth, 2, reason: '$kind');
         final arguments = first.arguments.single;
         for (final (at, argument) in arguments.indexed) {
           expect(second.arguments.single[at], same(argument), reason: '$kind');
@@ -3101,30 +3434,32 @@ void main() {
           expect(first.calls, [#drawRawPoints]);
           expect(first.paints.single.strokeCap, StrokeCap.round);
           final dots = arguments[1]! as Float32List;
-          // Two rows of nine dots 1.5 wide, a whole one at each edge.
-          expect(dots, hasLength(2 * 2 * 9));
-          expect([dots[0], dots[16]], [0.75, 31.25]);
-          expect(
-            {for (var k = 1; k < dots.length; k += 2) dots[k]},
-            {
-              6 - ChartMetrics.extremesMarkGap / 2,
-              6 + ChartMetrics.extremesMarkGap / 2,
-            },
-          );
+          // One row of dots 2 wide, 4 apart.
+          expect(dots, [
+            for (final x in [1.0, 5.0, 9.0, 13.0, 17.0, 21.0]) ...[x, 6.0],
+          ]);
           continue;
         }
         expect(first.calls, [#drawPath], reason: '$kind');
         final path = arguments.first! as Path;
         final bounds = path.getBounds();
-        expect(bounds.left, 0, reason: '$kind');
+        final trend = kind == ComputedLineKind.trend;
+        // The trend's round caps end at the box's edges.
+        expect(bounds.left, trend ? 1 : 0, reason: '$kind');
+        expect(bounds.right, trend ? 23 : isIn([20, 24]), reason: '$kind');
+        expect(
+          first.paints.single.strokeCap,
+          trend ? StrokeCap.round : StrokeCap.butt,
+          reason: '$kind',
+        );
         expect(bounds.height, 0, reason: '$kind');
         expect(bounds.center.dy, 6, reason: '$kind');
         final dashes = [
           for (final metric in path.computeMetrics()) metric.length,
         ];
-        expect(dashes.take(3), switch (kind) {
-          ComputedLineKind.trend => [32],
-          ComputedLineKind.mean => [10, 10, 4],
+        expect(dashes, switch (kind) {
+          ComputedLineKind.trend => [22],
+          ComputedLineKind.mean => [10, 10],
           _ => [4, 4, 4],
         }, reason: '$kind');
       }
@@ -3153,31 +3488,24 @@ void main() {
       }
     });
 
-    testWidgets('a mark repaints when its dotted lines stand further apart or '
-        'its trend rises, everything else the same', (tester) async {
-      Future<CustomPainter> painterOf(double offset, double rise) async {
-        await tester.pumpWidget(
-          Center(
-            child: _ReshapedSample(offset: offset, rise: rise),
-          ),
-        );
+    testWidgets('a mark repaints when its trend rises, everything else the '
+        'same', (tester) async {
+      Future<CustomPainter> painterOf(double rise) async {
+        await tester.pumpWidget(Center(child: _ReshapedSample(rise: rise)));
         return tester.widget<CustomPaint>(find.byType(CustomPaint)).painter!;
       }
 
-      final first = await painterOf(2, 0);
-      for (final (offset, rise, repaints) in [
-        (2.0, 0.0, false),
-        (5.0, 0.0, true),
-        (2.0, 4.0, true),
-      ]) {
-        final next = await painterOf(offset, rise);
-        expect(next.shouldRepaint(first), repaints, reason: '$offset $rise');
+      final first = await painterOf(0);
+      for (final (rise, repaints) in [(0.0, false), (4.0, true)]) {
+        final next = await painterOf(rise);
+        expect(next.shouldRepaint(first), repaints, reason: '$rise');
       }
     });
 
     testWidgets('as a switch\'s glyph: a glyph\'s box at any text scale, the '
-        'trend a rising curve and the two dotted lines 5 from the centre '
-        '(L86)', (tester) async {
+        'trend a rising curve and the low and high one dotted row (L86)', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -3213,12 +3541,11 @@ void main() {
         expect(canvas.paints.single.strokeWidth, 1.75, reason: '$kind');
         if (kind == ComputedLineKind.extremes) {
           final dots = canvas.arguments.single[1]! as Float32List;
-          expect(
-            {for (var k = 1; k < dots.length; k += 2) dots[k]},
-            {6.0, 16.0},
-          );
-          expect(dots.first, 0.875);
-          expect(dots[dots.length - 2], 22 - 0.875);
+          expect(dots, hasLength(2 * 6));
+          for (var k = 0; k < 6; k++) {
+            expect(dots[2 * k], closeTo(0.875 + k * 4 * 22 / 24, 1e-3));
+            expect(dots[2 * k + 1], 11);
+          }
           continue;
         }
         final path = canvas.arguments.single.first! as Path;
@@ -3231,15 +3558,18 @@ void main() {
         );
         final first = path.computeMetrics().first;
         if (kind == ComputedLineKind.trend) {
-          expect(first.getTangentForOffset(0)!.position, const Offset(0, 15));
+          expect(
+            first.getTangentForOffset(0)!.position,
+            const Offset(0.875, 15),
+          );
           final end = first.getTangentForOffset(first.length)!.position;
-          expect(end.dx, moreOrLessEquals(22, epsilon: 1e-3));
+          expect(end.dx, moreOrLessEquals(22 - 0.875, epsilon: 1e-3));
           expect(end.dy, moreOrLessEquals(7, epsilon: 1e-3));
         } else {
           expect(
             first.length,
             moreOrLessEquals(
-              (kind == ComputedLineKind.mean ? 10 : 4) * 22 / 32,
+              (kind == ComputedLineKind.mean ? 10 : 4) * 22 / 24,
               epsilon: 1e-3,
             ),
             reason: '$kind',
@@ -3253,7 +3583,7 @@ void main() {
     ) async {
       phone(tester);
       final handle = tester.ensureSemantics();
-      await pumpChart(tester, flatLines: every);
+      await pumpChart(tester, series: two(), flatLines: every);
       expect(find.text('Median'), findsOneWidget);
       expect(
         find.bySemanticsLabel(RegExp('Trend|Average|Median|Low')),

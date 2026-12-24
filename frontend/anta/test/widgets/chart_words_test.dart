@@ -563,7 +563,7 @@ void main() {
   });
 
   test(
-    'the computed lines in three languages: the key\'s names, the caption '
+    'the computed lines in three languages: their names, the caption '
     'and the sentence\'s parts, in the app\'s number format (lines.md §15)',
     () async {
       final day = chartDayOfDate(DateTime.utc(2026, 12, 13));
@@ -593,6 +593,8 @@ void main() {
             'Trend, 30 days',
             'Average',
             'Median',
+            'Low',
+            'High',
             'Low and high',
           ],
           'Dec 13, 2026 · trend 92.34',
@@ -605,6 +607,8 @@ void main() {
             'Trend, 30 Tage',
             'Schnitt',
             'Median',
+            'Tief',
+            'Hoch',
             'Tief und Hoch',
           ],
           '13. Dez. 2026 · Trend 92,34',
@@ -617,6 +621,8 @@ void main() {
             'Tendință, 30 de zile',
             'Medie',
             'Mediană',
+            'Minim',
+            'Maxim',
             'Minim și maxim',
           ],
           '13 dec. 2026 · tendință 92,34',
@@ -631,6 +637,8 @@ void main() {
           words.trendOver(30),
           words.average,
           words.median,
+          words.low,
+          words.high,
           words.extremes,
         ], names);
         final trend = chartTrendAt(data, data.days.length - 1)!;

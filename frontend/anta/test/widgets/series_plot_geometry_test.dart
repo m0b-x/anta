@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show PathMetric;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -54,6 +55,12 @@ void main() {
 
   SeriesPlotSeries plain(List<int> days, List<double> values, {double? goal}) =>
       SeriesPlotSeries(data: chartSeriesOf(days, values), goal: goal);
+
+  /// The y of each tick that prints, in the axis's order.
+  List<double> printedOf(SeriesPlotGeometry geometry) => [
+    for (final label in geometry.labels)
+      if (label.role == SeriesPlotLabelRole.tick) label.y,
+  ];
 
   int bridgesOf(SeriesPlotLine line) => line.bridgeEnds.length ~/ 4;
 
@@ -1025,7 +1032,7 @@ void main() {
       expect((far.fit.lo, far.fit.hi), (without.fit.lo, without.fit.hi));
       expect(far.fit.ticks, without.fit.ticks);
       expect(far.fit.goals, without.fit.goals);
-      expect(far.gridYs, without.gridYs);
+      expect(printedOf(far), printedOf(without));
       expect(far.lines.single.goalY, without.lines.single.goalY);
       expect(
         far.lines.single.measuredVertices,
@@ -1924,7 +1931,8 @@ void main() {
         final lined = build([weight(every)], kind: kind);
         expect((lined.fit.lo, lined.fit.hi), (without.fit.lo, without.fit.hi));
         expect(lined.fit.ticks, without.fit.ticks);
-        expect(lined.gridYs, without.gridYs);
+        // A gridline goes with its number, where a line's label needs the room.
+        expect(printedOf(without), containsAll(printedOf(lined)));
         expect(lined.marks.single.days, without.marks.single.days);
         expect(lined.marks.single.levels, isNotNull);
         expect(lined.marks.single.levelDots, isNotNull);
@@ -1998,6 +2006,292 @@ void main() {
         onZero.marks.single.levelYs.single,
         closeTo(onZero.baseline!.getBounds().center.dy, 1),
       );
+    });
+  });
+
+  group('the label column (polish.md §7, §8)', () {
+    const size = Size(200, ChartMetrics.plotHeight);
+    const kinds = SeriesPlotLevelKind.values;
+
+    /// Ten days from [low] to [high] in each series, one goal and the figures
+    /// of the four flat lines each.
+    SeriesPlotGeometry build({
+      ChartKind kind = ChartKind.line,
+      double low = 10,
+      double high = 20,
+      List<double?> goals = const [null],
+      List<double> levels = const [],
+      List<double> references = const [],
+      double pitch = 18,
+      double ratio = 1,
+    }) {
+      final series = [
+        for (final (slot, goal) in goals.indexed)
+          SeriesPlotSeries(
+            data: chartSeriesOf(
+              [for (var d = 0; d < 10; d++) d],
+              [for (var d = 0; d < 10; d++) low + (high - low) * d / 9],
+            ),
+            slot: slot,
+            goal: goal,
+            levels: [
+              for (final (at, value) in levels.indexed)
+                SeriesPlotLevel(kind: kinds[at], value: value),
+            ],
+          ),
+      ];
+      final lines = [
+        for (final value in references) SeriesPlotReference(value: value),
+      ];
+      return SeriesPlotGeometry.build(
+        kind,
+        series: series,
+        fit: SeriesAxisFit.of(
+          series,
+          startDay: 0,
+          endDay: 9,
+          average: false,
+          references: lines,
+          fromZero: SeriesPlotGeometry.fitsFromZero(kind),
+        ),
+        startDay: 0,
+        endDay: 9,
+        size: size,
+        average: false,
+        references: lines,
+        devicePixelRatio: ratio,
+        labelPitch: pitch,
+      );
+    }
+
+    List<SeriesPlotLabel> of(
+      SeriesPlotGeometry geometry,
+      SeriesPlotLabelRole role,
+    ) => [
+      for (final label in geometry.labels)
+        if (label.role == role) label,
+    ];
+
+    /// Each leader's two ends, in the column's order.
+    List<(Offset, Offset)> leadersOf(SeriesPlotGeometry geometry) => [
+      for (final one in geometry.leaders?.computeMetrics() ?? <PathMetric>[])
+        (
+          one.getTangentForOffset(0)!.position,
+          one.getTangentForOffset(one.length)!.position,
+        ),
+    ];
+
+    /// Each gridline's centre.
+    List<double> gridOf(SeriesPlotGeometry geometry) => [
+      for (final one in geometry.grid.computeMetrics())
+        one.extractPath(0, one.length).getBounds().center.dy,
+    ];
+
+    /// What holds of every column, whatever stands in it.
+    void check(SeriesPlotGeometry geometry, String reason) {
+      final pitch = geometry.labelPitch;
+      final lines = [
+        for (final label in geometry.labels)
+          if (label.role != SeriesPlotLabelRole.tick) label,
+      ];
+      for (final (at, label) in lines.indexed) {
+        expect(
+          label.placedY,
+          inInclusiveRange(-1e-6, size.height + 1e-6),
+          reason: reason,
+        );
+        if (at == 0) continue;
+        expect(
+          label.placedY - lines[at - 1].placedY,
+          greaterThanOrEqualTo(pitch - 1e-6),
+          reason: reason,
+        );
+        // In the lines' own order, but for two on one pixel row.
+        expect(label.y - lines[at - 1].y, greaterThan(-1), reason: reason);
+      }
+      final printed = printedOf(geometry);
+      for (final y in printed) {
+        for (final label in lines) {
+          expect(
+            (label.placedY - y).abs(),
+            greaterThanOrEqualTo(pitch),
+            reason: reason,
+          );
+        }
+      }
+      final grid = gridOf(geometry);
+      expect(grid, hasLength(printed.length), reason: reason);
+      for (final (at, y) in printed.indexed) {
+        expect(grid[at], closeTo(y, 1e-3), reason: reason);
+      }
+      final moved = [
+        for (final label in lines)
+          if ((label.placedY - label.y).abs() > ChartMetrics.levelLabelShift)
+            label,
+      ];
+      final leaders = leadersOf(geometry);
+      expect(leaders, hasLength(moved.length), reason: reason);
+      for (final (at, (start, end)) in leaders.indexed) {
+        expect(start.dx, closeTo(size.width, 1e-3), reason: reason);
+        expect(start.dy, closeTo(moved[at].y, 1e-3), reason: reason);
+        expect(end.dx, closeTo(size.width + 6, 1e-3), reason: reason);
+        expect(end.dy, closeTo(moved[at].placedY, 1e-3), reason: reason);
+      }
+    }
+
+    test('labels keep a pitch between them and stay on the plot; a gridline '
+        'stands for each tick that prints and no other; a leader for each '
+        'label moved more than 2 (L95, L100)', () {
+      final random = math.Random(19);
+      double some() => 10 + random.nextDouble() * 10;
+      var led = 0;
+      var hidden = 0;
+      for (var round = 0; round < 300; round++) {
+        // Half of them crowd into a tenth of the values' span.
+        final close = round.isEven;
+        final centre = some();
+        double value() => close ? centre + (random.nextDouble() - 0.5) : some();
+        final several = round % 5 == 4;
+        final geometry = build(
+          kind: round % 3 == 0 ? ChartKind.bar : ChartKind.line,
+          low: round % 7 == 0 ? -20 : 10,
+          goals: [for (var at = 0; at < (several ? 4 : 1); at++) value()],
+          levels: [for (final _ in kinds) value()],
+          references: [for (var at = random.nextInt(7); at > 0; at--) value()],
+          pitch: round % 4 < 2 ? 18 : 18 * 1.3,
+          ratio: [1.0, 2.625, 3.0][round % 3],
+        );
+        check(geometry, 'round $round');
+        expect(
+          of(geometry, SeriesPlotLabelRole.goal),
+          hasLength(several ? 4 : 1),
+          reason: 'round $round',
+        );
+        expect(
+          of(geometry, SeriesPlotLabelRole.level),
+          hasLength(several ? 0 : 4),
+          reason: 'round $round',
+        );
+        if (geometry.leaders != null) led++;
+        if (printedOf(geometry).length < geometry.fit.ticks.length) hidden++;
+      }
+      expect(led, greaterThan(100));
+      expect(hidden, greaterThan(100));
+    });
+
+    test('far apart, each stands at its line and none has a leader', () {
+      final geometry = build(levels: [15, 13, 10, 20]);
+      for (final label in of(geometry, SeriesPlotLabelRole.level)) {
+        expect(label.placedY, closeTo(label.y, 1e-9));
+        expect(
+          label.y,
+          closeTo(geometry.marks.single.levelYs[label.index], 1e-9),
+        );
+      }
+      expect(geometry.leaders, isNull);
+      check(geometry, 'apart');
+    });
+
+    test('all at one value: a pitch apart around their line, in the order '
+        'average, median, low, high', () {
+      final geometry = build(levels: [15, 15, 15, 15]);
+      final labels = of(geometry, SeriesPlotLabelRole.level);
+      expect([
+        for (final label in labels)
+          geometry.marks.single.series.levels[label.index].kind,
+      ], kinds);
+      final middle =
+          labels.fold(0.0, (sum, label) => sum + label.y) / labels.length;
+      for (final (at, label) in labels.indexed) {
+        expect(label.placedY, closeTo(middle + (at - 1.5) * 18, 1e-6));
+      }
+      expect(leadersOf(geometry), hasLength(4));
+    });
+
+    test('two on one pixel row are named in their values\' order, whichever '
+        'comes first in the chart\'s', () {
+      for (final (average, median) in [(15.3, 15.301), (15.301, 15.3)]) {
+        final geometry = build(levels: [average, median]);
+        final [upper, lower] = of(geometry, SeriesPlotLabelRole.level);
+        expect(upper.y, lower.y);
+        final levels = geometry.marks.single.series.levels;
+        expect(
+          levels[upper.index].value,
+          greaterThan(levels[lower.index].value),
+        );
+      }
+    });
+
+    test('moved 2 or less it has no leader', () {
+      var small = 0;
+      for (var by = 0.0; by < 2; by += 0.01) {
+        final geometry = build(levels: [15, 13.5 + by / 4]);
+        for (final label in of(geometry, SeriesPlotLabelRole.level)) {
+          final shift = (label.placedY - label.y).abs();
+          if (shift > 0.1 && shift <= 2) small++;
+        }
+        check(geometry, '$by');
+      }
+      expect(small, greaterThan(0));
+    });
+
+    test('at the plot\'s edge a block turns back onto it', () {
+      final geometry = build(levels: [20, 20, 20, 20], goals: [20]);
+      final placed = [
+        for (final label in geometry.labels)
+          if (label.role != SeriesPlotLabelRole.tick) label.placedY,
+      ];
+      expect(placed, [0, 18, 36, 54, 72]);
+      check(geometry, 'edge');
+    });
+
+    test('reference lines past the plot\'s room have no label, the first '
+        'ones stored keep theirs, and every line is drawn', () {
+      final references = [12.0, 14.0, 11.0, 19.0, 17.0, 16.0];
+      final geometry = build(
+        kind: ChartKind.bar,
+        goals: [18],
+        levels: [15, 13, 10, 20],
+        references: references,
+        pitch: 18 * 1.3,
+      );
+      // floor(200 / 23.4) + 1 is 9: the goal, four flat lines and zero first.
+      expect(
+        of(geometry, SeriesPlotLabelRole.reference).map((label) => label.index),
+        unorderedEquals([0, 1, 2]),
+      );
+      expect(geometry.referenceYs, everyElement(isNotNull));
+      expect(
+        geometry.referencePath!.computeMetrics(),
+        hasLength(references.length),
+      );
+      check(geometry, 'full');
+    });
+
+    test('zero is a label of a bar chart alone, and moves apart from a low '
+        'beside it while the baseline stays', () {
+      final bars = build(kind: ChartKind.bar, levels: [15, 13, 0.2, 20]);
+      final zero = of(bars, SeriesPlotLabelRole.zero).single;
+      expect(zero.y, closeTo(bars.baseline!.getBounds().center.dy, 1e-3));
+      expect(zero.placedY, greaterThan(zero.y));
+      check(bars, 'bars');
+
+      final line = build(low: -10, high: 10);
+      expect(of(line, SeriesPlotLabelRole.zero), isEmpty);
+      expect(gridOf(line), hasLength(line.fit.ticks.length));
+    });
+
+    test('an empty range has no label, no leader and no gridline', () {
+      final geometry = geometryOf(
+        [
+          plain([0], [5]),
+        ],
+        startDay: 3,
+        endDay: 9,
+      );
+      expect(geometry.labels, isEmpty);
+      expect(geometry.leaders, isNull);
+      expect(gridOf(geometry), isEmpty);
     });
   });
 
@@ -3051,7 +3345,7 @@ void main() {
     });
 
     test('the baseline stands in zero\'s gridline: bars stand on its centre, '
-        'zero\'s label keeps its y', () {
+        'zero\'s label stands at it', () {
       final months = slotDays(yearFrom, yearTo, ChartBucket.month);
       final geometry = slotted(
         [
@@ -3068,9 +3362,13 @@ void main() {
       final zeroY = bounds.center.dy;
       expect(zeroY, closeTo(geometry.yOf(0), 0.5));
       expect(geometry.grid.contains(Offset(10, zeroY)), isFalse);
-      expect(geometry.gridYs, hasLength(geometry.fit.ticks.length));
-      expect(geometry.gridYs.first, closeTo(zeroY, 1e-4));
-      expect(geometry.grid.contains(Offset(10, geometry.gridYs[1])), isTrue);
+      final zero = geometry.labels.first;
+      expect(zero.role, SeriesPlotLabelRole.zero);
+      expect(geometry.fit.ticks[zero.index], 0);
+      expect([zero.y, zero.placedY], everyElement(closeTo(zeroY, 1e-4)));
+      final printed = printedOf(geometry);
+      expect(printed, hasLength(geometry.fit.ticks.length - 1));
+      expect(geometry.grid.contains(Offset(10, printed.first)), isTrue);
       final rects = barsOf(geometry).barRects;
       for (var i = 3; i < rects.length; i += 4) {
         expect(rects[i], closeTo(zeroY, 1e-4));

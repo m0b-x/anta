@@ -147,8 +147,8 @@ final class SeriesPlotInks {
   /// [slot]'s computed ink.
   Color computedOf(int slot) => computed[slot % computed.length];
 
-  /// [slot]'s flat lines' ink, and their marks' in the key: strong where the
-  /// marks are [filled] bars (L92), or the lines would be lost on them.
+  /// [slot]'s flat lines' ink: strong where the marks are [filled] bars (L92),
+  /// or the lines would be lost on them.
   Color levelOf(int slot, {required bool filled}) =>
       filled ? strongOf(slot) : computedOf(slot);
 
@@ -447,7 +447,8 @@ final class _BarPaints implements _SeriesPaints {
 /// stand under marks that are strokes and over filled bars; the reference
 /// lines under every mark on a line chart, and on a bar chart over the bars
 /// and the flat lines. Lines lie straight on the bars, with nothing of the
-/// ground between (L90).
+/// ground between (L90). The leaders come last, in the gap after the plot's
+/// box, where the label column begins (L95).
 ///
 /// It strokes what [geometry] holds and allocates nothing in [paint]; no
 /// text, `saveLayer`, gradient, blur or clip (§4.7 rules 4 and 6).
@@ -461,6 +462,11 @@ class SeriesPlotPainter extends CustomPainter {
         ..strokeCap = StrokeCap.butt
         ..strokeWidth = geometry.snapWidth(ChartMetrics.referenceLineWidth)
         ..color = inks.referenceInk(overMarks: geometry.referencesOverMarks),
+      _leader = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = ChartMetrics.levelLeaderWidth
+        ..color = inks.leader,
       _levels = [
         for (final marks in geometry.marks)
           Paint()
@@ -487,6 +493,7 @@ class SeriesPlotPainter extends CustomPainter {
   final Paint _ground;
   final Paint _baseline;
   final Paint _reference;
+  final Paint _leader;
 
   /// Per series, the paint of its flat lines' dashes and of their dots.
   final List<Paint> _levels;
@@ -513,6 +520,8 @@ class SeriesPlotPainter extends CustomPainter {
     for (var index = _series.length - 1; index >= 0; index--) {
       _series[index].paintLines(canvas);
     }
+    final leaders = geometry.leaders;
+    if (leaders != null) canvas.drawPath(leaders, _leader);
   }
 
   void _paintLevels(Canvas canvas) {

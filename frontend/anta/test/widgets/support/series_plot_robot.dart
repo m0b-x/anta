@@ -140,11 +140,13 @@ SeriesPlotWords chartWords([String locale = 'en']) {
       'No values in this range',
     ),
   };
-  final (trendOver, average, median, extremes) = switch (locale) {
+  final (trendOver, average, median, low, high, extremes) = switch (locale) {
     'de' => (
       (int days) => 'Trend, $days Tage',
       'Schnitt',
       'Median',
+      'Tief',
+      'Hoch',
       'Tief und Hoch',
     ),
     'ro' => (
@@ -152,12 +154,16 @@ SeriesPlotWords chartWords([String locale = 'en']) {
       (int days) => 'Tendință, $days ${(days - 1) % 100 < 19 ? '' : 'de '}zile',
       'Medie',
       'Mediană',
+      'Minim',
+      'Maxim',
       'Minim și maxim',
     ),
     _ => (
       (int days) => 'Trend, $days days',
       'Average',
       'Median',
+      'Low',
+      'High',
       'Low and high',
     ),
   };
@@ -178,6 +184,8 @@ SeriesPlotWords chartWords([String locale = 'en']) {
     trendOver: trendOver,
     average: average,
     median: median,
+    low: low,
+    high: high,
     extremes: extremes,
     toGoalOf: (goal) => '$toGoal $goal',
     backToLatest: back,

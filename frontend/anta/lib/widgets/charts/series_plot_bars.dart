@@ -102,9 +102,8 @@ SeriesPlotGeometry _barGeometry({
   required ChartBucket bucket,
   required int weekStart,
   required double devicePixelRatio,
+  required double labelPitch,
 }) {
-  final grid = Path();
-  final gridYs = <double>[];
   final frame = SeriesPlotGeometry._(
     size: size,
     startDay: startDay,
@@ -112,21 +111,14 @@ SeriesPlotGeometry _barGeometry({
     fit: fit,
     average: average,
     devicePixelRatio: devicePixelRatio,
-    grid: grid,
-    gridYs: const [],
+    labelPitch: labelPitch,
+    grid: Path(),
     marks: const [],
     bucket: bucket,
     weekStart: weekStart,
     slotted: true,
   );
   if (fit.isEmpty || series.isEmpty) return frame;
-  final gridHeight = frame.snapWidth(ChartMetrics.gridLineWidth);
-  for (final tick in fit.ticks) {
-    final top = frame.snap(frame.yOf(tick) - gridHeight / 2);
-    // Zero's line is the baseline (L61); its label stays.
-    if (tick != 0) grid.addRect(Rect.fromLTWH(0, top, size.width, gridHeight));
-    gridYs.add(top + gridHeight / 2);
-  }
   final baselineHeight = frame.snapWidth(ChartMetrics.baselineWidth);
   final baselineTop = frame.snap(frame.yOf(0) - baselineHeight / 2);
   final baseline = Path()
@@ -178,6 +170,13 @@ SeriesPlotGeometry _barGeometry({
       ),
   ];
   final referenceYs = SeriesPlotGeometry._referenceYsOf(frame, references);
+  final (:labels, :leaders, :grid) = _labelsOf(
+    frame,
+    marks,
+    references,
+    referenceYs,
+    zeroY: zeroY,
+  );
   return SeriesPlotGeometry._(
     size: size,
     startDay: startDay,
@@ -185,9 +184,11 @@ SeriesPlotGeometry _barGeometry({
     fit: fit,
     average: average,
     devicePixelRatio: devicePixelRatio,
+    labelPitch: labelPitch,
     grid: grid,
-    gridYs: gridYs,
     marks: marks,
+    labels: labels,
+    leaders: leaders,
     bucket: bucket,
     weekStart: weekStart,
     slotted: true,

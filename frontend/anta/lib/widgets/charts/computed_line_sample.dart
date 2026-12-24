@@ -31,12 +31,10 @@ class ComputedLineSample extends StatelessWidget {
     ),
     this.strokeWidth = ChartMetrics.computedKeyStroke,
     this.scale = 1,
-  }) : extremesOffset = ChartMetrics.extremesMarkGap / 2,
-       trendRise = 0;
+  }) : trendRise = 0;
 
   /// The sample as a form row's glyph, in a glyph's box and as fixed in size
-  /// (L86): square, so the low and the high stand further apart and the trend
-  /// is a rising curve.
+  /// (L86): square, so the trend is a rising curve.
   const ComputedLineSample.glyph({
     super.key,
     required this.kind,
@@ -44,7 +42,6 @@ class ComputedLineSample extends StatelessWidget {
   }) : size = const Size.square(FormMetrics.glyphSize),
        strokeWidth = ChartMetrics.setupSampleStroke,
        scale = 1,
-       extremesOffset = ChartMetrics.setupSampleOffset,
        trendRise = ChartMetrics.setupTrendRise;
 
   final ComputedLineKind kind;
@@ -59,9 +56,8 @@ class ComputedLineSample extends StatelessWidget {
   /// a sample that stands between words, 1 for one that does not follow it.
   final double scale;
 
-  /// The low's and the high's distance from the box's centre, and the
-  /// trend's at its two ends — 0 draws it level.
-  final double extremesOffset;
+  /// The trend's distance from the box's centre at its two ends — 0 draws it
+  /// level.
   final double trendRise;
 
   @override
@@ -73,7 +69,6 @@ class ComputedLineSample extends StatelessWidget {
       size: size,
       strokeWidth: strokeWidth,
       scale: scale,
-      extremesOffset: extremesOffset,
       trendRise: trendRise,
     ),
   );
@@ -88,20 +83,21 @@ class _SamplePainter extends CustomPainter {
     required this.size,
     required this.strokeWidth,
     required this.scale,
-    required this.extremesOffset,
     required this.trendRise,
-  }) : _path = _pathOf(kind, size * scale, trendRise: trendRise * scale),
-       _dots = _dotsOf(
+  }) : _path = _pathOf(
          kind,
          size * scale,
-         dot: strokeWidth * scale,
-         extremesOffset: extremesOffset * scale,
+         stroke: strokeWidth * scale,
+         trendRise: trendRise * scale,
        ),
+       _dots = _dotsOf(kind, size * scale, dot: strokeWidth * scale),
        _line = Paint()
          ..style = PaintingStyle.stroke
-         ..strokeCap = kind == ComputedLineKind.extremes
-             ? StrokeCap.round
-             : StrokeCap.butt
+         ..strokeCap = switch (kind) {
+           ComputedLineKind.trend ||
+           ComputedLineKind.extremes => StrokeCap.round,
+           ComputedLineKind.mean || ComputedLineKind.median => StrokeCap.butt,
+         }
          ..strokeWidth = strokeWidth * scale
          ..color = ink;
 
@@ -110,7 +106,6 @@ class _SamplePainter extends CustomPainter {
   final Size size;
   final double strokeWidth;
   final double scale;
-  final double extremesOffset;
   final double trendRise;
 
   final Path _path;
@@ -126,6 +121,7 @@ class _SamplePainter extends CustomPainter {
   static Path _pathOf(
     ComputedLineKind kind,
     Size size, {
+    required double stroke,
     required double trendRise,
   }) {
     final path = Path();
@@ -137,11 +133,14 @@ class _SamplePainter extends CustomPainter {
       case ComputedLineKind.trend:
         final low = middle + trendRise;
         final high = middle - trendRise;
-        path.moveTo(0, low);
+        // Its round caps end at the box's edges, not past them.
+        final start = stroke / 2;
+        final end = width - stroke / 2;
+        path.moveTo(start, low);
         if (trendRise == 0) {
-          path.lineTo(width, high);
+          path.lineTo(end, high);
         } else {
-          path.cubicTo(.35 * width, low, .45 * width, high, width, high);
+          path.cubicTo(.35 * width, low, .45 * width, high, end, high);
         }
       case ComputedLineKind.mean:
         dash(ChartMetrics.meanDashes);
@@ -153,26 +152,21 @@ class _SamplePainter extends CustomPainter {
     return path;
   }
 
+  /// One row for both (`polish.md` §10): they share one stroke on the plot. As
+  /// many whole dots as the box holds, from its leading edge.
   static Float32List _dotsOf(
     ComputedLineKind kind,
     Size size, {
     required double dot,
-    required double extremesOffset,
   }) {
-    final dots = <double>[];
-    if (kind == ComputedLineKind.extremes) {
-      final middle = size.height / 2;
-      for (final y in [middle - extremesOffset, middle + extremesOffset]) {
-        dotLevel(
-          dots,
-          size.width,
-          y,
-          dot: dot,
-          pitch: ChartMetrics.extremesDotPitch * _patternScale(size.width),
-        );
-      }
-    }
-    return Float32List.fromList(dots);
+    final pitch = ChartMetrics.extremesDotPitch * _patternScale(size.width);
+    return Float32List.fromList([
+      if (kind == ComputedLineKind.extremes)
+        for (var x = dot / 2; x + dot / 2 <= size.width; x += pitch) ...[
+          x,
+          size.height / 2,
+        ],
+    ]);
   }
 
   @override
@@ -191,6 +185,5 @@ class _SamplePainter extends CustomPainter {
       oldDelegate.size != size ||
       oldDelegate.strokeWidth != strokeWidth ||
       oldDelegate.scale != scale ||
-      oldDelegate.extremesOffset != extremesOffset ||
       oldDelegate.trendRise != trendRise;
 }

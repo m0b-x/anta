@@ -22,8 +22,8 @@ import 'support/golden_matrix.dart';
 /// page with four measurements: the facts' table, or a line per series
 /// where the table does not fit; and a window that runs four weeks past
 /// today, with values written ahead in a round and a square slot
-/// (record §13.2); the year with every computed line on, its key and its
-/// Median fact (`lines.md` §6, §7); in one cell, a chart of only values
+/// (record §13.2); the year with every computed line on, each flat one
+/// named where it ends, and its Median fact (`polish.md` §7, `lines.md` §7); in one cell, a chart of only values
 /// written ahead; and in two, monthly and weekly bars (§14).
 void main() {
   late FakeChartBloc chartBloc;
@@ -188,8 +188,8 @@ void main() {
       await expectGolden('chart_page_series', cell);
     });
 
-    // The computed lines: named in the key, the median's number a fact of its
-    // own. At 2.0 the page is scrolled to them.
+    // The computed lines: the flat ones named where they end, the median's
+    // number a fact of its own. At 2.0 the page is scrolled to them.
     testWidgets('chart page with every computed line, ${cell.label}', (
       tester,
     ) async {

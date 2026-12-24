@@ -36,8 +36,8 @@ TextStyle seriesCaptionStyle(ColorScheme scheme) => TextStyle(
 
 /// The plot of a chart's series (`docs/note-charts-specs/plot.md`): the
 /// painted plot, the value labels' column and the date row, in a box of
-/// [ChartMetrics.plotHeight] plus one caption line at every text scale; a
-/// chart with computed lines or [references] has their keys under it.
+/// [ChartMetrics.plotHeight] plus one caption line at every text scale, and
+/// under it the key of what the plot itself does not name (`polish.md` L96).
 ///
 /// A kit that knows nothing of notes (T): it takes [ChartSeriesData]
 /// through [series], the range as two days and the words it shows. The
@@ -68,8 +68,9 @@ class SeriesPlot extends StatefulWidget {
   /// In the chart's order: the first is drawn on top.
   final List<SeriesPlotSeries> series;
 
-  /// The chart's reference lines, in the order they were added: which of two
-  /// numbers too close to print both is the earlier one's (§17 EK).
+  /// The chart's reference lines, in the order they were added: where the
+  /// label column has no room left for every number, the earlier ones' stand
+  /// there and the key has the rest (`polish.md` L95).
   final List<SeriesPlotReference> references;
 
   /// The range's first day and its last (§4.5): a preset ends today, All
@@ -105,10 +106,11 @@ class SeriesPlot extends StatefulWidget {
   /// own, never the data's, since a series without values holds the default.
   final int averageDays;
 
-  /// The flat lines the chart is defined with, named in the key under the
-  /// dates (`lines.md` L83) — also where [series] holds none of them, while
-  /// loading or over too few values, so the plot keeps one height. The trend
-  /// is [average]'s to name.
+  /// The flat lines the chart is defined with, which several series' key names
+  /// — also where [series] holds none of them, while loading or over too few
+  /// values, so the plot keeps one height. One value's say their names where
+  /// they end and take no entry (`polish.md` L94, L96). The trend is
+  /// [average]'s to name.
   final Set<ComputedLineKind> flatLines;
 
   /// Data on its way: a spinner in the plot's box and nothing else.
@@ -206,13 +208,18 @@ class _SeriesPlotState extends State<SeriesPlot> {
     fromZero: SeriesPlotGeometry.fitsFromZero(widget.kind),
   );
 
-  SeriesPlotGeometry _geometryFor(Size size, double devicePixelRatio) {
+  SeriesPlotGeometry _geometryFor(
+    Size size,
+    double devicePixelRatio,
+    double labelPitch,
+  ) {
     final fit = _currentFit;
     final last = _geometry;
     if (last != null &&
         identical(last.fit, fit) &&
         last.size == size &&
-        last.devicePixelRatio == devicePixelRatio) {
+        last.devicePixelRatio == devicePixelRatio &&
+        last.labelPitch == labelPitch) {
       return last;
     }
     final built = SeriesPlotGeometry.build(
@@ -227,6 +234,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
       bucket: widget.bucket,
       weekStart: widget.weekStart,
       devicePixelRatio: devicePixelRatio,
+      labelPitch: labelPitch,
     );
     // A day read on the old geometry — a rotation, a refold — may not
     // stand on the new one.
@@ -239,38 +247,77 @@ class _SeriesPlotState extends State<SeriesPlot> {
     if (day != null) widget.cursor.value = day;
   }
 
+  /// The number a flat line of [series] says where it ends, written as the
+  /// facts write it: the average and the median rounded by the window's
+  /// measured values, the low and the high as they are.
+  String _levelNumber(
+    SeriesPlotSeries series,
+    SeriesPlotLevel level,
+    (int, int) window,
+  ) {
+    final data = series.data;
+    return widget.words.value(switch (level.kind) {
+      SeriesPlotLevelKind.mean ||
+      SeriesPlotLevelKind.median => chartRoundedAverage(
+        level.value,
+        data.values,
+        window.$1,
+        math.min(window.$2, data.laterFrom),
+      ),
+      SeriesPlotLevelKind.low || SeriesPlotLevelKind.high => level.value,
+    });
+  }
+
+  String _levelName(SeriesPlotLevelKind kind) => switch (kind) {
+    SeriesPlotLevelKind.mean => widget.words.average,
+    SeriesPlotLevelKind.median => widget.words.median,
+    SeriesPlotLevelKind.low => widget.words.low,
+    SeriesPlotLevelKind.high => widget.words.high,
+  };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final scaler = MediaQuery.textScalerOf(context);
+    // The label column and the date row stop growing with the text (L104), and
+    // the goal's glyph with them.
+    final scaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: ChartMetrics.readoutMaxTextScale);
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final caption = seriesCaptionStyle(scheme);
-    var measured = DefaultTextStyle.of(context).style.merge(caption);
-    if (MediaQuery.boldTextOf(context)) {
-      measured = measured.merge(const TextStyle(fontWeight: FontWeight.bold));
-    }
     final goalStyle = caption.copyWith(
       color: scheme.onSurface,
       fontWeight: FontWeight.w500,
     );
-    final measuredGoal = measured.merge(goalStyle);
+    final ambient = DefaultTextStyle.of(context).style;
+    final bold = MediaQuery.boldTextOf(context)
+        ? const TextStyle(fontWeight: FontWeight.bold)
+        : null;
+    final measured = ambient.merge(caption).merge(bold);
+    final measuredGoal = ambient.merge(goalStyle).merge(bold);
     final direction = Directionality.of(context);
     final lineHeight = scaler.scale(FormMetrics.captionLineHeight);
-    // The goal's glyph grows with the text it stands beside, up to the
-    // readout's clamp: at 2.0 a 14 dp flag would read as a speck.
-    final glyphSize = scaler
-        .clamp(maxScaleFactor: ChartMetrics.readoutMaxTextScale)
-        .scale(ChartMetrics.goalGlyphSize);
+    final glyphSize = scaler.scale(ChartMetrics.goalGlyphSize);
+    final glyphBearing =
+        ChartMetrics.goalGlyphBearing * glyphSize / ChartMetrics.goalGlyphSize;
     final inks = SeriesPlotInks.of(scheme);
 
-    // One layout per distinct text: the gutter, the fit pass and the
-    // placement pass read the same widths.
-    final widths = <(String, bool), double>{};
-    double measure(String text, {bool goal = false}) =>
-        widths.putIfAbsent((text, goal), () {
+    // One layout per distinct text, words in the caption's style before a
+    // number in the goal's: the gutter, the fit pass and the placement pass
+    // read the same widths.
+    final widths = <(String, String), double>{};
+    double measure(String text, [String number = '']) =>
+        widths.putIfAbsent((text, number), () {
           final painter = TextPainter(
-            text: TextSpan(text: text, style: goal ? measuredGoal : measured),
+            text: TextSpan(
+              text: text,
+              style: measured,
+              children: [
+                if (number.isNotEmpty)
+                  TextSpan(text: number, style: measuredGoal),
+              ],
+            ),
             textScaler: scaler,
             textDirection: direction,
             maxLines: 1,
@@ -289,11 +336,13 @@ class _SeriesPlotState extends State<SeriesPlot> {
     final quiet = widget.loading || message != null;
     final single = widget.series.length == 1;
     final keyOrder = seriesReferenceOrder(widget.references);
+    // One value's flat lines are named where they end, so its key holds what
+    // the plot cannot say (L96).
     final computed = [
       for (final kind in ComputedLineKind.values)
         if (kind == ComputedLineKind.trend
             ? _average
-            : widget.flatLines.contains(kind))
+            : !single && widget.flatLines.contains(kind))
           kind,
     ];
 
@@ -305,10 +354,15 @@ class _SeriesPlotState extends State<SeriesPlot> {
                 fit.goals.first == SeriesGoalPlace.above)
         ? fit.goals.first
         : null;
-    var gutter = 0.0;
+    // The label column's widest text: of what stands there whatever the flat
+    // lines say, and of theirs with their numbers and without.
+    var widest = 0.0;
+    var widestNames = 0.0;
+    var widestNumbered = 0.0;
+    final levelNumbers = <String>[];
     if (!quiet) {
       for (final tick in fit.ticks) {
-        gutter = math.max(gutter, measure(widget.words.value(tick)));
+        widest = math.max(widest, measure(widget.words.value(tick)));
       }
       for (var i = 0; i < widget.series.length; i++) {
         final goal = widget.series[i].goal;
@@ -317,21 +371,35 @@ class _SeriesPlotState extends State<SeriesPlot> {
             !(place == SeriesGoalPlace.inReach || outside != null)) {
           continue;
         }
-        gutter = math.max(
-          gutter,
-          glyphSize +
+        widest = math.max(
+          widest,
+          glyphSize -
+              glyphBearing +
               ChartMetrics.goalGlyphGap +
-              measure(widget.words.value(goal), goal: true),
+              measure('', widget.words.value(goal)),
         );
       }
       for (final (at, reference) in widget.references.indexed) {
         if (fit.references[at] != SeriesGoalPlace.inReach) continue;
-        gutter = math.max(
-          gutter,
-          measure(widget.words.value(reference.value), goal: true),
+        widest = math.max(
+          widest,
+          measure('', widget.words.value(reference.value)),
         );
       }
-      gutter += ChartMetrics.gutterGap;
+      if (single) {
+        final series = widget.series.first;
+        for (final level in series.levels) {
+          final finite = level.value.isFinite;
+          final number = finite
+              ? _levelNumber(series, level, fit.windows.first)
+              : '';
+          levelNumbers.add(number);
+          if (!finite) continue;
+          final name = _levelName(level.kind);
+          widestNames = math.max(widestNames, measure(name));
+          widestNumbered = math.max(widestNumbered, measure('$name ', number));
+        }
+      }
     }
 
     return Semantics(
@@ -345,80 +413,80 @@ class _SeriesPlotState extends State<SeriesPlot> {
             'SeriesPlot takes its width from its parent',
           );
           final width = constraints.maxWidth;
+          final numbered =
+              math.max(widest, widestNumbered) <=
+              width * ChartMetrics.levelGutterShare;
+          final gutter = quiet
+              ? 0.0
+              : math.max(widest, numbered ? widestNumbered : widestNames) +
+                    ChartMetrics.gutterGap;
           final plotWidth = math.max(0.0, width - gutter);
+          final labelLeft = plotWidth + ChartMetrics.gutterGap;
           final geometry = quiet
               ? null
               : _geometryFor(
                   Size(plotWidth, ChartMetrics.plotHeight),
                   devicePixelRatio,
+                  lineHeight,
                 );
           final labels = <Widget>[];
           final dates = <Widget>[];
           if (geometry != null) {
-            // Every goal's and reference line's y, and those whose number is
-            // printed: a number nearer than one caption line to one already
-            // printed is left out, its line drawn all the same (§17 EK).
-            final levelYs = <double>[];
-            final printedYs = <double>[];
-            bool clear(double y, List<double> ys) =>
-                ys.every((other) => (other - y).abs() >= lineHeight);
-            bool prints(double y) {
-              levelYs.add(y);
-              if (!clear(y, printedYs)) return false;
-              printedYs.add(y);
-              return true;
+            Widget textOf(String text, TextStyle style) => Text(
+              text,
+              style: style,
+              textScaler: scaler,
+              maxLines: 1,
+              softWrap: false,
+            );
+            Widget goalOf(IconData icon, SeriesPlotSeries series) => _GoalLabel(
+              icon: icon,
+              size: glyphSize,
+              ink: inks.of(series.slot),
+              text: textOf(widget.words.value(series.goal!), goalStyle),
+            );
+            Widget levelOf(int index) {
+              final name = _levelName(widget.series.first.levels[index].kind);
+              if (!numbered) return textOf(name, caption);
+              return Text.rich(
+                TextSpan(
+                  text: '$name ',
+                  children: [
+                    TextSpan(
+                      text: levelNumbers[index],
+                      style: goalStyle.merge(bold),
+                    ),
+                  ],
+                ),
+                style: caption,
+                textScaler: scaler,
+                maxLines: 1,
+                softWrap: false,
+              );
             }
 
-            for (var i = 0; i < geometry.marks.length; i++) {
-              final line = geometry.marks[i];
-              final y = line.goalY;
-              final goal = line.series.goal;
-              if (y == null || goal == null || !prints(y)) continue;
+            for (final SeriesPlotLabel(:role, :index, :placedY)
+                in geometry.labels) {
               labels.add(
                 Positioned(
-                  right: 0,
-                  top: y - lineHeight / 2,
+                  left: role == SeriesPlotLabelRole.goal
+                      ? labelLeft - glyphBearing
+                      : labelLeft,
+                  top: placedY - lineHeight / 2,
                   height: lineHeight,
-                  child: _GoalLabel(
-                    icon: Icons.flag_rounded,
-                    size: glyphSize,
-                    ink: inks.of(line.series.slot),
-                    text: widget.words.value(goal),
-                    style: goalStyle,
-                  ),
-                ),
-              );
-            }
-            for (final (at, y) in geometry.referenceYs.indexed) {
-              if (y == null || !prints(y)) continue;
-              labels.add(
-                Positioned(
-                  right: 0,
-                  top: y - lineHeight / 2,
-                  height: lineHeight,
-                  child: Text(
-                    widget.words.value(widget.references[at].value),
-                    style: goalStyle,
-                    maxLines: 1,
-                    softWrap: false,
-                  ),
-                ),
-              );
-            }
-            for (var i = 0; i < fit.ticks.length; i++) {
-              final y = geometry.gridYs[i];
-              if (!clear(y, levelYs)) continue;
-              labels.add(
-                Positioned(
-                  right: 0,
-                  top: y - lineHeight / 2,
-                  height: lineHeight,
-                  child: Text(
-                    widget.words.value(fit.ticks[i]),
-                    style: caption,
-                    maxLines: 1,
-                    softWrap: false,
-                  ),
+                  child: switch (role) {
+                    SeriesPlotLabelRole.goal => goalOf(
+                      Icons.flag_rounded,
+                      widget.series[index],
+                    ),
+                    SeriesPlotLabelRole.level => levelOf(index),
+                    SeriesPlotLabelRole.reference => textOf(
+                      widget.words.value(widget.references[index].value),
+                      goalStyle,
+                    ),
+                    SeriesPlotLabelRole.zero || SeriesPlotLabelRole.tick =>
+                      textOf(widget.words.value(fit.ticks[index]), caption),
+                  },
                 ),
               );
             }
@@ -443,31 +511,22 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   // hold shrinks the label rather than spill past it.
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(
-                      label.text,
-                      style: caption,
-                      maxLines: 1,
-                      softWrap: false,
-                    ),
+                    child: textOf(label.text, caption),
                   ),
                 ),
               );
             }
-            final goal = widget.series.first.goal;
-            if (outside != null && goal != null) {
+            if (outside != null) {
               dates.add(
                 Positioned(
-                  right: 0,
+                  left: labelLeft - glyphBearing,
                   top: 0,
                   height: lineHeight,
-                  child: _GoalLabel(
-                    icon: outside == SeriesGoalPlace.below
+                  child: goalOf(
+                    outside == SeriesGoalPlace.below
                         ? Icons.south_rounded
                         : Icons.north_rounded,
-                    size: glyphSize,
-                    ink: inks.of(widget.series.first.slot),
-                    text: widget.words.value(goal),
-                    style: goalStyle,
+                    widget.series.first,
                   ),
                 ),
               );
@@ -529,46 +588,33 @@ class _SeriesPlotState extends State<SeriesPlot> {
                   child: Stack(clipBehavior: Clip.none, children: dates),
                 ),
               ),
-              if (computed.isNotEmpty || keyOrder.isNotEmpty)
+              if (computed.isNotEmpty || keyOrder.isNotEmpty) ...[
                 const SizedBox(height: ChartMetrics.referenceKeyGap),
-              if (computed.isNotEmpty)
                 ExcludeSemantics(
-                  child: _ComputedKey(
-                    kinds: computed,
+                  child: _PlotKey(
+                    computed: computed,
                     days: widget.averageDays,
                     words: widget.words,
                     // With several series a stroke names a kind alone, so it
                     // takes no series' ink.
-                    ink: single
-                        ? inks.levelOf(
-                            widget.series.first.slot,
-                            filled: SeriesPlotGeometry.fillsAlone(widget.kind),
-                          )
-                        : scheme.onSurfaceVariant,
                     trendInk: !single
                         ? scheme.onSurfaceVariant
                         : SeriesPlotGeometry.fillsAlone(widget.kind)
                         ? inks.strongOf(widget.series.first.slot)
                         : inks.trendOf(widget.series.first.slot),
-                    style: caption,
-                  ),
-                ),
-              if (keyOrder.isNotEmpty)
-                ExcludeSemantics(
-                  child: _ReferenceKey(
+                    flatInk: scheme.onSurfaceVariant,
                     references: widget.references,
                     order: keyOrder,
                     places: quiet ? null : fit.references,
-                    value: widget.words.value,
-                    width: width,
-                    markSize: glyphSize,
-                    ink: inks.referenceInk(
+                    referenceInk: inks.referenceInk(
                       overMarks: SeriesPlotGeometry.referencesOver(widget.kind),
                     ),
+                    width: width,
                     nameStyle: caption,
                     numberStyle: goalStyle,
                   ),
                 ),
+              ],
             ],
           );
         },
@@ -655,14 +701,12 @@ class _GoalLabel extends StatelessWidget {
     required this.size,
     required this.ink,
     required this.text,
-    required this.style,
   });
 
   final IconData icon;
   final double size;
   final Color ink;
-  final String text;
-  final TextStyle style;
+  final Widget text;
 
   @override
   Widget build(BuildContext context) {
@@ -671,97 +715,43 @@ class _GoalLabel extends StatelessWidget {
       children: [
         Icon(icon, size: size, color: ink),
         const SizedBox(width: ChartMetrics.goalGlyphGap),
-        Text(text, style: style, maxLines: 1, softWrap: false),
+        text,
       ],
     );
   }
 }
 
-/// The computed lines' names under the date row, each beside a piece of its
-/// stroke (`lines.md` §6). No number stands here: the data would size the key,
-/// and the facts under the plot have them under the same words (L83).
-class _ComputedKey extends StatelessWidget {
-  const _ComputedKey({
-    required this.kinds,
-    required this.days,
-    required this.words,
-    required this.ink,
-    required this.trendInk,
-    required this.style,
-  });
-
-  final List<ComputedLineKind> kinds;
-  final int days;
-  final SeriesPlotWords words;
-
-  /// The flat lines' ink, and the trend's, each as the plot draws it.
-  final Color ink;
-  final Color trendInk;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    // The mark's own factor, from a size it is measured at: a scaler need not
-    // be linear.
-    final scale =
-        scaler
-            .clamp(maxScaleFactor: ChartMetrics.readoutMaxTextScale)
-            .scale(FormMetrics.captionSize) /
-        FormMetrics.captionSize;
-    return Wrap(
-      spacing: scaler.scale(ChartMetrics.referenceKeySpacing),
-      children: [
-        for (final kind in kinds)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ComputedLineSample(
-                kind: kind,
-                ink: kind == ComputedLineKind.trend ? trendInk : ink,
-                scale: scale,
-              ),
-              const SizedBox(width: ChartMetrics.legendMarkGap),
-              Flexible(
-                child: Text(
-                  switch (kind) {
-                    ComputedLineKind.trend => words.trendOver(days),
-                    ComputedLineKind.mean => words.average,
-                    ComputedLineKind.median => words.median,
-                    ComputedLineKind.extremes => words.extremes,
-                  },
-                  style: style,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-/// The reference lines' names and numbers under the date row, the highest
-/// first (§17 EJ): each with a piece of its solid line, or an arrow where
-/// the line stands above or below the plot.
+/// The key under the date row, one run of entries (`polish.md` §10): the
+/// computed lines the plot does not name itself, each beside a piece of its
+/// stroke, then the reference lines' names and numbers, the highest first
+/// (§17 EJ), each with a piece of its solid line or an arrow where the line
+/// stands above or below the plot. No computed line's number stands here: the
+/// facts under the plot have them under the same words.
 ///
 /// Its height follows the chart, the width and the text scale and never the
 /// range or its data: every mark has one width, and [places] only picks the
 /// glyph.
-class _ReferenceKey extends StatelessWidget {
-  const _ReferenceKey({
+class _PlotKey extends StatelessWidget {
+  const _PlotKey({
+    required this.computed,
+    required this.days,
+    required this.words,
+    required this.trendInk,
+    required this.flatInk,
     required this.references,
     required this.order,
     required this.places,
-    required this.value,
+    required this.referenceInk,
     required this.width,
-    required this.markSize,
-    required this.ink,
     required this.nameStyle,
     required this.numberStyle,
   });
 
+  final List<ComputedLineKind> computed;
+  final int days;
+  final SeriesPlotWords words;
+  final Color trendInk;
+  final Color flatInk;
   final List<SeriesPlotReference> references;
 
   /// The entries' indices in [references], from [seriesReferenceOrder].
@@ -769,61 +759,85 @@ class _ReferenceKey extends StatelessWidget {
 
   /// Where each line stands, null while the plot draws no line.
   final List<SeriesGoalPlace>? places;
-
-  final String Function(double value) value;
+  final Color referenceInk;
   final double width;
-  final double markSize;
-  final Color ink;
   final TextStyle nameStyle;
   final TextStyle numberStyle;
 
-  /// Every mark's box: the glyph's, which follows the text, and never
-  /// narrower than at a scale of 1.0.
-  double get _markWidth => math.max(markSize, ChartMetrics.goalGlyphSize);
-
   @override
   Widget build(BuildContext context) {
-    // Both stand between words, so they grow with them.
     final scaler = MediaQuery.textScalerOf(context);
+    // The marks' own factor, from a size it is measured at: a scaler need not
+    // be linear.
+    final scale =
+        scaler
+            .clamp(maxScaleFactor: ChartMetrics.readoutMaxTextScale)
+            .scale(FormMetrics.captionSize) /
+        FormMetrics.captionSize;
+    // Both rooms stand between words, so they grow with them.
     final numberGap = scaler.scale(ChartMetrics.referenceKeyNumberGap);
     return Wrap(
       spacing: scaler.scale(ChartMetrics.referenceKeySpacing),
       children: [
+        for (final kind in computed) _computedEntry(kind, scale),
         for (final at in order)
-          _entry(
+          _referenceEntry(
             references[at],
             places?[at] ?? SeriesGoalPlace.none,
+            scale,
             numberGap,
           ),
       ],
     );
   }
 
-  Widget _entry(
+  Widget _computedEntry(ComputedLineKind kind, double scale) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      ComputedLineSample(
+        kind: kind,
+        ink: kind == ComputedLineKind.trend ? trendInk : flatInk,
+        scale: scale,
+      ),
+      const SizedBox(width: ChartMetrics.legendMarkGap),
+      Flexible(
+        child: _name(switch (kind) {
+          ComputedLineKind.trend => words.trendOver(days),
+          ComputedLineKind.mean => words.average,
+          ComputedLineKind.median => words.median,
+          ComputedLineKind.extremes => words.extremes,
+        }),
+      ),
+    ],
+  );
+
+  Widget _name(String name) => Text(
+    name,
+    style: nameStyle,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  );
+
+  Widget _referenceEntry(
     SeriesPlotReference reference,
     SeriesGoalPlace place,
+    double scale,
     double numberGap,
   ) {
     final named = reference.name.isNotEmpty;
+    final markWidth = ChartMetrics.computedKeyMarkWidth * scale;
     final numberRoom =
         width -
-        _markWidth -
+        markWidth -
         ChartMetrics.legendMarkGap -
         (named ? numberGap : 0);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(width: _markWidth, child: _mark(place)),
+        SizedBox(width: markWidth, child: _mark(place, scale)),
         const SizedBox(width: ChartMetrics.legendMarkGap),
         if (named) ...[
-          Flexible(
-            child: Text(
-              reference.name,
-              style: nameStyle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Flexible(child: _name(reference.name)),
           SizedBox(width: numberGap),
         ],
         // The name yields to the number, which is never cut: one wider than
@@ -833,7 +847,7 @@ class _ReferenceKey extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              value(reference.value),
+              words.value(reference.value),
               style: numberStyle,
               maxLines: 1,
               softWrap: false,
@@ -845,21 +859,23 @@ class _ReferenceKey extends StatelessWidget {
   }
 
   /// A piece of the line across the whole box: shorter, it would read as a
-  /// minus beside "95". Its thickness grows with the box, or at 2.0 it would
-  /// be a hair in it.
-  Widget _mark(SeriesGoalPlace place) {
+  /// minus beside "95".
+  Widget _mark(SeriesGoalPlace place, double scale) {
     final arrow = switch (place) {
       SeriesGoalPlace.above => Icons.north_rounded,
       SeriesGoalPlace.below => Icons.south_rounded,
       SeriesGoalPlace.inReach || SeriesGoalPlace.none => null,
     };
-    if (arrow != null) return Icon(arrow, size: markSize, color: ink);
+    if (arrow != null) {
+      return Icon(
+        arrow,
+        size: ChartMetrics.goalGlyphSize * scale,
+        color: referenceInk,
+      );
+    }
     return SizedBox(
-      height:
-          ChartMetrics.referenceKeyDashHeight *
-          _markWidth /
-          ChartMetrics.goalGlyphSize,
-      child: ColoredBox(color: ink),
+      height: ChartMetrics.referenceKeyStroke * scale,
+      child: ColoredBox(color: referenceInk),
     );
   }
 }

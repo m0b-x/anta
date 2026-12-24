@@ -4,11 +4,13 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../../constants/chart_metrics.dart';
+import '../../constants/form_metrics.dart';
 import '../../models/chart_series_data.dart';
 import '../../models/saved_chart.dart' show ChartBucket, ChartKind;
 
 part 'series_plot_axis.dart';
 part 'series_plot_bars.dart';
+part 'series_plot_labels.dart';
 part 'series_plot_line.dart';
 
 /// Which figure of the period shown a flat line stands at (§18 EV): each has
@@ -217,9 +219,11 @@ final class SeriesPlotGeometry {
     required this.fit,
     required this.average,
     required this.devicePixelRatio,
+    required this.labelPitch,
     required this.grid,
-    required List<double> gridYs,
     required List<SeriesPlotMarks> marks,
+    List<SeriesPlotLabel> labels = const [],
+    this.leaders,
     this.bucket = ChartBucket.day,
     this.weekStart = DateTime.monday,
     this.slotted = false,
@@ -228,8 +232,8 @@ final class SeriesPlotGeometry {
     this.referencePath,
     List<double?> referenceYs = const [],
     this.referencesOverMarks = false,
-  }) : gridYs = List.unmodifiable(gridYs),
-       marks = List.unmodifiable(marks),
+  }) : marks = List.unmodifiable(marks),
+       labels = List.unmodifiable(labels),
        referenceYs = List.unmodifiable(referenceYs),
        _firstBucket = _bucketIndex(startDay, bucket, weekStart),
        slotCount = math.max(
@@ -245,6 +249,10 @@ final class SeriesPlotGeometry {
   final SeriesAxisFit fit;
   final bool average;
   final double devicePixelRatio;
+
+  /// The least room between the centres of two of [labels], one line of their
+  /// text at its scale: a new text scale lays the column out again.
+  final double labelPitch;
 
   /// What one value stands for, a week starting on [weekStart] (a
   /// `DateTime` weekday): one slot on x each when [slotted].
@@ -270,12 +278,17 @@ final class SeriesPlotGeometry {
   /// The slots between [startDay] and [endDay], one at least.
   final int slotCount;
 
-  /// One rectangle per gridline, filled at once.
+  /// One rectangle per gridline, filled at once: under the ticks of [labels]
+  /// alone, since a line with no number is one more to wonder about (L100).
   final Path grid;
 
-  /// Each gridline's y, the centre of its snapped line: where its label
-  /// stands.
-  final List<double> gridYs;
+  /// The label column, laid out once: every line's label that stands there,
+  /// from the highest to the lowest, then the ticks that print beside them.
+  final List<SeriesPlotLabel> labels;
+
+  /// The thin lines from the plot's end to each label that moved off its own
+  /// line (L95), in the gap after [size]; null where none did.
+  final Path? leaders;
 
   /// Per series, in the chart's order.
   final List<SeriesPlotMarks> marks;
@@ -310,6 +323,7 @@ final class SeriesPlotGeometry {
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
+    double labelPitch = FormMetrics.captionLineHeight,
   }) => switch (kind) {
     ChartKind.line => SeriesPlotGeometry.line(
       series: series,
@@ -322,6 +336,7 @@ final class SeriesPlotGeometry {
       bucket: bucket,
       weekStart: weekStart,
       devicePixelRatio: devicePixelRatio,
+      labelPitch: labelPitch,
     ),
     ChartKind.bar => SeriesPlotGeometry.bar(
       series: series,
@@ -334,6 +349,7 @@ final class SeriesPlotGeometry {
       bucket: bucket,
       weekStart: weekStart,
       devicePixelRatio: devicePixelRatio,
+      labelPitch: labelPitch,
     ),
   };
 
@@ -345,9 +361,8 @@ final class SeriesPlotGeometry {
     ChartKind.bar => true,
   };
 
-  /// Whether a lone series of [kind] is drawn as filled bars: the ink its
-  /// trend, its flat lines and their marks in the key take, which the key asks
-  /// before there is a geometry.
+  /// Whether a lone series of [kind] is drawn as filled bars: the ink its trend
+  /// takes, and its mark in the key, which asks before there is a geometry.
   static bool fillsAlone(ChartKind kind) => switch (kind) {
     ChartKind.line => false,
     ChartKind.bar => true,
@@ -465,9 +480,8 @@ final class SeriesPlotGeometry {
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
+    double labelPitch = FormMetrics.captionLineHeight,
   }) {
-    final grid = Path();
-    final gridYs = <double>[];
     final lines = <SeriesPlotLine>[];
     final slotted = bucket != ChartBucket.day;
     // xOf and yOf read only the size, the range and the fit: an instance
@@ -480,20 +494,14 @@ final class SeriesPlotGeometry {
       fit: fit,
       average: average,
       devicePixelRatio: devicePixelRatio,
-      grid: grid,
-      gridYs: const [],
+      labelPitch: labelPitch,
+      grid: Path(),
       marks: const [],
       bucket: bucket,
       weekStart: weekStart,
       slotted: slotted,
     );
     if (fit.isEmpty) return geometry;
-    final gridHeight = geometry.snapWidth(ChartMetrics.gridLineWidth);
-    for (final tick in fit.ticks) {
-      final top = geometry.snap(geometry.yOf(tick) - gridHeight / 2);
-      grid.addRect(Rect.fromLTWH(0, top, size.width, gridHeight));
-      gridYs.add(top + gridHeight / 2);
-    }
     for (var index = 0; index < series.length; index++) {
       lines.add(
         _lineOf(
@@ -506,6 +514,12 @@ final class SeriesPlotGeometry {
       );
     }
     final referenceYs = _referenceYsOf(geometry, references);
+    final (:labels, :leaders, :grid) = _labelsOf(
+      geometry,
+      lines,
+      references,
+      referenceYs,
+    );
     return SeriesPlotGeometry._(
       size: size,
       startDay: startDay,
@@ -513,9 +527,11 @@ final class SeriesPlotGeometry {
       fit: fit,
       average: average,
       devicePixelRatio: devicePixelRatio,
+      labelPitch: labelPitch,
       grid: grid,
-      gridYs: gridYs,
       marks: lines,
+      labels: labels,
+      leaders: leaders,
       bucket: bucket,
       weekStart: weekStart,
       slotted: slotted,
@@ -539,6 +555,7 @@ final class SeriesPlotGeometry {
     ChartBucket bucket = ChartBucket.day,
     int weekStart = DateTime.monday,
     double devicePixelRatio = 1,
+    double labelPitch = FormMetrics.captionLineHeight,
   }) => _barGeometry(
     series: series,
     fit: fit,
@@ -550,6 +567,7 @@ final class SeriesPlotGeometry {
     bucket: bucket,
     weekStart: weekStart,
     devicePixelRatio: devicePixelRatio,
+    labelPitch: labelPitch,
   );
 
   /// The box the cursor tints behind the bars of the bucket that holds [day]
@@ -748,20 +766,15 @@ void dashLevel(
   }
 }
 
-/// The centres of round dots [dot] wide along [y], x and y in turn, added to
-/// [into]: a whole one at each edge of [width] and the rest as near to [pitch]
-/// apart as that leaves them, so no edge cuts a dot. The low's and the high's
-/// line on the plot and its sample's in the key.
-void dotLevel(
-  List<double> into,
-  double width,
-  double y, {
-  double dot = ChartMetrics.extremesDotWidth,
-  double pitch = ChartMetrics.extremesDotPitch,
-}) {
+/// The centres of round dots along [y], x and y in turn, added to [into]: a
+/// whole one at each edge of [width] and the rest as near to
+/// [ChartMetrics.extremesDotPitch] apart as that leaves them, so no edge cuts
+/// a dot: the low's and the high's line on the plot.
+void dotLevel(List<double> into, double width, double y) {
+  const dot = ChartMetrics.extremesDotWidth;
   final room = width - dot;
   if (room <= 0) return;
-  final count = math.max(1, (room / pitch).round());
+  final count = math.max(1, (room / ChartMetrics.extremesDotPitch).round());
   for (var k = 0; k <= count; k++) {
     into
       ..add(dot / 2 + k * room / count)
