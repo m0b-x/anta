@@ -34,6 +34,15 @@ Amended after S18c's and S18d's (the same day, the lead; §8, §9 and §11 carry
 - **The days' field, left empty, returns to the number it held when it took focus.** As first built it returned the last number that had applied, and clearing 30 passes through 3.
 - **The low and high caption is "Flat lines at the low and high"**: the facts' own two words, and one line at 1.0; "the lowest and highest" wrapped.
 
+Amended after the design review (the same day, the lead; §3, §4, §5 and §9 carry the text):
+
+- **L79**: the thin line lies on its ground stroke in every state, not only lifted or over bars. On the band alone it stood at 2.78 to 2.89:1 in light for slots 2 to 4, and the key and the setup's sample already drew the ground.
+- **L80**: where the plot draws one value the line rises at a swing of 2.5, not 6. A calm year of daily weights measured 3.2 and its values hid 62 % of the line, in the chart this was asked for. With several values 6 stays, because a lifted line's ground cuts the neighbours' lines too; and there a lifted series draws no band (two noisy values with a band each were a tangle).
+- **The dense one-series bars** draw the trend as its line on its ground alone. With the band and the 9 dp casing it hid most bar tops and 70 % of the flat lines, and read before the values.
+- **L81**: the median's pattern starts half a period after the average's. Starting together, the two long dashes lay above each other: one double line at 2 dp apart, one thick line at 1.
+- **L82**: a strip is 3 high, 1 each side of the line, and the low and the high have none: a strip cut the lowest and the highest bar off their own lines and split a dense mass into two blocks. A goal or a reference line that comes within the merge gap of a strip lies on it with no dashed casing: painted after the flat lines, a goal's casing left 52 % of a median 2 dp away.
+- **The median's caption is "Flat line at the middle value"** (de "Gerade Linie beim mittleren Wert"): "half above, half below" did not say half of what.
+
 ## 2. Inks and contrast
 
 `computedInk(slot) = Color.lerp(inks.of(slot), scheme.outline, ChartMetrics.computedInkShift)`, one rule for both themes, held in `SeriesPlotInks` (built with the inks, never in `paint`). Contrast on `rowGroup`:
@@ -45,7 +54,7 @@ Amended after S18c's and S18d's (the same day, the lead; §8, §9 and §11 carry
 | Dark: series ink | 9.56 | 8.01 | 6.34 | 7.70 |
 | Dark: computed ink | `#b2a6cc` 7.12 | `#c49a77` 6.37 | `#c285a8` 5.57 | `#6fa9b0` 6.19 |
 
-The trend's band is `inks.of(slot)` at `trendBandAlpha` 0.3 (1.39–1.56 light, 1.72–2.08 dark): it carries the look, the thin line carries the 3:1.
+The trend's band is `inks.of(slot)` at `trendBandAlpha` 0.3 (1.39–1.56 light, 1.72–2.08 dark): it carries the look, the thin line carries the 3:1, on its ground stroke (§3) so that `rowGroup` is the colour beside it.
 
 ## 3. The trend
 
@@ -60,16 +69,17 @@ The trend's band is `inks.of(slot)` at `trendBandAlpha` 0.3 (1.39–1.56 light, 
 | End | the last measured day; nothing on a later day (CK, CL) |
 | Joins, caps | round, butt |
 | Band | stroke `trendBandWidth` 6, series ink at `trendBandAlpha` 0.3 |
+| Ground | stroke `trendLineWidth + 2 × trendLineCasing` = 3, `rowGroup`, over the same path, directly under the line in every state |
 | Line | stroke `trendLineWidth` 1, computed ink |
 
-**Where the line goes (L80).** The band is always under the values. The line is directly on the band, under the values, unless the series is **lifted**; then it is painted after the values, on a ground stroke of `trendLineWidth + 2 × trendLineCasing` = 3 over the same path. A series is lifted when both hold:
+**Where the line goes (L80).** The band is always under the values. The line, on its ground stroke, lies on the band and under the values, unless the series is **lifted**; then the ground stroke and the line are painted after the values, and where the plot draws several series a lifted one has no band. A series is lifted when both hold:
 
 1. at most `trendLiftDotShare` 0.25 of the window's measured days draw a dot — L2's rule on a line chart; the dense stroked form (L67, two to four series) draws none;
-2. the mean over the window's measured days of `|yOf(value) − yOf(average)|` is more than `trendLiftSwing` 6 (the band's own width).
+2. the mean over the window's measured days of `|yOf(value) − yOf(average)|` is more than `trendLiftSwing` 6 (the band's own width), or more than `trendLiftSwingAlone` 2.5 where the plot draws one series.
 
 In the test data a calm year measured 0.4–0.5 (four body measures) and 3.2 (weight), a noisy one 8.4–21.5. The geometry works it out once per series, one boolean, over the window's measured days only (none after today); it moves nothing and changes no size. A lifted line passes under the series' dots and its end mark: both are drawn after it.
 
-**Over filled bars** (`SeriesPlotBars` not stroked, the dense one-series form included): above the bars, a ground stroke of `trendBandWidth + 2 × lineCasing` = 9, then the band, then the line's 3 dp ground stroke, then the line. No swing rule there.
+**Over filled bars** (`SeriesPlotBars` not stroked, the dense one-series form included): above the bars, a ground stroke of `trendBandWidth + 2 × lineCasing` = 9, then the band, then the line's 3 dp ground stroke, then the line. No swing rule there. The dense one-series form (`bars.md` L67) takes the line's ground stroke and the line alone: no band, no 9 dp stroke.
 
 **The cursor's mark** stands on the value, never on the trend.
 
@@ -83,9 +93,9 @@ One level line across the plot's full width per kind that is on and per series, 
 | Median | 12, 3, 2, 3 | `medianDashes` |
 | Low, and high | 2, 3 | `extremesDashes` |
 
-- Stroke `statLineWidth` 1 through `snapWidth`, computed ink, butt caps, `y` snapped so the stroke's edges sit on device pixels. The phase starts at x = 0. Average and median share a 20 dp period, so two lines a dp apart keep their own rhythm.
+- Stroke `statLineWidth` 1 through `snapWidth`, computed ink, butt caps, `y` snapped so the stroke's edges sit on device pixels. The average's and the extremes' phase starts at x = 0; the median's starts `medianDashShift` 10 later, half the 20 dp period it shares with the average, so one's long dash lies beside the other's gap. Where a series' average and median fall on the same pixel row the median starts at 0 with the average.
 - **On a line chart and in the dense stroked form**: under every series' marks, no casing.
-- **Over filled bars**: above the bars. First a solid ground strip, `statLineWidth + 2 × lineCasing` = 4 high and the full width, under **every** flat line of every series; then all the lines. Strips before lines, so no strip cuts a neighbour. A strip's top and bottom are snapped to device pixels. Two strips with less than `statStripMergeGap` 4 between them are one strip from the upper's top to the lower's bottom. A level whose strip would touch the baseline has none: its line lies on the zero line.
+- **Over filled bars**: above the bars. First a solid ground strip, `statLineWidth + 2 × statStripCasing` = 3 high and the full width, under **every** average and median line of every series; then all the lines. The low and the high have no strip: each touches its own bar, and where another bar crosses one its dots show between the bars. Strips before lines, so no strip cuts a neighbour. A strip's top and bottom are snapped to device pixels. Two strips with less than `statStripMergeGap` 4 between them are one strip from the upper's top to the lower's bottom. A level whose strip would touch the baseline has none: its line lies on the zero line. A goal or a reference line whose cased band (its stroke and `lineCasing` each side) has less than `statStripMergeGap` between it and a strip joins that strip: the strip grows to hold the band, and the line is drawn with no casing of its own, after every strip.
 - Two kinds at the same `y` are both drawn. If the average and the median coincide the median's pattern covers the gaps; the facts give both numbers.
 - No tick, label or room in the axis column; the axis fit does not change (§18.3).
 
@@ -97,9 +107,9 @@ Told apart: the goal is 4/4 in full ink with its flag and number; a reference li
 | --- | --- |
 | 1 grid, baseline | 1 grid, baseline |
 | 2 reference lines | 2 bars, last series to first |
-| 3 flat lines, last series to first | 3 reference lines, cased |
-| 4 per series, last to first: band · trend line if not lifted · values, bridges, later values · trend line if lifted · dots, end mark | 4 flat lines: all strips, then all lines, last series to first |
-| 5 goals, as today | 5 per series, last to first: goal, cased · trend, cased |
+| 3 flat lines, last series to first | 3 reference lines, cased; one that joins a strip waits for step 4 |
+| 4 per series, last to first: band (none for a lifted series among several) · trend line on its ground if not lifted · values, bridges, later values · trend line on its ground if lifted · dots, end mark | 4 flat lines: all strips, then the reference lines that joined one, then all lines, last series to first |
+| 5 goals, as today | 5 per series, last to first: goal, cased unless it joined a strip · trend, cased (the line on its ground alone in the dense one-series form) |
 | 6 cursor's layer | 6 cursor's layer |
 
 The dense stroked form keeps today's cased reference lines after its marks (`referencesOverMarks`); only the flat lines go before the marks there.
@@ -150,7 +160,7 @@ Between Values and Reference lines: `FormSectionLabel` "Lines", one `FormRowGrou
 | Trend | `FormSwitchRow` | caption "Smooths the ups and downs"; `subtitleTemplates` holds the caption and the reason, so the height never changes. Under Week or Month: `value: false`, `onChanged: null`, caption = the reason; the draft keeps its choice (L72) |
 | Days smoothed | `FormStepperRow` | `controller`, `focusNode`, `maxDigits` 3, `widestValue` "365", `enabled: byDay && trend`; −/+ step 1, null at 2 and 365 |
 | Average | `FormSwitchRow` | caption "Flat line at the average" |
-| Median | `FormSwitchRow` | caption "Flat line, half above, half below" |
+| Median | `FormSwitchRow` | caption "Flat line at the middle value" |
 | Low and high | `FormSwitchRow` | caption "Flat lines at the low and high" (the lead's words: "extremes" is the statistic's name) |
 
 **The days' field.** Digits only. A number in 2–365 applies as it is typed. Leaving the field (blur, Done, a tap on a switch, −/+): empty returns to the number the field held when it took focus; under 2 becomes 2; over 365 becomes 365. The draft reads the bounded number at every moment, so Save never stores a wrong one and an unfinished field never blocks it; −/+ step from the bounded number. No error text. Off or disabled, the row keeps its number at the kit's 38 %. The form scrolls the focused field clear of the keyboard (`CheckKeyboardReveal`, as the value sheet does).
@@ -200,12 +210,14 @@ The setup: each switch row is one node, label, caption, state. The days' row as 
 | --- | --- | --- |
 | `computedInkShift` | 0.5 | the way from a series ink to `outline` (L78) |
 | `trendBandWidth` · `trendBandAlpha` | 6 · 0.3 | the trend's soft band |
-| `trendLineWidth` · `trendLineCasing` | 1 · 1 | its line, and the ground each side when lifted or over bars |
-| `trendLiftSwing` | 6 | the mean swing over which the line rises (L80) |
+| `trendLineWidth` · `trendLineCasing` | 1 · 1 | its line, and the ground each side |
+| `trendLiftSwing` · `trendLiftSwingAlone` | 6 · 2.5 | the mean swing over which the line rises (L80): several series, one series |
 | `trendLiftDotShare` | 0.25 | the share of measured days drawn as dots up to which a series is dense (L80) |
 | `statLineWidth` | 1 | a flat line |
-| `statStripMergeGap` | 4 | the gap under which two strips over bars are one (L82) |
+| `statStripCasing` | 1 | the ground each side of an average or a median line over bars (L82) |
+| `statStripMergeGap` | 4 | the gap under which two strips over bars are one, and a goal or a reference line joins a strip (L82) |
 | `meanDashes` · `medianDashes` · `extremesDashes` | [12, 8] · [12, 3, 2, 3] · [2, 3] | the patterns |
+| `medianDashShift` | 10 | how far the median's pattern starts after the average's |
 | `computedKeyMarkWidth` · `computedKeyMarkHeight` · `computedKeyStroke` | 32 · 12 · 1.5 | a key's mark |
 | `extremesMarkGap` | 6 | between its two dotted rows |
 | `setupSampleStroke` · `setupSampleOffset` · `setupTrendRise` | 1.75 · 5 · 4 | the setup's samples; how far the trend's sample rises each side of the centre |
@@ -238,7 +250,7 @@ The owner confirms de and ro.
 | `chartFactAverage` (exists: row, key, fact) | Average | Schnitt | Medie |
 | `chartAverageLineHint` | Flat line at the average | Gerade Linie beim Schnitt | Linie dreaptă la medie |
 | `chartMedian` (row, key, fact) | Median | Median | Mediană |
-| `chartMedianLineHint` | Flat line, half above, half below | Gerade Linie, halb darüber, halb darunter | Linie dreaptă la mijlocul valorilor |
+| `chartMedianLineHint` | Flat line at the middle value | Gerade Linie beim mittleren Wert | Linie dreaptă la mijlocul valorilor |
 | `chartExtremes` (row, key) | Low and high | Tief und Hoch | Minim și maxim |
 | `chartExtremesLineHint` | Flat lines at the low and high | Gerade Linien bei Tief und Hoch | Linii drepte la minim și maxim |
 | `chartKeyTrend` `{count}` plural | Trend, {count} days | Trend, {count} Tage | few: Tendință, {count} zile · other: Tendință, {count} de zile |
