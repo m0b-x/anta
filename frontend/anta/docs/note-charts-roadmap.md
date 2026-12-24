@@ -830,7 +830,7 @@ The goal's look carries over (dash, weight, casing, the column's number), so no 
 
 ## 18. Trend, average, median and low/high lines (issue #20, 2026-12-24)
 
-**Status: IN PROGRESS #20.** Branch `feature/20-chart-lines`. S18a `1f20c7b0`, S18b `07962b56`, S18c `604ecd07`, S18d `bd62f1e2` (analyze clean; 25,605 passed, 21 skipped). S18a to S18c are reviewed: no defect against this record; what the reviews changed in the look is under `lines.md` §1's table. The fix pass for those reviews and S18d's review are running; then the `design-reviewer` and the device pass.
+**Status: DONE #20.** Branch `feature/20-chart-lines`. S18a `1f20c7b0`, S18b `07962b56`, S18c `604ecd07`, S18d `bd62f1e2`; the reviews' fixes `a262aca8` and `9bf94d69`, the design review's `6248b28c` (analyze clean; 25,655 passed, 21 skipped). No slice's review found a defect against this record; what the reviews changed in the look is in `lines.md` §1's three "Amended" blocks. Device pass 2026-12-24 on `6248b28c`: `charts` 14 of 14, `charts_large` 2 of 2, no errors. Open, the owner's: §18.8.
 
 The owner: "we have the option 7 day average that is very confusing. I understand that from a statistic point it makes sense, but we need more options there that are clearer to users, the users should be able to choose if they draw a separate lines for averages, medians etc, make sure we have options". What the switch did when he said it: it names a statistic and not what appears, it turns the average into the thick main line with the person's numbers faint behind it (L1), it shares a word with the Average fact, which is another number, and under a week or a month it is disabled without a reason. EP to ES are his answers of that day, through a question dialog; ET to FC are the lead's readings.
 
@@ -937,6 +937,9 @@ Four runs, not three: the kit's paint and its words are nine items against 150 t
 - With several values the Values band still picks its table or its lines by the numbers' widths, so the card's height can move between loading and loaded and between ranges, as before this section; the medians now join that measure. One value keeps one height.
 - The sentence and the caption judge "on the trend" by days; the plot also joins a gap narrower than 4 dp, so over a window of years with a handful of values the sentence can stay silent about a short run the plot draws.
 - A chart whose only values lie after today names "Trend" in its key and draws none (the key follows the definition).
+- From the design review, left as they are: over bars an average's or a median's strip still takes 3 dp of every bar it crosses and a bar that ends just above one leaves a lid, and the low and the high show only between the bars another bar crosses (dense bars: at the plot's edges and in a gap); lines of two values can cover each other; a flat line can lie on a reference line of a line chart; a low or a high within 2 dp of a goal over bars is cut by the goal's casing. The facts give every number.
+- The setup sheet fails `androidTapTargetGuideline` on one node outside the Lines group (26 dp high at 1.0, by its place the name's field); untraced, and older than this section.
+- The flow `14_lines.txt` proves the switches after a reopen by its screenshot alone: no `qa` verb reads a switch's state. What TalkBack says after − or + on the days' stepper was not heard on a device (the kit's stepper, as everywhere).
 
 ### 18.8 For the owner
 
@@ -945,3 +948,4 @@ Four runs, not three: the kit's paint and its words are nine items against 150 t
 - **EU, EV, EW**: the lines are chosen once per chart and drawn for each value; a flat line follows the range chips and needs two values.
 - **EZ, FB**: 2 to 365 days; low and high under one switch.
 - The look's defaults not asked one by one (L78, L82, L86 to L89), the German and Romanian words, and the phone look.
+- What the lead changed in the look after the reviews, L79 to L81 that he had said yes to among it (`lines.md` §1, the three "Amended" blocks): when the trend's line rises above the values, its ground in every state, no band where it would only add noise, thinner strips over bars and none for the low and the high, a goal that shares a flat line's strip, the median's shifted dashes, the days' field left empty, and the captions' words.
