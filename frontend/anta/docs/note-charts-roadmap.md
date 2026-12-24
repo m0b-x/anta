@@ -830,7 +830,7 @@ The goal's look carries over (dash, weight, casing, the column's number), so no 
 
 ## 18. Trend, average, median and low/high lines (issue #20, 2026-12-24)
 
-**Status: IN PROGRESS #20.** Branch `feature/20-chart-lines`. The look (§18.4) and S18a are running; nothing is built yet.
+**Status: IN PROGRESS #20.** Branch `feature/20-chart-lines`. S18a is `1f20c7b0` (analyze clean; 25,478 passed, 21 skipped, and `undo_baseline_test`'s known flake green alone), its review pending; the look is written and has the owner's yes (§18.4); S18b is next.
 
 The owner: "we have the option 7 day average that is very confusing. I understand that from a statistic point it makes sense, but we need more options there that are clearer to users, the users should be able to choose if they draw a separate lines for averages, medians etc, make sure we have options". What the switch did when he said it: it names a statistic and not what appears, it turns the average into the thick main line with the person's numbers faint behind it (L1), it shares a word with the Average fact, which is another number, and under a week or a month it is disabled without a reason. EP to ES are his answers of that day, through a question dialog; ET to FC are the lead's readings.
 
@@ -895,13 +895,13 @@ What each draws, says and stores; how it looks is §18.4.
 
 - **The values with the trend on** are drawn as with it off (ER). The trend is one more line per value on a daily chart, none on a later day (CK, CL), a line over daily bars as before (L66), and it still joins the axis fit: a mean may take in days before the window.
 - **The flat lines** — per value and per `ChartStat` on: one level line across the plot at the mean, the median, or the low and the high of the window's measured values. The page maps them from the state's facts (the kit knows no `SavedChart` and computes no fact): none while a read is pending or failed, none where the window holds fewer than two values (EW). They lie inside the values' span by construction, so the axis fit does not move.
-- **Every number a line stands at is readable at rest and said by the plot's sentence**: the mean, the low and the high are the Values band's own numbers; the median gets a home of its own (§18.4), and its sentence part only when its line is on. The readout's caption on a day reads the trend there, in the trend's words.
+- **Every number a line stands at is readable at rest and said by the plot's sentence**: the mean, the low and the high are the Values band's own numbers; the median gets a home of its own (§18.4), and its sentence part only when its line is on. The readout's caption on a day reads the trend there, in the trend's words, on a chart of one value (L89). The trend's days in any word come from the chart, never from the data: a series without values is the shared empty one, whose days are the default.
 - **The setup** — a `FormSectionLabel` "Lines" and one `FormRowGroup` between Values and Reference lines: the trend's switch (the row that was "7-day average", moved here with its id `chartSetupAverage`; under a bucket shown off and disabled in place, the draft keeping its choice, L72), the trend's days (digits, 2 to 365; out of bounds or empty returns to the nearest bound or the last number on leaving the field; disabled in place wherever the trend's switch is off or disabled), then the average, the median and the low-and-high switches. A new chart starts with every one off (ET). `ChartSetupFlow` is not touched.
-- **Words** — the trend's: "Trend line"; "7-day average" leaves every surface (`chartAverage`, `chartReadingAverage` are retired for keys in the trend's words). The fact "Average" and the fold "Average" keep theirs.
+- **Words** — "Trend", "Average", "Median", "Low and high" (L85, the owner's yes); "7-day average" leaves every surface (`chartAverage`, `chartReadingAverage` are retired for keys in the trend's words). The fact "Average" and the fold "Average" keep theirs.
 
 ### 18.4 The look
 
-`docs/note-charts-specs/lines.md`, from the `designer` (L73 on): the trend beside a full-ink values line; a stroke per flat line that is told from the goal's dash, a reference line and a gridline in each of the four inks, over bars too; where a line's kind is named and its number read with four values and every line on; the Lines group and the days' field. Its lettered defaults are the owner's to confirm before S18b.
+`docs/note-charts-specs/lines.md`, from the `designer` (L78 to L89), judged from real-font renders; mock https://claude.ai/artifact/VD12RG9t6o1E78drfNFJqh. The owner's yes of 2026-12-24, from five renders and three questions: the look — the trend as a soft band with a thin line, lifted over a dense and noisy chart, and a stroke per flat line (L79, L80, L81); a key under the dates for the names and the Values band for the numbers, with a Median fact only while its line is on (L83, L84); the words (L85). L78, L82 and L86 to L89 are defaults he saw in the renders and was not asked one by one.
 
 ### 18.5 Must not change, and what changes on purpose
 
@@ -923,10 +923,11 @@ On purpose: a chart that stored `"average": true` draws its values as the main l
 | Slice | What |
 | --- | --- |
 | S18a — the store and the data | §18.2; nothing a person sees moves |
-| S18b — the kit and the page | ER, the trend's own line, the flat lines, their names and numbers, the sentence and the readout's caption, the plot's goldens — after it a payload with `stats` draws |
-| S18c — the setup | the Lines group, the days' field, ET's seed, the remaining strings, the setup's golden, the flow `14_lines.txt` and the fixture |
+| S18b — the paint | `lines.md` §2 to §5, §12, §13: ER, the trend's band and line, the flat lines, over bars; the page hands the figures — after it a payload with `stats` draws |
+| S18c — the names and the numbers | `lines.md` §6 to §8, §11, §15: every string of the feature, the key and its sample, the Median fact, the sentence, the readout's caption, the plot's goldens |
+| S18d — the setup | `lines.md` §9: the Lines group, the days' field, ET's seed, the ids, the setup's golden, the flow `14_lines.txt` and the fixture |
 
-The `designer` once, beside S18a, in a worktree of its own. Each slice: one `implementer`, then one `reviewer` on its commit. One `design-reviewer` after S18c, one fix pass, then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+Four runs, not three: the kit's paint and its words are nine items against 150 turns. The `designer` once, beside S18a, in a worktree of its own. Each slice: one `implementer`, then one `reviewer` on its commit, in a worktree while the next slice builds. One `design-reviewer` after S18d, one fix pass, then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
 
 ### 18.7 Deferred
 
@@ -940,4 +941,4 @@ The `designer` once, beside S18a, in a worktree of its own. Each slice: one `imp
 - **ER** as it lands: every chart that had the 7-day average on changes its look on the first build with this.
 - **EU, EV, EW**: the lines are chosen once per chart and drawn for each value; a flat line follows the range chips and needs two values.
 - **EZ, FB**: 2 to 365 days; low and high under one switch.
-- The look's lettered defaults (§18.4), the German and Romanian words, and the phone look.
+- The look's defaults not asked one by one (L78, L82, L86 to L89), the German and Romanian words, and the phone look.
