@@ -23,6 +23,11 @@ L1–L77 are in the sibling specs (`bars.md` uses up to L77). The owner said yes
 | **L88** | **Under a bucket the trend's caption says why it is off**: "Only when grouped by day". | Today it dims with no reason. Group by now sits below it, so the row itself must say it (this ends L71's "cause above effect" for the trend). | A snackbar on tap; hiding the row. |
 | **L89** | **With several values the readout does not say the trend** under the cursor, as today. | Four more numbers do not fit the slot. | A second line per value (it would change the readout's height). |
 
+Amended after S18b's review (2026-12-24, the lead; §3 and §4 carry the text):
+
+- **L80**: a series is dense when at most a quarter of its measured days draw a dot, not when none does. One weigh-in inside a trip turned the lift off for a whole noisy year, and a custom window of 45 to 70 days flipped between buried and lifted on the same log.
+- **L82**: strips nearer than a strip's own height are one strip (two lines 5 dp apart left a sliver of bar that read as a third dashed line); a level on the baseline has no strip (a low of 0 erased the zero line and the foot of every bar); a strip's edges sit on device pixels.
+
 ## 2. Inks and contrast
 
 `computedInk(slot) = Color.lerp(inks.of(slot), scheme.outline, ChartMetrics.computedInkShift)`, one rule for both themes, held in `SeriesPlotInks` (built with the inks, never in `paint`). Contrast on `rowGroup`:
@@ -53,10 +58,10 @@ The trend's band is `inks.of(slot)` at `trendBandAlpha` 0.3 (1.39–1.56 light, 
 
 **Where the line goes (L80).** The band is always under the values. The line is directly on the band, under the values, unless the series is **lifted**; then it is painted after the values, on a ground stroke of `trendLineWidth + 2 × trendLineCasing` = 3 over the same path. A series is lifted when both hold:
 
-1. it draws no dots — L2's rule on a line chart; the dense stroked form (L67, two to four series) always;
+1. at most `trendLiftDotShare` 0.25 of the window's measured days draw a dot — L2's rule on a line chart; the dense stroked form (L67, two to four series) draws none;
 2. the mean over the window's measured days of `|yOf(value) − yOf(average)|` is more than `trendLiftSwing` 6 (the band's own width).
 
-In the test data a calm year measured 0.4–0.5 (four body measures) and 3.2 (weight), a noisy one 8.4–21.5. The geometry works it out once per series, one boolean; it moves nothing and changes no size. A lifted line passes under the end mark: the line chart's end mark is drawn after it.
+In the test data a calm year measured 0.4–0.5 (four body measures) and 3.2 (weight), a noisy one 8.4–21.5. The geometry works it out once per series, one boolean, over the window's measured days only (none after today); it moves nothing and changes no size. A lifted line passes under the series' dots and its end mark: both are drawn after it.
 
 **Over filled bars** (`SeriesPlotBars` not stroked, the dense one-series form included): above the bars, a ground stroke of `trendBandWidth + 2 × lineCasing` = 9, then the band, then the line's 3 dp ground stroke, then the line. No swing rule there.
 
@@ -74,7 +79,7 @@ One level line across the plot's full width per kind that is on and per series, 
 
 - Stroke `statLineWidth` 1 through `snapWidth`, computed ink, butt caps, `y` snapped so the stroke's edges sit on device pixels. The phase starts at x = 0. Average and median share a 20 dp period, so two lines a dp apart keep their own rhythm.
 - **On a line chart and in the dense stroked form**: under every series' marks, no casing.
-- **Over filled bars**: above the bars. First a solid ground strip, `statLineWidth + 2 × lineCasing` = 4 high and the full width, under **every** flat line of every series; then all the lines. Strips before lines, so no strip cuts a neighbour.
+- **Over filled bars**: above the bars. First a solid ground strip, `statLineWidth + 2 × lineCasing` = 4 high and the full width, under **every** flat line of every series; then all the lines. Strips before lines, so no strip cuts a neighbour. A strip's top and bottom are snapped to device pixels. Two strips with less than `statStripMergeGap` 4 between them are one strip from the upper's top to the lower's bottom. A level whose strip would touch the baseline has none: its line lies on the zero line.
 - Two kinds at the same `y` are both drawn. If the average and the median coincide the median's pattern covers the gaps; the facts give both numbers.
 - No tick, label or room in the axis column; the axis fit does not change (§18.3).
 
@@ -191,7 +196,9 @@ The setup: each switch row is one node, label, caption, state. The days' row as 
 | `trendBandWidth` · `trendBandAlpha` | 6 · 0.3 | the trend's soft band |
 | `trendLineWidth` · `trendLineCasing` | 1 · 1 | its line, and the ground each side when lifted or over bars |
 | `trendLiftSwing` | 6 | the mean swing over which the line rises (L80) |
+| `trendLiftDotShare` | 0.25 | the share of measured days drawn as dots up to which a series is dense (L80) |
 | `statLineWidth` | 1 | a flat line |
+| `statStripMergeGap` | 4 | the gap under which two strips over bars are one (L82) |
 | `meanDashes` · `medianDashes` · `extremesDashes` | [12, 8] · [12, 3, 2, 3] · [2, 3] | the patterns |
 | `computedKeyMarkWidth` · `computedKeyMarkHeight` · `computedKeyStroke` | 32 · 12 · 1.5 | a key's mark |
 | `extremesMarkGap` | 6 | between its two dotted rows |

@@ -830,7 +830,7 @@ The goal's look carries over (dash, weight, casing, the column's number), so no 
 
 ## 18. Trend, average, median and low/high lines (issue #20, 2026-12-24)
 
-**Status: IN PROGRESS #20.** Branch `feature/20-chart-lines`. S18a is `1f20c7b0` (analyze clean; 25,478 passed, 21 skipped, and `undo_baseline_test`'s known flake green alone), its review pending; the look is written and has the owner's yes (§18.4); S18b is next.
+**Status: IN PROGRESS #20.** Branch `feature/20-chart-lines`. S18a `1f20c7b0`, S18b `07962b56`, S18c `604ecd07` (analyze clean; 25,538 passed, 21 skipped). S18a and S18b are reviewed: no defect against this record; S18b's review amended L80 and L82 (`lines.md` §1), and its fixes wait for one fix pass after S18d. S18c's review and S18d are running.
 
 The owner: "we have the option 7 day average that is very confusing. I understand that from a statistic point it makes sense, but we need more options there that are clearer to users, the users should be able to choose if they draw a separate lines for averages, medians etc, make sure we have options". What the switch did when he said it: it names a statistic and not what appears, it turns the average into the thick main line with the person's numbers faint behind it (L1), it shares a word with the Average fact, which is another number, and under a week or a month it is disabled without a reason. EP to ES are his answers of that day, through a question dialog; ET to FC are the lead's readings.
 
@@ -851,7 +851,7 @@ The owner: "we have the option 7 day average that is very confusing. I understan
 | EZ | **The trend takes 2 to 365 days; 7 where none is stored.** | One day: the values themselves. No cap: past a year of a daily log it is the average line. |
 | FA | **Stored as looks, and `v` does not move** (CS, DN): `"average"` keeps its key and its meaning, so an older build draws its 7-day line; `"averageDays"` stands beside it only when it is not 7; `"stats"` is a list of names, absent when empty. A name this build does not know and a number of days outside its bounds are kept and written back, as an unknown `later` is. | `"trend"` as a new key: an older build would lose the line. `v` 3: ED's reason. A switch per key: the next statistic would be a key, a field and a unit of its own. |
 | FB | **Low and high are one switch and one name, `extremes`**, as he was shown. | Two switches: a fifth row for a pair read together. A later build may split them under names of its own, which this one keeps. |
-| FC | **A change of the days folds again and reads nothing; the median is found with the facts**, one sort of the window per state. | The trend computed in the plot: §4.5's "once with the data". The median only where its line is on: a second path through `factsBetween` for a sort of a few thousand numbers. |
+| FC | **A change of the days folds again and scans no note; the median is found with the facts**, one sort of the window per state. | The trend computed in the plot: §4.5's "once with the data". The median only where its line is on: a second path through `factsBetween` for a sort of a few thousand numbers. |
 
 ### 18.2 The spec — the store and the data (S18a)
 
