@@ -66,7 +66,8 @@ import 'package:anta/widgets/category_kind_sheet.dart';
 import 'package:anta/widgets/category_picker_sheet.dart';
 import 'package:anta/widgets/content_rows.dart'
     show RowAction, showRowActionSheet;
-import 'package:anta/widgets/form_rows.dart' show FormCaptionSlot;
+import 'package:anta/widgets/form_rows.dart'
+    show FormCaptionSlot, FormStepperRow;
 import 'package:anta/widgets/digest_editor_sheet.dart';
 import 'package:anta/widgets/filter_check_list_sheet.dart';
 import 'package:anta/widgets/filter_preset_sheet.dart';
@@ -1439,26 +1440,78 @@ void main() {
     expect(find.byType(ChartSetupSheet), findsNothing);
   });
 
+  /// The row of the open chart setup the trend's days are typed in.
+  Finder chartDaysRow() => find.ancestor(
+    of: find.bySemanticsIdentifier(SemanticsIds.chartSetupAverageDays),
+    matching: find.byType(FormStepperRow),
+  );
+
   testWidgets('the chart setup\'s trend days stand above the keyboard they '
       'raise, and the form back over the bar when it goes', (tester) async {
     sizeSurfaceWithNavBar(tester);
     await openFrom(tester, (context) => openChartSetup(context, average: true));
-    final days = find.bySemanticsIdentifier(SemanticsIds.chartSetupAverageDays);
-    await tester.tap(days);
-    // Taller than what is left under the field, so it has to move.
+    // Taller than what is left under the row, so it has to move.
     const keyboard = 800.0;
-    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    expect(
+      tester.getRect(chartDaysRow()).bottom,
+      greaterThan(surface.height - keyboard),
+    );
+    await tester.tap(
+      find.bySemanticsIdentifier(SemanticsIds.chartSetupAverageDays),
+    );
+    // The focus lands a frame before the first inset, which then grows and
+    // shrinks over several, as a phone's keyboard does.
+    await tester.pump();
+    for (final inset in [200.0, 400.0, 600.0, keyboard]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await tester.pumpAndSettle();
     expect(scrollBottomPadding(tester), greaterThanOrEqualTo(keyboard));
     expect(
-      tester.getRect(days).bottom,
+      tester.getRect(chartDaysRow()).bottom,
       lessThanOrEqualTo(surface.height - keyboard),
     );
 
-    tester.view.viewInsets = FakeViewPadding.zero;
+    for (final inset in [600.0, 400.0, 200.0, 0.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await tester.pumpAndSettle();
     expect(scrollBottomPadding(tester), greaterThanOrEqualTo(navBar));
     expect(scrollBottomPadding(tester), lessThan(keyboard));
+    expect(
+      tester.getRect(chartDaysRow()).bottom,
+      lessThanOrEqualTo(surface.height - navBar),
+    );
+  });
+
+  testWidgets('the chart setup\'s trend days focused under a keyboard that is '
+      'already up come out above it', (tester) async {
+    sizeSurfaceWithNavBar(tester);
+    const keyboard = 800.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await openFrom(tester, (context) => openChartSetup(context, average: true));
+    expect(
+      tester.getRect(chartDaysRow()).bottom,
+      greaterThan(surface.height - keyboard),
+    );
+    // Focused with no tap, as a screen reader does: no inset changes after
+    // it, so the focus alone has to bring the row up.
+    tester
+        .widget<EditableText>(
+          find.descendant(
+            of: chartDaysRow(),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .focusNode
+        .requestFocus();
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(chartDaysRow()).bottom,
+      lessThanOrEqualTo(surface.height - keyboard),
+    );
   });
 
   testWidgets('a chart value\'s sheet clears the navigation bar', (

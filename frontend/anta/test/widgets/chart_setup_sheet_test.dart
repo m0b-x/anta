@@ -1046,10 +1046,17 @@ void main() {
           ('Low and high', 'Flat lines at the low and high'),
         ],
       );
-      expect([
+      final samples = [
         for (final id in ChartSetupLinesRobot.switches)
-          (robot.switchRow(id).leading! as ComputedLineSample).kind,
-      ], ComputedLineKind.values);
+          robot.switchRow(id).leading! as ComputedLineSample,
+      ];
+      expect([for (final s in samples) s.kind], ComputedLineKind.values);
+      final primary = AppTheme.light().colorScheme.primary;
+      expect([for (final s in samples) s.ink], everyElement(primary));
+      expect(
+        samples.first.bandInk,
+        primary.withValues(alpha: ChartMetrics.trendBandAlpha),
+      );
       expect(robot.daysRow.label, 'Days smoothed');
       expect(robot.days, '7');
     });
@@ -1235,6 +1242,65 @@ void main() {
         expect(outcome.result!.averageDays, left);
       });
     }
+
+    for (final (typed, left) in [('999', '365'), ('1', '2')]) {
+      testWidgets('"$typed" corrected to $left on leaving has its caret at the '
+          'end', (tester) async {
+        await open(tester, initial: trended);
+        final robot = ChartSetupLinesRobot(tester);
+        await robot.typeDays(typed);
+        await robot.keyboardDone();
+        expect(robot.days, left);
+        expect(
+          robot.daysSelection,
+          TextSelection.collapsed(offset: left.length),
+        );
+      });
+    }
+
+    testWidgets('a rebuild while typing leaves the caret where it is', (
+      tester,
+    ) async {
+      await open(tester, initial: trended);
+      final robot = ChartSetupLinesRobot(tester);
+      await robot.typeDays('136');
+      const caret = TextSelection.collapsed(offset: 1);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(text: '136', selection: caret),
+      );
+      await tester.pump();
+      expect(robot.daysSelection, caret);
+      // The switch's own call, so no tap has blurred the field: it rebuilds
+      // the form and writes the days out while they are typed in.
+      robot.switchRow(SemanticsIds.chartSetupStatMean).onChanged!(true);
+      await tester.pumpAndSettle();
+      expect(robot.switchRow(SemanticsIds.chartSetupStatMean).value, isTrue);
+      expect(robot.daysFocused, isTrue);
+      expect(robot.days, '136');
+      expect(robot.daysSelection, caret);
+    });
+
+    testWidgets('a stored line switched off and on again is no change, though '
+        'the set then holds it last', (tester) async {
+      final chart = _stored.copyWith(
+        stats: {ChartStat.median, ChartStat.extremes},
+      );
+      final closed = await open(tester, initial: chart);
+      final robot = ChartSetupLinesRobot(tester);
+      await robot.tap(SemanticsIds.chartSetupStatMedian);
+      expect(robot.switchRow(SemanticsIds.chartSetupStatMedian).value, isFalse);
+      await robot.tap(SemanticsIds.chartSetupStatMedian);
+      await tap(tester, byId(SemanticsIds.chartSetupClose));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(closed.returned, isTrue);
+
+      final saved = await open(tester, initial: chart);
+      await robot.tap(SemanticsIds.chartSetupStatMedian);
+      await robot.tap(SemanticsIds.chartSetupStatMedian);
+      await tap(tester, byId(SemanticsIds.chartSetupSave));
+      expect(saved.result, chart);
+      expect(saved.result!.encodePayload(), chart.encodePayload());
+    });
 
     testWidgets('an emptied field left again is no change', (tester) async {
       final outcome = await open(tester, initial: trended);
@@ -2259,6 +2325,9 @@ void main() {
 
     for (final (locale, scale, expected) in const [
       ('en', 1.0, [62.0, 48.0, 62.0, 62.0, 62.0]),
+      // The hint takes two lines here and the reason one: only the reserved
+      // templates keep Month as tall as Day.
+      ('ro', 1.0, [76.0, 48.0, 62.0, 76.0, 62.0]),
       ('ro', 1.3, [92.0, 48.0, 69.0, 92.0, 92.0]),
       ('de', 2.0, [132.0, 100.0, 132.0, 168.0, 208.0]),
     ]) {

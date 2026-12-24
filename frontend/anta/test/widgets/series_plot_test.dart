@@ -42,6 +42,26 @@ class _RecordingCanvas implements Canvas {
   }
 }
 
+/// A sample whose two shape numbers are set one at a time, which its own
+/// constructors only do together with its box and its stroke.
+class _ReshapedSample extends ComputedLineSample {
+  const _ReshapedSample({required this.offset, required this.rise})
+    : super(
+        kind: ComputedLineKind.trend,
+        ink: Colors.black,
+        bandInk: Colors.black26,
+      );
+
+  final double offset;
+  final double rise;
+
+  @override
+  double get extremesOffset => offset;
+
+  @override
+  double get trendRise => rise;
+}
+
 /// `SeriesPlot` and `SeriesReadout` (`plot.md` §10): the box at every text
 /// scale, no text in paint, the cursor's touch and its layer, a readout of
 /// one height, the close button, the spoken sentence, and German at 2.0.
@@ -2833,6 +2853,28 @@ void main() {
         final next = await painterOf(ink, bandInk);
         expect(next, isNot(same(first)));
         expect(next.shouldRepaint(first), repaints, reason: '$ink $bandInk');
+      }
+    });
+
+    testWidgets('a mark repaints when its dotted lines stand further apart or '
+        'its trend rises, everything else the same', (tester) async {
+      Future<CustomPainter> painterOf(double offset, double rise) async {
+        await tester.pumpWidget(
+          Center(
+            child: _ReshapedSample(offset: offset, rise: rise),
+          ),
+        );
+        return tester.widget<CustomPaint>(find.byType(CustomPaint)).painter!;
+      }
+
+      final first = await painterOf(2, 0);
+      for (final (offset, rise, repaints) in [
+        (2.0, 0.0, false),
+        (5.0, 0.0, true),
+        (2.0, 4.0, true),
+      ]) {
+        final next = await painterOf(offset, rise);
+        expect(next.shouldRepaint(first), repaints, reason: '$offset $rise');
       }
     });
 

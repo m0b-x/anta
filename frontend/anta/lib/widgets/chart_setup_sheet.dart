@@ -166,6 +166,9 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// The trend's days as typed, which may be no number the chart can hold:
   /// [_averageDays] is what the draft reads.
   late final TextEditingController _days;
+
+  /// The text of [_days] the form was last built for.
+  late String _seenDays;
   final FocusNode _daysFocus = FocusNode();
   final GlobalKey _daysRow = GlobalKey();
 
@@ -239,8 +242,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _bucket = base.bucket;
     _average = base.average;
     _heldDays = base.averageDays;
-    _days = TextEditingController(text: '$_heldDays')
-      ..addListener(_onDaysChanged);
+    _seenDays = '$_heldDays';
+    _days = TextEditingController(text: _seenDays)..addListener(_onDaysChanged);
     _daysFocus.addListener(_onDaysFocus);
     _stats = Set.of(base.stats);
     _later = base.later;
@@ -352,7 +355,12 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     null => _heldDays,
   };
 
-  void _onDaysChanged() => setState(() {});
+  /// The controller notifies for a moved caret too, which changes nothing the
+  /// form draws.
+  void _onDaysChanged() {
+    if (_days.text == _seenDays) return;
+    setState(() => _seenDays = _days.text);
+  }
 
   void _onDaysFocus() {
     if (_daysFocus.hasFocus) {
@@ -377,13 +385,10 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// has yet to disable.
   void _stepDays(int by) => _writeDays(_boundedDays(_averageDays + by));
 
+  void _setAverage(bool on) => setState(() => _average = on);
+
   /// A switch leaves the days' field as any tap does — written out here,
   /// since a screen reader's tap lands with no pointer to blur the field.
-  void _setAverage(bool on) {
-    _writeDays(_averageDays);
-    setState(() => _average = on);
-  }
-
   void _setStat(ChartStat stat, bool on) {
     _writeDays(_averageDays);
     setState(() => on ? _stats.add(stat) : _stats.remove(stat));

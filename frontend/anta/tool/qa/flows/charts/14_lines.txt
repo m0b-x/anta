@@ -1,7 +1,8 @@
 # The computed lines (issue #20, record §18, S18d): Weight's setup, whose
 # trend is on over 7 days, gets the average and the median line with one tap
 # each and 14 days by typing; Save, and the page names them in the plot's
-# sentence; then the page once more in de at 2.0.
+# sentence; the setup once more, closed as it opened; then the page in de at
+# 2.0.
 # - The key under the dates and the Values band are excluded from semantics,
 #   so the lines are read from the sentence: the median's part stands there
 #   only while its line is on, and the trend's says its days. The average
@@ -10,6 +11,9 @@
 # - The setup's Lines group can stand under the first screen: a tap brings a
 #   row on screen itself, once the sheet is up (12_bars_and_buckets).
 # - Leaving the field is Save's own tap: 14 applied as it was typed.
+# - The setup opened again reads back what was saved: 14 by its text, the two
+#   switches in the shot alone, since no verb asserts a switch's state. It
+#   closes at once, with no discard to answer: opening changed nothing.
 # - The locale and the text scale are put back before the flow ends; the
 #   sentence is not read in de, where its words are the language's.
 tap id:nav-menu
@@ -35,6 +39,14 @@ wait id:chart-plot
 expect "over 14 days." --timeout 10
 text id:chart-plot --match 'Median [\d.]+\. Trend [\d.]+, over 14 days\.'
 shot 14_lines
+tap id:chart-edit --settle 700
+wait id:chart-setup-stat-mean
+scroll-to id:chart-setup-stat-median
+text id:chart-setup-average-days --match '^14$'
+shot 14_setup_reopened
+tap id:chart-setup-close
+wait id:chart-setup-close --gone
+wait id:chart-plot
 set locale=de
 set text-scale=2.0
 wait id:chart-plot

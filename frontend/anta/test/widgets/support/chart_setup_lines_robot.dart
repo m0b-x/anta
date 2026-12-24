@@ -45,6 +45,9 @@ class ChartSetupLinesRobot {
 
   String get days => tester.widget<EditableText>(_field).controller.text;
 
+  TextSelection get daysSelection =>
+      tester.widget<EditableText>(_field).controller.selection;
+
   bool get daysFocused =>
       tester.widget<EditableText>(_field).focusNode.hasFocus;
 
