@@ -33,6 +33,27 @@ Contents: 1 Decisions · 2 Inks and contrast · 3 The values · 4 Bars · 5 The 
 
 Also not taken: gradients or an area wash; smoothing the values' or the trend's polyline (it would draw values nobody wrote); the latest bar in another ink (no contrast left for slots 2–4 in light); widening slots to whole pixels (bar gaps differ by one device pixel at 2.625, not seen at arm's length).
 
+**Amended after the design review (2026-12-24).** The sections below carry the text. L108 to L116 are the designer's defaults, the owner's to reverse; none needs a new string.
+
+| | Decision | Why | Not taken |
+| --- | --- | --- | --- |
+| **L108** | **A flat line needs 1.5 clear of every line drawn before it, or it gives way** (§6). One number against a solid line and against a broken one. | Up to 4 device pixels at density 3 a dash row hangs on a goal as a torn edge, and two dash rows close into one ragged line; at 5 they are two lines. At 2.625 the step falls between 3 and 4. | 0 (as built); 1 (4 pixels still read as one line with teeth); 2 (hides lines that read well). |
+| **L109** | **With several values a line that gives way is not named on the plot**, and its key entry stays. | The key follows the chart's definition, so the card's height never follows the data. The table has the two numbers one under the other, and they are equal or nearly so. | Dropping the entry; one "Average, median" stroke (a new string); drawing both (the torn line again). |
+| **L110** | **The trend is the strong ink in both themes, everywhere.** `trendOf` goes. Amends §2 and §5. | In dark the bar ink was the gap bridges' own colour (1.04:1) and read as the values' shadow. | The bar ink (as built); `onSurface` (two values' trends cannot be told apart); quieter bridges (the trend stays a shadow). |
+| **L111** | **Over a mass of noisy days the trend lies on a thin edge of the card's ground** (§5). Amends L97's "no ground stroke". Still one solid line, on top. | No one ink holds 3:1 on both the bright values and the dark card; an edge does. It is what makes the line found at once in a noisy year, in both themes. | No edge (1.21:1 in dark); an edge always (it cuts a month's line at each crossing and hides calm values); thinner or fainter values (ER). |
+| **L112** | **When not every label fits, the column's text gets smaller until all do** (§7). None is left out. | A line with no number let "High" stand above a higher line. With every label there the order is always the lines'. | Leaving out reference numbers (any line left bare can be passed); no "High" (the lines of one kind would differ). |
+| **L113** | **The lowest label ends where the date row begins** (§7). | "0" moved down met the goal that stands on the date row. | Moving the goal's date-row label; hiding "0". |
+| **L114** | **With several values the facts say the goal's number**: "−0.5 to goal 92" in place of "To goal −0.5", in the table and in the lines (§7). Existing string `chartToGoalOf`; `chartToGoal` retires. | The number stands at full text scale, as L104 promises, also for a goal out of reach. It is the order and the wording one value already has beside its latest. | A flag label past 1.3 (labels of two heights in one column, a third less plot); accepting a goal that must be worked out. |
+| **L115** | **A later bar is hollow: a whole, solid outline with the measured bar's corners** (§4). Replaces L63's dashes. | Hollow means "not yet" on the line chart too, and dashes mean flat statistics (L93). | Rounded dashes (gaps still fall on corners); a pale fill (reads as a weaker measured bar). |
+| **L116** | **A later bar that is read fills half-way with the strong ink; the hairline and the dots go** (§11). | One answer for every bar: the bar itself changes. Nothing stands between two bars or on their corners. | Marks moved to each bar's centre (13 wide on a 4 to 10 bar); a full fill (reads as measured); the outline alone (1.21:1 against its neighbours in dark). |
+
+After the code reviews, the lead's:
+
+- A flat line's stroke is held against the lines drawn before it: that series' goal, any reference line, then average, median, low, high. One that gives way keeps its label, and its leader leaves from the line that stands for it: the nearest by value. (First at 0 device pixels; L108 sets the gap.)
+- Where every bar under the cursor is shorter than `barReadMinHeight` 3, the hairline and the dot are drawn too.
+- The plot is painted on the device's pixel grid (`DevicePixelAligned`). That "aliased" was no pixel fault was half true: at text scale 1.3 and at density 2.625 the plot's own origin was a fraction of a pixel off, and every line smeared over two rows.
+- Labels whose lines' `y` are within `levelLabelTie` 0.01 are a tie, in §7's order. A goal out of reach counts for the column's width, not for the 0.36 share.
+
 ## 2. Inks and contrast
 
 All in `SeriesPlotInks.of(scheme)`, never in `paint`. The last result is kept in one static field, keyed by the `ColorScheme`.
@@ -40,30 +61,29 @@ All in `SeriesPlotInks.of(scheme)`, never in `paint`. The last result is kept in
 | Ink | Rule | Used for |
 | --- | --- | --- |
 | `of(slot)` | the series ink, as today | values, dots, end mark, later values, stroked bars, legend, flag, goal on a line chart |
-| `strongOf(slot)` | `Color.lerp(of(slot), onSurface, strongInkShift 0.7)` | over filled bars: trend, flat lines, goal; the read bar |
+| `strongOf(slot)` | `Color.lerp(of(slot), onSurface, strongInkShift 0.7)` | the trend, everywhere (L110); over filled bars also flat lines and goal; the read bar |
 | `barOf(slot)` | `of(slot)` where `strongOf` holds `barInkContrast` 3.1 on it; else `Color.lerp(rowGroup, of(slot), t)` with the largest `t` that holds it (bisection, 12 steps, keep the low bound) | filled bars, always, with lines or without |
 | `computedOf(slot)` | L78's, unchanged | flat lines on a line chart and on stroked bars |
-| `trendOf(slot)` | of `strongOf` and `barOf`, the one with more contrast to `of(slot)` | the trend on a line chart and on stroked bars |
 | `reference` | `outline` | reference lines and their key mark on a line chart |
 | `referenceOverBars` | `onSurface` | the same on **every** bar chart, dense ones included |
 | `leader` | `outline` | leaders |
 
 Contrast. On the card (`rowGroup`: light `#fef7ff`, dark `#211f26`), then on the thing the line crosses:
 
-| | Series ink | Bar | Strong: colour, card / its bar | Computed | Trend on a line chart: card / the values |
+| | Series ink | Bar | Strong: colour, card / its bar | Computed | Trend (strong) on a line chart: card / the values |
 | --- | --- | --- | --- | --- | --- |
-| Light 1 | `#6750a4` 6.12 | `#836fb5` 4.08 | `#332b48` 12.65 / 3.10 | `#706291` 5.19 | strong 12.65 / 2.07 |
-| Light 2 | `#d27318` 3.22 | `#d27318` 3.22 | `#53351e` 10.48 / 3.26 | `#a5744b` 3.85 | strong 10.48 / 3.26 |
-| Light 3 | `#d9508f` 3.63 | `#da5391` 3.55 | `#552b41` 11.02 / 3.10 | `#a96287` 4.18 | strong 11.02 / 3.03 |
-| Light 4 | `#1f9a9e` 3.23 | `#1f9a9e` 3.23 | `#1e4146` 10.50 / 3.25 | `#4c878e` 3.87 | strong 10.50 / 3.25 |
-| Dark 1 | `#d0bcff` 9.56 | `#7f739a` 3.74 | `#dfd5f0` 11.59 / 3.10 | `#b2a6cc` 7.12 | bar 3.74 / 2.56 |
-| Dark 2 | `#f5a455` 8.01 | `#9a6b41` 3.52 | `#ebcebd` 10.92 / 3.10 | `#c49a77` 6.37 | bar 3.52 / 2.28 |
-| Dark 3 | `#f07ab7` 6.34 | `#a25880` 3.29 | `#e9c1da` 10.20 / 3.10 | `#c285a8` 5.57 | bar 3.29 / 1.93 |
-| Dark 4 | `#4bc3c6` 7.70 | `#397e82` 3.46 | `#b8d7df` 10.74 / 3.10 | `#6fa9b0` 6.19 | bar 3.46 / 2.23 |
+| Light 1 | `#6750a4` 6.12 | `#836fb5` 4.08 | `#332b48` 12.65 / 3.10 | `#706291` 5.19 | 12.65 / 2.07 |
+| Light 2 | `#d27318` 3.22 | `#d27318` 3.22 | `#53351e` 10.48 / 3.26 | `#a5744b` 3.85 | 10.48 / 3.26 |
+| Light 3 | `#d9508f` 3.63 | `#da5391` 3.55 | `#552b41` 11.02 / 3.10 | `#a96287` 4.18 | 11.02 / 3.03 |
+| Light 4 | `#1f9a9e` 3.23 | `#1f9a9e` 3.23 | `#1e4146` 10.50 / 3.25 | `#4c878e` 3.87 | 10.50 / 3.25 |
+| Dark 1 | `#d0bcff` 9.56 | `#7f739a` 3.74 | `#dfd5f0` 11.59 / 3.10 | `#b2a6cc` 7.12 | 11.59 / 1.21 |
+| Dark 2 | `#f5a455` 8.01 | `#9a6b41` 3.52 | `#ebcebd` 10.92 / 3.10 | `#c49a77` 6.37 | 10.92 / 1.36 |
+| Dark 3 | `#f07ab7` 6.34 | `#a25880` 3.29 | `#e9c1da` 10.20 / 3.10 | `#c285a8` 5.57 | 10.20 / 1.61 |
+| Dark 4 | `#4bc3c6` 7.70 | `#397e82` 3.46 | `#b8d7df` 10.74 / 3.10 | `#6fa9b0` 6.19 | 10.74 / 1.39 |
 
 `onSurface` over the bars: light 3.98 / 5.04 / 4.57 / 5.02, dark 3.36 / 3.57 / 3.82 / 3.63. Text: `onSurface` 16.23 / 12.57, `onSurfaceVariant` 8.88 / 9.56. `outline` 4.33 / 5.14. Gridline (`rowDivider`, 1.23 / 1.33) and baseline (`outlineVariant`, 1.62 / 1.74) carry no meaning alone and stay.
 
-**Under 3:1, accepted**: the trend where it crosses its own values on a line chart (last column). On the card it holds 3:1 everywhere, and its value is said in the readout.
+**Under 3:1, accepted**: the trend where it crosses its own values without L111's edge: days that stand apart, and calm values it nearly lies on. On the card, and beside its edge, it holds 10:1 everywhere, and its value is said in the readout.
 
 ## 3. The values (line charts, stroked bars)
 
@@ -86,18 +106,27 @@ Contrast. On the card (`rowGroup`: light `#fef7ff`, dark `#211f26`), then on the
 | Group's share of the slot | `barGroupShare` 0.7 | **0.72** |
 | Far corners | `barCornerRadius` 2 | **4**, at most half the bar's width; the foot stays square |
 | Gap in a group, widths | 1; 2 to 24 | unchanged |
-| Later bar | series ink, dashed outline | unchanged, in the full series ink |
+| Later bar, 3 or wider (`laterBarMinHollow` 5 → **3**) | series ink, dashed outline | **solid outline**, series ink, no fill, inside the bar's box: up one side, round the far corners (outer radius as a measured bar's), down the other, open at the baseline, which closes it. Stroke `laterBarStroke` 1.5; under `laterBarThinBelow` **5** wide `laterBarStrokeThin` **1**, through `snapWidth` |
+| Later bar under 3 wide | one dashed stroke from the baseline | the same stroke, 1.5, dashes 3/4, counted **from the far end**, so each ends in a whole dash at its value |
+| Later values, dense | dashed line | unchanged |
 | Dense, one series | filled columns | the same fill in `barOf`; no corners |
 
 ## 5. The trend
 
-The path, its points, its runs and its end are `lines.md` §3's. One stroke, round joins, butt caps, drawn after the values, before the dots and the end mark. The ring of a dot or of the end mark cuts it, as it cuts the values.
+The path, its points, its runs and its end are `lines.md` §3's. One stroke, round joins, butt caps, drawn after the values, before the dots and the end mark. The ring of a dot or of the end mark cuts it, as it cuts the values. Ink: `strongOf`, everywhere (L110).
 
-| Where | Width | Ink |
+| Where | Width | Edge (L111) |
 | --- | --- | --- |
-| One line; one series of dense bars | `trendLineWidth` 1 → **1.5** | `trendOf`; over filled bars `strongOf` |
-| Several lines, or several stroked series | `trendLineWidthSeveral` **1** (the value's 2 shows on each side) | `trendOf` |
-| Standing bars, one series or several | `trendOverBarsWidth` **2** | `strongOf` |
+| One line; one series of dense bars | `trendLineWidth` 1 → **1.5** | `trendEdge` **1** each side; none over filled bars |
+| Several lines, or several stroked series | `trendLineWidthSeveral` **1** (the value's 2 shows on each side) | `trendEdgeSeveral` **0.5** each side |
+| Standing bars, one series or several | `trendOverBarsWidth` **2** | none (L90) |
+
+**The edge** is the same path stroked first in `ground`, width + 2 × edge, round joins, butt caps, directly under the line. A series has it when both hold, over its measured days in the window:
+
+1. they stand under `denseLineSpacing` 2 apart, by §3's mean, whatever the number of series; the stroked bars always do;
+2. the mean of `|yOf(value) − yOf(average)|` is more than the edged stroke is wide: 3.5 for one series, 2 for several.
+
+So it never hides the values it lies on. In the test data: a calm year 4.6 and noisy ones 8.9 to 20.4 (one series, edged); two noisy lines 5.3 and 6.6, dense bars of two 13.7 and 22.6 (edged); four calm lines 0.4 to 0.5 (no edge); a month of days 12.7, but 8.4 apart (no edge). One boolean per series, worked out with the geometry.
 
 ## 6. The flat lines, goal and reference lines
 
@@ -112,7 +141,7 @@ Each spans the whole plot, through `snapWidth`, `y` snapped so its edges sit on 
 | Low, high | 1, 2/3 | round dots `extremesDotWidth` **1.5**. `n = round((w − 1.5) / extremesDotPitch 4)`, centres at `0.75 + k × (w − 1.5) / n`, `k` 0 to `n`: a whole dot at each edge |
 
 - Ink of the last three: `computedOf` on a line chart and on stroked bars, `strongOf` over filled bars.
-- **On one pixel row one pattern is drawn**: within a series, the average before the median before the low and high. Two patterns there would close into a solid line and read as a goal. The labels still name each.
+- **Lines too near are drawn once (L108).** A flat line whose stroke has less than `levelClearGap` **1.5** between its edge and that of a line already standing gives way: it is not drawn. Standing, in order: that series' goal, the reference lines, then its average, median, low, high as each is drawn. Gaps are measured between snapped strokes, with 0.001 for rounding. Goals and reference lines always stand, however near each other. Its label stays and its leader leaves from the line that stands for it, the nearest by value; with several values it is not named (L109).
 - A level on the baseline is drawn on it. When there is a line at all is `lines.md` §4's rule.
 
 ## 7. The label column
@@ -121,15 +150,19 @@ Each spans the whole plot, through `snapWidth`, `y` snapped so its edges sit on 
 
 **Text** follows the scaler up to `readoutMaxTextScale` 1.3 (column and date row, L104). One line, no wrap, no ellipsis: the column is as wide as its widest text.
 
+**When not all fit (L112).** With `n` labels that must stand (goals in reach, flat lines, zero on a bar chart, reference lines in reach) the column's scale is the least of the text's, 1.3 and `(plotHeight + axisGap) / (captionLineHeight × (n − 0.5))`: 1.19 for ten, 1.08 for eleven, 0.99 for twelve, which is the most there can be (one goal, four flat lines, zero, six reference lines). Up to nine nothing changes. The flag, `pitch` and the measured widths take the same scale; the date row, and a goal standing on it, keep theirs. The numbers stand at full scale in the facts and the key.
+
+**The goal at full scale (L114).** With several values each series' facts say `{signed distance} {chartToGoalOf}`: "−0.5 to goal 92", "−0,5 bis Ziel 92", "−0,5 până la ținta 92", in place and style of today's "To goal −0.5". The phrase holds together with no-break spaces; the space after the distance is a plain one, so at 2.0 the line can break there. With no value the distance is the facts' dash.
+
 **Numbers or names.** If the widest text of the column, numbers included, is wider than `levelGutterShare` **0.36** of the card's content width, the flat lines say their names alone; the facts give the numbers. At 360: numbers at 1.0 up to "Average 9,056.1"; at 1.3 and more they fall away for thousands.
 
 **Place.** Left edge at the plot's end + `gutterGap` 8. The flag's box starts `goalGlyphBearing` **2.5** × (glyph size / `goalGlyphSize`) further left, so its pole aligns with the text. Centred on its line's `y`, as today.
 
-**Collisions (L95).** Labels to place, in this order, which also breaks a tie: goals in the chart's order, average, median, low, high, zero (bar charts), then reference lines in stored order while the count is below `floor(plotHeight / pitch) + 1`; one left out keeps its line and its number in the key. `pitch` is one caption line, 18 × the clamped scale.
+**Collisions (L95).** Labels to place, in this order, which also breaks a tie: goals in the chart's order, average, median, low, high, zero (bar charts), then every reference line in reach, in stored order. `pitch` is one caption line, 18 × the column's scale.
 
-1. Sort by `y`. Give each the target `y − rank × pitch`, and merge neighbours whose targets fall out of order into their mean (pool adjacent violators): the least total squared movement.
-2. Clamp each block's result to `0 … plotHeight − (count − 1) × pitch`; add `rank × pitch` back.
-3. A label moved more than `levelLabelShift` **2** gets a leader: a straight 1 dp line, `leader` ink, round caps, from (plot end, the line's `y`) to (label's left − `levelLeaderInset` **2**, the label's centre). Leaders cannot cross: the order is the lines'.
+1. Sort by the lines' own `y` before the snap; within `levelLabelTie` 0.01 they tie. Give each the target `y − rank × pitch`, and merge neighbours whose targets fall out of order into their mean (pool adjacent violators): the least total squared movement.
+2. Clamp each block's result to `0 … plotHeight + axisGap − pitch / 2 − (count − 1) × pitch`; add `rank × pitch` back. So the lowest label's box ends at the date row's top at most (L113).
+3. A label moved more than `levelLabelShift` **2** gets a leader: a straight 1 dp line, `leader` ink, round caps, from (plot end, the line's `y`) to (label's left − `levelLeaderInset` **2**, the label's centre). Leaders cannot cross: the order is the lines', and since every line has its label none stands past a bare one.
 4. A tick prints only when its `y` is at least one pitch from every placed label.
 
 ## 8. Grid, axis, dates
@@ -145,7 +178,7 @@ Each spans the whole plot, through `snapWidth`, `y` snapped so its edges sit on 
 | 1 grid, baseline | 1 grid, baseline |
 | 2 reference lines (stroked bars: after 4, as today) | 2 bars, then later bars, last series to first |
 | 3 flat lines, last series to first: dots, then dashes | 3 flat lines, last series to first: dots, then dashes |
-| 4 per series, last to first: goal · bridges · later line and rings · values · trend · dots with rings · end mark | 4 reference lines |
+| 4 per series, last to first: goal · bridges · later line and rings · values · trend, on its edge where it has one · dots with rings · end mark | 4 reference lines |
 | 5 leaders | 5 per series, last to first: goal · trend |
 | 6 the cursor's layer | 6 leaders; then the cursor's layer |
 
@@ -161,7 +194,7 @@ The entries come from the chart's definition, so the card's height never follows
 | Mark | Value |
 | --- | --- |
 | Box | `computedKeyMarkWidth` 32 → **24** by 12, × the scale clamped at 1.3; `legendMarkGap` 6 to the name |
-| Trend | solid, `computedKeyStroke` 1.5 → **2**, round caps inset by half the stroke; one value: the ink its line has; several: `onSurfaceVariant` |
+| Trend | solid, `computedKeyStroke` 1.5 → **2**, round caps inset by half the stroke; one value: `strongOf`; several: `onSurfaceVariant`; never the edge |
 | Average, median | §6's patterns, 2, butt, `onSurfaceVariant` (they appear only with several values) |
 | Low and high | **one** row of 2 dp round dots, 4 apart, first centre at 1 |
 | Reference line | solid, `referenceKeyStroke` **1.5**, 24 wide, the ink its line has |
@@ -173,7 +206,8 @@ All strokes and patterns × the same factor. **The setup's glyphs** (`ComputedLi
 - **Tint**: L65's rect (`barCursorPad` 2, at least `barCursorMinWidth` 8, full height, corner 4), filled with `strongOf` of the first series at `barCursorTint` **0.10**, no outline. Decoration: the bar carries the state.
 - **The read bars**, every series' measured bar of that bucket, drawn again in `strongOf` of their slot (3.10 to 3.26 against a bar at rest), same shape.
 - Tint and read bars lie over the lines; for the one bucket under the finger the readout says the number.
-- **Where no measured bar stands** (a later bar, the dense forms): the tint, and the line chart's hairline and dot on the value.
+- **A read later bar** (L116), 3 or wider: its inside filled with `strongOf` of its slot at `laterReadFill` **0.5**, its outline drawn again in `strongOf`. No hairline, no dot. The fill holds 3.05 to 3.28 in light and 4.09 to 4.47 in dark on the card.
+- **The hairline and the dots** come with the tint only where no bar shows the state: the dense forms, later bars under 3 wide, and where every bar of the bucket, measured or later, is shorter than `barReadMinHeight` 3. The hairline stands at the slot's centre; each dot (hollow for a later value) at **its own bar's** centre, in the dense forms at the slot's.
 - On line charts the cursor is unchanged: 1 dp `outline` hairline, dot 4.5 in a ring of 2.
 
 ## 12. States, scales, heights
@@ -183,9 +217,10 @@ All strokes and patterns × the same factor. **The setup's glyphs** (`ComputedLi
 | Nothing on | no computed line, no key, today's height; the new strokes, dots, bars and label column |
 | Loading, failed, a message | as today; the key's entries shown |
 | One value in the window | its dot as the end mark; no flat line, no label for one |
-| Later values | §3, §4; no trend, no level from them |
+| Later values | hollow: rings (§3), outlined bars (§4); no trend, no level from them |
 | Bars below zero | hang from the baseline, corners at the far end; "0" joins the labels that move apart |
-| All levels equal | one long-dashed line, four labels, four leaders |
+| Levels equal or too near | one line, the first of L108's order; every label, with leaders to it |
+| More than nine labels | the column's text smaller (§7), all of them shown |
 
 | Card at 360, dp | Today | Proposed | Plot width |
 | --- | --- | --- | --- |
@@ -206,22 +241,23 @@ The plot is 200 high in every state and at every scale. Strokes and dashes do no
 
 **Where each piece is built** (roadmap §4.7):
 
-1. `SeriesPlotGeometry.build` takes one more option, `labelPitch`, part of its cache key (a new text scale lays out again; nothing else does). It returns, laid out once: `labels`, a list of role (goal, level, zero, reference, tick), index, line `y` and placed `y`; one `Path` of leaders or null; the grid path, of printed ticks alone.
-2. Per series: one `Path` of dashes (average and median), one `Float32List` of extremes' dots for `drawRawPoints`, one trend `Path`; for standing bars the `RRect` of each measured bar beside its index, ascending.
+1. `SeriesPlotGeometry.build` takes one more option, `labelPitch`, part of its cache key (a new text scale, or a number of labels that changes the column's, lays out again; nothing else does). It returns, laid out once: `labels`, a list of role (goal, level, zero, reference, tick), index, line `y` and placed `y`; one `Path` of leaders or null; the grid path, of printed ticks alone.
+2. Per series: one `Path` of dashes (average and median), one `Float32List` of extremes' dots for `drawRawPoints`, one trend `Path`; for standing bars the `RRect` of each measured bar and the outline `Path` of each later one, beside its index, ascending; whether the trend has its edge.
 3. The widget turns `labels` into `Text` widgets; no text reaches a painter. Its measuring stays one `TextPainter` layout per distinct text.
 4. The plot painter draws the leaders. It does not clip, and they lie in the 8 dp after its size.
-5. The cursor painter prebuilds its paints in its constructor, finds the bar by binary search and calls `drawRRect`; it allocates nothing per frame and repaints alone.
-6. Fewer draw calls than today: strips, casings, bands and halo go; one ring call and one dots call per series come. No clip, gradient, blur or `saveLayer`.
+5. The cursor painter prebuilds its paints in its constructor, finds the bar by binary search and calls `drawRRect`; for a read later bar two `drawPath` calls on its laid-out outline. It creates one `RRect`, the tint's, each time the read bucket changes and nothing else, and repaints alone.
+6. Fewer draw calls than today: strips, casings, bands and halo go; one ring call, one dots call and at most one edge call per series come. No clip, gradient, blur or `saveLayer`.
 
 The kit still imports nothing of notes and nothing of `SavedChart` beyond what it does today.
 
 ## 14. What this replaces
 
 - `lines.md`: **L79, L80, L81, L83** (approved on 2026-12-24) and L82; of L78, the ink over filled bars. The amendments headed "after S18b's review" and, in "after the design review", all but the median's caption. §3 from "The path" keeps its points, runs and end; its band, ground, line and lift go. §4's patterns and strips, §5, §6. The numbers of §10's heights.
-- `bars.md`: L65, L66; L58 and L59 amended; the cursor and the casings wherever they are described.
+- `bars.md`: L63, L65, L66; L58 and L59 amended; the cursor and the casings wherever they are described.
+- The facts' words of several values, "To goal …" in `lines.md` §7 and `plot.md`: L114. The number and its sign stay L10's.
 - `plot.md`: L2, L3, L6 and L15 amended as said in §1.
 - The record: EI's "dash and weight" (the neutral ink stays), EJ's "names not on the lines" (kept for reference lines, changed for flat ones) and EK's rule.
-- **Untouched**: L84, L85, L86's mechanism, L87 to L89, ER, L4, L5, L7 to L14, L16, L60 to L64, L67 to L77, the captions and all of `lines.md` §7 to §9 and §15.
+- **Untouched**: L84, L85, L86's mechanism, L87 to L89, ER, L4, L5, L7 to L14, L16, L60 to L62, L64, L67 to L77, the captions and all of `lines.md` §7 to §9 and §15.
 
 ## 15. `ChartMetrics`
 
@@ -235,17 +271,21 @@ The kit still imports nothing of notes and nothing of `SavedChart` beyond what i
 | `extremesDotWidth` · `extremesDotPitch` | 1.5 · 4 | | `meanDashes` · `medianDashes` | [10, 4] · [4, 4] |
 | `levelLabelShift` · `levelLeaderInset` · `levelLeaderWidth` | 2 · 2 · 1 | | `barGroupShare` · `barCornerRadius` | 0.7 → 0.72 · 2 → 4 |
 | `levelGutterShare` · `goalGlyphBearing` | 0.36 · 2.5 | | `computedKeyMarkWidth` · `computedKeyStroke` | 32 → 24 · 1.5 → 2 |
-| `barCursorTint` | 0.10 | | | |
+| `barCursorTint` · `barReadMinHeight` | 0.10 · 3 | | `laterBarMinHollow` | 5 → 3 |
+| `levelClearGap` · `levelLabelTie` | 1.5 · 0.01 | | | |
+| `trendEdge` · `trendEdgeSeveral` | 1 · 0.5 | | | |
+| `laterBarThinBelow` · `laterBarStrokeThin` | 5 · 1 | | | |
+| `laterReadFill` | 0.5 | | | |
 
 **Retired**: `trendBandWidth`, `trendBandAlpha`, `trendLineCasing`, `trendLiftSwing`, `trendLiftSwingAlone`, `trendLiftDotShare`, `statStripCasing`, `statStripMergeGap`, `medianDashShift`, `extremesDashes`, `extremesMarkGap`, `lineCasing`, `goalDash`, `goalDashGap` (bridges and later values dash with `bridgeDash`, which stays), `latestHaloRadius`, `latestHaloAlpha`, `referenceKeyDashHeight`, `setupSampleOffset`. With them the strip geometry (`levelStrips`, `stripReferencePath`, `stripGoals`, `_stripsOf`), the `lifted` and `banded` flags and `ComputedLineSample`'s band ink, also at its call in `chart_setup_sheet.dart`.
 
-Tests that pin the old look and move with it: `series_plot_test`, `series_plot_geometry_test`, `chart_setup_sheet_test`, and the goldens of the chart page, the plot and the setup. Pin anew: `strongOf` on `barOf` ≥ 3.1 and `barOf` on the card ≥ 3 for the four slots in both themes; no two placed labels nearer than a pitch, none outside `0 … plotHeight`; every line label present with six levels at 1.3; gridlines equal printed ticks; the cursor's repaint leaves the plot painter alone.
+Tests that pin the old look and move with it: `series_plot_test`, `series_plot_geometry_test`, `chart_setup_sheet_test`, and the goldens of the chart page, the plot and the setup. Pin anew: `strongOf` on `barOf` ≥ 3.1 and `barOf` on the card ≥ 3 for the four slots in both themes; no two placed labels nearer than a pitch, none above 0 or with its box past `plotHeight + axisGap`; with twelve lines at 1.3 and at 2.0 every label present and in the lines' order; no flat line drawn under 1.5 clear of another; the edge on a noisy year and on none of four calm lines or a month of days; a later bar's outline inside its box; gridlines equal printed ticks; the cursor's repaint leaves the plot painter alone.
 
 ## 16. For the design-reviewer
 
-**Re-render**, 360 wide, light and dark, 1.0 en; the two starred also 1.3 ro and 2.0 de, and at density 2.625: a month of days as a line, nothing on · the same, everything on, goal and reference* · a month of daily bars, nothing on · everything on, goal and reference* · the same reading a day · weekly bars with flat lines and a goal, average and median about 3 dp apart · two values as lines, and as weekly bars, everything on · monthly bars below zero · a year of noisy days as a line and as dense bars · twelve months as a line with a gap and later values · four values over a year. **Not in the designer's renders, so look first**: the setup's glyphs; levels on one pixel row; the cursor on a later bar and on dense bars; dense bars of several values (stroked); six reference lines at 2.0.
+**Re-render**, 360 wide, light and dark, 1.0 en; the two starred also 1.3 ro and 2.0 de, and at density 2.625: a month of days as a line, nothing on · the same, everything on, goal and reference* · a month of daily bars, nothing on · everything on, goal and reference* · the same reading a day · weekly bars with flat lines and a goal, average and median about 3 dp apart · two values as lines, and as weekly bars, everything on · monthly bars below zero · a year of noisy days as a line and as dense bars · twelve months as a line with a gap and later values · four values over a year. **After the amendments, first**: daily bars with a goal of 10,000 and a median of 9,873.5, also at density 2.625 · weekly bars, goal 30 · the dark noisy year with trips, of one value and of two · dense bars of two with the trend · four calm values · monthly bars of one and of two values with three months to come, at rest and with one of them read · a month of daily bars with a week to come · six reference lines with everything on, at 1.3 and 2.0 · bars with a low near zero and a goal out of reach below · two values with goals at de and ro 2.0, for the facts' line. **Not in the designer's renders**: the setup's glyphs; the last two of that list; the cursor on dense bars and on later bars under 3 wide.
 
-**Look for**: no bar broken by anything; each line's name found without the key; the values read first; the trend found within a second in the noisy year, both themes; no beads on a month of days; leaders that point at the right line.
+**Look for**: no bar broken by anything; each line's name found without the key; the values read first; the trend found within a second in the noisy year, both themes; no goal or average that looks torn; later bars as finished as the others; no label past a line that has none; no beads on a month of days; leaders that point at the right line.
 
 | Measure | Tolerance |
 | --- | --- |
@@ -257,4 +297,4 @@ Tests that pin the old look and move with it: `series_plot_test`, `series_plot_g
 | Inks against §2 | ±2 per channel; the ratios ±0.05 |
 | Tint | ±0.02 alpha |
 
-**On a phone only**: the 1.5 dp dots and the 1 dp dashes in daylight; the dark trend over a noisy year.
+**On a phone only**: the 1.5 dp dots and the 1 dp dashes in daylight; the 1 dp outline of a later daily bar.
