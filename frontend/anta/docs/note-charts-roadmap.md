@@ -952,7 +952,7 @@ Four runs, not three: the kit's paint and its words are nine items against 150 t
 
 ## 19. A polish of the plot's look (issue #22, 2026-12-24)
 
-**Status: IN PROGRESS #22.** Branch `feature/22-chart-polish`, cut from `feature/20-chart-lines` while #21 waits for its merge.
+**Status: DONE #22.** Branch `feature/22-chart-polish`, cut from `feature/20-chart-lines` while #21 waits for its merge; its pull request stands on that branch. S19a `cbec9548`, S19b `037faa43`, S19c `b7e1ccc0`, S19d `dec05ea1`, S19e `42db27ab` (analyze clean; 25,718 passed, 21 skipped), then the lead's `8e6b4609` and `dfe9f776`, gated on the chart suites and goldens alone (727 passed). Four code reviews and two design reviews found no defect against §19.2; what they changed is FH to FJ and `polish.md` §1's two amendment blocks. Device pass 2026-12-24 on `dfe9f776`: `charts` 14 of 14, `charts_large` 2 of 2, no errors. Open, the owner's: §19.5.
 
 The owner, on a phone shot of dense daily bars with every line on: "the charts features are amazing … this graph looks cheap … seems a bit aliased … make the most user friendly graph that everybody can understand … just polish how the graphs look and make sure they look professional and user friendly".
 
@@ -960,8 +960,11 @@ The owner, on a phone shot of dense daily bars with every line on: "the charts f
 
 - **FD** — the look is `docs/note-charts-specs/polish.md` (L90 to L107), from the `designer`, judged from before and after renders of the same states. The owner's yes of 2026-12-24, from eight renders and three questions: the whole direction; one solid trend line (L97, over the band he had approved as L79); names and numbers at the lines (L94, over the key he had approved as L83). L93 and L98 replace looks he had approved as well (L81, L80): he saw them in the renders and was not asked one by one, as with the other defaults.
 - **FE** — look only: nothing stored, computed, said or offered changes, and no string. Not taken: quieting by behaviour (the lines of the read value only).
-- **FF** — "aliased" was not a pixel fault: the lines were snapped already and density 2.625 rendered as crisp as 3. It was the cut bars, the square 1 dp dashes and the beads of dots; no snapping work is in this pass.
+- **FF** — "aliased" was two things. The look: the cut bars, the square 1 dp dashes and the beads of dots. And a pixel fault the first judgement missed, since the lines were snapped within the plot: the plot's own origin stood a fraction of a device pixel off at text scale 1.3 and at density 2.625, so every line smeared over two rows. `DevicePixelAligned` paints the plot on the device's grid (S19d). Not taken: rounding the readout's height up to a pixel, which mends one cause at whole densities only.
 - **FG** — the plot's own text stops growing at 1.3 (L104); the same numbers stand at full scale in the readout, the facts, the key and the Values list. Not taken: full growth, which left one date under the plot at 2.0.
+- **FH** — the lead's, after the code reviews (`polish.md` §1's last block): lines whose strokes come too near are drawn once and the one that gives way is named by its label, from the line that stands for it; a read bar too short to see gets the hairline and the dot; labels are listed by value. Not taken: both patterns drawn, which close into a torn line.
+- **FI** — the design review's findings went back to the `designer`; its answers are L108 to L116. Two reach past FE and are the owner's to reverse: L111 gives the trend a thin edge of ground over a mass of noisy days, where he had approved one solid line with no casing (without it the trend was lost in a dark noisy year), and L114 changes words: with several values the goal fact reads "−0.5 to goal 92" through the existing `chartToGoalOf`, and `chartToGoal` leaves the ARBs.
+- **FJ** — the lead's, after the second design review: the edge needs days that stand two of its widths from the trend, and L114's phrase does not break after the distance.
 
 ### 19.2 Must not change, and what changes on purpose
 
@@ -971,7 +974,7 @@ The owner, on a phone shot of dense daily bars with every line on: "the charts f
 - The plot's sentence, its ids, the readout's behaviour, every gesture; the setup's rows, ids and behaviour (its glyphs alone move); the three ARBs.
 - §4.7's six rules: `polish.md` §13 says where each new piece is built.
 
-On purpose: every plot golden moves; a card with lines on gets shorter (the key names less); EK's dropped second label goes (L95); a plot with labels at its lines is narrower, so fewer dates fit under it.
+On purpose: every plot golden moves; a card with lines on gets shorter (the key names less); EK's dropped second label goes (L95); a plot with labels at its lines is narrower, so fewer dates fit under it; with several values the goal fact's words, and `chartToGoal` gone from the three ARBs (L114).
 
 ### 19.3 Slices
 
@@ -980,10 +983,20 @@ On purpose: every plot golden moves; a card with lines on gets shorter (the key 
 | S19a — strokes | `polish.md` §2, §3, §5, §6 and §9's first column: the inks, the values and their dots, the trend everywhere, the flat lines', the goal's and the reference lines' strokes |
 | S19b — bars | §4, §9's second column, §11: the bar's ink and shape, no strip and no casing, the lines' ink over bars, the cursor on bars |
 | S19c — labels and key | §7, §8, §10, §12: the label column with its placement and leaders, a gridline per printed tick, the 1.3 clamp, the key, the setup's glyphs, the heights |
+| S19d — the grid and the reviews | the three code reviews' fixes (FH) and `DevicePixelAligned` (FF) |
+| S19e — the design review | L108 to L116, the fourth code review's fixes, then FJ |
 
-One `implementer` per slice; one `reviewer` on each commit, in a worktree while the next slice builds; one `design-reviewer` after S19c against `polish.md` §16; then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
+One `implementer` per slice; one `reviewer` on each commit, in a worktree while the next slice builds; one `design-reviewer` after S19d against `polish.md` §16, its findings answered by the `designer` and built as S19e, then checked once more; then `qa pass charts` and `qa pass charts_large`. The session leads (Fable 5.2 at `high`).
 
-### 19.4 For the owner
+### 19.4 Deferred
 
-- The phone look: `polish.md` §16's last line (the dotted and dashed lines in daylight, the dark trend over a noisy year).
-- L93, L98 and the defaults he saw in the renders and was not asked one by one.
+- `DevicePixelAligned` holds on the chart page (entry, scroll, fling, a covering route and back). Not covered, since no surface has them: a list item with its own repaint boundary moved by a sibling's resize, a nested `Navigator` under a sliding outer route, an `AnimatedSlide` above a repaint boundary, an overscroll stretch that falls back to a `Transform` (no shader filters): up to 0.4 device pixels off until the next paint. A plot placed in such a spot needs its own trigger.
+- With several values a line that gives way is named by the key and the table alone (L109).
+- The label column's width still counts ticks and reference numbers that end up not printed.
+- Two daily values with a named reference line stand 539 high, not `polish.md` §12's 521: the key takes a third row.
+- From the design reviews, left as they are: in dark the hollow later bars outshine the measured ones; later bars under 3 wide stay dashed, and one being read has a mark wider than its neighbours; a bar ending mid-baseline leaves one half-tone row at its foot; over bars the goal's flag keeps the series ink beside its strong line; where every value is equal the trend covers them and the average shows as stubs at the ends; twelve labels at 2.0 are small beside the date row; a calm year's trend in dark stands 1.21:1 on its own values (FJ took its edge away).
+
+### 19.5 For the owner
+
+- The phone look: `polish.md` §16's last line (the dotted and dashed lines and the 1 dp later outlines in daylight, the dark trend over a noisy and over a calm year, a scroll that stops with the lines still crisp, the facts' wrap at the system's largest font, TalkBack reading the plot once).
+- L93, L98 and the defaults he saw in the renders and was not asked one by one; L111 and L114 (FI); FH and FJ.

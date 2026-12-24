@@ -52,7 +52,8 @@ After the code reviews, the lead's:
 - A flat line's stroke is held against the lines drawn before it: that series' goal, any reference line, then average, median, low, high. One that gives way keeps its label, and its leader leaves from the line that stands for it: the nearest by value. (First at 0 device pixels; L108 sets the gap.)
 - Where every bar under the cursor is shorter than `barReadMinHeight` 3, the hairline and the dot are drawn too.
 - The plot is painted on the device's pixel grid (`DevicePixelAligned`). That "aliased" was no pixel fault was half true: at text scale 1.3 and at density 2.625 the plot's own origin was a fraction of a pixel off, and every line smeared over two rows.
-- Labels whose lines' `y` are within `levelLabelTie` 0.01 are a tie, in §7's order. A goal out of reach counts for the column's width, not for the 0.36 share.
+- Labels are listed by their lines' values, highest first; values equal but for rounding noise (a relative 1e-9) are a tie, in §7's order. Not taken: a tie by `y` (0.01 first), which under a spike listed a goal of 60 above a median of 85 on the same pixel row. A goal out of reach counts for the column's width, not for the 0.36 share.
+- After the second design review: the trend takes its edge only where the days stand more than `trendEdgeSwing` 2 of its edged widths from it (at one width a calm year lost nearly half its values' ink and read as specks); and L114's phrase does not break after the distance, which left behind read as the change of the fact before it.
 
 ## 2. Inks and contrast
 
@@ -123,10 +124,10 @@ The path, its points, its runs and its end are `lines.md` §3's. One stroke, rou
 
 **The edge** is the same path stroked first in `ground`, width + 2 × edge, round joins, butt caps, directly under the line. A series has it when both hold, over its measured days in the window:
 
-1. they stand under `denseLineSpacing` 2 apart, by §3's mean, whatever the number of series; the stroked bars always do;
-2. the mean of `|yOf(value) − yOf(average)|` is more than the edged stroke is wide: 3.5 for one series, 2 for several.
+1. they stand under `denseLineSpacing` 2 apart, by §3's mean, whatever the number of series; stroked bars where a slot is under 2 wide (a quarter of two values is dense at 2.6 a slot and has none);
+2. the mean of `|yOf(value) − yOf(average)|` is more than `trendEdgeSwing` 2 edged strokes: 7 for one series (2 × 3.5), 4 for several (2 × 2).
 
-So it never hides the values it lies on. In the test data: a calm year 4.6 and noisy ones 8.9 to 20.4 (one series, edged); two noisy lines 5.3 and 6.6, dense bars of two 13.7 and 22.6 (edged); four calm lines 0.4 to 0.5 (no edge); a month of days 12.7, but 8.4 apart (no edge). One boolean per series, worked out with the geometry.
+So it never hides the values it lies on. In the test data: a calm year 4.6 (no edge) and noisy ones 8.9 to 20.4 (one series, edged); two noisy lines 5.3 and 6.6, dense bars of two 13.7 and 22.6 (edged); four calm lines 0.4 to 0.5 (no edge); a month of days 12.7, but 8.4 apart (no edge). One boolean per series, worked out with the geometry.
 
 ## 6. The flat lines, goal and reference lines
 
@@ -152,7 +153,7 @@ Each spans the whole plot, through `snapWidth`, `y` snapped so its edges sit on 
 
 **When not all fit (L112).** With `n` labels that must stand (goals in reach, flat lines, zero on a bar chart, reference lines in reach) the column's scale is the least of the text's, 1.3 and `(plotHeight + axisGap) / (captionLineHeight × (n − 0.5))`: 1.19 for ten, 1.08 for eleven, 0.99 for twelve, which is the most there can be (one goal, four flat lines, zero, six reference lines). Up to nine nothing changes. The flag, `pitch` and the measured widths take the same scale; the date row, and a goal standing on it, keep theirs. The numbers stand at full scale in the facts and the key.
 
-**The goal at full scale (L114).** With several values each series' facts say `{signed distance} {chartToGoalOf}`: "−0.5 to goal 92", "−0,5 bis Ziel 92", "−0,5 până la ținta 92", in place and style of today's "To goal −0.5". The phrase holds together with no-break spaces; the space after the distance is a plain one, so at 2.0 the line can break there. With no value the distance is the facts' dash.
+**The goal at full scale (L114).** With several values each series' facts say `{signed distance} {chartToGoalOf}`: "−0.5 to goal 92", "−0,5 bis Ziel 92", "−0,5 până la ținta 92", in place and style of today's "To goal −0.5". The whole phrase holds together with no-break spaces, the one after the distance included, so a narrow line breaks before it. With no value the distance is the facts' dash.
 
 **Numbers or names.** If the widest text of the column, numbers included, is wider than `levelGutterShare` **0.36** of the card's content width, the flat lines say their names alone; the facts give the numbers. At 360: numbers at 1.0 up to "Average 9,056.1"; at 1.3 and more they fall away for thousands.
 
@@ -160,7 +161,7 @@ Each spans the whole plot, through `snapWidth`, `y` snapped so its edges sit on 
 
 **Collisions (L95).** Labels to place, in this order, which also breaks a tie: goals in the chart's order, average, median, low, high, zero (bar charts), then every reference line in reach, in stored order. `pitch` is one caption line, 18 × the column's scale.
 
-1. Sort by the lines' own `y` before the snap; within `levelLabelTie` 0.01 they tie. Give each the target `y − rank × pitch`, and merge neighbours whose targets fall out of order into their mean (pool adjacent violators): the least total squared movement.
+1. Sort by the lines' values, highest first; equal but for rounding noise they tie. Give each the target `y − rank × pitch`, and merge neighbours whose targets fall out of order into their mean (pool adjacent violators): the least total squared movement.
 2. Clamp each block's result to `0 … plotHeight + axisGap − pitch / 2 − (count − 1) × pitch`; add `rank × pitch` back. So the lowest label's box ends at the date row's top at most (L113).
 3. A label moved more than `levelLabelShift` **2** gets a leader: a straight 1 dp line, `leader` ink, round caps, from (plot end, the line's `y`) to (label's left − `levelLeaderInset` **2**, the label's centre). Leaders cannot cross: the order is the lines', and since every line has its label none stands past a bare one.
 4. A tick prints only when its `y` is at least one pitch from every placed label.
@@ -272,8 +273,8 @@ The kit still imports nothing of notes and nothing of `SavedChart` beyond what i
 | `levelLabelShift` · `levelLeaderInset` · `levelLeaderWidth` | 2 · 2 · 1 | | `barGroupShare` · `barCornerRadius` | 0.7 → 0.72 · 2 → 4 |
 | `levelGutterShare` · `goalGlyphBearing` | 0.36 · 2.5 | | `computedKeyMarkWidth` · `computedKeyStroke` | 32 → 24 · 1.5 → 2 |
 | `barCursorTint` · `barReadMinHeight` | 0.10 · 3 | | `laterBarMinHollow` | 5 → 3 |
-| `levelClearGap` · `levelLabelTie` | 1.5 · 0.01 | | | |
-| `trendEdge` · `trendEdgeSeveral` | 1 · 0.5 | | | |
+| `levelClearGap` | 1.5 | | | |
+| `trendEdge` · `trendEdgeSeveral` · `trendEdgeSwing` | 1 · 0.5 · 2 | | | |
 | `laterBarThinBelow` · `laterBarStrokeThin` | 5 · 1 | | | |
 | `laterReadFill` | 0.5 | | | |
 

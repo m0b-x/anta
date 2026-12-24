@@ -2,6 +2,8 @@
 
 **Amended by `lines.md` (issue #20, 2026-12-24):** the 7-day average over daily bars is the trend of `lines.md` §3; the flat lines over bars lie on ground strips (L82), while the goal and the reference lines keep L66's casing; L72's switch is the trend's row of the setup's Lines group, which says why it is off (L88).
 
+**Amended by `polish.md` (issue #22, 2026-12-24):** no line cuts a bar and nothing is cased (L66 and the strips are gone), a bar's ink, share and corners, a later bar's outline and the cursor on bars are that file's (L58, L59, L63 and L65 amended or replaced; its §14 lists what it replaces). Where this file differs, that file is the present.
+
 The look of a bar chart and of a chart grouped by week or month, for `docs/note-charts-roadmap.md` §14 (CV–DG bind it). It changes nothing `plot.md` specifies for a daily line: that chart is drawn as it is, bit for bit. Judged from real-font renders of a throwaway painter that keeps §4.7's six rules (2026-12-22, 360 dp, light and dark, 1.0 / 1.3 / 2.0). Every number is a `ChartMetrics` constant unless another class is named; new names are in §12. Tolerance ±1 dp where no test pins a value.
 
 Contents: 1 Decisions · 2 Anatomy · 3 Geometry · 4 Inks and contrast · 5 Cursor and readout · 6 Date row · 7 States and scales · 8 Setup and the value sheet · 9 A bucket's name · 10 Semantics · 11 Performance · 12 New `ChartMetrics` · 13 For the design-reviewer · 14 Strings
