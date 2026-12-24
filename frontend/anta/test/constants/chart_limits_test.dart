@@ -38,4 +38,11 @@ void main() {
     expect(ChartLimits.maxLines, 6);
     expect(ChartLimits.lineNameMaxLength, 32);
   });
+
+  test('a trend means over 2 to 365 days, 7 where none is stored '
+      '(§18 EZ)', () {
+    expect(ChartLimits.averageDaysDefault, 7);
+    expect(ChartLimits.averageDaysMin, 2);
+    expect(ChartLimits.averageDaysMax, 365);
+  });
 }

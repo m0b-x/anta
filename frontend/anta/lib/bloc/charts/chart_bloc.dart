@@ -248,10 +248,10 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           );
           await _refold(emit);
         } else {
-          // A name, a goal, a colour, a reference line, the average line or
-          // the Opens on: drawn from the readings already held, in the state
-          // already shown — a held read folded for the view taken over, as a
-          // chip folds it.
+          // A name, a goal, a colour, a reference line, the trend's switch,
+          // a flat line or the Opens on: drawn from the readings already
+          // held, in the state already shown — a held read folded for the
+          // view taken over, as a chip folds it.
           switch (state) {
             case ChartReady(:final data):
               _emitReady(emit, data);
@@ -479,9 +479,9 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// Whether the chart now reads the notes differently: which notes and in
   /// what date format ([ChartSource] compares by value), what is looked for
   /// on a line and which lines are left out, how a day's several values
-  /// fold, what a value after today becomes and what stretch one value
-  /// stands for — the last three are applied to the readings, so asking for
-  /// them again costs no scan.
+  /// fold, what a value after today becomes, what stretch one value stands
+  /// for and over how many days the trend means (§18 FC) — the last four are
+  /// applied to the readings, so asking for them again costs no scan.
   ///
   /// Compared field by field, never over the whole series: a name, a goal
   /// and a colour are part of [ChartSeries]' own equality and no part of the
@@ -489,11 +489,13 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   /// `SavedChart.fromRow` builds a fresh one on every decode, so `!=` over
   /// the two lists is identity and would read the notes again on any edit.
   /// A reference line is left out for the same reason as a goal: it is a
-  /// level on the axis and no part of the read (§17 ED).
+  /// level on the axis and no part of the read (§17 ED). So is a flat line:
+  /// its figure is among the facts whether it is drawn or not.
   static bool _readsDiffer(SavedChart before, SavedChart after) {
     if (before.source != after.source) return true;
     if (before.later != after.later) return true;
     if (before.bucket != after.bucket) return true;
+    if (before.averageDays != after.averageDays) return true;
     if (before.series.length != after.series.length) return true;
     for (var at = 0; at < before.series.length; at++) {
       final one = before.series[at];

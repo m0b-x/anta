@@ -286,8 +286,8 @@ class ChartDataService {
 
   /// What two asks must agree on to share one pass: the chart, the day, the
   /// readers, and everything else the answer is folded from — the notes in
-  /// their order, each series' fold, what a later value becomes, the bucket
-  /// and the week it starts on. The readers' key alone would hand a setup's
+  /// their order, each series' fold, what a later value becomes, the bucket,
+  /// the week it starts on and the days the trend means over. The readers' key alone would hand a setup's
   /// preview, which may have added a note or changed a fold under the same
   /// id, the page's answer.
   static String _passKey(SavedChart chart, int today, int weekStart) =>
@@ -304,6 +304,7 @@ class ChartDataService {
         chart.later.index,
         chart.bucket.index,
         weekStart,
+        chart.averageDays,
       ]);
 
   /// [noteIds] as a chart's setup lists them, one entry per id in their
@@ -520,6 +521,7 @@ class ChartDataService {
             later: chart.later,
             bucket: chart.bucket,
             weekStart: weekStart,
+            averageDays: chart.averageDays,
           ),
           linesWithoutDate: linesWithoutDate,
           problem: problem,

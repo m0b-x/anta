@@ -11,7 +11,8 @@ import 'package:anta/models/saved_chart.dart';
 /// it replaced — kept here as the reference, an object per reading sorted by
 /// (day, note, line, place) — over seeded random inputs: every answer the
 /// same, every double bit for bit — in random order, and already ordered as
-/// the read pass hands every note over.
+/// the read pass hands every note over. The trend's means are held to their
+/// definition over other numbers of days too (§18 FC).
 void main() {
   group('ordered readings (§16 DQ)', () {
     test('a note already ordered answers itself', () {
@@ -93,6 +94,33 @@ void main() {
             expect(actual.data.laterFrom, expected.laterFrom, reason: reason);
             expect(actual.sources, expected.sources, reason: reason);
             expect(actual.afterToday, expected.afterToday, reason: reason);
+            expect(actual.data.averageDays, 7, reason: reason);
+
+            // The trend is a daily chart's (DB); the number of days changes
+            // the means and nothing else of the fold.
+            if (bucket != ChartBucket.day) continue;
+            for (final days in const [2, 14, 365]) {
+              final trend = ChartSeriesReading.fold(
+                notes: notes,
+                fold: fold,
+                today: at,
+                later: later,
+                bucket: bucket,
+                weekStart: weekStart,
+                averageDays: days,
+              );
+              expect(trend.data.days, expected.days, reason: reason);
+              expect(
+                _bits(trend.data.values),
+                _bits(expected.values),
+                reason: '$reason, $days days',
+              );
+              expect(
+                _bits(trend.data.average),
+                _bits(_oracleAverage(expected.days, expected.values, days)),
+                reason: '$reason, $days days',
+              );
+            }
           }
         }
       }
@@ -318,23 +346,32 @@ _oracleFold({
       dayList[laterFrom - 1] > today) {
     laterFrom--;
   }
-  final average = Float64List(dayList.length);
-  var first = 0;
-  for (var i = 0; i < dayList.length; i++) {
-    final firstDay = dayList[i] - ChartSeriesData.averageDays + 1;
-    while (dayList[first] < firstDay) {
-      first++;
-    }
-    average[i] = ChartSeriesData.meanOf(valueList, first, i + 1);
-  }
   return (
     days: dayList,
     values: valueList,
-    average: average,
+    average: _oracleAverage(dayList, valueList, 7),
     laterFrom: laterFrom,
     sources: sources,
     afterToday: afterToday,
   );
+}
+
+/// The mean at each day of [dayList] over the [averageDays] days that end on
+/// it, its window found afresh from the day itself.
+Float64List _oracleAverage(
+  Int32List dayList,
+  Float64List valueList,
+  int averageDays,
+) {
+  final average = Float64List(dayList.length);
+  for (var i = 0; i < dayList.length; i++) {
+    var first = i;
+    while (first > 0 && dayList[i] - dayList[first - 1] < averageDays) {
+      first--;
+    }
+    average[i] = ChartSeriesData.meanOf(valueList, first, i + 1);
+  }
+  return average;
 }
 
 ({double value, int at}) _oracleFoldDay(

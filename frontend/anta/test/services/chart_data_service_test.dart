@@ -289,6 +289,25 @@ void main() {
       expect(valuesOf(answers[1]), [92.5]);
     });
 
+    test('two asks in flight under two numbers of days for the trend are two '
+        'answers (§18 FC)', () async {
+      final noteId = await seedNote('''
+03.12.2026 90kg
+13.12.2026 100kg
+''');
+      final service = build();
+      final chart = chartOf([noteId]);
+
+      final answers = await Future.wait([
+        service.read(chart),
+        service.read(chart.copyWith(averageDays: 14)),
+      ]);
+      List<double> trendOf(ChartData data) =>
+          data.series.single.reading.data.average;
+      expect(trendOf(answers[0]), [90, 100]);
+      expect(trendOf(answers[1]), [90, 95]);
+    });
+
     group('by week or by month (§14)', () {
       // Monday the 7th, Saturday the 12th, Sunday the 13th — today.
       const text = '''

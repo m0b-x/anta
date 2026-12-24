@@ -248,6 +248,49 @@ void main() {
     expect(stored.payload, '$head$noteId$tail');
   });
 
+  test('the trend\'s days, the flat lines and what of them this build does '
+      'not read survive a restore whose note ids are mapped '
+      '(§18 FA)', () async {
+    const head = '{"v":1,"kind":"line","source":{"type":"notes","ids":["';
+    const series =
+        '"series":[{"name":"","mode":"label","key":"weight","fold":"last",'
+        '"colour":0}]';
+    const tails = {
+      'trend-read':
+          '"]},"range":"m3","average":true,"averageDays":14,'
+          '"stats":["mean","extremes","p90"],$series}',
+      'trend-kept':
+          '"]},"range":"m3","average":true,"stats":["p90"],$series,'
+          '"averageDays":400}',
+    };
+
+    await restore(
+      withNotes(
+        {'n-8': 'Trending'},
+        {
+          'charts': [
+            for (final MapEntry(key: id, value: tail) in tails.entries)
+              chartRow('${head}n-8$tail', id: id),
+          ],
+        },
+      ),
+    );
+
+    final charts = {for (final one in await restoredCharts()) one.id: one};
+    expect(charts['trend-read']!.averageDays, 14);
+    expect(charts['trend-read']!.stats, {ChartStat.mean, ChartStat.extremes});
+    expect(charts['trend-kept']!.averageDays, 7);
+    expect(charts['trend-kept']!.stats, isEmpty);
+    final db = await AppDatabase.getInstance();
+    final noteId = (await restoredNote('Trending')).id;
+    for (final MapEntry(key: id, value: tail) in tails.entries) {
+      final stored = await (db.select(
+        db.charts,
+      )..where((t) => t.id.equals(id))).getSingle();
+      expect(stored.payload, '$head$noteId$tail', reason: id);
+    }
+  });
+
   test('a payload this build cannot read is imported as it is', () async {
     const future = '{"v":2,"series":[],"ids":["n-4"]}';
 

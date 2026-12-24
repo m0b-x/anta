@@ -404,6 +404,45 @@ void main() {
       expect((await row(id)).version, before.version);
     });
 
+    test('a save that changes only the trend\'s days or only the flat lines '
+        'writes, and the same again does not (§18 FA)', () async {
+      final id = await save();
+
+      for (final change in <SavedChart Function(SavedChart)>[
+        (chart) => chart.copyWith(averageDays: 14),
+        (chart) =>
+            chart.copyWith(stats: const {ChartStat.extremes, ChartStat.mean}),
+      ]) {
+        final opened = listed(id);
+        final draft = change(opened);
+        expect(
+          await service.save(draft, base: opened),
+          ChartWriteOutcome.written,
+        );
+        expect(listed(id).averageDays, draft.averageDays);
+        expect(listed(id).stats, draft.stats);
+        final version = (await row(id)).version;
+        expect(
+          await service.save(change(listed(id)), base: listed(id)),
+          ChartWriteOutcome.unchanged,
+        );
+        expect((await row(id)).version, version);
+      }
+
+      expect(
+        (await row(id)).payload,
+        contains('"averageDays":14,"stats":["mean","extremes"],"series"'),
+      );
+      expect(
+        await service.save(
+          listed(id).copyWith(stats: {ChartStat.mean, ChartStat.extremes}),
+          base: listed(id),
+        ),
+        ChartWriteOutcome.unchanged,
+        reason: 'a set, whatever order it was switched on in',
+      );
+    });
+
     test('a pulled edit of the lines is kept while a name edited here is '
         'written', () async {
       final id = await save();
@@ -508,6 +547,46 @@ void main() {
         ChartWriteOutcome.written,
       );
       expect((await row(id)).payload, contains(lines));
+    });
+
+    test('the trend\'s days, the flat lines and what of them this build does '
+        'not read stay through a save, a rename and a reorder '
+        '(§18 FA)', () async {
+      for (final (own, kept) in [
+        ('"averageDays":14,"stats":["median","p90"],', ''),
+        ('"stats":["mean","p90","p10"],', '"averageDays":400,'),
+      ]) {
+        final payload = newer
+            .replaceFirst('"series"', '$own"series"')
+            .replaceFirst('"stack"', '$kept"stack"');
+        final id = await save();
+        await store(id, payload);
+        final version = (await row(id)).version;
+
+        expect(
+          await service.save(listed(id), base: listed(id)),
+          ChartWriteOutcome.unchanged,
+        );
+        expect((await row(id)).version, version);
+
+        expect(await service.rename(id, 'Body'), ChartWriteOutcome.written);
+        expect((await row(id)).payload, payload);
+
+        await service.reorder([await save(), id]);
+        expect((await row(id)).payload, payload);
+
+        expect(
+          await service.save(
+            listed(id).copyWith(average: false),
+            base: listed(id),
+          ),
+          ChartWriteOutcome.written,
+        );
+        expect(
+          (await row(id)).payload,
+          payload.replaceFirst('"average":true', '"average":false'),
+        );
+      }
     });
 
     test('a number too large to write back costs only itself: the chart '

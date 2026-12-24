@@ -302,14 +302,14 @@ int? _restIndex(ChartSeriesData data, int? restingDay) =>
     (restingDay == null ? null : _indexOf(data, restingDay)) ??
     _latestIndex(data);
 
-/// The 7-day average at [index], rounded by the values of the seven days it
-/// means over (L12); null when it is not a finite number.
+/// The trend at [index], rounded by the values of the days it means over
+/// (L12); null when it is not a finite number.
 double? _dayAverage(ChartSeriesData data, int index) {
   final mean = data.average[index];
   if (!mean.isFinite) return null;
   final from = chartDayLowerBound(
     data.days,
-    data.days[index] - (ChartSeriesData.averageDays - 1),
+    data.days[index] - (data.averageDays - 1),
   );
   return chartRoundedAverage(mean, data.values, from, index + 1);
 }

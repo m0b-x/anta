@@ -87,6 +87,22 @@ enum ChartBucket {
   month,
 }
 
+/// A flat line a chart draws at a figure of the period shown, for each of its
+/// values (§18 EU, EV): it stands at the facts' own number, so it moves with
+/// the range and never disagrees with the fact under it. The moving line is
+/// none of these: that is [SavedChart.average], over a number of days.
+enum ChartStat {
+  /// At the facts' average; named apart from the trend's `average`.
+  mean,
+
+  /// At the middle value (EX).
+  median,
+
+  /// Two lines, at the lowest and at the highest value: one choice for a
+  /// pair that is read together (FB).
+  extremes,
+}
+
 /// A window of days a chart draws (§12 CA): [firstDay] to [lastDay], both
 /// counted in, as days from the epoch — the resolution of
 /// `chart_series_data.dart`. It may end after today; a value of a day after
@@ -322,12 +338,19 @@ class SavedChart extends Equatable {
   /// [range] is a preset. Fixed days, not rolling (CC).
   final ChartSpan? span;
 
-  /// Whether the 7-day average is drawn beside the values. False is the
-  /// decode default — an absent field is read as off, like every other
-  /// optional one — and not what a new chart is made with: a chart drawn as
-  /// E describes it carries the measured points, this average and an
-  /// optional goal line, so the create path seeds it true.
+  /// Whether the trend line is drawn beside the values: at each day, the
+  /// mean of the last [averageDays] (§18 EQ). Still stored as `average`, so
+  /// an older build draws its 7-day line from it (FA). False is the decode
+  /// default, and a new chart needs no other: it starts with no computed
+  /// line (ET).
   final bool average;
+
+  /// The days the trend means over, the day itself included:
+  /// [ChartLimits.averageDaysMin] to [ChartLimits.averageDaysMax] (§18 EZ).
+  /// A look like [average] (FA), stored only when it is not the default, so
+  /// a chart that never chose one keeps its bytes; kept while the trend is
+  /// off, so the number returns with it.
+  final int averageDays;
 
   /// What the chart makes of a value after today. A view (CS): stored only
   /// when it is not [ChartLater.apart], so a chart that never chose one
@@ -350,6 +373,11 @@ class SavedChart extends Equatable {
   /// `lines`.
   final List<ChartReferenceLine> lines;
 
+  /// The flat lines drawn at figures of the period shown (§18 EU), for every
+  /// value. A look, as [lines] are, and stored only when it holds one. The
+  /// names this build does not know are in [unread] under `stats`.
+  final Set<ChartStat> stats;
+
   /// Display position: appended on create.
   final int sortOrder;
 
@@ -357,13 +385,15 @@ class SavedChart extends Equatable {
 
   /// The payload's entries this build does not read, in stored order, so a
   /// save or a restore here writes back what a newer build put there (§16
-  /// DN): an unknown key, and a `later` or a `range` that names a choice
-  /// this build does not have. [encodePayload] writes them after its own
+  /// DN): an unknown key, a `later` or a `range` that names a choice this
+  /// build does not have, and an `averageDays` outside its bounds.
+  /// [encodePayload] writes them after its own
   /// keys — a `range` in its own place — and only while the field is still
   /// at the default this build read it as, so a field edited here is written
   /// as edited. [NotesChartSource.unread] and [ChartSeries.unread] are the
-  /// same at their level. Under `lines` it holds only the entries of that
-  /// list this build does not read (§17 EE), written after [lines].
+  /// same at their level. Under `lines` and `stats` it holds only the
+  /// entries of that list this build does not read (§17 EE, §18 FA), written
+  /// after [lines] and [stats].
   /// Unmodifiable as decoded; empty for a chart made here.
   final Map<String, Object?> unread;
 
@@ -388,7 +418,7 @@ class SavedChart extends Equatable {
   /// drawing and editing it.
   int get writtenVersion => bucket == ChartBucket.day ? 1 : 2;
 
-  /// Whether the 7-day average is drawn and read: a daily chart's only
+  /// Whether the trend line is drawn and read: a daily chart's only
   /// (§14 DB). [average] survives a bucket, so the choice returns with Day;
   /// the plot and the readout both ask here, so neither names an average
   /// the other does not draw.
@@ -405,10 +435,12 @@ class SavedChart extends Equatable {
     this.range = defaultRange,
     this.span,
     this.average = false,
+    this.averageDays = ChartLimits.averageDaysDefault,
     this.later = ChartLater.apart,
     this.bucket = ChartBucket.day,
     this.series = const [],
     this.lines = const [],
+    this.stats = const {},
     this.sortOrder = 0,
     required this.createdAt,
     this.unread = const {},
@@ -431,10 +463,12 @@ class SavedChart extends Equatable {
     ChartRange? range,
     ChartSpan? span,
     bool? average,
+    int? averageDays,
     ChartLater? later,
     ChartBucket? bucket,
     List<ChartSeries>? series,
     List<ChartReferenceLine>? lines,
+    Set<ChartStat>? stats,
     int? sortOrder,
     DateTime? createdAt,
   }) {
@@ -451,10 +485,12 @@ class SavedChart extends Equatable {
       range: opens,
       span: opens == ChartRange.custom ? window : null,
       average: average ?? this.average,
+      averageDays: averageDays ?? this.averageDays,
       later: later ?? this.later,
       bucket: bucket ?? this.bucket,
       series: series ?? this.series,
       lines: lines ?? this.lines,
+      stats: stats ?? this.stats,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       unread: unread,
@@ -469,21 +505,23 @@ class SavedChart extends Equatable {
   /// open is kept, and a unit they changed is this draft's. Both sides
   /// changed one unit: this draft's, the edit made last. The units are the
   /// name, the kind, the notes, the date format, Opens on ([range] and
-  /// [span] together), [average], [later], [bucket], the values as one
-  /// list and the reference [lines] as one (§17 EF) — neither a value nor a
-  /// line has an identity to match by, and the stored list may have been cut
-  /// or reordered. So a value, a line or a note removed on the other phone
+  /// [span] together), [average], [averageDays], [later], [bucket], the flat
+  /// lines ([stats]) as one set (§18 FA), the values as one list and the
+  /// reference [lines] as one (§17 EF) — neither a value nor a line has an
+  /// identity to match by, and the stored list may have been cut or
+  /// reordered. So a value, a line or a note removed on the other phone
   /// while the sheet stood open comes back when the person edits that list
   /// here: the cost DM accepts over a merge per value. The name is
   /// compared trimmed, as the sheet holds it, so a restored name with spaces
   /// around it is not taken for an edit.
   ///
   /// The id, position, creation time and what this build does not read are
-  /// [stored]'s: [unread] less a kept `later` when [later] was changed here
-  /// and less a kept `range`, with its `from` and `to`, when Opens on was,
-  /// so the edit is what is written. Each value carries its own. The one
-  /// exception is a line kept past the cap: it belongs to the lines' unit, so
-  /// a draft that changed the lines brings its own ([_landedKeptLines]).
+  /// [stored]'s: [unread] less a kept `later` or `averageDays` when that
+  /// field was changed here and less a kept `range`, with its `from` and
+  /// `to`, when Opens on was, so the edit is what is written. Each value
+  /// carries its own. The one exception is a line kept past the cap: it
+  /// belongs to the lines' unit, so a draft that changed the lines brings its
+  /// own ([_landedKeptLines]).
   ///
   /// Every field is named here, edited or kept, through the constructor and
   /// never a `copyWith`: a field the model gains must be put on one side,
@@ -491,6 +529,7 @@ class SavedChart extends Equatable {
   SavedChart landOn(SavedChart stored, {required SavedChart from}) {
     final keepsOpens = range == from.range && span == from.span;
     final keepsLater = later == from.later;
+    final keepsDays = averageDays == from.averageDays;
     final keepsLines = listEquals(lines, from.lines);
     final keptLines = keepsLines
         ? const <Object?>[]
@@ -516,17 +555,20 @@ class SavedChart extends Equatable {
       range: keepsOpens ? stored.range : range,
       span: keepsOpens ? stored.span : span,
       average: average == from.average ? stored.average : average,
+      averageDays: keepsDays ? stored.averageDays : averageDays,
       later: keepsLater ? stored.later : later,
       bucket: bucket == from.bucket ? stored.bucket : bucket,
       series: listEquals(series, from.series) ? stored.series : series,
       lines: keepsLines ? stored.lines : lines,
+      stats: setEquals(stats, from.stats) ? stored.stats : stats,
       sortOrder: stored.sortOrder,
       createdAt: stored.createdAt,
-      unread: keepsOpens && keepsLater && keepsLines
+      unread: keepsOpens && keepsLater && keepsDays && keepsLines
           ? stored.unread
           : Map.unmodifiable({
               for (final MapEntry(:key, :value) in stored.unread.entries)
                 if ((key != _later || keepsLater) &&
+                    (key != _averageDays || keepsDays) &&
                     (!_rangeKeys.contains(key) || keepsOpens) &&
                     (key != _lines || keepsLines))
                   key: value,
@@ -542,8 +584,9 @@ class SavedChart extends Equatable {
   /// finite — a field can be typed `Infinity` — is left out rather than
   /// written, and a colour is written as the slot it reads back as. A
   /// reference line's number is written as a goal's is, and a line past
-  /// [ChartLimits.valueMaxMagnitude] is left out too; `lines` is written only
-  /// when it has an entry, so a chart without one keeps its bytes. What
+  /// [ChartLimits.valueMaxMagnitude] is left out too; `lines` and `stats` are
+  /// written only when they have an entry and `averageDays` only when it is
+  /// not the default, so a chart without them keeps its bytes. What
   /// this build does not read ([unread]) follows its own keys, so a chart
   /// that holds none keeps the bytes it was written with before DN.
   ///
@@ -581,7 +624,9 @@ class SavedChart extends Equatable {
   ///   `goal` none, its `colour` the first slot, `ids` nothing read
   ///   (a chart whose page asks for a note), `dates` "Any date" — or
   ///   `MM/dd/yyyy` where an older payload's `monthFirst` is true (BZ) —
-  ///   a series' `skip` none, `average` false, `later` [ChartLater.apart],
+  ///   a series' `skip` none, `average` false, `averageDays`
+  ///   [ChartLimits.averageDaysDefault], `stats` and `lines` none, `later`
+  ///   [ChartLater.apart],
   ///   `bucket` [ChartBucket.day] — at `v` 2 too — `range` [defaultRange].
   ///   The
   ///   fields without a default — `v`,
@@ -620,6 +665,10 @@ class SavedChart extends Equatable {
   ///   no string, or that has no `type` and no finite `at` under
   ///   [ChartLimits.valueMaxMagnitude], is dropped alone. A line's `name` of
   ///   the wrong type is `''`, and one past the sheet's limit is read whole.
+  ///   Nor do the two keys of the computed lines (§18 FA): an `averageDays`
+  ///   that is no int is the default, a `stats` that is no list is none, an
+  ///   entry of it that is no string is dropped alone, and a name twice is
+  ///   read once.
   /// - **kept** (DN) → a key this build does not read at the top level, in
   ///   the source or in a series goes to that level's `unread`, whatever it
   ///   holds, and so do a `later` and a `range` that are a string naming no
@@ -627,7 +676,10 @@ class SavedChart extends Equatable {
   ///   `to` beside such a `range`, which are its own. So does an entry of
   ///   `lines` with a string `type`, and a readable line past
   ///   [ChartLimits.maxLines], read once there is room for it; a read line's
-  ///   other keys go to its own `unread`. A view of the wrong
+  ///   other keys go to its own `unread`. So do an int `averageDays` outside
+  ///   [ChartLimits.averageDaysMin]–[ChartLimits.averageDaysMax], beside the
+  ///   default, and an entry of `stats` that is a string naming no line this
+  ///   build draws. A view of the wrong
   ///   type is damage and is not kept, nor are `monthFirst` and a `from` or
   ///   `to` beside a preset, which this build reads, nor an entry that holds
   ///   a number too large for a double at any depth (`1e400` decodes as
@@ -655,10 +707,12 @@ class SavedChart extends Equatable {
     range,
     span,
     average,
+    averageDays,
     later,
     bucket,
     series,
     lines,
+    stats,
     sortOrder,
     createdAt,
     unread,

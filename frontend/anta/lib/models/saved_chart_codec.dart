@@ -25,6 +25,12 @@ const String _to = 'to';
 const Set<String> _rangeKeys = {_range, _from, _to};
 const String _average = 'average';
 
+/// Written only when it is not [ChartLimits.averageDaysDefault] (§18 FA).
+const String _averageDays = 'averageDays';
+
+/// Written only when it has a name (§18 FA).
+const String _stats = 'stats';
+
 /// Written only for [ChartLater.alike] and [ChartLater.hidden] (CS).
 const String _later = 'later';
 
@@ -49,6 +55,7 @@ String _encodePayload(SavedChart chart) {
     :isReadable,
     :series,
     :lines,
+    :stats,
     :source,
     :unread,
     :range,
@@ -56,6 +63,7 @@ String _encodePayload(SavedChart chart) {
     :writtenVersion,
     :kind,
     :average,
+    :averageDays,
     :later,
     :bucket,
   ) = chart;
@@ -71,7 +79,9 @@ String _encodePayload(SavedChart chart) {
       noteIds.toSet().length <= ChartLimits.maxNotes,
   }, 'too many notes');
   assert(lines.length <= ChartLimits.maxLines, '${lines.length} lines');
+  assert(_isAverageDays(averageDays), 'a trend over $averageDays days');
   final encodedLines = _encodeLines(lines, unread[_lines]);
+  final encodedStats = _encodeStats(stats, unread[_stats]);
   final keepsRange =
       unread.containsKey(_range) &&
       range == SavedChart.defaultRange &&
@@ -86,6 +96,9 @@ String _encodePayload(SavedChart chart) {
     } else
       ..._encodeRange(range, span),
     _average: average,
+    if (averageDays != ChartLimits.averageDaysDefault)
+      _averageDays: averageDays,
+    if (encodedStats.isNotEmpty) _stats: encodedStats,
     if (later != ChartLater.apart) _later: later.name,
     if (bucket != ChartBucket.day) _bucket: bucket.name,
     _series: [for (final one in series) _encodeSeries(one)],
@@ -93,7 +106,10 @@ String _encodePayload(SavedChart chart) {
     for (final MapEntry(:key, :value) in unread.entries)
       if (!_rangeKeys.contains(key) &&
           key != _lines &&
-          (key != _later || later == ChartLater.apart))
+          key != _stats &&
+          (key != _later || later == ChartLater.apart) &&
+          (key != _averageDays ||
+              averageDays == ChartLimits.averageDaysDefault))
         key: value,
   });
 }
@@ -169,6 +185,14 @@ List<Object?> _encodeLines(List<ChartReferenceLine> lines, Object? kept) => [
   if (kept is List) ...kept,
 ];
 
+/// The flat lines this build draws in the enum's order, whatever order they
+/// were switched on in, then the [kept] names it does not know, as stored.
+List<Object?> _encodeStats(Set<ChartStat> stats, Object? kept) => [
+  for (final stat in ChartStat.values)
+    if (stats.contains(stat)) stat.name,
+  if (kept is List) ...kept,
+];
+
 num _wholeAsInt(num value) =>
     value is double && value.isFinite && value == value.truncateToDouble()
     ? value.toInt()
@@ -196,6 +220,8 @@ SavedChart _chartFromRow({
     }
     final (range, span) = _decodeRange(json);
     final (lines, keptLines) = _decodeLines(json[_lines]);
+    final (stats, keptStats) = _decodeStats(json[_stats]);
+    final averageDays = json[_averageDays];
     final storedRange = json[_range];
     final keepsRange =
         storedRange is String &&
@@ -208,26 +234,31 @@ SavedChart _chartFromRow({
       range: range,
       span: span,
       average: _viewOnly<bool>(json[_average], false),
+      averageDays: averageDays is int && _isAverageDays(averageDays)
+          ? averageDays
+          : ChartLimits.averageDaysDefault,
       later: _viewEnum(ChartLater.values, json[_later], ChartLater.apart),
       bucket: json[_bucket] == null
           ? ChartBucket.day
           : _enum(ChartBucket.values, json[_bucket]),
       series: List.unmodifiable(rawSeries.map(_decodeSeries)),
       lines: lines,
+      stats: stats,
       sortOrder: sortOrder,
       createdAt: createdAt,
-      unread: _withKeptLines(
+      unread: _withKeptEntries(
         _unreadOf(
           json,
           _chartKeys,
           (key, value) => switch (key) {
             _later =>
               value is String && !ChartLater.values.any((e) => e.name == value),
+            _averageDays => value is int && !_isAverageDays(value),
             _range || _from || _to => keepsRange,
             _ => false,
           },
         ),
-        keptLines,
+        {_lines: keptLines, _stats: keptStats},
       ),
     );
   } catch (e, st) {
@@ -272,6 +303,8 @@ const Set<String> _chartKeys = {
   _from,
   _to,
   _average,
+  _averageDays,
+  _stats,
   _later,
   _bucket,
   _series,
@@ -457,12 +490,44 @@ List<Object?> _landedKeptLines(Object? draft, Object? stored) =>
 /// build's does.
 bool _isTyped(Object? entry) => entry is Map && entry[_type] is String;
 
-/// [unread] with the [kept] entries of `lines` under their own key, so every
-/// path that carries what this build does not read carries them.
-Map<String, Object?> _withKeptLines(
+/// [raw] as the flat lines this build draws and the names it only keeps, the
+/// latter in stored order. As in [_decodeLines], nothing here throws: a look
+/// never costs the chart (§18 FA), and an unknown name is a later build's
+/// line, not damage.
+(Set<ChartStat>, List<Object?>) _decodeStats(Object? raw) {
+  if (raw is! List) return (const {}, const []);
+  final names = ChartStat.values.asNameMap();
+  final stats = <ChartStat>{};
+  final kept = <Object?>[];
+  for (final entry in raw) {
+    if (entry is! String) continue;
+    final stat = names[entry];
+    if (stat == null) {
+      kept.add(entry);
+    } else {
+      stats.add(stat);
+    }
+  }
+  return (Set.unmodifiable(stats), List.unmodifiable(kept));
+}
+
+/// Whether a trend can mean over [days] here (§18 EZ).
+bool _isAverageDays(int days) =>
+    days >= ChartLimits.averageDaysMin && days <= ChartLimits.averageDaysMax;
+
+/// [unread] with the entries [kept] of each list this build reads in part
+/// under that list's own key, so every path that carries what this build does
+/// not read carries them.
+Map<String, Object?> _withKeptEntries(
   Map<String, Object?> unread,
-  List<Object?> kept,
-) => kept.isEmpty ? unread : Map.unmodifiable({...unread, _lines: kept});
+  Map<String, List<Object?>> kept,
+) => kept.values.every((entries) => entries.isEmpty)
+    ? unread
+    : Map.unmodifiable({
+        ...unread,
+        for (final MapEntry(:key, value: entries) in kept.entries)
+          if (entries.isNotEmpty) key: entries,
+      });
 
 /// An unknown or absent range is no fault of the row's: it is where the
 /// chart opens, and the setup sheet writes a known one the next time the

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/chart_limits.dart';
 import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/chart_series_data.dart';
@@ -31,7 +32,7 @@ ChartSeriesData chartSeriesOf(
   var sum = 0.0;
   for (var i = 0; i < days.length; i++) {
     sum += values[i];
-    while (days[from] < days[i] - (ChartSeriesData.averageDays - 1)) {
+    while (days[from] < days[i] - (ChartLimits.averageDaysDefault - 1)) {
       sum -= values[from++];
     }
     average[i] = sum / (i - from + 1);

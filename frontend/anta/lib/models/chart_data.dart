@@ -108,6 +108,7 @@ final class ChartData extends Equatable {
             notes: const [],
             fold: one.fold,
             today: today,
+            averageDays: chart.averageDays,
           ),
           linesWithoutDate: 0,
           problem: null,
