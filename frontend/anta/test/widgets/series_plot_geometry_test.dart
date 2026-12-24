@@ -1630,14 +1630,17 @@ void main() {
             ),
           );
 
-      double swingOf(SeriesPlotGeometry geometry) {
+      /// The mean distance of the days `data[from, to)` from their trend, of
+      /// every day it holds without them.
+      double swingOf(SeriesPlotGeometry geometry, [int from = 0, int? to]) {
         final data = geometry.marks.first.series.data;
+        final end = to ?? data.days.length;
         var sum = 0.0;
-        for (var i = 0; i < data.days.length; i++) {
+        for (var i = from; i < end; i++) {
           sum += (geometry.yOf(data.values[i]) - geometry.yOf(data.average[i]))
               .abs();
         }
-        return sum / data.days.length;
+        return sum / (end - from);
       }
 
       test('over a dense series that swings wider than its band, and not over '
@@ -1670,6 +1673,92 @@ void main() {
         expect(line.dots, isNotEmpty);
         expect(line.hasAverage, isTrue);
         expect(line.lifted, isFalse);
+      });
+
+      test('over a noisy year with one weigh-in inside a trip', () {
+        final days = [
+          for (var d = 0; d <= 365; d++)
+            if (d < 100 || d > 130 || d == 115) d,
+        ];
+        final line = geometryOf(
+          [
+            plain(days, [for (final d in days) d.isEven ? 104 : 96]),
+          ],
+          startDay: 0,
+          endDay: 365,
+        ).lines.single;
+        expect(line.dots.length ~/ 2, 1);
+        expect(line.lifted, isTrue);
+      });
+
+      test('while at most a quarter of its days are dots', () {
+        for (final (alone, lifted) in [(30, true), (31, false)]) {
+          // Ninety days a pixel apart, then days alone, eight apart.
+          final days = [
+            for (var d = 0; d < 90; d++) d,
+            for (var k = 0; k < alone; k++) 97 + 8 * k,
+          ];
+          final geometry = geometryOf(
+            [
+              plain(days, [for (var i = 0; i < days.length; i++) i % 2 * 30]),
+            ],
+            startDay: 0,
+            endDay: days.last,
+            width: days.last + insets,
+          );
+          final line = geometry.lines.single;
+          expect(line.dots.length ~/ 2, alone);
+          expect(swingOf(geometry), greaterThan(ChartMetrics.trendLiftSwing));
+          expect(line.lifted, lifted, reason: '$alone of ${days.length}');
+        }
+      });
+
+      test('by the measured days of the window alone, neither those after '
+          'today nor those outside it', () {
+        for (final (name, judged, others, count, later) in [
+          ('calm, wild after today', 0.5, 15.0, 250, true),
+          ('noisy, still after today', 4.0, 0.1, 80, true),
+          ('calm, wild before the window', 0.5, 15.0, 250, false),
+          ('noisy, still before the window', 4.0, 0.1, 80, false),
+        ]) {
+          final from = later ? 0 : 366 - count;
+          final to = from + count;
+          final data = chartSeriesOf(
+            [for (var d = 0; d <= 365; d++) d],
+            [
+              for (var d = 0; d <= 365; d++)
+                // The first two judged hold the axis still.
+                if (d == from)
+                  80
+                else if (d == from + 1)
+                  120
+                else
+                  100 +
+                      (d.isEven ? 1 : -1) *
+                          (d >= from && d < to ? judged : others),
+            ],
+            laterFrom: later ? to : null,
+          );
+          final geometry = geometryOf(
+            [SeriesPlotSeries(data: data)],
+            startDay: from,
+            endDay: 365,
+          );
+          final line = geometry.lines.single;
+          final wide = judged > 1;
+          expect(line.dots, isEmpty, reason: name);
+          expect(
+            swingOf(geometry, from, to) > ChartMetrics.trendLiftSwing,
+            wide,
+            reason: name,
+          );
+          expect(
+            swingOf(geometry) > ChartMetrics.trendLiftSwing,
+            !wide,
+            reason: '$name: every day would answer the other way',
+          );
+          expect(line.lifted, wide, reason: name);
+        }
       });
 
       test('never with the trend off', () {
@@ -1826,6 +1915,39 @@ void main() {
       expect(marks.levelYs, isEmpty);
     });
 
+    /// Each strip of [geometry], top down.
+    List<Rect> stripsOf(SeriesPlotGeometry geometry) => [
+      for (final strip in geometry.levelStrips!.computeMetrics())
+        strip.extractPath(0, strip.length).getBounds(),
+    ];
+
+    /// The mean lines at [values], over the bars of a month of amounts from
+    /// [low] to 100.
+    SeriesPlotGeometry overBars(
+      List<double> values, {
+      double low = 10,
+      double devicePixelRatio = 1,
+    }) => build(
+      [
+        SeriesPlotSeries(
+          data: chartSeriesOf(
+            [for (var d = 30; d >= 0; d--) chartToday - d],
+            [for (var d = 30; d >= 0; d--) d.isEven ? 100 : low],
+          ),
+          levels: [
+            for (final value in values)
+              SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: value),
+          ],
+        ),
+      ],
+      kind: ChartKind.bar,
+      devicePixelRatio: devicePixelRatio,
+    );
+
+    /// The value that stands [dp] over [value] in [geometry].
+    double over(SeriesPlotGeometry geometry, double value, double dp) =>
+        value + dp * value / (geometry.yOf(0) - geometry.yOf(value));
+
     test('over filled bars every line of every series stands on a strip of '
         'ground; strokes need none (L82)', () {
       final two = [weight(every), weight(every.sublist(0, 1), slot: 1)];
@@ -1835,17 +1957,107 @@ void main() {
       expect((dense.marks.single as SeriesPlotBars).dense, isTrue);
       expect(dense.levelStrips, isNotNull);
 
-      final bars = build(two, kind: ChartKind.bar);
-      final strips = bars.levelStrips!.computeMetrics().toList();
-      expect(strips, hasLength(5));
+      const spread = [
+        SeriesPlotLevel(kind: SeriesPlotLevelKind.mean, value: 60),
+        SeriesPlotLevel(kind: SeriesPlotLevelKind.low, value: 40),
+      ];
+      final bars = build([
+        weight(spread),
+        weight(every.sublist(0, 1), slot: 1),
+      ], kind: ChartKind.bar);
+      final strips = stripsOf(bars);
+      expect(strips, hasLength(3));
       const height = ChartMetrics.statLineWidth + 2 * ChartMetrics.lineCasing;
       for (final strip in strips) {
-        expect(strip.length, closeTo(2 * (width + height), 1e-2));
+        expect(strip.left, 0);
+        expect(strip.right, closeTo(width, 1e-3));
+        expect(strip.height, closeTo(height, 1e-3));
       }
       for (final marks in bars.marks) {
         for (final y in marks.levelYs) {
           for (final x in [1.0, width / 2, width - 1]) {
             expect(bars.levelStrips!.contains(Offset(x, y)), isTrue);
+          }
+        }
+      }
+    });
+
+    test('two strips with less than 4 dp between them are one, in any order '
+        '(L82)', () {
+      final plain = overBars(const [50]);
+      for (final (apart, count) in [(5.0, 1), (7.0, 1), (8.0, 2), (12.0, 2)]) {
+        for (final values in [
+          [50.0, over(plain, 50, apart)],
+          [over(plain, 50, apart), 50.0],
+        ]) {
+          final geometry = overBars(values);
+          final ys = [...geometry.marks.single.levelYs]..sort();
+          expect(ys.last - ys.first, closeTo(apart, 1e-6));
+          final strips = stripsOf(geometry);
+          expect(strips, hasLength(count), reason: '$apart apart');
+          final alone = stripsOf(plain).single;
+          expect(strips.last.bottom, alone.bottom);
+          expect(strips.first.top, closeTo(alone.top - apart, 1e-3));
+        }
+      }
+      // A chain of three near ones is one from the first to the last.
+      final three = overBars([50, over(plain, 50, 7), over(plain, 50, 14)]);
+      expect(stripsOf(three).single.height, closeTo(18, 1e-3));
+    });
+
+    test('none touches the baseline: a level on it keeps its line alone '
+        '(L82)', () {
+      for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
+        final plain = overBars(const [50], devicePixelRatio: ratio);
+        for (final value in [0.0, over(plain, 50, 1) - 50]) {
+          final geometry = overBars([value], devicePixelRatio: ratio);
+          // A path all the same: with none the painter would put the line
+          // under the bars, as it does over strokes.
+          expect(stripsOf(geometry), isEmpty, reason: '$value at $ratio');
+          expect(geometry.marks.single.levels, isNotNull);
+          final both = overBars([value, 50], devicePixelRatio: ratio);
+          expect(stripsOf(both), stripsOf(plain));
+        }
+      }
+    });
+
+    test('two levels close on either side of zero never join over the '
+        'baseline (L82)', () {
+      var near = 0;
+      final unit = over(overBars(const [50], low: -100), 50, 1) - 50;
+      for (var off = 1.0; off <= 6; off += 0.25) {
+        final geometry = overBars(
+          [off * unit, -off * unit],
+          low: -100,
+          devicePixelRatio: 3,
+        );
+        final baseline = geometry.baseline!.getBounds();
+        final strips = stripsOf(geometry);
+        for (final strip in strips) {
+          expect(
+            strip.bottom < baseline.top || strip.top > baseline.bottom,
+            isTrue,
+            reason: '$strip over $baseline',
+          );
+        }
+        if (strips.length == 2 &&
+            strips.last.top - strips.first.bottom <
+                ChartMetrics.statStripMergeGap) {
+          near++;
+        }
+      }
+      expect(near, greaterThan(0));
+    });
+
+    test('a strip\'s edges stand on device pixels (L82)', () {
+      for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
+        final strips = stripsOf(
+          overBars(const [33.3, 47.7, 50.1, 81.9], devicePixelRatio: ratio),
+        );
+        expect(strips, hasLength(3), reason: '$ratio');
+        for (final strip in strips) {
+          for (final edge in [strip.top * ratio, strip.bottom * ratio]) {
+            expect(edge, closeTo(edge.roundToDouble(), 1e-3), reason: '$ratio');
           }
         }
       }

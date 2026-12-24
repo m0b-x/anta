@@ -251,8 +251,9 @@ final class _LinePaints implements _SeriesPaints {
   final Paint fill;
 
   /// Goal, the trend under the values, bridges and the later line, dots and
-  /// the later rings, the measured line, the trend's line where it is lifted,
-  /// the latest mark (`plot.md` §2, record §13.2, `lines.md` §5).
+  /// the later rings, the measured line, the latest mark (`plot.md` §2,
+  /// record §13.2, `lines.md` §5). A lifted trend's line follows the measured
+  /// one, and the dots follow it: it passes under every mark of a day (L80).
   @override
   void paintMarks(Canvas canvas, Paint ground) {
     if (line.goalY != null) canvas.drawPath(line.goal, goal);
@@ -261,16 +262,17 @@ final class _LinePaints implements _SeriesPaints {
     if (line.laterVertices.isNotEmpty) {
       canvas.drawPath(line.later, later);
     }
-    if (line.dots.isNotEmpty) {
-      canvas.drawRawPoints(ui.PointMode.points, line.dots, dot);
-    }
+    if (!line.lifted) _paintDots(canvas);
     if (line.laterDotCentres.isNotEmpty) {
       canvas
         ..drawPath(line.laterDots, ground)
         ..drawPath(line.laterDots, laterRing);
     }
     canvas.drawPath(line.measured, measured);
-    trend.paintLifted(canvas);
+    if (line.lifted) {
+      trend.paintLifted(canvas);
+      _paintDots(canvas);
+    }
     final latest = line.latest;
     if (latest == null) return;
     // One translucent circle: the halo needs no layer.
@@ -290,6 +292,11 @@ final class _LinePaints implements _SeriesPaints {
         )
         ..drawCircle(latest, ChartMetrics.latestDotRadius, fill);
     }
+  }
+
+  void _paintDots(Canvas canvas) {
+    if (line.dots.isEmpty) return;
+    canvas.drawRawPoints(ui.PointMode.points, line.dots, dot);
   }
 
   @override

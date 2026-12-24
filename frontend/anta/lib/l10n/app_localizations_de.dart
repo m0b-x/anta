@@ -4236,8 +4236,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chartExtremes => 'Tief und Hoch';
 
   @override
-  String get chartExtremesLineHint =>
-      'Gerade Linien beim Tiefst- und Höchstwert';
+  String get chartExtremesLineHint => 'Gerade Linien bei Tief und Hoch';
 
   @override
   String get chartDates => 'Datumsformat';

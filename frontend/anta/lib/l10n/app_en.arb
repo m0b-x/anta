@@ -5237,7 +5237,7 @@
   "@chartExtremes": {
     "description": "The lines at the range's lowest and highest value: their switch in the chart's setup and their entry in the chart's key"
   },
-  "chartExtremesLineHint": "Flat lines at the lowest and highest",
+  "chartExtremesLineHint": "Flat lines at the low and high",
   "@chartExtremesLineHint": {
     "description": "Chart setup: caption of the low and high lines' switch"
   },

@@ -1043,7 +1043,7 @@ void main() {
           ('Trend', 'Smooths the ups and downs'),
           ('Average', 'Flat line at the average'),
           ('Median', 'Flat line, half above, half below'),
-          ('Low and high', 'Flat lines at the lowest and highest'),
+          ('Low and high', 'Flat lines at the low and high'),
         ],
       );
       expect([
@@ -1210,6 +1210,29 @@ void main() {
         await tester.pumpAndSettle();
         expect(outcome.result, _stored.copyWith(averageDays: left));
         expect(outcome.result!.encodePayload, returnsNormally);
+      });
+    }
+
+    for (final (typed, left) in [
+      (['30', ''], 30),
+      (['30', '45', ''], 30),
+      (['30', '3', ''], 30),
+      (['30', '3'], 3),
+    ]) {
+      testWidgets('a field that held 30, then "${typed.skip(1).join('", "')}", '
+          'is left at $left', (tester) async {
+        final outcome = await open(tester, initial: trended);
+        final robot = ChartSetupLinesRobot(tester);
+        await robot.typeDays(typed.first);
+        await robot.keyboardDone();
+        expect(robot.daysFocused, isFalse);
+        for (final text in typed.skip(1)) {
+          await robot.typeDays(text);
+        }
+        await robot.keyboardDone();
+        expect(robot.days, '$left');
+        await tap(tester, byId(SemanticsIds.chartSetupSave));
+        expect(outcome.result!.averageDays, left);
       });
     }
 
@@ -2234,12 +2257,10 @@ void main() {
       }
     });
 
-    // The last caption is longer than the one the spec measured, so its row
-    // takes one line more than §9 says.
     for (final (locale, scale, expected) in const [
-      ('en', 1.0, [62.0, 48.0, 62.0, 62.0, 76.0]),
+      ('en', 1.0, [62.0, 48.0, 62.0, 62.0, 62.0]),
       ('ro', 1.3, [92.0, 48.0, 69.0, 92.0, 92.0]),
-      ('de', 2.0, [132.0, 100.0, 132.0, 168.0, 244.0]),
+      ('de', 2.0, [132.0, 100.0, 132.0, 168.0, 208.0]),
     ]) {
       testWidgets('$locale at $scale on 360: the Lines group is one height '
           'with the trend on, off and under Month, with nothing cut '

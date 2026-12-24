@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -42,6 +43,19 @@ import '../goldens/support/golden_fonts.dart';
 import 'support/chart_page_robot.dart';
 import 'support/series_plot_robot.dart';
 import 'support/text_cuts.dart';
+
+/// A scaler that is not linear, as Android 14's: it grows a caption by half
+/// and what is over 17 by less.
+class _BentTextScaler extends TextScaler {
+  const _BentTextScaler();
+
+  @override
+  double scale(double fontSize) =>
+      fontSize <= 17 ? fontSize * 1.5 : 25.5 + (fontSize - 17) * 0.5;
+
+  @override
+  double get textScaleFactor => 1.5;
+}
 
 /// A chart's page (`docs/note-charts-specs/pages.md` §3 and §7): the card
 /// keeps its rect through loading and reading, the chips are a view, the
@@ -96,13 +110,14 @@ void main() {
   }
 
   /// The page pushed over a root, as `AppNavigator.toChart` pushes it, on a
-  /// phone of [size] in [locale] at [scale].
+  /// phone of [size] in [locale] at [scale], or under [scaler].
   Future<void> open(
     WidgetTester tester, {
     ChartState? state,
     SavedChart? shown,
     Locale locale = const Locale('en'),
     double scale = 1.0,
+    TextScaler? scaler,
     Size size = const Size(360, 780),
     Future<CalendarAppearance>? appearance,
     Future<CalendarAppearance> Function()? readAppearance,
@@ -140,7 +155,7 @@ void main() {
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
-          ).copyWith(textScaler: TextScaler.linear(scale)),
+          ).copyWith(textScaler: scaler ?? TextScaler.linear(scale)),
           child: child!,
         ),
         onGenerateRoute: (settings) => MaterialPageRoute<void>(
@@ -536,6 +551,19 @@ void main() {
     /// The facts' own [word]: the last of its texts, under the key's.
     Finder fact(String word) => find.text(word).last;
 
+    /// The facts' [number], under the readout's and over the Values list's.
+    Finder inCard(String number) => find
+        .descendant(
+          of: find
+              .ancestor(
+                of: find.byType(SeriesReadout),
+                matching: find.byType(Material),
+              )
+              .first,
+          matching: find.text(number),
+        )
+        .last;
+
     testWidgets('a fifth cell under the first, rounded as the average is', (
       tester,
     ) async {
@@ -559,6 +587,124 @@ void main() {
       expect(number.left, word.left);
       expect(number.top, closeTo(word.bottom, 1));
       expect(find.text('93.1'), findsWidgets);
+    });
+
+    testWidgets('no number is smaller for the fifth cell, also under a scaler '
+        'that is not linear', (tester) async {
+      final few = chartDataOf([
+        chartSeriesOf([chartToday - 1, chartToday], [94.2, 92.4]),
+      ]);
+      for (final scaler in const [
+        TextScaler.noScaling,
+        TextScaler.linear(1.3),
+        _BentTextScaler(),
+      ]) {
+        final sizes = <List<Size>>[];
+        for (final (at, shown) in [chart, median].indexed) {
+          await open(
+            tester,
+            state: readyOf(shown, few, stamp: 1 + at),
+            shown: shown,
+            scaler: scaler,
+          );
+          sizes.add([
+            for (final number in ['−1.8', '92.4', '94.2', '93.3'])
+              tester.getRect(inCard(number)).size,
+          ]);
+        }
+        for (final (at, size) in sizes.last.indexed) {
+          // The engine rounds a line to whole pixels, the slot does not.
+          expect(
+            size.height / sizes.first[at].height,
+            closeTo(1, 0.02),
+            reason: '$scaler, $at',
+          );
+        }
+      }
+    });
+
+    testWidgets('five cells stand two to a row where a word alone is wider '
+        'than a third, and where the template number alone is', (tester) async {
+      double widthOf(WidgetTester tester, String text, TextStyle style) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(
+            tester.element(ChartPageRobot(tester).card),
+          ),
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      }
+
+      TextStyle styleOf(Finder text) =>
+          tester.renderObject<RenderParagraph>(text).text.style!;
+
+      const en = ['Change', 'Low', 'High', 'Average', 'Median'];
+      const de = ['Änderung', 'Tief', 'Hoch', 'Schnitt', 'Median'];
+      for (final (locale, scale, words, wide) in [
+        ('en', 1.0, en, ''),
+        ('de', 1.75, de, 'word'),
+        ('en', 1.9, en, 'number'),
+      ]) {
+        await open(
+          tester,
+          state: readyOf(median, year),
+          shown: median,
+          locale: Locale(locale),
+          scale: scale,
+        );
+        final robot = ChartPageRobot(tester);
+        final third =
+            (robot.cardRect.width -
+                2 * ChartMetrics.cardPaddingHorizontal -
+                2 * ChartMetrics.factGap) /
+            3;
+        final label = styleOf(fact(words.first));
+        final number = styleOf(inCard(chartWords(locale).value(92.5)));
+        final widestWord = [
+          for (final word in words) widthOf(tester, word, label),
+        ].reduce(math.max);
+        final template = widthOf(
+          tester,
+          chartWords(locale).value(ChartMetrics.factMedianTemplate),
+          number,
+        );
+        expect(widestWord > third, wide == 'word', reason: '$locale $scale');
+        expect(template > third, wide == 'number', reason: '$locale $scale');
+        final change = tester.getTopLeft(fact(words[0]));
+        expect(tester.getTopLeft(fact(words[1])).dy, change.dy);
+        expect(
+          tester.getTopLeft(fact(words[2])).dy > change.dy,
+          wide.isNotEmpty,
+          reason: '$locale $scale',
+        );
+      }
+    });
+
+    testWidgets('a number of seven digits shrinks inside its cell', (
+      tester,
+    ) async {
+      final wide = chartDataOf([
+        chartSeriesOf([chartToday - 1, chartToday], [-1234567.89, -7654321.12]),
+      ]);
+      await open(tester, state: readyOf(median, wide), shown: median);
+      expect(tester.takeException(), isNull);
+      for (final (word, number) in [
+        ('Low', '−7,654,321.12'),
+        ('High', '−1,234,567.89'),
+      ]) {
+        final text = inCard(number);
+        final drawn = tester.getRect(text);
+        final cell = tester.getRect(
+          find.ancestor(of: text, matching: find.byType(FittedBox)).first,
+        );
+        expect(cell.left, tester.getTopLeft(fact(word)).dx);
+        expect(drawn.left, moreOrLessEquals(cell.left, epsilon: 0.01));
+        expect(drawn.right, lessThanOrEqualTo(cell.right + 0.01));
+        expect(drawn.width, lessThan(tester.getSize(text).width));
+      }
     });
 
     testWidgets('it is "—" wherever the average is, and gone with its line', (
@@ -659,6 +805,42 @@ void main() {
           );
         }
       }
+    });
+
+    testWidgets('several series: a median wider than every average and both '
+        'words sizes their column', (tester) async {
+      final shown = weightChart(
+        series: const [
+          ChartSeries(name: 'Run', key: 'run'),
+          ChartSeries(name: 'Bike', key: 'bike', colour: 1),
+        ],
+      ).copyWith(stats: {ChartStat.median});
+      final days = [for (var i = 4; i >= 0; i--) chartToday - i];
+      await open(
+        tester,
+        state: readyOf(
+          shown,
+          chartDataOf([
+            chartSeriesOf(days, [1230, 1234, 1234.25, 1234.25, 1237.5]),
+            chartSeriesOf(days, [80, 81, 82, 83, 84]),
+          ]),
+        ),
+        shown: shown,
+      );
+      double natural(Finder text) => tester
+          .renderObject<RenderParagraph>(text)
+          .getMaxIntrinsicWidth(double.infinity);
+      final median = natural(find.text('1,234.25'));
+      for (final other in ['Average', 'Median', '1,234']) {
+        expect(natural(fact(other)), lessThan(median), reason: other);
+      }
+      expect(tester.getSize(fact('Average')).width, median.ceilToDouble());
+      // The column before it ends its gap short of the median.
+      expect(
+        tester.getRect(find.text('1,234.25')).left -
+            tester.getRect(fact('High')).right,
+        greaterThanOrEqualTo(ChartMetrics.factColumnGap),
+      );
     });
 
     testWidgets('several series that do not fit a table: after the average on '
@@ -1772,6 +1954,35 @@ void main() {
       );
     }
     expect(find.text('Chest only'), findsOneWidget, reason: 'the title moves');
+  });
+
+  testWidgets('a read redefined under the page keeps its flat lines and their '
+      'names while the refold holds it', (tester) async {
+    final lined = chart.copyWith(stats: ChartStat.values.toSet());
+    final ready = readyOf(lined, year);
+    await open(tester, state: ready, shown: lined);
+    SeriesPlot plot() => tester.widget<SeriesPlot>(find.byType(SeriesPlot));
+    final levels = plot().series.single.levels;
+    final named = plot().flatLines;
+    expect(levels, hasLength(4));
+    expect(named, hasLength(3));
+
+    for (final (at, stats) in [
+      <ChartStat>{},
+      {ChartStat.median},
+    ].indexed) {
+      final redefined = chart.copyWith(name: 'Other $at', stats: stats);
+      chartBloc.show(
+        ChartLoading(chart: redefined, range: redefined.range, previous: ready),
+      );
+      await flush(tester);
+      expect(find.text('Other $at'), findsOneWidget);
+      expect(
+        [for (final one in plot().series.single.levels) (one.kind, one.value)],
+        [for (final one in levels) (one.kind, one.value)],
+      );
+      expect(plot().flatLines, named);
+    }
   });
 
   group('Values merged from the series\' windows (§16 DU)', () {

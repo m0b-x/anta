@@ -173,9 +173,10 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// would cover them.
   final CheckKeyboardReveal _reveal = CheckKeyboardReveal();
 
-  /// The last number within bounds the field held: what an emptied field
-  /// goes back to.
-  late int _lastDays;
+  /// The number the field held when it was last left, so the one it took
+  /// focus with: what an emptied field goes back to. Never the last one typed
+  /// — clearing 30 passes through 3.
+  late int _heldDays;
   late Set<ChartStat> _stats;
   late ChartLater _later;
   late ChartRange _range;
@@ -237,8 +238,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     _kind = base.kind;
     _bucket = base.bucket;
     _average = base.average;
-    _lastDays = base.averageDays;
-    _days = TextEditingController(text: '$_lastDays')
+    _heldDays = base.averageDays;
+    _days = TextEditingController(text: '$_heldDays')
       ..addListener(_onDaysChanged);
     _daysFocus.addListener(_onDaysFocus);
     _stats = Set.of(base.stats);
@@ -342,20 +343,16 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       days.clamp(ChartLimits.averageDaysMin, ChartLimits.averageDaysMax);
 
   /// The trend's days as the field will read once it is left: the number in
-  /// it, brought within bounds, or the last one that was when it is empty.
+  /// it, brought within bounds, or the one it was last left with when empty.
   /// The draft and the two buttons read this and never the text, so a Save
   /// over a field half typed stores what leaving it would have shown — a
   /// draft must not hold a number the payload cannot.
   int get _averageDays => switch (int.tryParse(_days.text)) {
     final int typed => _boundedDays(typed),
-    null => _lastDays,
+    null => _heldDays,
   };
 
-  void _onDaysChanged() {
-    final typed = int.tryParse(_days.text);
-    if (typed != null && typed == _boundedDays(typed)) _lastDays = typed;
-    setState(() {});
-  }
+  void _onDaysChanged() => setState(() {});
 
   void _onDaysFocus() {
     if (_daysFocus.hasFocus) {
@@ -365,7 +362,9 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     }
   }
 
+  /// The field as leaving it shows it.
   void _writeDays(int days) {
+    _heldDays = days;
     final text = '$days';
     if (_days.text == text) return;
     _days.value = TextEditingValue(

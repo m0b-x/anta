@@ -136,15 +136,14 @@ final class SeriesPlotSpeech {
 /// the range's per series, in the chart's order — the page has them for its
 /// facts block already, so nothing is walked twice. The lines the chart works
 /// out are said between the facts and the goal (`lines.md` §11): the median
-/// where [series] draws its line, and where the trend stands on the range's
-/// last measured day — over [trendDays], the chart's own days, or null where
-/// it draws no trend. The other flat lines stand at numbers the facts say.
-/// [later] is per series
-/// the count of days the window draws after today, said last (CM); a series
-/// with none, or a list without it, says what it said before. The chart's
-/// [references] close it in the key's order ([seriesReferenceOrder]), named
-/// even where the range holds no value: no fact and no readout says them
-/// (§17 EL).
+/// where [series] draws its line, and where the trend's line ends, on the
+/// range's last measured day it reaches ([chartOnTrend]) — over [trendDays],
+/// the chart's own days, or null where it draws no trend. The other flat
+/// lines stand at numbers the facts say. [later] is per series the count of
+/// days the window draws after today, said last (CM); a series with none, or
+/// a list without it, says what it said before. The chart's [references]
+/// close it in the key's order ([seriesReferenceOrder]), named even where the
+/// range holds no value: no fact and no readout says them (§17 EL).
 String seriesPlotSentence({
   required List<SeriesPlotSeries> series,
   required List<ChartRangeFacts> facts,
@@ -217,9 +216,14 @@ String seriesPlotSentence({
         );
       }
     }
-    if (trendDays != null &&
-        _drawsTrend(s.data, f.firstIndex, f.firstIndex + f.count)) {
-      final trend = chartTrendAt(s.data, f.firstIndex + f.count - 1);
+    if (trendDays != null) {
+      final from = f.firstIndex;
+      final to = from + f.count;
+      var end = to - 1;
+      while (end >= from && !chartOnTrend(s.data, end, from, to)) {
+        end--;
+      }
+      final trend = end < from ? null : chartTrendAt(s.data, end);
       if (trend != null) parts.add(speech.trend(words.value(trend), trendDays));
     }
     final goal = s.goal;
@@ -239,14 +243,20 @@ String seriesPlotSentence({
   return parts.join(' ');
 }
 
-/// Whether the trend has a run to draw through the measured days of
-/// `data[from, to)`: two of them that no gap parts (`lines.md` §3).
-bool _drawsTrend(ChartSeriesData data, int from, int to) {
+/// Whether the trend's line reaches the day at [index] of the window
+/// `data[from, to)`: a measured day with a measured neighbour in the window
+/// that no gap parts from it (L4), since a run needs two (`lines.md` §3). A
+/// lone day's average is its own value, and no word calls that a trend.
+///
+/// By days alone: a gap the plot joins for being under
+/// [ChartMetrics.gapMinWidth] is one here, as no word depends on a width.
+bool chartOnTrend(ChartSeriesData data, int index, int from, int to) {
+  final end = math.min(to, data.laterFrom);
+  if (index < from || index >= end) return false;
+  final days = data.days;
   final spacing = seriesGapSpacing(data);
-  for (var i = from + 1; i < to; i++) {
-    if (data.days[i] - data.days[i - 1] <= spacing) return true;
-  }
-  return false;
+  return index > from && days[index] - days[index - 1] <= spacing ||
+      index + 1 < end && days[index + 1] - days[index] <= spacing;
 }
 
 /// The trend at [index], rounded by the values of the days it means over

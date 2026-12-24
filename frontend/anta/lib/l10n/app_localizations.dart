@@ -7192,7 +7192,7 @@ abstract class AppLocalizations {
   /// Chart setup: caption of the low and high lines' switch
   ///
   /// In en, this message translates to:
-  /// **'Flat lines at the lowest and highest'**
+  /// **'Flat lines at the low and high'**
   String get chartExtremesLineHint;
 
   /// Chart setup row and Dates sheet title: how the chart's dates are written. Names the format, not 'data'

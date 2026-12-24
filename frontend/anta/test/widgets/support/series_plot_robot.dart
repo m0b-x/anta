@@ -148,7 +148,8 @@ SeriesPlotWords chartWords([String locale = 'en']) {
       'Tief und Hoch',
     ),
     'ro' => (
-      (int days) => 'Tendință, $days zile',
+      // As the app's plural: "de" but where the last two digits are 1 to 19.
+      (int days) => 'Tendință, $days ${(days - 1) % 100 < 19 ? '' : 'de '}zile',
       'Medie',
       'Mediană',
       'Minim și maxim',
@@ -257,6 +258,7 @@ Widget chartHarness({
                       key: SeriesPlotRobot.readoutKey,
                       series: series,
                       cursor: cursor,
+                      startDay: startDay,
                       endDay: end,
                       words: kitWords,
                       average: average,

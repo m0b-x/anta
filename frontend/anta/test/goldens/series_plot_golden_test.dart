@@ -18,7 +18,8 @@ import 'support/golden_matrix.dart';
 /// three trips and a goal, the trend on; its last month, where the days
 /// stand apart as dots; and two series with a day being read. The computed
 /// lines (`lines.md`), all on and named in the key: a month of one series, a
-/// noisy year whose trend is lifted, a year of four and weekly bars. Fixed
+/// noisy year whose trend is lifted, a year of four and weekly bars; and the
+/// trend alone over a year of daily bars of two, which are strokes. Fixed
 /// seeds and a fixed today, so nothing reads the clock.
 void main() {
   late ValueNotifier<int?> cursor;
@@ -341,6 +342,25 @@ void main() {
           d,
     ];
 
+    /// A year of two daily amounts, whose bars are too narrow to stand.
+    List<SeriesPlotSeries> denseTwo() => [
+      SeriesPlotSeries(
+        data: chartSeriesOf(
+          yearDays,
+          amounts(yearDays.length, seed: 4, low: 2, high: 16),
+        ),
+        name: 'Distance',
+      ),
+      SeriesPlotSeries(
+        data: chartSeriesOf(
+          yearDays,
+          amounts(yearDays.length, seed: 8, low: 1, high: 9),
+        ),
+        name: 'Climb',
+        slot: 1,
+      ),
+    ];
+
     Future<void> monthlyBars(WidgetTester tester, GoldenCell cell) => shootBars(
       tester,
       cell,
@@ -429,6 +449,19 @@ void main() {
           flatLines: everyFlat,
         );
       });
+
+      testWidgets('a year of daily bars of two with the trend, '
+          '${cell.label}', (tester) async {
+        await shootBars(
+          tester,
+          cell,
+          'series_plot_bars_dense_two_trend',
+          series: denseTwo(),
+          startDay: chartToday - 365,
+          endDay: chartToday,
+          average: true,
+        );
+      });
     }
 
     for (final cell in goldenCells.where((cell) => cell.size.width == 360)) {
@@ -501,23 +534,7 @@ void main() {
           tester,
           cell,
           'series_plot_bars_dense_two',
-          series: [
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                yearDays,
-                amounts(yearDays.length, seed: 4, low: 2, high: 16),
-              ),
-              name: 'Distance',
-            ),
-            SeriesPlotSeries(
-              data: chartSeriesOf(
-                yearDays,
-                amounts(yearDays.length, seed: 8, low: 1, high: 9),
-              ),
-              name: 'Climb',
-              slot: 1,
-            ),
-          ],
+          series: denseTwo(),
           startDay: chartToday - 365,
           endDay: chartToday,
         );

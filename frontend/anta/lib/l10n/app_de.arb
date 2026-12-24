@@ -2366,7 +2366,7 @@
   "chartMedian": "Median",
   "chartMedianLineHint": "Gerade Linie, halb darüber, halb darunter",
   "chartExtremes": "Tief und Hoch",
-  "chartExtremesLineHint": "Gerade Linien beim Tiefst- und Höchstwert",
+  "chartExtremesLineHint": "Gerade Linien bei Tief und Hoch",
   "chartDates": "Datumsformat",
   "chartDatesWrittenAs": "Geschrieben als",
   "chartDatesAny": "Jedes Datum",

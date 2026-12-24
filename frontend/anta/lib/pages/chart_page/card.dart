@@ -42,6 +42,7 @@ class _ChartCard extends StatelessWidget {
           SeriesReadout(
             series: view.series,
             cursor: cursor,
+            startDay: view.startDay,
             endDay: view.endDay,
             words: view.words,
             average: view.chart.drawsAverage,
@@ -288,9 +289,13 @@ class _FiveFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final valueHeight = MediaQuery.textScalerOf(
-      context,
-    ).scale(ChartMetrics.factValueLineHeight);
+    // The line the number's own style gives it: a scaler that is not linear
+    // (Android 14's) grows the line's height less than the number, and every
+    // number would shrink to that.
+    final valueHeight =
+        MediaQuery.textScalerOf(context).scale(ChartMetrics.factValueSize) *
+        ChartMetrics.factValueLineHeight /
+        ChartMetrics.factValueSize;
     Widget cellOf((String, String) cell) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

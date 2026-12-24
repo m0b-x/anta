@@ -4200,7 +4200,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chartExtremes => 'Low and high';
 
   @override
-  String get chartExtremesLineHint => 'Flat lines at the lowest and highest';
+  String get chartExtremesLineHint => 'Flat lines at the low and high';
 
   @override
   String get chartDates => 'Dates';

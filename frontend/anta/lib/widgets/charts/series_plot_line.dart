@@ -299,7 +299,7 @@ SeriesPlotLine _lineOf(
     latest: latest,
     lifted:
         average.isNotEmpty &&
-        dots.isEmpty &&
+        dots.length ~/ 2 <= ChartMetrics.trendLiftDotShare * plotted.length &&
         _swingsWide(geometry, data, from, to),
   );
 }

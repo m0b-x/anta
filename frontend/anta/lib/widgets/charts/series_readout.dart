@@ -30,6 +30,7 @@ class SeriesReadout extends StatefulWidget {
     super.key,
     required this.series,
     required this.cursor,
+    required this.startDay,
     required this.endDay,
     required this.words,
     this.average = true,
@@ -48,14 +49,19 @@ class SeriesReadout extends StatefulWidget {
   /// The read day, shared with [SeriesPlot]; the close button clears it.
   final ValueNotifier<int?> cursor;
 
+  /// The range's first day: with [endDay], the window in which a day is on
+  /// the trend or not.
+  final int startDay;
+
   /// The range's last day: the reading caption's template is laid out for
   /// it, so the caption block has the same height in both states.
   final int endDay;
 
   final SeriesPlotWords words;
 
-  /// Whether the reading caption names the trend at the day: one series only,
-  /// since four more numbers do not fit the slot (`lines.md` L89).
+  /// Whether the reading caption names the trend at a day its line reaches:
+  /// one series only, since four more numbers do not fit the slot
+  /// (`lines.md` L89).
   final bool average;
 
   /// The card's content padding, laid out inside the readout's box.
@@ -90,6 +96,7 @@ class _SeriesReadoutState extends State<SeriesReadout> {
           ? _OneSeries(
               series: widget.series.first,
               day: day,
+              startDay: widget.startDay,
               endDay: widget.endDay,
               words: widget.words,
               average: widget.average,
@@ -307,6 +314,7 @@ class _OneSeries extends StatelessWidget {
   const _OneSeries({
     required this.series,
     required this.day,
+    required this.startDay,
     required this.endDay,
     required this.words,
     required this.average,
@@ -318,6 +326,7 @@ class _OneSeries extends StatelessWidget {
 
   final SeriesPlotSeries series;
   final int? day;
+  final int startDay;
   final int endDay;
   final SeriesPlotWords words;
   final bool average;
@@ -328,12 +337,21 @@ class _OneSeries extends StatelessWidget {
 
   /// The reading caption of [day], its value at [index]; the template for
   /// the caption block's height is the same caption for the range's last day.
-  /// A later day is its date alone: no trend is drawn there (CL).
+  /// A day the trend's line does not reach is its date alone (`lines.md` §8):
+  /// a later one (CL), or one alone between two gaps.
   String _readingCaption(int day, int? index) {
     final date = words.date(day);
-    final mean = !average || index == null || index >= series.data.laterFrom
-        ? null
-        : chartTrendAt(series.data, index);
+    final data = series.data;
+    final reached =
+        average &&
+        index != null &&
+        chartOnTrend(
+          data,
+          index,
+          chartDayLowerBound(data.days, startDay),
+          chartDayLowerBound(data.days, endDay + 1),
+        );
+    final mean = reached ? chartTrendAt(data, index) : null;
     return mean == null ? date : words.readingTrend(date, words.value(mean));
   }
 

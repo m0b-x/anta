@@ -653,6 +653,36 @@ void main() {
     },
   );
 
+  test('the sentence says the trend where its line ends, not at a value alone '
+      'after a trip (lines.md §11)', () {
+    final day = chartDayOfDate(DateTime.utc(2026, 12, 13));
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    String sentence(Map<int, double> ago, {int from = 91}) {
+      final data = chartSeriesOf(
+        [for (final d in ago.keys) day - d],
+        [...ago.values],
+      );
+      return seriesPlotSentence(
+        series: [SeriesPlotSeries(data: data, name: 'Kg')],
+        facts: [data.factsBetween(day - from, day)],
+        words: chartWordsOf(l10n),
+        speech: chartSpeechOf(l10n, 'x'),
+        trendDays: 7,
+      );
+    }
+
+    const trip = {40: 94.0, 39: 93.0, 38: 92.0, 37: 91.0, 36: 90.0, 0: 85.0};
+    expect(sentence(trip), endsWith(' Trend 92, over 7 days.'));
+    expect(sentence(trip, from: 37), endsWith(' Trend 92, over 7 days.'));
+    // Two values, each alone in the window.
+    expect(sentence(trip, from: 36), isNot(contains('Trend')));
+    // A value every fortnight is no stretch away for who logs weekly.
+    expect(
+      sentence(const {42: 94, 35: 93, 28: 92, 14: 91, 0: 90}),
+      endsWith(' Trend 90, over 7 days.'),
+    );
+  });
+
   test('the sentence names a reference line by its name, or by its number '
       'alone, in the app\'s number format (§17.3)', () async {
     final day = chartDayOfDate(DateTime.utc(2026, 12, 13));

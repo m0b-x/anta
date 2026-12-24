@@ -175,8 +175,17 @@ abstract final class ChartMetrics {
   /// past which the values bury it.
   static const double trendLiftSwing = 6;
 
+  /// The share of a period's measured days drawn as dots up to which its
+  /// values are that dense mass (L80): a lone weigh-in inside a trip leaves a
+  /// noisy year one.
+  static const double trendLiftDotShare = 0.25;
+
   /// A flat line at a figure of the period shown.
   static const double statLineWidth = 1;
+
+  /// The gap under which the strips of ground under two flat lines over bars
+  /// are one (L82): the sliver of bar left between them would read as a line.
+  static const double statStripMergeGap = 4;
 
   /// The flat lines' strokes, dash and gap in turn: a pattern per kind, since
   /// the colour already names the series (L81). The first two share a period,

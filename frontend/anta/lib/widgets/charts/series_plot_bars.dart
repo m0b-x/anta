@@ -175,7 +175,9 @@ SeriesPlotGeometry _barGeometry({
     referencePath: referencePath,
     referenceYs: referenceYs,
     referencesOverMarks: true,
-    levelStrips: marks.first.stroked ? null : _stripsOf(frame, marks),
+    levelStrips: marks.first.stroked
+        ? null
+        : _stripsOf(frame, marks, baseline.getBounds()),
   );
 }
 
@@ -183,18 +185,53 @@ SeriesPlotGeometry _barGeometry({
 /// strips across the plot, since a casing in a line's own dashes leaves bites
 /// in the bars that read as data. One path for all of them, painted before
 /// any flat line, so no strip cuts a neighbour; null where there is no line.
-Path? _stripsOf(SeriesPlotGeometry geometry, List<SeriesPlotBars> marks) {
-  Path? strips;
+///
+/// Strips closer than [ChartMetrics.statStripMergeGap] are one, and none
+/// touches the [baseline]: a low of zero would erase the zero line and the
+/// foot of every bar. So two either side of it stay two, however close, and
+/// the path is empty where every line lies on it.
+Path? _stripsOf(
+  SeriesPlotGeometry geometry,
+  List<SeriesPlotBars> marks,
+  Rect baseline,
+) {
+  final ys = [for (final one in marks) ...one.levelYs]..sort();
+  if (ys.isEmpty) return null;
+  // In whole device pixels, where two edges meet or do not: as fractions,
+  // two on one pixel differ by a rounding.
+  final ratio = geometry.devicePixelRatio;
+  int pixel(double logical) => (logical * ratio).round();
   final height =
       geometry.snapWidth(ChartMetrics.statLineWidth) +
       2 * ChartMetrics.lineCasing;
-  for (final one in marks) {
-    for (final y in one.levelYs) {
-      (strips ??= Path()).addRect(
-        Rect.fromLTWH(0, y - height / 2, geometry.size.width, height),
+  final baselineTop = pixel(baseline.top);
+  final baselineBottom = pixel(baseline.bottom);
+  final strips = Path();
+  int? top;
+  var bottom = 0;
+  void close() {
+    if (top case final from?) {
+      strips.addRect(
+        Rect.fromLTRB(0, from / ratio, geometry.size.width, bottom / ratio),
       );
     }
   }
+
+  for (final y in ys) {
+    final from = pixel(y - height / 2);
+    final to = from + pixel(height);
+    if (from <= baselineBottom && to >= baselineTop) continue;
+    final joins =
+        top != null &&
+        (from - bottom) / ratio < ChartMetrics.statStripMergeGap &&
+        !(bottom < baselineTop && from > baselineBottom);
+    if (!joins) {
+      close();
+      top = from;
+    }
+    bottom = to;
+  }
+  close();
   return strips;
 }
 

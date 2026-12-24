@@ -28,8 +28,8 @@ final class SeriesPlotLevel {
 }
 
 /// One series as the plot draws it: its values, the words that name it, its
-/// palette slot, its goal and its flat lines. The slot belongs to the series (L13), so a
-/// chart that loses one never repaints the others in new colours.
+/// palette slot, its goal and its flat lines. The slot belongs to the series
+/// (L13), so a chart that loses one never repaints the others in new colours.
 @immutable
 final class SeriesPlotSeries {
   const SeriesPlotSeries({
@@ -288,8 +288,9 @@ final class SeriesPlotGeometry {
   final bool referencesOverMarks;
 
   /// The strips of ground the flat lines of every series stand on over filled
-  /// bars (L82). Null where they need none — no flat line, or marks that are
-  /// strokes, under which the flat lines are painted.
+  /// bars (L82), empty where each lies on the baseline. Null where they need
+  /// none — no flat line, or marks that are strokes, under which the flat
+  /// lines are painted.
   final Path? levelStrips;
 
   /// [kind]'s geometry, over buckets of [bucket].
@@ -430,6 +431,9 @@ final class SeriesPlotGeometry {
   /// The line chart's builder (`plot.md` §3). Over weeks or months the
   /// marks stand at their slots' centres and an empty bucket between two
   /// measured ones is a gap (L69); a daily line is time in proportion.
+  ///
+  /// It draws a trend wherever [average] asks for one: that a week or a month
+  /// has none (DB) is the caller's to hold, and `SeriesPlot` is the one gate.
   factory SeriesPlotGeometry.line({
     required List<SeriesPlotSeries> series,
     required SeriesAxisFit fit,
