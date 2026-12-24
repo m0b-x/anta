@@ -28,6 +28,12 @@ Amended after S18b's review (2026-12-24, the lead; §3 and §4 carry the text):
 - **L80**: a series is dense when at most a quarter of its measured days draw a dot, not when none does. One weigh-in inside a trip turned the lift off for a whole noisy year, and a custom window of 45 to 70 days flipped between buried and lifted on the same log.
 - **L82**: strips nearer than a strip's own height are one strip (two lines 5 dp apart left a sliver of bar that read as a third dashed line); a level on the baseline has no strip (a low of 0 erased the zero line and the foot of every bar); a strip's edges sit on device pixels.
 
+Amended after S18c's and S18d's (the same day, the lead; §8, §9 and §11 carry the text):
+
+- **The trend's words go only where its line reaches.** After a trip and one weigh-in the sentence and the caption called that lone value a trend, where the line had ended before the trip. A day is on the trend when a measured neighbour stands within the series' gap spacing (L4, by days: the plot's joining of a gap under 4 dp is not modelled, so in a window of years with a handful of values the sentence can stay silent about a short run).
+- **The days' field, left empty, returns to the number it held when it took focus.** As first built it returned the last number that had applied, and clearing 30 passes through 3.
+- **The low and high caption is "Flat lines at the low and high"**: the facts' own two words, and one line at 1.0; "the lowest and highest" wrapped.
+
 ## 2. Inks and contrast
 
 `computedInk(slot) = Color.lerp(inks.of(slot), scheme.outline, ChartMetrics.computedInkShift)`, one rule for both themes, held in `SeriesPlotInks` (built with the inks, never in `paint`). Contrast on `rowGroup`:
@@ -133,7 +139,7 @@ Height at 360: en 1.0, all four lines 36 (two rows); ro 1.3 69 (three); de 2.0 1
 
 ## 8. The readout
 
-The figure, its place and its size are today's. With the trend on and one value, the caption under the cursor is "{date} · trend {value}" (`chartReadingTrend`); a day with no trend, only the date. The hidden template keeps its form with the new words and `readoutTemplateMean`, so the slot is one height. One line at de 2.0. At rest the caption is today's; the trend's name at rest is the key's. Several values: nothing is added (L89).
+The figure, its place and its size are today's. With the trend on and one value, the caption under the cursor is "{date} · trend {value}" (`chartReadingTrend`); a day the trend's line does not reach — a later day, or one with no measured neighbour within the gap spacing — only the date. The hidden template keeps its form with the new words and `readoutTemplateMean`, so the slot is one height. One line at de 2.0. At rest the caption is today's; the trend's name at rest is the key's. Several values: nothing is added (L89).
 
 ## 9. The setup's Lines group
 
@@ -145,9 +151,9 @@ Between Values and Reference lines: `FormSectionLabel` "Lines", one `FormRowGrou
 | Days smoothed | `FormStepperRow` | `controller`, `focusNode`, `maxDigits` 3, `widestValue` "365", `enabled: byDay && trend`; −/+ step 1, null at 2 and 365 |
 | Average | `FormSwitchRow` | caption "Flat line at the average" |
 | Median | `FormSwitchRow` | caption "Flat line, half above, half below" |
-| Low and high | `FormSwitchRow` | caption "Flat lines at the lowest and highest" (the lead's words, after the renders: "extremes" is the statistic's name) |
+| Low and high | `FormSwitchRow` | caption "Flat lines at the low and high" (the lead's words: "extremes" is the statistic's name) |
 
-**The days' field.** Digits only. A number in 2–365 applies as it is typed. Leaving the field (blur, Done, a tap on a switch, −/+): empty returns to the last number that applied; under 2 becomes 2; over 365 becomes 365. Save does the same first, so an unfinished field never blocks or stores a wrong number. No error text. Off or disabled, the row keeps its number at the kit's 38 %.
+**The days' field.** Digits only. A number in 2–365 applies as it is typed. Leaving the field (blur, Done, a tap on a switch, −/+): empty returns to the number the field held when it took focus; under 2 becomes 2; over 365 becomes 365. The draft reads the bounded number at every moment, so Save never stores a wrong one and an unfinished field never blocks it; −/+ step from the bounded number. No error text. Off or disabled, the row keeps its number at the kit's 38 %. The form scrolls the focused field clear of the keyboard (`CheckKeyboardReveal`, as the value sheet does).
 
 **The glyph (L86).** `FormSwitchRow` gains `leading` (`Widget?`), used in place of `glyph` in the same 22 dp slot (`RowMetrics` as `glyph`), dimmed with it when disabled, excluded from semantics; at most one of the two (assert). It is a 22 × 22 `ComputedLineSample` in `primary`: stroke `setupSampleStroke` 1.75; patterns × 22/32; low and high at ±`setupSampleOffset` 5 from the centre; the trend a rising curve from `(0, cy + 4)` to `(22, cy − 4)` (`cubicTo(.35w, cy + 4, .45w, cy − 4, w, cy − 4)`), its band 6 at 0.3, its ground stroke 3.75. It does not grow with text, as `glyph` does not. The days' row has no glyph; its divider starts at the text edge as `FormStepperRow`'s does.
 
@@ -175,7 +181,7 @@ Card heights at 360: one value, all lines, a goal and a reference line: 491 (1.0
 The plot stays one node with `seriesPlotSentence`; key, facts, marks and cursor stay excluded, so the sentence says every number a line stands at. After a series' facts part and before its goal:
 
 1. **Median** when its line is on and the window holds two values: `chartSpokenMedian`.
-2. **Trend** when it is drawn: `chartSpokenTrend`, the average at the last measured day in the window and the days, rounded as the readout does.
+2. **Trend** when it is drawn: `chartSpokenTrend`, the average where the line ends — the last measured day in the window that is on the trend (§8's rule) — and the days, rounded as the readout does; nothing where no day is.
 
 The average, low and high are already in `chartSpokenFacts`. The trend at a cursor's day is not spoken: the cursor has no node today.
 
@@ -202,7 +208,7 @@ The setup: each switch row is one node, label, caption, state. The days' row as 
 | `meanDashes` · `medianDashes` · `extremesDashes` | [12, 8] · [12, 3, 2, 3] · [2, 3] | the patterns |
 | `computedKeyMarkWidth` · `computedKeyMarkHeight` · `computedKeyStroke` | 32 · 12 · 1.5 | a key's mark |
 | `extremesMarkGap` | 6 | between its two dotted rows |
-| `setupSampleStroke` · `setupSampleOffset` | 1.75 · 5 | the setup's samples |
+| `setupSampleStroke` · `setupSampleOffset` · `setupTrendRise` | 1.75 · 5 · 4 | the setup's samples; how far the trend's sample rises each side of the centre |
 | `factMedianTemplate` | −888.8 | the number the five cells are folded by |
 
 Retired: `averageLineWidth`, `measuredUnderWidth`, `measuredUnderAlpha`. `lineCasing` 1.5 is reused.
@@ -234,7 +240,7 @@ The owner confirms de and ro.
 | `chartMedian` (row, key, fact) | Median | Median | Mediană |
 | `chartMedianLineHint` | Flat line, half above, half below | Gerade Linie, halb darüber, halb darunter | Linie dreaptă la mijlocul valorilor |
 | `chartExtremes` (row, key) | Low and high | Tief und Hoch | Minim și maxim |
-| `chartExtremesLineHint` | Flat lines at the lowest and highest | Gerade Linien beim Tiefst- und Höchstwert | Linii drepte la minim și maxim |
+| `chartExtremesLineHint` | Flat lines at the low and high | Gerade Linien bei Tief und Hoch | Linii drepte la minim și maxim |
 | `chartKeyTrend` `{count}` plural | Trend, {count} days | Trend, {count} Tage | few: Tendință, {count} zile · other: Tendință, {count} de zile |
 | `chartReadingTrend` `{date}` `{value}` | {date} · trend {value} | {date} · Trend {value} | {date} · tendință {value} |
 | `chartSpokenMedian` `{median}` | Median {median}. | Median {median}. | Mediană {median}. |

@@ -830,7 +830,7 @@ The goal's look carries over (dash, weight, casing, the column's number), so no 
 
 ## 18. Trend, average, median and low/high lines (issue #20, 2026-12-24)
 
-**Status: IN PROGRESS #20.** Branch `feature/20-chart-lines`. S18a `1f20c7b0`, S18b `07962b56`, S18c `604ecd07` (analyze clean; 25,538 passed, 21 skipped). S18a and S18b are reviewed: no defect against this record; S18b's review amended L80 and L82 (`lines.md` §1), and its fixes wait for one fix pass after S18d. S18c's review and S18d are running.
+**Status: IN PROGRESS #20.** Branch `feature/20-chart-lines`. S18a `1f20c7b0`, S18b `07962b56`, S18c `604ecd07`, S18d `bd62f1e2` (analyze clean; 25,605 passed, 21 skipped). S18a to S18c are reviewed: no defect against this record; what the reviews changed in the look is under `lines.md` §1's table. The fix pass for those reviews and S18d's review are running; then the `design-reviewer` and the device pass.
 
 The owner: "we have the option 7 day average that is very confusing. I understand that from a statistic point it makes sense, but we need more options there that are clearer to users, the users should be able to choose if they draw a separate lines for averages, medians etc, make sure we have options". What the switch did when he said it: it names a statistic and not what appears, it turns the average into the thick main line with the person's numbers faint behind it (L1), it shares a word with the Average fact, which is another number, and under a week or a month it is disabled without a reason. EP to ES are his answers of that day, through a question dialog; ET to FC are the lead's readings.
 
@@ -934,6 +934,9 @@ Four runs, not three: the kit's paint and its words are nine items against 150 t
 - A Median fact where no median line is drawn; a trend over weeks or months (EY); a moving median; low and high as two switches (FB); a computed line for one value only (EU).
 - The first charts build drops `averageDays` and `stats` on an edit or a rename there, as it drops lines (ED).
 - FA's cost, as §16.4's: `stats` is one unit, so two switches flipped on two phones while both setups stood open keep the later Save's set.
+- With several values the Values band still picks its table or its lines by the numbers' widths, so the card's height can move between loading and loaded and between ranges, as before this section; the medians now join that measure. One value keeps one height.
+- The sentence and the caption judge "on the trend" by days; the plot also joins a gap narrower than 4 dp, so over a window of years with a handful of values the sentence can stay silent about a short run the plot draws.
+- A chart whose only values lie after today names "Trend" in its key and draws none (the key follows the definition).
 
 ### 18.8 For the owner
 
